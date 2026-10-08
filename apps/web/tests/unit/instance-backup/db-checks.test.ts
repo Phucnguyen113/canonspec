@@ -7,6 +7,7 @@ import {
   listPublicTables,
   otherConnectionCount,
   serverVersion,
+  snapshotStats,
   withClient,
 } from '../../../src/lib/instance-backup/db-checks';
 import { BackupError } from '../../../src/lib/instance-backup/errors';
@@ -46,6 +47,14 @@ describe('db-checks', () => {
   it('lists applied migrations', async () => {
     const names = await withClient(UNIT_TEST_DATABASE_URL, appliedMigrations);
     expect(names).toContain('20260711075615_init');
+  });
+
+  it('reads migrations and row counts together', async () => {
+    await createTestProject();
+    const stats = await withClient(UNIT_TEST_DATABASE_URL, snapshotStats);
+    expect(stats.migrations).toEqual(await withClient(UNIT_TEST_DATABASE_URL, appliedMigrations));
+    expect(stats.rowCounts).toEqual(await withClient(UNIT_TEST_DATABASE_URL, countRows));
+    expect(stats.rowCounts.Project).toBe(1);
   });
 
   it('lists designs', async () => {

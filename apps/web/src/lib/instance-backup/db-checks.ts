@@ -38,22 +38,32 @@ export async function listPublicTables(c: Client): Promise<string[]> {
   return rows.map((r) => r.table_name);
 }
 
-/** Row counts per public table (excluding _prisma_migrations) from one consistent snapshot. */
-export async function countRows(c: Client): Promise<Record<string, number>> {
+// Runs fn inside one read-only REPEATABLE READ transaction so every query sees the same snapshot.
+async function inSnapshot<T>(c: Client, fn: () => Promise<T>): Promise<T> {
   await c.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   try {
-    const counts: Record<string, number> = {};
-    for (const name of await listPublicTables(c)) {
-      if (name === '_prisma_migrations') continue;
-      const { rows } = await c.query<{ n: string }>(`SELECT count(*) AS n FROM ${c.escapeIdentifier(name)}`);
-      counts[name] = Number(rows[0].n);
-    }
+    const result = await fn();
     await c.query('COMMIT');
-    return counts;
+    return result;
   } catch (err) {
     await c.query('ROLLBACK').catch(() => undefined);
     throw err;
   }
+}
+
+async function readRowCounts(c: Client): Promise<Record<string, number>> {
+  const counts: Record<string, number> = {};
+  for (const name of await listPublicTables(c)) {
+    if (name === '_prisma_migrations') continue;
+    const { rows } = await c.query<{ n: string }>(`SELECT count(*) AS n FROM ${c.escapeIdentifier(name)}`);
+    counts[name] = Number(rows[0].n);
+  }
+  return counts;
+}
+
+/** Row counts per public table (excluding _prisma_migrations) from one consistent snapshot. */
+export async function countRows(c: Client): Promise<Record<string, number>> {
+  return inSnapshot(c, () => readRowCounts(c));
 }
 
 export async function appliedMigrations(c: Client): Promise<string[]> {
@@ -62,6 +72,13 @@ export async function appliedMigrations(c: Client): Promise<string[]> {
      WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY finished_at, migration_name`,
   );
   return rows.map((r) => r.migration_name);
+}
+
+/** Applied migrations and row counts read from the same snapshot (spec export step 4). */
+export async function snapshotStats(
+  c: Client,
+): Promise<{ migrations: string[]; rowCounts: Record<string, number> }> {
+  return inSnapshot(c, async () => ({ migrations: await appliedMigrations(c), rowCounts: await readRowCounts(c) }));
 }
 
 export async function resetPublicSchema(c: Client): Promise<void> {

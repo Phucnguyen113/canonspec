@@ -1,6 +1,6 @@
 // Import flow (spec "Luồng import" 1–12). Steps 1–5 only read: the archive is verified and the
-// target checked before anything is changed. From step 6 on, a failure tells the operator the
-// target may be half-imported and that re-running with --force recovers.
+// target checked before anything is changed. From step 6 on, a failure says what state the
+// target was left in and how to recover (usually: re-run with --force).
 import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -91,18 +91,17 @@ export async function importInstance(o: ImportOptions): Promise<ImportResult> {
   const now = o.now ?? new Date();
   const log = o.log ?? (() => undefined);
   const url = o.databaseUrl;
-  const conn = parseDatabaseUrl(url);
 
   const staged = await step('Import step 1 (create temp directory)', () =>
     fs.mkdtemp(path.join(os.tmpdir(), 'screenspec-import-')),
   );
   try {
-    log('Import 1/12: unpacking the archive and verifying checksums');
-    const manifest = await step('Import step 1 (unpack and verify checksums)', async () => {
+    log('Import 1/12: reading the archive and verifying checksums');
+    const manifest = await step('Import step 1 (read and verify archive)', async () => {
       await unpackArchive(o.archive, staged);
       const m = await readManifest(staged);
       await verifyDump(staged, m.dbDump);
-      await verifyImages(path.join(staged, 'uploads'), m.uploads);
+      await step('checksum verification of design images', () => verifyImages(path.join(staged, 'uploads'), m.uploads));
       return m;
     });
 
@@ -117,9 +116,11 @@ export async function importInstance(o: ImportOptions): Promise<ImportResult> {
     });
 
     log('Import 3/12: checking the database and pg_restore version');
-    await step('Import step 3 (check database and pg_restore version)', async () => {
+    const conn = await step('Import step 3 (check database and pg_restore version)', async () => {
+      const parsed = parseDatabaseUrl(url);
       const server = await withClient(url, serverVersion);
       await assertPgToolVersion(o.pg, 'pg_restore', server.major);
+      return parsed;
     });
 
     log('Import 4/12: checking the app is stopped');
@@ -146,24 +147,34 @@ export async function importInstance(o: ImportOptions): Promise<ImportResult> {
       );
     });
 
-    // From here on the target is modified; every failure says how to recover.
+    // From here on the target is modified; every failure says what state it is in and how to recover.
     let uploadsBackup: string | null = null;
-    const recovery = () =>
-      '\nThe target database and uploads directory may be partially imported. Fix the cause, then re-run the import with --force.' +
-      (uploadsBackup ? ` The previous uploads directory was moved to ${uploadsBackup}.` : '');
-    const modifying = <T>(name: string, fn: () => Promise<T>): Promise<T> => step(name, fn, recovery());
+    const moved = () => (uploadsBackup ? ` The previous uploads directory was moved to ${uploadsBackup}.` : '');
+    const modifying = <T>(name: string, fn: () => Promise<T>): Promise<T> =>
+      step(
+        name,
+        fn,
+        '\nThe target database and uploads directory may be partially imported. Fix the cause, then re-run the import with --force.' +
+          moved(),
+      );
 
     if (o.force) {
-      log('Import 6/12: --force: resetting the database schema and moving uploads aside');
-      uploadsBackup = await modifying('Import step 6 (reset target)', async () => {
-        await withClient(url, resetPublicSchema);
-        return moveAside(o.uploadsRoot, now);
-      });
+      log('Import 6/12: --force: moving uploads aside and resetting the database schema');
+      // Move aside first: it can still refuse (a .bak name clash) while nothing has been destroyed.
+      uploadsBackup = await step('Import step 6 (move uploads aside)', () => moveAside(o.uploadsRoot, now));
       if (uploadsBackup) log(`  previous uploads moved to ${uploadsBackup}`);
+      await modifying('Import step 6 (reset database schema)', () => withClient(url, resetPublicSchema));
     }
 
     log('Import 7/12: restoring the database');
-    await modifying('Import step 7 (pg_restore)', () => runPgRestore(o.pg, conn, path.join(staged, 'db.dump')));
+    await step(
+      'Import step 7 (pg_restore)',
+      () => runPgRestore(o.pg, conn, path.join(staged, 'db.dump')),
+      '\npg_restore runs in a single transaction and was rolled back, so ' +
+        (o.force ? 'the target database schema is empty (--force reset it).' : 'the target database is unchanged.') +
+        moved() +
+        ' Fix the cause, then re-run the import.',
+    );
 
     log('Import 8/12: comparing row counts');
     const rowCountWarnings = await modifying('Import step 8 (compare row counts)', async () => {
@@ -188,8 +199,10 @@ export async function importInstance(o: ImportOptions): Promise<ImportResult> {
     await modifying('Import step 10 (prisma migrate deploy)', () => migrateDeploy(o.webRoot, url));
 
     log('Import 11/12: checking every design has an image');
-    const missingImages = await modifying('Import step 11 (check design images)', async () =>
-      missingDesignImages(await withClient(url, listDesigns), new Set(await listImageFiles(o.uploadsRoot))),
+    const missingImages = await step(
+      'Import step 11 (check design images)',
+      async () => missingDesignImages(await withClient(url, listDesigns), new Set(await listImageFiles(o.uploadsRoot))),
+      '\nThe import itself completed; only this final check failed. Check that every design has its image under the uploads directory.',
     );
     for (const id of missingImages) log(`  warning: design ${id} has no image file`);
     if (missingImages.length > 0) {

@@ -4,14 +4,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { packDir, sha256File } from './archive';
-import {
-  appliedMigrations,
-  countRows,
-  listDesigns,
-  otherConnectionCount,
-  serverVersion,
-  withClient,
-} from './db-checks';
+import { listDesigns, otherConnectionCount, serverVersion, snapshotStats, withClient } from './db-checks';
 import { BackupError, step } from './errors';
 import { copyAndHash, listImageFiles, missingDesignImages } from './images';
 import { MANIFEST_FORMAT_VERSION, backupFileName, type Manifest } from './manifest';
@@ -31,16 +24,16 @@ export async function exportInstance(o: ExportOptions): Promise<ExportResult> {
   const now = o.now ?? new Date();
   const log = o.log ?? (() => undefined);
   const url = o.databaseUrl;
-  const conn = parseDatabaseUrl(url);
 
   log('Export 1/8: checking the database and pg_dump version');
-  const { server, liveExport } = await step('Export step 1 (check database and pg_dump)', async () => {
+  const { conn, server, liveExport } = await step('Export step 1 (check database and pg_dump)', async () => {
+    const parsed = parseDatabaseUrl(url);
     const info = await withClient(url, async (c) => ({
       server: await serverVersion(c),
       liveExport: (await otherConnectionCount(c)) > 0,
     }));
     await assertPgToolVersion(o.pg, 'pg_dump', info.server.major);
-    return info;
+    return { conn: parsed, ...info };
   });
 
   log('Export 2/8: creating the staging directory');
@@ -57,7 +50,7 @@ export async function exportInstance(o: ExportOptions): Promise<ExportResult> {
 
     log('Export 4/8: reading applied migrations and row counts');
     const { migrations, rowCounts } = await step('Export step 4 (read migrations and row counts)', () =>
-      withClient(url, async (c) => ({ migrations: await appliedMigrations(c), rowCounts: await countRows(c) })),
+      withClient(url, snapshotStats),
     );
 
     log('Export 5/8: copying design images');

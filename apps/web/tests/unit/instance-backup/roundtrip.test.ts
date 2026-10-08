@@ -11,6 +11,7 @@ import { countRows, listPublicTables, resetPublicSchema, withClient } from '../.
 import { BackupError } from '../../../src/lib/instance-backup/errors';
 import { exportInstance } from '../../../src/lib/instance-backup/export';
 import { importInstance } from '../../../src/lib/instance-backup/import';
+import { utcStamp } from '../../../src/lib/instance-backup/manifest';
 import { UNIT_TEST_DATABASE_URL, assertUnitTestDatabase } from '../support/db';
 import { createTestDesign, createTestProject, createTestScreen } from '../support/fixtures';
 import { testPgTarget } from '../support/pg-target';
@@ -51,7 +52,10 @@ async function seed() {
   return { screen, design1, design2, srcHash: (await sha256File(png)).sha256 };
 }
 
-function importInto(archive: string, extra: { force?: boolean; migrationsDir?: string; webRoot?: string } = {}) {
+function importInto(
+  archive: string,
+  extra: { force?: boolean; migrationsDir?: string; webRoot?: string; now?: Date } = {},
+) {
   return importInstance({
     archive,
     databaseUrl: RESTORE_URL,
@@ -60,7 +64,18 @@ function importInto(archive: string, extra: { force?: boolean; migrationsDir?: s
     webRoot: extra.webRoot ?? webRoot,
     pg: target!,
     force: extra.force ?? false,
+    now: extra.now,
   });
+}
+
+// Unpacks an archive, lets `edit` change the staged files, and packs the result next to tmp.
+async function repack(archive: string, edit: (dir: string) => Promise<void>): Promise<string> {
+  const work = await fs.mkdtemp(path.join(tmp, 'repack-'));
+  await unpackArchive(archive, work);
+  await edit(work);
+  const out = `${work}.tar.gz`;
+  await packDir(work, out);
+  return out;
 }
 
 function exportSource(uploadsRoot = srcUploads, extra: { now?: Date; log?: (m: string) => void } = {}) {
@@ -81,7 +96,7 @@ describe.skipIf(!target)('instance export/import round trip', () => {
 
   afterAll(async () => {
     await recreateRestoreDb(true);
-    await fs.rm(tmp, { recursive: true, force: true });
+    if (tmp) await fs.rm(tmp, { recursive: true, force: true });
   });
 
   beforeEach(async () => {
@@ -180,6 +195,48 @@ describe.skipIf(!target)('instance export/import round trip', () => {
     expect(await withClient(RESTORE_URL, countRows)).toEqual(await withClient(UNIT_TEST_DATABASE_URL, countRows));
   }, TIMEOUT);
 
+  it('--force refuses before touching anything when the .bak name is taken', async () => {
+    const { screen, design1, srcHash } = await seed();
+    const exp = await exportSource();
+    await importInto(exp.file);
+    const before = await withClient(RESTORE_URL, countRows);
+    const now = new Date('2026-10-08T01:02:03Z');
+    await fs.mkdir(`${dstUploads}.bak-${utcStamp(now)}`);
+
+    await expect(importInto(exp.file, { force: true, now })).rejects.toThrow(
+      /^Import step 6 \(move uploads aside\) failed: [\s\S]*already exists/,
+    );
+    expect(await withClient(RESTORE_URL, countRows)).toEqual(before);
+    expect((await sha256File(path.join(dstUploads, screen.id, `${design1.id}.png`))).sha256).toBe(srcHash);
+  }, TIMEOUT);
+
+  it('fails on a row-count mismatch when the backup was taken with the app stopped', async () => {
+    await seed();
+    const exp = await exportSource();
+    const offline = await repack(exp.file, async (dir) => {
+      const file = path.join(dir, 'manifest.json');
+      const m = JSON.parse(await fs.readFile(file, 'utf8'));
+      m.liveExport = false;
+      m.rowCounts.Project += 1;
+      await fs.writeFile(file, JSON.stringify(m));
+    });
+
+    await expect(importInto(offline)).rejects.toThrow(/^Import step 8 [\s\S]*Project: expected 2, got 1[\s\S]*--force/);
+  }, TIMEOUT);
+
+  it('runs prisma migrate deploy against the target database, not the process DATABASE_URL', async () => {
+    await seed();
+    const exp = await exportSource();
+    const saved = process.env.DATABASE_URL;
+    // If the import let migrate deploy inherit this, step 10 would fail to connect.
+    process.env.DATABASE_URL = 'postgresql://nobody:nothing@127.0.0.1:1/unreachable_unit_test';
+    try {
+      await expect(importInto(exp.file)).resolves.toMatchObject({ rowCountWarnings: [] });
+    } finally {
+      process.env.DATABASE_URL = saved;
+    }
+  }, TIMEOUT);
+
   it('never overwrites an existing archive', async () => {
     await createTestProject();
     const now = new Date('2026-10-08T01:02:03Z');
@@ -193,14 +250,12 @@ describe.skipIf(!target)('instance export/import round trip', () => {
   it('refuses a tampered archive', async () => {
     await seed();
     const exp = await exportSource();
-    const work = await fs.mkdtemp(path.join(tmp, 'tamper-'));
-    await unpackArchive(exp.file, work);
-    const dump = path.join(work, 'db.dump');
-    const bytes = await fs.readFile(dump);
-    bytes[bytes.length - 1] ^= 0xff;
-    await fs.writeFile(dump, bytes);
-    const tampered = path.join(tmp, 'tampered.tar.gz');
-    await packDir(work, tampered);
+    const tampered = await repack(exp.file, async (dir) => {
+      const dump = path.join(dir, 'db.dump');
+      const bytes = await fs.readFile(dump);
+      bytes[bytes.length - 1] ^= 0xff;
+      await fs.writeFile(dump, bytes);
+    });
 
     const leftovers = async () => (await fs.readdir(os.tmpdir())).filter((n) => n.startsWith('screenspec-import-'));
     const tempBefore = await leftovers();
