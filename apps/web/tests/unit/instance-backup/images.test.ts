@@ -95,8 +95,8 @@ describe('verifyImages', () => {
     const expected = [{ path: 's1/gone.png', sha256: 'a'.repeat(64), bytes: 1 }];
     const err = await verifyImages(root, expected).catch((e) => e);
     expect(err).toBeInstanceOf(BackupError);
-    expect(err.message).toMatch(/missing.*s1\/gone\.png/s);
-    expect(err.message).toMatch(/unexpected.*s1\/extra\.png/s);
+    expect(err.message).toMatch(/missing: s1\/gone\.png/);
+    expect(err.message).toMatch(/unexpected: s1\/extra\.png/);
   });
   it('refuses unsafe expected paths', async () => {
     await expect(
