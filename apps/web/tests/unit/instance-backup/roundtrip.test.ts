@@ -10,7 +10,7 @@ import { packDir, sha256File, unpackArchive } from '../../../src/lib/instance-ba
 import { countRows, listPublicTables, resetPublicSchema, withClient } from '../../../src/lib/instance-backup/db-checks';
 import { BackupError } from '../../../src/lib/instance-backup/errors';
 import { exportInstance } from '../../../src/lib/instance-backup/export';
-import { importInstance } from '../../../src/lib/instance-backup/import';
+import { importInstance, migrateDeploy } from '../../../src/lib/instance-backup/import';
 import { utcStamp } from '../../../src/lib/instance-backup/manifest';
 import { UNIT_TEST_DATABASE_URL, assertUnitTestDatabase } from '../support/db';
 import { createTestDesign, createTestProject, createTestScreen } from '../support/fixtures';
@@ -222,6 +222,59 @@ describe.skipIf(!target)('instance export/import round trip', () => {
     });
 
     await expect(importInto(offline)).rejects.toThrow(/^Import step 8 [\s\S]*Project: expected 2, got 1[\s\S]*--force/);
+  }, TIMEOUT);
+
+  it('fails when a table is missing, even for a live export', async () => {
+    await seed();
+    const exp = await exportSource();
+    const ghost = await repack(exp.file, async (dir) => {
+      const file = path.join(dir, 'manifest.json');
+      const m = JSON.parse(await fs.readFile(file, 'utf8'));
+      expect(m.liveExport).toBe(true);
+      m.rowCounts.GhostTable = 3;
+      await fs.writeFile(file, JSON.stringify(m));
+    });
+
+    await expect(importInto(ghost)).rejects.toThrow(
+      /^Import step 8 [\s\S]*GhostTable: expected 3, got table missing[\s\S]*--force/,
+    );
+  }, TIMEOUT);
+
+  it('--force refuses an unreadable dump before wiping the target', async () => {
+    await seed();
+    const exp = await exportSource();
+    await importInto(exp.file);
+    const before = await withClient(RESTORE_URL, countRows);
+    // A dump pg_restore cannot read (e.g. made by a newer pg_dump) but with a matching checksum.
+    const unreadable = await repack(exp.file, async (dir) => {
+      const dump = path.join(dir, 'db.dump');
+      await fs.writeFile(dump, 'PGDMP but not really a custom-format dump');
+      const file = path.join(dir, 'manifest.json');
+      const m = JSON.parse(await fs.readFile(file, 'utf8'));
+      m.dbDump = await sha256File(dump);
+      await fs.writeFile(file, JSON.stringify(m));
+    });
+
+    await expect(importInto(unreadable, { force: true })).rejects.toThrow(/^Import step 3 [\s\S]*pg_restore/);
+    expect(await withClient(RESTORE_URL, countRows)).toEqual(before);
+    expect(await fs.readdir(dstParent)).toEqual(['uploads']); // nothing moved aside
+  }, TIMEOUT);
+
+  it('writes the archive readable only by its owner', async () => {
+    await createTestProject();
+    const exp = await exportSource();
+    if (process.platform !== 'win32') expect((await fs.stat(exp.file)).mode & 0o777).toBe(0o600);
+  }, TIMEOUT);
+
+  it('runs prisma migrate deploy without pnpm on PATH', async () => {
+    const saved = process.env.PATH;
+    process.env.PATH = '';
+    try {
+      await migrateDeploy(webRoot, RESTORE_URL);
+    } finally {
+      process.env.PATH = saved;
+    }
+    expect(await restoreTables()).toContain('_prisma_migrations');
   }, TIMEOUT);
 
   it('runs prisma migrate deploy against the target database, not the process DATABASE_URL', async () => {

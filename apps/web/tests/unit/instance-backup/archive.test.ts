@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   assertSafeEntryPath,
@@ -13,6 +14,28 @@ import {
 import { BackupError } from '../../../src/lib/instance-backup/errors';
 
 const run = promisify(execFile);
+
+// Member names straight from the raw tar headers. A listing would not do: bsdtar folds
+// AppleDouble `._*` members back into their files, so they never show up in `tar -t`.
+function rawMemberNames(gz: Buffer): string[] {
+  const tarBytes = gunzipSync(gz);
+  const field = (b: Buffer, start: number, len: number) => {
+    const s = b.subarray(start, start + len).toString('utf8');
+    const nul = s.indexOf('\0');
+    return nul === -1 ? s : s.slice(0, nul);
+  };
+  const names: string[] = [];
+  for (let off = 0; off + 512 <= tarBytes.length; ) {
+    const header = tarBytes.subarray(off, off + 512);
+    if (header.every((b) => b === 0)) break;
+    const prefix = field(header, 345, 155);
+    const name = field(header, 0, 100);
+    names.push(prefix ? `${prefix}/${name}` : name);
+    const size = parseInt(field(header, 124, 12).trim() || '0', 8);
+    off += 512 + Math.ceil(size / 512) * 512;
+  }
+  return names;
+}
 
 async function exists(p: string): Promise<boolean> {
   try {
@@ -78,6 +101,25 @@ describe('archive pack/unpack', () => {
     for (const rel of ['manifest.json', 'uploads/s1/d1.png']) {
       expect(await sha256File(path.join(dest, rel))).toEqual(await sha256File(path.join(src, rel)));
     }
+  });
+
+  it('packs no AppleDouble ._* members, even for files with extended attributes', async () => {
+    const src = path.join(tmp, 'src');
+    const png = path.join(src, 'uploads', 's1', 'd1.png');
+    await fs.mkdir(path.dirname(png), { recursive: true });
+    await fs.writeFile(path.join(src, 'manifest.json'), '{}');
+    await fs.writeFile(png, Buffer.from([1, 2, 3, 4]));
+    // macOS tar writes a ._ member for every file and directory carrying an xattr; GNU tar
+    // then extracts those as real files and the import refuses them.
+    if (process.platform === 'darwin') {
+      for (const p of [png, path.dirname(png), src]) await run('xattr', ['-w', 'com.example.test', '1', p]);
+    }
+    const archive = path.join(tmp, 'x.tar.gz');
+    await packDir(src, archive);
+
+    const names = rawMemberNames(await fs.readFile(archive));
+    expect(names).toContain('./uploads/s1/d1.png');
+    expect(names.filter((n) => n.split('/').some((seg) => seg.startsWith('._')))).toEqual([]);
   });
 
   it('refuses an archive containing ../ before extracting', async () => {

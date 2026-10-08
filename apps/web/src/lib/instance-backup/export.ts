@@ -85,8 +85,9 @@ export async function exportInstance(o: ExportOptions): Promise<ExportResult> {
       };
       await fs.writeFile(path.join(staging, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
       await fs.mkdir(o.outDir, { recursive: true });
-      // Claim the name atomically so an existing backup is never overwritten.
-      await fs.writeFile(file, '', { flag: 'wx' }).catch((err: NodeJS.ErrnoException) => {
+      // Claim the name atomically so an existing backup is never overwritten. Owner-only: the
+      // archive holds login and OAuth tokens. tar truncates the file and keeps its mode.
+      await fs.writeFile(file, '', { flag: 'wx', mode: 0o600 }).catch((err: NodeJS.ErrnoException) => {
         if (err.code !== 'EEXIST') throw err;
         throw new BackupError(`${file} already exists. Move it away or wait a second, then retry.`);
       });

@@ -2,7 +2,8 @@
 // target checked before anything is changed. From step 6 on, a failure says what state the
 // target was left in and how to recover (usually: re-run with --force).
 import { execFile } from 'node:child_process';
-import { promises as fs } from 'node:fs';
+import { readFileSync, promises as fs } from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -19,7 +20,7 @@ import {
 import { BackupError, step } from './errors';
 import { installUploads, isEmptyDir, listImageFiles, missingDesignImages, moveAside, verifyImages } from './images';
 import { diffRowCounts, findUnknownMigrations, parseManifest, type Manifest } from './manifest';
-import { assertPgToolVersion, parseDatabaseUrl, runPgRestore, type PgTarget } from './pg-tools';
+import { assertDumpReadable, assertPgToolVersion, parseDatabaseUrl, runPgRestore, type PgTarget } from './pg-tools';
 
 const execFileAsync = promisify(execFile);
 
@@ -72,15 +73,31 @@ function describeCount(n: number | null): string {
   return n === null ? 'table missing' : String(n);
 }
 
-async function migrateDeploy(webRoot: string, databaseUrl: string): Promise<void> {
+/** The Prisma CLI's JS entry (package.json "bin") as installed for webRoot. Run with the current
+ * node binary rather than `pnpm exec`, which execFile cannot start on Windows (pnpm.cmd). */
+function prismaCliEntry(webRoot: string): string {
+  let pkgFile: string;
   try {
-    await execFileAsync('pnpm', ['exec', 'prisma', 'migrate', 'deploy'], {
+    pkgFile = createRequire(path.join(webRoot, 'package.json')).resolve('prisma/package.json');
+  } catch {
+    throw new BackupError(`the Prisma CLI is not installed under ${webRoot}. Run \`pnpm install --frozen-lockfile\` first.`);
+  }
+  const pkg = JSON.parse(readFileSync(pkgFile, 'utf8')) as { bin?: string | Record<string, string> };
+  const bin = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin?.prisma;
+  if (!bin) throw new BackupError(`${pkgFile} has no "bin" entry for prisma. Reinstall dependencies and retry.`);
+  return path.join(path.dirname(pkgFile), bin);
+}
+
+export async function migrateDeploy(webRoot: string, databaseUrl: string): Promise<void> {
+  const entry = prismaCliEntry(webRoot);
+  try {
+    await execFileAsync(process.execPath, [entry, 'migrate', 'deploy'], {
       cwd: webRoot,
       env: { ...process.env, DATABASE_URL: databaseUrl },
       maxBuffer: 16 * 1024 * 1024,
     });
   } catch (err) {
-    // Never err.message: it repeats the command line. Prisma reports on stderr, pnpm on stdout.
+    // Never err.message: it repeats the command line. Prisma reports on stderr, sometimes stdout.
     const e = err as { stderr?: string; stdout?: string; code?: unknown };
     const detail = (e.stderr ?? '').trim() || (e.stdout ?? '').trim() || `exit code ${String(e.code)}`;
     throw new BackupError(`\`prisma migrate deploy\` failed: ${detail}`);
@@ -115,11 +132,13 @@ export async function importInstance(o: ImportOptions): Promise<ImportResult> {
       }
     });
 
-    log('Import 3/12: checking the database and pg_restore version');
-    const conn = await step('Import step 3 (check database and pg_restore version)', async () => {
+    log('Import 3/12: checking the database, pg_restore version and that it can read the dump');
+    const conn = await step('Import step 3 (check database, pg_restore version and dump)', async () => {
       const parsed = parseDatabaseUrl(url);
       const server = await withClient(url, serverVersion);
       await assertPgToolVersion(o.pg, 'pg_restore', server.major);
+      // Catches e.g. a dump from a newer pg_dump before --force has wiped anything.
+      await assertDumpReadable(o.pg, parsed, path.join(staged, 'db.dump'), manifest.postgresServerVersion);
       return parsed;
     });
 
@@ -178,9 +197,15 @@ export async function importInstance(o: ImportOptions): Promise<ImportResult> {
 
     log('Import 8/12: comparing row counts');
     const rowCountWarnings = await modifying('Import step 8 (compare row counts)', async () => {
-      const lines = diffRowCounts(manifest.rowCounts, await withClient(url, countRows)).map(
-        (d) => `${d.table}: expected ${describeCount(d.expected)}, got ${describeCount(d.actual)}`,
-      );
+      const diffs = diffRowCounts(manifest.rowCounts, await withClient(url, countRows));
+      const lines = diffs.map((d) => `${d.table}: expected ${describeCount(d.expected)}, got ${describeCount(d.actual)}`);
+      // A live export explains changed counts, never a table present on only one side.
+      const tableMismatch = diffs.some((d) => d.expected === null || d.actual === null);
+      if (tableMismatch) {
+        throw new BackupError(
+          `the tables differ from the manifest:\n${lines.join('\n')}\nThe restore is incomplete; check the backup file.`,
+        );
+      }
       if (lines.length > 0 && !manifest.liveExport) {
         throw new BackupError(
           `row counts differ from the manifest, and the backup was taken with the app stopped:\n${lines.join('\n')}\nThe restore is incomplete; check the backup file.`,

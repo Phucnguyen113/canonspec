@@ -31,9 +31,9 @@ export function assertSafeEntryPath(entry: string): void {
   if (entry.split(/[/\\]/).includes('..')) reject('parent directory segment');
 }
 
-async function runTar(args: string[], step: string): Promise<string> {
+async function runTar(args: string[], step: string, env?: NodeJS.ProcessEnv): Promise<string> {
   try {
-    const { stdout } = await execFileAsync('tar', args, { maxBuffer: 256 * 1024 * 1024 });
+    const { stdout } = await execFileAsync('tar', args, { maxBuffer: 256 * 1024 * 1024, env });
     return stdout;
   } catch (err) {
     const e = err as { stderr?: string; message?: string };
@@ -43,7 +43,9 @@ async function runTar(args: string[], step: string): Promise<string> {
 }
 
 export async function packDir(dir: string, outFile: string): Promise<void> {
-  await runTar(['-czf', outFile, '-C', dir, '.'], 'creation');
+  // COPYFILE_DISABLE stops macOS tar from adding AppleDouble `._*` members for files with
+  // extended attributes; GNU tar would extract those as real files and the import refuses them.
+  await runTar(['-czf', outFile, '-C', dir, '.'], 'creation', { ...process.env, COPYFILE_DISABLE: '1' });
 }
 
 export async function unpackArchive(file: string, destDir: string): Promise<void> {

@@ -132,6 +132,34 @@ export async function runPgDump(target: PgTarget, conn: DbConn, outFile: string)
   }
 }
 
+/** Reads the dump's table of contents (`pg_restore --list`), so a dump this pg_restore cannot
+ * read (corrupt, or made by a newer pg_dump) fails before the target is touched. */
+export async function assertDumpReadable(
+  target: PgTarget,
+  conn: DbConn,
+  dumpFile: string,
+  sourceServerVersion?: string,
+): Promise<void> {
+  const madeBy = sourceServerVersion ? ` (the backup was made from PostgreSQL ${sourceServerVersion})` : '';
+  const unreadable = (err: unknown): never => {
+    throw new BackupError(
+      `pg_restore cannot read db.dump (${err instanceof Error ? err.message : String(err)}). Nothing was changed. ` +
+        `Use a pg_restore at least as new as the pg_dump that made the backup${madeBy}, then retry.`,
+    );
+  };
+  if (target.mode === 'local') {
+    await run('pg_restore', ['--list', dumpFile]).catch(unreadable);
+    return;
+  }
+  const inner = dockerPath();
+  try {
+    await run('docker', ['cp', dumpFile, `${target.container}:${inner}`]);
+    await dockerExec(target.container, conn, ['pg_restore', '--list', inner]).catch(unreadable);
+  } finally {
+    await run('docker', ['exec', target.container, 'rm', '-f', inner]).catch(() => undefined);
+  }
+}
+
 export async function runPgRestore(target: PgTarget, conn: DbConn, dumpFile: string): Promise<void> {
   if (target.mode === 'local') {
     await run('pg_restore', [...RESTORE_FLAGS, `--dbname=${passwordlessUrl(conn.cleanUrl)}`, dumpFile], { PGPASSWORD: conn.password });
