@@ -47,10 +47,14 @@ export function parseManifest(json: string): Manifest {
   return parsed.data;
 }
 
-// UTC so archives from different machines sort and compare consistently.
-export function backupFileName(now: Date): string {
+// UTC so archives and moved-aside directories from different machines sort consistently.
+export function utcStamp(now: Date): string {
   const s = now.toISOString(); // 2026-10-08T06:05:09.000Z
-  return `screenspec-backup-${s.slice(0, 10).replaceAll('-', '')}-${s.slice(11, 19).replaceAll(':', '')}.tar.gz`;
+  return `${s.slice(0, 10).replaceAll('-', '')}-${s.slice(11, 19).replaceAll(':', '')}`;
+}
+
+export function backupFileName(now: Date): string {
+  return `screenspec-backup-${utcStamp(now)}.tar.gz`;
 }
 
 // Migrations the backup has but this code lacks mean the backup is from a newer release;
