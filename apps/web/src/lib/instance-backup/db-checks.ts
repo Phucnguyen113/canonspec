@@ -7,8 +7,8 @@ export type Client = pg.Client;
 
 export async function withClient<T>(url: string, fn: (c: Client) => Promise<T>): Promise<T> {
   const client = new pg.Client({ connectionString: parseDatabaseUrl(url).cleanUrl });
-  await client.connect();
   try {
+    await client.connect();
     return await fn(client);
   } finally {
     await client.end();

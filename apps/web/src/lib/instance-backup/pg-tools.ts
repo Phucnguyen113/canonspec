@@ -17,15 +17,24 @@ export function parseDatabaseUrl(url: string): DbConn {
   } catch {
     throw new BackupError('DATABASE_URL is not a valid URL. Fix DATABASE_URL and retry.');
   }
-  const database = decodeURIComponent(u.pathname.replace(/^\//, ''));
-  if (!u.username || !database) {
+  let database: string;
+  let user: string;
+  let password: string;
+  try {
+    database = decodeURIComponent(u.pathname.replace(/^\//, ''));
+    user = decodeURIComponent(u.username);
+    password = decodeURIComponent(u.password);
+  } catch {
+    throw new BackupError('DATABASE_URL contains a malformed percent-escape. Fix DATABASE_URL and retry.');
+  }
+  if (!user || !database) {
     throw new BackupError('DATABASE_URL must include a user and a database name. Fix DATABASE_URL and retry.');
   }
   const auth = u.password ? `${u.username}:${u.password}` : u.username;
   return {
     cleanUrl: `${u.protocol}//${auth}@${u.host}${u.pathname}`,
-    user: decodeURIComponent(u.username),
-    password: decodeURIComponent(u.password),
+    user,
+    password,
     database,
   };
 }
@@ -38,7 +47,28 @@ export function parsePgToolMajor(versionOutput: string): number {
 
 type Run = { stdout: string; stderr: string };
 
-function run(cmd: string, args: string[], env?: Record<string, string>): Promise<Run> {
+/** Builds the operator-facing failure. Never uses err.message: execFile puts the full command
+ * line in it, and a local-mode URL argument could carry credentials. */
+export function formatToolFailure(
+  label: string,
+  err: { code?: unknown; signal?: unknown },
+  stderr: string,
+): BackupError {
+  if (err.code === 'ENOENT') {
+    return label === 'docker'
+      ? new BackupError('`docker` was not found on PATH. Install Docker or fix PATH, then retry.')
+      : new BackupError(`\`${label}\` was not found on PATH. ${DOCKER_HINT}`);
+  }
+  const text = stderr.trim();
+  if (label === 'docker' && /No such container/i.test(text)) {
+    return new BackupError(`Docker container not found: ${text}. List running containers with \`docker ps\`.`);
+  }
+  const detail = text || (err.signal ? `killed by signal ${String(err.signal)}` : `exit code ${String(err.code)}`);
+  return new BackupError(`\`${label}\` failed: ${detail}`);
+}
+
+/** `label` names the tool in errors (pg_dump even when it runs via docker exec). */
+function run(cmd: string, args: string[], env?: Record<string, string>, label = cmd): Promise<Run> {
   return new Promise((resolve, reject) => {
     execFile(
       cmd,
@@ -46,18 +76,17 @@ function run(cmd: string, args: string[], env?: Record<string, string>): Promise
       { maxBuffer: MAX_BUFFER, env: env ? { ...process.env, ...env } : process.env },
       (err, stdout, stderr) => {
         if (!err) return resolve({ stdout, stderr });
-        const code = (err as NodeJS.ErrnoException).code;
-        if (code === 'ENOENT') {
-          return reject(new BackupError(`\`${cmd}\` was not found on PATH. ${DOCKER_HINT}`));
-        }
-        const detail = String(stderr).trim() || err.message;
-        if (cmd === 'docker' && /No such container/i.test(detail)) {
-          return reject(new BackupError(`Docker container not found: ${detail}. List running containers with \`docker ps\`.`));
-        }
-        reject(new BackupError(`\`${cmd} ${args[0] ?? ''}\` failed: ${detail}`));
+        reject(formatToolFailure(label, err as NodeJS.ErrnoException, String(stderr)));
       },
     );
   });
+}
+
+/** The connection URL without its password; the password travels in PGPASSWORD instead. */
+export function passwordlessUrl(cleanUrl: string): string {
+  const u = new URL(cleanUrl);
+  u.password = '';
+  return u.toString();
 }
 
 export async function assertPgToolVersion(
@@ -67,7 +96,7 @@ export async function assertPgToolVersion(
 ): Promise<void> {
   const { stdout } =
     target.mode === 'docker'
-      ? await run('docker', ['exec', target.container, tool, '--version'])
+      ? await run('docker', ['exec', target.container, tool, '--version'], undefined, tool)
       : await run(tool, ['--version']);
   const major = parsePgToolMajor(stdout);
   if (major < serverMajor) {
@@ -86,12 +115,12 @@ function dockerPath(): string {
 }
 
 async function dockerExec(container: string, conn: DbConn, args: string[]): Promise<void> {
-  await run('docker', ['exec', '-e', 'PGPASSWORD', container, ...args], { PGPASSWORD: conn.password });
+  await run('docker', ['exec', '-e', 'PGPASSWORD', container, ...args], { PGPASSWORD: conn.password }, args[0]);
 }
 
 export async function runPgDump(target: PgTarget, conn: DbConn, outFile: string): Promise<void> {
   if (target.mode === 'local') {
-    await run('pg_dump', [...DUMP_FLAGS, '-f', outFile, `--dbname=${conn.cleanUrl}`]);
+    await run('pg_dump', [...DUMP_FLAGS, '-f', outFile, `--dbname=${passwordlessUrl(conn.cleanUrl)}`], { PGPASSWORD: conn.password });
     return;
   }
   const inner = dockerPath();
@@ -105,7 +134,7 @@ export async function runPgDump(target: PgTarget, conn: DbConn, outFile: string)
 
 export async function runPgRestore(target: PgTarget, conn: DbConn, dumpFile: string): Promise<void> {
   if (target.mode === 'local') {
-    await run('pg_restore', [...RESTORE_FLAGS, `--dbname=${conn.cleanUrl}`, dumpFile]);
+    await run('pg_restore', [...RESTORE_FLAGS, `--dbname=${passwordlessUrl(conn.cleanUrl)}`, dumpFile], { PGPASSWORD: conn.password });
     return;
   }
   const inner = dockerPath();
