@@ -8,9 +8,12 @@
 //                                                                  # move the existing uploads/ aside (kept, not deleted)
 //
 // Run it INSTEAD of `prisma migrate deploy` on a new server; newer migrations are applied at the end.
+// A relative archive path resolves from the directory pnpm was invoked in (the repo root when
+// using the root alias), not apps/web.
 // Never prints DATABASE_URL or any password. Use `docker ps` to find the container name.
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { loadWebEnv, resolveFromInvocation } from '../src/lib/instance-backup/cli';
 import { BackupError } from '../src/lib/instance-backup/errors';
 import { POST_IMPORT_CHECKLIST, importInstance } from '../src/lib/instance-backup/import';
 import { uploadsRoot } from '../src/lib/uploads-path';
@@ -37,12 +40,12 @@ async function main() {
       return;
     }
     const webRoot = path.join(import.meta.dirname, '..');
-    process.loadEnvFile(path.join(webRoot, '.env'));
+    loadWebEnv(path.join(webRoot, '.env'));
     const databaseUrl = process.env.DATABASE_URL;
     if (!databaseUrl) throw new BackupError('DATABASE_URL is not set. Put it in apps/web/.env and retry.');
     const container = values['docker-container'];
     const result = await importInstance({
-      archive: path.resolve(archive),
+      archive: resolveFromInvocation(archive),
       databaseUrl,
       uploadsRoot: uploadsRoot(),
       migrationsDir: path.join(webRoot, 'prisma', 'migrations'),

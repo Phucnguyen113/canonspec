@@ -2,20 +2,24 @@
 // screenspec-backup-YYYYMMDD-HHmmss.tar.gz holding the database dump and every design image.
 //
 // Usage (from the repo root, with apps/web/.env in place):
-//   pnpm instance:export                                          # archive goes to the current directory
+//   pnpm instance:export                                          # archive goes to the directory pnpm was run from
 //   pnpm instance:export --out /backups                           # archive goes to /backups
+//
+// Relative paths resolve from the directory pnpm was invoked in (the repo root when using the
+// root alias), not apps/web.
 //   pnpm instance:export --docker-container <name>                # run pg_dump inside the Postgres container
 //
 // Stop the app first for an exact snapshot; a running app can add rows or images mid-export.
 // Never prints DATABASE_URL or any password. Use `docker ps` to find the container name.
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { loadWebEnv, resolveFromInvocation } from '../src/lib/instance-backup/cli';
 import { BackupError } from '../src/lib/instance-backup/errors';
 import { exportInstance } from '../src/lib/instance-backup/export';
 import { uploadsRoot } from '../src/lib/uploads-path';
 
 const USAGE = `Usage: pnpm instance:export [--out <dir>] [--docker-container <name>]
-  --out <dir>                 directory for the archive (default: current directory)
+  --out <dir>                 directory for the archive (default: the directory pnpm was run from)
   --docker-container <name>   run pg_dump inside this Postgres container (see \`docker ps\`)`;
 
 async function main() {
@@ -32,14 +36,14 @@ async function main() {
       process.exitCode = 1;
       return;
     }
-    process.loadEnvFile(path.join(import.meta.dirname, '..', '.env'));
+    loadWebEnv(path.join(import.meta.dirname, '..', '.env'));
     const databaseUrl = process.env.DATABASE_URL;
     if (!databaseUrl) throw new BackupError('DATABASE_URL is not set. Put it in apps/web/.env and retry.');
     const container = values['docker-container'];
     const result = await exportInstance({
       databaseUrl,
       uploadsRoot: uploadsRoot(),
-      outDir: path.resolve(values.out ?? process.cwd()),
+      outDir: resolveFromInvocation(values.out),
       pg: container ? { mode: 'docker', container } : { mode: 'local' },
       log: (m) => console.log(m),
     });
