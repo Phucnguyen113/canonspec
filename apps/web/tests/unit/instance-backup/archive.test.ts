@@ -109,6 +109,56 @@ describe('archive pack/unpack', () => {
     const dest = path.join(tmp, 'dest');
     await fs.mkdir(dest);
     await expect(unpackArchive(archive, dest)).rejects.toThrow(BackupError);
+    expect(await fs.readdir(dest)).toEqual([]);
+  });
+
+  it('refuses symlink-then-traverse without writing outside destDir', async () => {
+    const outside = path.join(tmp, 'outside');
+    const stage1 = path.join(tmp, 'stage1');
+    const stage2 = path.join(tmp, 'stage2');
+    await fs.mkdir(outside);
+    await fs.mkdir(stage1);
+    await fs.mkdir(path.join(stage2, 'link'), { recursive: true });
+    await fs.symlink(outside, path.join(stage1, 'link'));
+    await fs.writeFile(path.join(stage2, 'link', 'pwned.txt'), 'x');
+    // Append to an uncompressed tar (.gz cannot be appended to), then gzip it.
+    const plain = path.join(tmp, 'trav.tar');
+    await run('tar', ['-cf', plain, '-C', stage1, 'link']);
+    await run('tar', ['-rf', plain, '-C', stage2, 'link/pwned.txt']);
+    await run('gzip', [plain]);
+    const archive = `${plain}.gz`;
+    const listing = (await run('tar', ['-tzf', archive])).stdout.split('\n');
+    expect(listing).toContain('link/pwned.txt');
+
+    const dest = path.join(tmp, 'dest');
+    await fs.mkdir(dest);
+    await expect(unpackArchive(archive, dest)).rejects.toThrow(BackupError);
+    expect(await fs.readdir(outside)).toEqual([]);
+    expect(await fs.readdir(dest)).toEqual([]);
+  });
+
+  it('refuses a hardlink member before extracting', async () => {
+    const src = path.join(tmp, 'src');
+    await fs.mkdir(src);
+    await fs.writeFile(path.join(src, 'a.txt'), 'a');
+    await fs.link(path.join(src, 'a.txt'), path.join(src, 'b.txt'));
+    const archive = path.join(tmp, 'hard.tar.gz');
+    await packDir(src, archive);
+    const verbose = (await run('tar', ['-tvzf', archive])).stdout.split('\n');
+    expect(verbose.some((l) => l.startsWith('h'))).toBe(true);
+
+    const dest = path.join(tmp, 'dest');
+    await fs.mkdir(dest);
+    await expect(unpackArchive(archive, dest)).rejects.toThrow(BackupError);
+    expect(await fs.readdir(dest)).toEqual([]);
+  });
+
+  it('includes tar stderr in the error message', async () => {
+    const dest = path.join(tmp, 'dest');
+    await fs.mkdir(dest);
+    await expect(unpackArchive(path.join(tmp, 'missing.tar.gz'), dest)).rejects.toThrow(
+      /missing\.tar\.gz/,
+    );
   });
 
   it('fails with BackupError for a non-archive file', async () => {

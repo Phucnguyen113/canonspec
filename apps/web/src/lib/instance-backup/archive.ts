@@ -53,6 +53,19 @@ export async function unpackArchive(file: string, destDir: string): Promise<void
     assertSafeEntryPath(line.startsWith('./') ? line.slice(2) || './' : line);
   }
 
+  // Verbose listing: the first char of each line is the member type (same in GNU tar and bsdtar).
+  // Only regular files ('-') and directories ('d') are allowed; symlinks, hardlinks, devices
+  // and fifos are refused before anything is extracted.
+  const verbose = await runTar(['-tvzf', file], 'listing');
+  for (const line of verbose.split('\n')) {
+    if (line === '') continue;
+    if (line[0] !== '-' && line[0] !== 'd') {
+      throw new BackupError(
+        `Archive contains a non-regular member (symlink, hardlink or special file): ${line}. The file is not a valid backup; do not import it.`,
+      );
+    }
+  }
+
   await runTar(['-xzf', file, '-C', destDir, '--no-same-owner'], 'extraction');
 
   // If this throws, destDir may hold partially extracted files; callers always extract
