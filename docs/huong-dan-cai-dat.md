@@ -319,28 +319,36 @@ nên hãy nhờ developer nếu bạn cần:
 
 ## 10. Chuyển dữ liệu sang máy khác
 
-Dùng khi bạn muốn mang toàn bộ dữ liệu (nội dung và ảnh thiết kế) từ máy này sang máy khác. Làm theo thứ tự:
+Dùng khi bạn muốn mang toàn bộ dữ liệu (nội dung và ảnh thiết kế) từ máy này sang máy khác. Làm theo thứ tự.
+
+Trước khi bắt đầu:
+
+- **Tên container cơ sở dữ liệu:** chạy `docker compose ps` ở thư mục code và chép tên dòng cơ sở dữ liệu (dòng kết thúc bằng `-postgres-1`, xem bảng ở mục 3). Các lệnh bên dưới dùng `x-frame-spec-postgres-1`; nếu máy bạn hiện tên khác thì thay bằng tên đó.
+- **Dung lượng trống:** cần khoảng **3 lần** dung lượng thư mục `apps/web/uploads` cộng thêm phần cơ sở dữ liệu, trên cả hai máy. Nếu ổ chứa thư mục tạm bị chật, trên macOS có thể chạy lệnh với `TMPDIR=<thư mục ở ổ khác>` đặt phía trước (Windows dùng thư mục trong biến `TEMP`).
+- **File backup là dữ liệu nhạy cảm:** nó chứa toàn bộ dữ liệu, kể cả phiên đăng nhập và token GitHub/Figma của mọi người. Đừng gửi cho người khác hay để ở thư mục chia sẻ công khai, và **xóa file** sau khi chuyển xong.
 
 **Trên máy cũ**
 
 1. Tắt app (nhấn `Ctrl + C` trong cửa sổ đang chạy app). Docker Desktop vẫn để mở.
-2. Mở dòng lệnh ở thư mục code, chạy (thay `screen-spec-postgres-1` bằng tên ở mục 3 nếu máy bạn khác):
+2. Mở dòng lệnh ở **thư mục gốc** của code (như mục 2), chạy:
 
 ```bash
-pnpm instance:export --docker-container screen-spec-postgres-1 --out ~/backups
+pnpm instance:export --docker-container x-frame-spec-postgres-1 --out backups
 ```
 
-3. Khi xong, dòng lệnh in ra đường dẫn một file tên `screenspec-backup-....tar.gz`. Chép file đó sang máy mới (USB, Google Drive, ...).
+3. Khi xong, dòng lệnh in ra đường dẫn một file tên `screenspec-backup-....tar.gz`, nằm trong thư mục `backups` bên trong thư mục code. Chép file đó sang máy mới (USB, Google Drive, ...).
 
 **Trên máy mới**
 
 1. Cài máy mới theo mục 1 đến mục 4. Ở mục 4, `FIGMA_TOKEN_ENCRYPTION_KEY` phải **giống hệt** máy cũ (nếu không thì token Figma đã lưu sẽ không dùng được); nên để `NEXTAUTH_SECRET` giống luôn.
-2. **Bỏ qua** mục 5 (không chạy lệnh tạo bảng). Thay vào đó chạy lệnh sau, thay `<đường dẫn file>` bằng nơi bạn để file backup:
+2. **Bỏ qua** mục 5 (không chạy lệnh tạo bảng). Thay vào đó, chép file backup vào **thư mục gốc** của code trên máy mới, rồi chạy lệnh sau ở thư mục đó, thay `screenspec-backup-....tar.gz` bằng tên file thật (gõ `screenspec-backup-` rồi bấm phím `Tab` để dòng lệnh tự điền tên):
 
 ```bash
-pnpm instance:import <đường dẫn file> --docker-container screen-spec-postgres-1
+pnpm instance:import screenspec-backup-....tar.gz --docker-container x-frame-spec-postgres-1
 ```
 
 3. Thấy dòng `Restore finished.` là xong. Chạy app như ở mục 6.
 
-Nếu lệnh báo "Re-run with --force" nghĩa là máy mới đã có sẵn dữ liệu. Chỉ khi bạn chắc chắn muốn ghi đè thì thêm `--force` vào cuối lệnh (ảnh cũ được đổi tên và giữ lại, không bị xóa).
+Nếu lệnh báo "Re-run with --force" nghĩa là máy mới đã có sẵn dữ liệu. Chỉ khi bạn chắc chắn muốn ghi đè thì thêm `--force` vào cuối lệnh (ảnh cũ được đổi tên thành thư mục `apps/web/uploads.bak-...` và giữ lại, không bị xóa).
+
+**Dọn dẹp:** khi đã kiểm tra máy mới chạy đúng, xóa file `screenspec-backup-....tar.gz` ở cả hai máy (và thư mục `backups` trên máy cũ), cùng các thư mục `apps/web/uploads.bak-...` nếu có.

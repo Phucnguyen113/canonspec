@@ -415,32 +415,44 @@ subpath itself changes.
 
 ## Migrating to a new server
 
-Moves the whole instance (database and design images) to another server. Both commands are run from the repo root, and the Postgres tools run inside the database container, so no local `pg_dump` is needed. Find the container name with `docker ps` (with the prod compose file it is typically `<dir>-postgres-1`).
+Moves the whole instance (database and design images) to another server. Both commands are run from the repo root, and the Postgres tools run inside the database container, so no local `pg_dump` is needed. Find the container name with `docker ps` (with the prod compose file it is typically `<dir>-postgres-1`). Relative paths (`--out`, the archive argument) resolve from the directory you ran `pnpm` in, which is the repo root when you use these root commands.
 
-1. **Old server:** stop the app so the snapshot is exact, then export.
+> **The archive is sensitive.** It holds the whole database, including users' login sessions and their GitHub/Figma access tokens. It is created readable only by its owner (mode `600`); keep it that way, never commit it (`screenspec-backup-*.tar.gz` is git-ignored), and delete every copy once the new server is verified.
+
+**Disk space.** Export and import each need free space of about 3× the size of `apps/web/uploads` plus the database dump: a staging copy in the system temp directory, the archive itself, and on import the extracted copy plus the new `uploads` directory (and, inside the Postgres container, a temporary copy of the dump in its `/tmp`). If the root disk is small, put the staging directory elsewhere with `TMPDIR=/bigdisk/tmp pnpm instance:export …` (same for the import) and point `--out` at a disk with room.
+
+1. **Old server:** the checkout must include these commands. Update the code and dependencies (no rebuild is needed to export), stop the app so the snapshot is exact, then export:
 
    ```bash
+   cd ~/<checkout-path>
+   git pull
+   pnpm install --frozen-lockfile
    sudo systemctl stop screen-spec
    pnpm instance:export --docker-container <name> --out ~/backups
    ```
 
    It prints the archive path (`screenspec-backup-YYYYMMDD-HHmmss.tar.gz`), size, image count and any warnings. If the app was still running it says so: rows or images written during the export may be missing.
 
+   If the old server has to stay in service after the export, `pnpm install` has changed the dependencies under its running build, so finish the update as in [Updating an existing deployment](#updating-an-existing-deployment) (migrations, `pnpm build`) before `sudo systemctl start screen-spec`.
+
 2. **Copy** the archive to the new server: `scp ~/backups/screenspec-backup-*.tar.gz new-server:~/`.
 
-3. **New server:** do sections 1 and 2 of this guide up to and including `.env`, with the **same** `FIGMA_TOKEN_ENCRYPTION_KEY` (saved Figma tokens cannot be decrypted otherwise) and, preferably, the same `NEXTAUTH_SECRET` (otherwise everyone is signed out). Start only the database container.
+3. **New server:** do [section 1](#1-database) up to and including [Create `apps/web/.env`](#create-appswebenv), and **skip** its `### Migrate` step. Use the **same** `FIGMA_TOKEN_ENCRYPTION_KEY` as the old server (saved Figma tokens cannot be decrypted otherwise) and, preferably, the same `NEXTAUTH_SECRET` (otherwise everyone is signed out). At this point only the database container is running.
 
-4. **Instead of** `prisma migrate deploy`, restore the archive. The target must be empty (fresh database, no `apps/web/uploads`); newer migrations in this checkout are applied at the end.
+4. **Instead of** `prisma migrate deploy`, restore the archive. The target must be empty (fresh database, no `apps/web/uploads`); newer migrations in this checkout are applied at the end. Run it as the user the app runs as (the `User=` of the systemd unit in section 2, e.g. `deploy`), **not** with `sudo` or as root, so the app can write to the restored `apps/web/uploads`:
 
    ```bash
+   cd ~/<checkout-path>
    pnpm instance:import ~/screenspec-backup-*.tar.gz --docker-container <name>
    ```
 
-   If the target is not empty (for example a re-run after a failure), add `--force`: it resets the database schema and moves the existing `uploads/` aside (renamed, not deleted; the new name is printed).
+   If the target is not empty (for example a re-run after a failure), add `--force`: it resets the database schema and moves the existing `uploads/` aside to `apps/web/uploads.bak-<timestamp>` (renamed, not deleted; the new name is printed).
 
-5. Build and start (`pnpm build`, then `sudo systemctl start screen-spec`).
+5. Continue with [sections 2](#2-build-and-run-the-app), [3](#3-nginx) and [4](#4-verify) exactly as for a fresh install: build, create and start the systemd unit, configure nginx, and verify.
 
 6. If the domain changed: update the nginx server name and certificate, the GitHub OAuth App callback URL, `NEXTAUTH_URL`, `MCP_ALLOWED_HOSTS`, and rebuild the Figma plugin with the new `FIGMA_PLUGIN_SERVER_URL`. The import prints this checklist when it finishes.
+
+7. **Clean up** once the new server is verified: delete any `apps/web/uploads.bak-*` directories left by `--force`, and the archive on both servers (`~/backups/screenspec-backup-*.tar.gz` on the old one, `~/screenspec-backup-*.tar.gz` on the new one).
 
 ## Rollback
 
