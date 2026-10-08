@@ -83,7 +83,8 @@ export async function verifyImages(root: string, expected: ManifestFile[]): Prom
   );
 }
 
-async function isEmptyDir(p: string): Promise<boolean | null> {
+// null when p does not exist; false when it is a non-directory or a directory with entries.
+export async function isEmptyDir(p: string): Promise<boolean | null> {
   let st;
   try {
     st = await fs.lstat(p);
