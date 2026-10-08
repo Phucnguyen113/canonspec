@@ -413,6 +413,35 @@ If `ALLOWED_GITHUB_LOGINS` is still set when the new build starts, the app logs 
 nginx config doesn't need touching for an app-only update. Only redo the nginx section if the
 subpath itself changes.
 
+## Migrating to a new server
+
+Moves the whole instance (database and design images) to another server. Both commands are run from the repo root, and the Postgres tools run inside the database container, so no local `pg_dump` is needed. Find the container name with `docker ps` (with the prod compose file it is typically `<dir>-postgres-1`).
+
+1. **Old server:** stop the app so the snapshot is exact, then export.
+
+   ```bash
+   sudo systemctl stop screen-spec
+   pnpm instance:export --docker-container <name> --out ~/backups
+   ```
+
+   It prints the archive path (`screenspec-backup-YYYYMMDD-HHmmss.tar.gz`), size, image count and any warnings. If the app was still running it says so: rows or images written during the export may be missing.
+
+2. **Copy** the archive to the new server: `scp ~/backups/screenspec-backup-*.tar.gz new-server:~/`.
+
+3. **New server:** do sections 1 and 2 of this guide up to and including `.env`, with the **same** `FIGMA_TOKEN_ENCRYPTION_KEY` (saved Figma tokens cannot be decrypted otherwise) and, preferably, the same `NEXTAUTH_SECRET` (otherwise everyone is signed out). Start only the database container.
+
+4. **Instead of** `prisma migrate deploy`, restore the archive. The target must be empty (fresh database, no `apps/web/uploads`); newer migrations in this checkout are applied at the end.
+
+   ```bash
+   pnpm instance:import ~/screenspec-backup-*.tar.gz --docker-container <name>
+   ```
+
+   If the target is not empty (for example a re-run after a failure), add `--force`: it resets the database schema and moves the existing `uploads/` aside (renamed, not deleted; the new name is printed).
+
+5. Build and start (`pnpm build`, then `sudo systemctl start screen-spec`).
+
+6. If the domain changed: update the nginx server name and certificate, the GitHub OAuth App callback URL, `NEXTAUTH_URL`, `MCP_ALLOWED_HOSTS`, and rebuild the Figma plugin with the new `FIGMA_PLUGIN_SERVER_URL`. The import prints this checklist when it finishes.
+
 ## Rollback
 
 - **App misbehaving:** `sudo systemctl stop screen-spec` — the other app and nginx are

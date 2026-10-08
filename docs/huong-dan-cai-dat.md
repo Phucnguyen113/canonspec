@@ -314,3 +314,33 @@ nên hãy nhờ developer nếu bạn cần:
 - **Đăng nhập bằng GitHub thật** (thay cho `ALLOW_DEV_AUTH_FALLBACK`): cần tạo GitHub OAuth App
   và khai danh sách người được phép vào. Xem mục **3. Configure environment variables** trong
   `docs/getting-started.md`.
+
+---
+
+## 10. Chuyển dữ liệu sang máy khác
+
+Dùng khi bạn muốn mang toàn bộ dữ liệu (nội dung và ảnh thiết kế) từ máy này sang máy khác. Làm theo thứ tự:
+
+**Trên máy cũ**
+
+1. Tắt app (nhấn `Ctrl + C` trong cửa sổ đang chạy app). Docker Desktop vẫn để mở.
+2. Mở dòng lệnh ở thư mục code, chạy (thay `screen-spec-postgres-1` bằng tên ở mục 3 nếu máy bạn khác):
+
+```bash
+pnpm instance:export --docker-container screen-spec-postgres-1 --out ~/backups
+```
+
+3. Khi xong, dòng lệnh in ra đường dẫn một file tên `screenspec-backup-....tar.gz`. Chép file đó sang máy mới (USB, Google Drive, ...).
+
+**Trên máy mới**
+
+1. Cài máy mới theo mục 1 đến mục 4. Ở mục 4, `FIGMA_TOKEN_ENCRYPTION_KEY` phải **giống hệt** máy cũ (nếu không thì token Figma đã lưu sẽ không dùng được); nên để `NEXTAUTH_SECRET` giống luôn.
+2. **Bỏ qua** mục 5 (không chạy lệnh tạo bảng). Thay vào đó chạy lệnh sau, thay `<đường dẫn file>` bằng nơi bạn để file backup:
+
+```bash
+pnpm instance:import <đường dẫn file> --docker-container screen-spec-postgres-1
+```
+
+3. Thấy dòng `Restore finished.` là xong. Chạy app như ở mục 6.
+
+Nếu lệnh báo "Re-run with --force" nghĩa là máy mới đã có sẵn dữ liệu. Chỉ khi bạn chắc chắn muốn ghi đè thì thêm `--force` vào cuối lệnh (ảnh cũ được đổi tên và giữ lại, không bị xóa).
