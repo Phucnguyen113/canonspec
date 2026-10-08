@@ -1,0 +1,661 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Project {
+  id              String               @id @default(cuid())
+  name            String
+  isoCerts        String?
+  // The languages spec content may be written in for this project. Ordered: this is display
+  // order for spec input fields, export columns and the viewer's language switcher, as each of
+  // those is moved off the old hardcoded vi/en/ja. Nothing but the settings page reads it yet.
+  //
+  // A scalar list rather than `Json` because these are plain codes, not a shaped object like
+  // `bbox`/`driftSummary`: Postgres keeps the order, and readers need none of the
+  // `as unknown as` casting every Json column here pays for. Values are always codes from
+  // packages/shared SPEC_LANGUAGES; the display label lives there too, never in this row, so
+  // one project cannot disagree with another about what "ja" is called.
+  //
+  // Removing a code here never deletes content. That holds trivially today -- nothing writes
+  // `Loc` from this list yet -- and stays true by design once `Loc` goes partial: the dropped
+  // key simply stays in the JSON, unread, and is visible again if the language is re-added.
+  languages       String[]             @default(["vi", "en", "ja"])
+  // The language that will decide whether a spec item is finished, with every other configured
+  // language optional and blocking nothing -- see
+  // docs/adr/0002-hoan-thanh-bien-soan-tach-khoi-do-phu-dich.md. `completeness.ts` still
+  // demands all of vi/en/ja until that split ships, so setting this has no effect yet.
+  // Always a member of `languages`: enforced in validateProjectLanguages, since no FK can
+  // express it.
+  primaryLanguage String               @default("vi")
+  screens         Screen[]
+  sharedSpecs     SharedSpec[]
+  memberGrants    ProjectMemberGrant[]
+  teamGrants      ProjectTeamGrant[]
+  createdAt       DateTime             @default(now())
+  overview        ProjectOverview?
+  flows           Flow[]
+}
+
+// A user's direct access to one project (2026-10-02-organization-teams-design, phase 1).
+// `roles` holds only grantable roles (packages/shared GRANTABLE_ROLES); an empty list means
+// viewer only -- `viewer` is implied by the row existing and is never stored. Validated on
+// every write (normalizeGrantRoles); no constraint can express it. A scalar list for the same
+// reason as Project.languages: plain codes, no Json casting.
+model ProjectMemberGrant {
+  projectId String
+  userId    String
+  roles     String[] @default([])
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, userId])
+  @@index([userId])
+}
+
+// Cross-screen reusable spec content, cấp Project (2026-08-29-shared-spec-reuse). Fan-out on
+// write, not resolve-on-read: `Spec.logic` stays the non-nullable source of truth every
+// reader (buildBundle, viewer, export, MCP, agent-spec) already trusts, and `updateSharedSpec`
+// copies `logic` out to every linked `Spec` row in one transaction instead of readers needing
+// to know how to resolve a link. `updatedAt` doubles as an optimistic-lock version for MCP's
+// `expectedSharedSpecVersion` (Phase 7). `name` is a plain `String`, not `Loc` -- unlike
+// `Section.name`, this label never reaches SpecBundle/the customer, it only helps an author
+// pick the right shared spec in the authoring UI.
+model SharedSpec {
+  id        String   @id @default(cuid())
+  projectId String
+  code      String // "CS-01" -- auto-generated, increasing per project
+  name      String
+  logic     Json // Loc: {vi,en,ja} -- the content that actually reaches SpecBundle, via each linked Spec.logic
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  specs     Spec[]
+
+  @@unique([projectId, code])
+  @@index([projectId])
+}
+
+model ProjectOverview {
+  id        String                 @id @default(cuid())
+  projectId String                 @unique
+  // Loc markdown, may contain spec refs. Created lazily the first time someone opens the
+  // overview editor: no row means "no overview yet", never an error.
+  body      Json                   @default("{}")
+  status    String                 @default("draft")
+  actors    Actor[]
+  events    NarrativeReviewEvent[]
+  project   Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model Actor {
+  id          String          @id @default(cuid())
+  overviewId  String
+  name        Json // Loc
+  description Json            @default("{}") // Loc, optional content
+  order       Int
+  steps       FlowStepActor[]
+  overview    ProjectOverview @relation(fields: [overviewId], references: [id], onDelete: Cascade)
+
+  @@index([overviewId])
+}
+
+model Flow {
+  id        String                 @id @default(cuid())
+  projectId String
+  code      String // "FL-01": max+1, never reused -- same rule as SharedSpec.code
+  name      Json // Loc
+  purpose   Json                   @default("{}") // Loc markdown
+  status    String                 @default("draft")
+  order     Int
+  steps     FlowStep[]
+  events    NarrativeReviewEvent[]
+  project   Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, code])
+  @@index([projectId])
+}
+
+model FlowStep {
+  id          String  @id @default(cuid())
+  flowId      String
+  order       Int
+  // Step kind is derived, never stored: title != null -> external step; else screenId != null
+  // -> screen step; else broken (its screen was deleted). See flowStepKind in packages/shared.
+  screenId    String?
+  designId    String?
+  title       Json? // Loc; present <=> external step
+  targetLabel String? // last known "<screenId> <name>", shown once the step is broken
+  note        Json    @default("{}") // Loc markdown
+  flow        Flow    @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  screen      Screen? @relation(fields: [screenId], references: [id], onDelete: SetNull)
+  design      Design? @relation(fields: [designId], references: [id], onDelete: SetNull)
+  // The product users (Actors) acting in this step: 0..n. Unordered -- read in Actor.order.
+  actors      FlowStepActor[]
+
+  @@index([flowId])
+  @@index([screenId])
+}
+
+// A step's actors. Deleting the step or the actor drops the link. Both FKs cascade on purpose: a
+// RESTRICT on `actor` broke deleting a project/overview once any step had a user (Postgres checks
+// RESTRICT immediately, mid-cascade, before Flow -> FlowStep reaches the links). Refusing to delete
+// an actor still used by steps is deleteActorCore's job (in-use count under the overview lock).
+model FlowStepActor {
+  stepId  String
+  actorId String
+  step    FlowStep @relation(fields: [stepId], references: [id], onDelete: Cascade)
+  actor   Actor    @relation(fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@id([stepId, actorId])
+  @@index([actorId])
+}
+
+model NarrativeReviewEvent {
+  id         String           @id @default(cuid())
+  // Exactly one of flowId / overviewId is set: CHECK constraint in the migration SQL.
+  flowId     String?
+  overviewId String?
+  actorId    String // the User who acted -- not a business Actor
+  action     String // submit | approve | reject | reopen
+  note       String?
+  createdAt  DateTime         @default(now())
+  flow       Flow?            @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  overview   ProjectOverview? @relation(fields: [overviewId], references: [id], onDelete: Cascade)
+  actor      User             @relation(fields: [actorId], references: [id])
+
+  @@index([flowId])
+  @@index([overviewId])
+}
+
+model Screen {
+  id           String        @id @default(cuid())
+  projectId    String
+  screenId     String // "Ad_CL_001"
+  name         String
+  featureId    String?
+  description  String?
+  designUrl    String? // default URL prefilled for the first design import
+  version      String?
+  issueDate    DateTime?
+  status       String        @default("draft")
+  sections     Section[]
+  nodes        Node[]
+  designs      Design[]
+  reviewEvents ReviewEvent[]
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  flowSteps    FlowStep[]
+
+  @@unique([projectId, screenId])
+}
+
+// Review-gate transition log (Phase 5, 2026-08-13-audit-collaboration) -- one row per
+// submit/approve/reject/reopen, written in the same conditional-write transaction as the
+// Screen.status change (see lib/actions/review.ts) so the timeline can never disagree with
+// the status it explains. `note` is required for reject (server-validated), optional
+// otherwise.
+model ReviewEvent {
+  id        String   @id @default(cuid())
+  screenId  String
+  actorId   String
+  action    String // submit | approve | reject | reopen
+  note      String?
+  createdAt DateTime @default(now())
+  screen    Screen   @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  actor     User     @relation(fields: [actorId], references: [id])
+
+  @@index([screenId])
+}
+
+// One screen can carry multiple designs (sub-screen, popup/modal, tooltip, error/toast
+// case) -- each is its own Figma frame import (or future manual upload) with its own
+// background image + candidate pool. `order` 0 is the primary design (viewer/curate
+// default); reordering only ever swaps two adjacent orders (see designs.ts moveDesign).
+model Design {
+  id              String         @id @default(cuid())
+  screenId        String
+  label           String
+  order           Int
+  figmaFileKey    String?
+  figmaNodeId     String?
+  backgroundImage String // "/api/screens/{screenId}/designs/{id}/background"
+  // Pixel dimensions of `backgroundImage`, required alongside it to satisfy
+  // SpecBundle.designs[] (packages/shared/specbundle.schema.ts) -- bbox% math and the
+  // Phase 1 aspect-ratio bug both depend on the real image dimensions being known.
+  width           Int
+  height          Int
+  createdAt       DateTime       @default(now())
+  screen          Screen         @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  figmaSnapshot   FigmaSnapshot?
+  nodes           Node[]         @relation("NodeAnchorDesign")
+  flowSteps       FlowStep[]
+
+  // Guard import trùng frame trên cùng màn (thay guard 1-snapshot-per-screen cũ);
+  // Postgres coi NULL là distinct nên không cản design manual-upload tương lai.
+  @@unique([screenId, figmaFileKey, figmaNodeId])
+  @@index([screenId])
+}
+
+// Hidden pool of everything Figma import extracted for a design (Figma tree structure),
+// separate from Node (spec-item structure). One snapshot per design -- designId @unique is
+// the double-import guard, scoped per-design instead of per-screen since the multi-design
+// pivot. Re-sync producing a second snapshot per design is Phase 7 scope.
+model FigmaSnapshot {
+  id            String           @id @default(cuid())
+  designId      String           @unique
+  fileKey       String
+  frameNodeId   String
+  importedAt    DateTime         @default(now())
+  // Drift check metadata (Phase 7 slice: detect-only, see 2026-08-12-figma-design-drift).
+  // null lastCheckedAt = never checked. driftSummary is DriftSummary counts (packages/shared
+  // diff-snapshot.ts), never the full DriftReport with finding arrays -- badges only need
+  // counts, and re-deriving detail on demand keeps this row small.
+  lastCheckedAt DateTime?
+  driftSummary  Json?
+  // Bumped only when the candidate pool itself is replaced (resyncDesign, Phase 7 P1) --
+  // deliberately NOT `@updatedAt` (that would also bump on every drift check, which never
+  // touches FigmaCandidate rows). createSpecItem/reAnchorSpecItem take this as an optimistic
+  // `poolVersion` param (captured client-side at page load) so a re-anchor started before a
+  // resync but committed after it is rejected instead of overwriting the reconciled bbox.
+  poolVersion   DateTime         @default(now())
+  // Frame fingerprints from the Figma plugin path (2026-10-02-figma-plugin-sync): packages/shared
+  // frame-hash.ts, recomputed server-side from the tree the plugin sent, never trusted from the
+  // client. Null for designs imported or resynced via REST -- the REST tree carries no visual
+  // properties in the plugin's shape, so hashing it would report every such design as changed.
+  structureHash String?
+  visualHash    String?
+  candidates    FigmaCandidate[]
+  design        Design           @relation(fields: [designId], references: [id], onDelete: Cascade)
+}
+
+// One row per Figma node the extractor kept (packages/shared/extract.ts) -- authoring never
+// browses these directly; they're ranked/hit-tested by the click-to-create picker (Phase 2)
+// and by Excel auto-match (Phase 3). nestedInFigmaId/collapsedIntoFigmaId reference sibling
+// candidates by their raw Figma id within the same snapshot (no pre-generated row-id map
+// needed at import time, unlike Node's nestedInId/collapsedIntoId).
+model FigmaCandidate {
+  id                   String        @id @default(cuid())
+  snapshotId           String
+  figmaNodeId          String
+  figmaName            String
+  itemType             String
+  textContent          String?
+  bbox                 Json // BBoxPercent: {x,y,w,h} in [0,1]
+  zOrder               Int
+  badge                Int // reading order -- picker display hint, not an identity/matching key
+  figmaComponentId     String?
+  nestedInFigmaId      String?
+  collapsed            Boolean       @default(false)
+  collapsedIntoFigmaId String?
+  snapshot             FigmaSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+
+  @@unique([snapshotId, figmaNodeId])
+  @@index([snapshotId])
+}
+
+model Section {
+  id       String @id @default(cuid())
+  screenId String
+  code     String
+  name     Json // Loc: {vi,en,ja}
+  order    Int
+  screen   Screen @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  nodes    Node[]
+
+  @@index([screenId])
+}
+
+model Node {
+  id             String   @id @default(cuid())
+  screenId       String
+  sectionId      String?
+  // Anchor target. Invariant: bbox != null ⟺ designId != null -- an item is either
+  // anchored to a visual area on a specific design, or unanchored on neither. Deleting a
+  // design nulls both explicitly (see designs.ts deleteDesign) rather than relying on FK
+  // SetNull, which would only null designId and leave a dangling bbox.
+  designId       String?
+  figmaNodeId    String? // link back to Figma; null if hand-authored
+  // Curation-time provenance from Figma import (Phase 3) -- reference/search aids for the
+  // curate UI only. Never surfaced through buildBundle/SpecBundle (see build-bundle.ts).
+  figmaName      String? // raw Figma layer name -- never use for display (can go stale vs real content)
+  textContent    String? // raw Figma `characters` for TEXT nodes, at import time
+  bbox           Json? // BBoxPercent: {x,y,w,h} nominally [0,1], unclamped; null = not anchored to a visual area yet
+  zOrder         Int // hit-test tiebreaker for overlapping nodes
+  badgeNumber    Int
+  itemName       Json // Loc: {vi,en,ja}
+  itemType       String // Icon|Text|Dropdown|Textbox|Button|...
+  include        Boolean  @default(true)
+  status         String   @default("draft")
+  // none = no visual anchor; suggested = auto-matched (Excel) or agent-created, unconfirmed;
+  // confirmed = click-created or user-confirmed anchor; stale = the Figma layer it tracked
+  // disappeared on resync (drift check). Drives the Ready/Needs review/Unanchored grouping in
+  // the authoring board (Phase 2+). This -- not `status` above -- is what buildBundle reads to
+  // decide whether a design item ships.
+  anchorStatus   String   @default("none")
+  // 'node' | 'screen' -- does this item need a visual anchor AT ALL, as opposed to
+  // anchorStatus's "how far has anchoring got?". 'screen' is a business rule belonging to the
+  // whole screen with nothing on the design to point at (timezone handling, a cross-field date
+  // constraint, a leave-page warning). Plain String like itemType/anchorStatus/status, with the
+  // runtime vocabulary in packages/shared SPEC_SCOPES and re-validated inside the core --
+  // a Server Action's TypeScript signature is not an enforcement boundary. Screen-scoped items
+  // never carry a bbox/designId, so they are invisible to resync and design deletion (both
+  // select by designId). They reach the viewer and the export through SpecBundle.logic --
+  // a separate array from `nodes`, so SpecNode.bbox can stay non-nullable -- and only once
+  // `status` is off 'draft', which is their publish gate in place of the confirmed anchor a
+  // design item needs.
+  specScope      String   @default("node")
+  spec           Spec?
+  screen         Screen   @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  design         Design?  @relation("NodeAnchorDesign", fields: [designId], references: [id], onDelete: SetNull)
+  section        Section? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  // Nearest enclosing candidate at import time (smallest strictly-larger overlap >= 85%) --
+  // a hint for curate to default the more-nested node to excluded, not an error condition.
+  nestedInId     String?
+  nestedIn       Node?    @relation("NodeNesting", fields: [nestedInId], references: [id], onDelete: SetNull)
+  nestedChildren Node[]   @relation("NodeNesting")
+
+  // Repeated-structure collapse (curation provenance, DB-only like figmaName above).
+  // figmaComponentId: Figma main-component id for INSTANCE nodes -- the repeat-group key.
+  // collapsedIntoId: the representative this repeated sibling (table row / list item 2..N)
+  // folds into; null for representatives and normal nodes. Collapsed count is derived by
+  // counting collapsedRepeats, never denormalized. SetNull on representative deletion just
+  // un-collapses the repeats (they become visible again) rather than orphaning them.
+  figmaComponentId String?
+  collapsedIntoId  String?
+  collapsedInto    Node?   @relation("NodeCollapse", fields: [collapsedIntoId], references: [id], onDelete: SetNull)
+  collapsedRepeats Node[]  @relation("NodeCollapse")
+
+  comments  NodeComment[]
+  revisions SpecRevision[]
+
+  // No longer the double-import guard (that's now FigmaSnapshot.designId @unique) --
+  // Node is a spec item, not a Figma-tree mirror, since the candidate-pool pivot. Kept as
+  // a natural constraint instead: a given Figma candidate should anchor at most one spec
+  // item; a second item at the same visual spot uses a manual bbox (figmaNodeId null)
+  // instead. Postgres treats multiple NULLs as distinct, so this never constrains
+  // hand-authored nodes. Scoped per-design (not per-screen) since two designs can contain
+  // the same Figma node id if their frames overlap in the source file.
+  @@unique([designId, figmaNodeId])
+  @@index([screenId])
+  @@index([designId])
+  @@index([sectionId])
+  @@index([nestedInId])
+  @@index([collapsedIntoId])
+}
+
+model Spec {
+  id                String      @id @default(cuid())
+  nodeId            String      @unique
+  required          Boolean     @default(false)
+  min               String?
+  max               String?
+  default           String?
+  formatPlaceholder String?
+  logic             Json // Loc: {vi,en,ja} rich text/markdown -- ALWAYS the resolved text, even when linked (fan-out on write, never resolve-on-read)
+  // Optional link to a Project-level SharedSpec this node's `logic` was copied from.
+  // `onDelete: SetNull`, deliberately NOT Cascade: deleting the SharedSpec must never delete
+  // this row's content, only forget the link -- deleteSharedSpecCore already requires zero
+  // consumers before allowing a delete, so this FK behavior is a safety net (e.g. Project
+  // cascade), not the normal path. Central invariant this plan protects:
+  // `sharedSpecId != null ⟹ Spec.logic == sharedSpec.logic` (see shared-spec-core.ts).
+  sharedSpecId      String?
+  node              Node        @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  sharedSpec        SharedSpec? @relation(fields: [sharedSpecId], references: [id], onDelete: SetNull)
+
+  @@index([sharedSpecId])
+}
+
+// Snapshot version history for a Node's spec content (Phase 6, 2026-08-13-audit-collaboration).
+// One row per write across all 3 spec-content write paths (editor inline save, item create,
+// Excel re-import) -- `data` is a full snapshot (no delta) matching SpecRevisionSnapshot in
+// packages/shared/loc-diff.ts, so reading any single revision never requires replaying history.
+// Cascade-deletes with its Node, same posture as Spec/NodeComment.
+model SpecRevision {
+  id        String   @id @default(cuid())
+  nodeId    String
+  actorId   String
+  createdAt DateTime @default(now())
+  data      Json
+  node      Node     @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  actor     User     @relation(fields: [actorId], references: [id])
+
+  @@index([nodeId, createdAt])
+}
+
+// Per-node review discussion (Phase 5). Plain text v1 (no rich text -- YAGNI); cascade
+// deletes with its Node, same posture as Spec -- a node's comment thread has no meaning
+// once the node itself is gone. Never read by build-bundle.ts/specbundle.schema.ts -- kept
+// out of SpecBundle entirely so it can't leak into export.
+model NodeComment {
+  id         String    @id @default(cuid())
+  nodeId     String
+  authorId   String
+  body       String
+  createdAt  DateTime  @default(now())
+  resolvedAt DateTime?
+  node       Node      @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  author     User      @relation(fields: [authorId], references: [id])
+
+  @@index([nodeId])
+}
+
+// User/Account/Session/VerificationToken shape follows the @auth/prisma-adapter
+// contract (nullable email/emailVerified) -- required for NextAuth's Prisma
+// adapter to read/write these models; `role` is our own addition. The global role is
+// `admin | member`: admin bypasses everything, a member's project access comes from grants.
+model User {
+  id                    String                 @id @default(cuid())
+  name                  String?
+  email                 String?                @unique
+  emailVerified         DateTime?
+  image                 String?
+  role                  String                 @default("member")
+  // Provenance for `role`. null = still at whatever bootstrap/default set it (the schema
+  // default, or the ADMIN_GITHUB_LOGINS promotion in events.createUser); a user id = an admin
+  // explicitly set it via the admin page (lib/actions/admin-users.ts). Read by the bootstrap
+  // hook so a re-run of events.createUser (it never actually re-fires, but this stays true
+  // even if that changes) can't silently reverse an admin's demotion decision. No relation to
+  // User -- a plain identifier is enough (nothing needs to join through it), same style as
+  // figmaComponentId below.
+  roleSetBy             String?
+  // GitHub username, captured by the provider's profile() override (lib/auth.ts). This --
+  // not email -- is the app's identity key: the sign-in allowlist matches on it, and so does
+  // the admin bootstrap, which runs in events.createUser where only this row is available.
+  // Email is display-only here: GitHub hands back whatever address the user made primary,
+  // unverified and often personal. Nullable for the dev fallback user (no GitHub account).
+  githubLogin           String?                @unique
+  // Removed from the org (2026-10-02-organization-teams-design, phase 3). Deactivation, never
+  // deletion: comments, revisions and review events keep pointing at this row. null = active.
+  // lib/org-users-core.ts deactivateUserCore also deletes sessions, grants and team
+  // memberships and revokes API keys, so the effect is immediate.
+  deactivatedAt         DateTime?
+  accounts              Account[]
+  sessions              Session[]
+  figmaCredential       FigmaCredential?
+  nodeComments          NodeComment[]
+  reviewEvents          ReviewEvent[]
+  specRevisions         SpecRevision[]
+  apiKeys               ApiKey[]
+  projectGrants         ProjectMemberGrant[]
+  teamMemberships       TeamMember[]
+  narrativeReviewEvents NarrativeReviewEvent[]
+}
+
+// Per-user API key for machine clients (MCP server, Phase 3), verify-only -- see
+// lib/api-key.ts for why this is a one-way SHA-256 hash rather than the reversible
+// AES-256-GCM ciphertext FigmaCredential uses (that one has to be sent back to Figma
+// later; a bearer key never needs to be recovered, only compared). Plaintext exists only
+// for the instant it's generated in createApiKey and is never persisted anywhere.
+model ApiKey {
+  id         String    @id @default(cuid())
+  userId     String
+  name       String // user-supplied label, e.g. "claude-code laptop"
+  keyHash    String    @unique // SHA-256 hex of the full plaintext key
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Per-user Figma PAT, encrypted at rest (see lib/figma/token.ts). One row per user by
+// design (plan.md validation session 1: "PAT per-user, xac nhan thiet ke P3, audit duoc
+// ai import") -- OAuth (shared/managed tokens) is out of scope until Phase 7.
+model FigmaCredential {
+  userId         String   @id
+  encryptedToken String // AES-256-GCM ciphertext, base64 (iv + authTag + data) -- never plaintext
+  updatedAt      DateTime @updatedAt
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Account {
+  id                       String  @id @default(cuid())
+  userId                   String
+  type                     String
+  provider                 String
+  providerAccountId        String
+  refresh_token            String? @db.Text
+  access_token             String? @db.Text
+  expires_at               Int?
+  // Sent by GitHub whenever the OAuth App has expiring user tokens enabled. Not part of the
+  // adapter's documented shape, but @next-auth/prisma-adapter passes the provider's token
+  // response through to `account.create` verbatim, so a column it doesn't know about is a
+  // hard PrismaClientValidationError -- which fails linkAccount *after* createUser has
+  // already committed, leaving a User row with no Account and no Session, and every
+  // subsequent sign-in then dying on OAuthAccountNotLinked. Verified from a real failed
+  // callback (2026-08-14).
+  refresh_token_expires_in Int?
+  token_type               String?
+  scope                    String?
+  id_token                 String? @db.Text
+  session_state            String?
+  user                     User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// Product analytics (2026-09-08-usage-analytics). Một dòng cho mỗi lần một bề mặt của hệ
+// thống được dùng: MCP tool, MCP prompt, Server Action, page view. Cố tình phẳng và nghèo --
+// KHÔNG có args, KHÔNG có stack trace, KHÔNG có latency, KHÔNG có trace id. Đây là "cái gì
+// được dùng bao nhiêu lần", không phải APM và không phải debug harness; nếu sau này cần debug
+// hành vi agent thì đó là bảng khác.
+//
+// KHÔNG có quan hệ FK tới User/Project/Screen, dù ba cột dưới là id của chúng -- theo tiền lệ
+// `User.roleSetBy` ở trên. Lý do: FK + onDelete Cascade sẽ xoá sạch lịch sử sử dụng của một
+// project ngay khi project bị xoá, mà đó chính là lúc câu hỏi "hồi đó có ai dùng nó không"
+// đáng giá nhất. Analytics là sổ ghi append-only về quá khứ, phải sống sót qua cái chết của
+// thứ nó mô tả. Cái giá: trang admin phải tra tên project bằng một query thứ hai; id trỏ tới
+// hàng đã xoá hiển thị "(đã xoá)".
+//
+// BẤT BIẾN: actorId/projectId/screenId chỉ chứa ID, không bao giờ chứa tên hay nội dung. Không
+// có luật này thì bảng sẽ dần thành cửa sau làm rò dữ liệu spec của khách hàng.
+//
+// `outcome` chỉ có đủ ba giá trị ở surface mcp_tool. Server Action chỉ ghi được 'ok' hoặc
+// 'internal': 42 action không thống nhất kiểu trả về ({success:false} vs {status:'error'})
+// nên wrapper không phân biệt được thất bại nghiệp vụ. Trên thực tế, cột outcome ở surface
+// action gần như LUÔN LUÔN là 'ok' -- kể cả khi action fail: phần lớn 42 action tự bọc thân
+// hàm trong try/catch và trả về một giá trị thất bại ({success:false, ...} hay tương đương)
+// thay vì throw, nên nhánh catch của withUsage (nơi outcome mới thành 'internal') hầu như
+// không bao giờ chạy tới cho chúng. Đừng đọc "action không bao giờ fail nghiệp vụ" -- hay tệ
+// hơn, "action gần như không bao giờ fail" -- từ một cột action toàn 'ok'; nó chỉ là chỗ mù
+// của phép đo.
+//
+// Số ở surface `page` đếm LƯỢT RENDER, không phải lượt ghé thăm: `recordPageView` nằm trong
+// thân page Server Component, và mọi trang được đo đều render động trên mỗi request -- phần
+// lớn qua `export const dynamic = 'force-dynamic'` tường minh, số còn lại (vd. trang project
+// và trang tạo screen) gián tiếp vì chính `requirePageSession()` đọc cookie nên Next không
+// thể prerender chúng. 16/18 file action gọi `revalidatePath`, nên sau một Server Action, Next
+// re-render lại đúng route đó ngay trong cùng response -- page component chạy lại,
+// `recordPageView` ghi thêm một dòng, dù người dùng không điều hướng đi đâu cả. `screen-curate`
+// là ví dụ rõ nhất: mỗi lần sửa một spec item cũng cộng thêm một page event, nên bảng "pages"
+// trên /admin/usage xếp hạng theo mức độ HOẠT ĐỘNG chỉnh sửa trên trang đó, không phải theo số
+// lượt ghé thăm thật. Không có cách rẻ để phân biệt "render vì điều hướng" và "render vì action"
+// từ bên trong page component, nên KHÔNG cố sửa phần đếm này -- xem `note` trên `UsageTable`
+// (surface pages) và `pagesRenderNote` trong messages/*.json cho lời giải thích hiển thị ra UI.
+//
+// Hai chỗ mù liên quan, cùng họ với chỗ mù ở trên, cũng không sửa được mà không viết lại logic
+// hiện có:
+//  - `restoreSpecRevision` (spec-revisions.ts) gọi thẳng `saveSpecDetail` đã bọc sẵn để tái sử
+//    dụng logic ghi -- một lần restore vì vậy ghi HAI dòng action: 'restoreSpecRevision' và
+//    'saveSpecDetail'. Số gọi của 'saveSpecDetail' vì thế hơi cao hơn số lần người dùng thật sự
+//    bấm "Save" trên form.
+//  - `/settings/api-keys` gọi `listApiKeys()` ngay trong thân page Server Component để lấy dữ
+//    liệu render ban đầu, không phải do người dùng bấm nút "list" nào -- số gọi của action
+//    'listApiKeys' vì vậy đo "trang được tải bao nhiêu lần", không phải "invocation nào khác
+//    ngoài tải trang".
+model UsageEvent {
+  surface   String // mcp_tool | mcp_prompt | action | page | plugin_api
+  name      String // "get_screen_spec" | "createApiKey" | "screen-curate"
+  outcome   String // ok | business | internal
+  id        String   @id @default(cuid())
+  actorId   String?
+  projectId String?
+  screenId  String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([surface, name, createdAt])
+}
+
+// Teams (2026-10-02-organization-teams-design, phase 2). A team is granted onto projects like a
+// GitHub team onto repos; joining it gives its roles on each of those projects.
+model Team {
+  id            String             @id @default(cuid())
+  name          String             @unique
+  createdAt     DateTime           @default(now())
+  members       TeamMember[]
+  projectGrants ProjectTeamGrant[]
+}
+
+// `isLead`: may add/remove non-lead members and create projects for this team. Several leads per
+// team are allowed; only an admin sets or unsets one.
+model TeamMember {
+  teamId    String
+  userId    String
+  isLead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([teamId, userId])
+  @@index([userId])
+}
+
+// A team's access to one project. `roles` holds only TEAM_GRANTABLE_ROLES (editor/reviewer);
+// empty = viewer. Never maintainer -- see packages/shared/project-access.ts.
+model ProjectTeamGrant {
+  projectId String
+  teamId    String
+  roles     String[] @default([])
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, teamId])
+  @@index([teamId])
+}

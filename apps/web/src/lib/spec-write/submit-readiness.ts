@@ -1,0 +1,44 @@
+// Loads the counts assessSubmitReadiness needs for one screen. Shared by review-core.ts (the
+// gate) and the curate/view pages (the explanation), so the two can never disagree about how
+// ready a screen is. Takes a tx so the core can read under the same lock it writes under.
+import 'server-only';
+import { assessSubmitReadiness, screenCompleteness, type LocMap, type SubmitReadiness } from '@screen-spec/shared';
+import { prisma, type PrismaClientExtended, type PrismaTx } from '@/lib/prisma';
+
+export async function loadSubmitReadiness(
+  screenId: string,
+  client: PrismaTx | PrismaClientExtended = prisma,
+): Promise<SubmitReadiness | null> {
+  const screen = await client.screen.findUnique({
+    where: { id: screenId },
+    select: {
+      project: { select: { primaryLanguage: true } },
+      nodes: {
+        where: { include: true },
+        select: {
+          id: true,
+          itemName: true,
+          sectionId: true,
+          anchorStatus: true,
+          specScope: true,
+          spec: { select: { logic: true } },
+        },
+      },
+    },
+  });
+  if (!screen) return null;
+  const counts = screenCompleteness(
+    screen.nodes.map((node) => ({
+      node: {
+        id: node.id,
+        itemName: node.itemName as unknown as LocMap,
+        sectionId: node.sectionId,
+        anchorStatus: node.anchorStatus,
+        specScope: node.specScope,
+      },
+      spec: node.spec ? { logic: node.spec.logic as unknown as LocMap } : null,
+    })),
+    screen.project.primaryLanguage,
+  );
+  return assessSubmitReadiness(counts);
+}

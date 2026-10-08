@@ -1,0 +1,32 @@
+{
+  "name": "@screen-spec/viewer",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/viewer.js",
+  "module": "./dist/viewer.js",
+  "types": "./types.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types.d.ts",
+      "default": "./dist/viewer.js"
+    }
+  },
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite build --watch",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@screen-spec/shared": "workspace:*",
+    "preact": "^10.29.7"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.10.1",
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2",
+    "vite": "^7.3.6",
+    "vitest": "^3.2.4"
+  }
+}

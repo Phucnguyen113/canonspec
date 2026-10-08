@@ -1,0 +1,25 @@
+{
+  "name": "@screen-spec/shared",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./index.ts",
+  "types": "./index.ts",
+  "exports": {
+    ".": "./index.ts",
+    "./frame-hash": "./frame-hash.ts",
+    "./link-preview": "./link-preview.ts",
+    "./plugin-api": "./plugin-api.ts",
+    "./plugin-version": "./plugin-version.ts",
+    "./resolve-screen-root": "./resolve-screen-root.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "@types/node": "^22.10.2",
+    "vitest": "^3.2.4"
+  }
+}

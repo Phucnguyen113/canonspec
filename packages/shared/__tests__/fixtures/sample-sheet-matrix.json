@@ -1,0 +1,22 @@
+[
+  ["Screen ID", "Ad_X_001", "", ""],
+  ["Screen Name", "Sample Screen", "", ""],
+  ["Design URL", "https://example.test/design", "", ""],
+  ["Description", "Placeholder fixture -- structure mirrors the real BM-2-901-51 template, content is fabricated.", "", ""],
+  ["", "", "", ""],
+  ["View", "", "", ""],
+  ["", "", "", "", "", "", "", "", "", "", "", "", ""],
+  ["", "", "", "", "", "", "", "", "", "", "", "", ""],
+  ["", "", "", "", "", "", "", "", "", "", "", "", ""],
+  ["", "", "", "", "", "", "", "", "", "", "", "", ""],
+  ["", "", "", "ID", "Item", "", "Validation", "", "", "", "", "Logic (VN)", "Logic (JP)"],
+  ["", "", "", "", "Name", "Type", "Required", "Min", "Max", "Default", "Format/Placeholder", "", ""],
+  ["", "", "", "A", "Section Alpha", "", "", "", "", "", "", "", ""],
+  ["", "", "", "1", "Field One\nフィールドワン", "Text box", "Yes", "", "10", "", "Enter value", "Logic VN 1", "Logic JP 1"],
+  ["", "", "", "2", "", "", "", "", "", "", "", "", ""],
+  ["", "", "", "", "", "", "", "", "", "", "", "Note applies to fields above", "注記"],
+  ["", "", "", "3", "Field Three\nフィールドスリー", "Dropdown", "No", "0", "5", "1", "", "", ""],
+  ["", "", "", "", "", "", "", "", "", "", "", "", ""],
+  ["", "", "", "B", "Section Beta", "", "", "", "", "", "", "", ""],
+  ["", "", "", "1", "Row Under B\nロウアンダービー", "Button", "", "", "", "", "", "", ""]
+]

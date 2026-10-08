@@ -1,0 +1,382 @@
+@import "tailwindcss";
+
+/* The desktop sidebar's rail state (components/app-sidebar.tsx). A plain descendant selector
+   rather than `:where()`, so `collapsed:w-14` outranks the `w-60` it overrides regardless of the
+   order Tailwind emits them in. */
+@custom-variant collapsed (:root[data-sidebar='collapsed'] &);
+
+/*
+ * Design tokens — the single source of truth for color, type, and radius.
+ * Every component styles itself through these semantic tokens (or the component
+ * classes below); raw palette values (gray-300, blue-600, ...) are not used in
+ * markup.
+ *
+ * Both schemes ship. `:root` declares `color-scheme: light dark` (see the base layer),
+ * so every `light-dark()` below follows the OS setting, and a `data-theme` attribute on
+ * <html> overrides it when the reader picks a side explicitly. Keeping the light branches
+ * written all along is what made turning this on a one-line change rather than a rewrite.
+ */
+@theme {
+  /* Type — set by next/font in the locale layout; fallbacks cover ja glyphs. */
+  --font-sans: var(--font-sans-base), ui-sans-serif, system-ui, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+  --font-mono: var(--font-mono-base), ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Neutrals — one cool gray family, violet-tinted to sit with the accent. */
+  --color-canvas: light-dark(#f7f7f8, #0a0a0f);
+  --color-surface: light-dark(#ffffff, #131320);
+  --color-surface-2: light-dark(#f1f1f4, #1e1e30);
+  --color-ink: light-dark(#1b1b22, #ecebf5);
+  /* ink-muted and ink-faint run one step brighter than they need to on a laptop:
+     meeting-room projectors crush the dark end of the range, and secondary text at
+     the "correct" value disappears entirely on one. Legibility on the projector wins
+     over refinement on the screen. */
+  --color-ink-muted: light-dark(#6d6d7b, #a5a2bd);
+  /* The light branch was #9c9ca8, which measured 2.54:1 on the canvas -- under AA for body
+     text AND under the 3:1 large-text floor. It had never been rendered while the app was
+     dark-only, so nothing caught it. #7c7c8a puts it at 3.84:1 on canvas and 4.11:1 on
+     surface, which matches the dark branch's 3.88 / 3.61 almost exactly.
+     Matching the dark branch, rather than pushing light to a clean AA 4.5, is deliberate:
+     ink-faint is the third tier (screen IDs, inactive language percentages, the "404" label)
+     and it has to stay visibly quieter than ink-muted above it. Raising only the light side
+     to 4.5 would collapse the two tiers into each other in light mode and leave the app with
+     a different number of type tiers depending on the theme. */
+  --color-ink-faint: light-dark(#7c7c8a, #6e6b88);
+  --color-line: light-dark(#e6e6ec, #242438);
+  --color-line-strong: light-dark(#d2d2dc, #383852);
+
+  /* Accent — one flat violet (shared with the SpecViewer stage). Pulled back from the old
+     #4f46e5 / #7c3aed pair, which sat near full saturation and, paired with a fuchsia
+     gradient, read as decoration rather than as "this is the thing to press". Both fills
+     keep white button text above 4.5:1. */
+  --color-accent: light-dark(#5b4ccc, #6655d8);
+  --color-accent-strong: light-dark(#4c3eb6, #5847c4);
+  --color-accent-text: light-dark(#5141c2, #b3a8f5);
+  --color-accent-soft: light-dark(#efedfb, rgba(124, 108, 232, 0.16));
+
+  /* Status — soft fill + readable text pairs, never used as accents. */
+  --color-positive-text: light-dark(#047857, #4ade80);
+  --color-positive-soft: light-dark(#ecfdf5, rgba(16, 185, 129, 0.14));
+  --color-warning-text: light-dark(#b45309, #fbbf24);
+  --color-warning-soft: light-dark(#fffbeb, rgba(245, 158, 11, 0.14));
+  --color-danger-text: light-dark(#dc2626, #fb7185);
+  --color-danger-soft: light-dark(#fef2f2, rgba(239, 68, 68, 0.12));
+  /* Solid fill for the confirm step of a destructive action. One value in both schemes: the
+     dark-mode danger-text (#fb7185) is a text colour, and white on it measures under 3:1. */
+  --color-danger: #dc2626;
+  --color-danger-strong: #b91c1c;
+
+  /* Scrim behind a modal — the one token that is an alpha value rather than a colour with
+     an alpha. Pure black at 50% over a light page reads as a bruise rather than a dim, so
+     the light branch is lighter and tinted toward the same neutral family as the rest of
+     the palette. In `@theme` rather than the base layer because it is a colour and it is
+     consumed as the `bg-scrim` utility. */
+  --color-scrim: light-dark(rgba(27, 27, 34, 0.32), rgba(0, 0, 0, 0.5));
+
+  /* Bbox overlays on the authoring canvas. These sit on top of a Figma screenshot whose
+     own colours are unknown and unchangeable, which is why they are the one place a hue
+     outside the accent is allowed: they have to stay legible over anything. The light
+     branches run darker and more saturated because the same overlay that reads clearly
+     over a dark canvas washes out over a white one. */
+  --color-bbox-active: light-dark(#c026d3, #e879f9);
+  --color-bbox-anchored: light-dark(#059669, #34d399);
+  --color-bbox-pending: light-dark(#d97706, #fbbf24);
+
+  /* Elevation for things that float over the page (popovers, dialogs, the slide-over).
+     A hairline carries the edge -- dark on light, a faint white highlight on dark, where a
+     black shadow on a near-black canvas renders nothing -- and a neutral, low-opacity drop
+     gives the lift. No accent glow: a coloured halo under every popover made the whole app
+     look lit up, and it stopped meaning anything. */
+  --shadow-pop: 0 0 0 1px light-dark(rgba(17, 17, 26, 0.08), rgba(255, 255, 255, 0.06)),
+    0 12px 32px -12px light-dark(rgba(17, 17, 26, 0.22), rgba(0, 0, 0, 0.6));
+}
+
+@layer base {
+  :root {
+    /* Follows the OS by default; `data-theme` on <html> wins when the reader has picked
+       a side. The attribute is set by the inline script in the locale layout BEFORE
+       first paint — set it any later and the page flashes the OS theme first.
+       `color-scheme` (not a class) is what drives `light-dark()`, and it also themes the
+       things CSS cannot reach: form controls, scrollbars, and the canvas behind an
+       overscroll bounce. */
+    color-scheme: light dark;
+
+  }
+
+  /* The explicit override. Written as two attribute rules rather than one `:root:not(...)`
+     so that an unrecognised attribute value falls back to the OS setting instead of to
+     whichever branch happened to be written last. */
+  :root[data-theme='light'] {
+    color-scheme: light;
+  }
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+  }
+
+  /* Which of the theme toggle's three glyphs is visible, decided in CSS off the same
+     `data-theme` attribute the inline <head> script sets before first paint. Picking the
+     icon in JS instead would mean the button renders one glyph on the server and corrects
+     it after hydration — a visible pop in the header on every page load.
+     No `data-theme` at all means System, so the system glyph is matched with :not()
+     rather than an explicit value: the attribute is only ever written for an explicit pick.
+     These live in the base layer beside the rules they depend on, and not in `@layer
+     components` with the rest of the component classes, because Tailwind drops them from
+     that layer — `.page-actions` and `.progress-fill` survive there but these did not, and
+     a silently-missing rule is a worse trade than a slightly odd home. */
+  .theme-icon {
+    display: none;
+  }
+  :root:not([data-theme]) .theme-icon-system,
+  :root[data-theme='light'] .theme-icon-light,
+  :root[data-theme='dark'] .theme-icon-dark {
+    display: block;
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  ::selection {
+    background-color: var(--color-accent-soft);
+    color: var(--color-accent-text);
+  }
+}
+
+@layer components {
+  /* Buttons ---------------------------------------------------------------- */
+  .btn {
+    @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-3.5 py-2 text-sm font-medium
+      transition-[background-color,border-color,color,box-shadow,transform,opacity,filter] duration-150
+      focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent
+      active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+  }
+  .btn-sm {
+    @apply gap-1 rounded px-2 py-1 text-xs;
+  }
+  .btn-primary {
+    @apply bg-accent text-white hover:bg-accent-strong;
+  }
+  .btn-outline {
+    @apply border border-line-strong bg-surface text-ink hover:bg-surface-2;
+  }
+  .btn-ghost {
+    @apply text-ink-muted hover:bg-surface-2 hover:text-ink;
+  }
+  .btn-danger {
+    @apply text-danger-text hover:bg-danger-soft;
+  }
+  .btn-danger-solid {
+    @apply bg-danger text-white hover:bg-danger-strong;
+  }
+
+  /* Links ------------------------------------------------------------------ */
+  .link {
+    @apply rounded-xs font-medium text-accent-text underline-offset-4 transition-colors duration-150 hover:underline
+      focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent;
+  }
+
+  /* Forms ------------------------------------------------------------------ */
+  .field {
+    @apply flex flex-col gap-1.5 text-[13px] font-medium text-ink-muted;
+  }
+  .input {
+    @apply w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm font-normal text-ink
+      placeholder:text-ink-faint transition-[border-color,box-shadow] duration-150
+      focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25;
+  }
+  .input-sm {
+    @apply px-2 py-1;
+  }
+  /* Spec-logic WYSIWYG body (spec-markdown-field.tsx). Mirrors the viewer's .sv-md structure so
+     the author sees what /view shows; Tiptap adds `white-space: pre-wrap` itself. */
+  .spec-editor {
+    @apply max-h-[60vh] min-h-[7.5rem] overflow-y-auto px-3 py-2.5 text-sm leading-relaxed font-normal text-ink
+      [overflow-wrap:anywhere] focus:outline-none;
+  }
+  .spec-editor > * + * {
+    @apply mt-1.5;
+  }
+  .spec-editor ul {
+    @apply list-disc pl-5;
+  }
+  .spec-editor ol {
+    @apply list-decimal pl-5;
+  }
+  .spec-editor li > p {
+    @apply m-0;
+  }
+  .spec-editor li + li,
+  .spec-editor li > ul,
+  .spec-editor li > ol {
+    @apply mt-0.5;
+  }
+  .spec-editor :is(h1, h2, h3, h4, h5, h6) {
+    @apply text-sm font-semibold text-ink;
+  }
+  .spec-editor strong {
+    @apply font-semibold;
+  }
+  .spec-editor code {
+    @apply rounded bg-surface-2 px-1 font-mono text-[0.92em];
+  }
+  .spec-editor a {
+    @apply text-accent-text underline underline-offset-2;
+  }
+  .spec-editor p.is-editor-empty:first-child::before {
+    content: attr(data-placeholder);
+    @apply pointer-events-none float-left h-0 text-ink-faint;
+  }
+
+  /* Layout ----------------------------------------------------------------- */
+  /* Two containers, not one. `.shell` is the outermost wrapper for the header and
+     for every list/dashboard/viewer page, so the header's left edge and the content's
+     left edge line up — they never did while the header was full-bleed `px-6` and each
+     page picked its own `max-w-*`.
+     `.shell-narrow` nests INSIDE `.shell` and holds form bodies. A narrow form is
+     correct, not a bug: a three-field form stretched to 1280px reads far worse than one
+     at 672px. What was wrong before was narrow *lists*, and forms floating mid-screen
+     with nothing anchoring them — so the page header stays full `.shell` width while
+     only the form body narrows.
+     `.shell-narrow` is deliberately NOT centred: a centred form under a left-aligned
+     title reads as a mistake, where left-anchoring both reads as a decision — and it
+     keeps the form's left edge on the same line as the header's. */
+  /* Gutters step 16 → 24 → 40. The 16px phone gutter is not the 24px one shrunk for
+     tidiness: at 390px, 24px each side spends 12% of the screen on empty margin, and it
+     is the content — a screen name, a status tag row — that pays for it. */
+  .shell {
+    @apply mx-auto w-full max-w-[1280px] px-4 sm:px-6 lg:px-10;
+  }
+  .shell-narrow {
+    @apply w-full max-w-2xl;
+  }
+  /* Same gutters as `.shell`, no width cap. For working surfaces that earn every pixel --
+     the authoring board pairs a design canvas with a 384px pane, and capping it at 1280
+     would take the width straight out of the canvas. It shares the gutter rather than
+     hard-coding its own so the page edges still line up with the header. */
+  .shell-wide {
+    @apply mx-auto w-full px-4 sm:px-6 lg:px-10;
+  }
+  /* The one header row every page shares. It existed before but only one page used it,
+     so each of the others hand-rolled `flex items-center justify-between` — without
+     `flex-wrap`, and usually with `shrink-0` on the action cluster, which is what pushed
+     the viewer page to a 536px scroll width inside a 390px viewport. Using this class is
+     what stops that recurring.
+     `items-end` aligns the action row to the TITLE's baseline rather than the block's
+     centre, which matters once the title wraps to two or three lines on a phone. */
+  .page-header {
+    @apply mb-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-3 sm:mb-8;
+  }
+  /* The action cluster inside a `.page-header`. Wraps by default and never shrink-0s:
+     four links at 14px are a wall on a 390px screen unless they are allowed to flow onto
+     a second line. `gap-x-4` keeps them readable as separate targets rather than the
+     run-on blob they became when they simply wrapped mid-row. */
+  .page-actions {
+    @apply flex flex-wrap items-center gap-x-4 gap-y-2;
+  }
+
+  /* Motion ----------------------------------------------------------------- */
+  /* Staggered entrance without JS: the index rides in on a custom property set in markup
+     (`style={{ '--i': index }}`), so a Server Component stays a Server Component.
+     `backwards` matters — without it the element paints in full during its delay and then
+     snaps back to the start frame, which reads as a flash.
+     The delay is capped: a project with 30 screens should not make its last row wait a
+     second and a half. */
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 12px, 0);
+    }
+  }
+  .animate-rise {
+    animation: rise 0.4s cubic-bezier(0.22, 0.9, 0.24, 1) backwards;
+    animation-delay: min(calc(var(--i, 0) * 50ms), 400ms);
+  }
+
+  /* Progress bars grow with scaleX, never `width`: animating width relayouts the row on
+     every frame. The rounded corners and clipping live on the PARENT, so scaling this
+     child cannot distort them. */
+  @keyframes fill {
+    from {
+      transform: scaleX(0);
+    }
+  }
+  .progress-fill {
+    transform: scaleX(var(--p, 0));
+    transform-origin: left;
+    animation: fill 0.6s cubic-bezier(0.22, 0.9, 0.24, 1) backwards;
+    animation-delay: 0.15s;
+  }
+
+  /* Only for cards that are actually links. A static card that lifts under the cursor is
+     promising an interaction it doesn't have. */
+  .card-interactive {
+    @apply transition-[transform,border-color,box-shadow] duration-200;
+  }
+  .card-interactive:hover {
+    @apply -translate-y-0.5 border-accent shadow-pop;
+  }
+
+  /* Surfaces --------------------------------------------------------------- */
+  /* A list of things in one bordered panel, divided by hairlines -- members, teams, languages.
+     Deliberately no `overflow: hidden`: row menus and pickers open popovers that must escape it. */
+  .list {
+    @apply divide-y divide-line rounded-lg border border-line bg-surface;
+  }
+  .list-row {
+    @apply flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:flex-nowrap;
+  }
+  /* Title row of a section inside a page: heading (and count) left, add-action right. */
+  .section-head {
+    @apply mb-3 flex flex-wrap items-end justify-between gap-3;
+  }
+  .card {
+    @apply rounded-lg border border-line bg-surface;
+  }
+  .empty-state {
+    @apply rounded-lg border border-dashed border-line-strong px-4 py-8 text-center text-sm text-ink-muted;
+  }
+
+  /* Tags ------------------------------------------------------------------- */
+  .tag {
+    @apply inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-px text-xs font-medium;
+  }
+  .tag-neutral {
+    @apply bg-surface-2 text-ink-muted;
+  }
+  .tag-accent {
+    @apply bg-accent-soft text-accent-text;
+  }
+  .tag-positive {
+    @apply bg-positive-soft text-positive-text;
+  }
+  .tag-warning {
+    @apply bg-warning-soft text-warning-text;
+  }
+  .tag-danger {
+    @apply bg-danger-soft text-danger-text;
+  }
+}
+
+/* Last in the file so it outranks every animation declared above it.
+   Durations collapse to ~0 rather than `animation: none`: an entrance animation with
+   `backwards` fill would otherwise be cancelled at its FIRST frame, leaving the element
+   invisible. Near-zero duration runs it to completion instantly instead. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

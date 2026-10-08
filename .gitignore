@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+build/
+.next/
+*.log
+.DS_Store
+.claude
+test-results/
+.agents/
+skills-lock.json
+# Visual brainstorming companion (mockups, session state)
+.superpowers/

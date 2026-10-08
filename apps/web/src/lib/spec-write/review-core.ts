@@ -1,0 +1,72 @@
+// Extracted from lib/actions/review.ts's transitionScreenStatus (2026-08-27-mcp-write-tools,
+// phase 2). Deliberately does NOT call assertScreenEditable -- that throws on an
+// already-approved screen, but `reopen` legitimately transitions FROM approved (it's the one
+// transition allowed to start there, since it's what makes the lock removable at all).
+// Concurrency is still race-safe without an explicit lock: a conditional
+// `updateMany({where:{status: rule.from}})` + affected-rows check means whichever
+// transaction's update commits first wins, and the loser's WHERE no longer matches (see the
+// original action's own header comment for the full race argument). The one thing that
+// changes shape here: when a caller supplies `expectedFingerprint` (only MCP's
+// submit_screen_for_review ever does), the core takes a raw `SELECT ... FOR UPDATE` row lock
+// first -- NOT assertScreenEditable -- so the fingerprint check and the conditional update
+// run under a consistent, race-free view. UI callers never pass one, so this extra lock never
+// engages for any existing caller and the optimistic-write behavior above is unchanged.
+// submit is also gated on readiness (review-readiness.ts) -- read inside the transaction so
+// the counts match the row being moved.
+// Now a ReviewSubject over transitionReviewSubject (review-subject-core.ts), shared with flows/overview.
+import 'server-only';
+import { prisma } from '@/lib/prisma';
+import type { SessionUser } from '@/lib/auth-guard';
+import type { ReviewAction } from '@screen-spec/shared';
+import { toReviewEventDTO, type ReviewEventDTO } from '@/lib/review-dto';
+import type { ActionResult } from './action-result';
+import { BusinessError, classifySpecWriteError } from './errors';
+import { runFingerprintGatedMutation } from './fingerprint-gate';
+import { loadSubmitReadiness } from './submit-readiness';
+import { transitionReviewSubject, type ReviewSubject } from './review-subject-core';
+
+export interface TransitionScreenStatusCoreData {
+  status: string;
+  event: ReviewEventDTO;
+  newFingerprint?: string;
+}
+
+export async function transitionScreenStatusCore(
+  actor: SessionUser,
+  screenId: string,
+  action: ReviewAction,
+  note: string | undefined,
+  options: { expectedFingerprint?: string; acknowledgeIncomplete?: boolean } = {},
+): Promise<ActionResult<TransitionScreenStatusCoreData>> {
+  let target: { projectId: string } | null;
+  try {
+    target = await prisma.screen.findUnique({ where: { id: screenId }, select: { projectId: true } });
+  } catch (err) {
+    return { success: false, error: classifySpecWriteError(err, 'transitionScreenStatusCore') };
+  }
+  if (!target) return { success: false, error: 'Screen not found' };
+  const subject: ReviewSubject = {
+    projectId: target.projectId,
+    staleMessage: 'This screen’s status has already changed. Reload and try again.',
+    logContext: 'transitionScreenStatusCore',
+    lock:
+      options.expectedFingerprint !== undefined
+        ? async (tx) => {
+            const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Screen" WHERE id = ${screenId} FOR UPDATE`;
+            if (!rows[0]) throw new BusinessError('Screen not found');
+          }
+        : undefined,
+    wrap: (tx, body) => runFingerprintGatedMutation(tx, screenId, options.expectedFingerprint, body),
+    readStatus: async (tx) => (await tx.screen.findUnique({ where: { id: screenId }, select: { status: true } }))?.status ?? null,
+    readinessVerdict: async (tx) => (await loadSubmitReadiness(screenId, tx))?.verdict ?? null,
+    setStatus: async (tx, from, to) => (await tx.screen.updateMany({ where: { id: screenId, status: from }, data: { status: to } })).count,
+    recordEvent: async (tx, actorId, act, n) =>
+      toReviewEventDTO(
+        await tx.reviewEvent.create({
+          data: { screenId, actorId, action: act, note: n },
+          include: { actor: { select: { name: true, githubLogin: true } } },
+        }),
+      ),
+  };
+  return transitionReviewSubject(actor, subject, action, note, { acknowledgeIncomplete: options.acknowledgeIncomplete });
+}

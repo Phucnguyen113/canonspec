@@ -1,0 +1,53 @@
+name: CI
+
+# Only packages/shared and packages/viewer are covered. apps/web is deliberately
+# out of scope: its unit tests talk to a real Postgres and its e2e suite drives a
+# browser, so putting it here would mean standing up a service container for a
+# check that is not the one this workflow exists to provide.
+#
+# The gap this closes: both packages ship a `typecheck` script that nothing ever
+# ran. A type error in packages/viewer/src/use-badge-layout.ts survived eight days
+# because `vite build` strips types without checking them, so every suite stayed
+# green while the package did not compile.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**/*.md']
+  pull_request:
+    paths-ignore: ['docs/**', '**/*.md']
+
+# A second push to the same branch cancels the first — on a 2,000 minute budget,
+# nothing is gained by finishing a run whose commit is already superseded.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packages:
+    name: typecheck + test (shared, viewer)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # Not --ignore-scripts: pnpm-workspace.yaml allowBuilds lists esbuild, which
+      # needs its install script for `vite build` below to work.
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm typecheck
+
+      - run: pnpm --filter @screen-spec/shared test
+
+      # The viewer's tests import the built bundle, so the build has to come first.
+      - run: pnpm --filter @screen-spec/viewer build
+      - run: pnpm --filter @screen-spec/viewer test

@@ -1,0 +1,19 @@
+# Normalize to LF in the repository so a Windows checkout with core.autocrlf=true
+# doesn't commit CRLF back and turn every touched file into a whole-file diff.
+* text=auto eol=lf
+
+# Binary: never touch these.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.pdf binary
+*.xlsx binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+
+# Generated lockfile: keep it out of diff review noise.
+pnpm-lock.yaml -diff linguist-generated

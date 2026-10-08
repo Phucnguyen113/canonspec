@@ -1,0 +1,203 @@
+// Source-derived contract tests for review-core.ts (2026-08-27-mcp-write-tools, phase 2),
+// written against lib/actions/review.ts's pre-extraction behavior plus the new fingerprint
+// gate that only engages when a caller (MCP's submit_screen_for_review, phase 5) supplies
+// expectedFingerprint. Submit is also gated on readiness (2026-09-23-eval-remediation, phase
+// 1) -- every test below that submits now needs a screen with at least one complete item;
+// `screenWith` is the one place that builds one, so the readiness rules can't drift between
+// this file's ordinary submit tests and its dedicated "submit readiness gate" describe block.
+import { beforeEach, describe, expect, it } from 'vitest';
+import { prisma } from '@/lib/prisma';
+import { transitionScreenStatusCore } from '@/lib/spec-write/review-core';
+import { screenFingerprint } from '@/lib/agent-spec/build-input';
+import { actorFor, createTestNode, createTestProject, createTestScreen, createTestUser, loc } from '../support/fixtures';
+import { resetUnitTestDb } from '../support/reset-db';
+
+// Builds a screen with one node per entry: `written` puts a Spec row (with primary-language
+// name+logic) on it, `confirmed` sets anchorStatus so the item also counts as complete. A
+// screen built from `[{ written: true, confirmed: true }]` is 'ready'; anything short of that
+// on every item is 'needs-ack' (or 'blocked' if nothing is written at all).
+async function screenWith(items: Array<{ written: boolean; confirmed: boolean }>) {
+  const project = await createTestProject();
+  const screen = await createTestScreen(project.id, { status: 'draft' });
+  const section = await prisma.section.create({
+    data: { screenId: screen.id, code: 'S1', name: loc('S') as unknown as object, order: 0 },
+  });
+  let badge = 1;
+  for (const it of items) {
+    const node = await createTestNode(screen.id, {
+      badgeNumber: badge++,
+      sectionId: section.id,
+      anchorStatus: it.confirmed ? 'confirmed' : 'none',
+    });
+    if (it.written) {
+      await prisma.spec.create({ data: { nodeId: node.id, required: false, logic: loc('rule') as unknown as object } });
+    }
+  }
+  return screen;
+}
+
+describe('transitionScreenStatusCore', () => {
+  beforeEach(async () => {
+    await resetUnitTestDb();
+  });
+
+  it('submit (editor) transitions draft -> review and writes a ReviewEvent attributed to the actor', async () => {
+    const editor = await createTestUser({ role: 'editor' });
+    const screen = await screenWith([{ written: true, confirmed: true }]);
+
+    const result = await transitionScreenStatusCore(actorFor(editor), screen.id, 'submit', undefined);
+    expect(result).toMatchObject({ success: true, data: { status: 'review' } });
+
+    const updated = await prisma.screen.findUniqueOrThrow({ where: { id: screen.id } });
+    expect(updated.status).toBe('review');
+
+    const events = await prisma.reviewEvent.findMany({ where: { screenId: screen.id } });
+    expect(events).toHaveLength(1);
+    expect(events[0].actorId).toBe(editor.id);
+    expect(events[0].action).toBe('submit');
+  });
+
+  it('approve (reviewer) transitions review -> approved; reject (reviewer) bounces to draft with a note', async () => {
+    const reviewer = await createTestUser({ role: 'reviewer' });
+    const project = await createTestProject();
+
+    const approveScreen = await createTestScreen(project.id, { status: 'review' });
+    const approved = await transitionScreenStatusCore(actorFor(reviewer), approveScreen.id, 'approve', undefined);
+    expect(approved).toMatchObject({ success: true, data: { status: 'approved' } });
+
+    const rejectScreen = await createTestScreen(project.id, { status: 'review' });
+    const rejected = await transitionScreenStatusCore(actorFor(reviewer), rejectScreen.id, 'reject', 'not ready');
+    expect(rejected).toMatchObject({ success: true, data: { status: 'draft' } });
+    const events = await prisma.reviewEvent.findMany({ where: { screenId: rejectScreen.id } });
+    expect(events[0].note).toBe('not ready');
+  });
+
+  it('reject without a note is rejected with the exact validation message', async () => {
+    const reviewer = await createTestUser({ role: 'reviewer' });
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id, { status: 'review' });
+
+    const result = await transitionScreenStatusCore(actorFor(reviewer), screen.id, 'reject', undefined);
+    expect(result).toEqual({ success: false, error: 'A note is required to reject.' });
+  });
+
+  it('reopen (admin) transitions approved -> draft WITHOUT the screen-editable lock rejecting it', async () => {
+    const admin = await createTestUser({ role: 'admin' });
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id, { status: 'approved' });
+
+    const result = await transitionScreenStatusCore(actorFor(admin), screen.id, 'reopen', undefined);
+    expect(result).toMatchObject({ success: true, data: { status: 'draft' } });
+  });
+
+  it('role matrix: editor cannot approve/reject/reopen; reviewer cannot submit or reopen', async () => {
+    const editor = await createTestUser({ role: 'editor' });
+    const reviewer = await createTestUser({ role: 'reviewer' });
+    const project = await createTestProject();
+
+    const s1 = await createTestScreen(project.id, { status: 'review' });
+    expect(await transitionScreenStatusCore(actorFor(editor), s1.id, 'approve', undefined)).toEqual({
+      success: false,
+      error: 'Your role does not allow this transition.',
+    });
+
+    const s2 = await createTestScreen(project.id, { status: 'draft' });
+    expect(await transitionScreenStatusCore(actorFor(reviewer), s2.id, 'submit', undefined)).toEqual({
+      success: false,
+      error: 'Your role does not allow this transition.',
+    });
+
+    const s3 = await createTestScreen(project.id, { status: 'approved' });
+    expect(await transitionScreenStatusCore(actorFor(reviewer), s3.id, 'reopen', undefined)).toEqual({
+      success: false,
+      error: 'Your role does not allow this transition.',
+    });
+  });
+
+  it('rejects a transition whose expected `from` status no longer matches, with the stale-transition message', async () => {
+    const editor = await createTestUser({ role: 'editor' });
+    const screen = await screenWith([{ written: true, confirmed: true }]);
+    await prisma.screen.update({ where: { id: screen.id }, data: { status: 'review' } }); // not 'draft'
+
+    const result = await transitionScreenStatusCore(actorFor(editor), screen.id, 'submit', undefined);
+    expect(result).toEqual({ success: false, error: 'This screen’s status has already changed. Reload and try again.' });
+  });
+
+  it('expectedFingerprint gates submit (only MCP path that ever passes one); a stale one is rejected and a match succeeds, changing the fingerprint since the transition changes Screen.status', async () => {
+    const editor = await createTestUser({ role: 'editor' });
+    const screen = await screenWith([{ written: true, confirmed: true }]);
+    const before = (await screenFingerprint(screen.id))!;
+
+    const stale = await transitionScreenStatusCore(actorFor(editor), screen.id, 'submit', undefined, { expectedFingerprint: '0000000000000000' });
+    expect(stale).toEqual({ success: false, error: 'stale_fingerprint' });
+
+    const result = await transitionScreenStatusCore(actorFor(editor), screen.id, 'submit', undefined, { expectedFingerprint: before });
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    // Screen.status ('draft' -> 'review') is now part of AgentSpecInput.screen, which
+    // contentFingerprint hashes -- a submit is exactly the kind of concurrent change the
+    // staleness gate exists to make visible to whoever is holding the OLD fingerprint.
+    expect(result.data.newFingerprint).not.toBe(before);
+  });
+
+  it('omitting expectedFingerprint never returns newFingerprint', async () => {
+    const editor = await createTestUser({ role: 'editor' });
+    const screen = await screenWith([{ written: true, confirmed: true }]);
+
+    const result = await transitionScreenStatusCore(actorFor(editor), screen.id, 'submit', undefined);
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.newFingerprint).toBeUndefined();
+  });
+
+  describe('submit readiness gate', () => {
+    it('refuses to submit a screen where nothing is written', async () => {
+      const editor = await createTestUser({ role: 'editor' });
+      const screen = await screenWith([{ written: false, confirmed: false }, { written: false, confirmed: false }]);
+      const result = await transitionScreenStatusCore(actorFor(editor), screen.id, 'submit', undefined, { acknowledgeIncomplete: true });
+      expect(result).toEqual({ success: false, error: 'submit_blocked' });
+      expect((await prisma.screen.findUniqueOrThrow({ where: { id: screen.id } })).status).toBe('draft');
+    });
+
+    it('refuses an incomplete screen without acknowledgement', async () => {
+      const editor = await createTestUser({ role: 'editor' });
+      const screen = await screenWith([{ written: true, confirmed: true }, { written: true, confirmed: false }]);
+      const result = await transitionScreenStatusCore(actorFor(editor), screen.id, 'submit', undefined);
+      expect(result).toEqual({ success: false, error: 'submit_needs_ack' });
+    });
+
+    it('accepts an incomplete screen with acknowledgement', async () => {
+      const editor = await createTestUser({ role: 'editor' });
+      const screen = await screenWith([{ written: true, confirmed: true }, { written: true, confirmed: false }]);
+      const result = await transitionScreenStatusCore(actorFor(editor), screen.id, 'submit', undefined, { acknowledgeIncomplete: true });
+      expect(result).toMatchObject({ success: true, data: { status: 'review' } });
+    });
+
+    it('accepts a complete screen without acknowledgement', async () => {
+      const editor = await createTestUser({ role: 'editor' });
+      const screen = await screenWith([{ written: true, confirmed: true }]);
+      const result = await transitionScreenStatusCore(actorFor(editor), screen.id, 'submit', undefined);
+      expect(result).toMatchObject({ success: true, data: { status: 'review' } });
+    });
+
+    it('does not gate approve/reject/reopen', async () => {
+      const reviewer = await createTestUser({ role: 'reviewer' });
+      const project = await createTestProject();
+      const screen = await createTestScreen(project.id, { status: 'review' });
+      const result = await transitionScreenStatusCore(actorFor(reviewer), screen.id, 'approve', undefined);
+      expect(result).toMatchObject({ success: true, data: { status: 'approved' } });
+    });
+
+    // Readiness must be checked AFTER status, not before: a screen someone already moved out of
+    // 'draft' (another submit, or a reviewer action) is a stale-transition case, not a readiness
+    // one -- even when it's also incomplete. Reading readiness first would report submit_blocked/
+    // submit_needs_ack instead of telling the caller its view of the screen is out of date.
+    it('checks status before readiness: an incomplete screen already in review returns the stale-status message, not submit_needs_ack', async () => {
+      const editor = await createTestUser({ role: 'editor' });
+      const screen = await screenWith([{ written: true, confirmed: true }, { written: true, confirmed: false }]);
+      await prisma.screen.update({ where: { id: screen.id }, data: { status: 'review' } }); // not 'draft'
+
+      const result = await transitionScreenStatusCore(actorFor(editor), screen.id, 'submit', undefined);
+      expect(result).toEqual({ success: false, error: 'This screen’s status has already changed. Reload and try again.' });
+    });
+  });
+});

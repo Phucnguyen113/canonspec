@@ -1,0 +1,285 @@
+import { describe, expect, it } from 'vitest';
+import {
+  backlinksOf,
+  buildSpecGraph,
+  describeRefTargets,
+  extractSpecRefs,
+  formatRefTargetLabel,
+  listRefTargets,
+  referencesOf,
+  refKeysIn,
+  searchRefTargets,
+  type SpecGraphInput,
+  type SpecGraphNode,
+} from '../spec-graph';
+
+const exportedInclusion = { include: true, specScope: 'node', anchorStatus: 'confirmed', status: 'review', hasBbox: true, hasDesign: true, hasSpec: true };
+
+function node(overrides: Partial<SpecGraphNode> & { id: string; screenId: string }): SpecGraphNode {
+  return {
+    badge: 1,
+    itemName: { vi: `Mục ${overrides.id}`, en: `Item ${overrides.id}` },
+    specScope: 'node',
+    itemStatus: 'review',
+    inclusion: exportedInclusion,
+    logic: null,
+    sharedSpecId: null,
+    ...overrides,
+  };
+}
+
+function input(overrides: Partial<SpecGraphInput> = {}): SpecGraphInput {
+  return {
+    languages: ['vi', 'en'],
+    screens: [
+      { id: 'sA', code: 'Ad_A', name: 'Màn A', status: 'draft', hasDesign: true },
+      { id: 'sB', code: 'Ad_B', name: 'Màn B', status: 'approved', hasDesign: true },
+    ],
+    sections: [{ id: 'secB', screenId: 'sB', code: 'S1', name: { vi: 'Khu 1' } }],
+    designs: [{ id: 'dB', screenId: 'sB', label: 'Popup lỗi' }],
+    nodes: [],
+    sharedSpecs: [],
+    flows: [],
+    overview: null,
+    actors: [],
+    ...overrides,
+  };
+}
+
+describe('extractSpecRefs', () => {
+  it('returns each ref with its label and the sentence around it', () => {
+    const refs = extractSpecRefs('Bấm **Gửi** thì chuyển sang [@Ad_B #2 Nút](spec:node/b2).\n\n- Mục khác [@Ad_B](spec:screen/sB)');
+    expect(refs).toEqual([
+      { kind: 'node', id: 'b2', label: 'Ad_B #2 Nút', context: 'Bấm Gửi thì chuyển sang @Ad_B #2 Nút.' },
+      { kind: 'screen', id: 'sB', label: 'Ad_B', context: 'Mục khác @Ad_B' },
+    ]);
+  });
+
+  // Review Focus 2.
+  it('ignores ref-looking text inside a code span and an unknown kind', () => {
+    expect(extractSpecRefs('`[@A](spec:node/a)` và [@B](spec:project/p)')).toEqual([]);
+  });
+
+  it('collects distinct keys across several Loc values', () => {
+    expect(refKeysIn([{ vi: '[@a](spec:node/n1) [@b](spec:node/n1)', en: '[@c](spec:screen/s1)' }, null])).toEqual(['node:n1', 'screen:s1']);
+  });
+
+  it('windows a long paragraph around the ref', () => {
+    const long = `${'x'.repeat(300)} [@A](spec:node/a) ${'y'.repeat(300)}`;
+    const [ref] = extractSpecRefs(long);
+    expect(ref.context.startsWith('…')).toBe(true);
+    expect(ref.context.endsWith('…')).toBe(true);
+    expect(ref.context).toContain('@A');
+    expect(ref.context.length).toBeLessThanOrEqual(162);
+  });
+});
+
+describe('buildSpecGraph', () => {
+  it('builds a mention edge with per-language context and a union of languages', () => {
+    const graph = buildSpecGraph(
+      input({
+        nodes: [
+          node({ id: 'a1', screenId: 'sA', logic: { vi: 'Chuyển sang [@B2](spec:node/b2)', en: 'Go to [@B2](spec:node/b2)' } }),
+          node({ id: 'b2', screenId: 'sB', badge: 2 }),
+        ],
+      }),
+    );
+    expect(graph.outgoing('node:a1')).toEqual([
+      {
+        from: 'node:a1',
+        to: 'node:b2',
+        via: 'mention',
+        languages: ['vi', 'en'],
+        context: [
+          { language: 'vi', text: 'Chuyển sang @B2' },
+          { language: 'en', text: 'Go to @B2' },
+        ],
+        broken: false,
+        fallbackLabel: 'B2',
+      },
+    ]);
+    expect(graph.incoming('node:b2').map((e) => e.from)).toEqual(['node:a1']);
+  });
+
+  it('ignores a self-reference', () => {
+    const graph = buildSpecGraph(input({ nodes: [node({ id: 'a1', screenId: 'sA', logic: { vi: 'xem [@me](spec:node/a1)' } })] }));
+    expect(graph.edges).toEqual([]);
+  });
+
+  it('marks an edge broken when the target is not in the project data', () => {
+    const graph = buildSpecGraph(input({ nodes: [node({ id: 'a1', screenId: 'sA', logic: { vi: '[@Đã xoá](spec:node/gone)' } })] }));
+    expect(graph.outgoing('node:a1')[0]).toMatchObject({ to: 'node:gone', broken: true, fallbackLabel: 'Đã xoá' });
+    expect(graph.describe('node:gone', 'vi')).toBeNull();
+  });
+
+  it('never parses a consumer: one consumes edge, and the CS owns the mentions', () => {
+    const graph = buildSpecGraph(
+      input({
+        nodes: [
+          node({ id: 'a1', screenId: 'sA', sharedSpecId: 'cs1', logic: { vi: 'Áp dụng [@B](spec:screen/sB)' } }),
+          node({ id: 'a2', screenId: 'sA', sharedSpecId: 'cs1', logic: { vi: 'Áp dụng [@B](spec:screen/sB)' } }),
+        ],
+        sharedSpecs: [{ id: 'cs1', code: 'CS-01', name: 'Múi giờ', logic: { vi: 'Áp dụng [@B](spec:screen/sB)' } }],
+      }),
+    );
+    expect(graph.incoming('screen:sB').map((e) => e.from)).toEqual(['shared:cs1']);
+    expect(graph.outgoing('node:a1')).toEqual([expect.objectContaining({ to: 'shared:cs1', via: 'consumes' })]);
+    expect(referencesOf(graph, 'node:a1', 'vi')).toEqual([{ key: 'screen:sB', label: 'Ad_B Màn B', broken: false, viaShared: 'shared:cs1' }]);
+  });
+
+  it('collects refs to a screen, its sections and its designs for the screen popover', () => {
+    const graph = buildSpecGraph(
+      input({ nodes: [node({ id: 'a1', screenId: 'sA', logic: { vi: '[@x](spec:screen/sB) [@y](spec:section/secB) [@z](spec:design/dB)' } })] }),
+    );
+    expect(graph.incomingToScreen('sB').map((e) => e.to).sort()).toEqual(['design:dB', 'screen:sB', 'section:secB']);
+  });
+
+  it('walks depth 2 both ways without looping on a cycle', () => {
+    const graph = buildSpecGraph(
+      input({
+        nodes: [
+          node({ id: 'a1', screenId: 'sA', logic: { vi: '[@b](spec:node/b2)' } }),
+          node({ id: 'b2', screenId: 'sB', logic: { vi: '[@a](spec:node/a1) [@c](spec:node/c3)' } }),
+          node({ id: 'c3', screenId: 'sB' }),
+        ],
+      }),
+    );
+    const edges = graph.neighbors('node:a1', { depth: 2, direction: 'both' });
+    const ids = edges.map((e) => `${e.from}>${e.to}@${e.depth}${e.direction}`);
+    expect(ids).toEqual(['node:a1>node:b2@1out', 'node:b2>node:a1@1in', 'node:b2>node:c3@2out']);
+  });
+});
+
+describe('describe / labels', () => {
+  const graph = buildSpecGraph(
+    input({
+      nodes: [
+        node({ id: 'b2', screenId: 'sB', badge: 5, itemName: { vi: 'Nút xác nhận', en: 'Confirm' } }),
+        node({ id: 'b3', screenId: 'sB', badge: 7, specScope: 'screen', itemName: { en: 'Timezone' } }),
+      ],
+      sharedSpecs: [{ id: 'cs1', code: 'CS-03', name: 'Múi giờ', logic: { vi: 'giờ JST' } }],
+    }),
+  );
+
+  it.each([
+    ['node:b2', 'vi', 'Ad_B · #5 Nút xác nhận'],
+    ['node:b2', 'en', 'Ad_B · #5 Confirm'],
+    ['node:b3', 'vi', 'Ad_B · BL-7 Timezone'],
+    ['screen:sB', 'vi', 'Ad_B Màn B'],
+    ['section:secB', 'vi', 'Ad_B · S1 Khu 1'],
+    ['design:dB', 'vi', 'Ad_B · Popup lỗi'],
+    ['shared:cs1', 'vi', 'CS-03 Múi giờ'],
+  ] as const)('labels %s in %s', (key, language, label) => {
+    expect(graph.describe(key, language)?.label).toBe(label);
+  });
+
+  it('re-labels a target in another language from its parts', () => {
+    const target = graph.describe('node:b2', 'vi')!;
+    expect(formatRefTargetLabel(target, 'en', ['vi', 'en'])).toBe('Ad_B · #5 Confirm');
+  });
+
+  it('marks a node exported only when the export rule and a design allow it', () => {
+    expect(graph.describe('node:b2', 'vi')?.exported).toBe(true);
+    const hidden = buildSpecGraph(input({ nodes: [node({ id: 'x', screenId: 'sB', inclusion: { ...exportedInclusion, include: false } })] }));
+    expect(hidden.describe('node:x', 'vi')?.exported).toBe(false);
+  });
+
+  it('returns the logic an agent should read for a key, following a consumer to its CS', () => {
+    const g = buildSpecGraph(
+      input({
+        nodes: [node({ id: 'a1', screenId: 'sA', sharedSpecId: 'cs1', logic: { vi: 'giờ JST' } })],
+        sharedSpecs: [{ id: 'cs1', code: 'CS-03', name: 'Múi giờ', logic: { vi: 'giờ JST' } }],
+      }),
+    );
+    expect(g.logicOf('node:a1')).toEqual({ vi: 'giờ JST' });
+    expect(g.logicOf('shared:cs1')).toEqual({ vi: 'giờ JST' });
+    expect(g.logicOf('screen:sA')).toBeNull();
+  });
+});
+
+describe('backlinksOf', () => {
+  it('lists mention sources with their context in the requested language, and CS consumers', () => {
+    const graph = buildSpecGraph(
+      input({
+        nodes: [
+          node({ id: 'a1', screenId: 'sA', logic: { vi: 'đi tới [@B](spec:screen/sB)', en: 'go to [@B](spec:screen/sB)' } }),
+          node({ id: 'a2', screenId: 'sA', sharedSpecId: 'cs1' }),
+        ],
+        sharedSpecs: [{ id: 'cs1', code: 'CS-01', name: 'Quy tắc', logic: { vi: 'theo [@B](spec:screen/sB)' } }],
+      }),
+    );
+    const backlinks = backlinksOf(graph, graph.incoming('screen:sB'), 'en');
+    expect(backlinks.map((b) => [b.from.key, b.context, b.consumers?.map((c) => c.key)])).toEqual([
+      ['node:a1', 'go to @B', undefined],
+      ['shared:cs1', 'theo @B', ['node:a2']],
+    ]);
+  });
+});
+
+describe('backlinksOf dedupe', () => {
+  it('lists a source once when it references both a screen and a design on it', () => {
+    const graph = buildSpecGraph(
+      input({
+        nodes: [
+          node({
+            id: 'a1',
+            screenId: 'sA',
+            logic: { vi: 'tới [@B](spec:screen/sB) và [@D](spec:design/dB)', en: 'to [@B](spec:screen/sB) and [@D](spec:design/dB)' },
+          }),
+        ],
+      }),
+    );
+    const backlinks = backlinksOf(graph, graph.incomingToScreen('sB'), 'vi');
+    expect(backlinks.filter((b) => b.from.key === 'node:a1')).toHaveLength(1);
+  });
+});
+
+describe('describeRefTargets / listRefTargets / searchRefTargets', () => {
+  const data = input({
+    nodes: [
+      node({ id: 'b2', screenId: 'sB', badge: 5, itemName: { vi: 'Nút xác nhận' } }),
+      node({ id: 'b9', screenId: 'sB', badge: 9, itemName: { vi: 'Ẩn' }, inclusion: { ...exportedInclusion, include: false } }),
+    ],
+  });
+
+  it('describes only known keys', () => {
+    expect(Object.keys(describeRefTargets(data, ['node:b2', 'node:gone', 'screen:sA'], 'vi')).sort()).toEqual(['node:b2', 'screen:sA']);
+  });
+
+  it('lists every target except include=false items', () => {
+    const keys = listRefTargets(data, 'vi').map((t) => t.key);
+    expect(keys).toContain('node:b2');
+    expect(keys).not.toContain('node:b9');
+    expect(keys).toEqual(expect.arrayContaining(['screen:sA', 'screen:sB', 'section:secB', 'design:dB']));
+  });
+
+  it('matches without diacritics and returns nothing for a blank query', () => {
+    const targets = listRefTargets(data, 'vi');
+    expect(searchRefTargets(targets, 'nut xac').map((t) => t.key)).toEqual(['node:b2']);
+    expect(searchRefTargets(targets, 'ad_a').map((t) => t.key)).toEqual(['screen:sA']);
+    expect(searchRefTargets(targets, '   ')).toEqual([]);
+  });
+
+  it('keeps the screen itself in the results when its code also prefixes more items than the limit', () => {
+    // A screen with many items: every item label is "<code> · #n ...", and "·" sorts before any
+    // letter, so ranking by label alone pushed the screen past the 20-result cap.
+    const many = input({ nodes: Array.from({ length: 30 }, (_, i) => node({ id: `n${i}`, screenId: 'sA', badge: i + 1 })) });
+    const keys = searchRefTargets(listRefTargets(many, 'vi'), 'Ad_A').map((t) => t.key);
+    expect(keys[0]).toBe('screen:sA');
+    expect(keys).toHaveLength(20);
+  });
+
+  it('a query matching a screen name ranks the screen, then its sections/designs, then its items -- coarse first', () => {
+    // Every target on screen sB matches "Màn B" only through its screen name (no label starts with
+    // it), so they all tie on match quality and KIND_RANK decides. The trade-off, pinned: coarse
+    // targets come first, so an item whose screen name matches sits behind every section and design
+    // of that screen (sections and designs tie on kind and fall back to label order).
+    const keys = searchRefTargets(listRefTargets(data, 'vi'), 'Màn B').map((t) => t.key);
+    expect(keys).toEqual(['screen:sB', 'design:dB', 'section:secB', 'node:b2']);
+  });
+
+  it('ranks a label that starts with the query above one that only contains it', () => {
+    const t = (key: 'node:x' | 'node:y', label: string) => ({ key, kind: 'node' as const, id: key, prefix: '', name: label, label, exported: true });
+    expect(searchRefTargets([t('node:x', 'Xem Nút'), t('node:y', 'Nút gửi')], 'nut').map((r) => r.key)).toEqual(['node:y', 'node:x']);
+  });
+});

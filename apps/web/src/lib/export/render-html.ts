@@ -1,0 +1,138 @@
+import type { SpecBundle } from '@screen-spec/shared';
+
+// Pure, DB-free half of the export (see build-html.ts for the half that reads Prisma/disk) --
+// kept in its own module with no transitive import of @/lib/prisma so the self-containment
+// test (__tests__/self-contained.test.ts) can exercise it without a live Postgres instance.
+// Never reimplement rendering elsewhere -- same viewer engine as the app, see phase-06 Risk
+// Assessment ("Viewer drift giữa app và export").
+// Attribute-context escape (bundle.lang is interpolated inside a double-quoted attribute
+// below). The caller (build-html.ts / the export route) is expected to only ever pass a
+// validated UiLocale, but this function has no way to enforce that itself -- escaping here is
+// defense in depth, not the only guard against attribute-breakout.
+function escapeAttr(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+}
+
+// Text-context escape, for the nav labels below. Screen names come from user input and reach
+// this file raw, so they get escaped here rather than at each call site.
+function escapeText(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+export interface ExportNavLink {
+  /** Relative href inside the export bundle, e.g. './Ad_CL_002.html'. */
+  href: string;
+  /** Raw screen name -- escaped here, never pre-escaped by the caller. */
+  label: string;
+}
+
+/**
+ * Page chrome for a screen that ships as part of a project-wide export bundle, linking back
+ * to index.html and to the neighbouring screens. Omitted entirely for the single-screen
+ * export, which stays byte-identical to what it was before this existed.
+ *
+ * Every label is passed in rather than built here: this module is pure and has no access to
+ * next-intl, so the route that knows the request locale owns the wording.
+ */
+export interface ExportNav {
+  indexHref: string;
+  indexLabel: string;
+  prev?: ExportNavLink;
+  next?: ExportNavLink;
+  /** Optional "Screen 2 / 12"-style position hint, already formatted by the caller. */
+  position?: string;
+  /** The business flows this screen is a step of, each linking its page under flows/. Labels
+   * are raw ("FL-01 Order — 2/5") and escaped here. Empty or absent renders no block. */
+  flows?: ExportNavLink[];
+  /** Heading of the flows block ("In flows"); only read when `flows` is non-empty. */
+  flowsLabel?: string;
+}
+
+// Colors duplicated by value from packages/viewer/src/styles.ts rather than shared through a
+// token file -- same reason the viewer duplicates the app's palette: the export must render
+// correctly with zero host CSS.
+//
+// The page itself has to be styled, not just the widget on it. Left alone, the document gets
+// the UA defaults -- transparent (so, white) background, black text, an 8px margin -- and the
+// dark viewer ends up as an island floating on a white sheet with a white border around it.
+// `color-scheme: dark` also has to be declared here, on :root: the viewer sets it on .sv-root,
+// which covers everything inside the widget and nothing outside it.
+//
+// Dark-only, matching the app: an export is usually looked at right after being shown on
+// screen, and following the reader's OS instead would make the same file look like a different
+// product depending on who opened it.
+const PAGE_CSS = `<style>
+:root{color-scheme:dark}
+body{margin:0;padding:16px;background:#0a0a0f;color:#ecebf5;font:14px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif}
+@media print{body{padding:0;background:#fff;color:#1b1b22}}
+</style>
+`;
+
+// Scoped under .sv-export-nav so this block cannot leak into the viewer, which deliberately
+// scopes its own CSS under .sv-root.
+const NAV_CSS = `<style>
+.sv-export-nav{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:0 0 12px;padding:8px 12px;border:1px solid #383852;border-radius:8px;background:#131320;color:#ecebf5;font:14px/1.4 -apple-system,"Segoe UI",Roboto,sans-serif}
+.sv-export-nav a{color:#c4b5fd;text-decoration:none}
+.sv-export-nav a:hover{text-decoration:underline}
+.sv-export-nav-pos{color:#a5a2bd;font-size:13px}
+.sv-export-nav-steps{margin-left:auto;display:flex;flex-wrap:wrap;gap:12px}
+.sv-export-nav-flows{flex-basis:100%;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px}
+.sv-export-nav-flows-label{color:#a5a2bd}
+@media print{.sv-export-nav{background:#fff;border-color:#d2d2dc;color:#1b1b22}.sv-export-nav a{color:#4338ca}.sv-export-nav-pos,.sv-export-nav-flows-label{color:#6d6d7b}}
+</style>
+`;
+
+// In normal flow above #root, NOT a fixed overlay. Two reasons, both checked rather than
+// assumed (see __tests__/nav-renderer.test.ts): the viewer measures its own stage element and
+// expresses every hotspot as a CSS percentage of it, so the stage's own size MAY depend on the
+// viewport (--sv-stage-h is vh-based, as is the table pane's max-height) but must never depend
+// on page chrome above #root -- nav placed here in normal flow cannot become that chrome -- and
+// the viewer's toolbar runs along the top of .sv-root with the language switch at its right
+// end, which an overlay pinned to a top corner would cover.
+function renderNav(nav: ExportNav): string {
+  const parts = [`<a class="sv-export-nav-index" href="${escapeAttr(nav.indexHref)}">&larr; ${escapeText(nav.indexLabel)}</a>`];
+  if (nav.position) {
+    parts.push(`<span class="sv-export-nav-pos">${escapeText(nav.position)}</span>`);
+  }
+  const steps: string[] = [];
+  if (nav.prev) {
+    steps.push(`<a class="sv-export-nav-prev" href="${escapeAttr(nav.prev.href)}">&larr; ${escapeText(nav.prev.label)}</a>`);
+  }
+  if (nav.next) {
+    steps.push(`<a class="sv-export-nav-next" href="${escapeAttr(nav.next.href)}">${escapeText(nav.next.label)} &rarr;</a>`);
+  }
+  if (steps.length > 0) {
+    parts.push(`<span class="sv-export-nav-steps">${steps.join('')}</span>`);
+  }
+  if (nav.flows && nav.flows.length > 0) {
+    const links = nav.flows.map((f) => `<a class="sv-export-nav-flow" href="${escapeAttr(f.href)}">${escapeText(f.label)}</a>`).join('');
+    parts.push(`<div class="sv-export-nav-flows"><span class="sv-export-nav-flows-label">${escapeText(nav.flowsLabel ?? '')}</span>${links}</div>`);
+  }
+  return `<nav class="sv-export-nav">${parts.join('')}</nav>\n`;
+}
+
+// Only a project-bundle page can be the target of a ref (exportRefHref links `./x.html?item=`),
+// so only it reads the query -- the single-screen file stays byte-identical (nav-renderer test).
+const MOUNT_WITH_ITEM = ", {initialNodeId:new URLSearchParams(location.search).get('item')||undefined}";
+
+export function renderExportHtml(bundle: SpecBundle, viewerScript: string, nav?: ExportNav): string {
+  const title = `${bundle.screen.name} — Spec`.replace(/</g, '&lt;');
+  // A spec field's free text could contain "</script>" -- escape it so it can't terminate the
+  // inline script early. This file is meant to be shared outside the app's trust boundary
+  // (phase-06 Risk Assessment), so treat embedded content as untrusted.
+  const bundleJson = JSON.stringify(bundle).replace(/<\/script/gi, '<\\/script');
+  return `<!doctype html>
+<html lang="${escapeAttr(bundle.lang)}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title>
+${PAGE_CSS}${nav ? NAV_CSS : ''}</head>
+<body>
+${nav ? renderNav(nav) : ''}<div id="root"></div>
+<script>${viewerScript}</script>
+<script>window.__BUNDLE__=${bundleJson};SpecViewer.mountSpecViewer(document.getElementById('root'), window.__BUNDLE__${nav ? MOUNT_WITH_ITEM : ''});</script>
+</body>
+</html>
+`;
+}

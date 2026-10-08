@@ -1,0 +1,23 @@
+{
+  "name": "@screen-spec/figma-plugin",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@noble/hashes": "^2.4.0",
+    "@screen-spec/shared": "workspace:*",
+    "preact": "^10.29.7"
+  },
+  "devDependencies": {
+    "@figma/plugin-typings": "^1.140.0",
+    "esbuild": "^0.28.1",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  }
+}

@@ -1,0 +1,85 @@
+# Interactive Screen-Spec Tool
+
+A Next.js 16 web application for authoring, viewing, and exporting interactive specifications of UI screens. Bridges **Figma** (design source-of-truth) → **curated spec data** (Postgres) → **multi-language interactive viewer** (Preact engine) → **self-contained HTML exports**.
+
+## Features
+
+- **Figma Import**: Pull designs directly from Figma and anchor interactive spec items to UI regions (click-to-create).
+- **Excel Bulk Import**: Rapidly import spec items from Excel sheets with auto-matching to Figma designs.
+- **Multi-Language Support**: Author specs in Vietnamese, English, and Japanese (vi/en/ja).
+- **Interactive Viewer**: Explore specs via hotspot-based navigation or structured table view; fully self-contained HTML export for offline sharing.
+- **Project-Wide Export**: Download every screen of a project as one ZIP — an `index.html` table of contents plus one self-contained HTML file per screen, with back-to-index and previous/next navigation.
+- **Review Workflow**: Submit screens for review (draft → review → approved) with per-node comment threads.
+- **Version History & Diff**: Track all changes to spec content with full-text restoration.
+- **Agent Access (MCP)**: Expose spec data and design images to coding agents via an HTTP MCP endpoint for Claude Code, Codex CLI, OpenCode, and other MCP-capable tools.
+- **Self-Hosted**: GitHub OAuth sign-in limited to users an admin added on /admin/users; design images are served only through authenticated routes.
+
+## Quick Start
+
+**Setup:** Clone the repo and run:
+```bash
+pnpm install
+docker compose up -d
+cd apps/web && cp .env.example .env && pnpm prisma migrate dev && pnpm prisma db seed
+cd ../..
+pnpm dev
+```
+
+**Access the app:** `http://localhost:3000/vi` (Vietnamese, default locale)
+
+**Configure auth:** Set `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET`/`ADMIN_GITHUB_LOGINS` in `apps/web/.env` (see `docs/getting-started.md` for details).
+
+## Documentation
+
+- **[Getting Started](./docs/getting-started.md)** — Local setup, dev server, key dependency gotchas
+- **[System Architecture](./docs/system-architecture.md)** — Code structure, data model, SpecBundle contract, carry-forward issues
+- **[Agent Access (MCP)](./docs/agent-access.md)** — Set up Claude Code, Codex CLI, or OpenCode to read specs programmatically
+- **[Design System](./docs/design-system.md)** — Typography, colors, component classes
+
+## Project Structure
+
+**Monorepo:**
+- `apps/web` — Next.js 16 app (auth, spec authoring, viewer, export)
+- `packages/shared` — Frozen `SpecBundle` type, pure spec logic (extraction, parsing, matching, completeness)
+- `packages/viewer` — Preact engine (interactive viewer, embedded in app + standalone exports)
+
+**Key phases:**
+- Phase 1–2: Spec authoring (click-to-create, Excel import, nested-node selection)
+- Phase 3: SpecViewer engine (Preact, Explore/Table modes)
+- Phase 4: Spec detail editor inline, RBAC, review workflow
+- Phase 5–6: Export (self-contained HTML), version history & diff
+- Phase 7: Agent access (MCP endpoint) — in progress
+
+## Requirements
+
+- Node.js 22+
+- pnpm 11+
+- Docker & Docker Compose (Postgres 17)
+- Git
+
+See `docs/getting-started.md` for full setup details, including Figma, auth, and known dependency gotchas.
+
+## Testing
+
+```bash
+pnpm test              # Unit tests (DB-less)
+pnpm test:mcp          # MCP endpoint integration tests (requires Docker + screenspec_test database)
+pnpm lint
+pnpm build
+```
+
+See `docs/getting-started.md` for test prerequisites.
+
+## Deployment
+
+Self-hosted. Requires:
+- GitHub OAuth (settings page under Developer settings)
+- Postgres 17 (same as dev)
+- Persistent disk for design images (`uploads/`, served only through authenticated routes)
+- Sign-in limited to users an admin added on /admin/users (fail-closed)
+
+See `docs/deployment.md` and `docs/system-architecture.md` for auth and deployment notes.
+
+## License
+
+[MIT](./LICENSE)

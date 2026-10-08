@@ -1,0 +1,75 @@
+// The review-gate state machine, independent of what is being reviewed (2026-10-07
+// project-flows-overview). Extracted from review-core.ts's transitionScreenStatusCore so a
+// screen, a flow and the project overview share ONE implementation of the role table, the
+// note rule, the readiness gate and the race-safe conditional update -- two copies would drift.
+// What differs per subject (row lock, fingerprint gate, which table holds the status and the
+// events, how readiness is computed) comes in through ReviewSubject. The race argument is the
+// one documented in review-core.ts: updateMany(where status = rule.from) + affected-rows check.
+import 'server-only';
+import { prisma, type PrismaTx } from '@/lib/prisma';
+import type { SessionUser } from '@/lib/auth-guard';
+import { getProjectAccess } from '@/lib/project-access';
+import { resolveReviewTransition, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, type ReviewAction, type SubmitVerdict } from '@screen-spec/shared';
+import type { ReviewEventDTO } from '@/lib/review-dto';
+import type { ActionResult } from './action-result';
+import { classifySpecWriteError } from './errors';
+
+export interface ReviewSubject {
+  projectId: string;
+  staleMessage: string;
+  logContext: string;
+  lock?(tx: PrismaTx): Promise<void>;
+  /** A fingerprint-gating wrap requires `lock` to have taken the row lock first (fingerprint-gate.ts precondition). */
+  wrap?<T>(tx: PrismaTx, body: () => Promise<T>): Promise<{ data: T; newFingerprint?: string }>;
+  readStatus(tx: PrismaTx): Promise<string | null>;
+  readinessVerdict(tx: PrismaTx): Promise<SubmitVerdict | null>;
+  setStatus(tx: PrismaTx, from: string, to: string): Promise<number>;
+  recordEvent(tx: PrismaTx, actorId: string, action: ReviewAction, note: string | null): Promise<ReviewEventDTO>;
+}
+
+export interface ReviewTransitionData {
+  status: string;
+  event: ReviewEventDTO;
+  newFingerprint?: string;
+}
+
+class StaleTransitionError extends Error {}
+class SubmitGateError extends Error {}
+
+export async function transitionReviewSubject(
+  actor: SessionUser,
+  subject: ReviewSubject,
+  action: ReviewAction,
+  note: string | undefined,
+  options: { acknowledgeIncomplete?: boolean } = {},
+): Promise<ActionResult<ReviewTransitionData>> {
+  try {
+    const access = await getProjectAccess(actor, subject.projectId);
+    const rule = resolveReviewTransition(action, access?.roles ?? []);
+    if (!rule) return { success: false, error: 'Your role does not allow this transition.' };
+    const trimmedNote = note?.trim() || null;
+    if (rule.noteRequired && !trimmedNote) return { success: false, error: 'A note is required to reject.' };
+
+    const { data, newFingerprint } = await prisma.$transaction(async (tx): Promise<{ data: { status: string; event: ReviewEventDTO }; newFingerprint?: string }> => {
+      if (subject.lock) await subject.lock(tx);
+      const body = async () => {
+        if (action === 'submit') {
+          // Status before readiness: a subject that already left `rule.from` is a stale case even
+          // when it is also incomplete (see review-core.ts for the full argument).
+          if ((await subject.readStatus(tx)) !== rule.from) throw new StaleTransitionError(subject.staleMessage);
+          const verdict = await subject.readinessVerdict(tx);
+          if (verdict === 'blocked') throw new SubmitGateError(SUBMIT_BLOCKED_ERROR);
+          if (verdict === 'needs-ack' && !options.acknowledgeIncomplete) throw new SubmitGateError(SUBMIT_NEEDS_ACK_ERROR);
+        }
+        if ((await subject.setStatus(tx, rule.from, rule.to)) !== 1) throw new StaleTransitionError(subject.staleMessage);
+        const event = await subject.recordEvent(tx, actor.id, action, trimmedNote);
+        return { status: rule.to, event };
+      };
+      return subject.wrap ? subject.wrap(tx, body) : { data: await body() };
+    });
+    return { success: true, data: { ...data, newFingerprint } };
+  } catch (err) {
+    if (err instanceof SubmitGateError || err instanceof StaleTransitionError) return { success: false, error: err.message };
+    return { success: false, error: classifySpecWriteError(err, subject.logContext) };
+  }
+}

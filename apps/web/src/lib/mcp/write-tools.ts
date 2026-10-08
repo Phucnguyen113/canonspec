@@ -1,0 +1,910 @@
+// Write-tool registrar for the MCP endpoint (2026-08-27-mcp-write-tools, phases 3-5).
+// Content-write tools (update_spec_item, create_spec_item, delete_spec_item, create_section,
+// anchor_spec_item, unanchor_spec_item, create_project, create_screen, submit_screen_for_review)
+// all follow the same shape: per-project authorize (mcpAuthorize) -> zod-validated input -> call the core -> map the
+// core's classified error string to a CallToolResult -> revalidate -> return the minimal
+// write-specific output shape. Comment tools (add_node_comment, resolve_node_comment) are the
+// deliberate exception: they authorize with no required role (any access to the project may
+// comment, mirroring the UI -- comments.ts) and take no fingerprint (comments are not part of
+// the content hash). create_project is org-level: createProjectCore holds its rule (admin or team lead).
+import 'server-only';
+import { revalidatePath } from 'next/cache';
+import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
+import { z } from 'zod';
+import type { SessionUser } from '@/lib/auth-guard';
+import { mcpAuthorize } from '@/lib/mcp/authorize';
+import { makeToolGuard, type ToolGuard } from '@/lib/mcp/tool-guard';
+import { businessError, staleFingerprintBusinessError, staleSharedSpecVersionBusinessError } from '@/lib/mcp/write-guards';
+import { saveSpecDetailCore } from '@/lib/spec-write/spec-detail-core';
+import { createSpecItemCore, deleteSpecItemCore, reAnchorSpecItemCore, unanchorSpecItemCore } from '@/lib/spec-write/spec-items-core';
+import { createSectionCore } from '@/lib/spec-write/sections-core';
+import { languageConfigFor, type LanguageScope } from '@/lib/spec-write/project-language';
+import { prisma } from '@/lib/prisma';
+import { createProjectCore } from '@/lib/spec-write/projects-core';
+import { createScreenCore } from '@/lib/spec-write/screens-core';
+import { createCommentCore, resolveCommentCore } from '@/lib/spec-write/comments-core';
+import { transitionScreenStatusCore } from '@/lib/spec-write/review-core';
+import { createSharedSpecCore, linkSpecToSharedCore, updateSharedSpecCore } from '@/lib/spec-write/shared-spec-core';
+import { SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, refKey } from '@screen-spec/shared';
+import { findBrokenRefs, loadIncomingRefs, projectIdForRefKey } from '@/lib/spec-graph/load-graph';
+import {
+  bboxSchema,
+  expectedFingerprintSchema,
+  expectedSharedSpecVersionSchema,
+  idSchema,
+  itemTypeSchema,
+  assertLocLanguages,
+  locSchema,
+  specScopeSchema,
+  logicLocSchema,
+  nodeStatusSchema,
+  proseFieldSchema,
+  shortFieldSchema,
+} from './write-schemas';
+
+// Every write tool re-reads the node/section it targets INSIDE its core's locked
+// transaction; MCP always opts into the include=true guard (curation's legitimate excluded-
+// node writes are a UI-only path).
+const MCP_REQUIRE_INCLUDED = true;
+
+// Same posture, one axis over: a machine may drop an item's Figma link, but never as a side
+// effect of a bbox nudge it did not mean to be one (see errors.ts's
+// assertFigmaLinkNotDroppedSilently). UI callers leave this off -- there, dropping the link IS
+// the gesture.
+const MCP_REQUIRE_EXPLICIT_FIGMA_LINK = true;
+
+// The idempotency rule every create/delete tool description states verbatim: a transport
+// failure after a call may mean the write already committed (the response was lost, not the
+// write) -- blind retry risks a duplicate. Re-reading first (get_screen_spec /
+// list_node_comments) is the safe recovery, never an automatic retry.
+const RETRY_RULE =
+  'If the transport fails after this call, the write may have already committed -- ' +
+  're-read with get_screen_spec before retrying, never retry blindly.';
+
+// Translates a core's classified ActionResult error string (errors.ts's classifySpecWriteError)
+// into a CallToolResult. 'stale_fingerprint' and 'unexpected' are stable TOKENS, not
+// caller-facing text -- they get expanded into the long re-read message and the generic
+// internal-error message respectively (mirrors tools.ts's own read-tool posture: never let an
+// internal marker or a raw error leak verbatim). Every other string (ScreenLockedError text,
+// ExcludedNodeError text, curated business messages, 'write conflict -- retry') already IS the
+// exact text a client should see, so it passes through unchanged.
+export function mapCoreError(error: string): CallToolResult {
+  if (error === 'stale_fingerprint') return staleFingerprintBusinessError();
+  if (error === 'stale_shared_spec_version') return staleSharedSpecVersionBusinessError();
+  if (error === 'unexpected') return businessError('internal error');
+  return businessError(error);
+}
+
+// Tham chiếu spec (2026-09-30-spec-references). A write is never refused for a broken ref --
+// the human editor can produce one too, by deleting a target -- but the agent is told, so it
+// can correct a typo'd id it just wrote.
+export const brokenRefsSchema = z.array(z.object({ key: z.string(), label: z.string() })).optional();
+
+// Runs after the write has committed, so it must never throw: a lookup failure would turn a
+// successful write into 'internal error' and invite a blind retry.
+export async function brokenRefsFor(project: string | null | (() => Promise<string | null>), logic: Record<string, string> | undefined) {
+  if (!logic) return [];
+  try {
+    const projectId = typeof project === 'function' ? await project() : project;
+    if (!projectId) return [];
+    return await findBrokenRefs(projectId, logic);
+  } catch (err) {
+    console.error('[mcp] brokenRefs lookup failed', err);
+    return [];
+  }
+}
+
+const REF_SYNTAX_NOTE =
+  ' Logic may reference other specs with `[@label](spec:<kind>/<id>)` (kind: node, screen, section, design, shared, flow, actor; ids from ' +
+  'get_screen_spec / list_shared_specs). The label is only a fallback -- the app shows a live one. Refs to ids that do not ' +
+  'exist are written anyway and reported back in `brokenRefs`.';
+
+// ---- update_spec_item ------------------------------------------------------------------------
+
+const specPatchSchema = z
+  .object({
+    required: z.boolean().optional(),
+    min: shortFieldSchema.nullable().optional(),
+    max: shortFieldSchema.nullable().optional(),
+    default: shortFieldSchema.nullable().optional(),
+    formatPlaceholder: shortFieldSchema.nullable().optional(),
+    logic: logicLocSchema.optional().describe('Only the languages you are changing, keyed by language code -- the rest are left as they are. See list_projects for which languages this project writes in.'),
+  })
+  .describe(
+    'Every field optional -- an omitted key leaves that Spec field untouched; min/max/default/' +
+      'formatPlaceholder additionally accept explicit null to clear them. A node with no Spec ' +
+      'row yet needs a full baseline on its first spec write: required and logic both present.',
+  );
+
+const updateSpecItemInputSchema = z.object({
+  nodeId: idSchema.describe("A node id from get_screen_spec's items[].id."),
+  expectedFingerprint: expectedFingerprintSchema,
+  itemName: locSchema.optional().describe('Only the languages you are changing, keyed by language code -- the rest are left as they are. See list_projects for which languages this project writes in.'),
+  itemType: itemTypeSchema.optional(),
+  sectionId: idSchema
+    .nullable()
+    .optional()
+    .describe('Omit to leave unchanged; null to clear; a section id from get_screen_spec\'s sections[].id to assign.'),
+  status: nodeStatusSchema.optional(),
+  spec: specPatchSchema.optional(),
+});
+
+const writeResultSchema = (idField: string) =>
+  z.object({ [idField]: z.string(), newFingerprint: z.string() });
+
+const updateSpecItemOutputSchema = writeResultSchema('nodeId').extend({ brokenRefs: brokenRefsSchema });
+
+/** Refuse a write whose languages the project does not write in, before it reaches a core.
+ *
+ * The cores enforce the primary language and nothing else, because the UI form legitimately
+ * saves partial content. MCP keeps the stricter bar on `create` -- an agent minting content
+ * should not leave a half-translated row behind -- and the strictness that matters on both:
+ * an unknown language code is a typo that would otherwise write a key nothing ever reads. */
+export async function checkLocLanguages(
+  scope: LanguageScope,
+  entries: { loc: Record<string, string> | undefined; mode: 'create' | 'patch' }[],
+): Promise<string | null> {
+  if (!entries.some((entry) => entry.loc)) return null;
+  const config = await languageConfigFor(prisma, scope);
+  for (const entry of entries) {
+    if (!entry.loc) continue;
+    const error = assertLocLanguages(entry.loc, config, entry.mode);
+    if (error) return error;
+  }
+  return null;
+}
+
+function registerUpdateSpecItem(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'update_spec_item',
+    {
+      title: 'Update a spec item',
+      description:
+        'PATCH-semantics update to an existing spec item\'s Node fields and/or its Spec detail -- ' +
+        'every field optional, merged against the current stored row; omitted fields are left ' +
+        'untouched, never cleared. `nodeId` comes from get_screen_spec\'s items[].id. Requires ' +
+        '`expectedFingerprint` (get_screen_spec\'s contentFingerprint, or a prior write\'s ' +
+        'returned newFingerprint) -- a stale value means the screen changed since you read it; ' +
+        're-read and retry with the fresh fingerprint.' +
+        REF_SYNTAX_NOTE +
+        ' ' +
+        RETRY_RULE,
+      inputSchema: updateSpecItemInputSchema,
+      outputSchema: updateSpecItemOutputSchema,
+    },
+    async (input) =>
+      guard('update_spec_item', input, async () => {
+        const gate = await mcpAuthorize(actor, { nodeId: input.nodeId }, ['editor']);
+        if (!gate.ok) return gate.result;
+
+        // `spec.logic` is a patch on a node that already has a Spec row, but the FIRST spec
+        // write on a node is a baseline (spec-detail-core requires `required` and `logic`
+        // together) -- so on that path it is a create, and an agent should not be able to mint a
+        // half-translated Spec row through an update-shaped call.
+        const hasSpecRow = input.spec?.logic
+          ? (await prisma.spec.findUnique({ where: { nodeId: input.nodeId }, select: { nodeId: true } })) !== null
+          : true;
+        const languageError = await checkLocLanguages({ nodeId: input.nodeId }, [
+          { loc: input.itemName, mode: 'patch' },
+          { loc: input.spec?.logic, mode: hasSpecRow ? 'patch' : 'create' },
+        ]);
+        if (languageError) return businessError(languageError);
+
+        const result = await saveSpecDetailCore(
+          actor,
+          input.nodeId,
+          {
+            itemName: input.itemName,
+            itemType: input.itemType,
+            sectionId: input.sectionId,
+            status: input.status,
+            spec: input.spec,
+          },
+          { expectedFingerprint: input.expectedFingerprint, requireIncluded: MCP_REQUIRE_INCLUDED, machineWrite: true },
+        );
+        if (!result.success) return mapCoreError(result.error);
+        if (!result.data.newFingerprint) return businessError('internal error');
+
+        revalidatePath('/', 'layout');
+        const brokenRefs = await brokenRefsFor(() => projectIdForRefKey(refKey('node', input.nodeId)), input.spec?.logic);
+        const structuredContent = { nodeId: input.nodeId, newFingerprint: result.data.newFingerprint, ...(brokenRefs.length ? { brokenRefs } : {}) };
+        return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
+      }),
+  );
+}
+
+// ---- create_spec_item ------------------------------------------------------------------------
+
+const createSpecItemInputSchema = z.object({
+  screenDbId: idSchema.describe('A screen id from list_screens[].id.'),
+  expectedFingerprint: expectedFingerprintSchema,
+  itemName: locSchema.describe('Every language this project writes in, all non-empty -- see list_projects for which those are. Translate; never copy one language into another.'),
+  itemType: itemTypeSchema,
+  specScope: specScopeSchema
+    .optional()
+    .describe(
+      '"node" (default) for a spec about something drawn on the design. "screen" for a ' +
+        'business rule that belongs to the whole screen and has nothing to point at -- a timezone ' +
+        'rule, a cross-field constraint, a leave-page warning. A "screen" item can never be ' +
+        'anchored; anchor_spec_item rejects one. Use "Other" as itemType for these.',
+    ),
+});
+
+const createSpecItemOutputSchema = writeResultSchema('nodeId');
+
+function registerCreateSpecItem(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'create_spec_item',
+    {
+      title: 'Create a new spec item',
+      description:
+        'Creates a new, unanchored spec item on a screen (no bbox/designId -- this tool never ' +
+        'anchors; see anchor_spec_item). No `sectionId` param either: the item is created ' +
+        'section-less, assign one afterward via update_spec_item. Requires ' +
+        '`expectedFingerprint` (get_screen_spec\'s contentFingerprint, or a prior write\'s ' +
+        'returned newFingerprint). ' +
+        RETRY_RULE,
+      inputSchema: createSpecItemInputSchema,
+      outputSchema: createSpecItemOutputSchema,
+    },
+    async (input) =>
+      guard('create_spec_item', input, async () => {
+        const gate = await mcpAuthorize(actor, { screenId: input.screenDbId }, ['editor']);
+        if (!gate.ok) return gate.result;
+
+        const languageError = await checkLocLanguages({ screenId: input.screenDbId }, [{ loc: input.itemName, mode: 'create' }]);
+        if (languageError) return businessError(languageError);
+
+        const result = await createSpecItemCore(
+          actor,
+          input.screenDbId,
+          { itemName: input.itemName, itemType: input.itemType, specScope: input.specScope },
+          { expectedFingerprint: input.expectedFingerprint },
+        );
+        if (!result.success) return mapCoreError(result.error);
+        if (!result.data.newFingerprint) return businessError('internal error');
+
+        revalidatePath('/', 'layout');
+        const structuredContent = { nodeId: result.data.node.id, newFingerprint: result.data.newFingerprint };
+        return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
+      }),
+  );
+}
+
+// ---- delete_spec_item ------------------------------------------------------------------------
+
+const deleteSpecItemInputSchema = z.object({
+  nodeId: idSchema.describe("A node id from get_screen_spec's items[].id."),
+  expectedFingerprint: expectedFingerprintSchema,
+  acknowledgeIncomingRefs: z
+    .boolean()
+    .optional()
+    .describe('Set true to delete an item other specs reference; their references then show as deleted. Omit to be told first.'),
+});
+
+const deleteSpecItemOutputSchema = writeResultSchema('deletedNodeId');
+
+function registerDeleteSpecItem(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'delete_spec_item',
+    {
+      title: 'Delete a spec item',
+      description:
+        'Permanently deletes a spec item -- cascades its Spec detail, comments, and revision ' +
+        'history. Requires `expectedFingerprint` (get_screen_spec\'s contentFingerprint, or a ' +
+        'prior write\'s returned newFingerprint). This is destructive and has no undo through ' +
+        'MCP; if unsure, prefer leaving the item and noting the concern via add_node_comment.' +
+        ' Refused while other specs reference the item, unless acknowledgeIncomingRefs is true. ' +
+        RETRY_RULE,
+      inputSchema: deleteSpecItemInputSchema,
+      outputSchema: deleteSpecItemOutputSchema,
+    },
+    async (input) =>
+      guard('delete_spec_item', input, async () => {
+        const gate = await mcpAuthorize(actor, { nodeId: input.nodeId }, ['editor']);
+        if (!gate.ok) return gate.result;
+
+        // "Warn, then allow" for an agent: there is no dialog to ask the person, so the first call
+        // refuses with the list, and a second call with acknowledgeIncomingRefs goes through.
+        if (!input.acknowledgeIncomingRefs) {
+          const key = refKey('node', input.nodeId);
+          const projectId = await projectIdForRefKey(key);
+          const incoming = projectId ? await loadIncomingRefs(projectId, [key], 'vi') : [];
+          if (incoming.length > 0) {
+            const list = incoming.map((b) => `${b.from.label} \`${b.from.key}\` — "${b.context}"`).join('; ');
+            return businessError(
+              `This item is referenced by ${incoming.length} other spec(s): ${list}. Deleting it turns those references into ` +
+                'deleted references. Tell the person, then call again with acknowledgeIncomingRefs: true if they still want it gone.',
+            );
+          }
+        }
+
+        const result = await deleteSpecItemCore(actor, input.nodeId, {
+          expectedFingerprint: input.expectedFingerprint,
+          requireIncluded: MCP_REQUIRE_INCLUDED,
+        });
+        if (!result.success) return mapCoreError(result.error);
+        if (!result.data.newFingerprint) return businessError('internal error');
+
+        revalidatePath('/', 'layout');
+        const structuredContent = { deletedNodeId: result.data.id, newFingerprint: result.data.newFingerprint };
+        return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
+      }),
+  );
+}
+
+// ---- create_section ---------------------------------------------------------------------------
+
+const createSectionInputSchema = z.object({
+  screenDbId: idSchema.describe('A screen id from list_screens[].id.'),
+  expectedFingerprint: expectedFingerprintSchema,
+  code: shortFieldSchema.describe('A short, unique-per-screen code (e.g. "S1"). Rejected if a section with this code already exists on this screen.'),
+  name: locSchema.describe('Every language this project writes in, all non-empty -- see list_projects for which those are. Translate; never copy one language into another.'),
+});
+
+const createSectionOutputSchema = writeResultSchema('sectionId');
+
+function registerCreateSection(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'create_section',
+    {
+      title: 'Create a new section',
+      description:
+        'Creates a new section on a screen, appended after the last existing section (by ' +
+        'order). Requires `expectedFingerprint` (get_screen_spec\'s contentFingerprint, or a ' +
+        'prior write\'s returned newFingerprint). ' +
+        RETRY_RULE,
+      inputSchema: createSectionInputSchema,
+      outputSchema: createSectionOutputSchema,
+    },
+    async (input) =>
+      guard('create_section', input, async () => {
+        const gate = await mcpAuthorize(actor, { screenId: input.screenDbId }, ['editor']);
+        if (!gate.ok) return gate.result;
+
+        const languageError = await checkLocLanguages({ screenId: input.screenDbId }, [{ loc: input.name, mode: 'create' }]);
+        if (languageError) return businessError(languageError);
+
+        const result = await createSectionCore(
+          actor,
+          input.screenDbId,
+          { code: input.code, name: input.name },
+          { expectedFingerprint: input.expectedFingerprint },
+        );
+        if (!result.success) return mapCoreError(result.error);
+        if (!result.data.newFingerprint) return businessError('internal error');
+
+        revalidatePath('/', 'layout');
+        const structuredContent = { sectionId: result.data.section.id, newFingerprint: result.data.newFingerprint };
+        return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
+      }),
+  );
+}
+
+// ---- anchor_spec_item -------------------------------------------------------------------------
+// (2026-08-27-mcp-write-tools, phase 4) -- wraps reAnchorSpecItemCore with source: 'agent',
+// which the core pins to anchorStatus 'suggested' by construction (spec-items-core.ts) --
+// there is no code path from MCP input to 'confirmed'. No confirm_anchor tool exists either
+// (plan Decision 5): humans confirm in the UI's "Needs review" group.
+
+const anchorSpecItemInputSchema = z.object({
+  nodeId: idSchema.describe("A node id from get_screen_spec's items[].id."),
+  designDbId: idSchema.describe("A design id from get_screen_spec's designs[].id (list_screens does not return design ids)."),
+  bbox: bboxSchema.describe(
+    'Fractions of the design\'s frame, top-left origin, nominally [0,1] but not clamped here. If this item ' +
+      'already has a bbox from get_screen_spec, reuse that fraction directly -- do not re-measure. To propose ' +
+      'a NEW anchor: measure pixels on the image get_design_image or get_design_image_annotated returned, ' +
+      'then divide by THAT image\'s own reported dimensions (both tools state them in their response). Never ' +
+      'divide by get_screen_spec designs[].width/height after measuring on a returned image -- that is the ' +
+      'design\'s ORIGINAL, unscaled size, 2-5x larger than what you measured on.',
+  ),
+  figmaNodeId: idSchema
+    .optional()
+    .describe(
+      'A `figmaNodeId` from list_design_candidates -- anchors this item TO that Figma layer, so a later resync ' +
+        'moves the item with the layer instead of leaving it behind. Omit ONLY for a genuinely hand-drawn anchor ' +
+        '(a manual-upload design, or a region Figma has no node for). Omitting it on an item that currently HAS a ' +
+        'Figma link is rejected, not silently applied: dropping a link is a real decision, so say it with ' +
+        'unanchor_spec_item instead.',
+    ),
+  poolVersion: z
+    .string()
+    .optional()
+    .describe(
+      'Required when the target design has a FigmaSnapshot -- pass the design\'s poolVersion from get_screen_spec ' +
+        'when present; omit for a manual-upload design, which has none. A stale value (the pool was resynced since ' +
+        'you read it) is rejected -- reload before anchoring.',
+    ),
+  expectedFingerprint: expectedFingerprintSchema,
+});
+
+const anchorSpecItemOutputSchema = writeResultSchema('nodeId');
+
+function registerAnchorSpecItem(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'anchor_spec_item',
+    {
+      title: 'Anchor a spec item to a design region',
+      description:
+        'Places an existing spec item at a bbox region on a design -- ALWAYS lands anchorStatus ' +
+        '"suggested" (same confidence tier as an auto-match), never "confirmed"; a human confirms ' +
+        'in the UI. Existing items\' bboxes are readable via get_screen_spec -- place new anchors ' +
+        'relative to that data, not guesswork. On a Figma-imported design, prefer ' +
+        'list_design_candidates and pass both that candidate\'s `figmaNodeId` and its `bbox` ' +
+        'verbatim: that keeps the item tracking the layer through resync AND skips measuring ' +
+        'pixels on an image entirely. Requires `expectedFingerprint`. ' +
+        RETRY_RULE,
+      inputSchema: anchorSpecItemInputSchema,
+      outputSchema: anchorSpecItemOutputSchema,
+    },
+    async (input) =>
+      guard('anchor_spec_item', input, async () => {
+        const gate = await mcpAuthorize(actor, { nodeId: input.nodeId }, ['editor']);
+        if (!gate.ok) return gate.result;
+
+        const result = await reAnchorSpecItemCore(
+          actor,
+          input.nodeId,
+          { bbox: input.bbox, designId: input.designDbId, figmaNodeId: input.figmaNodeId, poolVersion: input.poolVersion },
+          'agent',
+          {
+            expectedFingerprint: input.expectedFingerprint,
+            requireIncluded: MCP_REQUIRE_INCLUDED,
+            requireExplicitFigmaLink: MCP_REQUIRE_EXPLICIT_FIGMA_LINK,
+          },
+        );
+        if (!result.success) return mapCoreError(result.error);
+        if (!result.data.newFingerprint) return businessError('internal error');
+
+        revalidatePath('/', 'layout');
+        const structuredContent = { nodeId: input.nodeId, newFingerprint: result.data.newFingerprint };
+        return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
+      }),
+  );
+}
+
+// ---- unanchor_spec_item -----------------------------------------------------------------------
+
+const unanchorSpecItemInputSchema = z.object({
+  nodeId: idSchema.describe("A node id from get_screen_spec's items[].id."),
+  expectedFingerprint: expectedFingerprintSchema,
+});
+
+const unanchorSpecItemOutputSchema = writeResultSchema('nodeId');
+
+function registerUnanchorSpecItem(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'unanchor_spec_item',
+    {
+      title: 'Remove a spec item\'s visual anchor',
+      description:
+        'Detaches a spec item from its design region entirely -- nulls bbox, designId, and the ' +
+        'Figma link together; anchorStatus becomes "none". The item keeps its logic/spec content, ' +
+        'it just becomes unanchored -- it stays a design item; this does NOT make it business logic. ' +
+        'Requires `expectedFingerprint`. ' +
+        RETRY_RULE,
+      inputSchema: unanchorSpecItemInputSchema,
+      outputSchema: unanchorSpecItemOutputSchema,
+    },
+    async (input) =>
+      guard('unanchor_spec_item', input, async () => {
+        const gate = await mcpAuthorize(actor, { nodeId: input.nodeId }, ['editor']);
+        if (!gate.ok) return gate.result;
+
+        const result = await unanchorSpecItemCore(actor, input.nodeId, {
+          expectedFingerprint: input.expectedFingerprint,
+          requireIncluded: MCP_REQUIRE_INCLUDED,
+        });
+        if (!result.success) return mapCoreError(result.error);
+        if (!result.data.newFingerprint) return businessError('internal error');
+
+        revalidatePath('/', 'layout');
+        const structuredContent = { nodeId: input.nodeId, newFingerprint: result.data.newFingerprint };
+        return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
+      }),
+  );
+}
+
+// ---- create_project ---------------------------------------------------------------------------
+// (2026-08-27-mcp-write-tools, phase 5) -- NEW-contract core (projects-core.ts): the real UI
+// action takes FormData and throws, so this is a small parallel implementation, not an
+// extraction. No fingerprint at all -- a brand-new project has no Screen/Node content to hash.
+
+const createProjectInputSchema = z.object({
+  name: shortFieldSchema.describe('The project name.'),
+  teamId: idSchema.optional().describe('The team the project belongs to. Required when you lead several teams; admins may omit it.'),
+});
+const createProjectOutputSchema = z.object({ projectId: z.string() });
+
+function registerCreateProject(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'create_project',
+    {
+      title: 'Create a new project',
+      description:
+        'Creates a new, empty project. Only admins and team leads may; a lead\'s project is shared with their team (pass teamId if you lead several). No expectedFingerprint (nothing to hash yet). ' +
+        'A blind retry after a dropped response duplicates the project -- there is no natural ' +
+        'key to detect that, so only retry after confirming via list_projects that the first ' +
+        'call did not actually commit.',
+      inputSchema: createProjectInputSchema,
+      outputSchema: createProjectOutputSchema,
+    },
+    async (input) =>
+      guard('create_project', input, async () => {
+        const result = await createProjectCore(actor, { name: input.name, teamId: input.teamId ?? null });
+        if (!result.success) return mapCoreError(result.error);
+
+        revalidatePath('/', 'layout');
+        const structuredContent = { projectId: result.data.projectId };
+        return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
+      }),
+  );
+}
+
+// ---- create_screen ------------------------------------------------------------------------
+// NEW-contract core (screens-core.ts), same posture as create_project. Mirrors the real
+// action's fields exactly: screenCode + name + optional designUrl -- NOT `description`, which
+// the action never handled. No expectedFingerprint input (a screen that doesn't exist yet has
+// nothing to be stale against), but the response always carries newFingerprint (of the fresh,
+// empty screen) so an agent's very next content write can chain immediately.
+
+const createScreenInputSchema = z.object({
+  projectId: idSchema.describe('A project id from list_projects[].id.'),
+  screenCode: shortFieldSchema.describe('Display code, unique within the project (e.g. "Ad_CL_001") -- not a lookup key.'),
+  name: shortFieldSchema,
+  designUrl: z.string().trim().max(2000).optional(),
+});
+const createScreenOutputSchema = writeResultSchema('screenDbId');
+
+function registerCreateScreen(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'create_screen',
+    {
+      title: 'Create a new screen',
+      description:
+        'Creates a new, empty screen in a project. Returns newFingerprint for the fresh screen ' +
+        '(no content yet) so subsequent create_section/create_spec_item calls can chain from it ' +
+        'without a get_screen_spec round trip. ' +
+        RETRY_RULE,
+      inputSchema: createScreenInputSchema,
+      outputSchema: createScreenOutputSchema,
+    },
+    async (input) =>
+      guard('create_screen', input, async () => {
+        const gate = await mcpAuthorize(actor, { projectId: input.projectId }, ['editor']);
+        if (!gate.ok) return gate.result;
+
+        const result = await createScreenCore(actor, {
+          projectId: input.projectId,
+          screenCode: input.screenCode,
+          name: input.name,
+          designUrl: input.designUrl,
+        });
+        if (!result.success) return mapCoreError(result.error);
+        if (!result.data.newFingerprint) return businessError('internal error');
+
+        revalidatePath('/', 'layout');
+        const structuredContent = { screenDbId: result.data.screenDbId, newFingerprint: result.data.newFingerprint };
+        return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
+      }),
+  );
+}
+
+// ---- create_shared_spec -----------------------------------------------------------------------
+// (2026-08-29-shared-spec-reuse, phase 7) -- full editor-equivalent write access to SharedSpec,
+// the user's own decision (plan.md's locked scope). No expectedFingerprint/expectedSharedSpecVersion:
+// a brand-new SharedSpec has no prior version to be stale against, same posture as create_project.
+
+const createSharedSpecInputSchema = z.object({
+  projectId: idSchema.describe('A project id from list_projects[].id.'),
+  name: shortFieldSchema.describe('A short label for authoring/discovery -- never appears in exported spec content.'),
+  logic: logicLocSchema.describe('The shared rule text, in every language this project writes in, all non-empty -- see list_projects for which those are. Copied verbatim onto every node this gets linked to.'),
+});
+const createSharedSpecOutputSchema = z.object({ sharedSpecId: z.string(), code: z.string(), updatedAt: z.string(), brokenRefs: brokenRefsSchema });
+
+function registerCreateSharedSpec(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'create_shared_spec',
+    {
+      title: 'Create a shared spec',
+      description:
+        'Creates a project-level SharedSpec: a business rule authored once and reusable across many spec items via ' +
+        'link_shared_spec, instead of copy-pasting the same `logic` onto every node that needs it. `code` (e.g. "CS-01") ' +
+        'is generated automatically, unique within the project. Returns `updatedAt` -- pass it as ' +
+        '`expectedSharedSpecVersion` on your first update_shared_spec call for this shared spec. ' +
+        'A blind retry after a dropped response duplicates the shared spec (no natural key to detect that) -- confirm ' +
+        'via list_shared_specs before retrying. Call list_shared_specs FIRST in any case: a rule that already exists ' +
+        'should be reused via link_shared_spec, not duplicated.' +
+        REF_SYNTAX_NOTE,
+      inputSchema: createSharedSpecInputSchema,
+      outputSchema: createSharedSpecOutputSchema,
+    },
+    async (input) =>
+      guard('create_shared_spec', input, async () => {
+        const gate = await mcpAuthorize(actor, { projectId: input.projectId }, ['editor']);
+        if (!gate.ok) return gate.result;
+
+        const languageError = await checkLocLanguages({ projectId: input.projectId }, [{ loc: input.logic, mode: 'create' }]);
+        if (languageError) return businessError(languageError);
+
+        const result = await createSharedSpecCore(actor, { projectId: input.projectId, name: input.name, logic: input.logic });
+        if (!result.success) return mapCoreError(result.error);
+
+        revalidatePath('/', 'layout');
+        const brokenRefs = await brokenRefsFor(input.projectId, input.logic);
+        const structuredContent = {
+          sharedSpecId: result.data.sharedSpec.id,
+          code: result.data.sharedSpec.code,
+          updatedAt: result.data.sharedSpec.updatedAt,
+          ...(brokenRefs.length ? { brokenRefs } : {}),
+        };
+        return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
+      }),
+  );
+}
+
+// ---- link_shared_spec -------------------------------------------------------------------------
+
+const linkSharedSpecInputSchema = z.object({
+  nodeId: idSchema.describe("A node id from get_screen_spec's items[].id."),
+  sharedSpecId: idSchema.describe(
+    'A shared spec id from list_shared_specs[].id, get_screen_spec\'s items[].sharedSpecId, or create_shared_spec\'s response.',
+  ),
+});
+const linkSharedSpecOutputSchema = z.object({ nodeId: z.string(), sharedSpecId: z.string() });
+
+function registerLinkSharedSpec(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'link_shared_spec',
+    {
+      title: 'Link a spec item to a shared spec',
+      description:
+        'Points an existing spec item\'s `logic` at a SharedSpec -- copies the SharedSpec\'s current text onto the ' +
+        'item immediately (the item\'s own `logic` always holds the resolved text; nothing about how it reads or ' +
+        'exports changes). Works on a `specScope: "screen"` (business-logic) item too. Rejected if the shared spec ' +
+        'belongs to a different project than the item\'s screen, or if the item\'s screen is approved (reopen it ' +
+        'first). Re-linking an already-linked item points it at the new shared spec instead -- there is no unlink ' +
+        'tool; that stays a UI-only action.',
+      inputSchema: linkSharedSpecInputSchema,
+      outputSchema: linkSharedSpecOutputSchema,
+    },
+    async (input) =>
+      guard('link_shared_spec', input, async () => {
+        const gate = await mcpAuthorize(actor, { nodeId: input.nodeId }, ['editor']);
+        if (!gate.ok) return gate.result;
+        // A shared spec of an ungranted project reads like a missing one (no existence oracle).
+        const ss = await mcpAuthorize(actor, { sharedSpecId: input.sharedSpecId }, [], 'Shared spec not found');
+        if (!ss.ok) return ss.result;
+
+        const result = await linkSpecToSharedCore(actor, input.nodeId, input.sharedSpecId, { requireIncluded: MCP_REQUIRE_INCLUDED });
+        if (!result.success) return mapCoreError(result.error);
+
+        revalidatePath('/', 'layout');
+        const structuredContent = { nodeId: input.nodeId, sharedSpecId: input.sharedSpecId };
+        return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
+      }),
+  );
+}
+
+// ---- update_shared_spec -----------------------------------------------------------------------
+// `expectedSharedSpecVersion` is REQUIRED here (unlike expectedFingerprint elsewhere, which is
+// required per-tool but scoped to one screen) -- this write fans out across every screen that
+// has a consumer, which no single screen's own fingerprint can protect. See write-guards.ts's
+// StaleSharedSpecVersionError for why this is a separate axis from expectedFingerprint.
+
+const updateSharedSpecInputSchema = z.object({
+  sharedSpecId: idSchema.describe('A shared spec id from list_shared_specs[].id or create_shared_spec\'s response.'),
+  expectedSharedSpecVersion: expectedSharedSpecVersionSchema,
+  name: shortFieldSchema.optional().describe('Omit to leave unchanged.'),
+  logic: logicLocSchema.optional().describe('Omit to leave unchanged. Only the languages you are changing, keyed by language code -- the rest are left as they are. See list_projects for which languages this project writes in. Fans out to every node currently linked to this shared spec. At least one of `name`/`logic` must be present.'),
+});
+const updateSharedSpecOutputSchema = z.object({
+  sharedSpecId: z.string(),
+  updatedAt: z.string(),
+  updatedNodeIds: z.array(z.string()),
+  brokenRefs: brokenRefsSchema,
+});
+
+function registerUpdateSharedSpec(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'update_shared_spec',
+    {
+      title: 'Update a shared spec',
+      description:
+        'Patches a SharedSpec\'s `name` and/or `logic`, fanning `logic` out to every spec item currently linked to it ' +
+        'in one all-or-nothing operation -- if the patch includes `logic` and ANY consumer\'s screen is approved, the ' +
+        'entire update is rejected and NOTHING changes, on any screen, not even `name`. A patch with only `name` is ' +
+        'always allowed: the label never reaches the exported spec and no item content is written, so `updatedNodeIds` ' +
+        'comes back empty. Each updated item gets its own revision-history entry, so every change is ' +
+        'auditable and restorable per-item afterward. Requires `expectedSharedSpecVersion` (the `updatedAt` from ' +
+        'create_shared_spec or a prior update_shared_spec call for this same shared spec) -- a stale value means ' +
+        'someone else changed it since you last read it; re-read it with get_shared_spec (or list_shared_specs) and ' +
+        'retry with the `updatedAt` that returns.' +
+        REF_SYNTAX_NOTE +
+        ' ' +
+        RETRY_RULE,
+      inputSchema: updateSharedSpecInputSchema,
+      outputSchema: updateSharedSpecOutputSchema,
+    },
+    async (input) =>
+      guard('update_shared_spec', input, async () => {
+        const gate = await mcpAuthorize(actor, { sharedSpecId: input.sharedSpecId }, ['editor'], 'Shared spec not found');
+        if (!gate.ok) return gate.result;
+
+        const languageError = await checkLocLanguages({ sharedSpecId: input.sharedSpecId }, [{ loc: input.logic, mode: 'patch' }]);
+        if (languageError) return businessError(languageError);
+
+        const result = await updateSharedSpecCore(
+          actor,
+          input.sharedSpecId,
+          { name: input.name, logic: input.logic },
+          { expectedSharedSpecVersion: input.expectedSharedSpecVersion },
+        );
+        if (!result.success) return mapCoreError(result.error);
+
+        revalidatePath('/', 'layout');
+        const brokenRefs = await brokenRefsFor(() => projectIdForRefKey(refKey('shared', input.sharedSpecId)), input.logic);
+        const structuredContent = {
+          sharedSpecId: result.data.sharedSpec.id,
+          updatedAt: result.data.sharedSpec.updatedAt,
+          updatedNodeIds: result.data.updatedNodeIds,
+          ...(brokenRefs.length ? { brokenRefs } : {}),
+        };
+        return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
+      }),
+  );
+}
+
+// ---- add_node_comment -----------------------------------------------------------------------
+// Deliberately no required project role -- the UI lets anyone with access to the project comment,
+// including reviewers; MCP mirrors it exactly. No fingerprint either: comments are not part of contentFingerprint.
+
+const addNodeCommentInputSchema = z.object({
+  nodeId: idSchema.describe("A node id from get_screen_spec's items[].id."),
+  body: proseFieldSchema,
+});
+const addNodeCommentOutputSchema = z.object({ commentId: z.string() });
+
+function registerAddNodeComment(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'add_node_comment',
+    {
+      title: 'Add a comment to a spec item',
+      description:
+        'Adds a comment on a spec item, attributed to this key\'s owner. Any API key whose user can ' +
+        'access the project may comment, whatever their project role -- this mirrors the UI exactly. Works even on ' +
+        'an approved (locked) screen -- comments are discussion, not content, so the review lock ' +
+        'never blocks them. Use list_node_comments to read existing comments (there is no other ' +
+        'way to discover a commentId to resolve).',
+      inputSchema: addNodeCommentInputSchema,
+      outputSchema: addNodeCommentOutputSchema,
+    },
+    async (input) =>
+      guard('add_node_comment', input, async () => {
+        const gate = await mcpAuthorize(actor, { nodeId: input.nodeId }, []);
+        if (!gate.ok) return gate.result;
+
+        const result = await createCommentCore(actor, input.nodeId, input.body);
+        if (!result.success) return mapCoreError(result.error);
+
+        revalidatePath('/', 'layout');
+        const structuredContent = { commentId: result.data.id };
+        return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
+      }),
+  );
+}
+
+// ---- resolve_node_comment ---------------------------------------------------------------------
+// Same no-required-role posture as add_node_comment -- the DOMAIN check (author, or a reviewer on
+// the comment's project) lives inside resolveCommentCore. Consequence, stated in the description:
+// a key without the reviewer role on the project can resolve only comments it authored.
+
+const resolveNodeCommentInputSchema = z.object({
+  commentId: idSchema.describe('A comment id from list_node_comments[].id.'),
+  resolved: z.boolean().describe('true to resolve, false to reopen an already-resolved comment.'),
+});
+const resolveNodeCommentOutputSchema = z.object({ commentId: z.string(), resolvedAt: z.string().nullable() });
+
+function registerResolveNodeComment(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'resolve_node_comment',
+    {
+      title: 'Resolve or reopen a spec item comment',
+      description:
+        'Marks a comment resolved (or reopens a resolved one). Only the comment\'s author, or a ' +
+        'reviewer on this project, may resolve it -- a key without the reviewer role on this project can ' +
+        'resolve only comments it authored itself. `commentId` comes from list_node_comments.',
+      inputSchema: resolveNodeCommentInputSchema,
+      outputSchema: resolveNodeCommentOutputSchema,
+    },
+    async (input) =>
+      guard('resolve_node_comment', input, async () => {
+        const gate = await mcpAuthorize(actor, { commentId: input.commentId }, []);
+        if (!gate.ok) return gate.result;
+
+        const result = await resolveCommentCore(actor, input.commentId, input.resolved);
+        if (!result.success) return mapCoreError(result.error);
+
+        revalidatePath('/', 'layout');
+        const structuredContent = { commentId: result.data.id, resolvedAt: result.data.resolvedAt };
+        return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
+      }),
+  );
+}
+
+// ---- submit_screen_for_review -----------------------------------------------------------------
+// The ONLY review transition exposed through MCP -- action is hard-coded 'submit', never taken
+// from input. No approve/reject/reopen path exists anywhere in this file (plan Decision 6).
+// Requires expectedFingerprint (an agent must not hand off content it never read); the returned
+// `newFingerprint` DOES change from the input one -- Screen.status is part of contentFingerprint
+// (2026-09-23-eval-remediation, phase 1 task 7), so this transition itself invalidates any
+// fingerprint captured before it. Callers that chain off `newFingerprint` (as returned here)
+// stay valid; a caller reusing the PRE-submit fingerprint is exactly what the gate is for.
+
+const submitScreenForReviewInputSchema = z.object({
+  screenDbId: idSchema.describe('A screen id from list_screens[].id.'),
+  expectedFingerprint: expectedFingerprintSchema,
+  note: proseFieldSchema.optional(),
+});
+const submitScreenForReviewOutputSchema = z.object({ screenDbId: z.string(), status: z.string(), newFingerprint: z.string() });
+
+function registerSubmitScreenForReview(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'submit_screen_for_review',
+    {
+      title: 'Submit a screen for review',
+      description:
+        'Transitions a screen from draft to review -- the only review-gate transition exposed ' +
+        'through MCP (no approve/reject/reopen; those stay UI-only, human-in-the-loop actions). ' +
+        'Requires the editor role on this project AND expectedFingerprint, so an agent can\'t hand off content ' +
+        'it never actually read. Fails if the screen isn\'t currently in draft status. ' +
+        'Refused unless every item is complete -- see list_screens\'s percentComplete/itemCounts.complete. ' +
+        RETRY_RULE,
+      inputSchema: submitScreenForReviewInputSchema,
+      outputSchema: submitScreenForReviewOutputSchema,
+    },
+    async (input) =>
+      guard('submit_screen_for_review', input, async () => {
+        const gate = await mcpAuthorize(actor, { screenId: input.screenDbId }, ['editor'], 'Screen not found');
+        if (!gate.ok) return gate.result;
+
+        const result = await transitionScreenStatusCore(actor, input.screenDbId, 'submit', input.note, {
+          expectedFingerprint: input.expectedFingerprint,
+        });
+        if (!result.success && result.error === SUBMIT_BLOCKED_ERROR) {
+          return businessError('Nothing on this screen is written in the primary language yet -- write items before submitting.');
+        }
+        if (!result.success && result.error === SUBMIT_NEEDS_ACK_ERROR) {
+          return businessError(
+            'Some items are not complete (content, section, or a human-confirmed anchor missing). Agents cannot submit an ' +
+              'incomplete screen -- agent anchors stay "suggested" until a human confirms them in the UI, so ask a human to ' +
+              'confirm anchors or submit from the UI.',
+          );
+        }
+        if (!result.success) return mapCoreError(result.error);
+        if (!result.data.newFingerprint) return businessError('internal error');
+
+        revalidatePath('/', 'layout');
+        const structuredContent = { screenDbId: input.screenDbId, status: result.data.status, newFingerprint: result.data.newFingerprint };
+        return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
+      }),
+  );
+}
+
+export function registerWriteTools(server: McpServer, actor: SessionUser): void {
+  const guard = makeToolGuard(actor, 'write');
+  registerUpdateSpecItem(server, actor, guard);
+  registerCreateSpecItem(server, actor, guard);
+  registerDeleteSpecItem(server, actor, guard);
+  registerCreateSection(server, actor, guard);
+  registerAnchorSpecItem(server, actor, guard);
+  registerUnanchorSpecItem(server, actor, guard);
+  registerCreateProject(server, actor, guard);
+  registerCreateScreen(server, actor, guard);
+  registerCreateSharedSpec(server, actor, guard);
+  registerLinkSharedSpec(server, actor, guard);
+  registerUpdateSharedSpec(server, actor, guard);
+  registerAddNodeComment(server, actor, guard);
+  registerResolveNodeComment(server, actor, guard);
+  registerSubmitScreenForReview(server, actor, guard);
+}

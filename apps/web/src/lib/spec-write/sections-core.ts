@@ -1,0 +1,72 @@
+// Extracted from lib/actions/sections.ts's createSection (2026-08-27-mcp-write-tools, phase 2).
+// Create-only, same as the action -- sections.ts is deliberately create-only (rename/delete
+// "add if a real need shows up"); `update_section` was CUT from the write-tools plan for the
+// same reason (there is no existing behavior to extract an update core FROM). The one real
+// addition: an in-tx duplicate-code-per-screen rejection, an idempotency guard for a caller
+// (agent) that might blind-retry after a dropped response -- Section has no DB unique
+// constraint on (screenId, code) to catch this at the DB level.
+import 'server-only';
+import { prisma } from '@/lib/prisma';
+import type { SessionUser } from '@/lib/auth-guard';
+import { assertScreenEditable } from '@/lib/screen-editable';
+import { toSectionDTO, type SectionDTO } from '@/lib/node-dto';
+import { locHasText, specLanguageLabel, type LocMap } from '@screen-spec/shared';
+import { primaryLanguageFor } from '@/lib/spec-write/project-language';
+import type { ActionResult } from './action-result';
+import { BusinessError, classifySpecWriteError } from './errors';
+import { runFingerprintGatedMutation } from './fingerprint-gate';
+
+export type CreateSectionInput = {
+  code: string;
+  name: LocMap;
+};
+
+export interface CreateSectionCoreData {
+  section: SectionDTO;
+  newFingerprint?: string;
+}
+
+export async function createSectionCore(
+  actor: SessionUser,
+  screenId: string,
+  input: CreateSectionInput,
+  options: { expectedFingerprint?: string } = {},
+): Promise<ActionResult<CreateSectionCoreData>> {
+  void actor; // uniform (actor, ...) core signature; sections carry no revision history
+  try {
+    const code = input.code.trim();
+    if (!code) {
+      return { success: false, error: 'Section code is required' };
+    }
+    // Sections follow spec items rather than keeping their own bar: two different definitions
+    // of "named enough to save" for two halves of the same screen is the split this change
+    // exists to remove.
+    const primaryLanguage = await primaryLanguageFor(prisma, { screenId });
+    if (!locHasText(input.name, primaryLanguage)) {
+      return { success: false, error: `Name is required in ${specLanguageLabel(primaryLanguage)}` };
+    }
+
+    await prisma.screen.findUniqueOrThrow({ where: { id: screenId } });
+
+    const { data, newFingerprint } = await prisma.$transaction(async (tx) => {
+      await assertScreenEditable(tx, screenId);
+
+      return runFingerprintGatedMutation(tx, screenId, options.expectedFingerprint, async () => {
+        const duplicate = await tx.section.findFirst({ where: { screenId, code } });
+        if (duplicate) {
+          throw new BusinessError('a section with this code already exists on this screen');
+        }
+
+        const maxOrder = await tx.section.aggregate({ where: { screenId }, _max: { order: true } });
+        const section = await tx.section.create({
+          data: { screenId, code, name: input.name, order: (maxOrder._max.order ?? -1) + 1 },
+        });
+        return toSectionDTO(section);
+      });
+    });
+
+    return { success: true, data: { section: data, newFingerprint } };
+  } catch (err) {
+    return { success: false, error: classifySpecWriteError(err, 'createSectionCore') };
+  }
+}

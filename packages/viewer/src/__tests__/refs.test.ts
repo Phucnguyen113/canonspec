@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest';
+import type { SpecBundle, SpecBundleRefs } from '@screen-spec/shared';
+import { backlinksFor, locPick, refAction, refChipLabel, refTargetOf } from '../refs';
+
+function bundle(refs?: SpecBundleRefs): SpecBundle {
+  return {
+    screen: { id: 'sA', name: 'A', meta: {} },
+    designs: [],
+    sections: [],
+    nodes: [],
+    specs: {},
+    ...(refs ? { refs } : {}),
+    languages: [{ code: 'vi', label: 'Tiếng Việt' }],
+    lang: 'vi',
+    chrome: 'vi',
+    mode: 'explore',
+  };
+}
+
+const refs: SpecBundleRefs = {
+  targets: {
+    'node:a2': { kind: 'node', label: { vi: 'Ad_A · #2 Huỷ' }, broken: false, exported: true, screenId: 'sA' },
+    'node:b5': { kind: 'node', label: { vi: 'Ad_B · #5 Nút' }, broken: false, exported: true, screenId: 'sB', href: './Ad_B.html?item=b5' },
+    'node:gone': { kind: 'node', label: { vi: 'cũ' }, broken: true, exported: false },
+    'shared:cs': { kind: 'shared', label: {}, broken: false, exported: false, sharedLogic: { vi: 'giờ JST' } },
+  },
+  incoming: { 'node:a1': [{ from: 'node:b6', label: { vi: 'Ad_B · #6' }, context: { vi: 'về @A' } }] },
+};
+
+describe('viewer refs', () => {
+  it('finds a target and labels it, falling back to the stored label or the neutral shared label', () => {
+    const b = bundle(refs);
+    expect(refChipLabel(refTargetOf(b, 'node', 'b5'), 'x', 'vi', 'Quy tắc chung')).toBe('Ad_B · #5 Nút');
+    expect(refChipLabel(refTargetOf(b, 'shared', 'cs'), 'rule', 'vi', 'Quy tắc chung')).toBe('Quy tắc chung');
+    expect(refChipLabel(undefined, 'stored', 'vi', 'Quy tắc chung')).toBe('stored');
+  });
+
+  it('selects a same-screen item in place, follows an href, opens a CS popover, and does nothing for a broken ref', () => {
+    const b = bundle(refs);
+    expect(refAction(refTargetOf(b, 'node', 'a2'), 'a2', 'sA')).toEqual({ type: 'select', nodeId: 'a2' });
+    expect(refAction(refTargetOf(b, 'node', 'b5'), 'b5', 'sA')).toEqual({ type: 'href', href: './Ad_B.html?item=b5' });
+    expect(refAction(refTargetOf(b, 'shared', 'cs'), 'cs', 'sA')).toEqual({ type: 'popover' });
+    expect(refAction(refTargetOf(b, 'node', 'gone'), 'gone', 'sA')).toEqual({ type: 'none' });
+    expect(refAction(undefined, 'x', 'sA')).toEqual({ type: 'none' });
+  });
+
+  it('reads backlinks, and treats a bundle without refs as having none', () => {
+    expect(backlinksFor(bundle(refs), 'node:a1').map((b) => b.from)).toEqual(['node:b6']);
+    expect(backlinksFor(bundle(), 'node:a1')).toEqual([]);
+  });
+
+  it('picks a language with a fallback to any written one', () => {
+    expect(locPick({ en: 'x' }, 'vi')).toBe('x');
+    expect(locPick({}, 'vi')).toBe('');
+  });
+});

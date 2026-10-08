@@ -1,0 +1,19 @@
+{
+  "name": "Screen-spec",
+  "id": "x-frame-spec-sync-dev",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "ui.html",
+  "editorType": ["figma", "dev"],
+  "documentAccess": "dynamic-page",
+  "enablePrivatePluginApi": true,
+  "networkAccess": {
+    "allowedDomains": [],
+    "devAllowedDomains": ["http://localhost:3000"],
+    "reasoning": "Sends the selected frames to your team's X-Frame-Spec server."
+  },
+  "menu": [
+    { "name": "Sync frames", "command": "sync" },
+    { "name": "Dev: snapshot node ids", "command": "snapshot-ids" }
+  ]
+}

@@ -1,0 +1,70 @@
+import { notFound } from 'next/navigation';
+import { getTranslations, setRequestLocale } from 'next-intl/server';
+import type { UiLocale } from '@screen-spec/shared';
+import { requireProjectPage } from '@/lib/project-access';
+import { recordPageView } from '@/lib/usage/record';
+import { ProjectBreadcrumbs } from '@/components/project-breadcrumbs';
+import { SpecRefProvider } from '@/components/spec-ref-context';
+import { OverviewReview } from '@/components/flows/overview-review';
+import { OverviewEditor } from '@/components/flows/overview-editor';
+import { FlowList } from '@/components/flows/flow-list';
+import { loadFlowsPage } from '@/lib/flows/load-flows-page';
+import { buildReviewGateLabels } from '@/lib/review-gate-labels';
+
+type Props = { params: Promise<{ locale: string; projectId: string }> };
+
+const LABEL_KEYS = [
+  'tabOverview', 'overviewBody', 'overviewTemplate', 'overviewCreate', 'overviewEmpty', 'actors', 'actorsCaption', 'actorName', 'actorDescription', 'actorAdd', 'actorDelete', 'actorInUse',
+  'save', 'moveUp', 'moveDown', 'newFlow', 'newFlowName', 'create', 'emptyFlows', 'colCode', 'colName', 'colSteps', 'colStatus', 'colComplete', 'colCoverage',
+  'edit', 'view', 'delete', 'deleteConfirm', 'lockedHint',
+] as const;
+
+export default async function FlowsPage({ params }: Props) {
+  const { locale, projectId } = await params;
+  setRequestLocale(locale);
+  const { access } = await requireProjectPage(projectId);
+  await recordPageView('project-flows', { projectId });
+
+  const data = await loadFlowsPage(projectId);
+  if (!data) notFound();
+  const t = await getTranslations('FlowsPage');
+  const nav = await getTranslations('Nav');
+  const reviewT = await getTranslations('ReviewGate');
+  const ts = await getTranslations('SharedSpec');
+  const canEdit = access.roles.has('editor');
+  const labels = Object.fromEntries(LABEL_KEYS.map((k) => [k, t.raw(k) as string]));
+  const locPreviewLabels = { fallbackNote: ts.raw('fallbackNote') as string, empty: ts('emptyText') };
+  const contentLanguage = data.project.languages.includes(locale) ? locale : data.project.primaryLanguage;
+
+  return (
+    <div className="shell">
+      <SpecRefProvider surface="view" projectId={projectId} locale={locale as UiLocale} languages={data.project.languages} primaryLanguage={data.project.primaryLanguage} initialTargets={{}} resolvedKeys={[]}>
+        <ProjectBreadcrumbs projectId={projectId} current={nav('flows')} />
+        <div className="page-header">
+          <h1>{t('title')}</h1>
+        </div>
+        <section className="mb-10 flex flex-col gap-4">
+          <h2 className="section-head">{t('tabOverview')}</h2>
+          {data.overview && (
+            <OverviewReview
+              projectId={projectId}
+              projectRoles={[...access.roles]}
+              initialStatus={data.overview.status}
+              initialEvents={data.overviewEvents}
+              labels={buildReviewGateLabels(reviewT)}
+              verdict={data.overviewReadiness?.verdict ?? 'blocked'}
+              blockedText={reviewT('overviewBlocked')}
+              ackLabel={reviewT('narrativeAckLabel')}
+              blockedError={reviewT('narrativeErrorBlocked')}
+            />
+          )}
+          <OverviewEditor projectId={projectId} languages={data.project.languages} primaryLanguage={data.project.primaryLanguage} initial={data.overview} canEdit={canEdit} labels={labels} />
+        </section>
+        <section className="flex flex-col gap-4">
+          <h2 className="section-head">{t('tabFlows')}</h2>
+          <FlowList projectId={projectId} rows={data.flows} primaryLanguage={data.project.primaryLanguage} uiLanguage={contentLanguage} canEdit={canEdit} labels={labels} locPreviewLabels={locPreviewLabels} />
+        </section>
+      </SpecRefProvider>
+    </div>
+  );
+}
