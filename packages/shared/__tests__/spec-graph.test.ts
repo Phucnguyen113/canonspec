@@ -289,4 +289,19 @@ describe('describeRefTargets / listRefTargets / searchRefTargets', () => {
     const t = (key: 'node:x' | 'node:y', label: string) => ({ key, kind: 'node' as const, id: key, prefix: '', name: label, label, exported: true });
     expect(searchRefTargets([t('node:x', 'Xem Nút'), t('node:y', 'Nút gửi')], 'nut').map((r) => r.key)).toEqual(['node:y', 'node:x']);
   });
+
+  it('finds a rule by its BR code, ranks it first, and does not match BR-60', () => {
+    const rules = input({
+      nodes: [
+        node({ id: 'r6', screenId: 'sA', badge: 3, ruleNumber: 6, specScope: 'screen', itemName: { vi: 'Hạn thêm' } }),
+        node({ id: 'r60', screenId: 'sA', badge: 4, ruleNumber: 60, specScope: 'screen', itemName: { vi: 'Khác' } }),
+        node({ id: 'moved', screenId: 'sA', badge: 5, ruleNumber: 6, specScope: 'node', itemName: { vi: 'Đã chuyển' } }),
+      ],
+    });
+    const targets = listRefTargets(rules, 'vi');
+    for (const q of ['br6', 'BR-6', 'br 6']) expect(searchRefTargets(targets, q).map((t) => t.key)[0]).toBe('node:r6');
+    expect(searchRefTargets(targets, 'br6').map((t) => t.key)).not.toContain('node:r60');
+    expect(searchRefTargets(targets, 'br6').map((t) => t.key)).not.toContain('node:moved');
+    expect(searchRefTargets(targets, 'hạn thêm').map((t) => t.key)).toEqual(['node:r6']);
+  });
 });

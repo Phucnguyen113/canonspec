@@ -4,6 +4,7 @@
 // with the vocabulary gap (abbreviations, synonyms, other languages) bridged by the calling agent
 // passing several terms, not by anything clever here.
 import type { LocMap } from './loc-access';
+import { parseRuleCodeQuery } from './item-code';
 import { normalizeSearchText } from './normalize-logic';
 
 export type SearchField = 'itemName' | 'logic' | 'minMaxDefault' | 'section' | 'screenName';
@@ -13,6 +14,7 @@ const FIELD_ORDER: readonly SearchField[] = ['itemName', 'logic', 'minMaxDefault
 const FIELD_WEIGHT: Record<SearchField, number> = { itemName: 3, logic: 2, minMaxDefault: 2, section: 1, screenName: 1 };
 // Only these make an item a hit. Screen/section text is shared by every item under it, so a match
 // there alone would return a whole screen's worth of unrelated items.
+const RULE_CODE_SCORE = 100;
 const OWN_FIELDS: ReadonlySet<SearchField> = new Set(['itemName', 'logic', 'minMaxDefault']);
 // Where the snippet is cut from, most informative first.
 const SNIPPET_FIELDS: readonly SearchField[] = ['logic', 'minMaxDefault', 'itemName'];
@@ -82,6 +84,7 @@ export interface SearchSpecRow {
   nodeId: string;
   badge: number;
   ruleNumber?: number | null;
+  specScope?: string;
   screenId: string;
   screenCode: string;
   screenName: string;
@@ -208,6 +211,7 @@ export function searchSpecItems<R extends SearchSpecRow>(
     };
   }
 
+  const ruleCodes = new Set(terms.map(parseRuleCodeQuery).filter((n): n is number => n !== null));
   const languageOrder = [options.language, ...options.languages.filter((l) => l !== options.language)];
   const hits: SearchSpecHit<R>[] = [];
 
@@ -222,6 +226,11 @@ export function searchSpecItems<R extends SearchSpecRow>(
 
     let score = 0;
     let ownMatch = false;
+    // `BR-n` is the rule's code, not text in any field: match it by number, above any text match.
+    if (row.specScope === 'screen' && row.ruleNumber != null && ruleCodes.has(row.ruleNumber)) {
+      score += RULE_CODE_SCORE;
+      ownMatch = true;
+    }
     const matchedTerms = new Set<string>();
     const matchedFields: SearchField[] = [];
     for (const field of FIELD_ORDER) {

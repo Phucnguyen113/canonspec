@@ -7,7 +7,7 @@
 // would multiply every CS ref by the consumer count. It contributes one `consumes` edge instead.
 // No structural edges (item ∈ screen/section/design): the hierarchy is already in the data;
 // the graph holds only what people wrote.
-import { itemCodeLabel } from './item-code';
+import { itemCodeLabel, parseRuleCodeQuery } from './item-code';
 import { isExportedItem, type ExportInclusionInput } from './export-inclusion';
 import type { LocMap } from './loc-access';
 import { normalizeSearchText } from './normalize-logic';
@@ -175,6 +175,7 @@ export interface SpecRefTarget {
   screenName?: string;
   screenStatus?: string;
   badge?: number;
+  ruleNumber?: number | null;
   specScope?: string;
   itemStatus?: string;
   include?: boolean;
@@ -281,6 +282,7 @@ function describeIn(index: TargetIndex, languages: readonly string[], key: RefKe
       name: node.itemName,
       ...screenFields(screen),
       badge: node.badge,
+      ruleNumber: node.ruleNumber,
       specScope: node.specScope,
       itemStatus: node.itemStatus,
       include: node.inclusion.include,
@@ -509,8 +511,15 @@ const KIND_RANK: Record<SpecRefKind, number> = { screen: 0, flow: 0, actor: 1, s
 export function searchRefTargets(targets: readonly SpecRefTarget[], query: string, limit = 20): SpecRefTarget[] {
   const q = fold(query);
   if (!q) return [];
+  const ruleCode = parseRuleCodeQuery(query);
   const scored: { target: SpecRefTarget; rank: number }[] = [];
   for (const target of targets) {
+    // A rule's code (BR-n) is not in its label text the viewer folds; match it by number. Only rules:
+    // a node moved to the image keeps its number but is no longer a BR.
+    if (ruleCode !== null && target.kind === 'node' && target.specScope === 'screen' && target.ruleNumber === ruleCode) {
+      scored.push({ target, rank: -1 });
+      continue;
+    }
     const label = fold(target.label);
     const haystack = `${label} ${fold(target.screenName ?? '')}`;
     if (!haystack.includes(q)) continue;

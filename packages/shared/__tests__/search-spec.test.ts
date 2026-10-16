@@ -232,3 +232,17 @@ describe('stripMarkdown — refs', () => {
     expect(stripMarkdown('Chuyển sang [@Ad_CL_002 #5 Nút](spec:node/n1)')).toBe('Chuyển sang @Ad_CL_002 #5 Nút');
   });
 });
+
+describe('searchSpecItems by rule code', () => {
+  const rules = [
+    row({ nodeId: 'r6', ruleNumber: 6, specScope: 'screen', itemName: { vi: 'Hạn thêm' } }),
+    row({ nodeId: 'r60', ruleNumber: 60, specScope: 'screen', itemName: { vi: 'Khác' } }),
+    row({ nodeId: 'moved', ruleNumber: 6, specScope: 'node', itemName: { vi: 'Đã chuyển' } }),
+  ];
+  it('BR-6 returns exactly the BR-6 rule', () => {
+    expect(ok(searchSpecItems(rules, ['BR-6'], OPTS)).hits.map((h) => h.row.nodeId)).toEqual(['r6']);
+  });
+  it('a plain text query behaves as before', () => {
+    expect(ok(searchSpecItems(rules, ['hạn thêm'], OPTS)).hits.map((h) => h.row.nodeId)).toEqual(['r6']);
+  });
+});
