@@ -56,6 +56,21 @@ không có gì để chỉ vào (xử lý múi giờ, ràng buộc giữa hai tr
 _Avoid_: dòng spec, phần tử
 _Code_: `Node` (+ `Spec` cho phần nội dung của nó)
 
+**Quy tắc nghiệp vụ**:
+Mục spec thuộc cả màn: quy tắc không có vị trí trên thiết kế để chỉ vào. Item trên ảnh trỏ tới nó
+bằng tham chiếu `@`, nên một quy tắc dùng cho nhiều item. Chốt trong design
+`docs/superpowers/specs/2026-10-16-business-rules-readable-refs-design.md` (ADR 0004); mã BR-n
+chưa có trong code.
+_Avoid_: logic nghiệp vụ, BL (tên cũ trên giao diện)
+_Code_: `Node` với `specScope='screen'`
+
+**Mã BR-n**:
+Mã của một quy tắc nghiệp vụ, riêng từng màn, cấp "lớn nhất + 1". Là trích dẫn, không phải tên:
+mọi chỗ hiển thị đặt tên trước, mã sau, và người đọc tắt được mã. Đi vào bản xuất cho khách
+(mặc định ẩn), khác mã CS-xx.
+_Avoid_: số quy tắc, ID quy tắc
+_Code_ (dự kiến): `Node.ruleNumber`, hiển thị qua `itemCodeLabel()`
+
 **Gắn neo**:
 Việc buộc một mục spec vào một vùng hình chữ nhật trên một thiết kế. Đây là cửa xuất bản của
 mục spec gắn vào thiết kế: chưa neo xong thì không đi vào bản xuất. Mục spec thuộc cả màn
