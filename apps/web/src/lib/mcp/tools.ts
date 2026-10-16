@@ -333,7 +333,7 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
     {
       title: 'Get a screen\'s spec',
       description:
-        'Returns the full spec for one screen: every `include=true` item regardless of anchor ' +
+        'Returns the full spec for one screen (plus an `acceptanceCriteria` summary: `total`, `suggested`, `uncoveredRules`; list the criteria with list_acceptance_criteria): every `include=true` item regardless of anchor ' +
         "state (unanchored, auto-matched, stale, or confirmed), with a confidence label instead " +
         'of exclusion. Items marked `specScope: "screen"` are business logic: they belong to the ' +
         'whole screen, have no place on the design, and are NOT unfinished work -- do not try to ' +

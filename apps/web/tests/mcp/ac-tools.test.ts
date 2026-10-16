@@ -79,6 +79,18 @@ test('batch of 51 is refused and nothing is written', async () => {
   expect((await list()).items.length).toBe(before);
 });
 
+test('list items carry sectionId alongside the section code', async () => {
+  const { items } = await list();
+  expect(items.length).toBeGreaterThan(0);
+  for (const i of items) expect(i).toHaveProperty('sectionId');
+});
+
+test('a foreign section is refused with a section-free target message', async () => {
+  const res = await call(editorClient, 'create_acceptance_criteria', { screenDbId: FIXTURE.writeScreenId, items: [item({ sectionId: 'no-such-section' })] });
+  expect(res.isError).toBe(true);
+  expect(errorText(res)).not.toContain('(or section)');
+});
+
 test('target on another screen is refused', async () => {
   const before = (await list()).items.length;
   const res = await call(editorClient, 'create_acceptance_criteria', { screenDbId: FIXTURE.writeScreenId, items: [item({ targetIds: [FIXTURE.writeLockedNodeId] })] });

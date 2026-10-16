@@ -35,7 +35,7 @@ function acError(error: string): CallToolResult {
     case AC_CONFLICT:
       return businessError('Conflict: this criterion changed since you read it. Re-read it with list_acceptance_criteria and retry with its latest updatedAt (for the fixture: fixture.updatedAt, or null if none).');
     case AC_TARGET_OUTSIDE_SCREEN:
-      return businessError('A target (or section) is not on this screen. Nothing was written.');
+      return businessError('A target is not on this screen. Nothing was written.');
     case AC_BATCH_TOO_LARGE:
       return businessError('Too many items: at most 50 per call. Nothing was written.');
     case AC_EMPTY_FIELD:
@@ -58,6 +58,7 @@ const acItemOutput = z.object({
   id: z.string(),
   code: z.string(),
   section: z.string().nullable(),
+  sectionId: z.string().nullable(),
   given: z.string(),
   when: z.string(),
   then: z.string(),
@@ -76,7 +77,7 @@ function registerListAc(server: McpServer, actor: SessionUser, guard: ToolGuard)
       description:
         'Lists a screen\'s acceptance criteria (Given/When/Then), its test fixture, and `uncoveredRules` (screen rules no criterion targets yet). ' +
         '`screenDbId` comes from list_screens[].id. Filter with `nodeId` (a spec item) and/or `status` ("suggested" = agent-written, awaiting human confirmation). ' +
-        'Each item carries `updatedAt` -- pass it back as expectedUpdatedAt to update_acceptance_criterion.',
+        'Each item carries `sectionId` (null = no section; write it back as patch.sectionId) and `updatedAt` -- pass it back as expectedUpdatedAt to update_acceptance_criterion.',
       inputSchema: z.object({
         screenDbId: idSchema.describe('A screen id from list_screens[].id.'),
         nodeId: idSchema.optional(),
@@ -104,6 +105,7 @@ function registerListAc(server: McpServer, actor: SessionUser, guard: ToolGuard)
           items: list.items.map((i) => ({
             id: i.id,
             code: i.code,
+            sectionId: i.sectionId,
             section: i.sectionId ? (sectionCode.get(i.sectionId) ?? null) : null,
             given: i.given,
             when: i.when,
