@@ -117,6 +117,9 @@ test('exported HTML runs fully offline with zero external requests', async () =>
     // shared rather than duplicated; what is worth asserting is that it survives a language
     // switch like everything else, and renders in both modes.
     await expect(page.getByText('Mọi mốc thời gian theo giờ Nhật')).toBeVisible();
+    // Codes are hidden by default (bundle.showCodesDefault absent); the toggle reveals BR-n.
+    await expect(page.getByText('BR-6')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Hiện mã' }).click();
     await expect(page.getByText('BR-6')).toBeVisible();
     // Vietnamese label: the chrome switched language earlier in this test, so the button that
     // switches BACK is named in Vietnamese by then.
