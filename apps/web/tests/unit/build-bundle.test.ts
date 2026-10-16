@@ -405,6 +405,15 @@ describe('buildBundle: refs', () => {
     expect(bundle.refs?.targets[`shared:${shared.id}`].label.vi).toBe('Bí mật nội bộ ·CS-09');
   });
 
+  it('sets showCodesDefault from the audience, false without refs', async () => {
+    const { project, screen } = await referencedScreen();
+    const loaded = (await loadProjectSpecGraph(project.id))!;
+    const mk = (audience: 'team' | 'customer') => buildBundle(screen.id, { lang: 'vi', refs: { graph: loaded.graph, languages: loaded.input.languages, audience, hrefFor: () => undefined } });
+    expect((await mk('team')).showCodesDefault).toBe(true);
+    expect((await mk('customer')).showCodesDefault).toBe(false);
+    expect((await buildBundle(screen.id, { lang: 'vi' })).showCodesDefault).toBe(false);
+  });
+
   it('scrubs shared-spec labels out of a screen-scoped logic item', async () => {
     const { project, screen, shared } = await referencedScreen();
     const item = await createTestNode(screen.id, { specScope: 'screen', status: 'review' });

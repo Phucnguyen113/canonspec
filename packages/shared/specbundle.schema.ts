@@ -185,6 +185,17 @@ export interface SpecBundleRefTarget {
   href?: string;
   // Kind 'shared' only: the rule's text, for the popover -- already scrubbed for a customer.
   sharedLogic?: Loc;
+  // Readable name per language (node/section/screen). Chips lead with it, the code follows.
+  name?: Loc;
+  // `BR-6` / `#5` on this bundle's screen, `Ad_JF_003 #5` on another, a section or screen code.
+  code?: string;
+  // Only when the target lives on another screen than this bundle's.
+  screenName?: string;
+  // Kind 'node' and `exported` only: the item's logic for the hover/peek -- already scrubbed
+  // for a customer. Absent for a draft or excluded item.
+  peek?: Loc;
+  // A business rule (specScope 'screen'), as opposed to an item on the design.
+  isRule?: boolean;
 }
 
 export interface SpecBundleBacklink {
@@ -198,9 +209,13 @@ export interface SpecBundleBacklink {
 export interface SpecBundleRefs {
   targets: Record<string, SpecBundleRefTarget>; // keyed by RefKey
   incoming: Record<string, SpecBundleBacklink[]>; // keyed by `node:<id>` or `screen:<id>`
+  // RefKeys each item's logic mentions, deduped, in order of appearance. Keyed by `node:<id>`.
+  outgoing: Record<string, string[]>;
 }
 
 export interface SpecBundle {
+  // Whether the viewer opens with ref/item codes shown: true for the team, false for a customer.
+  showCodesDefault?: boolean;
   screen: { id: string; name: string; meta: Record<string, unknown> };
   // Every design on the screen, ordered. Replaces the old singular `design` field --
   // multi-design pivot (2026-08-07) lets one screen carry a sub-screen, popup/modal,

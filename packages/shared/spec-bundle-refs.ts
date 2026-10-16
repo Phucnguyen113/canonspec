@@ -5,6 +5,7 @@
 // (the exported file) never sees a shared spec's code or name -- CONTEXT.md keeps both internal
 // -- not in a chip, not in a popover, and not in the raw JSON a reader can View Source. That is
 // why the logic itself is scrubbed (scrubSharedRefLabels) before it is handed here.
+import { itemCodeLabel } from './item-code';
 import type { LocMap } from './loc-access';
 import { extractSpecRefs, formatRefTargetLabel, type SpecEdge, type SpecGraph, type SpecRefTarget } from './spec-graph';
 import { refKey, rewriteRefLabels, type RefKey } from './spec-ref';
@@ -29,8 +30,15 @@ export interface BundleRefsOptions {
   hrefFor: (target: SpecRefTarget) => string | undefined;
 }
 
+// `key` is `node:<id>` for the logic of a bundle item, so `outgoing` can say who mentions whom.
+// A text with no item of its own (flow/overview prose) passes any other key and stays out of it.
+export interface BundleRefText {
+  key: string;
+  logic: LocMap;
+}
+
 export function buildSpecBundleRefs(
-  input: BundleRefsOptions & { screenId: string; texts: readonly LocMap[]; bundleNodeIds: readonly string[] },
+  input: BundleRefsOptions & { screenId: string; texts: readonly BundleRefText[]; bundleNodeIds: readonly string[] },
 ): SpecBundleRefs | undefined {
   const { graph, languages, audience, hrefFor } = input;
   const primary = languages[0] ?? 'vi';
@@ -38,9 +46,20 @@ export function buildSpecBundleRefs(
   const labelLoc = (target: SpecRefTarget): Loc => Object.fromEntries(languages.map((l) => [l, formatRefTargetLabel(target, l, languages)]));
   const prepare = (loc: LocMap): LocMap => (customer ? scrubSharedRefLabels(loc) : loc);
 
+  const nameLoc = (target: SpecRefTarget): Loc =>
+    Object.fromEntries(languages.map((l) => [l, typeof target.name === 'string' ? target.name : (target.name[l] ?? '')]));
+  // Same screen as the bundle: the item's own code. Elsewhere it is ambiguous without the screen.
+  const codeOf = (target: SpecRefTarget): string | undefined => {
+    if (target.kind === 'screen') return target.screenCode;
+    if (target.kind === 'section') return target.prefix.includes(' · ') ? target.prefix.slice(target.prefix.lastIndexOf(' · ') + 3) : target.prefix;
+    if (target.kind !== 'node' || target.badge == null) return undefined;
+    const own = itemCodeLabel({ specScope: target.specScope ?? 'node', badge: target.badge, ruleNumber: target.ruleNumber });
+    return target.screenId === input.screenId || !target.screenCode ? own : `${target.screenCode} ${own}`;
+  };
+
   const targets: Record<string, SpecBundleRefTarget> = {};
   // A queue, not a loop over `texts`: a shared spec's popover content can hold refs of its own.
-  const queue: LocMap[] = [...input.texts];
+  const queue: LocMap[] = input.texts.map((t) => t.logic);
   while (queue.length > 0) {
     const loc = queue.shift()!;
     for (const text of Object.values(loc)) {
@@ -59,11 +78,21 @@ export function buildSpecBundleRefs(
           if (sharedLogic) queue.push(sharedLogic);
         } else {
           const href = hrefFor(target);
+          const peekSource = ref.kind === 'node' && target.exported ? graph.logicOf(key) : null;
+          const peek = peekSource ? prepare(peekSource) : undefined;
+          if (peek) queue.push(peek);
+          const code = codeOf(target);
+          const otherScreen = target.screenId !== input.screenId && target.screenName;
           targets[key] = {
             kind: ref.kind,
             label: labelLoc(target),
             broken: false,
             exported: target.exported,
+            ...(ref.kind === 'node' || ref.kind === 'section' || ref.kind === 'screen' ? { name: nameLoc(target) } : {}),
+            ...(code ? { code } : {}),
+            ...(otherScreen && (ref.kind === 'node' || ref.kind === 'section') ? { screenName: target.screenName } : {}),
+            ...(peek ? { peek } : {}),
+            ...(ref.kind === 'node' && target.specScope === 'screen' ? { isRule: true } : {}),
             ...(target.screenId ? { screenId: target.screenId } : {}),
             ...(href ? { href } : {}),
           };
@@ -113,6 +142,35 @@ export function buildSpecBundleRefs(
   const screenList = backlinks(graph.incomingToScreen(input.screenId));
   if (screenList.length > 0) incoming[`screen:${input.screenId}`] = screenList;
 
+  // Who mentions whom, in the order the primary language wrote it, then the other languages.
+  const refKeysIn = (logic: LocMap | null): RefKey[] => {
+    const out: RefKey[] = [];
+    if (!logic) return out;
+    const order = [...languages, ...Object.keys(logic).filter((l) => !languages.includes(l))];
+    for (const language of order) {
+      const text = logic[language];
+      if (!text) continue;
+      for (const ref of extractSpecRefs(text)) {
+        const key = refKey(ref.kind, ref.id);
+        if (!out.includes(key)) out.push(key);
+      }
+    }
+    return out;
+  };
+  const outgoing: Record<string, RefKey[]> = {};
+  const bundleIds = new Set(input.bundleNodeIds.map((id) => `node:${id}`));
+  for (const { key, logic } of input.texts) {
+    if (!bundleIds.has(key)) continue;
+    const list = refKeysIn(logic);
+    if (list.length > 0) outgoing[key] = list;
+  }
+  // An exported rule of another screen shown in a peek: its own refs, so chains can be followed.
+  for (const [key, target] of Object.entries(targets)) {
+    if (!target.peek || outgoing[key]) continue;
+    const list = refKeysIn(target.peek);
+    if (list.length > 0) outgoing[key] = list;
+  }
+
   if (Object.keys(targets).length === 0 && Object.keys(incoming).length === 0) return undefined;
-  return { targets, incoming };
+  return { targets, incoming, outgoing };
 }

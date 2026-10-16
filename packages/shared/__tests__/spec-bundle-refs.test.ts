@@ -6,7 +6,7 @@ const exported = { include: true, specScope: 'node', anchorStatus: 'confirmed', 
 const draft = { ...exported, anchorStatus: 'suggested' };
 
 function node(o: Partial<SpecGraphNode> & { id: string; screenId: string }): SpecGraphNode {
-  return { badge: 1, itemName: { vi: `Mục ${o.id}`, en: `Item ${o.id}` }, specScope: 'node', itemStatus: 'review', inclusion: exported, logic: null, sharedSpecId: null, ...o };
+  return { badge: 1, ruleNumber: null, itemName: { vi: `Mục ${o.id}`, en: `Item ${o.id}` }, specScope: 'node', itemStatus: 'review', inclusion: exported, logic: null, sharedSpecId: null, ...o };
 }
 
 const aLogic = { vi: 'Sang [@B5](spec:node/b5), theo [@CS-03 Múi giờ](spec:shared/cs), và [@cũ](spec:node/gone)', en: 'Go [@B5](spec:node/b5)' };
@@ -35,7 +35,7 @@ const hrefFor = (t: { screenId?: string; id: string }) => (t.screenId === 'sB' ?
 
 describe('buildSpecBundleRefs', () => {
   it('resolves targets with per-language labels, hrefs and a broken fallback', () => {
-    const refs = buildSpecBundleRefs({ graph, languages: ['vi', 'en'], audience: 'team', hrefFor, screenId: 'sA', texts: [aLogic], bundleNodeIds: ['a1'] })!;
+    const refs = buildSpecBundleRefs({ graph, languages: ['vi', 'en'], audience: 'team', hrefFor, screenId: 'sA', texts: [{ key: 'node:a1', logic: aLogic }], bundleNodeIds: ['a1'] })!;
     expect(refs.targets['node:b5']).toEqual({
       kind: 'node',
       label: { vi: 'Nút ·Ad_B · #5', en: 'Button ·Ad_B · #5' },
@@ -43,13 +43,16 @@ describe('buildSpecBundleRefs', () => {
       exported: true,
       screenId: 'sB',
       href: './Ad_B.html?item=b5',
+      name: { vi: 'Nút', en: 'Button' },
+      code: 'Ad_B #5',
+      screenName: 'B',
     });
     expect(refs.targets['node:gone']).toEqual({ kind: 'node', label: { vi: 'cũ', en: 'cũ' }, broken: true, exported: false });
     expect(refs.targets['shared:cs']).toMatchObject({ kind: 'shared', label: { vi: 'Múi giờ ·CS-03', en: 'Múi giờ ·CS-03' }, sharedLogic: data.sharedSpecs[0].logic });
   });
 
   it('lists only exported sources as backlinks, expanding a shared-spec source to its consumers', () => {
-    const refs = buildSpecBundleRefs({ graph, languages: ['vi', 'en'], audience: 'team', hrefFor, screenId: 'sA', texts: [aLogic], bundleNodeIds: ['a1'] })!;
+    const refs = buildSpecBundleRefs({ graph, languages: ['vi', 'en'], audience: 'team', hrefFor, screenId: 'sA', texts: [{ key: 'node:a1', logic: aLogic }], bundleNodeIds: ['a1'] })!;
     expect(refs.incoming['node:a1'].map((b) => b.from)).toEqual(['node:b8']); // b7 is a draft; the CS becomes b8
     expect(refs.incoming['node:a1'][0].context.vi).toContain('@A1');
     expect(refs.incoming['screen:sA'].map((b) => b.from)).toEqual(['node:b6']);
@@ -57,7 +60,7 @@ describe('buildSpecBundleRefs', () => {
 
   // Review Focus 4.
   it('never lets a CS code or name into a customer bundle', () => {
-    const texts = [scrubSharedRefLabels(aLogic)];
+    const texts = [{ key: 'node:a1', logic: scrubSharedRefLabels(aLogic) }];
     const refs = buildSpecBundleRefs({ graph, languages: ['vi', 'en'], audience: 'customer', hrefFor, screenId: 'sA', texts, bundleNodeIds: ['a1'] });
     const file = JSON.stringify({ texts, refs });
     expect(file).not.toContain('CS-03');
@@ -87,7 +90,7 @@ describe('buildSpecBundleRefs: customer scrubbing of context and nested rules', 
   };
   const leakGraph = buildSpecGraph(leakData);
   const run = (bundleNodeIds: string[], screenId: string, texts: Record<string, string>[]) => {
-    const scrubbed = texts.map(scrubSharedRefLabels);
+    const scrubbed = texts.map((t, i) => ({ key: `node:${bundleNodeIds[i] ?? 'x'}`, logic: scrubSharedRefLabels(t) }));
     const refs = buildSpecBundleRefs({ graph: leakGraph, languages: ['vi', 'en'], audience: 'customer', hrefFor, screenId, texts: scrubbed, bundleNodeIds });
     return { refs, file: JSON.stringify({ texts: scrubbed, refs }) };
   };
@@ -134,5 +137,60 @@ describe('buildSpecBundleRefs: flow sources', () => {
     expect(row).toBeDefined();
     expect(row!.context.vi).toContain('Khách mở');
     expect(row!.context.en).toContain('Open');
+  });
+});
+
+describe('buildSpecBundleRefs: names, peek, outgoing', () => {
+  const rule = { ...exported, specScope: 'screen', itemStatus: 'review' };
+  const ruleData: SpecGraphInput = {
+    ...data,
+    nodes: [
+      node({ id: 'A', screenId: 'sA', logic: { vi: 'x [@r6](spec:node/R6) y [@r2](spec:node/R2) z [@r6](spec:node/R6)' } }),
+      node({ id: 'R6', screenId: 'sA', badge: 9, ruleNumber: 6, specScope: 'screen', itemStatus: 'review', inclusion: rule, itemName: { vi: 'Làm tròn', en: 'Rounding' }, logic: { vi: 'tính theo [@CS-03 Múi giờ](spec:shared/cs)' } }),
+      node({ id: 'R2', screenId: 'sA', badge: 10, ruleNumber: 2, specScope: 'screen', itemStatus: 'draft', inclusion: { ...rule, status: 'draft' }, logic: { vi: 'bí mật nháp' } }),
+      node({ id: 'b5', screenId: 'sB', badge: 5 }),
+    ],
+  };
+  const g = buildSpecGraph(ruleData);
+  const run = (audience: 'team' | 'customer') =>
+    buildSpecBundleRefs({ graph: g, languages: ['vi', 'en'], audience, hrefFor, screenId: 'sA', texts: [{ key: 'node:A', logic: ruleData.nodes[0].logic as Record<string, string> }], bundleNodeIds: ['A', 'R6', 'R2'] })!;
+
+  it('describes a same-screen rule: name, BR code, peek, isRule, no screenName', () => {
+    const t = run('team').targets['node:R6'];
+    expect(t.name).toEqual({ vi: 'Làm tròn', en: 'Rounding' });
+    expect(t.code).toBe('BR-6');
+    expect(t.screenName).toBeUndefined();
+    expect(t.peek?.vi).toContain('tính theo');
+    expect(t.isRule).toBe(true);
+  });
+
+  it('prefixes the screen code and names the screen for an item on another screen', () => {
+    const refs = buildSpecBundleRefs({ graph: g, languages: ['vi'], audience: 'team', hrefFor, screenId: 'sA', texts: [{ key: 'node:A', logic: { vi: '[@b](spec:node/b5)' } }], bundleNodeIds: ['A'] })!;
+    expect(refs.targets['node:b5']).toMatchObject({ code: 'Ad_B #5', screenName: 'B' });
+    expect(refs.targets['node:b5'].isRule).toBeUndefined();
+  });
+
+  it('gives a draft rule no peek', () => {
+    const t = run('customer').targets['node:R2'];
+    expect(t.exported).toBe(false);
+    expect(t.peek).toBeUndefined();
+    expect(JSON.stringify(run('customer'))).not.toContain('bí mật nháp');
+  });
+
+  it('scrubs shared labels inside a customer peek, like sharedLogic', () => {
+    const refs = run('customer');
+    expect(refs.targets['node:R6'].peek?.vi).toContain('@rule');
+    expect(JSON.stringify(refs)).not.toContain('CS-03');
+    expect(refs.targets['shared:cs']).toBeDefined(); // resolved from inside the peek
+  });
+
+  it('lists outgoing refs once each, in order of appearance', () => {
+    const refs = run('team');
+    expect(refs.outgoing['node:A']).toEqual(['node:R6', 'node:R2']);
+  });
+
+  it('keeps a text with a non-node key out of outgoing', () => {
+    const refs = buildSpecBundleRefs({ graph: g, languages: ['vi'], audience: 'team', hrefFor, screenId: 'sA', texts: [{ key: 'overview', logic: { vi: '[@b](spec:node/b5)' } }], bundleNodeIds: ['A'] })!;
+    expect(refs.outgoing).toEqual({});
   });
 });
