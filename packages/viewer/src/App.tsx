@@ -111,7 +111,7 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
     openItem(nodeId);
   };
   useEffect(() => {
-    if (back && shouldClearReturn(back.point, activeNodeId, back.followedId) && bundle.nodes.some((n) => n.id === back.followedId)) setBack(null);
+    if (back && shouldClearReturn(back.point, activeNodeId, back.followedId)) setBack(null);
   }, [activeNodeId]);
   useEffect(() => {
     if (restoreScroll === null) return;
