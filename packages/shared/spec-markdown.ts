@@ -39,7 +39,7 @@ export type SpecMdBlock = { t: 'p'; c: SpecMdInline[] } | { t: 'h'; c: SpecMdInl
 const HEADING_RE = /^[ \t]{0,3}#{1,6}[ \t]+(.*)$/;
 const LIST_RE = /^([ \t]*)(-|(\d{1,9})\.)[ \t]+(.*)$/;
 const LEADING_WS_RE = /^[ \t]*/;
-const LINK_RE = /^\[([^\]]*)\]\(([^)\s]*)\)/;
+export const LINK_RE = /^\[([^\]]*)\]\(([^)\s]*)\)/;
 const SAFE_HREF_RE = /^(?:https?:|mailto:)/i;
 
 function indentWidth(line: string): number {
