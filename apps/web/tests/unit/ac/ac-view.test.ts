@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { acPermissions, applyAcFilter, groupAcBySection, parseAcFilter } from '@/lib/ac/ac-view';
+import { acErrorMessage, acPermissions, applyAcFilter, groupAcBySection, insertRefAt, parseAcFilter } from '@/lib/ac/ac-view';
 
 const item = (id: string, over: Partial<{ sectionId: string | null; status: string; verify: string; targetIds: string[] }> = {}) => ({
   id,
@@ -66,5 +66,30 @@ describe('groupAcBySection', () => {
   it('treats an unknown section id as no section', () => {
     const g = groupAcBySection([item('x', { sectionId: 'gone' })], sections, 'None');
     expect(g).toEqual([{ sectionId: null, label: 'None', items: [expect.objectContaining({ id: 'x' })] }]);
+  });
+});
+
+describe('insertRefAt', () => {
+  const ref = '[@X](spec:node/x)';
+  it('inserts at the caret and moves the caret after the ref', () => {
+    expect(insertRefAt('ab', 1, ref)).toEqual({ text: `a${ref}b`, caret: 1 + ref.length });
+  });
+  it('clamps a caret outside the text', () => {
+    expect(insertRefAt('ab', -5, ref)).toEqual({ text: `${ref}ab`, caret: ref.length });
+    expect(insertRefAt('ab', 99, ref)).toEqual({ text: `ab${ref}`, caret: 2 + ref.length });
+  });
+  it('works on empty text', () => {
+    expect(insertRefAt('', 0, ref)).toEqual({ text: ref, caret: ref.length });
+  });
+});
+
+describe('acErrorMessage', () => {
+  const msgs = { conflict: 'c', target: 't', empty: 'e', invalid: 'i', generic: 'g' };
+  it('maps known tokens and falls back to generic', () => {
+    expect(acErrorMessage('AC_CONFLICT', msgs)).toBe('c');
+    expect(acErrorMessage('AC_TARGET_OUTSIDE_SCREEN', msgs)).toBe('t');
+    expect(acErrorMessage('AC_EMPTY_FIELD', msgs)).toBe('e');
+    expect(acErrorMessage('AC_INVALID_INPUT', msgs)).toBe('i');
+    expect(acErrorMessage('boom', msgs)).toBe('g');
   });
 });

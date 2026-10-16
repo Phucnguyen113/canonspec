@@ -2,9 +2,44 @@
 
 import { locTextOrAny, stripRefMarkdown } from '@screen-spec/shared';
 import { AcRuleChip } from './ac-rule-chip';
+import { AcEditForm } from './ac-edit-form';
 import type { AcLabels, AcRowData } from './ac-types';
 
-export function AcRow({ row, showCodes, lang, labels }: { row: AcRowData; showCodes: boolean; lang: string; labels: AcLabels }) {
+export type AcRowEdit = {
+  screenId: string;
+  sections: { id: string; label: string }[];
+  editing: boolean;
+  busy: boolean;
+  isFirst: boolean;
+  isLast: boolean;
+  onEdit: () => void;
+  onClose: () => void;
+  onConfirm: () => void;
+  onMove: (direction: 'up' | 'down') => void;
+  onDelete: () => void;
+};
+
+export function AcRow({
+  row,
+  showCodes,
+  lang,
+  labels,
+  edit,
+}: {
+  row: AcRowData;
+  showCodes: boolean;
+  lang: string;
+  labels: AcLabels;
+  /** Present only for editors. */
+  edit?: AcRowEdit;
+}) {
+  if (edit?.editing) {
+    return (
+      <li>
+        <AcEditForm screenId={edit.screenId} row={row} sections={edit.sections} lang={lang} labels={labels} onClose={edit.onClose} />
+      </li>
+    );
+  }
   const [first, ...more] = row.targets;
   const moreTitle = more.map((t) => locTextOrAny(t.name, lang) || t.code).join('\n');
   const fields: [string, string][] = [
@@ -30,6 +65,27 @@ export function AcRow({ row, showCodes, lang, labels }: { row: AcRowData; showCo
         )}
         <span className="tag tag-neutral">{row.verify === 'auto' ? labels.verifyAuto : labels.verifyManual}</span>
         {row.status === 'suggested' && <span className="tag tag-warning">{labels.suggestedBadge}</span>}
+        {edit && (
+          <span className="ml-auto inline-flex flex-wrap items-center gap-1">
+            {row.status === 'suggested' && (
+              <button type="button" className="btn btn-sm btn-outline" disabled={edit.busy} onClick={edit.onConfirm} aria-label={`${labels.confirmOne} ${row.code}`}>
+                ✓ {labels.confirmOne}
+              </button>
+            )}
+            <button type="button" className="btn btn-sm btn-ghost" disabled={edit.busy || edit.isFirst} onClick={() => edit.onMove('up')} aria-label={`${labels.moveUp} ${row.code}`} title={labels.moveUp}>
+              ↑
+            </button>
+            <button type="button" className="btn btn-sm btn-ghost" disabled={edit.busy || edit.isLast} onClick={() => edit.onMove('down')} aria-label={`${labels.moveDown} ${row.code}`} title={labels.moveDown}>
+              ↓
+            </button>
+            <button type="button" className="btn btn-sm btn-ghost" disabled={edit.busy} onClick={edit.onEdit}>
+              {labels.editAc}
+            </button>
+            <button type="button" className="btn btn-sm btn-ghost text-danger-text" disabled={edit.busy} onClick={edit.onDelete}>
+              {labels.deleteAc}
+            </button>
+          </span>
+        )}
       </div>
       <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm">
         {fields.map(([label, value]) => (

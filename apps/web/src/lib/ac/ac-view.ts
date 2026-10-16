@@ -1,5 +1,7 @@
 // Pure helpers for the AC tab UI. No server-only imports: used by both the page and client panels.
 
+import { AC_CONFLICT, AC_EMPTY_FIELD, AC_INVALID_INPUT, AC_TARGET_OUTSIDE_SCREEN } from './ac-errors';
+
 export type AcFilter = {
   sectionId?: string;
   nodeId?: string;
@@ -65,4 +67,29 @@ export function groupAcBySection<T extends { sectionId: string | null }>(
   const rest = items.filter((i) => i.sectionId === null || !known.has(i.sectionId));
   if (rest.length > 0) groups.push({ sectionId: null, label: noSectionLabel, items: rest });
   return groups;
+}
+
+/** Inserts `refMarkdown` at `caret` (clamped to the text); the returned caret sits right after it. */
+export function insertRefAt(text: string, caret: number, refMarkdown: string): { text: string; caret: number } {
+  const at = Math.min(Math.max(Number.isFinite(caret) ? caret : text.length, 0), text.length);
+  return { text: text.slice(0, at) + refMarkdown + text.slice(at), caret: at + refMarkdown.length };
+}
+
+/** Maps an action's error token to the UI wording; unknown errors get the generic message. */
+export function acErrorMessage(
+  error: string,
+  msgs: { conflict: string; target: string; empty: string; invalid: string; generic: string },
+): string {
+  switch (error) {
+    case AC_CONFLICT:
+      return msgs.conflict;
+    case AC_TARGET_OUTSIDE_SCREEN:
+      return msgs.target;
+    case AC_EMPTY_FIELD:
+      return msgs.empty;
+    case AC_INVALID_INPUT:
+      return msgs.invalid;
+    default:
+      return msgs.generic;
+  }
 }
