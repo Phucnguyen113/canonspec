@@ -32,6 +32,8 @@ import { businessError } from '@/lib/mcp/write-guards';
 import { mcpAuthorize } from '@/lib/mcp/authorize';
 import { accessibleProjectIds, projectWhere } from '@/lib/project-access';
 import { registerWriteTools } from '@/lib/mcp/write-tools';
+import { registerAcTools } from '@/lib/mcp/ac-tools';
+import { acSummaryForScreen } from '@/lib/ac/ac-read-core';
 import {
   agentItemRefs,
   agentSpecItemInclusion,
@@ -41,6 +43,7 @@ import {
   renderAgentSpecMarkdown,
   collapseToPreview,
   itemLinkTarget,
+  locTextOrAny,
   pickUrlLocale,
   resolveLoc,
   screenCompleteness,
@@ -315,6 +318,13 @@ const getScreenSpecOutputSchema = z.object({
   }),
   // Optional so a client validating against an older schema is unaffected; always sent.
   flows: screenFlowsOutputSchema,
+  acceptanceCriteria: z
+    .object({
+      total: z.number(),
+      suggested: z.number(),
+      uncoveredRules: z.array(z.object({ id: z.string(), code: z.string(), name: z.string() })),
+    })
+    .optional(),
 });
 
 function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: SessionUser) {
@@ -393,6 +403,17 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
         if (loaded) for (const item of agentInput.items) itemRefs[item.id] = agentItemRefs(loaded.graph, item.id, resolvedLocale);
         // Luồng: after the fingerprint too -- a flow is the project's narrative, not this screen's content.
         const flows = await screenFlowsFor(screenDbId, resolvedLocale, agentInput.project.primaryLanguage);
+        // Tiêu chí nghiệm thu: outside the fingerprint -- AC do not lock with the screen.
+        const acSummary = await acSummaryForScreen(screenDbId);
+        const acceptanceCriteria = {
+          total: acSummary.total,
+          suggested: acSummary.suggested,
+          uncoveredRules: acSummary.uncoveredRules.map((r) => ({
+            id: r.id,
+            code: r.code,
+            name: locTextOrAny(r.name, agentInput.project.primaryLanguage),
+          })),
+        };
         const structuredContent = {
           ...json,
           items: json.items.map((item) => {
@@ -405,13 +426,14 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
             };
           }),
           flows,
+          acceptanceCriteria,
         };
 
         const flowsMarkdown = renderScreenFlowsMarkdown(flows);
         const text =
           resolvedFormat === 'json'
             ? JSON.stringify(structuredContent)
-            : renderAgentSpecMarkdown(agentInput, resolvedLocale, { itemUrls, itemRefs }) + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '');
+            : renderAgentSpecMarkdown(agentInput, resolvedLocale, { itemUrls, itemRefs }) + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + `\n\nTiêu chí nghiệm thu: ${acceptanceCriteria.total} (${acceptanceCriteria.suggested} chờ xác nhận) — dùng \`list_acceptance_criteria\``;
 
         return {
           content: [{ type: 'text', text }],
@@ -1180,5 +1202,6 @@ export function registerMcpTools(server: McpServer, actor: SessionUser): void {
   registerRelatedSpecs(server, guard, actor);
   registerNarrativeReadTools(server, guard, actor);
   registerWriteTools(server, actor);
+  registerAcTools(server, actor);
   registerNarrativeWriteTools(server, makeToolGuard(actor, 'write'), actor);
 }
