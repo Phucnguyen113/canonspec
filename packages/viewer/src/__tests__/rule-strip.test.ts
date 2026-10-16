@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SpecBundle, SpecBundleRefTarget } from '@screen-spec/shared';
-import { fitCount, rulesInView, stripOverflow } from '../rule-strip';
+import { fitCount, stripToggleState, rulesInView, stripOverflow } from '../rule-strip';
 
 const tgt = (isRule: boolean): SpecBundleRefTarget => ({ kind: 'node', label: {}, broken: false, exported: true, ...(isRule ? { isRule: true } : {}) });
 
@@ -64,5 +64,14 @@ describe('fitCount', () => {
   it('keeps at least one chip and handles none', () => {
     expect(fitCount([0, 20, 40], 40)).toBe(1);
     expect(fitCount([], undefined)).toBe(0);
+  });
+});
+
+describe('stripToggleState', () => {
+  it('decides which toggle shows', () => {
+    expect(stripToggleState({ expanded: false, hidden: 2, measured: true })).toBe('more');
+    expect(stripToggleState({ expanded: true, hidden: 0, measured: false })).toBe('less');
+    expect(stripToggleState({ expanded: false, hidden: 0, measured: true })).toBeNull();
+    expect(stripToggleState({ expanded: false, hidden: 0, measured: false })).toBeNull();
   });
 });

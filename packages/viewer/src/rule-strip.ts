@@ -36,3 +36,9 @@ export function fitCount(chipTops: readonly number[], moreTop: number | undefine
   const onLines = chipTops.filter((t) => t <= (limit ?? Infinity)).length;
   return Math.max(1, onLines - 1);
 }
+
+// Which toggle the strip shows: "+n" when collapsed with chips hidden, "less" when expanded.
+export function stripToggleState(o: { expanded: boolean; hidden: number; measured: boolean }): 'more' | 'less' | null {
+  if (o.expanded) return 'less';
+  return o.measured && o.hidden > 0 ? 'more' : null;
+}

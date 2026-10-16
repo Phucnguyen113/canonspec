@@ -2,7 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact
 import { RefsContext } from './refs-context';
 import type { SpecBundle } from '@screen-spec/shared';
 import { RefChip } from './ref-chip';
-import { fitCount, rulesInView, stripOverflow } from './rule-strip';
+import { fitCount, stripToggleState, rulesInView, stripOverflow } from './rule-strip';
 import type { ViewerLabels } from './i18n';
 
 // Tracks which rows are visible inside `root` with one IntersectionObserver (no scroll
@@ -56,7 +56,7 @@ export function RuleStrip({
 
   useLayoutEffect(() => {
     setMax(null);
-  }, [sig, expanded, lang, showCodes, compactOpen]);
+  }, [sig, lang, showCodes, compactOpen]);
 
   // Re-measure when the list's width changes (window resize, layout switch).
   useEffect(() => {
@@ -87,6 +87,7 @@ export function RuleStrip({
   if (keys.length === 0) return null;
   const { shown, hidden } = stripOverflow(keys, expanded || max === null ? keys.length : max);
 
+  const toggle = stripToggleState({ expanded, hidden, measured: max !== null });
   const chips = (
     <div className={`sv-rule-strip-list${max === null && !expanded ? ' is-measuring' : ''}`} ref={listRef}>
       {shown.map((k) => (
@@ -99,9 +100,9 @@ export function RuleStrip({
           {t.ruleStripMore(keys.length)}
         </span>
       )}
-      {(hidden > 0 || expanded) && max !== null && (
+      {toggle && (
         <button type="button" className="sv-rule-strip-more" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
-          {expanded ? t.ruleStripLess : t.ruleStripMore(hidden || keys.length)}
+          {toggle === 'less' ? t.ruleStripLess : t.ruleStripMore(hidden || keys.length)}
         </button>
       )}
     </div>
