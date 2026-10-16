@@ -164,13 +164,24 @@ describe('buildSpecBundleRefs: names, peek, outgoing', () => {
   const run = (audience: 'team' | 'customer') =>
     buildSpecBundleRefs({ graph: g, languages: ['vi', 'en'], audience, hrefFor, screenId: 'sA', texts: [{ key: 'node:A', logic: ruleData.nodes[0].logic as Record<string, string> }], bundleNodeIds: ['A', 'R6', 'R2'] })!;
 
-  it('describes a same-screen rule: name, BR code, peek, isRule, no screenName', () => {
+  // Without R6 among the bundle's items, so the peek copy is carried (as for another screen's item).
+  const runOutside = (audience: 'team' | 'customer') =>
+    buildSpecBundleRefs({ graph: g, languages: ['vi', 'en'], audience, hrefFor, screenId: 'sA', texts: [{ key: 'node:A', logic: ruleData.nodes[0].logic as Record<string, string> }], bundleNodeIds: ['A'] })!;
+
+  it('describes a same-screen rule: name, BR code, isRule, no screenName', () => {
     const t = run('team').targets['node:R6'];
     expect(t.name).toEqual({ vi: 'Làm tròn', en: 'Rounding' });
     expect(t.code).toBe('BR-6');
     expect(t.screenName).toBeUndefined();
-    expect(t.peek?.vi).toContain('tính theo');
     expect(t.isRule).toBe(true);
+  });
+
+  // The bundle already holds an in-bundle item's text (specs[id] / logic[i]); the viewer reads
+  // it there (peekTextFor), so a copy would only double the file.
+  it('carries no peek copy for an item of this bundle, and one for an item outside it', () => {
+    expect(run('team').targets['node:R6'].peek).toBeUndefined();
+    expect(run('customer').targets['node:R6'].peek).toBeUndefined();
+    expect(runOutside('team').targets['node:R6'].peek?.vi).toContain('tính theo');
   });
 
   it('prefixes the screen code and names the screen for an item on another screen', () => {
@@ -187,7 +198,7 @@ describe('buildSpecBundleRefs: names, peek, outgoing', () => {
   });
 
   it('scrubs shared labels inside a customer peek, like sharedLogic', () => {
-    const refs = run('customer');
+    const refs = runOutside('customer');
     expect(refs.targets['node:R6'].peek?.vi).toContain('@rule');
     expect(JSON.stringify(refs)).not.toContain('CS-03');
     expect(refs.targets['shared:cs']).toBeDefined(); // resolved from inside the peek

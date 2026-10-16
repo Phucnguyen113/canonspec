@@ -192,7 +192,8 @@ export interface SpecBundleRefTarget {
   // Only when the target lives on another screen than this bundle's.
   screenName?: string;
   // Kind 'node' and `exported` only: the item's logic for the hover/peek -- already scrubbed
-  // for a customer. Absent for a draft or excluded item.
+  // for a customer. Absent for a draft or excluded item, and for an item of THIS bundle, whose
+  // text the viewer reads from specs[id] / logic[i] instead (packages/viewer refs.ts peekTextFor).
   peek?: Loc;
   // A business rule (specScope 'screen'), as opposed to an item on the design.
   isRule?: boolean;

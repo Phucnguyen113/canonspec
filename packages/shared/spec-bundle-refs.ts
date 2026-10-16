@@ -57,6 +57,7 @@ export function buildSpecBundleRefs(
     return target.screenId === input.screenId || !target.screenCode ? own : `${target.screenCode} ${own}`;
   };
 
+  const inBundle = new Set(input.bundleNodeIds);
   const targets: Record<string, SpecBundleRefTarget> = {};
   // A queue, not a loop over `texts`: a shared spec's popover content can hold refs of its own.
   const queue: { loc: LocMap; direct: boolean }[] = input.texts.map((t) => ({ loc: t.logic, direct: true }));
@@ -81,7 +82,9 @@ export function buildSpecBundleRefs(
           const href = hrefFor(target);
           // One level: only a ref written in the bundle's own texts gets a peek. Refs inside a peek
           // still resolve as targets (so their chips render) but carry no text of their own.
-          const peekSource = direct && ref.kind === 'node' && target.exported ? graph.logicOf(key) : null;
+          // An item of this bundle carries no copy either: its text is already in the bundle
+          // (specs[id] / logic[i], scrubbed the same way) and the viewer reads it there.
+          const peekSource = direct && ref.kind === 'node' && target.exported && !inBundle.has(ref.id) ? graph.logicOf(key) : null;
           const peek = peekSource ? prepare(peekSource) : undefined;
           if (peek) queue.push({ loc: peek, direct: false });
           const code = codeOf(target);

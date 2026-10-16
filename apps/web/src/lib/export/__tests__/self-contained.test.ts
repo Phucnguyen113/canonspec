@@ -153,7 +153,7 @@ function makeCycleBundle(): SpecBundle {
   const base = makeBundle();
   const textA = 'A needs [@Rule B ·BR-2](spec:node/rule-b) and itself [@Rule A ·BR-1](spec:node/rule-a).';
   const textB = 'B goes back to [@Rule A ·BR-1](spec:node/rule-a).';
-  const rule = (id: string, n: number, name: string) => ({
+  const rule = (n: number, name: string) => ({
     kind: 'node' as const,
     label: { en: `BR-${n} ${name}` },
     name: { en: name },
@@ -172,8 +172,10 @@ function makeCycleBundle(): SpecBundle {
     ],
     refs: {
       targets: {
-        'node:rule-a': { ...rule('rule-a', 1, 'Rule A'), peek: { en: textA } },
-        'node:rule-b': { ...rule('rule-b', 2, 'Rule B'), peek: { en: textB } },
+        // No `peek` copies: both rules are in this bundle, so (like buildSpecBundleRefs) the
+        // targets carry none and the viewer reads each rule's text from bundle.logic.
+        'node:rule-a': rule(1, 'Rule A'),
+        'node:rule-b': rule(2, 'Rule B'),
       },
       incoming: {},
     },

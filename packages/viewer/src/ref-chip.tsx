@@ -1,6 +1,6 @@
 import { useContext, useState } from 'preact/hooks';
 import type { SpecRefKind } from '@screen-spec/shared';
-import { actionAtDepth, locPick, peekLoc, refAction, refChipParts, refTargetOf, type FollowAction } from './refs';
+import { actionAtDepth, locPick, peekTextFor, refAction, refChipParts, refTargetOf, type FollowAction } from './refs';
 import { RefsContext, type RefsContextValue } from './refs-context';
 import { SpecText } from './spec-text';
 
@@ -21,7 +21,8 @@ export function RefChip({ kind, id, label }: { kind: SpecRefKind; id: string; la
   );
   // Inside a peek body the chip is plain (actionAtDepth): no popover, no expansion, so a
   // self-reference or a cycle cannot render peeks inside peeks.
-  const action = actionAtDepth(refAction(target, id, ctx.bundle.screen.id), ctx.peekDepth);
+  const peek = peekTextFor(ctx.bundle, target, id);
+  const action = actionAtDepth(refAction(target, id, ctx.bundle.screen.id, peek), ctx.peekDepth);
   const inPeek = ctx.peekDepth > 0;
 
   if (target?.broken) {
@@ -33,7 +34,7 @@ export function RefChip({ kind, id, label }: { kind: SpecRefKind; id: string; la
   }
   if (action.type === 'peek') {
     const follow = action.follow;
-    const body = locPick(peekLoc(target) ?? {}, ctx.lang);
+    const body = locPick(peek ?? {}, ctx.lang);
     const openFull = follow.type === 'none' ? null : (
       <FollowButton follow={follow} label={ctx.t.openFull} onSelect={(nodeId) => ctx.followFromPeek(nodeId)} />
     );
