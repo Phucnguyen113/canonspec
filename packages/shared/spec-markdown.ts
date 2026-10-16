@@ -42,6 +42,12 @@ const LEADING_WS_RE = /^[ \t]*/;
 export const LINK_RE = /^\[([^\]]*)\]\(([^)\s]*)\)/;
 const SAFE_HREF_RE = /^(?:https?:|mailto:)/i;
 
+/** How parseSpecInline treats a `[label](href)`: a spec ref, a safe link, or plain label text. */
+export function classifyLinkHref(href: string): 'ref' | 'link' | 'text' {
+  if (parseSpecRefHref(href)) return 'ref';
+  return SAFE_HREF_RE.test(href) ? 'link' : 'text';
+}
+
 function indentWidth(line: string): number {
   let width = 0;
   for (const ch of LEADING_WS_RE.exec(line)?.[0] ?? '') width += ch === '\t' ? 2 : 1;
@@ -139,11 +145,12 @@ export function parseSpecInline(src: string): SpecMdInline[] {
     } else if (ch === '[') {
       const link = LINK_RE.exec(src.slice(i));
       if (link) {
-        const ref = parseSpecRefHref(link[2]);
+        const kind = classifyLinkHref(link[2]);
+        const ref = kind === 'ref' ? parseSpecRefHref(link[2]) : null;
         if (ref) {
           flush();
           out.push({ t: 'ref', kind: ref.kind, id: ref.id, label: link[1].replace(/^@/, '') });
-        } else if (SAFE_HREF_RE.test(link[2])) {
+        } else if (kind === 'link') {
           flush();
           out.push({ t: 'link', href: link[2], c: parseSpecInline(link[1]) });
         } else {
