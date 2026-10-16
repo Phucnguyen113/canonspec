@@ -116,6 +116,32 @@ describe('linkPlainRuleCodesCore', () => {
     if (r.success) expect(r.data.plainRuleCodes).toEqual([]);
   });
 
+  describe('concurrent edit', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    // Someone saves the item between "convert" reading its logic and writing the rewrite: the
+    // rewrite must not overwrite their text with one built from the old version.
+    it('refuses to overwrite logic that changed after it was read', async () => {
+      const { node, actor } = await setup();
+      const original = prisma.node.findUnique.bind(prisma.node);
+      let raced = false;
+      vi.spyOn(prisma.node, 'findUnique').mockImplementation((async (args: { select?: { screen?: unknown } }) => {
+        const row = await original(args as never);
+        if (!raced && args?.select?.screen) {
+          raced = true;
+          await prisma.spec.update({ where: { nodeId: node.id }, data: { logic: loc('Sửa đồng thời BR-2') as unknown as object } });
+        }
+        return row;
+      }) as never);
+      const r = await linkPlainRuleCodesCore(actor, node.id);
+      expect(raced).toBe(true);
+      expect(r).toEqual({ success: false, error: expect.stringMatching(/changed while/i) });
+      const logic = (await prisma.spec.findUniqueOrThrow({ where: { nodeId: node.id } })).logic as Record<string, string>;
+      expect(logic.vi).toBe('Sửa đồng thời BR-2');
+      expect(await prisma.specRevision.count({ where: { nodeId: node.id } })).toBe(0);
+    });
+  });
+
   describe('advisory scan failure', () => {
     afterEach(() => vi.restoreAllMocks());
 
