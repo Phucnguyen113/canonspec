@@ -9,8 +9,9 @@ export interface ItemCodeInput {
   ruleNumber?: number | null;
 }
 
-// `BR-?` is the state of a rule row not yet numbered by the migration. It must never fall back to
-// a `BL-` prefix, which is the retired scheme.
+// `BR-?` is a rule row with no number yet (created by an older build during a deploy or after a
+// rollback; apps/web/scripts/backfill-rule-numbers.ts fills it). It must never fall back to a `BL-`
+// prefix, which is the retired scheme.
 export function itemCodeLabel(item: ItemCodeInput): string {
   if (item.specScope !== 'screen') return `#${item.badge}`;
   return item.ruleNumber == null ? 'BR-?' : `BR-${item.ruleNumber}`;

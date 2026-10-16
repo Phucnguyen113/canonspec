@@ -380,6 +380,14 @@ pnpm install --frozen-lockfile
 pnpm --filter web exec prisma migrate deploy   # if new migrations exist
 ```
 
+**After the new build is running** (and again after any rollback and roll-forward), give a business-rule code to every rule that has none:
+
+```bash
+(cd apps/web && pnpm exec tsx scripts/backfill-rule-numbers.ts)
+```
+
+A rule created by the previous build while the deploy was rolling out, or by an older build after a rollback, is stored without a `BR-n` number and shows as `BR-?` in the app (`BL-<badge>` in the viewer) until it gets one. The script numbers only those rows (continuing after each screen's highest number, in badge order) and never changes an existing number. It is idempotent and safe to run while the app is up; a second run prints `Numbered 0`.
+
 **Once, when upgrading to the org-membership release (phase 3)**, while `ALLOWED_GITHUB_LOGINS` is still in `apps/web/.env`, first run the dry run (the app can keep running for this; it changes nothing):
 
 ```bash

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/lib/prisma';
 import { createSpecItemCore, setSpecScopeCore } from '@/lib/spec-write/spec-items-core';
+import { fillNullRuleNumbers } from '@/lib/spec-write/fill-rule-numbers';
 import {
   actorFor,
   createTestNode,
@@ -130,5 +131,44 @@ describe('ruleNumber backfill SQL', () => {
     expect(await ruleNumberOf(c.id)).toBe(3);
     expect(await ruleNumberOf(d.id)).toBe(1);
     expect(await ruleNumberOf(plain.id)).toBeNull();
+  });
+});
+
+// Post-deploy repair (docs/deployment.md): rules created by an older build during the deploy
+// window, or after a rollback, have no number. Only those get one; existing numbers never move.
+describe('fillNullRuleNumbers', () => {
+  beforeEach(resetUnitTestDb);
+
+  it('numbers only NULL rules after the screen max, by badge, and is a no-op the second time', async () => {
+    const project = await createTestProject();
+    const s1 = await createTestScreen(project.id);
+    const s2 = await createTestScreen(project.id);
+    const one = await createTestNode(s1.id, { specScope: 'screen', badgeNumber: 9, ruleNumber: 1 });
+    const two = await createTestNode(s1.id, { specScope: 'screen', badgeNumber: 1, ruleNumber: 2 });
+    const late = await createTestNode(s1.id, { specScope: 'screen', badgeNumber: 8, ruleNumber: null });
+    const early = await createTestNode(s1.id, { specScope: 'screen', badgeNumber: 4, ruleNumber: null });
+    const plain = await createTestNode(s1.id, { specScope: 'node', badgeNumber: 2, ruleNumber: null });
+    const other = await createTestNode(s2.id, { specScope: 'screen', badgeNumber: 5, ruleNumber: null });
+
+    expect(await fillNullRuleNumbers(prisma)).toBe(3);
+    expect(await ruleNumberOf(one.id)).toBe(1);
+    expect(await ruleNumberOf(two.id)).toBe(2);
+    expect(await ruleNumberOf(early.id)).toBe(3);
+    expect(await ruleNumberOf(late.id)).toBe(4);
+    expect(await ruleNumberOf(plain.id)).toBeNull();
+    expect(await ruleNumberOf(other.id)).toBe(1);
+
+    const before = await prisma.node.findMany({ select: { id: true, ruleNumber: true }, orderBy: { id: 'asc' } });
+    expect(await fillNullRuleNumbers(prisma)).toBe(0);
+    expect(await prisma.node.findMany({ select: { id: true, ruleNumber: true }, orderBy: { id: 'asc' } })).toEqual(before);
+  });
+
+  it('counts a number kept by an on-image item when picking the next one', async () => {
+    const project = await createTestProject();
+    const s = await createTestScreen(project.id);
+    await createTestNode(s.id, { specScope: 'node', badgeNumber: 1, ruleNumber: 5 });
+    const rule = await createTestNode(s.id, { specScope: 'screen', badgeNumber: 2, ruleNumber: null });
+    await fillNullRuleNumbers(prisma);
+    expect(await ruleNumberOf(rule.id)).toBe(6);
   });
 });

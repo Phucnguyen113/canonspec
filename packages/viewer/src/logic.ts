@@ -13,8 +13,10 @@ export function selectLogicItems(bundle: SpecBundle): SpecLogicItem[] {
 }
 
 // Rules read as `BR-n` (their own per-screen sequence), never `#n`: they are not ON the image, so a
-// reader must not be sent hunting for one. `BL-badge` survives only for a bundle exported before
-// ruleNumber existed; the viewer never guesses a number at render time.
+// reader must not be sent hunting for one. `BL-badge` shows only for a rule stored without a
+// number (created by an older build during a deploy or after a rollback, until
+// scripts/backfill-rule-numbers.ts runs). An old exported file carries its old viewer, so it never
+// reaches this code. The viewer never guesses a number at render time.
 export function logicCodeLabel(item: SpecLogicItem): string {
   return item.ruleNumber == null ? `BL-${item.badge}` : `BR-${item.ruleNumber}`;
 }
