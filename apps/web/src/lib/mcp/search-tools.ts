@@ -120,7 +120,9 @@ export function registerSearchSpec(server: McpServer, guard: ToolGuard, actor: S
         'about the spec without reading every screen. Pass SEVERAL variants in `terms` (abbreviation and full form, every ' +
         "language the project writes in, synonyms); zero hits means retry with different terms before concluding the spec " +
         'is silent. A snippet can lack context: call get_screen_spec(screenDbId) to read the full item before answering. ' +
-        'ALWAYS cite each hit\'s `url` as the source. A screen whose status is not "approved" is a draft, and ' +
+        'ALWAYS cite each hit\'s `url` as the source. A business-rule code term (`BR-n`) matches that number on every screen ' +
+        'in the project, since each screen numbers its own rules: keep only the hits whose `screen` is the one you mean. ' +
+        'A screen whose status is not "approved" is a draft, and ' +
         '`linkTarget: "curate"` means the item is not finished (not yet published to the viewer) -- say so in your answer.',
       inputSchema: searchSpecInputSchema,
       outputSchema: searchSpecOutputSchema,

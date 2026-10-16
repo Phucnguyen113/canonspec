@@ -8,6 +8,8 @@
 > ❌ `User → UI-7, BR-2` ✅ `User không thấy nút (không có quyền thêm) ·@BR-2`
 > Tham chiếu quy tắc bằng `@` (theo id), không gõ tay `BR-n`.
 
+Ví dụ trên viết theo cách người đọc thấy. Thứ được lưu là một tham chiếu theo id, dạng `[@Tên quy tắc ·BR-2](spec:node/<id>)`; khi viết qua MCP thì ghi đúng dạng này.
+
 Lý do: người đọc bản xuất có thể tắt mã. Một dòng chỉ gồm mã thì khi tắt mã sẽ không còn gì để đọc. Mã `BR-n` chỉ là trích dẫn, tên quy tắc mới là thứ người đọc thấy trên chip.
 
 ## Tên quy tắc

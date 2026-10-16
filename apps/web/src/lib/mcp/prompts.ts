@@ -79,8 +79,10 @@ const WRITE_GROUND_RULES = [
   '  not look for a way around it.',
   '- Writing convention for rule references: a sentence must read fine with every code removed.',
   '  Câu phải tự đọc hiểu khi xoá hết mã. Mã là trích dẫn cuối câu.',
-  '  ❌ `User → UI-7, BR-2`  ✅ `User không thấy nút (không có quyền thêm) ·@BR-2`',
-  '  Tham chiếu quy tắc bằng `@` (theo id), không gõ tay `BR-n`.',
+  '  ❌ `User → UI-7, BR-2`',
+  '  ✅ `User không thấy nút thêm [@Không có quyền thêm ·BR-2](spec:node/<id>)`',
+  '  Tham chiếu quy tắc bằng `@` (theo id), không gõ tay `BR-n`: write the rule as a ref',
+  "  `[@<rule name> ·BR-n](spec:node/<id>)` with the rule's id from `get_screen_spec`.",
 ].join('\n');
 
 const IMPORT_SPEC_DESCRIPTION =
@@ -236,7 +238,8 @@ export function auditSpecScript(screen: string): string {
     '   Also flag every logic line that consists only of references or codes (`@...`, `UI-7`,',
     '   `BR-2`) with no content of its own, and any hand-typed `BR-n` that is not a reference.',
     '   Câu phải tự đọc hiểu khi xoá hết mã. Mã là trích dẫn cuối câu.',
-    '   ❌ `User → UI-7, BR-2`  ✅ `User không thấy nút (không có quyền thêm) ·@BR-2`',
+    '   ❌ `User → UI-7, BR-2`',
+    '   ✅ `User không thấy nút thêm [@Không có quyền thêm ·BR-2](spec:node/<id>)`',
     '   Tham chiếu quy tắc bằng `@` (theo id), không gõ tay `BR-n`.',
     '7. End with the confidence caveat: which pairings were probable rather than certain, and',
     '   what you could not check at all.',
