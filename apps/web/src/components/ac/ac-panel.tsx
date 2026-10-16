@@ -9,7 +9,7 @@ import {
   moveAcceptanceCriterion,
 } from '@/lib/actions/acceptance-criteria';
 import { AC_CONFLICT } from '@/lib/ac/ac-errors';
-import { acErrorMessage, groupAcBySection, NO_SECTION_FILTER, type AcFilter } from '@/lib/ac/ac-view';
+import { acErrorMessage, acErrorMsgs, groupAcBySection, NO_SECTION_FILTER, type AcFilter, type AcNodeOption } from '@/lib/ac/ac-view';
 import { AcEditForm, type AcTargetChoice } from './ac-edit-form';
 import { AcFilters } from './ac-filters';
 import { AcFixture } from './ac-fixture';
@@ -33,6 +33,7 @@ export function AcPanel({
   fixture,
   uncoveredRules,
   allRules,
+  nodes,
   lastEditedAt,
   sections,
   lang,
@@ -51,6 +52,8 @@ export function AcPanel({
   fixture: { body: string; updatedAt: string } | null;
   uncoveredRules: AcRuleRef[];
   allRules: AcRuleRef[];
+  /** Every node of the screen (rules and items): the choices for an AC target. */
+  nodes: AcNodeOption[];
   lastEditedAt: string | null;
   sections: { id: string; label: string }[];
   lang: string;
@@ -93,13 +96,7 @@ export function AcPanel({
     setCopy(await copyText(text, navigator.clipboard));
   }
 
-  const errorMsgs = {
-    conflict: labels.errConflict,
-    target: labels.errTarget,
-    empty: labels.errEmpty,
-    invalid: labels.errInvalid,
-    generic: labels.errGeneric,
-  };
+  const errorMsgs = acErrorMsgs(labels);
 
   async function run(action: () => Promise<{ success: true } | { success: false; error: string }>) {
     setBusy(true);
@@ -121,14 +118,16 @@ export function AcPanel({
     setEditingId(null);
     setNewForm({
       sectionId: filter.sectionId && filter.sectionId !== NO_SECTION_FILTER ? filter.sectionId : null,
-      targets: rule ? [{ id: rule.id, label: `${rule.code} ${locTextOrAny(rule.name, lang)}`.trim() }] : [],
+      targets: rule ? [{ id: rule.id, label: `${locTextOrAny(rule.name, lang)} ${rule.code}`.trim() }] : [],
     });
   }
 
+  // Swaps act on the whole section, so with any filter active the visible neighbours are not the real ones.
+  const reorderDisabled = Object.keys(filter).length > 0;
   const suggested = items.filter((i) => i.status === 'suggested');
   const newFormEl = newForm && (
     <li key="new-ac">
-      <AcEditForm screenId={screenId} row={null} defaults={newForm} sections={sections} lang={lang} labels={labels} onClose={() => setNewForm(null)} />
+      <AcEditForm screenId={screenId} row={null} defaults={newForm} sections={sections} nodes={nodes} lang={lang} labels={labels} onClose={() => setNewForm(null)} />
     </li>
   );
   const groups = groupAcBySection(items, sections, labels.noSection);
@@ -169,7 +168,7 @@ export function AcPanel({
             </>
           )}
         </span>
-        <span aria-live="polite" className="inline-flex items-center gap-2">
+        <span className="inline-flex items-center gap-2">
           {canEdit && (
             <>
               <button type="button" className="btn btn-sm btn-primary" onClick={openNewForm} disabled={busy}>
@@ -187,11 +186,14 @@ export function AcPanel({
               )}
             </>
           )}
+          <span aria-live="polite" className="inline-flex items-center gap-2">
           <button type="button" className="btn btn-sm btn-outline" onClick={copyForQa} disabled={items.length === 0}>
             {copy === 'copied' ? labels.copied : labels.copyForQa}
           </button>
+          </span>
         </span>
       </div>
+      {canEdit && reorderDisabled && items.length > 1 && <p className="text-xs text-ink-faint">{labels.reorderHint}</p>}
       {copy === 'failed' && (
         <label className="field text-xs text-ink-muted">
           {labels.copyFailed}
@@ -221,7 +223,7 @@ export function AcPanel({
         <div className="flex flex-col items-start gap-2">
           <p className="empty-state">{totalCount === 0 ? labels.empty : labels.noMatch}</p>
           {canEdit && filter.nodeId && !newForm && (
-            <button type="button" className="btn btn-sm btn-primary" onClick={openNewForm}>
+            <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={openNewForm}>
               {labels.addAcForRule}
             </button>
           )}
@@ -243,6 +245,8 @@ export function AcPanel({
                     ? {
                         screenId,
                         sections,
+                        nodes,
+                        reorderDisabled,
                         editing: editingId === row.id,
                         busy,
                         isFirst: index === 0,

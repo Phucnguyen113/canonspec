@@ -198,6 +198,8 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
     errEmpty: acT('errEmpty'),
     errInvalid: acT('errInvalid'),
     errGeneric: acT('errGeneric'),
+    reorderHint: acT('reorderHint'),
+    targetSearch: acT('targetSearch'),
     tsvHeaders: [acT('tsvAc'), acT('tsvRule'), acT('given'), acT('when'), acT('then'), acT('tsvVerify'), acT('tsvResult')],
   };
   const acItems = acData ? applyAcFilter(acData.items, acFilter) : [];
@@ -205,6 +207,15 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
     .filter((n) => n.specScope === 'screen' && n.include)
     .sort((a, b) => (a.ruleNumber ?? 0) - (b.ruleNumber ?? 0) || a.badgeNumber - b.badgeNumber)
     .map((n) => ({ id: n.id, code: itemCodeLabel({ specScope: n.specScope, badge: n.badgeNumber, ruleNumber: n.ruleNumber }), name: n.itemName as unknown as LocMap }));
+
+  const acNodes = [...screen.nodes]
+    .sort((a, b) => a.badgeNumber - b.badgeNumber)
+    .map((n) => ({
+      id: n.id,
+      code: itemCodeLabel({ specScope: n.specScope, badge: n.badgeNumber, ruleNumber: n.ruleNumber }),
+      name: locTextOrAny(n.itemName as unknown as LocMap, contentLanguage),
+      isRule: n.specScope === 'screen',
+    }));
 
   const designTabLabels = shortDesignLabels(screen.designs.map((d) => d.label));
 
@@ -311,6 +322,7 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
           fixture={acData.fixture}
           uncoveredRules={acData.uncoveredRules}
           allRules={acRules}
+          nodes={acNodes}
           lastEditedAt={acData.lastEditedAt}
           sections={screen.sections.map((sec) => ({ id: sec.id, label: `${sec.code} ${locTextOrAny(sec.name as unknown as LocMap, contentLanguage)}`.trim() }))}
           lang={contentLanguage}

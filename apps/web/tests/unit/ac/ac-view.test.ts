@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { acErrorMessage, acPermissions, applyAcFilter, groupAcBySection, insertRefAt, parseAcFilter } from '@/lib/ac/ac-view';
+import { acErrorMessage, expectedStamp, targetOptions, acPermissions, applyAcFilter, groupAcBySection, insertRefAt, parseAcFilter } from '@/lib/ac/ac-view';
 
 const item = (id: string, over: Partial<{ sectionId: string | null; status: string; verify: string; targetIds: string[] }> = {}) => ({
   id,
@@ -91,5 +91,34 @@ describe('acErrorMessage', () => {
     expect(acErrorMessage('AC_EMPTY_FIELD', msgs)).toBe('e');
     expect(acErrorMessage('AC_INVALID_INPUT', msgs)).toBe('i');
     expect(acErrorMessage('boom', msgs)).toBe('g');
+  });
+});
+
+describe('expectedStamp', () => {
+  it('prefers the stamp captured when the form opened over the current one', () => {
+    expect(expectedStamp('t1', 't2')).toBe('t1');
+  });
+  it('falls back to the current stamp when none was captured', () => {
+    expect(expectedStamp(undefined, 't2')).toBe('t2');
+  });
+});
+
+describe('targetOptions', () => {
+  const nodes = [
+    { id: 'i1', code: '#3', name: 'Submit button', isRule: false },
+    { id: 'r1', code: 'BR-6', name: 'Email format', isRule: true },
+    { id: 'r2', code: 'BR-7', name: 'Password length', isRule: true },
+    { id: 'i2', code: '#1', name: 'Email field', isRule: false },
+  ];
+  it('lists rules before items, keeping order inside each group', () => {
+    expect(targetOptions(nodes, '').map((o) => o.id)).toEqual(['r1', 'r2', 'i1', 'i2']);
+  });
+  it('labels name first, then code', () => {
+    expect(targetOptions(nodes, '')[0]!.label).toBe('Email format BR-6');
+  });
+  it('matches name or code, case-insensitively', () => {
+    expect(targetOptions(nodes, 'br-6').map((o) => o.id)).toEqual(['r1']);
+    expect(targetOptions(nodes, 'EMAIL').map((o) => o.id)).toEqual(['r1', 'i2']);
+    expect(targetOptions(nodes, '  zzz ')).toEqual([]);
   });
 });

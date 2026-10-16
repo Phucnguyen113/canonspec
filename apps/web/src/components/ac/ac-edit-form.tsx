@@ -5,13 +5,13 @@ import { useRouter } from 'next/navigation';
 import { formatRefTargetLabel, formatSpecRefMarkdown, locTextOrAny, type SpecRefTarget } from '@screen-spec/shared';
 import { createAcceptanceCriterion, updateAcceptanceCriterion } from '@/lib/actions/acceptance-criteria';
 import { AC_CONFLICT } from '@/lib/ac/ac-errors';
-import { acErrorMessage, insertRefAt } from '@/lib/ac/ac-view';
+import { acErrorMessage, acErrorMsgs, expectedStamp, insertRefAt, targetOptions, type AcNodeOption } from '@/lib/ac/ac-view';
 import { useSpecRefs } from '@/components/spec-ref-context';
 import { SpecRefPicker } from '@/components/spec-ref-picker';
 import type { AcLabels, AcRowData } from './ac-types';
 
 type Field = 'given' | 'when' | 'then';
-type PickerState = { mode: 'target' } | { mode: 'field'; field: Field; caret: number } | null;
+type PickerState = { mode: 'field'; field: Field; caret: number } | null;
 export type AcTargetChoice = { id: string; label: string };
 
 export function AcEditForm({
@@ -19,6 +19,7 @@ export function AcEditForm({
   row,
   defaults,
   sections,
+  nodes,
   lang,
   labels,
   onClose,
@@ -29,6 +30,8 @@ export function AcEditForm({
   /** New AC only: preselected section and rule targets. */
   defaults?: { sectionId: string | null; targets: AcTargetChoice[] };
   sections: { id: string; label: string }[];
+  /** This screen's nodes, the only valid targets. */
+  nodes: AcNodeOption[];
   lang: string;
   labels: AcLabels;
   onClose: () => void;
@@ -39,35 +42,31 @@ export function AcEditForm({
   const [verify, setVerify] = useState<'auto' | 'manual'>(row?.verify === 'auto' ? 'auto' : 'manual');
   const [sectionId, setSectionId] = useState<string | null>(row ? row.sectionId : (defaults?.sectionId ?? null));
   const [targets, setTargets] = useState<AcTargetChoice[]>(
-    row ? row.targets.map((t) => ({ id: t.id, label: `${t.code} ${locTextOrAny(t.name, lang)}`.trim() })) : (defaults?.targets ?? []),
+    row ? row.targets.map((t) => ({ id: t.id, label: `${locTextOrAny(t.name, lang)} ${t.code}`.trim() })) : (defaults?.targets ?? []),
   );
   const [picker, setPicker] = useState<PickerState>(null);
+  const [targetPickerOpen, setTargetPickerOpen] = useState(false);
+  const [targetQuery, setTargetQuery] = useState('');
+  // The stamp this form's text was read at; a later refresh must not move it (lost-update guard).
+  const [openedStamp] = useState(row?.updatedAt);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const areas = useRef<Record<Field, HTMLTextAreaElement | null>>({ given: null, when: null, then: null });
 
-  const errorMsgs = {
-    conflict: labels.errConflict,
-    target: labels.errTarget,
-    empty: labels.errEmpty,
-    invalid: labels.errInvalid,
-    generic: labels.errGeneric,
-  };
-  // Only nodes of this screen can be an AC target (the server rejects anything else).
-  const sameScreenNode = (t: SpecRefTarget) => t.kind === 'node' && t.screenId === screenId;
+  const errorMsgs = acErrorMsgs(labels);
 
-  function pickTarget(target: SpecRefTarget) {
-    refs?.register(target);
-    setTargets((prev) => (prev.some((p) => p.id === target.id) ? prev : [...prev, { id: target.id, label: target.label }]));
-    setPicker(null);
+  function addTarget(option: { id: string; label: string }) {
+    setTargets((prev) => (prev.some((p) => p.id === option.id) ? prev : [...prev, { id: option.id, label: option.label }]));
+    setTargetPickerOpen(false);
+    setTargetQuery('');
   }
 
   function pickIntoField(field: Field, caret: number, target: SpecRefTarget) {
     refs?.register(target);
     // Labelled here, not left to the save-time relabel: register() is async.
     const label = refs ? formatRefTargetLabel(target, refs.language, refs.languages) : target.label;
-    const next = insertRefAt(text[field], caret, formatSpecRefMarkdown('node', target.id, label));
+    const next = insertRefAt(text[field], caret, formatSpecRefMarkdown(target.kind, target.id, label));
     setText((prev) => ({ ...prev, [field]: next.text }));
     setPicker(null);
     requestAnimationFrame(() => {
@@ -87,7 +86,7 @@ export function AcEditForm({
     setConflict(false);
     try {
       const body = { ...text, verify, sectionId, targetIds: targets.map((t) => t.id) };
-      const result = row ? await updateAcceptanceCriterion(row.id, body, row.updatedAt) : await createAcceptanceCriterion(screenId, body);
+      const result = row ? await updateAcceptanceCriterion(row.id, body, expectedStamp(openedStamp, row.updatedAt)) : await createAcceptanceCriterion(screenId, body);
       if (result.success) {
         router.refresh();
         onClose();
@@ -132,6 +131,7 @@ export function AcEditForm({
               type="button"
               className="btn btn-sm btn-outline"
               aria-label={labels.insertRef}
+              aria-expanded={picker?.mode === 'field' && picker.field === field}
               title={labels.insertRef}
               onClick={() => setPicker({ mode: 'field', field, caret: areas.current[field]?.selectionStart ?? text[field].length })}
             >
@@ -139,7 +139,7 @@ export function AcEditForm({
             </button>
           </div>
           {picker?.mode === 'field' && picker.field === field && (
-            <SpecRefPicker filter={sameScreenNode} onCancel={() => setPicker(null)} onPick={(t) => pickIntoField(field, picker.caret, t)} />
+            <SpecRefPicker onCancel={() => setPicker(null)} onPick={(t) => pickIntoField(field, picker.caret, t)} />
           )}
         </div>
       ))}
@@ -160,11 +160,39 @@ export function AcEditForm({
               </button>
             </span>
           ))}
-          <button type="button" className="btn btn-sm btn-outline" onClick={() => setPicker({ mode: 'target' })}>
+          <button type="button" className="btn btn-sm btn-outline" aria-expanded={targetPickerOpen} onClick={() => setTargetPickerOpen((o) => !o)}>
             {labels.addTarget}
           </button>
         </div>
-        {picker?.mode === 'target' && <SpecRefPicker filter={sameScreenNode} onCancel={() => setPicker(null)} onPick={pickTarget} />}
+        {targetPickerOpen && (
+          <div className="flex flex-col gap-1 border-t border-line px-2 py-1.5">
+            <input
+              autoFocus
+              value={targetQuery}
+              onChange={(e) => setTargetQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setTargetPickerOpen(false);
+                }
+              }}
+              placeholder={labels.targetSearch}
+              aria-label={labels.targetSearch}
+              className="input h-8 text-sm"
+            />
+            <ul className="max-h-56 overflow-y-auto rounded-md border border-line bg-surface">
+              {targetOptions(nodes, targetQuery).map((o) => (
+                <li key={o.id}>
+                  <button type="button" onClick={() => addTarget(o)} className="flex w-full items-baseline gap-2 px-2 py-1.5 text-left text-sm hover:bg-accent-soft">
+                    <span className="truncate">{o.name || o.code}</span>
+                    <span className="ml-auto shrink-0 font-mono text-xs text-ink-faint">{o.code}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       <div className="flex flex-wrap items-end gap-4">

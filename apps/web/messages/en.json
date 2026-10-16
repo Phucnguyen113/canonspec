@@ -1146,6 +1146,8 @@
     "errTarget": "Rules must belong to this screen.",
     "errEmpty": "Given, When and Then cannot be empty.",
     "errInvalid": "Invalid input.",
-    "errGeneric": "Could not save. Try again."
+    "errGeneric": "Could not save. Try again.",
+    "reorderHint": "Clear filters to reorder",
+    "targetSearch": "Search rules or items"
   }
 }

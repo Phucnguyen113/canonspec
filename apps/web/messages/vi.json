@@ -1146,6 +1146,8 @@
     "errTarget": "Quy tắc phải thuộc cùng màn hình.",
     "errEmpty": "Điều kiện, Thao tác và Kết quả mong đợi không được để trống.",
     "errInvalid": "Dữ liệu không hợp lệ.",
-    "errGeneric": "Không lưu được. Thử lại."
+    "errGeneric": "Không lưu được. Thử lại.",
+    "reorderHint": "Bỏ lọc để đổi thứ tự",
+    "targetSearch": "Tìm quy tắc hoặc item"
   }
 }

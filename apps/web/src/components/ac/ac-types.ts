@@ -74,5 +74,7 @@ export type AcLabels = {
   errEmpty: string;
   errInvalid: string;
   errGeneric: string;
+  reorderHint: string;
+  targetSearch: string;
   tsvHeaders: [string, string, string, string, string, string, string];
 };

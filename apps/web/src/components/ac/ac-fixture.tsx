@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { stripRefMarkdown } from '@screen-spec/shared';
 import { saveScreenFixture } from '@/lib/actions/acceptance-criteria';
-import { acErrorMessage } from '@/lib/ac/ac-view';
+import { acErrorMessage, acErrorMsgs } from '@/lib/ac/ac-view';
 import type { AcLabels } from './ac-types';
 
 export function AcFixture({
@@ -35,7 +35,7 @@ export function AcFixture({
         router.refresh();
         setEditing(false);
       } else {
-        setError(acErrorMessage(result.error, { conflict: labels.errConflict, target: labels.errTarget, empty: labels.errEmpty, invalid: labels.errInvalid, generic: labels.errGeneric }));
+        setError(acErrorMessage(result.error, acErrorMsgs(labels)));
       }
     } catch {
       setError(labels.errGeneric);

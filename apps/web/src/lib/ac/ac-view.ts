@@ -93,3 +93,25 @@ export function acErrorMessage(
       return msgs.generic;
   }
 }
+
+/** The `expectedUpdatedAt` an edit form sends: the stamp from when it opened, so a change made
+ * since then (seen via a later refresh) conflicts instead of being silently overwritten. */
+export function expectedStamp(openedWith: string | undefined, current: string): string {
+  return openedWith ?? current;
+}
+
+export type AcNodeOption = { id: string; code: string; name: string; isRule: boolean };
+
+/** Target choices from the screen's own nodes: rules first, then items; name-first label plus
+ * code; `query` matches name or code, case-insensitively. */
+export function targetOptions(nodes: readonly AcNodeOption[], query: string): (AcNodeOption & { label: string })[] {
+  const q = query.trim().toLowerCase();
+  const match = (n: AcNodeOption) => !q || n.name.toLowerCase().includes(q) || n.code.toLowerCase().includes(q);
+  const withLabel = (n: AcNodeOption) => ({ ...n, label: `${n.name} ${n.code}`.trim() });
+  return [...nodes.filter((n) => n.isRule && match(n)), ...nodes.filter((n) => !n.isRule && match(n))].map(withLabel);
+}
+
+/** The error wording subset of the AC labels, in the shape `acErrorMessage` takes. */
+export function acErrorMsgs(l: { errConflict: string; errTarget: string; errEmpty: string; errInvalid: string; errGeneric: string }) {
+  return { conflict: l.errConflict, target: l.errTarget, empty: l.errEmpty, invalid: l.errInvalid, generic: l.errGeneric };
+}

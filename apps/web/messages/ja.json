@@ -1141,11 +1141,13 @@
     "fixtureSave": "保存",
     "fixtureCancel": "キャンセル",
     "fixturePlaceholder": "共通テストデータ (markdown)",
-    "errConflict": "このACは他の場所で変更されました。再読み込みしてください",
+    "errConflict": "このACは他の場所で変更されました。再読み込みしてください。",
     "reload": "再読み込み",
     "errTarget": "ルールは同じ画面のものにしてください。",
     "errEmpty": "前提・操作・期待結果は空にできません。",
     "errInvalid": "入力が無効です。",
-    "errGeneric": "保存できませんでした。もう一度お試しください。"
+    "errGeneric": "保存できませんでした。もう一度お試しください。",
+    "reorderHint": "並べ替えるにはフィルターを解除",
+    "targetSearch": "ルールまたは項目を検索"
   }
 }
