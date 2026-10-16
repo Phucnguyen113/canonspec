@@ -45,6 +45,7 @@ export interface ViewerLabels {
   ruleStripTitle: string;
   ruleStripCompact: (n: number) => string;
   ruleStripMore: (n: number) => string;
+  ruleStripLess: string;
   // Zoom control (Explore mode's stage). `zoomFit` doubles as both the button's label and its
   // title (it also shows the current percentage), so it reads as an action ("fit to screen")
   // rather than a state.
@@ -105,6 +106,7 @@ const LABELS: Record<UiLocale, ViewerLabels> = {
     ruleStripTitle: 'Quy tắc trong phần này',
     ruleStripCompact: (n) => `📌 ${n} quy tắc`,
     ruleStripMore: (n) => `+${n}`,
+    ruleStripLess: 'Thu gọn',
     zoomIn: 'Phóng to',
     zoomOut: 'Thu nhỏ',
     zoomFit: 'Vừa màn hình',
@@ -152,6 +154,7 @@ const LABELS: Record<UiLocale, ViewerLabels> = {
     ruleStripTitle: 'Rules in view',
     ruleStripCompact: (n) => `📌 ${n} rules`,
     ruleStripMore: (n) => `+${n}`,
+    ruleStripLess: 'Show less',
     zoomIn: 'Zoom in',
     zoomOut: 'Zoom out',
     zoomFit: 'Fit to screen',
@@ -199,6 +202,7 @@ const LABELS: Record<UiLocale, ViewerLabels> = {
     ruleStripTitle: 'この部分のルール',
     ruleStripCompact: (n) => `📌 ルール ${n} 件`,
     ruleStripMore: (n) => `+${n}`,
+    ruleStripLess: '折りたたむ',
     zoomIn: '拡大',
     zoomOut: '縮小',
     zoomFit: '画面に合わせる',

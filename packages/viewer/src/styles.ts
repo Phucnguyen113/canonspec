@@ -770,6 +770,17 @@ span.sv-ref { cursor: default; }
 .sv-rule-strip-body { display: flex; gap: 8px; align-items: baseline; }
 .sv-rule-strip-title { flex: none; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--sv-ink-faint); }
 .sv-rule-strip-list { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; min-width: 0; font-size: 12.5px; }
+/* Two chip lines even before the first measurement. Only while measuring: clipping would
+   cut the hover popover otherwise. */
+.sv-rule-strip-list { line-height: 20px; }
+.sv-rule-strip-list.is-measuring { max-height: 42px; overflow: hidden; }
+.sv-rule-strip-probe { visibility: hidden; }
+.sv-rule-strip-more { white-space: nowrap; }
+/* The strip sits at the bottom of the scrolling pane: popovers open upward, and an expanded
+   block is bounded so it cannot cover the pane. */
+.sv-rule-strip .sv-ref-peek { top: auto; bottom: 100%; }
+.sv-rule-strip .sv-ref-peek::before { top: auto; bottom: -6px; }
+.sv-rule-strip .sv-ref-expand { max-height: 40vh; overflow: auto; }
 .sv-rule-strip-more { font: inherit; font-size: 12px; color: var(--sv-accent-text); background: none; border: 0; padding: 0 4px; cursor: pointer; }
 .sv-rule-strip-compact { display: none; font: inherit; font-size: 13px; color: var(--sv-accent-text); background: none; border: 0; padding: 2px 0; cursor: pointer; }
 @media (max-width: 639px) {

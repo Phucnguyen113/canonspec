@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { RefsContext } from './refs-context';
 import type { SpecBundle } from '@screen-spec/shared';
 import { RefChip } from './ref-chip';
-import { rulesInView, stripOverflow } from './rule-strip';
+import { fitCount, rulesInView, stripOverflow } from './rule-strip';
 import type { ViewerLabels } from './i18n';
 
 // Tracks which rows are visible inside `root` with one IntersectionObserver (no scroll
@@ -11,6 +12,7 @@ export function useVisibleRows(root: HTMLElement | null, rowKey: string): string
   useEffect(() => {
     if (!root || typeof IntersectionObserver === 'undefined') return;
     const seen = new Set<string>();
+    setVisible([]);
     const obs = new IntersectionObserver(
       (entries) => {
         for (const e of entries) {
@@ -47,40 +49,59 @@ export function RuleStrip({
   // How many chips fit in two lines; null = not measured yet / unavailable -> show all.
   const [max, setMax] = useState<number | null>(null);
   const sig = keys.join('|');
+  const ctx = useContext(RefsContext);
+  const lang = ctx?.lang;
+  const showCodes = ctx?.showCodes;
+  const widthRef = useRef(0);
 
   useLayoutEffect(() => {
     setMax(null);
-  }, [sig, expanded]);
+  }, [sig, expanded, lang, showCodes, compactOpen]);
+
+  // Re-measure when the list's width changes (window resize, layout switch).
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const obs = new ResizeObserver(() => {
+      const w = el.getBoundingClientRect().width;
+      if (w !== widthRef.current) {
+        widthRef.current = w;
+        setMax(null);
+      }
+    });
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [keys.length > 0]);
 
   useLayoutEffect(() => {
     const el = listRef.current;
     if (!el || max !== null || expanded) return;
+    // Hidden (compact mobile mode): offsets would all be 0, so wait until it is shown.
+    if (el.getClientRects().length === 0) return;
     const chips = Array.from(el.children).filter((c) => (c as HTMLElement).dataset.svStripChip) as HTMLElement[];
     if (chips.length === 0) return;
-    const tops = [...new Set(chips.map((c) => c.offsetTop))].sort((a, b) => a - b);
-    if (tops.length <= 2) {
-      setMax(chips.length);
-      return;
-    }
-    const limit = tops[1];
-    // Leave room for the "+n" button on the second line.
-    const fit = chips.filter((c) => c.offsetTop <= limit).length;
-    setMax(Math.max(1, fit - 1));
-  }, [max, expanded, sig]);
+    const probe = el.querySelector<HTMLElement>('[data-sv-strip-probe]');
+    setMax(fitCount(chips.map((c) => c.offsetTop), probe?.offsetTop));
+  }, [max, expanded, sig, lang, showCodes, compactOpen]);
 
   if (keys.length === 0) return null;
   const { shown, hidden } = stripOverflow(keys, expanded || max === null ? keys.length : max);
 
   const chips = (
-    <div className="sv-rule-strip-list" ref={listRef}>
+    <div className={`sv-rule-strip-list${max === null && !expanded ? ' is-measuring' : ''}`} ref={listRef}>
       {shown.map((k) => (
         <span key={k} data-sv-strip-chip="1" className="sv-rule-strip-item">
           <RefChip kind="node" id={k.slice('node:'.length)} label={label(k)} />
         </span>
       ))}
-      {hidden > 0 && (
-        <button type="button" className="sv-rule-strip-more" onClick={() => setExpanded(true)}>
-          {t.ruleStripMore(hidden)}
+      {max === null && !expanded && (
+        <span className="sv-rule-strip-more sv-rule-strip-probe" data-sv-strip-probe="1" aria-hidden="true">
+          {t.ruleStripMore(keys.length)}
+        </span>
+      )}
+      {(hidden > 0 || expanded) && max !== null && (
+        <button type="button" className="sv-rule-strip-more" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+          {expanded ? t.ruleStripLess : t.ruleStripMore(hidden || keys.length)}
         </button>
       )}
     </div>

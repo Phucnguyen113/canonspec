@@ -23,3 +23,16 @@ export function stripOverflow<T>(items: readonly T[], maxVisible: number): { sho
   const n = Math.max(0, Math.min(maxVisible, items.length));
   return { shown: items.slice(0, n), hidden: items.length - n };
 }
+
+// How many chips to show so they (plus the "+n" button) stay within `lines` lines. `chipTops`
+// and `moreTop` are offsetTop values measured with every chip and a probe "+n" rendered.
+// Returns chipTops.length when everything fits.
+export function fitCount(chipTops: readonly number[], moreTop: number | undefined, lines = 2): number {
+  if (chipTops.length === 0) return 0;
+  const tops = [...new Set(chipTops)].sort((a, b) => a - b);
+  const limit = tops[lines - 1];
+  const fits = tops.length < lines || (tops.length === lines && (moreTop === undefined || moreTop <= limit));
+  if (fits) return chipTops.length;
+  const onLines = chipTops.filter((t) => t <= (limit ?? Infinity)).length;
+  return Math.max(1, onLines - 1);
+}
