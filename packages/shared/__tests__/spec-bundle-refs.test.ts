@@ -186,11 +186,37 @@ describe('buildSpecBundleRefs: names, peek, outgoing', () => {
 
   it('lists outgoing refs once each, in order of appearance', () => {
     const refs = run('team');
-    expect(refs.outgoing['node:A']).toEqual(['node:R6', 'node:R2']);
+    expect(refs.outgoing?.['node:A']).toEqual(['node:R6', 'node:R2']);
   });
 
   it('keeps a text with a non-node key out of outgoing', () => {
     const refs = buildSpecBundleRefs({ graph: g, languages: ['vi'], audience: 'team', hrefFor, screenId: 'sA', texts: [{ key: 'overview', logic: { vi: '[@b](spec:node/b5)' } }], bundleNodeIds: ['A'] })!;
-    expect(refs.outgoing).toEqual({});
+    expect(refs.outgoing ?? {}).toEqual({});
+  });
+});
+
+describe('buildSpecBundleRefs: peek is one level', () => {
+  const chain: SpecGraphInput = {
+    ...data,
+    nodes: [
+      node({ id: 'A', screenId: 'sA', logic: { vi: 'qua [@B](spec:node/B)' } }),
+      node({ id: 'B', screenId: 'sB', badge: 2, logic: { vi: 'rồi [@C](spec:node/C)' } }),
+      node({ id: 'C', screenId: 'sB', badge: 3, itemName: { vi: 'Cuối' }, logic: { vi: 'văn bản bí mật của C' } }),
+    ],
+  };
+  const g = buildSpecGraph(chain);
+  const run = (audience: 'team' | 'customer') =>
+    buildSpecBundleRefs({ graph: g, languages: ['vi'], audience, hrefFor, screenId: 'sA', texts: [{ key: 'node:A', logic: { vi: 'qua [@B](spec:node/B)' } }], bundleNodeIds: ['A'] })!;
+
+  it('peeks a directly referenced node but only resolves refs inside the peek', () => {
+    const refs = run('customer');
+    expect(refs.targets['node:B'].peek?.vi).toContain('rồi');
+    expect(refs.targets['node:C']).toMatchObject({ name: { vi: 'Cuối' }, code: 'Ad_B #3' });
+    expect(refs.targets['node:C'].peek).toBeUndefined();
+    expect(JSON.stringify(refs)).not.toContain('văn bản bí mật của C');
+  });
+
+  it('does not make a peeked target an outgoing key', () => {
+    expect(Object.keys(run('team').outgoing ?? {})).toEqual(['node:A']);
   });
 });

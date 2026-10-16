@@ -59,9 +59,9 @@ export function buildSpecBundleRefs(
 
   const targets: Record<string, SpecBundleRefTarget> = {};
   // A queue, not a loop over `texts`: a shared spec's popover content can hold refs of its own.
-  const queue: LocMap[] = input.texts.map((t) => t.logic);
+  const queue: { loc: LocMap; direct: boolean }[] = input.texts.map((t) => ({ loc: t.logic, direct: true }));
   while (queue.length > 0) {
-    const loc = queue.shift()!;
+    const { loc, direct } = queue.shift()!;
     for (const text of Object.values(loc)) {
       if (!text) continue;
       for (const ref of extractSpecRefs(text)) {
@@ -75,12 +75,14 @@ export function buildSpecBundleRefs(
           const logic = graph.logicOf(key);
           const sharedLogic = logic ? prepare(logic) : undefined;
           targets[key] = { kind: 'shared', label: customer ? {} : labelLoc(target), broken: false, exported: false, ...(sharedLogic ? { sharedLogic } : {}) };
-          if (sharedLogic) queue.push(sharedLogic);
+          if (sharedLogic) queue.push({ loc: sharedLogic, direct: false });
         } else {
           const href = hrefFor(target);
-          const peekSource = ref.kind === 'node' && target.exported ? graph.logicOf(key) : null;
+          // One level: only a ref written in the bundle's own texts gets a peek. Refs inside a peek
+          // still resolve as targets (so their chips render) but carry no text of their own.
+          const peekSource = direct && ref.kind === 'node' && target.exported ? graph.logicOf(key) : null;
           const peek = peekSource ? prepare(peekSource) : undefined;
-          if (peek) queue.push(peek);
+          if (peek) queue.push({ loc: peek, direct: false });
           const code = codeOf(target);
           const otherScreen = target.screenId !== input.screenId && target.screenName;
           targets[key] = {
@@ -142,7 +144,7 @@ export function buildSpecBundleRefs(
   const screenList = backlinks(graph.incomingToScreen(input.screenId));
   if (screenList.length > 0) incoming[`screen:${input.screenId}`] = screenList;
 
-  // Who mentions whom, in the order the primary language wrote it, then the other languages.
+  // Only items of this bundle (keys from input.texts); a peeked target is never a key. Order the primary language wrote it, then the other languages.
   const refKeysIn = (logic: LocMap | null): RefKey[] => {
     const out: RefKey[] = [];
     if (!logic) return out;
@@ -164,13 +166,6 @@ export function buildSpecBundleRefs(
     const list = refKeysIn(logic);
     if (list.length > 0) outgoing[key] = list;
   }
-  // An exported rule of another screen shown in a peek: its own refs, so chains can be followed.
-  for (const [key, target] of Object.entries(targets)) {
-    if (!target.peek || outgoing[key]) continue;
-    const list = refKeysIn(target.peek);
-    if (list.length > 0) outgoing[key] = list;
-  }
-
   if (Object.keys(targets).length === 0 && Object.keys(incoming).length === 0) return undefined;
   return { targets, incoming, outgoing };
 }

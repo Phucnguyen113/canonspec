@@ -1,5 +1,5 @@
 import type { LocMap } from './loc-access';
-import type { SpecRefKind } from './spec-ref';
+import type { RefKey, SpecRefKind } from './spec-ref';
 
 // SpecBundle: the frozen data contract between Figma import, spec authoring, the
 // SpecViewer engine, and the exported HTML artifact. Every later phase reads/writes
@@ -210,7 +210,7 @@ export interface SpecBundleRefs {
   targets: Record<string, SpecBundleRefTarget>; // keyed by RefKey
   incoming: Record<string, SpecBundleBacklink[]>; // keyed by `node:<id>` or `screen:<id>`
   // RefKeys each item's logic mentions, deduped, in order of appearance. Keyed by `node:<id>`.
-  outgoing: Record<string, string[]>;
+  outgoing?: Record<string, RefKey[]>;
 }
 
 export interface SpecBundle {
