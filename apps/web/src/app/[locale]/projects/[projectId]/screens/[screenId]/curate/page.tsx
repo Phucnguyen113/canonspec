@@ -11,24 +11,35 @@ import { buildReviewGateLabels } from '@/lib/review-gate-labels';
 import { loadSubmitReadiness } from '@/lib/spec-write/submit-readiness';
 import { AuthoringBoard } from '@/components/authoring-board';
 import { ReviewGatePanel } from '@/components/review-gate-panel';
-import { refKeysIn, type LocMap, type UiLocale } from '@screen-spec/shared';
+import { itemCodeLabel, locTextOrAny, refKeysIn, type LocMap, type UiLocale } from '@screen-spec/shared';
 import { countBrokenRefsOnScreen, loadRefTargets } from '@/lib/spec-graph/load-graph';
 import { SpecRefProvider } from '@/components/spec-ref-context';
 import { ScreenBacklinksButton } from '@/components/screen-backlinks-button';
 import { recordPageView } from '@/lib/usage/record';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
 import { shortDesignLabels } from '@/lib/design-labels';
+import { listAcCore } from '@/lib/ac/ac-read-core';
+import { acPermissions, applyAcFilter, parseAcFilter } from '@/lib/ac/ac-view';
+import { AcPanel } from '@/components/ac/ac-panel';
+import type { AcLabels } from '@/components/ac/ac-types';
 
 export const dynamic = 'force-dynamic';
 
 type Props = {
   params: Promise<{ locale: string; projectId: string; screenId: string }>;
-  searchParams: Promise<{ design?: string; item?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 export default async function CurateScreenPage({ params, searchParams }: Props) {
   const { locale, projectId, screenId } = await params;
-  const { design: requestedDesignId, item: requestedItemId } = await searchParams;
+  const query = await searchParams;
+  const one = (key: string) => {
+    const value = query[key];
+    return Array.isArray(value) ? value[0] : value;
+  };
+  const requestedDesignId = one('design');
+  const requestedItemId = one('item');
+  const tab = one('tab') === 'ac' ? 'ac' : 'board';
   setRequestLocale(locale);
 
   // Gate at the data source, not in layout.tsx (a layout does not re-render on client-side
@@ -103,6 +114,56 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
   const contentLanguage = screen.project.languages.includes(locale) ? locale : screen.project.primaryLanguage;
   const refTargets = await loadRefTargets(projectId, refKeys, contentLanguage);
 
+  // AC tab data. Authorization is the requireProjectPage above (read = anyone who can see the
+  // project); editing affordances (Task 9) are gated by acPermissions, never by screen status.
+  const acT = await getTranslations('AcceptanceCriteria');
+  const curateHref = `/projects/${projectId}/screens/${screenId}/curate`;
+  const keepDesign = requestedDesignId ? `design=${encodeURIComponent(requestedDesignId)}` : '';
+  const boardHref = keepDesign ? `${curateHref}?${keepDesign}` : curateHref;
+  const acBaseHref = `${curateHref}?tab=ac${keepDesign ? `&${keepDesign}` : ''}`;
+  const acData = tab === 'ac' ? await listAcCore(screen.id) : null;
+  const acFilter = parseAcFilter(
+    new URLSearchParams(Object.entries(query).flatMap(([k, v]) => (typeof v === 'string' ? [[k, v] as [string, string]] : []))),
+  );
+  const { canEdit: canEditAc } = acPermissions(access.roles);
+  void canEditAc; // read view only for now; inline editing lands with the next task
+  const acLabels: AcLabels = {
+    fixtureTitle: acT('fixtureTitle'),
+    fixtureEmpty: acT('fixtureEmpty'),
+    uncoveredLine: acT.raw('uncoveredLine'),
+    allCovered: acT('allCovered'),
+    lastEdited: acT.raw('lastEdited'),
+    showCodes: acT('showCodes'),
+    filterSection: acT('filterSection'),
+    filterRule: acT('filterRule'),
+    filterStatus: acT('filterStatus'),
+    filterVerify: acT('filterVerify'),
+    filterAll: acT('filterAll'),
+    noSection: acT('noSection'),
+    statusSuggested: acT('statusSuggested'),
+    statusConfirmed: acT('statusConfirmed'),
+    verifyAuto: acT('verifyAuto'),
+    verifyManual: acT('verifyManual'),
+    given: acT('given'),
+    when: acT('when'),
+    then: acT('then'),
+    noTarget: acT('noTarget'),
+    suggestedBadge: acT('suggestedBadge'),
+    copyForQa: acT('copyForQa'),
+    copied: acT('copied'),
+    copyFailed: acT('copyFailed'),
+    empty: acT('empty'),
+    noMatch: acT('noMatch'),
+    clearFilters: acT('clearFilters'),
+    countLine: acT.raw('countLine'),
+    tsvHeaders: [acT('tsvAc'), acT('tsvRule'), acT('given'), acT('when'), acT('then'), acT('tsvVerify'), acT('tsvResult')],
+  };
+  const acItems = acData ? applyAcFilter(acData.items, acFilter) : [];
+  const acRules = screen.nodes
+    .filter((n) => n.specScope === 'screen' && n.include)
+    .sort((a, b) => (a.ruleNumber ?? 0) - (b.ruleNumber ?? 0) || a.badgeNumber - b.badgeNumber)
+    .map((n) => ({ id: n.id, code: itemCodeLabel({ specScope: n.specScope, badge: n.badgeNumber, ruleNumber: n.ruleNumber }), name: n.itemName as unknown as LocMap }));
+
   const designTabLabels = shortDesignLabels(screen.designs.map((d) => d.label));
 
   return (
@@ -141,7 +202,30 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
       {/* One scrolling row, not three wrapped ones: Figma frame names run past 60 characters and
           mostly repeat each other ("Ad_JF_002|Create JF_Input default", "…_Input_1 schedule"), so
           each tab shows only the part that differs and keeps the full name as its tooltip. */}
-      {screen.designs.length > 1 && (
+      <div className="mb-4 flex gap-1.5" role="tablist" aria-label={acT('tabsLabel')}>
+        {(
+          [
+            ['board', boardHref, acT('tabBoard')],
+            ['ac', acBaseHref, acT('tabAc')],
+          ] as const
+        ).map(([key, href, label]) => (
+          <Link
+            key={key}
+            href={href}
+            role="tab"
+            aria-selected={tab === key}
+            className={`rounded-md border px-3 py-1.5 text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+              tab === key
+                ? 'border-accent bg-accent-soft font-medium text-accent-text'
+                : 'border-line text-ink-muted hover:border-line-strong hover:bg-surface-2 hover:text-ink'
+            }`}
+          >
+            {label}
+          </Link>
+        ))}
+      </div>
+
+      {tab === 'board' && screen.designs.length > 1 && (
         <div className="-mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 pb-1" role="tablist" aria-label={t('designTabsLabel')}>
           {screen.designs.map((d, index) => (
             <Link
@@ -163,7 +247,22 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
         </div>
       )}
 
-      {!design ? (
+      {tab === 'ac' && acData ? (
+        <AcPanel
+          baseHref={acBaseHref}
+          filter={acFilter}
+          items={acItems}
+          totalCount={acData.items.length}
+          fixture={acData.fixture}
+          uncoveredRules={acData.uncoveredRules}
+          allRules={acRules}
+          lastEditedAt={acData.lastEditedAt}
+          sections={screen.sections.map((sec) => ({ id: sec.id, label: `${sec.code} ${locTextOrAny(sec.name as unknown as LocMap, contentLanguage)}`.trim() }))}
+          lang={contentLanguage}
+          locale={locale}
+          labels={acLabels}
+        />
+      ) : !design ? (
         <p className="empty-state">
           {t('notImportedYet')}{' '}
           <Link href={`/projects/${projectId}/screens/${screenId}/import`} className="link">
