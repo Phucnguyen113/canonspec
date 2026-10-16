@@ -143,7 +143,7 @@ export function AcPanel({
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {uncoveredRules.length > 0 ? (
           <>
-            <strong>{formatMessage(labels.uncoveredLine, { n: uncoveredRules.length })}</strong>
+            <strong>{formatMessage(uncoveredRules.length === 1 ? labels.uncoveredLineOne : labels.uncoveredLine, { n: uncoveredRules.length })}</strong>
             {uncoveredRules.map((r) => (
               <AcRuleChip key={r.id} name={locTextOrAny(r.name, lang)} code={r.code} showCodes={showCodes} href={filterHref(r.id)} />
             ))}

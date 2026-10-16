@@ -11,12 +11,9 @@ const SEARCH_DEBOUNCE_MS = 150;
 export function SpecRefPicker({
   onPick,
   onCancel,
-  filter,
 }: {
   onPick: (target: SpecRefTarget) => void;
   onCancel: () => void;
-  /** Keeps only the targets it returns true for (e.g. nodes of one screen). */
-  filter?: (target: SpecRefTarget) => boolean;
 }) {
   const refs = useSpecRefs();
   const t = useTranslations('SpecRefs');
@@ -27,11 +24,6 @@ export function SpecRefPicker({
   const [active, setActive] = useState(0);
   // The trimmed query the current `results` answer; searching is derived from it, not stored.
   const [settled, setSettled] = useState('');
-  // Callers pass an inline function; reading it through a ref keeps a new identity from restarting the search.
-  const filterRef = useRef(filter);
-  useEffect(() => {
-    filterRef.current = filter;
-  });
   const projectId = refs?.projectId;
   const language = refs?.language;
   const screenId = refs?.screenId;
@@ -50,7 +42,7 @@ export function SpecRefPicker({
       let found: SpecRefTarget[] = [];
       try {
         const result = await searchRefTargets(projectId, q, language, screenId);
-        if (result.success) found = filterRef.current ? result.data.filter(filterRef.current) : result.data;
+        if (result.success) found = result.data;
       } catch {
         // A rejected search settles as "no results" instead of "Searching..." forever.
       }

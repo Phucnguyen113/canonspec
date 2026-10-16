@@ -20,6 +20,7 @@ export type AcLabels = {
   fixtureTitle: string;
   fixtureEmpty: string;
   uncoveredLine: string;
+  uncoveredLineOne: string;
   allCovered: string;
   lastEdited: string;
   showCodes: string;

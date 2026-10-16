@@ -152,6 +152,7 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
     fixtureTitle: acT('fixtureTitle'),
     fixtureEmpty: acT('fixtureEmpty'),
     uncoveredLine: acT.raw('uncoveredLine'),
+    uncoveredLineOne: acT.raw('uncoveredLineOne'),
     allCovered: acT('allCovered'),
     lastEdited: acT.raw('lastEdited'),
     showCodes: acT('showCodes'),
