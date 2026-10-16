@@ -74,7 +74,8 @@ export interface SaveSpecDetailCoreData {
   plainRuleCodes: PlainRuleCodeHit[];
 }
 
-/** Hand-typed rule codes in a node's current logic, matched against the rules of its screen. */
+/** Hand-typed rule codes in a node's current logic, matched against the rules of its screen.
+ * A code that matches the node itself is dropped (no self-reference). */
 export async function scanPlainRuleCodes(nodeId: string): Promise<PlainRuleCodeHit[]> {
   const node = await prisma.node.findUnique({ where: { id: nodeId }, select: { screenId: true, spec: { select: { logic: true, sharedSpecId: true } } } });
   if (!node?.spec || node.spec.sharedSpecId) return [];
@@ -86,7 +87,11 @@ export async function scanPlainRuleCodes(nodeId: string): Promise<PlainRuleCodeH
   const merged = new Map<string, PlainRuleCodeHit>();
   for (const text of Object.values(node.spec.logic as unknown as LocMap)) {
     if (!text) continue;
-    for (const hit of findPlainRuleCodes(text, refs)) if (!merged.has(hit.code)) merged.set(hit.code, hit);
+    for (const hit of findPlainRuleCodes(text, refs)) {
+      // A rule naming its own code is not a reference to convert: a self-ref only loops back.
+      if (hit.match?.id === nodeId) continue;
+      if (!merged.has(hit.code)) merged.set(hit.code, hit);
+    }
   }
   return [...merged.values()];
 }

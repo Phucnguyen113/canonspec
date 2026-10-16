@@ -108,6 +108,15 @@ describe('buildSpecBundleRefs: customer scrubbing of context and nested rules', 
     expect(refs!.targets['shared:cs'].sharedLogic?.vi).toContain('@rule');
     for (const s of ['CS-03', 'Múi giờ', 'CS-07', 'Nội bộ khác']) expect(file).not.toContain(s);
   });
+
+  // One level, like a node peek: a shared spec met only inside another popover resolves (its
+  // chip renders, plain) but carries no text, which the viewer would never show.
+  it('gives a shared spec mentioned only inside another shared spec no popover text', () => {
+    const { refs, file } = run(['a1'], 'sA', [aLogic]);
+    expect(refs!.targets['shared:cs2']).toBeDefined();
+    expect(refs!.targets['shared:cs2'].sharedLogic).toBeUndefined();
+    expect(file).not.toContain('quy tắc hai');
+  });
 });
 
 describe('scrubSharedRefLabels', () => {

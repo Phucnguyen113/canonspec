@@ -140,7 +140,7 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
     setBack(null);
   }
   const refsValue = useMemo(
-    () => ({ bundle, lang, showCodes, t, openItem, nested: false, followFromPeek, itemLink }),
+    () => ({ bundle, lang, showCodes, t, openItem, peekDepth: 0, followFromPeek, itemLink }),
     [bundle, lang, showCodes, t, openItem, followFromPeek, itemLink],
   );
 

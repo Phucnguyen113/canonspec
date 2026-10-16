@@ -72,7 +72,8 @@ export function buildSpecBundleRefs(
           const label = ref.kind === 'shared' && customer ? {} : Object.fromEntries(languages.map((l) => [l, ref.label]));
           targets[key] = { kind: ref.kind, label, broken: true, exported: false };
         } else if (ref.kind === 'shared') {
-          const logic = graph.logicOf(key);
+          // One level, like a node peek below: a shared spec met inside a popover renders as a plain chip.
+          const logic = direct ? graph.logicOf(key) : null;
           const sharedLogic = logic ? prepare(logic) : undefined;
           targets[key] = { kind: 'shared', label: customer ? {} : labelLoc(target), broken: false, exported: false, ...(sharedLogic ? { sharedLogic } : {}) };
           if (sharedLogic) queue.push({ loc: sharedLogic, direct: false });

@@ -13,7 +13,8 @@ import { saveSpecDetailCore, scanPlainRuleCodes, type SaveSpecDetailCoreData } f
 export async function linkPlainRuleCodesCore(actor: SessionUser, nodeId: string): Promise<ActionResult<SaveSpecDetailCoreData>> {
   let hits;
   try {
-    hits = (await scanPlainRuleCodes(nodeId)).filter((h) => h.match);
+    // Never a self-reference (the scan drops those too; kept here so the rewrite cannot depend on it).
+    hits = (await scanPlainRuleCodes(nodeId)).filter((h) => h.match && h.match.id !== nodeId);
   } catch (err) {
     return { success: false, error: classifySpecWriteError(err, 'linkPlainRuleCodesCore') };
   }

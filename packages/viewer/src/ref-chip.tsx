@@ -1,12 +1,15 @@
 import { useContext, useState } from 'preact/hooks';
 import type { SpecRefKind } from '@screen-spec/shared';
-import { locPick, peekLoc, refAction, refChipParts, refTargetOf, type FollowAction } from './refs';
+import { actionAtDepth, locPick, peekLoc, refAction, refChipParts, refTargetOf, type FollowAction } from './refs';
 import { RefsContext, type RefsContextValue } from './refs-context';
 import { SpecText } from './spec-text';
 
 export function RefChip({ kind, id, label }: { kind: SpecRefKind; id: string; label: string }) {
   const ctx = useContext(RefsContext);
   const [open, setOpen] = useState(false);
+  // The hover popover's body is mounted only while the chip is hovered or holds focus -- never
+  // rendered hidden for every chip on the page.
+  const [peeking, setPeeking] = useState(false);
   if (!ctx) return <span className="sv-ref">@{label}</span>;
   const target = refTargetOf(ctx.bundle, kind, id);
   const parts = refChipParts(target, label, ctx.lang, ctx.showCodes, ctx.t.sharedRuleLabel);
@@ -16,7 +19,10 @@ export function RefChip({ kind, id, label }: { kind: SpecRefKind; id: string; la
       {parts.tail && <span className="sv-ref-code"> {parts.tail}</span>}
     </>
   );
-  const action = refAction(target, id, ctx.bundle.screen.id);
+  // Inside a peek body the chip is plain (actionAtDepth): no popover, no expansion, so a
+  // self-reference or a cycle cannot render peeks inside peeks.
+  const action = actionAtDepth(refAction(target, id, ctx.bundle.screen.id), ctx.peekDepth);
+  const inPeek = ctx.peekDepth > 0;
 
   if (target?.broken) {
     return (
@@ -28,15 +34,18 @@ export function RefChip({ kind, id, label }: { kind: SpecRefKind; id: string; la
   if (action.type === 'peek') {
     const follow = action.follow;
     const body = locPick(peekLoc(target) ?? {}, ctx.lang);
-    // Inside an expanded block a click follows instead of nesting another block; the hover
-    // popover is all a nested chip adds.
-    const expandable = !ctx.nested;
     const openFull = follow.type === 'none' ? null : (
       <FollowButton follow={follow} label={ctx.t.openFull} onSelect={(nodeId) => ctx.followFromPeek(nodeId)} />
     );
     return (
       <span
         className={`sv-ref-wrap${open ? ' is-open' : ''}`}
+        onMouseEnter={() => setPeeking(true)}
+        onMouseLeave={() => setPeeking(false)}
+        onFocusIn={() => setPeeking(true)}
+        onFocusOut={(e) => {
+          if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) setPeeking(false);
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Escape' && open) {
             e.stopPropagation();
@@ -45,19 +54,10 @@ export function RefChip({ kind, id, label }: { kind: SpecRefKind; id: string; la
           }
         }}
       >
-        <button
-          type="button"
-          className="sv-ref"
-          aria-expanded={expandable ? open : undefined}
-          onClick={() => {
-            if (expandable) setOpen((v) => !v);
-            else if (follow.type === 'select') ctx.followFromPeek(follow.nodeId);
-            else if (follow.type === 'href') window.location.href = follow.href;
-          }}
-        >
+        <button type="button" className="sv-ref" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
           {text}
         </button>
-        {!open && (
+        {!open && peeking && (
           <span className="sv-ref-peek" role="note">
             <PeekBody ctx={ctx} body={body} />
           </span>
@@ -80,7 +80,7 @@ export function RefChip({ kind, id, label }: { kind: SpecRefKind; id: string; la
   }
   if (action.type === 'select') {
     return (
-      <button type="button" className="sv-ref" onClick={() => (ctx.nested ? ctx.followFromPeek(action.nodeId) : ctx.openItem(action.nodeId))}>
+      <button type="button" className="sv-ref" onClick={() => (inPeek ? ctx.followFromPeek(action.nodeId) : ctx.openItem(action.nodeId))}>
         {text}
       </button>
     );
@@ -106,10 +106,10 @@ function FollowButton({ follow, label, onSelect }: { follow: FollowAction; label
   return null;
 }
 
-// Peek text is rendered with chips that only pop over on hover and never expand further.
+// Peek text is rendered one level deeper: its chips are plain (see MAX_PEEK_DEPTH in refs.ts).
 function PeekBody({ ctx, body }: { ctx: RefsContextValue; body: string }) {
   return (
-    <RefsContext.Provider value={{ ...ctx, nested: true }}>
+    <RefsContext.Provider value={{ ...ctx, peekDepth: ctx.peekDepth + 1 }}>
       <SpecText text={body} />
     </RefsContext.Provider>
   );

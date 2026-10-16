@@ -92,3 +92,27 @@ describe('refChipParts', () => {
     expect(refChipParts(undefined, 'fb', 'vi', true, 'S')).toEqual({ name: 'fb' });
   });
 });
+
+import { actionAtDepth, MAX_PEEK_DEPTH } from '../refs';
+
+describe('actionAtDepth (peek recursion guard)', () => {
+  const peek = { type: 'peek', follow: { type: 'select', nodeId: 'a2' } } as const;
+  it('keeps a peek at the top level', () => {
+    expect(actionAtDepth(peek, 0)).toEqual(peek);
+  });
+  it('inside a peek body a chip is plain: the peek degrades to its follow action', () => {
+    expect(MAX_PEEK_DEPTH).toBe(1);
+    expect(actionAtDepth(peek, 1)).toEqual({ type: 'select', nodeId: 'a2' });
+    expect(actionAtDepth({ type: 'peek', follow: { type: 'none' } }, 1)).toEqual({ type: 'none' });
+    expect(actionAtDepth({ type: 'peek', follow: { type: 'href', href: './B.html' } }, 5)).toEqual({ type: 'href', href: './B.html' });
+  });
+  it('leaves non-peek actions alone at any depth', () => {
+    expect(actionAtDepth({ type: 'href', href: './B.html' }, 1)).toEqual({ type: 'href', href: './B.html' });
+    expect(actionAtDepth({ type: 'none' }, 0)).toEqual({ type: 'none' });
+  });
+  it('a self-referencing or mutually-referencing chain never yields a peek past the cap', () => {
+    // A -> B -> A -> ...: every level below the top must be non-peek, so rendering terminates.
+    expect(MAX_PEEK_DEPTH).toBe(1);
+    for (let depth = 1; depth < 10; depth++) expect(actionAtDepth(peek, depth).type).not.toBe('peek');
+  });
+});

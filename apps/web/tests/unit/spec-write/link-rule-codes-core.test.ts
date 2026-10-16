@@ -49,6 +49,31 @@ describe('linkPlainRuleCodesCore', () => {
     expect(await prisma.specRevision.count({ where: { nodeId: node.id } })).toBe(1);
   });
 
+  it('never links a rule to itself: its own code is dropped, other rules still link', async () => {
+    const { screen, rule, actor } = await setup();
+    const other = await createTestNode(screen.id, { specScope: 'screen', ruleNumber: 3, badgeNumber: 3, itemName: loc('Khác') });
+    await createTestSpec(rule.id, { logic: loc('BR-2 áp dụng cùng BR-3') });
+    const saved = await saveSpecDetailCore(actor, rule.id, { spec: { required: true } });
+    expect(saved.success).toBe(true);
+    if (saved.success) expect(saved.data.plainRuleCodes.map((h) => h.code)).toEqual(['BR-3']);
+    const r = await linkPlainRuleCodesCore(actor, rule.id);
+    expect(r.success).toBe(true);
+    const logic = (await prisma.spec.findUniqueOrThrow({ where: { nodeId: rule.id } })).logic as Record<string, string>;
+    expect(logic.vi).toContain(`(spec:node/${other.id})`);
+    expect(logic.vi).not.toContain(`(spec:node/${rule.id})`);
+    expect(logic.vi.startsWith('BR-2 áp dụng')).toBe(true);
+  });
+
+  it('a rule whose only code is its own has nothing to link', async () => {
+    const { rule, actor } = await setup();
+    await createTestSpec(rule.id, { logic: loc('Quy tắc BR-2 này') });
+    const r = await linkPlainRuleCodesCore(actor, rule.id);
+    expect(r.success).toBe(false);
+    const logic = (await prisma.spec.findUniqueOrThrow({ where: { nodeId: rule.id } })).logic as Record<string, string>;
+    expect(logic.vi).toBe('Quy tắc BR-2 này');
+    expect(await prisma.specRevision.count({ where: { nodeId: rule.id } })).toBe(0);
+  });
+
   it('errors when nothing can be linked', async () => {
     const { node, actor } = await setup();
     await prisma.spec.update({ where: { nodeId: node.id }, data: { logic: loc('BR-99 only') } });
