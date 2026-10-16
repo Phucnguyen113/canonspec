@@ -546,6 +546,7 @@
     "copyLinkButton": "Copy link",
     "linkCopiedButton": "Copied",
     "copyLinkFailed": "Could not copy — copy this link yourself:",
+    "ruleNameLongWarning": "Keep the name to 3–6 words — the name is what readers see on the chip.",
     "plainCodesBanner": "{n} hand-typed code(s) not yet a reference: {codes}",
     "plainCodesConvertButton": "Convert to references",
     "plainCodesConverting": "Converting…",
@@ -823,7 +824,7 @@
   },
   "SpecMarkdown": {
     "languagesLabel": "Logic",
-    "placeholder": "Describe behaviour, conditions, error messages…",
+    "placeholder": "Describe behaviour, conditions, error messages… Codes are citations at the end of a sentence; type @ to pick a rule.",
     "emptyLanguage": "Not written yet",
     "primaryRequired": "Logic in {language} is required.",
     "toolbarLabel": "Formatting",

@@ -1,3 +1,5 @@
+import type { LocMap } from './loc-access';
+
 // Per-item code shown on the canvas and in lists. Business rules (specScope='screen') carry a
 // per-screen number `BR-n`; nodes keep their badge `#n`. Pure: callers pass the row fields in.
 
@@ -21,4 +23,12 @@ const RULE_CODE_QUERY = /^br[-\s]?(\d+)$/i;
 export function parseRuleCodeQuery(query: string): number | null {
   const match = RULE_CODE_QUERY.exec(query.trim());
   return match ? Number(match[1]) : null;
+}
+
+// A rule name is what the reader sees on a chip, so it should be a few words. Soft limit: the
+// editor warns, it never blocks a save. Counted by code point so Japanese and emoji count once.
+export const RULE_NAME_MAX_CHARS = 60;
+
+export function isRuleNameTooLong(name: LocMap, primaryLanguage: string): boolean {
+  return [...(name[primaryLanguage] ?? '').trim()].length > RULE_NAME_MAX_CHARS;
 }

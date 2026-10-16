@@ -77,6 +77,10 @@ const WRITE_GROUND_RULES = [
   '  it in the UI.',
   "- If my API key's role is `reviewer`, the write steps are refused by design. Report that; do",
   '  not look for a way around it.',
+  '- Writing convention for rule references: a sentence must read fine with every code removed.',
+  '  Câu phải tự đọc hiểu khi xoá hết mã. Mã là trích dẫn cuối câu.',
+  '  ❌ `User → UI-7, BR-2`  ✅ `User không thấy nút (không có quyền thêm) ·@BR-2`',
+  '  Tham chiếu quy tắc bằng `@` (theo id), không gõ tay `BR-n`.',
 ].join('\n');
 
 const IMPORT_SPEC_DESCRIPTION =
@@ -88,7 +92,7 @@ const FIND_SHARED_SPEC_DESCRIPTION =
   'Find an existing shared spec in a project before writing a new business rule, so the ' +
   'project stops accumulating duplicates of the same rule. Read-only.';
 
-function importSpecScript(screen: string): string {
+export function importSpecScript(screen: string): string {
   return [
     'You are authoring the spec for screen "' + screen + '" in X-Frame-Spec, through the',
     'spec-tool MCP server.',
@@ -192,7 +196,7 @@ const AUDIT_SPEC_DESCRIPTION =
   'Compare a spec that lives outside the app -- a file, or the codebase in this working ' +
   'directory -- against the spec stored on the server for one screen. Read-only.';
 
-function auditSpecScript(screen: string): string {
+export function auditSpecScript(screen: string): string {
   return [
     'You are comparing a spec that lives outside X-Frame-Spec against the spec stored on the',
     'server for screen "' + screen + '".',
@@ -229,6 +233,11 @@ function auditSpecScript(screen: string): string {
     '   - present in both but different -- say what differs (required-ness, limits, wording,',
     '     behaviour)',
     '   - shared rules applied inconsistently',
+    '   Also flag every logic line that consists only of references or codes (`@...`, `UI-7`,',
+    '   `BR-2`) with no content of its own, and any hand-typed `BR-n` that is not a reference.',
+    '   Câu phải tự đọc hiểu khi xoá hết mã. Mã là trích dẫn cuối câu.',
+    '   ❌ `User → UI-7, BR-2`  ✅ `User không thấy nút (không có quyền thêm) ·@BR-2`',
+    '   Tham chiếu quy tắc bằng `@` (theo id), không gõ tay `BR-n`.',
     '7. End with the confidence caveat: which pairings were probable rather than certain, and',
     '   what you could not check at all.',
   ].join('\n');

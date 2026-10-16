@@ -546,6 +546,7 @@
     "copyLinkButton": "リンクをコピー",
     "linkCopiedButton": "コピーしました",
     "copyLinkFailed": "コピーできませんでした。このリンクを手動でコピーしてください:",
+    "ruleNameLongWarning": "名前は3〜6語程度の短さに — 名前は読み手がチップ上で目にするものです。",
     "plainCodesBanner": "手入力のコード{n}件が参照になっていません: {codes}",
     "plainCodesConvertButton": "参照に変換",
     "plainCodesConverting": "変換中…",
@@ -823,7 +824,7 @@
   },
   "SpecMarkdown": {
     "languagesLabel": "ロジック",
-    "placeholder": "動作・条件・エラーメッセージなどを記述…",
+    "placeholder": "動作・条件・エラーメッセージなどを記述… コードは文末の引用として扱い、@ でルールを選択します。",
     "emptyLanguage": "未入力",
     "primaryRequired": "{language}のロジックは必須です。",
     "toolbarLabel": "書式",

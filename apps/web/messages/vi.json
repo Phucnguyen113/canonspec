@@ -546,6 +546,7 @@
     "copyLinkButton": "Sao chép link",
     "linkCopiedButton": "Đã sao chép",
     "copyLinkFailed": "Không sao chép được — hãy tự sao chép link này:",
+    "ruleNameLongWarning": "Tên nên ngắn 3–6 chữ — tên là thứ người đọc thấy trên chip.",
     "plainCodesBanner": "{n} mã viết tay chưa thành tham chiếu: {codes}",
     "plainCodesConvertButton": "Chuyển thành tham chiếu",
     "plainCodesConverting": "Đang chuyển…",
@@ -823,7 +824,7 @@
   },
   "SpecMarkdown": {
     "languagesLabel": "Logic",
-    "placeholder": "Mô tả hành vi, điều kiện, thông báo lỗi…",
+    "placeholder": "Mô tả hành vi, điều kiện, thông báo lỗi… Mã là trích dẫn cuối câu, gõ @ để chọn quy tắc.",
     "emptyLanguage": "Chưa viết",
     "primaryRequired": "Cần nhập logic bằng {language}.",
     "toolbarLabel": "Định dạng",

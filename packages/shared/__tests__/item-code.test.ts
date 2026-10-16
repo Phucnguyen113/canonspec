@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { itemCodeLabel, parseRuleCodeQuery } from '../item-code';
+import { isRuleNameTooLong, itemCodeLabel, parseRuleCodeQuery } from '../item-code';
 
 describe('itemCodeLabel', () => {
   it('labels a business rule with its per-screen BR number', () => {
@@ -30,5 +30,23 @@ describe('parseRuleCodeQuery', () => {
 
   it.each(['BR-6x', 'ABR-6', '6', 'BL-6', '', 'BR-', 'BR-6 7'])('returns null for %j', (query) => {
     expect(parseRuleCodeQuery(query)).toBeNull();
+  });
+});
+
+describe('isRuleNameTooLong', () => {
+  it('allows exactly 60 characters and flags 61', () => {
+    expect(isRuleNameTooLong({ vi: 'a'.repeat(60) }, 'vi')).toBe(false);
+    expect(isRuleNameTooLong({ vi: 'a'.repeat(61) }, 'vi')).toBe(true);
+  });
+
+  it('counts Japanese characters and emoji as one each', () => {
+    expect(isRuleNameTooLong({ ja: 'あ'.repeat(61) }, 'ja')).toBe(true);
+    expect(isRuleNameTooLong({ ja: '😀'.repeat(60) }, 'ja')).toBe(false);
+  });
+
+  it('trims, and only looks at the primary language', () => {
+    expect(isRuleNameTooLong({ vi: `  ${'a'.repeat(60)}  ` }, 'vi')).toBe(false);
+    expect(isRuleNameTooLong({ vi: 'ngắn', en: 'a'.repeat(100) }, 'vi')).toBe(false);
+    expect(isRuleNameTooLong({}, 'vi')).toBe(false);
   });
 });

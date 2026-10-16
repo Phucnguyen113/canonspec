@@ -106,6 +106,7 @@ export type Labels = Record<
   | 'copyLinkButton'
   | 'linkCopiedButton'
   | 'copyLinkFailed'
+  | 'ruleNameLongWarning'
   | 'plainCodesBanner'
   | 'plainCodesConvertButton'
   | 'plainCodesConverting'

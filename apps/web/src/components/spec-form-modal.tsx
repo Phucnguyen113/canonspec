@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ITEM_TYPES, type ItemType, type Loc, type UiLocale, type SpecRevisionSnapshot, type LocMap, type PlainRuleCodeHit, locTextOrAny, specLanguageLabel } from '@screen-spec/shared';
+import { ITEM_TYPES, type ItemType, type Loc, type UiLocale, type SpecRevisionSnapshot, type LocMap, type PlainRuleCodeHit, isRuleNameTooLong, locTextOrAny, specLanguageLabel } from '@screen-spec/shared';
 import { NODE_STATUSES, type NodeDTO, type NodeStatus, type SectionDTO, type SpecDetailDTO } from '@/lib/node-dto';
 import type { Labels, PendingCreate } from '@/components/authoring-board';
 import { CommentThread, type CommentThreadLabels } from '@/components/comment-thread';
@@ -408,6 +408,10 @@ function SpecEditForm({
 }) {
   // Controlled so a freshly created section can be selected without touching the DOM.
   const [sectionId, setSectionId] = useState(selectedItem.sectionId ?? '');
+  // Soft warning only for business rules (specScope 'screen'): the name is what a chip shows.
+  // Tracked live, but the field stays a plain named input -- saving is never blocked.
+  const isRule = selectedItem.specScope === 'screen';
+  const [liveName, setLiveName] = useState<LocMap>(selectedItem.itemName);
   const [sectionDraft, setSectionDraft] = useState<NewSectionValues>({ code: '', name: {} });
   // Code plus the primary language: the same bar createSectionCore enforces.
   const sectionDraftComplete = sectionDraft.code.trim() !== '' && (sectionDraft.name[primaryLanguage] ?? '').trim() !== '';
@@ -480,10 +484,14 @@ function SpecEditForm({
                 primaryLanguage={primaryLanguage}
                 fieldPrefix="name"
                 legend={labels.nameLabel}
-                value={selectedItem.itemName}
+                value={isRule ? liveName : selectedItem.itemName}
                 disabled={!canMutate}
                 autoFocusPrimary
+                onChange={isRule ? setLiveName : undefined}
               />
+              {isRule && isRuleNameTooLong(liveName, primaryLanguage) && (
+                <p role="status" className="text-xs text-warning-text">{labels.ruleNameLongWarning}</p>
+              )}
 
               <div className="grid gap-3">
                 <label className="field">
