@@ -1,7 +1,7 @@
 import { useContext, useState } from 'preact/hooks';
 import type { SpecRefKind } from '@screen-spec/shared';
 import { locPick, peekLoc, refAction, refChipParts, refTargetOf, type FollowAction } from './refs';
-import { RefsContext } from './refs-context';
+import { RefsContext, type RefsContextValue } from './refs-context';
 import { SpecText } from './spec-text';
 
 export function RefChip({ kind, id, label }: { kind: SpecRefKind; id: string; label: string }) {
@@ -59,16 +59,12 @@ export function RefChip({ kind, id, label }: { kind: SpecRefKind; id: string; la
         </button>
         {!open && (
           <span className="sv-ref-peek" role="note">
-            <RefsContext.Provider value={{ ...ctx, nested: true }}>
-              <SpecText text={body} />
-            </RefsContext.Provider>
+            <PeekBody ctx={ctx} body={body} />
           </span>
         )}
         {open && (
           <span className="sv-ref-expand">
-            <RefsContext.Provider value={{ ...ctx, nested: true }}>
-              <SpecText text={body} />
-            </RefsContext.Provider>
+            <PeekBody ctx={ctx} body={body} />
             {openFull && <div>{openFull}</div>}
           </span>
         )}
@@ -108,4 +104,13 @@ function FollowButton({ follow, label, onSelect }: { follow: FollowAction; label
     );
   }
   return null;
+}
+
+// Peek text is rendered with chips that only pop over on hover and never expand further.
+function PeekBody({ ctx, body }: { ctx: RefsContextValue; body: string }) {
+  return (
+    <RefsContext.Provider value={{ ...ctx, nested: true }}>
+      <SpecText text={body} />
+    </RefsContext.Provider>
+  );
 }

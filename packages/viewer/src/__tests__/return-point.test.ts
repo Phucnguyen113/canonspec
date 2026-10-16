@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { recordReturn, shouldClearReturn, type ReturnPoint } from '../return-point';
+import { recordReturn, restorePlan, shouldClearReturn, type ReturnPoint } from '../return-point';
 
-const point: ReturnPoint = { mode: 'table', designId: 'd1', nodeId: 'n1', scrollTop: 420 };
+const point: ReturnPoint = { mode: 'table', designId: 'd1', nodeId: 'n1', paneScrollTop: 420, windowScrollY: 90 };
 
 describe('return point', () => {
-  it('keeps exactly the four fields and does not alias the input', () => {
-    const input = { ...point, extra: 1 } as ReturnPoint;
-    const r = recordReturn(input);
-    expect(r).toEqual(point);
-    expect(r).not.toBe(input);
+  it('records both scroll positions, a pane-less page as null', () => {
+    expect(recordReturn(point)).toMatchObject({ paneScrollTop: 420, windowScrollY: 90 });
+    expect(recordReturn({ ...point, paneScrollTop: null })).toMatchObject({ paneScrollTop: null, windowScrollY: 90 });
+  });
+
+  it('restores both containers, so a chip on the page and one in the pane both come back', () => {
+    expect(restorePlan(point)).toEqual({ pane: 420, window: 90 });
+    expect(restorePlan({ ...point, paneScrollTop: null, windowScrollY: 0 })).toEqual({ pane: null, window: 0 });
   });
 
   it('clears when the reader selects another item than the one just opened', () => {

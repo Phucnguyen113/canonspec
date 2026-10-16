@@ -747,10 +747,13 @@ span.sv-ref { cursor: default; }
 .sv-ref-note { text-decoration: none; font-size: .85em; }
 .sv-ref-wrap { position: relative; }
 .sv-ref-peek {
-  display: none; position: absolute; z-index: 30; left: 0; top: 100%; width: min(24rem, 80vw); margin-top: 4px;
+  display: none; position: absolute; z-index: 30; left: 0; top: 100%; width: min(24rem, 80vw);
   padding: 6px 8px; border: 1px solid var(--sv-line); border-radius: 6px; background: var(--sv-surface);
   color: var(--sv-ink-muted); font-size: 12px; max-height: 14rem; overflow: auto; box-shadow: 0 4px 16px rgba(0,0,0,.12);
 }
+/* The popover sits flush under the chip (no margin) with a ::before bridge, so the pointer
+   never crosses a dead zone that would close it. */
+.sv-ref-peek::before { content: ''; position: absolute; left: 0; right: 0; top: -6px; height: 6px; }
 /* Hover popover only where hovering exists; on touch a tap expands the block instead. */
 @media (hover: hover) {
   .sv-ref-wrap:not(.is-open):hover > .sv-ref-peek, .sv-ref-wrap:not(.is-open):focus-within > .sv-ref-peek { display: block; }

@@ -8,7 +8,7 @@ import { LogicPanel } from './logic-panel';
 import { selectLogicItems } from './logic';
 import { ExploreMode } from './modes/explore';
 import { TableMode } from './modes/table';
-import { recordReturn, shouldClearReturn, type ReturnPoint } from './return-point';
+import { recordReturn, restorePlan, shouldClearReturn, type ReturnPoint } from './return-point';
 import { RefsContext } from './refs-context';
 import { initialShowCodes, persistShowCodes, safeStorage } from './show-codes';
 
@@ -97,43 +97,51 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
     },
     [bundle.nodes],
   );
-  // One-step return after "Open full" from a peek. The table pane scrolls itself when it is a
-  // scroll container, otherwise the page does -- capture whichever actually moves.
+  // One-step return after "Open full" from a peek. Both the table pane and the page are
+  // captured and restored (see restorePlan): the chip may live in either, and following it can
+  // move either.
   const [back, setBack] = useState<{ point: ReturnPoint; followedId: string } | null>(null);
-  const [restoreScroll, setRestoreScroll] = useState<number | null>(null);
-  function scroller(): HTMLElement | null {
-    const pane = rootRef.current?.querySelector<HTMLElement>('.sv-table-pane');
-    return pane && pane.scrollHeight > pane.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(pane).overflowY) ? pane : null;
-  }
-  const followFromPeek = (nodeId: string) => {
-    const point = recordReturn({ mode, designId: activeDesignId, nodeId: activeNodeId, scrollTop: (scroller() ?? undefined)?.scrollTop ?? window.scrollY });
-    setBack({ point, followedId: nodeId });
-    openItem(nodeId);
-  };
+  const [restore, setRestore] = useState<{ pane: number | null; window: number } | null>(null);
+  const currentRef = useRef({ mode, activeDesignId, activeNodeId });
+  currentRef.current = { mode, activeDesignId, activeNodeId };
+  const followFromPeek = useCallback(
+    (nodeId: string) => {
+      const cur = currentRef.current;
+      const pane = rootRef.current?.querySelector<HTMLElement>('.sv-table-pane');
+      const point = recordReturn({
+        mode: cur.mode,
+        designId: cur.activeDesignId,
+        nodeId: cur.activeNodeId,
+        paneScrollTop: pane ? pane.scrollTop : null,
+        windowScrollY: window.scrollY,
+      });
+      setBack({ point, followedId: nodeId });
+      openItem(nodeId);
+    },
+    [openItem],
+  );
   useEffect(() => {
     if (back && shouldClearReturn(back.point, activeNodeId, back.followedId)) setBack(null);
   }, [activeNodeId]);
   useEffect(() => {
-    if (restoreScroll === null) return;
-    const el = scroller();
-    if (el) el.scrollTop = restoreScroll;
-    else window.scrollTo({ top: restoreScroll });
-    setRestoreScroll(null);
-  }, [restoreScroll]);
+    if (!restore) return;
+    const pane = rootRef.current?.querySelector<HTMLElement>('.sv-table-pane');
+    if (pane && restore.pane !== null) pane.scrollTop = restore.pane;
+    window.scrollTo({ top: restore.window });
+    setRestore(null);
+  }, [restore]);
   function goBack() {
     if (!back) return;
     const p = back.point;
     setMode(p.mode);
     if (p.designId) setActiveDesignId(p.designId);
     setActiveNodeId(p.nodeId);
-    setRestoreScroll(p.scrollTop);
+    setRestore(restorePlan(p));
     setBack(null);
   }
   const refsValue = useMemo(
     () => ({ bundle, lang, showCodes, t, openItem, nested: false, followFromPeek, itemLink }),
-    // followFromPeek closes over the current mode/selection, so it must refresh with them.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [bundle, lang, showCodes, t, openItem, itemLink, mode, activeDesignId, activeNodeId],
+    [bundle, lang, showCodes, t, openItem, followFromPeek, itemLink],
   );
 
   return (
