@@ -7,6 +7,7 @@
 // would multiply every CS ref by the consumer count. It contributes one `consumes` edge instead.
 // No structural edges (item ∈ screen/section/design): the hierarchy is already in the data;
 // the graph holds only what people wrote.
+import { itemCodeLabel } from './item-code';
 import { isExportedItem, type ExportInclusionInput } from './export-inclusion';
 import type { LocMap } from './loc-access';
 import { normalizeSearchText } from './normalize-logic';
@@ -115,6 +116,7 @@ export interface SpecGraphNode {
   id: string;
   screenId: string;
   badge: number;
+  ruleNumber: number | null;
   itemName: LocMap;
   specScope: string;
   itemStatus: string;
@@ -273,7 +275,7 @@ function describeIn(index: TargetIndex, languages: readonly string[], key: RefKe
     const node = index.nodes.get(id);
     const screen = node && index.screens.get(node.screenId);
     if (!node || !screen) return null;
-    const badge = node.specScope === 'screen' ? `BL-${node.badge}` : `#${node.badge}`;
+    const badge = itemCodeLabel({ specScope: node.specScope, badge: node.badge, ruleNumber: node.ruleNumber });
     return finish({
       prefix: `${screen.code} · ${badge}`,
       name: node.itemName,

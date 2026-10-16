@@ -81,6 +81,7 @@ export function stripMarkdown(markdown: string): string {
 export interface SearchSpecRow {
   nodeId: string;
   badge: number;
+  ruleNumber?: number | null;
   screenId: string;
   screenCode: string;
   screenName: string;

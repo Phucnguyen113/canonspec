@@ -15,6 +15,7 @@ export interface DuplicateGroupMember {
   screenId: string;
   screenName: string;
   specScope: string;
+  ruleNumber: number | null;
 }
 
 // `key` is only stable within a single findDuplicateSpecs() call -- callers should re-fetch
@@ -41,6 +42,7 @@ type QueriedNode = {
   id: string;
   itemName: unknown;
   badgeNumber: number;
+  ruleNumber: number | null;
   specScope: string;
   figmaComponentId: string | null;
   screen: { id: string; name: string };
@@ -55,6 +57,7 @@ function toMember(node: QueriedNode): DuplicateGroupMember {
     screenId: node.screen.id,
     screenName: node.screen.name,
     specScope: node.specScope,
+    ruleNumber: node.ruleNumber,
   };
 }
 
@@ -77,6 +80,7 @@ export async function findDuplicateSpecs(projectId: string): Promise<FindDuplica
       id: true,
       itemName: true,
       badgeNumber: true,
+      ruleNumber: true,
       specScope: true,
       figmaComponentId: true,
       screen: { select: { id: true, name: true } },

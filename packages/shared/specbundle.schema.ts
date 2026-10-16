@@ -160,10 +160,10 @@ export interface SpecDesign {
 // meaningless on a business rule and which explore.tsx renders unconditionally.
 export interface SpecLogicItem {
   id: string;
-  // Rendered with a `BL-` prefix. Shares the screen-wide numbering with SpecNode.badge (the
-  // numbers are not unique across the two, and never were unique among nodes either), so the
-  // prefix -- not the number -- is what tells a reader this one is not on the image.
+  // Shares the screen-wide numbering with SpecNode.badge. Readers see `ruleNumber` as `BR-n`;
+  // it is absent only in bundles built before rule numbers existed (viewer falls back to BL-badge).
   badge: number;
+  ruleNumber?: number;
   name: Loc;
   logic: Loc;
 }

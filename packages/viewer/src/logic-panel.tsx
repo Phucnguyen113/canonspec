@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { UiLocale, SpecBundle } from '@screen-spec/shared';
 import { chromeFor } from './i18n';
-import { logicBadgeLabel, logicItemName, logicItemText, selectLogicItems } from './logic';
+import { logicCodeLabel, logicItemName, logicItemText, selectLogicItems } from './logic';
 import { SpecText } from './spec-text';
 import { Backlinks } from './backlinks';
 import { CopyLinkButton } from './copy-link-button';
@@ -42,7 +42,7 @@ export function LogicPanel({ bundle, lang, highlightId = null }: LogicPanelProps
               const text = logicItemText(item, lang);
               return (
                 <li key={item.id} data-sv-item={item.id} className={`sv-logic-item${item.id === highlightId ? ' active' : ''}`}>
-                  <span className="sv-logic-badge">{logicBadgeLabel(item.badge)}</span>
+                  <span className="sv-logic-badge">{logicCodeLabel(item)}</span>
                   <div className="sv-logic-content">
                     <p className="sv-logic-name">{logicItemName(item, lang)}</p>
                     <CopyLinkButton nodeId={item.id} />

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SpecBundle, SpecLogicItem } from '@screen-spec/shared';
-import { logicBadgeLabel, logicItemName, logicItemText, selectLogicItems } from '../logic';
+import { logicCodeLabel, logicItemName, logicItemText, selectLogicItems } from '../logic';
 
 function bundle(logic?: SpecLogicItem[]): SpecBundle {
   return {
@@ -43,6 +43,11 @@ describe('selectLogicItems', () => {
     expect(items.map((i) => i.badge)).toEqual([2, 26]);
   });
 
+  it('sorts by ruleNumber when present', () => {
+    const items = selectLogicItems(bundle([item({ id: 'b', badge: 2, ruleNumber: 9 }), item({ id: 'a', badge: 26, ruleNumber: 3 })]));
+    expect(items.map((i) => i.id)).toEqual(['a', 'b']);
+  });
+
   it('does not mutate the bundle it was handed', () => {
     const b = bundle([item({ id: 'b', badge: 26 }), item({ id: 'a', badge: 2 })]);
     selectLogicItems(b);
@@ -50,9 +55,13 @@ describe('selectLogicItems', () => {
   });
 });
 
-describe('logicBadgeLabel', () => {
-  it('prefixes with BL- so a reader never hunts the design for the number', () => {
-    expect(logicBadgeLabel(26)).toBe('BL-26');
+describe('logicCodeLabel', () => {
+  it('shows BR-n from ruleNumber, not the badge', () => {
+    expect(logicCodeLabel(item({ ruleNumber: 6, badge: 37 }))).toBe('BR-6');
+  });
+
+  it('falls back to BL-badge only for an old bundle without ruleNumber', () => {
+    expect(logicCodeLabel(item({ badge: 37 }))).toBe('BL-37');
   });
 });
 

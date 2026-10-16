@@ -12,6 +12,7 @@ import { businessError } from '@/lib/mcp/write-guards';
 import { prisma } from '@/lib/prisma';
 import {
   buildItemUrl,
+  itemCodeLabel,
   itemLinkTarget,
   pickUrlLocale,
   resolveLoc,
@@ -55,6 +56,7 @@ const searchSpecOutputSchema = z.object({
       node: z.object({
         id: z.string(),
         badge: z.number(),
+        ruleNumber: z.number().nullable(),
         itemName: z.string(),
         itemType: z.string(),
         status: z.string(),
@@ -93,7 +95,7 @@ function renderSearchMarkdown(output: SearchOutput, terms: readonly string[]): s
   if (output.hits.length === 0) return `${NO_HITS_HINT} (searched: ${terms.join(', ')})`;
   const lines = [`Found ${output.hits.length} item(s) for: ${terms.join(', ')}`, '', PROVENANCE_CAUTION_LINE, ''];
   output.hits.forEach((hit, index) => {
-    const badge = hit.node.specScope === 'screen' ? `BL-${hit.node.badge}` : `#${hit.node.badge}`;
+    const badge = itemCodeLabel(hit.node);
     const section = hit.section ? ` · ${hit.section}` : '';
     lines.push(
       `${index + 1}. ${hit.screen.code} ${hit.screen.name}${section} — ${badge} ${hit.node.itemName} ` +
@@ -148,6 +150,7 @@ export function registerSearchSpec(server: McpServer, guard: ToolGuard, actor: S
             itemName: true,
             itemType: true,
             status: true,
+            ruleNumber: true,
             specScope: true,
             anchorStatus: true,
             include: true,
@@ -162,6 +165,7 @@ export function registerSearchSpec(server: McpServer, guard: ToolGuard, actor: S
         const rows: Row[] = nodes.map((node) => ({
           nodeId: node.id,
           badge: node.badgeNumber,
+          ruleNumber: node.ruleNumber,
           screenId: node.screen.id,
           screenCode: node.screen.screenId,
           screenName: node.screen.name,
@@ -191,6 +195,7 @@ export function registerSearchSpec(server: McpServer, guard: ToolGuard, actor: S
             node: {
               id: row.nodeId,
               badge: row.badge,
+              ruleNumber: row.ruleNumber ?? null,
               itemName: resolveLoc(row.itemName, resolved.language, '(untitled)', fallback).text,
               itemType: row.itemType,
               status: row.itemStatus,

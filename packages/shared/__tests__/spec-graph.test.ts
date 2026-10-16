@@ -18,6 +18,7 @@ const exportedInclusion = { include: true, specScope: 'node', anchorStatus: 'con
 function node(overrides: Partial<SpecGraphNode> & { id: string; screenId: string }): SpecGraphNode {
   return {
     badge: 1,
+    ruleNumber: null,
     itemName: { vi: `Mục ${overrides.id}`, en: `Item ${overrides.id}` },
     specScope: 'node',
     itemStatus: 'review',
@@ -155,7 +156,7 @@ describe('describe / labels', () => {
     input({
       nodes: [
         node({ id: 'b2', screenId: 'sB', badge: 5, itemName: { vi: 'Nút xác nhận', en: 'Confirm' } }),
-        node({ id: 'b3', screenId: 'sB', badge: 7, specScope: 'screen', itemName: { en: 'Timezone' } }),
+        node({ id: 'b3', screenId: 'sB', badge: 7, ruleNumber: 6, specScope: 'screen', itemName: { en: 'Timezone' } }),
       ],
       sharedSpecs: [{ id: 'cs1', code: 'CS-03', name: 'Múi giờ', logic: { vi: 'giờ JST' } }],
     }),
@@ -164,13 +165,19 @@ describe('describe / labels', () => {
   it.each([
     ['node:b2', 'vi', 'Ad_B · #5 Nút xác nhận'],
     ['node:b2', 'en', 'Ad_B · #5 Confirm'],
-    ['node:b3', 'vi', 'Ad_B · BL-7 Timezone'],
+    ['node:b3', 'vi', 'Ad_B · BR-6 Timezone'],
     ['screen:sB', 'vi', 'Ad_B Màn B'],
     ['section:secB', 'vi', 'Ad_B · S1 Khu 1'],
     ['design:dB', 'vi', 'Ad_B · Popup lỗi'],
     ['shared:cs1', 'vi', 'CS-03 Múi giờ'],
   ] as const)('labels %s in %s', (key, language, label) => {
     expect(graph.describe(key, language)?.label).toBe(label);
+  });
+
+  it('puts BR-n, never BL-, in a rule target prefix', () => {
+    const target = graph.describe('node:b3', 'vi')!;
+    expect(target.prefix).toContain('BR-6');
+    expect(target.prefix).not.toContain('BL-');
   });
 
   it('re-labels a target in another language from its parts', () => {

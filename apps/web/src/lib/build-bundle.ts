@@ -125,6 +125,7 @@ export async function buildBundle(
     .map((node) => ({
       id: node.id,
       badge: node.badgeNumber,
+      ...(node.ruleNumber != null ? { ruleNumber: node.ruleNumber } : {}),
       name: node.itemName as unknown as Loc,
       logic: prepareLogic(node.spec!.logic as unknown as Loc),
     }));

@@ -20,6 +20,7 @@
 // needed (YAGNI) -- do not add a filter parameter speculatively.
 import type { LocMap } from './loc-access';
 import type { BBoxPercent, Loc, SpecDetail, SpecSection } from './specbundle.schema';
+import { itemCodeLabel } from './item-code';
 import { backlinksOf, referencesOf, type SpecGraph } from './spec-graph';
 import { refKey } from './spec-ref';
 
@@ -77,6 +78,7 @@ export type AnchorState = 'confirmed' | 'suggested' | 'stale' | 'none';
 export interface AgentSpecItem {
   id: string;
   badge: number;
+  ruleNumber?: number | null; // screen-scope only: the rule's BR-n number
   itemType: string; // ItemType, kept as string for forward-compat
   name: Loc;
   sectionId?: string;
@@ -162,6 +164,7 @@ export interface AgentSpecJsonSpec {
 export interface AgentSpecJsonItem {
   id: string;
   badge: number;
+  ruleCode?: string; // 'BR-6' -- rule items only
   itemType: string;
   name: string;
   nameLocaleUsed?: string;
@@ -353,7 +356,7 @@ function renderItemMarkdown(
 ): string[] {
   const lines: string[] = [];
   const name = annotate(resolveLoc(item.name, locale, '(untitled)', fallbackOrder));
-  lines.push(`### #${item.badge} ${item.itemType} — ${name}`);
+  lines.push(`### ${itemCodeLabel({ specScope: item.specScope ?? 'node', badge: item.badge, ruleNumber: item.ruleNumber })} ${item.itemType} — ${name}`);
   lines.push('');
 
   // A screen-scoped item is 'none' forever by construction, so the anchor caveat below would
@@ -530,6 +533,7 @@ export function buildAgentSpecJson(input: AgentSpecInput, locale: string): Agent
     // majority, and omitting it keeps the json payload (and its hash) unchanged for every
     // screen that has no business-logic item.
     if (item.specScope && item.specScope !== 'node') jsonItem.specScope = item.specScope;
+    if (item.specScope === 'screen') jsonItem.ruleCode = itemCodeLabel({ specScope: 'screen', badge: item.badge, ruleNumber: item.ruleNumber });
     if (item.sectionId) jsonItem.sectionId = item.sectionId;
     if (item.designId) jsonItem.designId = item.designId;
     if (item.bbox) jsonItem.bbox = item.bbox;

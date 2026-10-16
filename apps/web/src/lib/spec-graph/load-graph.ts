@@ -26,6 +26,7 @@ const nodeSelect = {
   id: true,
   screenId: true,
   badgeNumber: true,
+  ruleNumber: true,
   itemName: true,
   specScope: true,
   status: true,
@@ -40,6 +41,7 @@ type NodeRow = {
   id: string;
   screenId: string;
   badgeNumber: number;
+  ruleNumber: number | null;
   itemName: unknown;
   specScope: string;
   status: string;
@@ -55,6 +57,7 @@ function toGraphNode(row: NodeRow, withLogic: boolean): SpecGraphNode {
     id: row.id,
     screenId: row.screenId,
     badge: row.badgeNumber,
+    ruleNumber: row.ruleNumber,
     itemName: row.itemName as LocMap,
     specScope: row.specScope,
     itemStatus: row.status,

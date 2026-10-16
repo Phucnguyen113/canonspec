@@ -18,6 +18,7 @@ import {
   specLanguageLabel,
   untranslatedLanguages,
   ITEM_TYPES,
+  itemCodeLabel,
   type BadgePlacement,
   type BBoxPercent,
   type ItemType,
@@ -390,7 +391,10 @@ export function AuthoringBoard({
   // Matched by exact equality, with every other bucket taking the complement -- so an
   // unexpected stored specScope degrades to "visible in the unanchored bucket" rather than
   // vanishing from all three groups at once.
-  const logicItems = useMemo(() => sortedItems.filter((it) => it.specScope === 'screen'), [sortedItems]);
+  const logicItems = useMemo(
+    () => sortedItems.filter((it) => it.specScope === 'screen').sort((a, b) => (a.ruleNumber ?? Infinity) - (b.ruleNumber ?? Infinity) || a.badgeNumber - b.badgeNumber),
+    [sortedItems],
+  );
   const unanchoredItems = useMemo(
     () =>
       sortedItems.filter(
@@ -1204,7 +1208,7 @@ export function AuthoringBoard({
           className="flex min-w-0 flex-1 cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 rounded-xs text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           <span className="w-14 shrink-0 font-mono text-xs text-ink-faint">
-            {it.specScope === 'screen' ? `BL-${it.badgeNumber}` : `#${it.badgeNumber}`}
+            {itemCodeLabel({ specScope: it.specScope, badge: it.badgeNumber, ruleNumber: it.ruleNumber })}
           </span>
           {/* Tên là thứ người dùng dùng để nhận ra dòng: luôn giữ ít nhất 6rem, tag nhường chỗ trước. */}
           <span
@@ -1794,7 +1798,7 @@ export function AuthoringBoard({
                 const it = itemsById.get(id)!;
                 return (
                   <li key={id} className="truncate">
-                    {it.specScope === 'screen' ? `BL-${it.badgeNumber}` : `#${it.badgeNumber}`}{' '}
+                    {itemCodeLabel({ specScope: it.specScope, badge: it.badgeNumber, ruleNumber: it.ruleNumber })}{' '}
                     {it.itemName[locale] || it.figmaName || it.id}
                   </li>
                 );

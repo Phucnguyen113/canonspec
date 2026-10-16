@@ -133,6 +133,14 @@ describe('buildBundle: business-logic items', () => {
     expect(bundle.logic?.[0].logic.vi).toBe('all times are JST');
   });
 
+  it('ships ruleNumber on the logic item', async () => {
+    const { screen } = await screenWithDesign();
+    const node = await createTestNode(screen.id, { specScope: 'screen', status: 'review', ruleNumber: 6 });
+    await withSpec(node.id, loc('all times are JST'));
+    const bundle = await buildBundle(screen.id, { lang: 'vi' });
+    expect(bundle.logic?.[0].ruleNumber).toBe(6);
+  });
+
   // The whole reason SpecLogicItem carries its own `logic`: a converted item still holds
   // required/min/max/formatPlaceholder in its Spec row, and the entire bundle is serialized
   // into window.__BUNDLE__ in the export. A specs entry would put those in front of a customer

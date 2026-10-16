@@ -85,6 +85,7 @@ export async function buildAgentSpecInput(screenId: string, client: PrismaClient
     // an agent's expectedFingerprint would survive a reclassification it never saw, which is
     // exactly the last-write-wins race the gate exists to close.
     if (node.specScope && node.specScope !== 'node') item.specScope = node.specScope;
+    if (node.specScope === 'screen' && node.ruleNumber != null) item.ruleNumber = node.ruleNumber;
     if (node.sectionId) item.sectionId = node.sectionId;
     if (node.designId) {
       item.designId = node.designId;

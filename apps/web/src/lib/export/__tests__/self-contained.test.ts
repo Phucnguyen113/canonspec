@@ -50,6 +50,7 @@ function makeBundle(): SpecBundle {
       {
         id: 'logic-1',
         badge: 26,
+        ruleNumber: 6,
         name: { vi: 'Múi giờ', en: 'Timezone rule', ja: 'タイムゾーン規則' },
         logic: { vi: 'Mọi mốc thời gian theo giờ Nhật', en: 'All timestamps are JST', ja: 'すべて日本時間' },
       },
@@ -116,7 +117,7 @@ test('exported HTML runs fully offline with zero external requests', async () =>
     // shared rather than duplicated; what is worth asserting is that it survives a language
     // switch like everything else, and renders in both modes.
     await expect(page.getByText('Mọi mốc thời gian theo giờ Nhật')).toBeVisible();
-    await expect(page.getByText('BL-26')).toBeVisible();
+    await expect(page.getByText('BR-6')).toBeVisible();
     // Vietnamese label: the chrome switched language earlier in this test, so the button that
     // switches BACK is named in Vietnamese by then.
     await page.getByRole('button', { name: 'Đổi sang English' }).click();
@@ -133,7 +134,7 @@ test('exported HTML runs fully offline with zero external requests', async () =>
     await page.getByRole('tab', { name: 'Table' }).click();
     await expect(page.getByText('All timestamps are JST')).toBeVisible();
     await expect(page.getByText('On the designs: 1')).toBeVisible();
-    await expect(page.getByText('Business logic: 1')).toBeVisible();
+    await expect(page.getByText('Business rules: 1')).toBeVisible();
 
     expect(externalRequests).toEqual([]);
   } finally {
