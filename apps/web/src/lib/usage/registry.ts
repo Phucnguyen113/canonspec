@@ -112,6 +112,7 @@ export const ACTION_NAMES = [
   'createSharedSpecFromGroup',
   'linkManyToShared',
   'saveSpecDetail',
+  'linkPlainRuleCodes',
   'createSpecItem',
   'deleteSpecItem',
   'confirmAnchor',

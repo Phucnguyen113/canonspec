@@ -475,3 +475,44 @@ test('update_spec_item: a patch naming only a translation does not have to re-se
     await db.end();
   }
 });
+
+// ---- business rule codes (2026-10-16-business-rules-readable-refs, task 11) ------------------
+
+test('create_spec_item (screen scope) returns ruleCode; update_spec_item warns about a hand-typed code and never rewrites logic', async () => {
+  let fingerprint = await currentFingerprint(FIXTURE.writeScreenId);
+  const created = await editorClient.callTool({
+    name: 'create_spec_item',
+    arguments: { screenDbId: FIXTURE.writeScreenId, expectedFingerprint: fingerprint, itemName: localeText('Hand typed rule'), itemType: 'Other', specScope: 'screen' },
+  });
+  expect(created.isError).toBeFalsy();
+  const createdStructured = created.structuredContent as { nodeId: string; newFingerprint: string; ruleCode?: string };
+  expect(createdStructured.ruleCode).toMatch(/^BR-\d+$/);
+  fingerprint = createdStructured.newFingerprint;
+
+  const nodeScoped = await editorClient.callTool({
+    name: 'create_spec_item',
+    arguments: { screenDbId: FIXTURE.writeScreenId, expectedFingerprint: fingerprint, itemName: localeText('Plain node'), itemType: 'Text' },
+  });
+  expect((nodeScoped.structuredContent as { ruleCode?: string }).ruleCode).toBeUndefined();
+  fingerprint = (nodeScoped.structuredContent as { newFingerprint: string }).newFingerprint;
+
+  const code = createdStructured.ruleCode!;
+  const typed = localeText(`See ${code} here`);
+  const updated = await editorClient.callTool({
+    name: 'update_spec_item',
+    arguments: { nodeId: FIXTURE.writeNodeIncludedId, expectedFingerprint: fingerprint, spec: { logic: typed } },
+  });
+  expect(updated.isError).toBeFalsy();
+  const warnings = (updated.structuredContent as { warnings?: { code: string; suggestion?: { id: string; name: string } }[] }).warnings;
+  expect(warnings?.[0].code).toBe(code);
+  expect(warnings?.[0].suggestion?.id).toBe(createdStructured.nodeId);
+  expect(warnings?.[0].suggestion?.name).toBe('Hand typed rule');
+
+  const db = await createTestDbClient();
+  try {
+    const rows = await db.query(`SELECT logic FROM "Spec" WHERE "nodeId" = $1`, [FIXTURE.writeNodeIncludedId]);
+    expect(rows.rows[0].logic).toEqual(typed);
+  } finally {
+    await db.end();
+  }
+});

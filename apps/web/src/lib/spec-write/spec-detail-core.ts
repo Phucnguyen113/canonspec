@@ -11,7 +11,7 @@ import { Prisma } from '@/generated/prisma/client';
 import type { SessionUser } from '@/lib/auth-guard';
 import { assertScreenEditable } from '@/lib/screen-editable';
 import { NODE_STATUSES, toNodeDTO, toSpecDetailDTO, type NodeDTO, type NodeStatus, type SpecDetailDTO } from '@/lib/node-dto';
-import { ITEM_TYPES, locHasText, mergeLoc, specLanguageLabel, type ItemType, type Loc, type SpecRevisionSnapshot, type LocMap } from '@screen-spec/shared';
+import { ITEM_TYPES, findPlainRuleCodes, locHasText, mergeLoc, specLanguageLabel, type ItemType, type Loc, type SpecRevisionSnapshot, type LocMap, type PlainRuleCodeHit } from '@screen-spec/shared';
 import { primaryLanguageFor } from '@/lib/spec-write/project-language';
 import type { ActionResult } from './action-result';
 import { assertMayPublishScope, assertNodeIncluded, BusinessError, classifySpecWriteError, SharedSpecEditBlockedError } from './errors';
@@ -69,6 +69,26 @@ export interface SaveSpecDetailCoreData {
    * PATCH × missing-Spec-row policy below. */
   spec: SpecDetailDTO | null;
   newFingerprint?: string;
+  /** Hand-typed `BR-n` codes in the saved logic (any language, merged by code). Empty when the
+   * node has no logic of its own (no Spec, or it follows a SharedSpec). Never rewritten here. */
+  plainRuleCodes: PlainRuleCodeHit[];
+}
+
+/** Hand-typed rule codes in a node's current logic, matched against the rules of its screen. */
+export async function scanPlainRuleCodes(nodeId: string): Promise<PlainRuleCodeHit[]> {
+  const node = await prisma.node.findUnique({ where: { id: nodeId }, select: { screenId: true, spec: { select: { logic: true, sharedSpecId: true } } } });
+  if (!node?.spec || node.spec.sharedSpecId) return [];
+  const rules = await prisma.node.findMany({
+    where: { screenId: node.screenId, specScope: 'screen', ruleNumber: { not: null } },
+    select: { id: true, ruleNumber: true, itemName: true },
+  });
+  const refs = rules.map((r) => ({ id: r.id, ruleNumber: r.ruleNumber as number, name: r.itemName as unknown as LocMap }));
+  const merged = new Map<string, PlainRuleCodeHit>();
+  for (const text of Object.values(node.spec.logic as unknown as LocMap)) {
+    if (!text) continue;
+    for (const hit of findPlainRuleCodes(text, refs)) if (!merged.has(hit.code)) merged.set(hit.code, hit);
+  }
+  return [...merged.values()];
 }
 
 function trimOrNull(value?: string | null): string | null {
@@ -232,7 +252,8 @@ export async function saveSpecDetailCore(
       });
     });
 
-    return { success: true, data: { ...data, newFingerprint } };
+    const plainRuleCodes = await scanPlainRuleCodes(nodeId);
+    return { success: true, data: { ...data, newFingerprint, plainRuleCodes } };
   } catch (err) {
     return { success: false, error: classifySpecWriteError(err, 'saveSpecDetailCore') };
   }

@@ -36,7 +36,7 @@ import {
   unanchorSpecItem,
   type ReAnchorInput,
 } from '@/lib/actions/spec-items';
-import { saveSpecDetail } from '@/lib/actions/spec-detail';
+import { linkPlainRuleCodes, saveSpecDetail } from '@/lib/actions/spec-detail';
 import { idsForAnchorConfirm, idsForStatusChange } from '@/lib/board-bulk-selection';
 import { createSection } from '@/lib/actions/sections';
 import type { NodeDTO, NodeStatus, SectionDTO, SpecDetailDTO } from '@/lib/node-dto';
@@ -48,7 +48,7 @@ import type { CommentThreadLabels } from '@/components/comment-thread';
 import type { SpecHistoryLabels } from '@/components/spec-history';
 import type { SharedSpecLabels } from '@/components/shared-spec-picker';
 import type { SharedSpecDTO } from '@/lib/spec-write/shared-spec-core';
-import { clampPan, fitTransform, refKeysIn, zoomAt, type Size, type Transform } from '@screen-spec/shared';
+import { clampPan, fitTransform, refKeysIn, zoomAt, type PlainRuleCodeHit, type Size, type Transform } from '@screen-spec/shared';
 import { useSpecRefs } from '@/components/spec-ref-context';
 import { withBasePath } from '@/lib/base-path';
 import { toExportInclusionInput } from '@/lib/export/export-inclusion-input';
@@ -106,6 +106,10 @@ export type Labels = Record<
   | 'copyLinkButton'
   | 'linkCopiedButton'
   | 'copyLinkFailed'
+  | 'plainCodesBanner'
+  | 'plainCodesConvertButton'
+  | 'plainCodesConverting'
+  | 'plainCodeMissing'
   | 'groupBasicLabel'
   | 'groupConstraintsLabel'
   | 'groupLogicLabel'
@@ -298,6 +302,7 @@ export function AuthoringBoard({
   const [sectionError, setSectionError] = useState<string | null>(null);
   const [savingDetail, setSavingDetail] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [plainCodes, setPlainCodes] = useState<{ nodeId: string; hits: PlainRuleCodeHit[] } | null>(null);
   // Tracks the editor's <select> live, separate from the persisted selectedItem.itemType --
   // needed so DATA_ENTRY_TYPES show/hide reacts to the user's in-progress choice instead of
   // only updating after a save round-trip. Kept in sync on selection change (not on every
@@ -1058,6 +1063,7 @@ export function AuthoringBoard({
     if (!selectedItem) return;
     setSavingDetail(true);
     setDetailError(null);
+    setPlainCodes(null);
     const formData = new FormData(e.currentTarget);
     const itemType = String(formData.get('itemType') ?? selectedItem.itemType) as ItemType;
     const sectionIdValue = String(formData.get('sectionId') ?? '');
@@ -1086,7 +1092,25 @@ export function AuthoringBoard({
     }
     setItems((prev) => prev.map((it) => (it.id === result.data.node.id ? result.data.node : it)));
     setSpecs((prev) => ({ ...prev, [result.data.node.id]: result.data.spec }));
+    // Hand-typed rule codes: keep the editor open so the author sees the suggestion strip; with
+    // none, close as before.
+    if (result.data.plainRuleCodes.length > 0) {
+      setPlainCodes({ nodeId: result.data.node.id, hits: result.data.plainRuleCodes });
+      return;
+    }
+    setPlainCodes(null);
     setSelectedItemId(null);
+  }
+
+  // Author-clicked conversion of hand-typed codes; returns an error message or null.
+  async function handleLinkPlainRuleCodes(): Promise<string | null> {
+    if (!selectedItem) return null;
+    const result = await linkPlainRuleCodes(selectedItem.id);
+    if (!result.success) return result.error;
+    setItems((prev) => prev.map((it) => (it.id === result.data.node.id ? result.data.node : it)));
+    setSpecs((prev) => ({ ...prev, [result.data.node.id]: result.data.spec }));
+    setPlainCodes({ nodeId: result.data.node.id, hits: result.data.plainRuleCodes });
+    return null;
   }
 
   // Restoring re-runs saveSpecDetail server-side (see spec-revisions.ts), so the result shape
@@ -1845,6 +1869,8 @@ export function AuthoringBoard({
         formItemType={formItemType}
         onFormItemTypeChange={setFormItemType}
         onSaveDetail={handleSaveDetail}
+        plainRuleCodes={plainCodes && selectedItem && plainCodes.nodeId === selectedItem.id ? plainCodes.hits : []}
+        onLinkPlainRuleCodes={handleLinkPlainRuleCodes}
         onCloseEdit={() => setSelectedItemId(null)}
         newSectionOpen={newSectionOpen}
         onToggleNewSection={() => setNewSectionOpen((v) => !v)}
