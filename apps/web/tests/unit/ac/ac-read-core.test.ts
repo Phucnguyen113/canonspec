@@ -62,7 +62,7 @@ describe('listAcCore', () => {
     expect((await listAcCore(screen.id)).lastEditedAt).toBeNull();
     await make(ui, screen.id);
     await new Promise((r) => setTimeout(r, 5));
-    const f = await setFixtureCore(ui, screen.id, 'body');
+    const f = await setFixtureCore(ui, screen.id, 'body', null);
     if (!f.success) throw new Error('x');
     const r = await listAcCore(screen.id);
     expect(r.lastEditedAt).toBe(f.data.updatedAt);
@@ -71,7 +71,7 @@ describe('listAcCore', () => {
 
   it('lastEditedAt is the AC stamp when an AC is newer than the fixture', async () => {
     const { screen, ui } = await setup();
-    await setFixtureCore(ui, screen.id, 'body');
+    await setFixtureCore(ui, screen.id, 'body', null);
     await new Promise((r) => setTimeout(r, 5));
     const a = await make(ui, screen.id);
     expect((await listAcCore(screen.id)).lastEditedAt).toBe(await stamp(a));

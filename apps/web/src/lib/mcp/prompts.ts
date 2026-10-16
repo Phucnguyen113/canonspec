@@ -347,6 +347,8 @@ export function draftAcScript(screen: string, rules?: string): string {
     '   current fixture.',
     '3. No fixture yet? Propose one and write it with `set_screen_fixture` BEFORE any AC:',
     '   a persona / role, a fixed "today" date, and sample data with real names (not "user A").',
+    '   Pass `expectedUpdatedAt`: `fixture.updatedAt` from `list_acceptance_criteria`, or',
+    '   `null` when it showed no fixture (a stale stamp is refused; re-read and retry).',
     '   Show it to me as you write it. If a fixture exists, reuse its names and dates as they are.',
     '4. ' + which,
     '   For each rule, write AC by boundary: just before the threshold, exactly on it, just',

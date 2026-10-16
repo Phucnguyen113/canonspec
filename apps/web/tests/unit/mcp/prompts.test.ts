@@ -59,6 +59,12 @@ describe('draft_acceptance_criteria script', () => {
       expect(text).not.toContain(tool);
   });
 
+  it('passes the fixture stamp (or null) to set_screen_fixture', () => {
+    expect(text).toContain('expectedUpdatedAt');
+    expect(text).toMatch(/fixture\.updatedAt/);
+    expect(text).toContain('null');
+  });
+
   it('sets the fixture before it creates criteria', () => {
     expect(text.indexOf('set_screen_fixture')).toBeLessThan(text.indexOf('create_acceptance_criteria'));
   });

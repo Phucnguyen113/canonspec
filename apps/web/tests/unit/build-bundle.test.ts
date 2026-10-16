@@ -474,7 +474,7 @@ describe('buildBundle: acceptance criteria never leak', () => {
       { given: 'AC_SECRET_GIVEN', when: 'AC_SECRET_WHEN', then: 'AC_SECRET_THEN', targetIds: [node.id] },
     ]);
     expect(created.success).toBe(true);
-    expect((await setFixtureCore(author, screen.id, 'AC_SECRET_FIXTURE')).success).toBe(true);
+    expect((await setFixtureCore(author, screen.id, 'AC_SECRET_FIXTURE', null)).success).toBe(true);
 
     const loaded = (await loadProjectSpecGraph(project.id))!;
     const bundle = await buildBundle(screen.id, {

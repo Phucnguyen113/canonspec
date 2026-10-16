@@ -100,10 +100,10 @@ export const moveAcceptanceCriterion = withUsage('moveAcceptanceCriterion', asyn
   return result;
 });
 
-export const saveScreenFixture = withUsage('saveScreenFixture', async (screenId: string, body: string) => {
+export const saveScreenFixture = withUsage('saveScreenFixture', async (screenId: string, body: string, expectedUpdatedAt: string | null) => {
   const auth = await tryAuthorize({ screenId }, ['editor']);
   if (!auth.ok) return { success: false as const, error: auth.error };
-  const result = await setFixtureCore({ actorId: auth.user.id, via: 'ui' }, screenId, body);
+  const result = await setFixtureCore({ actorId: auth.user.id, via: 'ui' }, screenId, body, expectedUpdatedAt);
   if (result.success) revalidatePath('/', 'layout');
   return result;
 });

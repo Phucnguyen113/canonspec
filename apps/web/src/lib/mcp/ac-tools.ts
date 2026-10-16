@@ -33,7 +33,7 @@ const author = (actor: SessionUser): AcAuthor => ({ actorId: actor.id, via: 'age
 function acError(error: string): CallToolResult {
   switch (error) {
     case AC_CONFLICT:
-      return businessError('Conflict: this criterion changed since you read it. Re-read it with list_acceptance_criteria and retry with its latest updatedAt.');
+      return businessError('Conflict: this criterion changed since you read it. Re-read it with list_acceptance_criteria and retry with its latest updatedAt (for the fixture: fixture.updatedAt, or null if none).');
     case AC_TARGET_OUTSIDE_SCREEN:
       return businessError('A target (or section) is not on this screen. Nothing was written.');
     case AC_BATCH_TOO_LARGE:
@@ -213,15 +213,18 @@ function registerSetFixture(server: McpServer, actor: SessionUser, guard: ToolGu
     {
       title: 'Set a screen\'s test fixture',
       description:
-        'Writes the screen\'s shared test data (markdown: persona/role, a fixed "today", named sample data) that acceptance criteria refer to. Replaces the previous fixture.',
-      inputSchema: z.object({ screenDbId: idSchema.describe('A screen id from list_screens[].id.'), body: z.string().max(20000) }),
+        'Writes the screen\'s shared test data (markdown: persona/role, a fixed "today", named sample data) that acceptance criteria refer to. Replaces the previous fixture. ' +
+        '`expectedUpdatedAt` is required: pass the `fixture.updatedAt` from list_acceptance_criteria, or null when it shows no fixture; a mismatch returns a conflict and writes nothing.',
+      inputSchema: z.object({ screenDbId: idSchema.describe('A screen id from list_screens[].id.'), body: z.string().max(20000),
+        expectedUpdatedAt: z.string().nullable().describe('fixture.updatedAt from list_acceptance_criteria, or null when it has no fixture.'),
+      }),
       outputSchema: z.object({ updatedAt: z.string() }),
     },
     async (input) =>
       guard('set_screen_fixture', input, async () => {
         const gate = await mcpAuthorize(actor, { screenId: input.screenDbId }, ['editor'], 'unknown screen id');
         if (!gate.ok) return gate.result;
-        const result = await setFixtureCore(author(actor), input.screenDbId, input.body);
+        const result = await setFixtureCore(author(actor), input.screenDbId, input.body, input.expectedUpdatedAt);
         if (!result.success) return acError(result.error);
         revalidatePath('/', 'layout');
         return ok({ updatedAt: result.data.updatedAt });

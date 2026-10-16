@@ -30,7 +30,8 @@ const call = (client: Client, name: string, args: Record<string, unknown>) => cl
 const item = (over: Record<string, unknown> = {}) => ({ given: 'g', when: 'w', then: 't', targetIds: [FIXTURE.writeNodeIncludedId], ...over });
 
 type ListOut = {
-  items: { id: string; code: string; status: string; updatedAt: string }[];
+  fixture: { body: string; updatedAt: string } | null;
+  items: { id: string; code: string; status: string; updatedAt: string; section: string | null; sectionId: string | null }[];
   uncoveredRules: { id: string; code: string; name: string }[];
 };
 async function list(screenDbId: string = FIXTURE.writeScreenId): Promise<ListOut> {
@@ -62,7 +63,7 @@ test('reviewer: every write tool is refused', async () => {
     ['create_acceptance_criteria', { screenDbId: FIXTURE.writeScreenId, items: [item()] }],
     ['update_acceptance_criterion', { id: a.id, patch: { given: 'x' }, expectedUpdatedAt: a.updatedAt }],
     ['delete_acceptance_criterion', { id: a.id }],
-    ['set_screen_fixture', { screenDbId: FIXTURE.writeScreenId, body: 'x' }],
+    ['set_screen_fixture', { screenDbId: FIXTURE.writeScreenId, body: 'x', expectedUpdatedAt: null }],
   ];
   for (const [name, args] of calls) {
     const res = await call(reviewerClient, name, args);
@@ -143,8 +144,16 @@ test('get_screen_spec carries the AC summary and its fingerprint is unaffected b
 test('approved (locked) screen still accepts AC and fixture writes', async () => {
   const res = await call(editorClient, 'create_acceptance_criteria', { screenDbId: FIXTURE.writeLockedScreenId, items: [item({ targetIds: [FIXTURE.writeLockedNodeId] })] });
   expect(res.isError).toBeFalsy();
-  const fx = await call(editorClient, 'set_screen_fixture', { screenDbId: FIXTURE.writeLockedScreenId, body: 'persona: A' });
+  const fx = await call(editorClient, 'set_screen_fixture', { screenDbId: FIXTURE.writeLockedScreenId, body: 'persona: A', expectedUpdatedAt: null });
   expect(fx.isError).toBeFalsy();
+  // stale stamp (null while a fixture now exists): refused, body unchanged
+  const stale = await call(editorClient, 'set_screen_fixture', { screenDbId: FIXTURE.writeLockedScreenId, body: 'persona: B', expectedUpdatedAt: null });
+  expect(stale.isError).toBe(true);
+  expect(errorText(stale)).toContain('Conflict');
+  expect((await list(FIXTURE.writeLockedScreenId)).fixture?.body).toBe('persona: A');
+  const stamp = (await list(FIXTURE.writeLockedScreenId)).fixture!.updatedAt;
+  const fresh = await call(editorClient, 'set_screen_fixture', { screenDbId: FIXTURE.writeLockedScreenId, body: 'persona: C', expectedUpdatedAt: stamp });
+  expect(fresh.isError).toBeFalsy();
   const l = await list(FIXTURE.writeLockedScreenId);
   expect(l.items.length).toBeGreaterThan(0);
 });

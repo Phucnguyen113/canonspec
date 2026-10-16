@@ -263,10 +263,14 @@ export async function setFixtureCore(
   _author: AcAuthor,
   screenId: string,
   body: string,
+  // The fixture's updatedAt the caller last saw; null = "no fixture yet". Checked under the lock.
+  expectedUpdatedAt: string | null,
 ): Promise<ActionResult<{ updatedAt: string }>> {
   try {
     const row = await prisma.$transaction(async (tx) => {
       await lockScreen(tx, screenId);
+      const cur = await tx.screenFixture.findUnique({ where: { screenId }, select: { updatedAt: true } });
+      if ((cur?.updatedAt.toISOString() ?? null) !== expectedUpdatedAt) throw new BusinessError(AC_CONFLICT);
       return tx.screenFixture.upsert({ where: { screenId }, create: { screenId, body }, update: { body } });
     });
     return { success: true, data: { updatedAt: row.updatedAt.toISOString() } };

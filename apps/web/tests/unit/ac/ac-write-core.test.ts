@@ -61,7 +61,7 @@ describe('ac-write-core', () => {
     const row = await prisma.acceptanceCriterion.findUniqueOrThrow({ where: { id: c.data[0].id } });
     const u = await updateAcCore(ui, row.id, { then: 'x' }, row.updatedAt.toISOString());
     expect(u.success).toBe(true);
-    expect((await setFixtureCore(ui, screen.id, 'body')).success).toBe(true);
+    expect((await setFixtureCore(ui, screen.id, 'body', null)).success).toBe(true);
   });
 
   it('status follows author via', async () => {
@@ -191,12 +191,39 @@ describe('ac-write-core', () => {
     expect(row.targets).toEqual([]);
   });
 
-  it('setFixtureCore upserts', async () => {
+  it('setFixtureCore upserts with the right stamp', async () => {
     const { screen, ui } = await setup();
-    await setFixtureCore(ui, screen.id, 'a');
-    const r = await setFixtureCore(ui, screen.id, 'b');
+    const a = await setFixtureCore(ui, screen.id, 'a', null);
+    if (!a.success) throw new Error('x');
+    const r = await setFixtureCore(ui, screen.id, 'b', a.data.updatedAt);
     expect(r.success).toBe(true);
     expect((await prisma.screenFixture.findUniqueOrThrow({ where: { screenId: screen.id } })).body).toBe('b');
+  });
+
+  it('setFixtureCore: null stamp when a fixture exists -> AC_CONFLICT, unchanged', async () => {
+    const { screen, ui } = await setup();
+    await setFixtureCore(ui, screen.id, 'a', null);
+    const r = await setFixtureCore(ui, screen.id, 'b', null);
+    expect(r).toEqual({ success: false, error: AC_CONFLICT });
+    expect((await prisma.screenFixture.findUniqueOrThrow({ where: { screenId: screen.id } })).body).toBe('a');
+  });
+
+  it('setFixtureCore: stale stamp -> AC_CONFLICT, unchanged', async () => {
+    const { screen, ui } = await setup();
+    const a = await setFixtureCore(ui, screen.id, 'a', null);
+    if (!a.success) throw new Error('x');
+    await new Promise((r) => setTimeout(r, 5));
+    await setFixtureCore(ui, screen.id, 'b', a.data.updatedAt);
+    const r = await setFixtureCore(ui, screen.id, 'c', a.data.updatedAt);
+    expect(r).toEqual({ success: false, error: AC_CONFLICT });
+    expect((await prisma.screenFixture.findUniqueOrThrow({ where: { screenId: screen.id } })).body).toBe('b');
+  });
+
+  it('setFixtureCore: a stamp when no fixture exists -> AC_CONFLICT', async () => {
+    const { screen, ui } = await setup();
+    const r = await setFixtureCore(ui, screen.id, 'a', new Date().toISOString());
+    expect(r).toEqual({ success: false, error: AC_CONFLICT });
+    expect(await prisma.screenFixture.count()).toBe(0);
   });
 
   describe('untrusted input validation', () => {

@@ -44,7 +44,7 @@ describe('acceptance criteria actions', () => {
       await A.confirmAcceptanceCriteria(screen.id, [{ id: ac.id, expectedUpdatedAt: stamp }]),
       await A.deleteAcceptanceCriterion(ac.id),
       await A.moveAcceptanceCriterion(ac.id, { direction: 'down' }, stamp),
-      await A.saveScreenFixture(screen.id, 'fx'),
+      await A.saveScreenFixture(screen.id, 'fx', null),
     ];
     for (const r of results) expect(r.success).toBe(false);
     for (const r of results) expect((r as { error: string }).error).toBeTruthy();
@@ -79,7 +79,7 @@ describe('acceptance criteria actions', () => {
     const ac = await prisma.acceptanceCriterion.findFirstOrThrow({ where: { screenId: screen.id } });
     const u = await A.updateAcceptanceCriterion(ac.id, { given: 'new' }, ac.updatedAt.toISOString());
     expect(u.success).toBe(true);
-    expect((await A.saveScreenFixture(screen.id, 'fx')).success).toBe(true);
+    expect((await A.saveScreenFixture(screen.id, 'fx', null)).success).toBe(true);
     const fresh = await prisma.acceptanceCriterion.findUniqueOrThrow({ where: { id: ac.id } });
     expect((await A.moveAcceptanceCriterion(ac.id, { direction: 'down' }, fresh.updatedAt.toISOString())).success).toBe(true);
     expect((await A.deleteAcceptanceCriterion(ac.id)).success).toBe(true);

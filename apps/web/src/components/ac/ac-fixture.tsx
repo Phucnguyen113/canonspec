@@ -23,6 +23,7 @@ export function AcFixture({
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
+  const [openedStamp, setOpenedStamp] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -30,7 +31,7 @@ export function AcFixture({
     setPending(true);
     setError(null);
     try {
-      const result = await saveScreenFixture(screenId, draft);
+      const result = await saveScreenFixture(screenId, draft, openedStamp);
       if (result.success) {
         router.refresh();
         setEditing(false);
@@ -85,6 +86,7 @@ export function AcFixture({
                 className="btn btn-sm btn-outline mt-2"
                 onClick={() => {
                   setDraft(fixture?.body ?? '');
+                  setOpenedStamp(fixture?.updatedAt ?? null);
                   setError(null);
                   setEditing(true);
                 }}
