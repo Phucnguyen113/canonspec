@@ -48,7 +48,7 @@ describe('loadProjectSpecGraph', () => {
     // Another project's screen is not in this project's data -> broken.
     expect(graph.outgoing(`node:${s.source.id}`).find((e) => e.to === `screen:${s.foreignScreen.id}`)?.broken).toBe(true);
     expect(graph.incoming(`screen:${s.screenB.id}`).map((e) => e.from)).toEqual([`shared:${s.shared.id}`]);
-    expect(graph.describe(`design:${s.design.id}`, 'vi')?.label).toBe('Ad_B · Popup');
+    expect(graph.describe(`design:${s.design.id}`, 'vi')?.label).toBe('Popup ·Ad_B');
   });
 });
 
@@ -59,7 +59,7 @@ describe('targeted loaders', () => {
     const s = await seed();
     const targets = await loadRefTargets(s.project.id, [`node:${s.target.id}`, `screen:${s.foreignScreen.id}`, `shared:${s.shared.id}`], 'vi');
     expect(Object.keys(targets).sort()).toEqual([`node:${s.target.id}`, `shared:${s.shared.id}`].sort());
-    expect(targets[`node:${s.target.id}`].label).toBe('Ad_B · #5 Nút xác nhận');
+    expect(targets[`node:${s.target.id}`].label).toBe('Nút xác nhận ·Ad_B · #5');
   });
 
   it('reports broken refs in a logic patch', async () => {

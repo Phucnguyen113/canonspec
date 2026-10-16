@@ -125,7 +125,7 @@ describe('buildSpecGraph', () => {
     );
     expect(graph.incoming('screen:sB').map((e) => e.from)).toEqual(['shared:cs1']);
     expect(graph.outgoing('node:a1')).toEqual([expect.objectContaining({ to: 'shared:cs1', via: 'consumes' })]);
-    expect(referencesOf(graph, 'node:a1', 'vi')).toEqual([{ key: 'screen:sB', label: 'Ad_B Màn B', broken: false, viaShared: 'shared:cs1' }]);
+    expect(referencesOf(graph, 'node:a1', 'vi')).toEqual([{ key: 'screen:sB', label: 'Màn B ·Ad_B', broken: false, viaShared: 'shared:cs1' }]);
   });
 
   it('collects refs to a screen, its sections and its designs for the screen popover', () => {
@@ -163,13 +163,13 @@ describe('describe / labels', () => {
   );
 
   it.each([
-    ['node:b2', 'vi', 'Ad_B · #5 Nút xác nhận'],
-    ['node:b2', 'en', 'Ad_B · #5 Confirm'],
-    ['node:b3', 'vi', 'Ad_B · BR-6 Timezone'],
-    ['screen:sB', 'vi', 'Ad_B Màn B'],
-    ['section:secB', 'vi', 'Ad_B · S1 Khu 1'],
-    ['design:dB', 'vi', 'Ad_B · Popup lỗi'],
-    ['shared:cs1', 'vi', 'CS-03 Múi giờ'],
+    ['node:b2', 'vi', 'Nút xác nhận ·Ad_B · #5'],
+    ['node:b2', 'en', 'Confirm ·Ad_B · #5'],
+    ['node:b3', 'vi', 'Timezone ·Ad_B · BR-6'],
+    ['screen:sB', 'vi', 'Màn B ·Ad_B'],
+    ['section:secB', 'vi', 'Khu 1 ·Ad_B · S1'],
+    ['design:dB', 'vi', 'Popup lỗi ·Ad_B'],
+    ['shared:cs1', 'vi', 'Múi giờ ·CS-03'],
   ] as const)('labels %s in %s', (key, language, label) => {
     expect(graph.describe(key, language)?.label).toBe(label);
   });
@@ -180,9 +180,16 @@ describe('describe / labels', () => {
     expect(target.prefix).not.toContain('BL-');
   });
 
+  it('puts the name first and the code after, and drops the separator when there is no code', () => {
+    expect(formatRefTargetLabel({ prefix: 'Ad_JF_004 · BR-6', name: 'Hạn thêm enterprise' }, 'vi', ['vi'])).toBe('Hạn thêm enterprise ·Ad_JF_004 · BR-6');
+    expect(formatRefTargetLabel({ prefix: 'Ad_JF_003', name: { vi: 'Thông tin JF' } }, 'vi', ['vi'])).toBe('Thông tin JF ·Ad_JF_003');
+    expect(formatRefTargetLabel({ prefix: '', name: 'Chỉ tên' }, 'vi', ['vi'])).toBe('Chỉ tên');
+    expect(formatRefTargetLabel({ prefix: 'Ad_B · BR-2', name: { vi: '', en: 'Rule' } }, 'vi', ['vi', 'en'])).toBe('Rule ·Ad_B · BR-2');
+  });
+
   it('re-labels a target in another language from its parts', () => {
     const target = graph.describe('node:b2', 'vi')!;
-    expect(formatRefTargetLabel(target, 'en', ['vi', 'en'])).toBe('Ad_B · #5 Confirm');
+    expect(formatRefTargetLabel(target, 'en', ['vi', 'en'])).toBe('Confirm ·Ad_B · #5');
   });
 
   it('marks a node exported only when the export rule and a design allow it', () => {
@@ -282,7 +289,7 @@ describe('describeRefTargets / listRefTargets / searchRefTargets', () => {
     // targets come first, so an item whose screen name matches sits behind every section and design
     // of that screen (sections and designs tie on kind and fall back to label order).
     const keys = searchRefTargets(listRefTargets(data, 'vi'), 'Màn B').map((t) => t.key);
-    expect(keys).toEqual(['screen:sB', 'design:dB', 'section:secB', 'node:b2']);
+    expect(keys).toEqual(['screen:sB', 'section:secB', 'design:dB', 'node:b2']);
   });
 
   it('ranks a label that starts with the query above one that only contains it', () => {

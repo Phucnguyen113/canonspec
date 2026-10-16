@@ -81,13 +81,13 @@ test.describe.serial('get_screen_spec refs', () => {
     const a1 = a.items.find((i: Json) => i.id === R.nodeA1);
     expect(a1.spec.logic).toContain(`](spec:node/${R.nodeB5})`); // raw Markdown, refs intact
     expect(a1.references).toEqual([
-      { key: `node:${R.nodeB5}`, label: 'REF_B · #5 Nút xác nhận' },
+      { key: `node:${R.nodeB5}`, label: 'Nút xác nhận ·REF_B · #5' },
       { key: 'node:mcp-refs-gone', label: 'cũ', broken: true },
     ]);
 
     const b = structured(await call('get_screen_spec', { screenDbId: R.screenB, format: 'json' }));
     const b5 = b.items.find((i: Json) => i.id === R.nodeB5);
-    expect(b5.referencedBy).toEqual([{ key: `node:${R.nodeA1}`, label: 'REF_A · #1 Nút gửi', context: expect.stringContaining('@REF_B #5') }]);
+    expect(b5.referencedBy).toEqual([{ key: `node:${R.nodeA1}`, label: 'Nút gửi ·REF_A · #1', context: expect.stringContaining('@REF_B #5') }]);
 
     const c = structured(await call('get_screen_spec', { screenDbId: R.screenC, format: 'json' }));
     expect(c.items.find((i: Json) => i.id === R.nodeC1).references).toEqual([
@@ -97,7 +97,7 @@ test.describe.serial('get_screen_spec refs', () => {
 
   test('markdown prints the same relations', async () => {
     const md = text(await call('get_screen_spec', { screenDbId: R.screenA }));
-    expect(md).toContain(`- References: REF_B · #5 Nút xác nhận \`node:${R.nodeB5}\``);
+    expect(md).toContain(`- References: Nút xác nhận ·REF_B · #5 \`node:${R.nodeB5}\``);
   });
 
   // Review Focus 5: an inbound ref added on ANOTHER screen must not stale this screen's fingerprint.
@@ -126,7 +126,7 @@ test.describe.serial('get_related_specs', () => {
 
   test('returns depth-1 neighbours both ways with their content and links', async () => {
     const r = structured(await call('get_related_specs', { projectId: R.projectId, target: { kind: 'node', id: R.nodeB5 } }));
-    expect(r.target).toMatchObject({ key: `node:${R.nodeB5}`, label: 'REF_B · #5 Nút xác nhận' });
+    expect(r.target).toMatchObject({ key: `node:${R.nodeB5}`, label: 'Nút xác nhận ·REF_B · #5' });
     expect(r.edges.map((e: Json) => `${e.from}>${e.to}@${e.depth}${e.direction}`).sort()).toEqual(
       [`node:${R.nodeA1}>node:${R.nodeB5}@1in`, `node:${R.nodeC2}>node:${R.nodeB5}@1in`].sort(),
     );

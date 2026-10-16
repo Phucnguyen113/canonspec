@@ -232,7 +232,8 @@ export function formatRefTargetLabel(
   languages: readonly string[],
 ): string {
   const name = typeof target.name === 'string' ? target.name : resolveName(target.name, language, languages);
-  return `${target.prefix} ${name}`.trim();
+  // Name first: a reader scans for the name, the code is a tail. The code hugs the "·" on purpose.
+  return target.prefix ? `${name} ·${target.prefix}` : name;
 }
 
 // ---- index -------------------------------------------------------------------------------
@@ -303,7 +304,7 @@ function describeIn(index: TargetIndex, languages: readonly string[], key: RefKe
     const design = index.designs.get(id);
     const screen = design && index.screens.get(design.screenId);
     if (!design || !screen) return null;
-    return finish({ prefix: `${screen.code} ·`, name: design.label, ...screenFields(screen), exported: screen.hasDesign });
+    return finish({ prefix: screen.code, name: design.label, ...screenFields(screen), exported: screen.hasDesign });
   }
   if (kind === 'flow') {
     const flow = index.flow.get(id);

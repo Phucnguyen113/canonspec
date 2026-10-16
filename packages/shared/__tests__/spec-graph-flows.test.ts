@@ -24,10 +24,10 @@ describe('flow and actor refs', () => {
     );
     const incoming = graph.incoming(refKey('screen', 's1'));
     expect(incoming.map((e) => e.from)).toEqual([refKey('flow', 'f1')]);
-    expect(graph.describe(refKey('flow', 'f1'), 'vi')?.label).toBe('FL-01 Order');
+    expect(graph.describe(refKey('flow', 'f1'), 'vi')?.label).toBe('Order ·FL-01');
     const rows = backlinksOf(graph, incoming, 'vi');
     expect(rows).toHaveLength(1);
-    expect(rows[0].from.label).toBe('FL-01 Order');
+    expect(rows[0].from.label).toBe('Order ·FL-01');
     expect(rows[0].context).toContain('go to');
   });
 

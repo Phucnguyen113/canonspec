@@ -402,7 +402,7 @@ describe('buildBundle: refs', () => {
       lang: 'vi',
       refs: { graph: loaded.graph, languages: loaded.input.languages, audience: 'team', hrefFor: () => undefined },
     });
-    expect(bundle.refs?.targets[`shared:${shared.id}`].label.vi).toBe('CS-09 Bí mật nội bộ');
+    expect(bundle.refs?.targets[`shared:${shared.id}`].label.vi).toBe('Bí mật nội bộ ·CS-09');
   });
 
   it('scrubs shared-spec labels out of a screen-scoped logic item', async () => {

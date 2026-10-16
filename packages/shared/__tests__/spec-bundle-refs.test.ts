@@ -38,14 +38,14 @@ describe('buildSpecBundleRefs', () => {
     const refs = buildSpecBundleRefs({ graph, languages: ['vi', 'en'], audience: 'team', hrefFor, screenId: 'sA', texts: [aLogic], bundleNodeIds: ['a1'] })!;
     expect(refs.targets['node:b5']).toEqual({
       kind: 'node',
-      label: { vi: 'Ad_B · #5 Nút', en: 'Ad_B · #5 Button' },
+      label: { vi: 'Nút ·Ad_B · #5', en: 'Button ·Ad_B · #5' },
       broken: false,
       exported: true,
       screenId: 'sB',
       href: './Ad_B.html?item=b5',
     });
     expect(refs.targets['node:gone']).toEqual({ kind: 'node', label: { vi: 'cũ', en: 'cũ' }, broken: true, exported: false });
-    expect(refs.targets['shared:cs']).toMatchObject({ kind: 'shared', label: { vi: 'CS-03 Múi giờ', en: 'CS-03 Múi giờ' }, sharedLogic: data.sharedSpecs[0].logic });
+    expect(refs.targets['shared:cs']).toMatchObject({ kind: 'shared', label: { vi: 'Múi giờ ·CS-03', en: 'Múi giờ ·CS-03' }, sharedLogic: data.sharedSpecs[0].logic });
   });
 
   it('lists only exported sources as backlinks, expanding a shared-spec source to its consumers', () => {
