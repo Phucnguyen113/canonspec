@@ -1,0 +1,24 @@
+// Per-item code shown on the canvas and in lists. Business rules (specScope='screen') carry a
+// per-screen number `BR-n`; nodes keep their badge `#n`. Pure: callers pass the row fields in.
+
+export interface ItemCodeInput {
+  specScope: string;
+  badge: number;
+  ruleNumber?: number | null;
+}
+
+// `BR-?` is the state of a rule row not yet numbered by the migration. It must never fall back to
+// a `BL-` prefix, which is the retired scheme.
+export function itemCodeLabel(item: ItemCodeInput): string {
+  if (item.specScope !== 'screen') return `#${item.badge}`;
+  return item.ruleNumber == null ? 'BR-?' : `BR-${item.ruleNumber}`;
+}
+
+// Only a whole query of `BR`, an optional `-` or space, then digits. A rule code glued to other
+// text (`ABR-6`, `BR-6x`) is not a rule code, so search does not treat it as one.
+const RULE_CODE_QUERY = /^br[-\s]?(\d+)$/i;
+
+export function parseRuleCodeQuery(query: string): number | null {
+  const match = RULE_CODE_QUERY.exec(query.trim());
+  return match ? Number(match[1]) : null;
+}
