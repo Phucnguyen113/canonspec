@@ -117,19 +117,20 @@ test('audit_spec offers both a file and the codebase as the other side', async (
   expect(text).toContain('CODEBASE');
 });
 
-test('the prompt surface is exactly the five workflow commands', async () => {
+test('the prompt surface is exactly the six workflow commands', async () => {
   const { prompts } = await client.listPrompts();
   expect(prompts.map((prompt) => prompt.name).sort()).toEqual([
     'anchor_items',
     'audit_spec',
+    'draft_acceptance_criteria',
     'find_shared_spec',
     'import_spec',
     'verify_anchors',
   ]);
   for (const prompt of prompts) {
     expect(prompt.description ?? '').not.toBe('');
-    expect(prompt.arguments).toHaveLength(1);
     expect(prompt.arguments?.[0]).toEqual(expect.objectContaining({ required: true }));
+    expect(prompt.arguments).toHaveLength(prompt.name === 'draft_acceptance_criteria' ? 2 : 1);
   }
 });
 
@@ -161,4 +162,16 @@ test('screen workflow prompts tell the agent to check related specs before answe
   for (const name of ['import_spec', 'verify_anchors', 'audit_spec', 'anchor_items']) {
     expect(await promptText(name, { screen: 'SCREEN_001' })).toContain('get_related_specs');
   }
+});
+
+test('draft_acceptance_criteria is listed with an optional rules argument and names no spec write tool', async () => {
+  const { prompts } = await client.listPrompts();
+  const found = prompts.find((prompt) => prompt.name === 'draft_acceptance_criteria');
+  expect(found?.arguments).toEqual([
+    expect.objectContaining({ name: 'screen', required: true }),
+    expect.objectContaining({ name: 'rules', required: false }),
+  ]);
+  const text = await promptText('draft_acceptance_criteria', { screen: 'SCREEN_001' });
+  expect(text).toContain('create_acceptance_criteria');
+  expect(WRITE_TOOL_NAMES.filter((tool) => text.includes(tool))).toEqual([]);
 });

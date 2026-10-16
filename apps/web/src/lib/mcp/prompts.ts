@@ -30,6 +30,17 @@ const screenArgsSchema = z.object({
     .describe('The screen to work on: its name, its code (e.g. SCREEN_001), or a screenDbId.'),
 });
 
+const draftAcArgsSchema = z.object({
+  screen: screenArgsSchema.shape.screen,
+  rules: z
+    .string()
+    .optional()
+    .describe(
+      'Optional free text naming the rules to cover: rule codes (BR-1, BR-3) or names. ' +
+        'Omit it to cover every rule that has no acceptance criterion yet.',
+    ),
+});
+
 const projectArgsSchema = z.object({
   project: z.string().min(1).describe('The project to search: its name, or a project id.'),
 });
@@ -296,6 +307,68 @@ function anchorItemsScript(screen: string): string {
   ].join('\n');
 }
 
+const DRAFT_AC_DESCRIPTION =
+  'Draft acceptance criteria (Given / When / Then) for a screen\'s business rules, boundary by ' +
+  'boundary, plus a named-data fixture. Writes criteria (always as "suggested"; a human ' +
+  'confirms them in the UI). Does not touch the spec itself.';
+
+// Names the AC write tools on purpose (it is a write script) and NEVER a spec write tool: the
+// spec is not this script's to change, and prompts.test.ts pins that.
+export function draftAcScript(screen: string, rules?: string): string {
+  const which = rules?.trim()
+    ? 'Cover exactly these rules: ' +
+      rules.trim() +
+      ' (rule codes or names; match them against the rules in `get_screen_spec`).'
+    : 'No rules were named, so cover every rule in `uncoveredRules` from `list_acceptance_criteria`.';
+  return [
+    'You are drafting acceptance criteria (AC) for screen "' + screen + '" in X-Frame-Spec,',
+    'through the spec-tool MCP server.',
+    '',
+    'Ground rules for every step:',
+    NEVER_INVENT_IDS,
+    "- Write in the project's primary language (the first entry of `languages` from",
+    '  `list_projects`). Every AC field -- `given`, `when`, `then` -- and the fixture use it.',
+    '- Every AC you create lands `status: "suggested"`; editing a confirmed one sends it back to',
+    '  `suggested`. There is no tool to confirm one: a human confirms AC in the UI.',
+    '- You cannot delete a confirmed AC. Do not try.',
+    '- If my API key\'s role is `reviewer`, the write steps are refused by design. Report that;',
+    '  do not look for a way around it.',
+    '- Writing convention for rule references: a sentence must read fine with every code removed.',
+    '  Câu phải tự đọc hiểu khi xoá hết mã. Mã là trích dẫn cuối câu.',
+    '  ❌ `User → UI-7, BR-2`',
+    '  ✅ `User không thấy nút thêm [@Không có quyền thêm ·BR-2](spec:node/<id>)`',
+    '  Tham chiếu quy tắc bằng `@` (theo id), không gõ tay `BR-n`: write the rule as a ref',
+    "  `[@<rule name> ·BR-n](spec:node/<id>)` with the rule's id from `get_screen_spec`.",
+    '',
+    'Steps:',
+    resolveScreenStep(screen),
+    '2. Read `get_screen_spec({ screenDbId, format: "json" })` and `list_acceptance_criteria`',
+    '   for that screen. Note the rules (id, code, name, limits), the existing AC and the',
+    '   current fixture.',
+    '3. No fixture yet? Propose one and write it with `set_screen_fixture` BEFORE any AC:',
+    '   a persona / role, a fixed "today" date, and sample data with real names (not "user A").',
+    '   Show it to me as you write it. If a fixture exists, reuse its names and dates as they are.',
+    '4. ' + which,
+    '   For each rule, write AC by boundary: just before the threshold, exactly on it, just',
+    '   after it; empty; over the limit; wrong permission. Only the boundaries that rule really',
+    '   has -- do not pad a rule with cases it cannot produce.',
+    '5. Each AC checks ONE behaviour. `given` uses concrete data from the fixture ("Lan, signed',
+    '   in as editor, with 3 items in the cart"), never "valid data". Set `verify` to `"auto"`',
+    '   when a test can check it, `"manual"` when a person must.',
+    '6. Set `targetIds` to the node ids the AC is about (rule and items on this screen only; ids',
+    '   from `get_screen_spec`). In the text, refer to a rule with the ref form above, never a',
+    '   hand-typed `BR-n`. Set `sectionId` when a section fits.',
+    '7. Do not create an AC that repeats one already in `list_acceptance_criteria` -- compare',
+    '   the content, not just the code. Then send the new ones with',
+    '   `create_acceptance_criteria` in batches of at most 50 (more is refused and nothing is',
+    '   written). A bad item fails the whole batch: fix it and resend.',
+    '8. Finish with: how many AC you created, which rules they cover, which rules you skipped',
+    '   and why, and that all of them are `suggested` until I confirm them in the UI.',
+    '   To correct one you wrote, use `update_acceptance_criterion`; to remove one that is still',
+    '   `suggested`, use `delete_acceptance_criterion`.',
+  ].join('\n');
+}
+
 // `actor` là mới (2026-09-08-usage-analytics). Comment trong route.ts từng nói prompt không
 // nhận actor vì chúng là script tĩnh, không phải dữ liệu -- điều đó vẫn đúng về NỘI DUNG
 // prompt (không lời gọi nào dưới đây đọc actor để quyết định trả về gì), nhưng để biết AI gọi
@@ -365,6 +438,18 @@ export function registerMcpPrompts(server: McpServer, actor: SessionUser): void 
     async ({ screen }) => {
       await recordPrompt('anchor_items');
       return scriptMessage(anchorItemsScript(screen));
+    },
+  );
+  server.registerPrompt(
+    'draft_acceptance_criteria',
+    {
+      title: 'Draft acceptance criteria for a screen',
+      description: DRAFT_AC_DESCRIPTION,
+      argsSchema: draftAcArgsSchema,
+    },
+    async ({ screen, rules }) => {
+      await recordPrompt('draft_acceptance_criteria');
+      return scriptMessage(draftAcScript(screen, rules));
     },
   );
 }

@@ -59,6 +59,7 @@ export const MCP_PROMPT_NAMES = [
   'verify_anchors',
   'audit_spec',
   'anchor_items',
+  'draft_acceptance_criteria',
 ] as const;
 
 /** Route handlers under app/api/plugin (the Figma plugin's API, 2026-10-02-figma-plugin-sync).
