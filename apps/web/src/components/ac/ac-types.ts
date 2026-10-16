@@ -70,6 +70,7 @@ export type AcLabels = {
   fixtureCancel: string;
   fixturePlaceholder: string;
   errConflict: string;
+  errFixtureConflict: string;
   reload: string;
   errTarget: string;
   errEmpty: string;

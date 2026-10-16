@@ -100,6 +100,17 @@ export function expectedStamp(openedWith: string | undefined, current: string): 
   return openedWith ?? current;
 }
 
+type FixtureCopy = { body: string; updatedAt: string };
+
+/** The fixture an editor should open on: the copy this editor just saved wins until the
+ * refreshed prop catches up, so reopening right after a save never conflicts with itself.
+ * ISO stamps from the same clock compare correctly as strings. */
+export function latestFixture(prop: FixtureCopy | null, saved: FixtureCopy | null): FixtureCopy | null {
+  if (!prop) return saved;
+  if (!saved) return prop;
+  return saved.updatedAt > prop.updatedAt ? saved : prop;
+}
+
 export type AcNodeOption = { id: string; code: string; name: string; isRule: boolean };
 
 /** Target choices from the screen's own nodes: rules first, then items; name-first label plus

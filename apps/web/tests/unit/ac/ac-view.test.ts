@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { acErrorMessage, expectedStamp, targetOptions, acPermissions, applyAcFilter, groupAcBySection, insertRefAt, parseAcFilter } from '@/lib/ac/ac-view';
+import { acErrorMessage, expectedStamp, latestFixture, targetOptions, acPermissions, applyAcFilter, groupAcBySection, insertRefAt, parseAcFilter } from '@/lib/ac/ac-view';
 
 const item = (id: string, over: Partial<{ sectionId: string | null; status: string; verify: string; targetIds: string[] }> = {}) => ({
   id,
@@ -120,5 +120,21 @@ describe('targetOptions', () => {
     expect(targetOptions(nodes, 'br-6').map((o) => o.id)).toEqual(['r1']);
     expect(targetOptions(nodes, 'EMAIL').map((o) => o.id)).toEqual(['r1', 'i2']);
     expect(targetOptions(nodes, '  zzz ')).toEqual([]);
+  });
+});
+
+describe('latestFixture', () => {
+  const older = { body: 'old', updatedAt: '2026-10-16T01:00:00.000Z' };
+  const newer = { body: 'new', updatedAt: '2026-10-16T02:00:00.000Z' };
+  it('prefers the just-saved copy until the refreshed prop catches up', () => {
+    expect(latestFixture(older, newer)).toEqual(newer);
+  });
+  it('prefers the prop once it is newer than what this editor saved', () => {
+    expect(latestFixture(newer, older)).toEqual(newer);
+  });
+  it('handles a missing side', () => {
+    expect(latestFixture(null, newer)).toEqual(newer);
+    expect(latestFixture(older, null)).toEqual(older);
+    expect(latestFixture(null, null)).toBeNull();
   });
 });

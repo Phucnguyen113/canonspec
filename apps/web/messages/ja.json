@@ -1146,6 +1146,7 @@
     "fixtureCancel": "キャンセル",
     "fixturePlaceholder": "共通テストデータ (markdown)",
     "errConflict": "このACは他の場所で変更されました。再読み込みしてください。",
+    "errFixtureConflict": "共通テストデータが他の場所で変更されました。再読み込みして最新版を確認してください。",
     "reload": "再読み込み",
     "errTarget": "ルールは同じ画面のものにしてください。",
     "errEmpty": "前提・操作・期待結果は空にできません。",

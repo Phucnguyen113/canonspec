@@ -202,6 +202,7 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
     fixtureCancel: acT('fixtureCancel'),
     fixturePlaceholder: acT('fixturePlaceholder'),
     errConflict: acT('errConflict'),
+    errFixtureConflict: acT('errFixtureConflict'),
     reload: acT('reload'),
     errTarget: acT('errTarget'),
     errEmpty: acT('errEmpty'),

@@ -1146,6 +1146,7 @@
     "fixtureCancel": "Huỷ",
     "fixturePlaceholder": "Dữ liệu test dùng chung (markdown)",
     "errConflict": "AC vừa được sửa ở nơi khác, tải lại",
+    "errFixtureConflict": "Dữ liệu test dùng chung vừa được sửa ở nơi khác, tải lại để xem bản mới.",
     "reload": "Tải lại",
     "errTarget": "Quy tắc phải thuộc cùng màn hình.",
     "errEmpty": "Điều kiện, Thao tác và Kết quả mong đợi không được để trống.",

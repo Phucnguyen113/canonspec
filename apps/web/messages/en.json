@@ -1146,6 +1146,7 @@
     "fixtureCancel": "Cancel",
     "fixturePlaceholder": "Shared test data (markdown)",
     "errConflict": "This AC was just changed elsewhere. Reload.",
+    "errFixtureConflict": "The shared test data was just changed elsewhere. Reload to see the new version.",
     "reload": "Reload",
     "errTarget": "Rules must belong to this screen.",
     "errEmpty": "Given, When and Then cannot be empty.",
