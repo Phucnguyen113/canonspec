@@ -352,6 +352,10 @@ model Node {
   // `status` is off 'draft', which is their publish gate in place of the confirmed anchor a
   // design item needs.
   specScope      String   @default("node")
+  // Per-screen business-rule number shown as BR-n. Allocated max+1 over every node of the
+  // screen that still holds a number (see spec-write/rule-number.ts). Kept when a rule is
+  // converted back to an on-image item, so converting there and back restores the same BR-n.
+  ruleNumber     Int?
   spec           Spec?
   screen         Screen   @relation(fields: [screenId], references: [id], onDelete: Cascade)
   design         Design?  @relation("NodeAnchorDesign", fields: [designId], references: [id], onDelete: SetNull)
@@ -384,6 +388,7 @@ model Node {
   // hand-authored nodes. Scoped per-design (not per-screen) since two designs can contain
   // the same Figma node id if their frames overlap in the source file.
   @@unique([designId, figmaNodeId])
+  @@unique([screenId, ruleNumber])
   @@index([screenId])
   @@index([designId])
   @@index([sectionId])
