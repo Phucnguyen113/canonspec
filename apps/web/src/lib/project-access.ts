@@ -22,7 +22,7 @@ export class ProjectNotFoundError extends BusinessError {
   }
 }
 
-const TARGET_KEYS = ['projectId', 'screenId', 'designId', 'nodeId', 'sectionId', 'sharedSpecId', 'commentId', 'flowId'] as const;
+const TARGET_KEYS = ['projectId', 'screenId', 'designId', 'nodeId', 'sectionId', 'sharedSpecId', 'commentId', 'flowId', 'acId'] as const;
 type TargetKey = (typeof TARGET_KEYS)[number];
 
 // Exactly one id per target: every other key is `never`, so `{ projectId, nodeId }` does not type-check.
@@ -65,6 +65,9 @@ export async function projectIdOf(target: AccessTarget): Promise<string | null> 
   }
   if ('flowId' in target) {
     return (await prisma.flow.findUnique({ where: { id: target.flowId }, select: { projectId: true } }))?.projectId ?? null;
+  }
+  if ('acId' in target) {
+    return (await prisma.acceptanceCriterion.findUnique({ where: { id: target.acId }, ...viaScreen }))?.screen.projectId ?? null;
   }
   const comment = await prisma.nodeComment.findUnique({
     where: { id: target.commentId },

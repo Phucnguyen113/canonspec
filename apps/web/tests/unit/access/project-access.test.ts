@@ -25,7 +25,8 @@ async function world() {
   const sharedSpec = await prisma.sharedSpec.create({ data: { projectId: project.id, code: 'CS-01', name: 'Rule', logic: f.loc('x') as unknown as object } });
   const author = await f.createTestUser({ grantExisting: false });
   const comment = await prisma.nodeComment.create({ data: { nodeId: node.id, authorId: author.id, body: 'hi' } });
-  return { project, screen, section, design, node, sharedSpec, comment };
+  const ac = await prisma.acceptanceCriterion.create({ data: { screenId: screen.id, number: 1, given: 'g', when: 'w', then: 't', order: 1 } });
+  return { project, screen, section, design, node, sharedSpec, comment, ac };
 }
 
 describe('projectIdOf', () => {
@@ -41,6 +42,7 @@ describe('projectIdOf', () => {
       { sectionId: w.section.id },
       { sharedSpecId: w.sharedSpec.id },
       { commentId: w.comment.id },
+      { acId: w.ac.id },
     ]) {
       expect(await access.projectIdOf(target)).toBe(w.project.id);
     }
@@ -49,6 +51,7 @@ describe('projectIdOf', () => {
   it('returns null for an id that does not exist', async () => {
     expect(await access.projectIdOf({ nodeId: 'nope' })).toBeNull();
     expect(await access.projectIdOf({ projectId: 'nope' })).toBeNull();
+    expect(await access.projectIdOf({ acId: 'nope' })).toBeNull();
   });
 });
 
@@ -142,5 +145,38 @@ describe('accessibleProjectIds', () => {
     expect(await access.accessibleProjectIds(f.actorFor(await f.createTestUser({ role: 'admin' })))).toBe('all');
     expect(access.projectWhere('all')).toEqual({});
     expect(access.projectWhere([a.id])).toEqual({ id: { in: [a.id] } });
+  });
+});
+
+describe('acId target', () => {
+  beforeEach(async () => {
+    sessionRef.current = null;
+    await resetUnitTestDb();
+  });
+
+  it('tryAuthorize: editor ok, reviewer forbidden, unknown id not found', async () => {
+    const w = await world();
+    const editor = await f.createTestUser({ grantExisting: false });
+    await f.grantProject(editor.id, w.project.id, ['editor']);
+    const reviewer = await f.createTestUser({ grantExisting: false });
+    await f.grantProject(reviewer.id, w.project.id, ['reviewer']);
+
+    sessionRef.current = { id: editor.id, role: editor.role, githubLogin: null };
+    expect((await access.tryAuthorize({ acId: w.ac.id }, ['editor'])).ok).toBe(true);
+    const missing = await access.tryAuthorize({ acId: 'nope' }, ['editor']);
+    expect(missing).toEqual({ ok: false, error: NOT_FOUND_ERROR });
+
+    sessionRef.current = { id: reviewer.id, role: reviewer.role, githubLogin: null };
+    expect((await access.tryAuthorize({ acId: w.ac.id }, ['editor'])).ok).toBe(false);
+    expect((await access.tryAuthorize({ acId: w.ac.id })).ok).toBe(true);
+  });
+
+  it('mcpAuthorize resolves acId', async () => {
+    const w = await world();
+    const editor = await f.createTestUser({ grantExisting: false });
+    await f.grantProject(editor.id, w.project.id, ['editor']);
+    const { mcpAuthorize } = await import('@/lib/mcp/authorize');
+    expect((await mcpAuthorize(f.actorFor(editor), { acId: w.ac.id }, ['editor'])).ok).toBe(true);
+    expect((await mcpAuthorize(f.actorFor(editor), { acId: 'nope' }, ['editor'])).ok).toBe(false);
   });
 });

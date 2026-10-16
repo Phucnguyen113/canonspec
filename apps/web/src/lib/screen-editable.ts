@@ -41,7 +41,10 @@ export class ScreenLockedError extends Error {
   }
 }
 
-export async function assertScreenEditable(tx: PrismaTx, screenId: string): Promise<void> {
+/** Takes the Screen row lock (held until this transaction ends) and returns the status, without
+ * judging it. For writers that must serialize against the review gate but stay allowed on an
+ * approved screen (acceptance criteria, fixtures). */
+export async function lockScreen(tx: PrismaTx, screenId: string): Promise<{ status: string }> {
   const rows = await tx.$queryRaw<{ status: string }[]>`
     SELECT status FROM "Screen" WHERE id = ${screenId} FOR UPDATE
   `;
@@ -51,5 +54,10 @@ export async function assertScreenEditable(tx: PrismaTx, screenId: string): Prom
   // findUniqueOrThrow to fall back on, so this stays explicit rather than silently
   // continuing with `screen` undefined.
   if (!screen) throw new Error(`Screen ${screenId} not found`);
+  return screen;
+}
+
+export async function assertScreenEditable(tx: PrismaTx, screenId: string): Promise<void> {
+  const screen = await lockScreen(tx, screenId);
   if (screen.status === 'approved') throw new ScreenLockedError();
 }
