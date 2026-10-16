@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/lib/prisma';
-import { acCountsByNode, acSummaryForScreen, listAcCore } from '@/lib/ac/ac-read-core';
+import { acCountsByNode, acPreviewByNode, acSummaryForScreen, listAcCore } from '@/lib/ac/ac-read-core';
 import { AC_CONFLICT } from '@/lib/ac/ac-errors';
 import { createAcCore, moveAcCore, setFixtureCore, updateAcCore, type AcAuthor } from '@/lib/ac/ac-write-core';
 import { createTestNode, createTestProject, createTestScreen, createTestSection, createTestUser } from '../support/fixtures';
@@ -189,5 +189,26 @@ describe('moveAcCore', () => {
     const a = await make(ui, screen.id);
     const r = await moveAcCore(ui, a, { sectionId: s.id }, '2000-01-01T00:00:00.000Z');
     expect(!r.success && r.error).toBe(AC_CONFLICT);
+  });
+});
+
+describe('acPreviewByNode', () => {
+  beforeEach(resetUnitTestDb);
+
+  it('caps at 5 per node in list order, omits nodes without AC, truncates then', async () => {
+    const { screen, ui } = await setup();
+    const n1 = await createTestNode(screen.id, { specScope: 'screen', ruleNumber: 1, badgeNumber: 1 });
+    const n2 = await createTestNode(screen.id, { specScope: 'screen', ruleNumber: 2, badgeNumber: 2 });
+    const ids: string[] = [];
+    for (let i = 0; i < 7; i++) ids.push(await make(ui, screen.id, { targetIds: [n1.id], then: i === 0 ? 'x'.repeat(100) : `t${i}` }));
+    const m = await acPreviewByNode(screen.id);
+    expect(m.has(n2.id)).toBe(false);
+    const list = m.get(n1.id)!;
+    expect(list).toHaveLength(5);
+    expect(list.map((p) => p.then).slice(1)).toEqual(['t1', 't2', 't3', 't4']);
+    expect(list[0].then).toBe('x'.repeat(80) + '…');
+    expect(list[0].code).toMatch(/^AC-\d+$/);
+    expect((await acCountsByNode(screen.id)).get(n1.id)).toBe(7);
+    expect(ids).toHaveLength(7);
   });
 });

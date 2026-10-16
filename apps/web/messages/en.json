@@ -1083,6 +1083,9 @@
     "stepOf": "Step {n}/{total}"
   },
   "AcceptanceCriteria": {
+    "forNodeTitle": "AC covering this item",
+    "forNodeViewAll": "View all ({n})",
+    "forNodeNone": "No AC yet",
     "tabBoard": "Items board",
     "tabAc": "Acceptance criteria",
     "tabsLabel": "View",

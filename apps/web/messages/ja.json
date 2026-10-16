@@ -1083,6 +1083,9 @@
     "stepOf": "ステップ {n}/{total}"
   },
   "AcceptanceCriteria": {
+    "forNodeTitle": "この項目の受入基準",
+    "forNodeViewAll": "すべて表示 ({n})",
+    "forNodeNone": "受入基準はまだありません",
     "tabBoard": "項目ボード",
     "tabAc": "受入基準",
     "tabsLabel": "表示",

@@ -18,7 +18,7 @@ import { ScreenBacklinksButton } from '@/components/screen-backlinks-button';
 import { recordPageView } from '@/lib/usage/record';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
 import { shortDesignLabels } from '@/lib/design-labels';
-import { listAcCore } from '@/lib/ac/ac-read-core';
+import { acCountsByNode, acPreviewByNode, listAcCore } from '@/lib/ac/ac-read-core';
 import { acPermissions, applyAcFilter, parseAcFilter } from '@/lib/ac/ac-view';
 import { AcPanel } from '@/components/ac/ac-panel';
 import type { AcLabels } from '@/components/ac/ac-types';
@@ -135,6 +135,14 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
   const keepDesign = requestedDesignId ? `design=${encodeURIComponent(requestedDesignId)}` : '';
   const boardHref = keepDesign ? `${curateHref}?${keepDesign}` : curateHref;
   const acBaseHref = `${curateHref}?tab=ac${keepDesign ? `&${keepDesign}` : ''}`;
+  const [acCounts, acPreviews] = isBoard
+    ? await Promise.all([acCountsByNode(screen.id), acPreviewByNode(screen.id)])
+    : [new Map<string, number>(), new Map<string, { code: string; then: string }[]>()];
+  const acForNode = {
+    labels: { title: acT('forNodeTitle'), then: acT('then'), viewAll: acT.raw('forNodeViewAll') as string, none: acT('forNodeNone') },
+    acHref: acBaseHref,
+    byNode: Object.fromEntries([...acCounts].map(([id, count]) => [id, { count, preview: acPreviews.get(id) ?? [] }])),
+  };
   const acData = tab === 'ac' ? await listAcCore(screen.id) : null;
   const acFilter = parseAcFilter(
     new URLSearchParams(Object.entries(query).flatMap(([k, v]) => (typeof v === 'string' ? [[k, v] as [string, string]] : []))),
@@ -362,6 +370,7 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
             locPreviewLabels={{ fallbackNote: sharedSpecT.raw('fallbackNote'), empty: sharedSpecT('emptyText') }}
             primaryLanguage={screen.project.primaryLanguage}
             initialItems={boardNodes.map(toNodeDTO)}
+            acForNode={acForNode}
             candidates={(snapshot?.candidates ?? []).map(toCandidateDTO)}
             initialSections={screen.sections.map(toSectionDTO)}
             initialSpecs={specsByNodeId}

@@ -43,6 +43,7 @@ import type { NodeDTO, NodeStatus, SectionDTO, SpecDetailDTO } from '@/lib/node-
 import type { CandidateDTO } from '@/lib/candidate-dto';
 import type { NodeCommentDTO } from '@/lib/review-dto';
 import type { LocPreviewLabels } from '@/components/loc-preview';
+import type { AcForNodeData } from '@/components/ac/ac-for-node';
 import { SpecFormModal, type NewSectionValues } from '@/components/spec-form-modal';
 import type { CommentThreadLabels } from '@/components/comment-thread';
 import type { SpecHistoryLabels } from '@/components/spec-history';
@@ -228,6 +229,7 @@ export function AuthoringBoard({
   commentLabels,
   historyLabels,
   sharedSpecLabels,
+  acForNode,
 }: {
   screenId: string;
   projectId: string;
@@ -268,6 +270,8 @@ export function AuthoringBoard({
   historyLabels: SpecHistoryLabels;
   // SharedSpec link/unlink/edit (Phase 5, 2026-08-29-shared-spec-reuse).
   sharedSpecLabels: SharedSpecLabels;
+  // Digest of the ACs targeting each item, for the spec panel (plain object, not a Map).
+  acForNode: AcForNodeData;
 }) {
   const [items, setItems] = useState(initialItems);
   const [sections, setSections] = useState(initialSections);
@@ -1848,6 +1852,7 @@ export function AuthoringBoard({
       )}
 
       <SpecFormModal
+        acForNode={acForNode}
         labels={labels}
         locale={locale}
         specLanguages={specLanguages}

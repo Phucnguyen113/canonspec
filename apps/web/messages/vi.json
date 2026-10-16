@@ -1083,6 +1083,9 @@
     "stepOf": "Bước {n}/{total}"
   },
   "AcceptanceCriteria": {
+    "forNodeTitle": "AC kiểm mục này",
+    "forNodeViewAll": "Xem tất cả ({n})",
+    "forNodeNone": "Chưa có AC",
     "tabBoard": "Bảng item",
     "tabAc": "Tiêu chí nghiệm thu",
     "tabsLabel": "Chế độ xem",

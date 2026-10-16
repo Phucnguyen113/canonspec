@@ -3,7 +3,7 @@
 // Nodes (uncoveredRules enforces scope/include).
 import 'server-only';
 import { prisma } from '@/lib/prisma';
-import { itemCodeLabel, uncoveredRules, type LocMap } from '@screen-spec/shared';
+import { acCode, itemCodeLabel, stripRefMarkdown, uncoveredRules, type LocMap } from '@screen-spec/shared';
 import { toDTO, withTargets, type AcDTO } from './ac-write-core';
 
 type RuleRef = { id: string; code: string; name: LocMap };
@@ -31,6 +31,13 @@ async function uncovered(screenId: string): Promise<RuleRef[]> {
   return uncoveredRules(nodes, new Set(targeted.map((t) => t.nodeId))).map(ref);
 }
 
+// Section order, then `order`, then number; ACs without (or with a deleted) section last.
+function sortAc<T extends { sectionId: string | null; order: number; number: number }>(rows: T[], sections: { id: string }[]): T[] {
+  const rank = new Map(sections.map((s, i) => [s.id, i]));
+  const key = (sid: string | null) => (sid && rank.has(sid) ? rank.get(sid)! : Number.MAX_SAFE_INTEGER);
+  return [...rows].sort((a, b) => key(a.sectionId) - key(b.sectionId) || a.order - b.order || a.number - b.number);
+}
+
 export async function listAcCore(
   screenId: string,
   filter?: { nodeId?: string; status?: 'suggested' | 'confirmed' },
@@ -49,10 +56,8 @@ export async function listAcCore(
     prisma.node.findMany({ where: { screenId }, select: nodeSelect }),
     uncovered(screenId),
   ]);
-  const rank = new Map(sections.map((s, i) => [s.id, i]));
-  const key = (sid: string | null) => (sid && rank.has(sid) ? rank.get(sid)! : Number.MAX_SAFE_INTEGER);
+  const sorted = sortAc(rows, sections);
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const sorted = [...rows].sort((a, b) => key(a.sectionId) - key(b.sectionId) || a.order - b.order || a.number - b.number);
   const items = sorted.map((r) => ({
     ...toDTO(r),
     targets: r.targets.flatMap((t) => (byId.has(t.nodeId) ? [ref(byId.get(t.nodeId)!)] : [])),
@@ -81,4 +86,27 @@ export async function acSummaryForScreen(screenId: string): Promise<{ total: num
 export async function acCountsByNode(screenId: string): Promise<Map<string, number>> {
   const rows = await prisma.acceptanceCriterionTarget.groupBy({ by: ['nodeId'], where: { ac: { screenId } }, _count: { _all: true } });
   return new Map(rows.map((r) => [r.nodeId, r._count._all]));
+}
+
+const PREVIEW_THEN_MAX = 80;
+const truncate = (s: string) => {
+  const cps = [...s];
+  return cps.length > PREVIEW_THEN_MAX ? `${cps.slice(0, PREVIEW_THEN_MAX).join('')}…` : s;
+};
+
+/** First `limit` ACs per target node, in the AC tab's order; nodes without AC have no key. */
+export async function acPreviewByNode(screenId: string, limit = 5): Promise<Map<string, { code: string; then: string }[]>> {
+  const [rows, sections] = await Promise.all([
+    prisma.acceptanceCriterion.findMany({ where: { screenId }, include: withTargets }),
+    prisma.section.findMany({ where: { screenId }, select: { id: true, order: true }, orderBy: [{ order: 'asc' }, { id: 'asc' }] }),
+  ]);
+  const out = new Map<string, { code: string; then: string }[]>();
+  for (const r of sortAc(rows, sections)) {
+    const entry = { code: acCode(r.number), then: truncate(stripRefMarkdown(r.then).replace(/\s+/g, ' ').trim()) };
+    for (const t of r.targets) {
+      const list = out.get(t.nodeId) ?? [];
+      if (list.length < limit) out.set(t.nodeId, [...list, entry]);
+    }
+  }
+  return out;
 }
