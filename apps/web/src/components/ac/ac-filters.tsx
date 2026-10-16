@@ -10,12 +10,15 @@ export function AcFilters({
   filter,
   sections,
   rules,
+  extraNode,
   lang,
   labels,
 }: {
   filter: AcFilter;
   sections: { id: string; label: string }[];
   rules: AcRuleRef[];
+  /** The filtered node when it is not a rule (an item, via the spec panel's "View all"). */
+  extraNode?: { id: string; label: string } | null;
   lang: string;
   labels: AcLabels;
 }) {
@@ -54,7 +57,10 @@ export function AcFilters({
   return (
     <div className="flex flex-wrap items-end gap-3">
       {select('section', labels.filterSection, filter.sectionId, [[NO_SECTION_FILTER, labels.noSection], ...sections.map((s): [string, string] => [s.id, s.label])])}
-      {select('nodeId', labels.filterRule, filter.nodeId, rules.map((r): [string, string] => [r.id, `${locTextOrAny(r.name, lang) || r.code} (${r.code})`]))}
+      {select('nodeId', labels.filterRule, filter.nodeId, [
+        ...rules.map((r): [string, string] => [r.id, `${locTextOrAny(r.name, lang) || r.code} (${r.code})`]),
+        ...(extraNode && !rules.some((r) => r.id === extraNode.id) ? [[extraNode.id, extraNode.label] as [string, string]] : []),
+      ])}
       {select('status', labels.filterStatus, filter.status, [['suggested', labels.statusSuggested], ['confirmed', labels.statusConfirmed]])}
       {select('verify', labels.filterVerify, filter.verify, [['auto', labels.verifyAuto], ['manual', labels.verifyManual]])}
       {active && (

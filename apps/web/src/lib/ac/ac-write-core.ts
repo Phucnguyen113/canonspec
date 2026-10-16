@@ -42,6 +42,8 @@ export type AcDTO = {
 };
 
 const MAX_BATCH = 50;
+const MAX_FIELD = 4000;
+const MAX_FIXTURE = 20000;
 
 type AcRow = {
   id: string;
@@ -95,6 +97,7 @@ function trimFields<T extends { given?: string; when?: string; then?: string }>(
     if (out[k] === undefined) continue;
     const v = out[k]!.trim();
     if (!v) throw new BusinessError(AC_EMPTY_FIELD);
+    if (v.length > MAX_FIELD) throw new BusinessError(AC_INVALID_INPUT);
     out[k] = v as T[typeof k];
   }
   return out;
@@ -196,10 +199,16 @@ export async function updateAcCore(
         sectionId: p.sectionId === undefined ? cur.sectionId : p.sectionId,
         status,
       };
+      // A section change appends to the end of the screen's order, like moveAcCore.
+      const sectionChanged = next.sectionId !== cur.sectionId;
+      const order = sectionChanged
+        ? ((await tx.acceptanceCriterion.aggregate({ where: { screenId: cur.screenId }, _max: { order: true } }))._max.order ?? -1) + 1
+        : cur.order;
       const row = await tx.acceptanceCriterion.update({
         where: { id },
         data: {
           ...next,
+          order,
           ...(targetIds ? { targets: { deleteMany: {}, create: targetIds.map((nodeId) => ({ nodeId })) } } : {}),
         },
         include: withTargets,
@@ -267,6 +276,7 @@ export async function setFixtureCore(
   expectedUpdatedAt: string | null,
 ): Promise<ActionResult<{ updatedAt: string }>> {
   try {
+    if (body.length > MAX_FIXTURE) throw new BusinessError(AC_INVALID_INPUT);
     const row = await prisma.$transaction(async (tx) => {
       await lockScreen(tx, screenId);
       const cur = await tx.screenFixture.findUnique({ where: { screenId }, select: { updatedAt: true } });

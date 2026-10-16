@@ -113,12 +113,13 @@ export function AcPanel({
   }
 
   // The filtered section (if a real one) and rule become the new AC's defaults.
+  const filteredNode = filter.nodeId ? nodes.find((n) => n.id === filter.nodeId) : undefined;
   function openNewForm() {
-    const rule = filter.nodeId ? allRules.find((r) => r.id === filter.nodeId) : undefined;
+    const node = filteredNode;
     setEditingId(null);
     setNewForm({
       sectionId: filter.sectionId && filter.sectionId !== NO_SECTION_FILTER ? filter.sectionId : null,
-      targets: rule ? [{ id: rule.id, label: `${locTextOrAny(rule.name, lang)} ${rule.code}`.trim() }] : [],
+      targets: node ? [{ id: node.id, label: `${node.name} ${node.code}`.trim() }] : [],
     });
   }
 
@@ -156,7 +157,7 @@ export function AcPanel({
         </label>
       </div>
 
-      <AcFilters filter={filter} sections={sections} rules={allRules} lang={lang} labels={labels} />
+      <AcFilters filter={filter} sections={sections} rules={allRules} extraNode={filteredNode ? { id: filteredNode.id, label: `${filteredNode.name} ·${filteredNode.code}`.trim() } : null} lang={lang} labels={labels} />
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
         <span aria-live="polite">

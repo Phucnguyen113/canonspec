@@ -226,6 +226,55 @@ describe('ac-write-core', () => {
     expect(await prisma.screenFixture.count()).toBe(0);
   });
 
+  it('updateAcCore: a section change lands at the end of the screen order', async () => {
+    const { screen, ui } = await setup();
+    const sec = await createTestSection(screen.id);
+    const c = await createAcCore(ui, screen.id, [item(), item(), item()]);
+    if (!c.success) throw new Error('x');
+    const first = await prisma.acceptanceCriterion.findUniqueOrThrow({ where: { id: c.data[0].id } });
+    const r = await updateAcCore(ui, first.id, { sectionId: sec.id }, first.updatedAt.toISOString());
+    expect(r.success).toBe(true);
+    const rows = await prisma.acceptanceCriterion.findMany({ where: { screenId: screen.id } });
+    const moved = rows.find((x) => x.id === first.id)!;
+    expect(moved.sectionId).toBe(sec.id);
+    expect(moved.order).toBe(Math.max(...rows.map((x) => x.order)));
+    expect(rows.filter((x) => x.order === moved.order)).toHaveLength(1);
+  });
+
+  it('updateAcCore: an unchanged sectionId keeps the order', async () => {
+    const { screen, ui } = await setup();
+    const c = await createAcCore(ui, screen.id, [item(), item()]);
+    if (!c.success) throw new Error('x');
+    const first = await prisma.acceptanceCriterion.findUniqueOrThrow({ where: { id: c.data[0].id } });
+    await updateAcCore(ui, first.id, { sectionId: null, then: 'z' }, first.updatedAt.toISOString());
+    expect((await prisma.acceptanceCriterion.findUniqueOrThrow({ where: { id: first.id } })).order).toBe(first.order);
+  });
+
+  describe('length caps', () => {
+    const big = (n: number) => 'x'.repeat(n);
+    it('create: 4001 chars in any of given/when/then -> AC_INVALID_INPUT, nothing written; 4000 ok', async () => {
+      const { screen, ui } = await setup();
+      for (const f of ['given', 'when', 'then']) {
+        expect(await createAcCore(ui, screen.id, [item(), item({ [f]: big(4001) })])).toEqual({ success: false, error: AC_INVALID_INPUT });
+      }
+      expect(await prisma.acceptanceCriterion.count()).toBe(0);
+      expect((await createAcCore(ui, screen.id, [item({ given: big(4000) })])).success).toBe(true);
+    });
+    it('update: over-long field -> AC_INVALID_INPUT', async () => {
+      const { screen, ui } = await setup();
+      const c = await createAcCore(ui, screen.id, [item()]);
+      if (!c.success) throw new Error('x');
+      const row = await prisma.acceptanceCriterion.findUniqueOrThrow({ where: { id: c.data[0].id } });
+      expect(await updateAcCore(ui, row.id, { then: big(4001) }, row.updatedAt.toISOString())).toEqual({ success: false, error: AC_INVALID_INPUT });
+    });
+    it('fixture: 20001 chars -> AC_INVALID_INPUT; 20000 ok', async () => {
+      const { screen, ui } = await setup();
+      expect(await setFixtureCore(ui, screen.id, big(20001), null)).toEqual({ success: false, error: AC_INVALID_INPUT });
+      expect(await prisma.screenFixture.count()).toBe(0);
+      expect((await setFixtureCore(ui, screen.id, big(20000), null)).success).toBe(true);
+    });
+  });
+
   describe('untrusted input validation', () => {
     it('create rejects an invalid verify and writes nothing for the whole batch', async () => {
       const { screen, ui } = await setup();
