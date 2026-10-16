@@ -151,7 +151,7 @@ claude mcp remove spec-test -s user
 
 ## Prompts (slash commands)
 
-Five stored scripts the server hands to a client on request. A prompt reads nothing and writes
+Six stored scripts the server hands to a client on request. A prompt reads nothing and writes
 nothing itself -- it drops a workflow into your conversation as if you had typed it, and the
 model then does the work with the tools below. The scripts encode the parts of this document
 that are easy to skip: check for an existing shared spec before writing a new rule, take the
@@ -165,6 +165,7 @@ exact bbox from Figma instead of measuring pixels, and look at a hand-drawn box 
 | `verify_anchors` | `screen` | Checks the anchors already on a screen and reports drift | No |
 | `audit_spec` | `screen` | Compares a file or your local codebase against the stored spec | No |
 | `find_shared_spec` | `project` | Lists existing shared specs so you reuse one instead of creating a duplicate | No |
+| `draft_acceptance_criteria` | `screen` | Drafts Given/When/Then acceptance criteria for a screen from its rules, as `suggested` | Yes |
 
 The three that write nothing are safe to run at any time, on any screen, as many times as you
 like.
@@ -202,6 +203,24 @@ so **reconnect your session** to see these five. Unlike the bbox and `sharedSpec
 above, this one changes no tool, no schema and no hashed field -- there is **no**
 `contentFingerprint` churn, and a session that never reconnects keeps working exactly as before,
 just without the slash commands.
+
+## Acceptance criteria
+
+Acceptance criteria (AC) are Given / When / Then test scenarios of a screen, with a per-screen code `AC-n`. They are for QA and dev/agents and never reach the exported spec bundle, for either audience. A screen-wide shared fixture ("Dữ liệu test dùng chung") holds the Given part common to all of that screen's AC.
+
+| Tool | Purpose | Role required |
+|---|---|---|
+| `list_acceptance_criteria` | List a screen's AC, its fixture and the rules no AC covers yet (filter by node or status) | any role on the project |
+| `create_acceptance_criteria` | Create AC in a batch | project `editor` |
+| `update_acceptance_criterion` | Patch one AC | project `editor` |
+| `delete_acceptance_criterion` | Delete one AC | project `editor` |
+| `set_screen_fixture` | Set the screen's shared fixture text | project `editor` |
+
+The `draft_acceptance_criteria` prompt (argument: `screen`) walks the model through reading the screen and creating a batch.
+
+- **Agent-created AC are always `suggested`.** A human confirms them in the UI. An agent edit to a `confirmed` AC sends it back to `suggested`, and an agent cannot delete a `confirmed` AC (UI only).
+- **Batches hold at most 50 items.** A larger batch, an empty Given/When/Then, or a target that is not a node of the same screen fails the whole batch and writes nothing.
+- **Not locked by screen approval.** Unlike spec items, AC (and the fixture) can be written on an `approved` screen. They do not use `expectedFingerprint`, and `get_screen_spec`'s AC summary sits outside the fingerprint.
 
 ## Tools Reference
 

@@ -8,6 +8,7 @@ import { prisma } from '@/lib/prisma';
 import { buildBundle, NoDesignError } from '@/lib/build-bundle';
 import { createSpecItemCore, reAnchorSpecItemCore } from '@/lib/spec-write/spec-items-core';
 import { saveSpecDetailCore } from '@/lib/spec-write/spec-detail-core';
+import { createAcCore, setFixtureCore } from '@/lib/ac/ac-write-core';
 import {
   actorFor,
   createTestDesign,
@@ -452,5 +453,36 @@ describe('buildBundle: refs', () => {
     const file = JSON.stringify(bundle);
     expect(file).not.toContain('CS-09');
     expect(file).not.toContain('Bí mật nội bộ');
+  });
+});
+
+// Acceptance criteria and the shared fixture are for QA and agents only. This pins that no
+// code path ever copies them into a SpecBundle, in either audience.
+describe('buildBundle: acceptance criteria never leak', () => {
+  beforeEach(resetUnitTestDb);
+
+  it.each(['team', 'customer'] as const)('keeps AC and fixture text out of the %s bundle', async (audience) => {
+    const user = await createTestUser({ role: 'editor' });
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id, { screenId: 'Ad_AC' });
+    const design = await createTestDesign(screen.id);
+    const node = await createTestNode(screen.id, { designId: design.id, bbox: BBOX, anchorStatus: 'confirmed' });
+    await withSpec(node.id);
+
+    const author = { actorId: user.id, via: 'ui' as const };
+    const created = await createAcCore(author, screen.id, [
+      { given: 'AC_SECRET_GIVEN', when: 'AC_SECRET_WHEN', then: 'AC_SECRET_THEN', targetIds: [node.id] },
+    ]);
+    expect(created.success).toBe(true);
+    expect((await setFixtureCore(author, screen.id, 'AC_SECRET_FIXTURE')).success).toBe(true);
+
+    const loaded = (await loadProjectSpecGraph(project.id))!;
+    const bundle = await buildBundle(screen.id, {
+      lang: 'vi',
+      refs: { graph: loaded.graph, languages: loaded.input.languages, audience, hrefFor: () => undefined },
+    });
+    expect(bundle.nodes.map((n) => n.id)).toEqual([node.id]); // the bundle is real, not empty
+    const file = JSON.stringify(bundle);
+    for (const s of ['AC_SECRET_GIVEN', 'AC_SECRET_WHEN', 'AC_SECRET_THEN', 'AC_SECRET_FIXTURE']) expect(file).not.toContain(s);
   });
 });
