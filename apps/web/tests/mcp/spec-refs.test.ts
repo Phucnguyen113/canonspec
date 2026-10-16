@@ -91,7 +91,7 @@ test.describe.serial('get_screen_spec refs', () => {
 
     const c = structured(await call('get_screen_spec', { screenDbId: R.screenC, format: 'json' }));
     expect(c.items.find((i: Json) => i.id === R.nodeC1).references).toEqual([
-      { key: `screen:${R.screenB}`, label: 'REF_B REF_B', viaShared: `shared:${R.sharedId}` },
+      { key: `screen:${R.screenB}`, label: 'REF_B ·REF_B', viaShared: `shared:${R.sharedId}` },
     ]);
   });
 
