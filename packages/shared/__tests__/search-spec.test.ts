@@ -240,7 +240,12 @@ describe('searchSpecItems by rule code', () => {
     row({ nodeId: 'moved', ruleNumber: 6, specScope: 'node', itemName: { vi: 'Đã chuyển' } }),
   ];
   it('BR-6 returns exactly the BR-6 rule', () => {
-    expect(ok(searchSpecItems(rules, ['BR-6'], OPTS)).hits.map((h) => h.row.nodeId)).toEqual(['r6']);
+    const hits = ok(searchSpecItems(rules, ['BR-6'], OPTS)).hits;
+    expect(hits.map((h) => h.row.nodeId)).toEqual(['r6']);
+    expect(hits[0].matchedTerms).toEqual(['BR-6']);
+    expect(hits[0].matchedFields).toContain('ruleCode');
+    expect(hits[0].snippet).toBe('Hạn thêm');
+    expect(hits[0].snippetLanguage).toBe('vi');
   });
   it('a plain text query behaves as before', () => {
     expect(ok(searchSpecItems(rules, ['hạn thêm'], OPTS)).hits.map((h) => h.row.nodeId)).toEqual(['r6']);

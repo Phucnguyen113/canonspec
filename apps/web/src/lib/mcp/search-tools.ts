@@ -64,7 +64,7 @@ const searchSpecOutputSchema = z.object({
       }),
       section: z.string().nullable(),
       matchedTerms: z.array(z.string()),
-      matchedFields: z.array(z.enum(['itemName', 'logic', 'minMaxDefault', 'section', 'screenName'])),
+      matchedFields: z.array(z.enum(['itemName', 'logic', 'minMaxDefault', 'section', 'screenName', 'ruleCode'])),
       snippet: z.string(),
       snippetLanguage: z.string().optional(),
       url: z.string(),

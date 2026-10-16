@@ -7,14 +7,14 @@ import type { LocMap } from './loc-access';
 import { parseRuleCodeQuery } from './item-code';
 import { normalizeSearchText } from './normalize-logic';
 
-export type SearchField = 'itemName' | 'logic' | 'minMaxDefault' | 'section' | 'screenName';
+export type SearchField = 'itemName' | 'logic' | 'minMaxDefault' | 'section' | 'screenName' | 'ruleCode';
 
 // Display order for matchedFields, and the weight each field contributes per distinct term.
 const FIELD_ORDER: readonly SearchField[] = ['itemName', 'logic', 'minMaxDefault', 'section', 'screenName'];
-const FIELD_WEIGHT: Record<SearchField, number> = { itemName: 3, logic: 2, minMaxDefault: 2, section: 1, screenName: 1 };
+const FIELD_WEIGHT: Record<SearchField, number> = { itemName: 3, logic: 2, minMaxDefault: 2, section: 1, screenName: 1, ruleCode: 0 };
+const RULE_CODE_SCORE = 100;
 // Only these make an item a hit. Screen/section text is shared by every item under it, so a match
 // there alone would return a whole screen's worth of unrelated items.
-const RULE_CODE_SCORE = 100;
 const OWN_FIELDS: ReadonlySet<SearchField> = new Set(['itemName', 'logic', 'minMaxDefault']);
 // Where the snippet is cut from, most informative first.
 const SNIPPET_FIELDS: readonly SearchField[] = ['logic', 'minMaxDefault', 'itemName'];
@@ -211,7 +211,11 @@ export function searchSpecItems<R extends SearchSpecRow>(
     };
   }
 
-  const ruleCodes = new Set(terms.map(parseRuleCodeQuery).filter((n): n is number => n !== null));
+  const ruleCodes = new Map<number, string>();
+  for (const raw of terms) {
+    const n = parseRuleCodeQuery(raw);
+    if (n !== null && !ruleCodes.has(n)) ruleCodes.set(n, raw);
+  }
   const languageOrder = [options.language, ...options.languages.filter((l) => l !== options.language)];
   const hits: SearchSpecHit<R>[] = [];
 
@@ -221,18 +225,21 @@ export function searchSpecItems<R extends SearchSpecRow>(
       logic: locEntries(row.logic, languageOrder, stripMarkdown),
       minMaxDefault: row.constraints.length > 0 ? [entry(row.constraints.join(' · '))] : [],
       section: locEntries(row.sectionName, languageOrder),
+      ruleCode: [],
       screenName: [row.screenName, row.screenDescription ?? ''].filter((t) => t.trim()).map((t) => entry(t)),
     };
 
     let score = 0;
     let ownMatch = false;
+    const matchedTerms = new Set<string>();
+    const matchedFields: SearchField[] = [];
     // `BR-n` is the rule's code, not text in any field: match it by number, above any text match.
     if (row.specScope === 'screen' && row.ruleNumber != null && ruleCodes.has(row.ruleNumber)) {
       score += RULE_CODE_SCORE;
       ownMatch = true;
+      matchedTerms.add(ruleCodes.get(row.ruleNumber)!);
+      matchedFields.push('ruleCode');
     }
-    const matchedTerms = new Set<string>();
-    const matchedFields: SearchField[] = [];
     for (const field of FIELD_ORDER) {
       let fieldMatched = false;
       for (const term of folded) {
@@ -260,6 +267,15 @@ export function searchSpecItems<R extends SearchSpecRow>(
             break search;
           }
         }
+      }
+    }
+
+    // A hit found only by its BR code has no text match: show the item's name instead.
+    if (!snippet && matchedFields.includes('ruleCode')) {
+      const named = fields.itemName.find((e) => e.original.trim());
+      if (named) {
+        snippet = snippetFrom(named.original, '');
+        snippetLanguage = named.language;
       }
     }
 

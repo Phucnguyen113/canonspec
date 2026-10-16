@@ -504,9 +504,10 @@ function fold(value: string): string {
   return normalizeSearchText(value.normalize('NFKC')).replace(/\s+/g, ' ').trim();
 }
 
-// Coarse targets before items on an equal match: a screen code prefixes every item label on that
-// screen ("<code> · #n ..."), and "·" sorts before any letter, so ranking by label alone pushed the
-// screen itself past the result cap on any screen with more items than the limit.
+// Coarse targets before items on an equal match. Labels are name-first ("<name> ·<code>"), so a
+// screen-code query only *contains* in the screen's label and in every item label on that screen:
+// all tie on rank, and without KIND_RANK the screen could fall past the result cap on a screen with
+// more items than the limit. KIND_RANK is what keeps the screen first.
 const KIND_RANK: Record<SpecRefKind, number> = { screen: 0, flow: 0, actor: 1, shared: 1, section: 2, design: 2, node: 3 };
 
 export function searchRefTargets(targets: readonly SpecRefTarget[], query: string, limit = 20): SpecRefTarget[] {
