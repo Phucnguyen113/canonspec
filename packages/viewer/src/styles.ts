@@ -746,9 +746,24 @@ span.sv-ref { cursor: default; }
 .sv-ref-broken { color: var(--sv-ink-faint); background: none; text-decoration: line-through; }
 .sv-ref-note { text-decoration: none; font-size: .85em; }
 .sv-ref-wrap { position: relative; }
-.sv-ref-pop {
-  display: block; margin: 4px 0; padding: 6px 8px; border: 1px solid var(--sv-line);
-  border-radius: 6px; background: var(--sv-surface-2); color: var(--sv-ink-muted);
+.sv-ref-peek {
+  display: none; position: absolute; z-index: 30; left: 0; top: 100%; width: min(24rem, 80vw); margin-top: 4px;
+  padding: 6px 8px; border: 1px solid var(--sv-line); border-radius: 6px; background: var(--sv-surface);
+  color: var(--sv-ink-muted); font-size: 12px; max-height: 14rem; overflow: auto; box-shadow: 0 4px 16px rgba(0,0,0,.12);
+}
+/* Hover popover only where hovering exists; on touch a tap expands the block instead. */
+@media (hover: hover) {
+  .sv-ref-wrap:not(.is-open):hover > .sv-ref-peek, .sv-ref-wrap:not(.is-open):focus-within > .sv-ref-peek { display: block; }
+}
+.sv-ref-expand {
+  display: block; margin: 4px 0 6px; padding: 6px 8px; border: 1px solid var(--sv-line);
+  border-left: 3px solid var(--sv-accent); border-radius: 6px; background: var(--sv-surface-2); color: var(--sv-ink-muted);
+}
+.sv-ref-open-full { display: inline-block; margin-top: 4px; font: inherit; font-size: 12px; color: var(--sv-accent-text); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+.sv-return-pill {
+  position: fixed; z-index: 40; left: 50%; bottom: 16px; transform: translateX(-50%);
+  padding: 8px 14px; border-radius: 999px; border: 1px solid var(--sv-accent); background: var(--sv-surface);
+  color: var(--sv-accent-text); font: inherit; font-size: 13px; cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,.18);
 }
 .sv-backlinks { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--sv-line); }
 .sv-backlinks-title { margin: 0 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--sv-ink-faint); }

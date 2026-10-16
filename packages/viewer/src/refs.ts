@@ -30,13 +30,25 @@ export function refChipParts(
   return { name: target.screenName ? `${named} — ${target.screenName}` : named };
 }
 
-export type RefAction = { type: 'select'; nodeId: string } | { type: 'href'; href: string } | { type: 'popover' } | { type: 'none' };
+export type FollowAction = { type: 'select'; nodeId: string } | { type: 'href'; href: string } | { type: 'none' };
+export type RefAction = FollowAction | { type: 'peek'; follow: FollowAction };
+
+function followOf(target: SpecBundleRefTarget, id: string, currentScreenId: string): FollowAction {
+  if (target.kind === 'node' && target.exported && target.screenId === currentScreenId) return { type: 'select', nodeId: id };
+  if (target.kind === 'shared') return { type: 'none' };
+  return target.href ? { type: 'href', href: target.href } : { type: 'none' };
+}
 
 export function refAction(target: SpecBundleRefTarget | undefined, id: string, currentScreenId: string): RefAction {
   if (!target || target.broken) return { type: 'none' };
-  if (target.kind === 'shared') return target.sharedLogic ? { type: 'popover' } : { type: 'none' };
-  if (target.kind === 'node' && target.exported && target.screenId === currentScreenId) return { type: 'select', nodeId: id };
-  return target.href ? { type: 'href', href: target.href } : { type: 'none' };
+  const follow = followOf(target, id, currentScreenId);
+  if (target.kind === 'shared') return target.sharedLogic ? { type: 'peek', follow } : { type: 'none' };
+  return target.peek ? { type: 'peek', follow } : follow;
+}
+
+// The text a peek shows: a node's rule text, or a shared spec's logic.
+export function peekLoc(target: SpecBundleRefTarget | undefined): Record<string, string | undefined> | undefined {
+  return target?.kind === 'shared' ? target.sharedLogic : target?.peek;
 }
 
 export function backlinksFor(bundle: SpecBundle, key: string): SpecBundleBacklink[] {

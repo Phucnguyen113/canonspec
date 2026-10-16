@@ -56,6 +56,8 @@ export interface ViewerLabels {
   // Tham chiếu spec. `sharedRuleLabel` stands in for a shared spec's code and name, which never
   // reach a customer's file.
   refDeleted: string;
+  openFull: string;
+  backToReading: string;
   sharedRuleLabel: string;
   backlinksTitle: (n: number) => string;
   tourPrev: string;
@@ -104,6 +106,8 @@ const LABELS: Record<UiLocale, ViewerLabels> = {
     logicPanelHint: 'Các quy tắc áp dụng cho cả màn, không gắn với vị trí nào trên thiết kế.',
     logicNoText: 'Chưa có nội dung',
     refDeleted: 'đã xoá',
+    openFull: 'Mở đầy đủ ↗',
+    backToReading: '← Quay lại chỗ đang đọc',
     sharedRuleLabel: 'Quy tắc chung',
     backlinksTitle: (n) => `Được nhắc tới bởi (${n})`,
     tourPrev: 'Trước',
@@ -146,6 +150,8 @@ const LABELS: Record<UiLocale, ViewerLabels> = {
     logicPanelHint: 'Rules that apply to the whole screen, with no place on the design to point at.',
     logicNoText: 'No content yet',
     refDeleted: 'deleted',
+    openFull: 'Open full ↗',
+    backToReading: '← Back to where you were',
     sharedRuleLabel: 'Shared rule',
     backlinksTitle: (n) => `Referenced by (${n})`,
     tourPrev: 'Previous',
@@ -188,6 +194,8 @@ const LABELS: Record<UiLocale, ViewerLabels> = {
     logicPanelHint: '画面全体に適用され、デザイン上の位置を持たないルールです。',
     logicNoText: '内容未記入',
     refDeleted: '削除済み',
+    openFull: '全文を開く ↗',
+    backToReading: '← 読んでいた位置に戻る',
     sharedRuleLabel: '共通ルール',
     backlinksTitle: (n) => `参照元（${n}）`,
     tourPrev: '前へ',

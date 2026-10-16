@@ -39,9 +39,22 @@ describe('viewer refs', () => {
     const b = bundle(refs);
     expect(refAction(refTargetOf(b, 'node', 'a2'), 'a2', 'sA')).toEqual({ type: 'select', nodeId: 'a2' });
     expect(refAction(refTargetOf(b, 'node', 'b5'), 'b5', 'sA')).toEqual({ type: 'href', href: './Ad_B.html?item=b5' });
-    expect(refAction(refTargetOf(b, 'shared', 'cs'), 'cs', 'sA')).toEqual({ type: 'popover' });
+    expect(refAction(refTargetOf(b, 'shared', 'cs'), 'cs', 'sA')).toEqual({ type: 'peek', follow: { type: 'none' } });
     expect(refAction(refTargetOf(b, 'node', 'gone'), 'gone', 'sA')).toEqual({ type: 'none' });
     expect(refAction(undefined, 'x', 'sA')).toEqual({ type: 'none' });
+  });
+
+  it('peeks when a node target carries peek text, keeping the old behaviour as follow', () => {
+    const b = bundle({
+      targets: {
+        'node:a2': { ...refs.targets['node:a2'], peek: { vi: 'nội dung' } },
+        'node:b5': { ...refs.targets['node:b5'], peek: { vi: 'nội dung' } },
+      },
+      incoming: {},
+    });
+    expect(refAction(refTargetOf(b, 'node', 'a2'), 'a2', 'sA')).toEqual({ type: 'peek', follow: { type: 'select', nodeId: 'a2' } });
+    const other = refAction(refTargetOf(b, 'node', 'b5'), 'b5', 'sA');
+    expect(other.type === 'peek' && other.follow.type).toBe('href');
   });
 
   it('reads backlinks, and treats a bundle without refs as having none', () => {

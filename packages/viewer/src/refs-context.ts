@@ -12,6 +12,10 @@ export interface RefsContextValue {
   openItem(nodeId: string): void;
   // The shareable app URL of an item (ViewerOptions.itemLink). Absent in the export, which
   // then shows no copy-link buttons.
+  // True inside an expanded peek: chips there only pop over on hover and never expand further.
+  nested: boolean;
+  // Like openItem, but remembers where the reader was so the "back" pill can return there.
+  followFromPeek(nodeId: string): void;
   itemLink?: (nodeId: string) => string;
 }
 

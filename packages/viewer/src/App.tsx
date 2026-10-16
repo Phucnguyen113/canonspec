@@ -8,6 +8,7 @@ import { LogicPanel } from './logic-panel';
 import { selectLogicItems } from './logic';
 import { ExploreMode } from './modes/explore';
 import { TableMode } from './modes/table';
+import { recordReturn, shouldClearReturn, type ReturnPoint } from './return-point';
 import { RefsContext } from './refs-context';
 import { initialShowCodes, persistShowCodes, safeStorage } from './show-codes';
 
@@ -96,7 +97,44 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
     },
     [bundle.nodes],
   );
-  const refsValue = useMemo(() => ({ bundle, lang, showCodes, t, openItem, itemLink }), [bundle, lang, showCodes, t, openItem, itemLink]);
+  // One-step return after "Open full" from a peek. The table pane scrolls itself when it is a
+  // scroll container, otherwise the page does -- capture whichever actually moves.
+  const [back, setBack] = useState<{ point: ReturnPoint; followedId: string } | null>(null);
+  const [restoreScroll, setRestoreScroll] = useState<number | null>(null);
+  function scroller(): HTMLElement | null {
+    const pane = rootRef.current?.querySelector<HTMLElement>('.sv-table-pane');
+    return pane && pane.scrollHeight > pane.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(pane).overflowY) ? pane : null;
+  }
+  const followFromPeek = (nodeId: string) => {
+    const point = recordReturn({ mode, designId: activeDesignId, nodeId: activeNodeId, scrollTop: (scroller() ?? undefined)?.scrollTop ?? window.scrollY });
+    setBack({ point, followedId: nodeId });
+    openItem(nodeId);
+  };
+  useEffect(() => {
+    if (back && shouldClearReturn(back.point, activeNodeId, back.followedId) && bundle.nodes.some((n) => n.id === back.followedId)) setBack(null);
+  }, [activeNodeId]);
+  useEffect(() => {
+    if (restoreScroll === null) return;
+    const el = scroller();
+    if (el) el.scrollTop = restoreScroll;
+    else window.scrollTo({ top: restoreScroll });
+    setRestoreScroll(null);
+  }, [restoreScroll]);
+  function goBack() {
+    if (!back) return;
+    const p = back.point;
+    setMode(p.mode);
+    if (p.designId) setActiveDesignId(p.designId);
+    setActiveNodeId(p.nodeId);
+    setRestoreScroll(p.scrollTop);
+    setBack(null);
+  }
+  const refsValue = useMemo(
+    () => ({ bundle, lang, showCodes, t, openItem, nested: false, followFromPeek, itemLink }),
+    // followFromPeek closes over the current mode/selection, so it must refresh with them.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [bundle, lang, showCodes, t, openItem, itemLink, mode, activeDesignId, activeNodeId],
+  );
 
   return (
     <RefsContext.Provider value={refsValue}>
@@ -216,6 +254,11 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
           revealAll={revealAll}
           onSelectNode={selectNode}
         />
+      )}
+      {back && (
+        <button type="button" className="sv-return-pill" onClick={goBack}>
+          {t.backToReading}
+        </button>
       )}
     </div>
     </RefsContext.Provider>
