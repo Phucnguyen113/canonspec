@@ -56,7 +56,7 @@ type AcRow = {
   targets: { nodeId: string }[];
 };
 
-function toDTO(r: AcRow): AcDTO {
+export function toDTO(r: AcRow): AcDTO {
   return {
     id: r.id,
     code: acCode(r.number),
@@ -101,7 +101,7 @@ async function writeRevision(tx: PrismaTx, author: AcAuthor, acId: string, data:
   await tx.acRevision.create({ data: { acId, actorId: author.actorId, data } });
 }
 
-const withTargets = { targets: { select: { nodeId: true } } } as const;
+export const withTargets = { targets: { select: { nodeId: true } } } as const;
 
 export async function createAcCore(
   author: AcAuthor,
@@ -254,5 +254,52 @@ export async function setFixtureCore(
     return { success: true, data: { updatedAt: row.updatedAt.toISOString() } };
   } catch (err) {
     return { success: false, error: classifySpecWriteError(err, 'setFixtureCore') };
+  }
+}
+
+export async function moveAcCore(
+  author: AcAuthor,
+  id: string,
+  move: { direction: 'up' | 'down' } | { sectionId: string | null },
+  expectedUpdatedAt: string,
+): Promise<ActionResult<AcDTO>> {
+  try {
+    const data = await prisma.$transaction(async (tx) => {
+      const probe = await tx.acceptanceCriterion.findUnique({ where: { id }, select: { screenId: true } });
+      if (!probe) throw new BusinessError(NOT_FOUND_ERROR);
+      await lockScreen(tx, probe.screenId);
+      const cur = await tx.acceptanceCriterion.findUnique({ where: { id }, include: withTargets });
+      if (!cur) throw new BusinessError(NOT_FOUND_ERROR);
+      if (cur.updatedAt.toISOString() !== expectedUpdatedAt) throw new BusinessError(AC_CONFLICT);
+
+      if ('direction' in move) {
+        const up = move.direction === 'up';
+        const neighbour = await tx.acceptanceCriterion.findFirst({
+          where: { screenId: cur.screenId, sectionId: cur.sectionId, order: up ? { lt: cur.order } : { gt: cur.order } },
+          orderBy: { order: up ? 'desc' : 'asc' },
+        });
+        if (!neighbour) return toDTO(cur);
+        await tx.acceptanceCriterion.update({ where: { id: neighbour.id }, data: { order: cur.order } });
+        const row = await tx.acceptanceCriterion.update({ where: { id }, data: { order: neighbour.order }, include: withTargets });
+        return toDTO(row);
+      }
+
+      if (move.sectionId === cur.sectionId) return toDTO(cur);
+      await assertTargetsAndSection(tx, cur.screenId, [], move.sectionId);
+      const agg = await tx.acceptanceCriterion.aggregate({ where: { screenId: cur.screenId }, _max: { order: true } });
+      const row = await tx.acceptanceCriterion.update({
+        where: { id },
+        data: { sectionId: move.sectionId, order: (agg._max.order ?? -1) + 1 },
+        include: withTargets,
+      });
+      await writeRevision(tx, author, id, {
+        given: row.given, when: row.when, then: row.then, verify: row.verify, status: row.status,
+        sectionId: row.sectionId, targetIds: row.targets.map((t) => t.nodeId),
+      });
+      return toDTO(row);
+    });
+    return { success: true, data };
+  } catch (err) {
+    return { success: false, error: classifySpecWriteError(err, 'moveAcCore') };
   }
 }
