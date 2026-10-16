@@ -41,6 +41,7 @@ export interface ViewerLabels {
   screenTotalCount: (n: number) => string;
   logicSummaryCount: (n: number) => string;
   revealHotspots: string;
+  showCodes: string;
   // Zoom control (Explore mode's stage). `zoomFit` doubles as both the button's label and its
   // title (it also shows the current percentage), so it reads as an action ("fit to screen")
   // rather than a state.
@@ -95,6 +96,7 @@ const LABELS: Record<UiLocale, ViewerLabels> = {
     screenTotalCount: (n) => `Trên thiết kế: ${n}`,
     logicSummaryCount: (n) => `Quy tắc nghiệp vụ: ${n}`,
     revealHotspots: 'Hiện hotspot',
+    showCodes: 'Hiện mã',
     zoomIn: 'Phóng to',
     zoomOut: 'Thu nhỏ',
     zoomFit: 'Vừa màn hình',
@@ -136,6 +138,7 @@ const LABELS: Record<UiLocale, ViewerLabels> = {
     screenTotalCount: (n) => `On the designs: ${n}`,
     logicSummaryCount: (n) => `Business rules: ${n}`,
     revealHotspots: 'Show hotspots',
+    showCodes: 'Show codes',
     zoomIn: 'Zoom in',
     zoomOut: 'Zoom out',
     zoomFit: 'Fit to screen',
@@ -177,6 +180,7 @@ const LABELS: Record<UiLocale, ViewerLabels> = {
     screenTotalCount: (n) => `デザイン上: ${n} 件`,
     logicSummaryCount: (n) => `業務ルール: ${n} 件`,
     revealHotspots: 'ホットスポット表示',
+    showCodes: 'コード表示',
     zoomIn: '拡大',
     zoomOut: '縮小',
     zoomFit: '画面に合わせる',

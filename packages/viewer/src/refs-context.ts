@@ -5,6 +5,8 @@ import type { ViewerLabels } from './i18n';
 export interface RefsContextValue {
   bundle: SpecBundle;
   lang: string;
+  // Whether chips and rule rows show their codes (BR-6, #12) after the name.
+  showCodes: boolean;
   t: ViewerLabels;
   // Opens an item of THIS bundle: selects a hotspot, or scrolls to a business-logic item.
   openItem(nodeId: string): void;

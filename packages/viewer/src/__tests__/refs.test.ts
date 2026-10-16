@@ -54,3 +54,28 @@ describe('viewer refs', () => {
     expect(locPick({}, 'vi')).toBe('');
   });
 });
+
+import { refChipParts } from '../refs';
+import type { SpecBundleRefTarget } from '@screen-spec/shared';
+
+describe('refChipParts', () => {
+  const base = { kind: 'node', label: { vi: 'Nhãn cũ' } } as unknown as SpecBundleRefTarget;
+  const same = { ...base, name: { vi: 'Hạn thêm enterprise' }, code: 'BR-6' } as SpecBundleRefTarget;
+  const other = { ...base, name: { vi: 'Nút xác nhận' }, code: 'Ad_JF_003 #5', screenName: 'Thông tin JF' } as SpecBundleRefTarget;
+  it('same screen', () => {
+    expect(refChipParts(same, 'x', 'vi', false, 'S')).toEqual({ name: 'Hạn thêm enterprise' });
+    expect(refChipParts(same, 'x', 'vi', true, 'S')).toEqual({ name: 'Hạn thêm enterprise', tail: 'BR-6' });
+  });
+  it('other screen', () => {
+    expect(refChipParts(other, 'x', 'vi', false, 'S')).toEqual({ name: 'Nút xác nhận — Thông tin JF' });
+    expect(refChipParts(other, 'x', 'vi', true, 'S')).toEqual({ name: 'Nút xác nhận', tail: 'Ad_JF_003 #5' });
+  });
+  it('falls back to another language when name is blank', () => {
+    const t = { ...same, name: { vi: ' ', en: 'Enterprise limit' } } as SpecBundleRefTarget;
+    expect(refChipParts(t, 'x', 'vi', false, 'S')).toEqual({ name: 'Enterprise limit' });
+  });
+  it('old bundle without name uses the old label', () => {
+    expect(refChipParts(base, 'x', 'vi', true, 'S')).toEqual({ name: 'Nhãn cũ' });
+    expect(refChipParts(undefined, 'fb', 'vi', true, 'S')).toEqual({ name: 'fb' });
+  });
+});

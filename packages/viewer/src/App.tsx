@@ -9,6 +9,7 @@ import { selectLogicItems } from './logic';
 import { ExploreMode } from './modes/explore';
 import { TableMode } from './modes/table';
 import { RefsContext } from './refs-context';
+import { initialShowCodes, persistShowCodes, safeStorage } from './show-codes';
 
 export interface AppProps {
   bundle: SpecBundle;
@@ -22,6 +23,7 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
   // A content language of the project's, not one of the app's own locales -- the bundle says which
   // it opened on and which others it carries.
   const [lang, setLang] = useState<string>(bundle.lang);
+  const [showCodes, setShowCodes] = useState<boolean>(() => initialShowCodes(bundle, safeStorage()));
   const [mode, setMode] = useState<'explore' | 'table'>(bundle.mode);
   // Only languages this export actually holds text for. A button leading to a blank screen is a
   // product fault in a customer's hands, and the viewer deliberately does not fall back -- a gap
@@ -94,7 +96,7 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
     },
     [bundle.nodes],
   );
-  const refsValue = useMemo(() => ({ bundle, lang, t, openItem, itemLink }), [bundle, lang, t, openItem, itemLink]);
+  const refsValue = useMemo(() => ({ bundle, lang, showCodes, t, openItem, itemLink }), [bundle, lang, showCodes, t, openItem, itemLink]);
 
   return (
     <RefsContext.Provider value={refsValue}>
@@ -152,6 +154,18 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
           onClick={() => setRevealAll((on) => !on)}
         >
           {t.revealHotspots}
+        </button>
+        <button
+          type="button"
+          aria-pressed={showCodes}
+          className={`sv-btn sv-codes-toggle${showCodes ? ' active' : ''}`}
+          onClick={() => {
+            const next = !showCodes;
+            setShowCodes(next);
+            persistShowCodes(next, safeStorage());
+          }}
+        >
+          {t.showCodes}
         </button>
         {(bundle.refs?.incoming[`screen:${bundle.screen.id}`]?.length ?? 0) > 0 && (
           <details className="sv-screen-backlinks">

@@ -1,6 +1,6 @@
 import { useContext, useState } from 'preact/hooks';
 import type { SpecRefKind } from '@screen-spec/shared';
-import { locPick, refAction, refChipLabel, refTargetOf } from './refs';
+import { locPick, refAction, refChipParts, refTargetOf } from './refs';
 import { RefsContext } from './refs-context';
 import { SpecText } from './spec-text';
 
@@ -9,7 +9,13 @@ export function RefChip({ kind, id, label }: { kind: SpecRefKind; id: string; la
   const [open, setOpen] = useState(false);
   if (!ctx) return <span className="sv-ref">@{label}</span>;
   const target = refTargetOf(ctx.bundle, kind, id);
-  const text = refChipLabel(target, label, ctx.lang, ctx.t.sharedRuleLabel);
+  const parts = refChipParts(target, label, ctx.lang, ctx.showCodes, ctx.t.sharedRuleLabel);
+  const text = (
+    <>
+      {parts.name}
+      {parts.tail && <span className="sv-ref-code"> {parts.tail}</span>}
+    </>
+  );
   const action = refAction(target, id, ctx.bundle.screen.id);
 
   if (target?.broken) {

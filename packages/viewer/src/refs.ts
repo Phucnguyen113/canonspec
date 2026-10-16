@@ -17,6 +17,19 @@ export function refChipLabel(target: SpecBundleRefTarget | undefined, fallback: 
   return locPick(target.label, lang) || fallback;
 }
 
+export function refChipParts(
+  target: SpecBundleRefTarget | undefined,
+  fallback: string,
+  lang: string,
+  showCodes: boolean,
+  sharedRuleLabel: string,
+): { name: string; tail?: string } {
+  const named = target?.name ? locPick(target.name, lang) : '';
+  if (!target || !named) return { name: refChipLabel(target, fallback, lang, sharedRuleLabel) };
+  if (showCodes) return target.code ? { name: named, tail: target.code } : { name: named };
+  return { name: target.screenName ? `${named} — ${target.screenName}` : named };
+}
+
 export type RefAction = { type: 'select'; nodeId: string } | { type: 'href'; href: string } | { type: 'popover' } | { type: 'none' };
 
 export function refAction(target: SpecBundleRefTarget | undefined, id: string, currentScreenId: string): RefAction {

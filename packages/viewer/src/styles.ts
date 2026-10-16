@@ -741,6 +741,8 @@ export const CSS = `
 }
 a.sv-ref:hover, button.sv-ref:hover { border-color: var(--sv-accent); }
 span.sv-ref { cursor: default; }
+.sv-ref-code { font-size: .8em; opacity: .6; text-decoration: none; }
+.sv-codes-toggle { white-space: nowrap; }
 .sv-ref-broken { color: var(--sv-ink-faint); background: none; text-decoration: line-through; }
 .sv-ref-note { text-decoration: none; font-size: .85em; }
 .sv-ref-wrap { position: relative; }
