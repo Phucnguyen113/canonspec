@@ -290,8 +290,8 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
               copyLinkButton: authoringT('copyLinkButton'),
               linkCopiedButton: authoringT('linkCopiedButton'),
               copyLinkFailed: authoringT('copyLinkFailed'),
-              // .raw(): {n}/{codes}/{code} are interpolated client-side against the saved logic.
               ruleNameLongWarning: authoringT('ruleNameLongWarning'),
+              // .raw(): {n}/{codes}/{code} are interpolated client-side against the saved logic.
               plainCodesBanner: authoringT.raw('plainCodesBanner'),
               plainCodesConvertButton: authoringT('plainCodesConvertButton'),
               plainCodesConverting: authoringT('plainCodesConverting'),

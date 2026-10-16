@@ -304,10 +304,7 @@ export function AuthoringBoard({
   const [savingDetail, setSavingDetail] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [plainCodes, setPlainCodes] = useState<{ nodeId: string; hits: PlainRuleCodeHit[] } | null>(null);
-  // Any close or switch of the editor drops the strip, so it can never reappear stale.
-  useEffect(() => {
-    setPlainCodes((prev) => (prev && prev.nodeId !== selectedItemId ? null : prev));
-  }, [selectedItemId]);
+  // The strip only renders for the node it was set for (see plainRuleCodes below); close clears it.
   // Tracks the editor's <select> live, separate from the persisted selectedItem.itemType --
   // needed so DATA_ENTRY_TYPES show/hide reacts to the user's in-progress choice instead of
   // only updating after a save round-trip. Kept in sync on selection change (not on every

@@ -20,5 +20,4 @@ New to the project? Start here:
 
 8. **[Project Roadmap](./project-roadmap.md)** — What is shipped, what is open, and what was deliberately cut.
 
-
 9. **[Quy ước viết spec (tiếng Việt)](./quy-uoc-viet-spec.md)** — How to write logic text that cites business rules: codes at the end of a sentence, `@` references instead of hand-typed `BR-n`, and how hand-typed codes are detected.
