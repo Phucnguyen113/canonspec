@@ -42,6 +42,9 @@ export interface ViewerLabels {
   logicSummaryCount: (n: number) => string;
   revealHotspots: string;
   showCodes: string;
+  ruleStripTitle: string;
+  ruleStripCompact: (n: number) => string;
+  ruleStripMore: (n: number) => string;
   // Zoom control (Explore mode's stage). `zoomFit` doubles as both the button's label and its
   // title (it also shows the current percentage), so it reads as an action ("fit to screen")
   // rather than a state.
@@ -99,6 +102,9 @@ const LABELS: Record<UiLocale, ViewerLabels> = {
     logicSummaryCount: (n) => `Quy tắc nghiệp vụ: ${n}`,
     revealHotspots: 'Hiện hotspot',
     showCodes: 'Hiện mã',
+    ruleStripTitle: 'Quy tắc trong phần này',
+    ruleStripCompact: (n) => `📌 ${n} quy tắc`,
+    ruleStripMore: (n) => `+${n}`,
     zoomIn: 'Phóng to',
     zoomOut: 'Thu nhỏ',
     zoomFit: 'Vừa màn hình',
@@ -143,6 +149,9 @@ const LABELS: Record<UiLocale, ViewerLabels> = {
     logicSummaryCount: (n) => `Business rules: ${n}`,
     revealHotspots: 'Show hotspots',
     showCodes: 'Show codes',
+    ruleStripTitle: 'Rules in view',
+    ruleStripCompact: (n) => `📌 ${n} rules`,
+    ruleStripMore: (n) => `+${n}`,
     zoomIn: 'Zoom in',
     zoomOut: 'Zoom out',
     zoomFit: 'Fit to screen',
@@ -187,6 +196,9 @@ const LABELS: Record<UiLocale, ViewerLabels> = {
     logicSummaryCount: (n) => `業務ルール: ${n} 件`,
     revealHotspots: 'ホットスポット表示',
     showCodes: 'コード表示',
+    ruleStripTitle: 'この部分のルール',
+    ruleStripCompact: (n) => `📌 ルール ${n} 件`,
+    ruleStripMore: (n) => `+${n}`,
     zoomIn: '拡大',
     zoomOut: '縮小',
     zoomFit: '画面に合わせる',
