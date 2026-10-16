@@ -311,4 +311,28 @@ describe('describeRefTargets / listRefTargets / searchRefTargets', () => {
     expect(searchRefTargets(targets, 'br6').map((t) => t.key)).not.toContain('node:moved');
     expect(searchRefTargets(targets, 'hạn thêm').map((t) => t.key)).toEqual(['node:r6']);
   });
+
+  it('a BR code query lists only rules with exactly that number, never BR-60..69 by label', () => {
+    const rules = input({
+      nodes: [
+        node({ id: 'r6', screenId: 'sA', badge: 3, ruleNumber: 6, specScope: 'screen', itemName: { vi: 'Hạn thêm' } }),
+        node({ id: 'r60', screenId: 'sA', badge: 4, ruleNumber: 60, specScope: 'screen', itemName: { vi: 'Khác' } }),
+        node({ id: 'r61', screenId: 'sA', badge: 7, ruleNumber: 61, specScope: 'screen', itemName: { vi: 'Khác nữa' } }),
+      ],
+    });
+    const targets = listRefTargets(rules, 'vi');
+    for (const q of ['BR-6', 'br-6', 'br6']) expect(searchRefTargets(targets, q).map((t) => t.key)).toEqual(['node:r6']);
+  });
+
+  it('ranks the rule with that code on the current screen first, then the same code elsewhere', () => {
+    const rules = input({
+      nodes: [
+        node({ id: 'a6', screenId: 'sA', badge: 3, ruleNumber: 6, specScope: 'screen', itemName: { vi: 'Ở A' } }),
+        node({ id: 'b6', screenId: 'sB', badge: 3, ruleNumber: 6, specScope: 'screen', itemName: { vi: 'Ở B' } }),
+      ],
+    });
+    const targets = listRefTargets(rules, 'vi');
+    expect(searchRefTargets(targets, 'BR-6', { screenId: 'sB' }).map((t) => t.key)).toEqual(['node:b6', 'node:a6']);
+    expect(searchRefTargets(targets, 'BR-6', { screenId: 'sA' }).map((t) => t.key)).toEqual(['node:a6', 'node:b6']);
+  });
 });

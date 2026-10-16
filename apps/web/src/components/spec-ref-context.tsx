@@ -9,6 +9,8 @@ import { withBasePath } from '@/lib/base-path';
  * board rows agree on which refs are broken. */
 export interface SpecRefsValue {
   projectId: string;
+  // The screen being authored (curate); absent on project-wide pages.
+  screenId?: string;
   locale: UiLocale;
   languages: readonly string[];
   // Content language for picker labels: the UI locale when the project writes in it.
@@ -27,6 +29,7 @@ export function useSpecRefs(): SpecRefsValue | null {
 
 export function SpecRefProvider({
   projectId,
+  screenId,
   locale,
   languages,
   primaryLanguage,
@@ -36,6 +39,8 @@ export function SpecRefProvider({
   children,
 }: {
   projectId: string;
+  // The screen being authored, so the `@` picker ranks this screen's `BR-n` first.
+  screenId?: string;
   locale: UiLocale;
   languages: string[];
   primaryLanguage: string;
@@ -57,6 +62,7 @@ export function SpecRefProvider({
   const value = useMemo<SpecRefsValue>(
     () => ({
       projectId,
+      screenId,
       locale,
       languages,
       language: languages.includes(locale) ? locale : primaryLanguage,
@@ -65,7 +71,7 @@ export function SpecRefProvider({
       register,
       hrefFor: (target) => withBasePath(refTargetPath(target, { projectId, locale, surface })),
     }),
-    [projectId, locale, languages, primaryLanguage, targets, resolved, register, surface],
+    [projectId, screenId, locale, languages, primaryLanguage, targets, resolved, register, surface],
   );
   return <SpecRefsContext.Provider value={value}>{children}</SpecRefsContext.Provider>;
 }

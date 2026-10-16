@@ -45,12 +45,13 @@ function toDTO(backlinks: SpecBacklink[], projectId: string, locale: UiLocale): 
   }));
 }
 
-export const searchRefTargets = withUsage('searchRefTargets', async (projectId: string, query: string, language: string): Promise<ActionResult<SpecRefTarget[]>> => {
+// `screenId` is the screen being edited (curate), if any: its rule ranks first for a `BR-n` query.
+export const searchRefTargets = withUsage('searchRefTargets', async (projectId: string, query: string, language: string, screenId?: string): Promise<ActionResult<SpecRefTarget[]>> => {
   const auth = await tryAuthorize({ projectId });
   if (!auth.ok) return { success: false, error: auth.error };
   const input = await loadSpecGraphInput(projectId);
   if (!input) return { success: false, error: 'Unknown project' };
-  return { success: true, data: searchTargets(listRefTargets(input, language), query) };
+  return { success: true, data: searchTargets(listRefTargets(input, language), query, { screenId }) };
 });
 
 export const getRefBacklinks = withUsage('getRefBacklinks', async (key: RefKey, locale: UiLocale): Promise<ActionResult<BacklinkDTO[]>> => {

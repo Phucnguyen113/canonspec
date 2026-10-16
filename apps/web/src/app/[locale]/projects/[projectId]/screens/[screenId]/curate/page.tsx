@@ -173,6 +173,7 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
       ) : (
         <SpecRefProvider
           projectId={projectId}
+          screenId={screen.id}
           locale={locale as UiLocale}
           languages={screen.project.languages}
           primaryLanguage={screen.project.primaryLanguage}

@@ -510,16 +510,26 @@ function fold(value: string): string {
 // more items than the limit. KIND_RANK is what keeps the screen first.
 const KIND_RANK: Record<SpecRefKind, number> = { screen: 0, flow: 0, actor: 1, shared: 1, section: 2, design: 2, node: 3 };
 
-export function searchRefTargets(targets: readonly SpecRefTarget[], query: string, limit = 20): SpecRefTarget[] {
+export interface SearchRefTargetsOptions {
+  limit?: number;
+  // The screen the author is editing. A rule code is per screen (every screen has its own BR-6),
+  // so that screen's rule comes first, then the same code on other screens.
+  screenId?: string;
+}
+
+export function searchRefTargets(targets: readonly SpecRefTarget[], query: string, options: SearchRefTargetsOptions = {}): SpecRefTarget[] {
+  const { limit = 20, screenId } = options;
   const q = fold(query);
   if (!q) return [];
   const ruleCode = parseRuleCodeQuery(query);
   const scored: { target: SpecRefTarget; rank: number }[] = [];
   for (const target of targets) {
+    const isRule = target.kind === 'node' && target.specScope === 'screen';
     // A rule's code (BR-n) is not in its label text the viewer folds; match it by number. Only rules:
     // a node moved to the image keeps its number but is no longer a BR.
-    if (ruleCode !== null && target.kind === 'node' && target.specScope === 'screen' && target.ruleNumber === ruleCode) {
-      scored.push({ target, rank: -1 });
+    if (ruleCode !== null && isRule) {
+      // By number only: a label match would let `BR-6` list BR-60..69 too.
+      if (target.ruleNumber === ruleCode) scored.push({ target, rank: screenId && target.screenId === screenId ? -2 : -1 });
       continue;
     }
     const label = fold(target.label);
