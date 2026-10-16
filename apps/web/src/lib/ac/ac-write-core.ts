@@ -13,6 +13,7 @@ import {
   AC_CONFIRMED_DELETE_UI_ONLY,
   AC_CONFLICT,
   AC_EMPTY_FIELD,
+  AC_INVALID_INPUT,
   AC_TARGET_OUTSIDE_SCREEN,
 } from './ac-errors';
 
@@ -73,6 +74,21 @@ export function toDTO(r: AcRow): AcDTO {
   };
 }
 
+function assertVerify(verify: unknown) {
+  if (verify !== undefined && verify !== 'auto' && verify !== 'manual') throw new BusinessError(AC_INVALID_INPUT);
+}
+
+// Exactly { direction: 'up'|'down' } or { sectionId: string|null }; the input crosses a trust
+// boundary (client action args, MCP), so TypeScript's union is not enough.
+function assertMove(move: unknown) {
+  if (typeof move !== 'object' || move === null || Array.isArray(move)) throw new BusinessError(AC_INVALID_INPUT);
+  const keys = Object.keys(move);
+  const m = move as Record<string, unknown>;
+  const dir = keys.length === 1 && keys[0] === 'direction' && (m.direction === 'up' || m.direction === 'down');
+  const sec = keys.length === 1 && keys[0] === 'sectionId' && (m.sectionId === null || typeof m.sectionId === 'string');
+  if (!dir && !sec) throw new BusinessError(AC_INVALID_INPUT);
+}
+
 function trimFields<T extends { given?: string; when?: string; then?: string }>(input: T): T {
   const out = { ...input };
   for (const k of ['given', 'when', 'then'] as const) {
@@ -110,6 +126,7 @@ export async function createAcCore(
 ): Promise<ActionResult<{ id: string; code: string }[]>> {
   try {
     if (items.length > MAX_BATCH) return { success: false, error: AC_BATCH_TOO_LARGE };
+    for (const i of items) assertVerify(i.verify);
     const clean = items.map((i) => ({ ...trimFields(i), targetIds: [...new Set(i.targetIds)] }));
     const status = author.via === 'agent' ? 'suggested' : 'confirmed';
 
@@ -158,6 +175,7 @@ export async function updateAcCore(
   expectedUpdatedAt: string,
 ): Promise<ActionResult<AcDTO>> {
   try {
+    assertVerify(patch.verify);
     const p = trimFields(patch);
     const targetIds = p.targetIds ? [...new Set(p.targetIds)] : undefined;
     const data = await prisma.$transaction(async (tx) => {
@@ -264,6 +282,7 @@ export async function moveAcCore(
   expectedUpdatedAt: string,
 ): Promise<ActionResult<AcDTO>> {
   try {
+    assertMove(move);
     const data = await prisma.$transaction(async (tx) => {
       const probe = await tx.acceptanceCriterion.findUnique({ where: { id }, select: { screenId: true } });
       if (!probe) throw new BusinessError(NOT_FOUND_ERROR);

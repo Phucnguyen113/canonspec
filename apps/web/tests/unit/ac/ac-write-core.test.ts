@@ -5,6 +5,7 @@ import {
   createAcCore,
   deleteAcCore,
   setFixtureCore,
+  moveAcCore,
   updateAcCore,
   type AcAuthor,
 } from '@/lib/ac/ac-write-core';
@@ -13,6 +14,7 @@ import {
   AC_CONFIRMED_DELETE_UI_ONLY,
   AC_CONFLICT,
   AC_EMPTY_FIELD,
+  AC_INVALID_INPUT,
   AC_TARGET_OUTSIDE_SCREEN,
 } from '@/lib/ac/ac-errors';
 import { createTestNode, createTestProject, createTestScreen, createTestSection, createTestUser } from '../support/fixtures';
@@ -195,5 +197,39 @@ describe('ac-write-core', () => {
     const r = await setFixtureCore(ui, screen.id, 'b');
     expect(r.success).toBe(true);
     expect((await prisma.screenFixture.findUniqueOrThrow({ where: { screenId: screen.id } })).body).toBe('b');
+  });
+
+  describe('untrusted input validation', () => {
+    it('create rejects an invalid verify and writes nothing for the whole batch', async () => {
+      const { screen, ui } = await setup();
+      const r = await createAcCore(ui, screen.id, [item(), item({ verify: 'bogus' })]);
+      expect(r).toEqual({ success: false, error: AC_INVALID_INPUT });
+      expect(await prisma.acceptanceCriterion.count()).toBe(0);
+    });
+
+    it('update rejects an invalid verify', async () => {
+      const { screen, ui } = await setup();
+      const c = await createAcCore(ui, screen.id, [item()]);
+      if (!c.success) throw new Error('setup');
+      const row = await prisma.acceptanceCriterion.findUniqueOrThrow({ where: { id: c.data[0].id } });
+      const r = await updateAcCore(ui, row.id, { verify: 'nope' as never }, row.updatedAt.toISOString());
+      expect(r).toEqual({ success: false, error: AC_INVALID_INPUT });
+      expect((await prisma.acceptanceCriterion.findUniqueOrThrow({ where: { id: row.id } })).verify).toBe(row.verify);
+    });
+
+    it.each([[{ direction: 'sideways' }], [{}], [{ sectionId: undefined }], [null], [{ direction: 'up', sectionId: null }]])(
+      'move rejects malformed shape %j',
+      async (bad) => {
+        const { screen, ui } = await setup();
+        const c = await createAcCore(ui, screen.id, [item(), item()]);
+        if (!c.success) throw new Error('setup');
+        const row = await prisma.acceptanceCriterion.findUniqueOrThrow({ where: { id: c.data[1].id } });
+        const r = await moveAcCore(ui, row.id, bad as never, row.updatedAt.toISOString());
+        expect(r).toEqual({ success: false, error: AC_INVALID_INPUT });
+        const after = await prisma.acceptanceCriterion.findUniqueOrThrow({ where: { id: row.id } });
+        expect(after.order).toBe(row.order);
+        expect(after.sectionId).toBe(row.sectionId);
+      },
+    );
   });
 });

@@ -14,23 +14,33 @@ import {
   updateAcCore,
   type AcInput,
 } from '@/lib/ac/ac-write-core';
+import { AC_INVALID_INPUT } from '@/lib/ac/ac-errors';
 import { listAcCore } from '@/lib/ac/ac-read-core';
 import { withUsage } from '@/lib/usage/with-usage';
 
 type Move = { direction: 'up' | 'down' } | { sectionId: string | null };
 type ListResult = Awaited<ReturnType<typeof listAcCore>>;
 
-// Writes need the project `editor` role; the screen's approval state is deliberately not checked
-// (an approved screen still takes AC edits), the core still locks the Screen row.
 export const listAcceptanceCriteria = withUsage('listAcceptanceCriteria', async (
   screenId: string,
   filter?: { nodeId?: string; status?: 'suggested' | 'confirmed' },
 ): Promise<ActionResult<ListResult>> => {
   const auth = await tryAuthorize({ screenId });
   if (!auth.ok) return { success: false, error: auth.error };
-  return { success: true, data: await listAcCore(screenId, filter) };
+  // Client-supplied: keep only the known keys, reject a status outside the enum.
+  const f = (filter ?? {}) as Record<string, unknown>;
+  const status = f.status;
+  if (status !== undefined && status !== 'suggested' && status !== 'confirmed') return { success: false, error: AC_INVALID_INPUT };
+  if (f.nodeId !== undefined && typeof f.nodeId !== 'string') return { success: false, error: AC_INVALID_INPUT };
+  const clean = {
+    ...(f.nodeId !== undefined ? { nodeId: f.nodeId as string } : {}),
+    ...(status !== undefined ? { status: status as 'suggested' | 'confirmed' } : {}),
+  };
+  return { success: true, data: await listAcCore(screenId, clean) };
 });
 
+// Writes need the project `editor` role; the screen's approval state is deliberately not checked
+// (an approved screen still takes AC edits), the core still locks the Screen row.
 export const createAcceptanceCriterion = withUsage('createAcceptanceCriterion', async (
   screenId: string,
   input: AcInput,
