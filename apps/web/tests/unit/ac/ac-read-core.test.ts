@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/lib/prisma';
 import { acCountsByNode, acSummaryForScreen, listAcCore } from '@/lib/ac/ac-read-core';
-import { createAcCore, moveAcCore, setFixtureCore, type AcAuthor } from '@/lib/ac/ac-write-core';
+import { AC_CONFLICT } from '@/lib/ac/ac-errors';
+import { createAcCore, moveAcCore, setFixtureCore, updateAcCore, type AcAuthor } from '@/lib/ac/ac-write-core';
 import { createTestNode, createTestProject, createTestScreen, createTestSection, createTestUser } from '../support/fixtures';
 import { resetUnitTestDb } from '../support/reset-db';
 
@@ -66,6 +67,14 @@ describe('listAcCore', () => {
     const r = await listAcCore(screen.id);
     expect(r.lastEditedAt).toBe(f.data.updatedAt);
     expect(r.fixture?.body).toBe('body');
+  });
+
+  it('lastEditedAt is the AC stamp when an AC is newer than the fixture', async () => {
+    const { screen, ui } = await setup();
+    await setFixtureCore(ui, screen.id, 'body');
+    await new Promise((r) => setTimeout(r, 5));
+    const a = await make(ui, screen.id);
+    expect((await listAcCore(screen.id)).lastEditedAt).toBe(await stamp(a));
   });
 
   it('deleting a section moves its AC to no-section, still listed', async () => {
@@ -140,5 +149,45 @@ describe('moveAcCore', () => {
     expect(stale.success).toBe(false);
     const bad = await moveAcCore(ui, a, { sectionId: foreign.id }, await stamp(a));
     expect(bad.success).toBe(false);
+  });
+
+  it('swap preserves the neighbour stamp so its pending edit still succeeds', async () => {
+    const { screen, ui } = await setup();
+    const a = await make(ui, screen.id);
+    const b = await make(ui, screen.id);
+    const oldB = await stamp(b);
+    await new Promise((r) => setTimeout(r, 5));
+    const m = await moveAcCore(ui, a, { direction: 'down' }, await stamp(a));
+    expect(m.success).toBe(true);
+    expect(await stamp(b)).toBe(oldB);
+    const u = await updateAcCore(ui, b, { then: 'x' }, oldB);
+    expect(u.success).toBe(true);
+  });
+
+  it('down at the tail is a no-op success', async () => {
+    const { screen, ui } = await setup();
+    await make(ui, screen.id);
+    const b = await make(ui, screen.id);
+    const r = await moveAcCore(ui, b, { direction: 'down' }, await stamp(b));
+    expect(r.success).toBe(true);
+    expect((await listAcCore(screen.id)).items[1].id).toBe(b);
+  });
+
+  it('moving to sectionId null puts it last in the null group', async () => {
+    const { screen, ui } = await setup();
+    const s = await createTestSection(screen.id);
+    const a = await make(ui, screen.id, { sectionId: s.id });
+    const n1 = await make(ui, screen.id);
+    const r = await moveAcCore(ui, a, { sectionId: null }, await stamp(a));
+    expect(r.success && r.data.sectionId).toBeNull();
+    expect((await listAcCore(screen.id)).items.map((i) => i.id)).toEqual([n1, a]);
+  });
+
+  it('stale stamp on the section-move path conflicts', async () => {
+    const { screen, ui } = await setup();
+    const s = await createTestSection(screen.id);
+    const a = await make(ui, screen.id);
+    const r = await moveAcCore(ui, a, { sectionId: s.id }, '2000-01-01T00:00:00.000Z');
+    expect(!r.success && r.error).toBe(AC_CONFLICT);
   });
 });

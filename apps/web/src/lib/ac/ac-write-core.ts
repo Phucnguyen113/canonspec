@@ -279,7 +279,7 @@ export async function moveAcCore(
           orderBy: { order: up ? 'desc' : 'asc' },
         });
         if (!neighbour) return toDTO(cur);
-        await tx.acceptanceCriterion.update({ where: { id: neighbour.id }, data: { order: cur.order } });
+        await tx.acceptanceCriterion.update({ where: { id: neighbour.id }, data: { order: cur.order, updatedAt: neighbour.updatedAt } });
         const row = await tx.acceptanceCriterion.update({ where: { id }, data: { order: neighbour.order }, include: withTargets });
         return toDTO(row);
       }
