@@ -1,8 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatRefTargetLabel } from '@screen-spec/shared';
 import { prisma } from '@/lib/prisma';
 import { saveSpecDetailCore } from '@/lib/spec-write/spec-detail-core';
+import { linkSpecToSharedCore } from '@/lib/spec-write/shared-spec-core';
 import { linkPlainRuleCodesCore } from '@/lib/spec-write/link-rule-codes-core';
-import { actorFor, createTestNode, createTestProject, createTestScreen, createTestSpec, createTestUser, loc } from '../support/fixtures';
+import { actorFor, createTestNode, createTestSharedSpec, createTestProject, createTestScreen, createTestSpec, createTestUser, loc } from '../support/fixtures';
 import { resetUnitTestDb } from '../support/reset-db';
 
 async function setup(screenStatus?: string) {
@@ -24,7 +26,7 @@ describe('linkPlainRuleCodesCore', () => {
   beforeEach(resetUnitTestDb);
 
   it('links the matched code in every language, keeps unmatched, writes one revision', async () => {
-    const { rule, node, actor } = await setup();
+    const { screen, rule, node, actor } = await setup();
     const r = await linkPlainRuleCodesCore(actor, node.id);
     expect(r.success).toBe(true);
     const spec = await prisma.spec.findUniqueOrThrow({ where: { nodeId: node.id } });
@@ -35,6 +37,14 @@ describe('linkPlainRuleCodesCore', () => {
     expect(logic.en).toContain('Hide button ·');
     expect(logic.en).toContain(`(spec:node/${rule.id})`);
     expect(logic.ja).toContain('BR-99');
+    // Unmatched code is left as typed, never wrapped in a link.
+    expect(logic.ja).not.toMatch(/\[[^\]]*BR-99[^\]]*\]\(spec:/);
+    // Exact label = what the mention picker inserts for this rule in this language.
+    const prefix = `${screen.screenId} · BR-2`;
+    for (const l of ['vi', 'en', 'ja']) {
+      const label = formatRefTargetLabel({ prefix, name: rule.itemName as Record<string, string> }, l, ['vi', 'en', 'ja']);
+      expect(logic[l]).toContain(`[@${label}](spec:node/${rule.id})`);
+    }
     expect(logic.ja).toContain(`(spec:node/${rule.id})`);
     expect(await prisma.specRevision.count({ where: { nodeId: node.id } })).toBe(1);
   });
@@ -62,5 +72,41 @@ describe('linkPlainRuleCodesCore', () => {
     if (!r.success) return;
     expect(r.data.plainRuleCodes.map((h) => h.code).sort()).toEqual(['BR-2', 'BR-99']);
     expect(r.data.plainRuleCodes.find((h) => h.code === 'BR-2')?.match?.id).toBe(rule.id);
+  });
+
+  it('returns an error (not a throw) for a missing node', async () => {
+    const { actor } = await setup();
+    const r = await linkPlainRuleCodesCore(actor, 'does-not-exist');
+    expect(r.success).toBe(false);
+  });
+
+  it('a SharedSpec-linked node reports no plain codes', async () => {
+    const { node, actor } = await setup();
+    const { projectId } = await prisma.screen.findFirstOrThrow({ where: { nodes: { some: { id: node.id } } } });
+    const shared = await createTestSharedSpec(projectId, { logic: loc('xem BR-2') });
+    const linked = await linkSpecToSharedCore(actor, node.id, shared.id);
+    expect(linked.success).toBe(true);
+    const r = await saveSpecDetailCore(actor, node.id, { spec: { required: true } });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.plainRuleCodes).toEqual([]);
+  });
+
+  describe('advisory scan failure', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('never fails a committed save', async () => {
+      const { node, actor } = await setup();
+      const original = prisma.node.findMany.bind(prisma.node);
+      vi.spyOn(prisma.node, 'findMany').mockImplementation(((args: { where?: { specScope?: string } }) => {
+        if (args?.where?.specScope === 'screen') throw new Error('boom');
+        return original(args as never);
+      }) as never);
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const r = await saveSpecDetailCore(actor, node.id, { spec: { logic: loc('xem BR-2') } });
+      expect(r.success).toBe(true);
+      if (r.success) expect(r.data.plainRuleCodes).toEqual([]);
+      const spec = await prisma.spec.findUniqueOrThrow({ where: { nodeId: node.id } });
+      expect((spec.logic as Record<string, string>).vi).toBe('xem BR-2');
+    });
   });
 });

@@ -5,28 +5,39 @@
 import 'server-only';
 import { prisma } from '@/lib/prisma';
 import type { SessionUser } from '@/lib/auth-guard';
-import { formatRefTargetLabel, linkPlainRuleCodes, type LocMap } from '@screen-spec/shared';
-import { languageConfigFor } from './project-language';
+import { formatRefTargetLabel, itemCodeLabel, linkPlainRuleCodes, type LocMap } from '@screen-spec/shared';
+import { classifySpecWriteError } from './errors';
 import type { ActionResult } from './action-result';
 import { saveSpecDetailCore, scanPlainRuleCodes, type SaveSpecDetailCoreData } from './spec-detail-core';
 
 export async function linkPlainRuleCodesCore(actor: SessionUser, nodeId: string): Promise<ActionResult<SaveSpecDetailCoreData>> {
-  const hits = (await scanPlainRuleCodes(nodeId)).filter((h) => h.match);
+  let hits;
+  try {
+    hits = (await scanPlainRuleCodes(nodeId)).filter((h) => h.match);
+  } catch (err) {
+    return { success: false, error: classifySpecWriteError(err, 'linkPlainRuleCodesCore') };
+  }
   if (hits.length === 0) return { success: false, error: 'No hand-typed rule codes to link' };
 
-  const node = await prisma.node.findUniqueOrThrow({
+  let node;
+  try {
+    node = await prisma.node.findUnique({
     where: { id: nodeId },
-    select: { screen: { select: { screenId: true } }, spec: { select: { logic: true } } },
-  });
-  const { languages } = await languageConfigFor(prisma, { nodeId });
-  const logic = node.spec!.logic as unknown as LocMap;
+    select: { screen: { select: { screenId: true, project: { select: { languages: true } } } }, spec: { select: { logic: true } } },
+    });
+  } catch (err) {
+    return { success: false, error: classifySpecWriteError(err, 'linkPlainRuleCodesCore') };
+  }
+  if (!node?.spec) return { success: false, error: 'No hand-typed rule codes to link' };
+  const { languages } = node.screen.project;
+  const logic = node.spec.logic as unknown as LocMap;
 
   const next: LocMap = {};
   for (const [language, text] of Object.entries(logic)) {
     if (!text) continue;
     // Same label the mention picker inserts: name first, code after, in this language.
     const rewritten = linkPlainRuleCodes(text, hits, (hit) =>
-      formatRefTargetLabel({ prefix: `${node.screen.screenId} · BR-${hit.ruleNumber}`, name: hit.match!.name }, language, languages),
+      formatRefTargetLabel({ prefix: `${node.screen.screenId} · ${itemCodeLabel({ specScope: 'screen', badge: 0, ruleNumber: hit.ruleNumber })}`, name: hit.match!.name }, language, languages),
     );
     if (rewritten !== text) next[language] = rewritten;
   }

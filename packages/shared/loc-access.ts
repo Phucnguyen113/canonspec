@@ -29,6 +29,18 @@ export function locText(loc: LocMap, language: string): string | null {
   return value != null && value.trim() !== '' ? value : null;
 }
 
+/**
+ * Text in `language`, else the first language with any text (key order). Empty string when the
+ * value holds no text at all. For labels that must never come out blank just because one
+ * language is unwritten.
+ */
+export function locTextOrAny(loc: LocMap, language: string): string {
+  const preferred = locText(loc, language);
+  if (preferred !== null) return preferred;
+  for (const value of Object.values(loc)) if (value != null && value.trim() !== '') return value;
+  return '';
+}
+
 export function locHasText(loc: LocMap, language: string): boolean {
   return locText(loc, language) !== null;
 }

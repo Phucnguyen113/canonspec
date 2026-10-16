@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ITEM_TYPES, type ItemType, type Loc, type UiLocale, type SpecRevisionSnapshot, type LocMap, type PlainRuleCodeHit, specLanguageLabel } from '@screen-spec/shared';
+import { ITEM_TYPES, type ItemType, type Loc, type UiLocale, type SpecRevisionSnapshot, type LocMap, type PlainRuleCodeHit, locTextOrAny, specLanguageLabel } from '@screen-spec/shared';
 import { NODE_STATUSES, type NodeDTO, type NodeStatus, type SectionDTO, type SpecDetailDTO } from '@/lib/node-dto';
 import type { Labels, PendingCreate } from '@/components/authoring-board';
 import { CommentThread, type CommentThreadLabels } from '@/components/comment-thread';
@@ -943,7 +943,7 @@ function PlainRuleCodesBanner({
   }
 
   const describe = (hit: PlainRuleCodeHit) => {
-    const name = hit.match ? (hit.match.name[primaryLanguage] || Object.values(hit.match.name).find(Boolean)) : undefined;
+    const name = hit.match ? locTextOrAny(hit.match.name, primaryLanguage) : '';
     return name ? `${hit.code} (${name})` : hit.code;
   };
 

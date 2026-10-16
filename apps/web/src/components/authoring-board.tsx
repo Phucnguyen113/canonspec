@@ -303,6 +303,10 @@ export function AuthoringBoard({
   const [savingDetail, setSavingDetail] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [plainCodes, setPlainCodes] = useState<{ nodeId: string; hits: PlainRuleCodeHit[] } | null>(null);
+  // Any close or switch of the editor drops the strip, so it can never reappear stale.
+  useEffect(() => {
+    setPlainCodes((prev) => (prev && prev.nodeId !== selectedItemId ? null : prev));
+  }, [selectedItemId]);
   // Tracks the editor's <select> live, separate from the persisted selectedItem.itemType --
   // needed so DATA_ENTRY_TYPES show/hide reacts to the user's in-progress choice instead of
   // only updating after a save round-trip. Kept in sync on selection change (not on every
@@ -1092,9 +1096,9 @@ export function AuthoringBoard({
     }
     setItems((prev) => prev.map((it) => (it.id === result.data.node.id ? result.data.node : it)));
     setSpecs((prev) => ({ ...prev, [result.data.node.id]: result.data.spec }));
-    // Hand-typed rule codes: keep the editor open so the author sees the suggestion strip; with
-    // none, close as before.
-    if (result.data.plainRuleCodes.length > 0) {
+    // Hand-typed rule codes: keep the editor open only when something is actionable (a code that
+    // matches a rule); unmatched-only codes close as before.
+    if (result.data.plainRuleCodes.some((h) => h.match)) {
       setPlainCodes({ nodeId: result.data.node.id, hits: result.data.plainRuleCodes });
       return;
     }
@@ -1871,7 +1875,10 @@ export function AuthoringBoard({
         onSaveDetail={handleSaveDetail}
         plainRuleCodes={plainCodes && selectedItem && plainCodes.nodeId === selectedItem.id ? plainCodes.hits : []}
         onLinkPlainRuleCodes={handleLinkPlainRuleCodes}
-        onCloseEdit={() => setSelectedItemId(null)}
+        onCloseEdit={() => {
+          setPlainCodes(null);
+          setSelectedItemId(null);
+        }}
         newSectionOpen={newSectionOpen}
         onToggleNewSection={() => setNewSectionOpen((v) => !v)}
         creatingSection={creatingSection}

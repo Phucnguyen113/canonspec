@@ -25,7 +25,7 @@ import { createScreenCore } from '@/lib/spec-write/screens-core';
 import { createCommentCore, resolveCommentCore } from '@/lib/spec-write/comments-core';
 import { transitionScreenStatusCore } from '@/lib/spec-write/review-core';
 import { createSharedSpecCore, linkSpecToSharedCore, updateSharedSpecCore } from '@/lib/spec-write/shared-spec-core';
-import { itemCodeLabel, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, refKey } from '@screen-spec/shared';
+import { itemCodeLabel, locTextOrAny, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, refKey } from '@screen-spec/shared';
 import { findBrokenRefs, loadIncomingRefs, projectIdForRefKey } from '@/lib/spec-graph/load-graph';
 import {
   bboxSchema,
@@ -210,13 +210,13 @@ function registerUpdateSpecItem(server: McpServer, actor: SessionUser, guard: To
         if (!result.data.newFingerprint) return businessError('internal error');
 
         revalidatePath('/', 'layout');
-        const primaryLanguage = (await languageConfigFor(prisma, { nodeId: input.nodeId })).primaryLanguage;
         const brokenRefs = await brokenRefsFor(() => projectIdForRefKey(refKey('node', input.nodeId)), input.spec?.logic);
         // Advisory only: a hand-typed BR-n is reported, never rewritten (the author converts it
         // in the editor). Only when this call touched logic, so an unrelated patch stays quiet.
+        const primaryLanguage = input.spec?.logic ? (await languageConfigFor(prisma, { nodeId: input.nodeId })).primaryLanguage : '';
         const warnings = input.spec?.logic
           ? result.data.plainRuleCodes.map((hit) => {
-              const name = hit.match ? (hit.match.name[primaryLanguage] ?? Object.values(hit.match.name).find(Boolean)) : undefined;
+              const name = hit.match ? locTextOrAny(hit.match.name, primaryLanguage) : '';
               return { code: hit.code, ...(hit.match && name ? { suggestion: { id: hit.match.id, name } } : {}) };
             })
           : [];

@@ -252,7 +252,14 @@ export async function saveSpecDetailCore(
       });
     });
 
-    const plainRuleCodes = await scanPlainRuleCodes(nodeId);
+    // Advisory and read-only: the write above is already committed, so a failing scan must never
+    // turn it into an error (the UI would show a failure, MCP's fingerprint already moved).
+    let plainRuleCodes: PlainRuleCodeHit[] = [];
+    try {
+      plainRuleCodes = await scanPlainRuleCodes(nodeId);
+    } catch (scanErr) {
+      console.error('[spec-write:saveSpecDetailCore] plain rule code scan failed', scanErr);
+    }
     return { success: true, data: { ...data, newFingerprint, plainRuleCodes } };
   } catch (err) {
     return { success: false, error: classifySpecWriteError(err, 'saveSpecDetailCore') };
