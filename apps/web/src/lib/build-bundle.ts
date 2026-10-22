@@ -125,6 +125,7 @@ export async function buildBundle(
     .map((node) => ({
       id: node.id,
       badge: node.badgeNumber,
+      ...(node.ruleNumber != null ? { ruleNumber: node.ruleNumber } : {}),
       name: node.itemName as unknown as Loc,
       logic: prepareLogic(node.spec!.logic as unknown as Loc),
     }));
@@ -151,7 +152,10 @@ export async function buildBundle(
     ? buildSpecBundleRefs({
         ...refs,
         screenId: screen.id,
-        texts: [...Object.values(specs).map((spec) => spec.logic), ...logicItems.map((item) => item.logic)],
+        texts: [
+          ...Object.entries(specs).map(([id, spec]) => ({ key: `node:${id}`, logic: spec.logic as LocMap })),
+          ...logicItems.map((item) => ({ key: `node:${item.id}`, logic: item.logic as LocMap })),
+        ],
         bundleNodeIds: [...nodes.map((n) => n.id), ...logicItems.map((item) => item.id)],
       })
     : undefined;
@@ -186,5 +190,6 @@ export async function buildBundle(
     // for content -- `lang` above resolves the content half against the project.
     chrome: hasLocale(routing.locales, lang) ? lang : routing.defaultLocale,
     mode,
+    showCodesDefault: refs?.audience === 'team',
   };
 }

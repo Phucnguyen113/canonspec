@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ITEM_TYPES, type ItemType, type Loc, type UiLocale, type SpecRevisionSnapshot, type LocMap, specLanguageLabel } from '@screen-spec/shared';
+import { ITEM_TYPES, type ItemType, type Loc, type UiLocale, type SpecRevisionSnapshot, type LocMap, type PlainRuleCodeHit, isRuleNameTooLong, locTextOrAny, specLanguageLabel } from '@screen-spec/shared';
 import { NODE_STATUSES, type NodeDTO, type NodeStatus, type SectionDTO, type SpecDetailDTO } from '@/lib/node-dto';
 import type { Labels, PendingCreate } from '@/components/authoring-board';
 import { CommentThread, type CommentThreadLabels } from '@/components/comment-thread';
@@ -135,6 +135,8 @@ export function SpecFormModal({
   formItemType,
   onFormItemTypeChange,
   onSaveDetail,
+  plainRuleCodes,
+  onLinkPlainRuleCodes,
   onCloseEdit,
   newSectionOpen,
   onToggleNewSection,
@@ -179,6 +181,8 @@ export function SpecFormModal({
   formItemType: ItemType | null;
   onFormItemTypeChange: (type: ItemType) => void;
   onSaveDetail: (e: React.FormEvent<HTMLFormElement>) => void;
+  plainRuleCodes: PlainRuleCodeHit[];
+  onLinkPlainRuleCodes: () => Promise<string | null>;
   onCloseEdit: () => void;
   newSectionOpen: boolean;
   onToggleNewSection: () => void;
@@ -310,6 +314,8 @@ export function SpecFormModal({
             formItemType={formItemType}
             onFormItemTypeChange={onFormItemTypeChange}
             onSaveDetail={onSaveDetail}
+            plainRuleCodes={plainRuleCodes}
+            onLinkPlainRuleCodes={onLinkPlainRuleCodes}
             newSectionOpen={newSectionOpen}
             onToggleNewSection={onToggleNewSection}
             creatingSection={creatingSection}
@@ -348,6 +354,8 @@ function SpecEditForm({
   formItemType,
   onFormItemTypeChange,
   onSaveDetail,
+  plainRuleCodes,
+  onLinkPlainRuleCodes,
   newSectionOpen,
   onToggleNewSection,
   creatingSection,
@@ -378,6 +386,8 @@ function SpecEditForm({
   formItemType: ItemType | null;
   onFormItemTypeChange: (type: ItemType) => void;
   onSaveDetail: (e: React.FormEvent<HTMLFormElement>) => void;
+  plainRuleCodes: PlainRuleCodeHit[];
+  onLinkPlainRuleCodes: () => Promise<string | null>;
   newSectionOpen: boolean;
   onToggleNewSection: () => void;
   creatingSection: boolean;
@@ -398,6 +408,10 @@ function SpecEditForm({
 }) {
   // Controlled so a freshly created section can be selected without touching the DOM.
   const [sectionId, setSectionId] = useState(selectedItem.sectionId ?? '');
+  // Soft warning only for business rules (specScope 'screen'): the name is what a chip shows.
+  // Tracked live, but the field stays a plain named input -- saving is never blocked.
+  const isRule = selectedItem.specScope === 'screen';
+  const [liveName, setLiveName] = useState<LocMap>(selectedItem.itemName);
   const [sectionDraft, setSectionDraft] = useState<NewSectionValues>({ code: '', name: {} });
   // Code plus the primary language: the same bar createSectionCore enforces.
   const sectionDraftComplete = sectionDraft.code.trim() !== '' && (sectionDraft.name[primaryLanguage] ?? '').trim() !== '';
@@ -455,6 +469,9 @@ function SpecEditForm({
     <>
             {/* Both keys are prefixed because these are siblings in one fragment: keying
                 both on the bare node id makes them collide as duplicate React keys. */}
+            {plainRuleCodes.length > 0 && (
+              <PlainRuleCodesBanner hits={plainRuleCodes} primaryLanguage={primaryLanguage} labels={labels} canMutate={canMutate} onLink={onLinkPlainRuleCodes} />
+            )}
             <form
               id={EDIT_FORM_ID}
               key={`spec-form-${selectedItem.id}`}
@@ -467,10 +484,14 @@ function SpecEditForm({
                 primaryLanguage={primaryLanguage}
                 fieldPrefix="name"
                 legend={labels.nameLabel}
-                value={selectedItem.itemName}
+                value={isRule ? liveName : selectedItem.itemName}
                 disabled={!canMutate}
                 autoFocusPrimary
+                onChange={isRule ? setLiveName : undefined}
               />
+              {isRule && isRuleNameTooLong(liveName, primaryLanguage) && (
+                <p role="status" className="text-xs text-warning-text">{labels.ruleNameLongWarning}</p>
+              )}
 
               <div className="grid gap-3">
                 <label className="field">
@@ -896,6 +917,60 @@ function SlidePanelShell({
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
         <div className="shrink-0 border-t border-line px-5 py-3">{footer}</div>
       </div>
+    </div>
+  );
+}
+
+// Shown after a save whose logic holds hand-typed `BR-n` codes. Never converts by itself: the
+// button is the author's explicit action. Matched codes are offered with the rule's name;
+// unmatched ones are only reported.
+function PlainRuleCodesBanner({
+  hits,
+  primaryLanguage,
+  labels,
+  canMutate,
+  onLink,
+}: {
+  hits: PlainRuleCodeHit[];
+  primaryLanguage: string;
+  labels: Labels;
+  canMutate: boolean;
+  onLink: () => Promise<string | null>;
+}) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const matched = hits.filter((h) => h.match);
+  const missing = hits.filter((h) => !h.match);
+
+  async function handleClick() {
+    setPending(true);
+    setError(null);
+    const message = await onLink();
+    setPending(false);
+    if (message) setError(message);
+  }
+
+  const describe = (hit: PlainRuleCodeHit) => {
+    const name = hit.match ? locTextOrAny(hit.match.name, primaryLanguage) : '';
+    return name ? `${hit.code} (${name})` : hit.code;
+  };
+
+  return (
+    <div role="status" className="flex flex-col gap-1 rounded-md border border-line-strong bg-warning-soft p-2 text-sm text-warning-text">
+      {matched.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span>{formatMessage(labels.plainCodesBanner, { n: matched.length, codes: matched.map(describe).join(', ') })}</span>
+          {canMutate && (
+            <button type="button" onClick={handleClick} disabled={pending} className="btn btn-sm btn-outline">
+              {pending ? labels.plainCodesConverting : labels.plainCodesConvertButton}
+            </button>
+          )}
+        </div>
+      )}
+      {missing.map((hit) => (
+        <span key={hit.code}>{formatMessage(labels.plainCodeMissing, { code: hit.code })}</span>
+      ))}
+      {error && <p className="text-danger-text">{error}</p>}
     </div>
   );
 }

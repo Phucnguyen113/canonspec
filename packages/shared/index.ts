@@ -42,3 +42,5 @@ export * from './spec-ref';
 export * from './spec-graph';
 export * from './spec-ref-url';
 export * from './spec-bundle-refs';
+export * from './item-code';
+export * from './plain-rule-codes';

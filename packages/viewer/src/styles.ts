@@ -741,12 +741,57 @@ export const CSS = `
 }
 a.sv-ref:hover, button.sv-ref:hover { border-color: var(--sv-accent); }
 span.sv-ref { cursor: default; }
+.sv-ref-code { font-size: .8em; opacity: .6; text-decoration: none; }
+.sv-codes-toggle { white-space: nowrap; }
 .sv-ref-broken { color: var(--sv-ink-faint); background: none; text-decoration: line-through; }
 .sv-ref-note { text-decoration: none; font-size: .85em; }
 .sv-ref-wrap { position: relative; }
-.sv-ref-pop {
-  display: block; margin: 4px 0; padding: 6px 8px; border: 1px solid var(--sv-line);
-  border-radius: 6px; background: var(--sv-surface-2); color: var(--sv-ink-muted);
+.sv-ref-peek {
+  display: none; position: absolute; z-index: 30; left: 0; top: 100%; width: min(24rem, 80vw);
+  padding: 6px 8px; border: 1px solid var(--sv-line); border-radius: 6px; background: var(--sv-surface);
+  color: var(--sv-ink-muted); font-size: 12px; max-height: 14rem; overflow: auto; box-shadow: 0 4px 16px rgba(0,0,0,.12);
+}
+/* The popover sits flush under the chip (no margin) with a ::before bridge, so the pointer
+   never crosses a dead zone that would close it. */
+.sv-ref-peek::before { content: ''; position: absolute; left: 0; right: 0; top: -6px; height: 6px; }
+/* Hover popover only where hovering exists; on touch a tap expands the block instead. */
+@media (hover: hover) {
+  .sv-ref-wrap:not(.is-open):hover > .sv-ref-peek, .sv-ref-wrap:not(.is-open):focus-within > .sv-ref-peek { display: block; }
+}
+.sv-ref-expand {
+  display: block; margin: 4px 0 6px; padding: 6px 8px; border: 1px solid var(--sv-line);
+  border-left: 3px solid var(--sv-accent); border-radius: 6px; background: var(--sv-surface-2); color: var(--sv-ink-muted);
+}
+.sv-ref-open-full { display: inline-block; margin-top: 4px; font: inherit; font-size: 12px; color: var(--sv-accent-text); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+.sv-rule-strip {
+  position: sticky; bottom: 0; z-index: 5; padding: 6px 10px; background: var(--sv-surface);
+  border-top: 1px solid var(--sv-line); box-shadow: 0 -2px 8px rgba(0,0,0,.06);
+}
+.sv-rule-strip-body { display: flex; gap: 8px; align-items: baseline; }
+.sv-rule-strip-title { flex: none; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--sv-ink-faint); }
+.sv-rule-strip-list { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; min-width: 0; font-size: 12.5px; }
+/* Two chip lines even before the first measurement. Only while measuring: clipping would
+   cut the hover popover otherwise. */
+.sv-rule-strip-list { line-height: 20px; }
+.sv-rule-strip-list.is-measuring { max-height: 42px; overflow: hidden; }
+.sv-rule-strip-probe { visibility: hidden; }
+.sv-rule-strip-more { white-space: nowrap; }
+/* The strip sits at the bottom of the scrolling pane: popovers open upward, and an expanded
+   block is bounded so it cannot cover the pane. */
+.sv-rule-strip .sv-ref-peek { top: auto; bottom: 100%; }
+.sv-rule-strip .sv-ref-peek::before { top: auto; bottom: -6px; }
+.sv-rule-strip .sv-ref-expand { max-height: 40vh; overflow: auto; }
+.sv-rule-strip-more { font: inherit; font-size: 12px; color: var(--sv-accent-text); background: none; border: 0; padding: 0 4px; cursor: pointer; }
+.sv-rule-strip-compact { display: none; font: inherit; font-size: 13px; color: var(--sv-accent-text); background: none; border: 0; padding: 2px 0; cursor: pointer; }
+@media (max-width: 639px) {
+  .sv-rule-strip-compact { display: inline-block; }
+  .sv-rule-strip:not(.is-open) .sv-rule-strip-body { display: none; }
+  .sv-rule-strip-body { flex-direction: column; gap: 4px; margin-top: 4px; }
+}
+.sv-return-pill {
+  position: fixed; z-index: 40; left: 50%; bottom: 16px; transform: translateX(-50%);
+  padding: 8px 14px; border-radius: 999px; border: 1px solid var(--sv-accent); background: var(--sv-surface);
+  color: var(--sv-accent-text); font: inherit; font-size: 13px; cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,.18);
 }
 .sv-backlinks { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--sv-line); }
 .sv-backlinks-title { margin: 0 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--sv-ink-faint); }

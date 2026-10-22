@@ -89,6 +89,7 @@ export async function createTestNode(
     status?: string;
     include?: boolean;
     badgeNumber?: number;
+    ruleNumber?: number | null;
     zOrder?: number;
     designId?: string | null;
     bbox?: { x: number; y: number; w: number; h: number } | null;
@@ -107,6 +108,7 @@ export async function createTestNode(
       status: overrides.status ?? 'draft',
       include: overrides.include ?? true,
       badgeNumber: overrides.badgeNumber ?? 1,
+      ruleNumber: overrides.ruleNumber ?? null,
       zOrder: overrides.zOrder ?? 1,
       designId: overrides.designId ?? null,
       bbox: overrides.bbox ?? undefined,

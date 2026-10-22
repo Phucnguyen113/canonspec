@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { UiLocale, SpecBundle, SpecNode } from '@screen-spec/shared';
 import { toRectPercent } from '../scale';
 import { nestedHotspotOrigin, spotlightClipPath, spotlightOrigin } from '../spotlight';
@@ -13,6 +13,8 @@ import { useStageZoom } from '../use-stage-zoom';
 import { ZoomControl } from '../zoom-control';
 import { SpecText } from '../spec-text';
 import { CopyLinkButton } from '../copy-link-button';
+import { RuleStrip, useVisibleRows } from '../rule-strip-view';
+import { refChipLabel, refTargetOf } from '../refs';
 import { SpotFocus, useFocusNode } from '../spot-focus';
 
 export interface TableModeProps {
@@ -124,6 +126,14 @@ export function TableMode({
     rowRefs.current.get(activeNodeId)?.scrollIntoView({ block: 'nearest' });
   }, [activeNodeId]);
 
+  const [paneEl, setPaneEl] = useState<HTMLDivElement | null>(null);
+  const rowKey = useMemo(() => groups.map((g) => g.nodes.map((n) => n.id).join(',')).join('|'), [groups]);
+  const visibleRows = useVisibleRows(paneEl, rowKey);
+  const ruleLabel = (key: string) => {
+    const target = refTargetOf(bundle, 'node', key.slice('node:'.length));
+    return refChipLabel(target, key, lang, t.sharedRuleLabel);
+  };
+
   if (!design) return null;
 
   return (
@@ -191,7 +201,7 @@ export function TableMode({
         </div>
       </div>
 
-      <div className="sv-table-pane">
+      <div className="sv-table-pane" ref={setPaneEl}>
         {/* The sheet stays screen-wide (see the component comment above), so the reader needs
             telling how much of it belongs to the design currently on the stage. */}
         <p className="sv-table-summary">
@@ -223,6 +233,7 @@ export function TableMode({
                     // asserts `.sv-row.active` follows the stage's keyboard selection, which
                     // is what guards the two-way binding below. Renaming it would silently
                     // retire that guard.
+                    data-sv-row={n.id}
                     className={`sv-row${isActive ? ' active' : ''}${
                       n.designId === activeDesignId ? ' on-stage' : ''
                     }`}
@@ -277,6 +288,7 @@ export function TableMode({
             </ul>
           </section>
         ))}
+        <RuleStrip bundle={bundle} visibleIds={visibleRows} label={ruleLabel} t={t} />
       </div>
     </div>
   );

@@ -8,6 +8,7 @@ import { Prisma } from '@/generated/prisma/client';
 import type { SessionUser } from '@/lib/auth-guard';
 import { assertScreenEditable } from '@/lib/screen-editable';
 import { primaryLanguageFor } from '@/lib/spec-write/project-language';
+import { nextRuleNumber } from '@/lib/spec-write/rule-number';
 import { toNodeDTO, type NodeDTO } from '@/lib/node-dto';
 import { ITEM_TYPES, SPEC_SCOPES, locHasText, specLanguageLabel, type BBoxPercent, type ItemType, type Loc, type SpecRevisionSnapshot, type SpecScope, type LocMap } from '@screen-spec/shared';
 import type { ActionResult } from './action-result';
@@ -147,6 +148,8 @@ export async function createSpecItemCore(
         const maxBadge = await tx.node.aggregate({ where: { screenId: screen.id }, _max: { badgeNumber: true } });
         const badgeNumber = (maxBadge._max.badgeNumber ?? 0) + 1;
 
+        const ruleNumber = specScope === 'screen' ? await nextRuleNumber(tx, screen.id) : null;
+
         const created = await tx.node.create({
           data: {
             screenId: screen.id,
@@ -162,6 +165,7 @@ export async function createSpecItemCore(
             include: true,
             anchorStatus: bbox ? 'confirmed' : 'none',
             specScope,
+            ruleNumber,
           },
         });
 
@@ -448,9 +452,11 @@ export async function setSpecScopeCore(
       return runFingerprintGatedMutation(tx, screenId, options.expectedFingerprint, async () => {
         for (const row of rows) assertNodeIncluded(row, options.requireIncluded);
 
-        // Set-shaped, not a per-row loop: every row in a given direction takes the identical
-        // patch, so this is 4 queries regardless of batch size instead of 2N+3 inside a
-        // transaction that is holding the Screen lock.
+        // Set-shaped where possible: every row in a given direction takes the identical patch,
+        // so this is a handful of queries regardless of batch size instead of 2N+3 inside a
+        // transaction that is holding the Screen lock. Only rows that have never held a BR
+        // number are updated one by one (in badge order) to be allocated one; rows that
+        // already hold one keep it, so node -> rule -> node -> rule round-trips restore it.
         await tx.node.updateMany({
           where: { id: { in: uniqueIds } },
           data:
@@ -463,6 +469,17 @@ export async function setSpecScopeCore(
                 { specScope: scope, bbox: Prisma.DbNull, designId: null, anchorStatus: 'none', status: 'draft' }
               : { specScope: scope },
         });
+        if (scope === 'screen') {
+          const unnumbered = rows
+            .filter((row) => row.ruleNumber == null)
+            .sort((a, b) => a.badgeNumber - b.badgeNumber || a.id.localeCompare(b.id));
+          if (unnumbered.length > 0) {
+            let next = await nextRuleNumber(tx, screenId);
+            for (const row of unnumbered) {
+              await tx.node.update({ where: { id: row.id }, data: { ruleNumber: next++ } });
+            }
+          }
+        }
         const updatedRows = await tx.node.findMany({ where: { id: { in: uniqueIds } } });
         const specs = await tx.spec.findMany({ where: { nodeId: { in: uniqueIds } } });
         const specByNodeId = new Map(specs.map((sp) => [sp.nodeId, sp]));

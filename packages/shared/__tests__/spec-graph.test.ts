@@ -18,6 +18,7 @@ const exportedInclusion = { include: true, specScope: 'node', anchorStatus: 'con
 function node(overrides: Partial<SpecGraphNode> & { id: string; screenId: string }): SpecGraphNode {
   return {
     badge: 1,
+    ruleNumber: null,
     itemName: { vi: `Mục ${overrides.id}`, en: `Item ${overrides.id}` },
     specScope: 'node',
     itemStatus: 'review',
@@ -124,7 +125,7 @@ describe('buildSpecGraph', () => {
     );
     expect(graph.incoming('screen:sB').map((e) => e.from)).toEqual(['shared:cs1']);
     expect(graph.outgoing('node:a1')).toEqual([expect.objectContaining({ to: 'shared:cs1', via: 'consumes' })]);
-    expect(referencesOf(graph, 'node:a1', 'vi')).toEqual([{ key: 'screen:sB', label: 'Ad_B Màn B', broken: false, viaShared: 'shared:cs1' }]);
+    expect(referencesOf(graph, 'node:a1', 'vi')).toEqual([{ key: 'screen:sB', label: 'Màn B ·Ad_B', broken: false, viaShared: 'shared:cs1' }]);
   });
 
   it('collects refs to a screen, its sections and its designs for the screen popover', () => {
@@ -155,27 +156,40 @@ describe('describe / labels', () => {
     input({
       nodes: [
         node({ id: 'b2', screenId: 'sB', badge: 5, itemName: { vi: 'Nút xác nhận', en: 'Confirm' } }),
-        node({ id: 'b3', screenId: 'sB', badge: 7, specScope: 'screen', itemName: { en: 'Timezone' } }),
+        node({ id: 'b3', screenId: 'sB', badge: 7, ruleNumber: 6, specScope: 'screen', itemName: { en: 'Timezone' } }),
       ],
       sharedSpecs: [{ id: 'cs1', code: 'CS-03', name: 'Múi giờ', logic: { vi: 'giờ JST' } }],
     }),
   );
 
   it.each([
-    ['node:b2', 'vi', 'Ad_B · #5 Nút xác nhận'],
-    ['node:b2', 'en', 'Ad_B · #5 Confirm'],
-    ['node:b3', 'vi', 'Ad_B · BL-7 Timezone'],
-    ['screen:sB', 'vi', 'Ad_B Màn B'],
-    ['section:secB', 'vi', 'Ad_B · S1 Khu 1'],
-    ['design:dB', 'vi', 'Ad_B · Popup lỗi'],
-    ['shared:cs1', 'vi', 'CS-03 Múi giờ'],
+    ['node:b2', 'vi', 'Nút xác nhận ·Ad_B · #5'],
+    ['node:b2', 'en', 'Confirm ·Ad_B · #5'],
+    ['node:b3', 'vi', 'Timezone ·Ad_B · BR-6'],
+    ['screen:sB', 'vi', 'Màn B ·Ad_B'],
+    ['section:secB', 'vi', 'Khu 1 ·Ad_B · S1'],
+    ['design:dB', 'vi', 'Popup lỗi ·Ad_B'],
+    ['shared:cs1', 'vi', 'Múi giờ ·CS-03'],
   ] as const)('labels %s in %s', (key, language, label) => {
     expect(graph.describe(key, language)?.label).toBe(label);
   });
 
+  it('puts BR-n, never BL-, in a rule target prefix', () => {
+    const target = graph.describe('node:b3', 'vi')!;
+    expect(target.prefix).toContain('BR-6');
+    expect(target.prefix).not.toContain('BL-');
+  });
+
+  it('puts the name first and the code after, and drops the separator when there is no code', () => {
+    expect(formatRefTargetLabel({ prefix: 'Ad_JF_004 · BR-6', name: 'Hạn thêm enterprise' }, 'vi', ['vi'])).toBe('Hạn thêm enterprise ·Ad_JF_004 · BR-6');
+    expect(formatRefTargetLabel({ prefix: 'Ad_JF_003', name: { vi: 'Thông tin JF' } }, 'vi', ['vi'])).toBe('Thông tin JF ·Ad_JF_003');
+    expect(formatRefTargetLabel({ prefix: '', name: 'Chỉ tên' }, 'vi', ['vi'])).toBe('Chỉ tên');
+    expect(formatRefTargetLabel({ prefix: 'Ad_B · BR-2', name: { vi: '', en: 'Rule' } }, 'vi', ['vi', 'en'])).toBe('Rule ·Ad_B · BR-2');
+  });
+
   it('re-labels a target in another language from its parts', () => {
     const target = graph.describe('node:b2', 'vi')!;
-    expect(formatRefTargetLabel(target, 'en', ['vi', 'en'])).toBe('Ad_B · #5 Confirm');
+    expect(formatRefTargetLabel(target, 'en', ['vi', 'en'])).toBe('Confirm ·Ad_B · #5');
   });
 
   it('marks a node exported only when the export rule and a design allow it', () => {
@@ -275,11 +289,50 @@ describe('describeRefTargets / listRefTargets / searchRefTargets', () => {
     // targets come first, so an item whose screen name matches sits behind every section and design
     // of that screen (sections and designs tie on kind and fall back to label order).
     const keys = searchRefTargets(listRefTargets(data, 'vi'), 'Màn B').map((t) => t.key);
-    expect(keys).toEqual(['screen:sB', 'design:dB', 'section:secB', 'node:b2']);
+    expect(keys).toEqual(['screen:sB', 'section:secB', 'design:dB', 'node:b2']);
   });
 
   it('ranks a label that starts with the query above one that only contains it', () => {
     const t = (key: 'node:x' | 'node:y', label: string) => ({ key, kind: 'node' as const, id: key, prefix: '', name: label, label, exported: true });
     expect(searchRefTargets([t('node:x', 'Xem Nút'), t('node:y', 'Nút gửi')], 'nut').map((r) => r.key)).toEqual(['node:y', 'node:x']);
+  });
+
+  it('finds a rule by its BR code, ranks it first, and does not match BR-60', () => {
+    const rules = input({
+      nodes: [
+        node({ id: 'r6', screenId: 'sA', badge: 3, ruleNumber: 6, specScope: 'screen', itemName: { vi: 'Hạn thêm' } }),
+        node({ id: 'r60', screenId: 'sA', badge: 4, ruleNumber: 60, specScope: 'screen', itemName: { vi: 'Khác' } }),
+        node({ id: 'moved', screenId: 'sA', badge: 5, ruleNumber: 6, specScope: 'node', itemName: { vi: 'Đã chuyển' } }),
+      ],
+    });
+    const targets = listRefTargets(rules, 'vi');
+    for (const q of ['br6', 'BR-6', 'br 6']) expect(searchRefTargets(targets, q).map((t) => t.key)[0]).toBe('node:r6');
+    expect(searchRefTargets(targets, 'br6').map((t) => t.key)).not.toContain('node:r60');
+    expect(searchRefTargets(targets, 'br6').map((t) => t.key)).not.toContain('node:moved');
+    expect(searchRefTargets(targets, 'hạn thêm').map((t) => t.key)).toEqual(['node:r6']);
+  });
+
+  it('a BR code query lists only rules with exactly that number, never BR-60..69 by label', () => {
+    const rules = input({
+      nodes: [
+        node({ id: 'r6', screenId: 'sA', badge: 3, ruleNumber: 6, specScope: 'screen', itemName: { vi: 'Hạn thêm' } }),
+        node({ id: 'r60', screenId: 'sA', badge: 4, ruleNumber: 60, specScope: 'screen', itemName: { vi: 'Khác' } }),
+        node({ id: 'r61', screenId: 'sA', badge: 7, ruleNumber: 61, specScope: 'screen', itemName: { vi: 'Khác nữa' } }),
+      ],
+    });
+    const targets = listRefTargets(rules, 'vi');
+    for (const q of ['BR-6', 'br-6', 'br6']) expect(searchRefTargets(targets, q).map((t) => t.key)).toEqual(['node:r6']);
+  });
+
+  it('ranks the rule with that code on the current screen first, then the same code elsewhere', () => {
+    const rules = input({
+      nodes: [
+        node({ id: 'a6', screenId: 'sA', badge: 3, ruleNumber: 6, specScope: 'screen', itemName: { vi: 'Ở A' } }),
+        node({ id: 'b6', screenId: 'sB', badge: 3, ruleNumber: 6, specScope: 'screen', itemName: { vi: 'Ở B' } }),
+      ],
+    });
+    const targets = listRefTargets(rules, 'vi');
+    expect(searchRefTargets(targets, 'BR-6', { screenId: 'sB' }).map((t) => t.key)).toEqual(['node:b6', 'node:a6']);
+    expect(searchRefTargets(targets, 'BR-6', { screenId: 'sA' }).map((t) => t.key)).toEqual(['node:a6', 'node:b6']);
   });
 });

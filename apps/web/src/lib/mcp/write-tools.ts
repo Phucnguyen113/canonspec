@@ -25,7 +25,7 @@ import { createScreenCore } from '@/lib/spec-write/screens-core';
 import { createCommentCore, resolveCommentCore } from '@/lib/spec-write/comments-core';
 import { transitionScreenStatusCore } from '@/lib/spec-write/review-core';
 import { createSharedSpecCore, linkSpecToSharedCore, updateSharedSpecCore } from '@/lib/spec-write/shared-spec-core';
-import { SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, refKey } from '@screen-spec/shared';
+import { itemCodeLabel, locTextOrAny, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, refKey } from '@screen-spec/shared';
 import { findBrokenRefs, loadIncomingRefs, projectIdForRefKey } from '@/lib/spec-graph/load-graph';
 import {
   bboxSchema,
@@ -132,7 +132,11 @@ const updateSpecItemInputSchema = z.object({
 const writeResultSchema = (idField: string) =>
   z.object({ [idField]: z.string(), newFingerprint: z.string() });
 
-const updateSpecItemOutputSchema = writeResultSchema('nodeId').extend({ brokenRefs: brokenRefsSchema });
+const ruleCodeWarningsSchema = z
+  .array(z.object({ code: z.string(), suggestion: z.object({ id: z.string(), name: z.string() }).optional() }))
+  .optional();
+
+const updateSpecItemOutputSchema = writeResultSchema('nodeId').extend({ brokenRefs: brokenRefsSchema, warnings: ruleCodeWarningsSchema });
 
 /** Refuse a write whose languages the project does not write in, before it reaches a core.
  *
@@ -207,7 +211,21 @@ function registerUpdateSpecItem(server: McpServer, actor: SessionUser, guard: To
 
         revalidatePath('/', 'layout');
         const brokenRefs = await brokenRefsFor(() => projectIdForRefKey(refKey('node', input.nodeId)), input.spec?.logic);
-        const structuredContent = { nodeId: input.nodeId, newFingerprint: result.data.newFingerprint, ...(brokenRefs.length ? { brokenRefs } : {}) };
+        // Advisory only: a hand-typed BR-n is reported, never rewritten (the author converts it
+        // in the editor). Only when this call touched logic, so an unrelated patch stays quiet.
+        const primaryLanguage = input.spec?.logic ? (await languageConfigFor(prisma, { nodeId: input.nodeId })).primaryLanguage : '';
+        const warnings = input.spec?.logic
+          ? result.data.plainRuleCodes.map((hit) => {
+              const name = hit.match ? locTextOrAny(hit.match.name, primaryLanguage) : '';
+              return { code: hit.code, ...(hit.match && name ? { suggestion: { id: hit.match.id, name } } : {}) };
+            })
+          : [];
+        const structuredContent = {
+          nodeId: input.nodeId,
+          newFingerprint: result.data.newFingerprint,
+          ...(brokenRefs.length ? { brokenRefs } : {}),
+          ...(warnings.length ? { warnings } : {}),
+        };
         return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
       }),
   );
@@ -230,7 +248,7 @@ const createSpecItemInputSchema = z.object({
     ),
 });
 
-const createSpecItemOutputSchema = writeResultSchema('nodeId');
+const createSpecItemOutputSchema = writeResultSchema('nodeId').extend({ ruleCode: z.string().optional() });
 
 function registerCreateSpecItem(server: McpServer, actor: SessionUser, guard: ToolGuard) {
   server.registerTool(
@@ -265,7 +283,12 @@ function registerCreateSpecItem(server: McpServer, actor: SessionUser, guard: To
         if (!result.data.newFingerprint) return businessError('internal error');
 
         revalidatePath('/', 'layout');
-        const structuredContent = { nodeId: result.data.node.id, newFingerprint: result.data.newFingerprint };
+        const structuredContent = {
+          nodeId: result.data.node.id,
+          newFingerprint: result.data.newFingerprint,
+          // The code to cite from other specs ("see BR-3"); only a screen-scope rule has one.
+          ...(result.data.node.specScope === 'screen' ? { ruleCode: itemCodeLabel({ specScope: 'screen', badge: result.data.node.badgeNumber, ruleNumber: result.data.node.ruleNumber }) } : {}),
+        };
         return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
       }),
   );

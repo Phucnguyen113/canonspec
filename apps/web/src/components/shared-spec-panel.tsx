@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { resolveForAuthoring } from '@screen-spec/shared';
+import { itemCodeLabel, resolveForAuthoring } from '@screen-spec/shared';
 import { Link } from '@/i18n/navigation';
 import { LocPreview, type LocPreviewLabels } from '@/components/loc-preview';
 import { createSharedSpecFromGroup, findSharedSpecDuplicates, linkManyToShared } from '@/lib/actions/shared-specs';
@@ -61,7 +61,7 @@ function Paginated<T>({ items, page, onPage, renderItem, labels }: { items: T[];
  * be exported, and view only shows exported items. New tab, because leaving this page drops the
  * project-wide scan and any name already typed into a group's field. */
 function MemberChip({ projectId, member, locale, primaryLanguage }: { projectId: string; member: DuplicateGroupMember; locale: string; primaryLanguage: string }) {
-  const badge = member.specScope === 'screen' ? `BL-${member.badgeNumber}` : `#${member.badgeNumber}`;
+  const badge = itemCodeLabel({ specScope: member.specScope, badge: member.badgeNumber, ruleNumber: member.ruleNumber });
   const name = resolveForAuthoring(member.nodeName, locale, primaryLanguage);
   const label = `${member.screenName} · ${badge}${name.kind === 'empty' ? '' : ` ${name.text}`}`;
   return (

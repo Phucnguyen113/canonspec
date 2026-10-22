@@ -133,6 +133,14 @@ describe('buildBundle: business-logic items', () => {
     expect(bundle.logic?.[0].logic.vi).toBe('all times are JST');
   });
 
+  it('ships ruleNumber on the logic item', async () => {
+    const { screen } = await screenWithDesign();
+    const node = await createTestNode(screen.id, { specScope: 'screen', status: 'review', ruleNumber: 6 });
+    await withSpec(node.id, loc('all times are JST'));
+    const bundle = await buildBundle(screen.id, { lang: 'vi' });
+    expect(bundle.logic?.[0].ruleNumber).toBe(6);
+  });
+
   // The whole reason SpecLogicItem carries its own `logic`: a converted item still holds
   // required/min/max/formatPlaceholder in its Spec row, and the entire bundle is serialized
   // into window.__BUNDLE__ in the export. A specs entry would put those in front of a customer
@@ -394,7 +402,41 @@ describe('buildBundle: refs', () => {
       lang: 'vi',
       refs: { graph: loaded.graph, languages: loaded.input.languages, audience: 'team', hrefFor: () => undefined },
     });
-    expect(bundle.refs?.targets[`shared:${shared.id}`].label.vi).toBe('CS-09 Bí mật nội bộ');
+    expect(bundle.refs?.targets[`shared:${shared.id}`].label.vi).toBe('Bí mật nội bộ ·CS-09');
+  });
+
+  it('sets showCodesDefault from the audience, false without refs', async () => {
+    const { project, screen } = await referencedScreen();
+    const loaded = (await loadProjectSpecGraph(project.id))!;
+    const mk = (audience: 'team' | 'customer') => buildBundle(screen.id, { lang: 'vi', refs: { graph: loaded.graph, languages: loaded.input.languages, audience, hrefFor: () => undefined } });
+    expect((await mk('team')).showCodesDefault).toBe(true);
+    expect((await mk('customer')).showCodesDefault).toBe(false);
+    expect((await buildBundle(screen.id, { lang: 'vi' })).showCodesDefault).toBe(false);
+  });
+
+  // Bundle size: a rule of this screen is already in bundle.logic, so its ref target carries no
+  // second copy (the viewer reads it there); an item on another screen still carries its text.
+  it('writes an in-bundle rule text once and keeps a peek copy only for another screen', async () => {
+    const { project, screen, node } = await referencedScreen();
+    const rule = await createTestNode(screen.id, { specScope: 'screen', status: 'review', ruleNumber: 1 });
+    await createTestSpec(rule.id, { logic: loc('Văn bản quy tắc chỉ một lần') });
+    const otherScreen = await createTestScreen(project.id, { screenId: 'Ad_B' });
+    const otherDesign = await createTestDesign(otherScreen.id);
+    const far = await createTestNode(otherScreen.id, { designId: otherDesign.id, bbox: BBOX, anchorStatus: 'confirmed' });
+    await createTestSpec(far.id, { logic: loc('Văn bản màn khác') });
+    await prisma.spec.update({
+      where: { nodeId: node.id },
+      data: { logic: loc(`Xem [@R](spec:node/${rule.id}) và [@F](spec:node/${far.id})`) as unknown as object },
+    });
+    const loaded = (await loadProjectSpecGraph(project.id))!;
+    for (const audience of ['team', 'customer'] as const) {
+      const bundle = await buildBundle(screen.id, { lang: 'vi', refs: { graph: loaded.graph, languages: loaded.input.languages, audience, hrefFor: () => undefined } });
+      const file = JSON.stringify(bundle);
+      // Once per language (bundle.logic), never again in refs.
+      expect(file.split('Văn bản quy tắc chỉ một lần').length - 1).toBe(Object.keys(loc('x')).length);
+      expect(bundle.refs?.targets[`node:${rule.id}`].peek).toBeUndefined();
+      expect(bundle.refs?.targets[`node:${far.id}`].peek).toEqual(loc('Văn bản màn khác'));
+    }
   });
 
   it('scrubs shared-spec labels out of a screen-scoped logic item', async () => {

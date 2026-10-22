@@ -54,13 +54,14 @@ async function seed(): Promise<void> {
       `INSERT INTO "Design" (id, "screenId", label, "order", "backgroundImage", width, height) VALUES ($1, $2, 'Main', 0, '/none.png', 400, 800)`,
       [S.designId, S.approvedScreenId],
     );
-    const insertNode = `INSERT INTO "Node" (id, "screenId", "designId", bbox, "zOrder", "badgeNumber", "itemName", "itemType", include, "anchorStatus", status, "specScope")
-                        VALUES ($1, $2, $3, $4::jsonb, 1, $5, $6::jsonb, $7, $8, $9, $10, $11)`;
+    // A rule (specScope 'screen') always holds a BR number in the app, so the seed gives it one too.
+    const insertNode = `INSERT INTO "Node" (id, "screenId", "designId", bbox, "zOrder", "badgeNumber", "itemName", "itemType", include, "anchorStatus", status, "specScope", "ruleNumber")
+                        VALUES ($1, $2, $3, $4::jsonb, 1, $5, $6::jsonb, $7, $8, $9, $10, $11, $12)`;
     const bbox = JSON.stringify({ x: 0.1, y: 0.1, w: 0.2, h: 0.1 });
-    await db.query(insertNode, [S.confirmedNodeId, S.approvedScreenId, S.designId, bbox, 1, loc('Số vòng phỏng vấn'), 'Text', true, 'confirmed', 'approved', 'node']);
-    await db.query(insertNode, [S.logicNodeId, S.approvedScreenId, null, null, 2, loc('Điều kiện tham gia'), 'Text', true, 'none', 'review', 'screen']);
-    await db.query(insertNode, [S.draftNodeId, S.draftScreenId, null, null, 1, loc('Vòng phỏng vấn nháp'), 'Text', true, 'none', 'draft', 'node']);
-    await db.query(insertNode, [S.excludedNodeId, S.approvedScreenId, null, null, 3, loc('JF excluded'), 'Text', false, 'none', 'draft', 'node']);
+    await db.query(insertNode, [S.confirmedNodeId, S.approvedScreenId, S.designId, bbox, 1, loc('Số vòng phỏng vấn'), 'Text', true, 'confirmed', 'approved', 'node', null]);
+    await db.query(insertNode, [S.logicNodeId, S.approvedScreenId, null, null, 2, loc('Điều kiện tham gia'), 'Text', true, 'none', 'review', 'screen', 4]);
+    await db.query(insertNode, [S.draftNodeId, S.draftScreenId, null, null, 1, loc('Vòng phỏng vấn nháp'), 'Text', true, 'none', 'draft', 'node', null]);
+    await db.query(insertNode, [S.excludedNodeId, S.approvedScreenId, null, null, 3, loc('JF excluded'), 'Text', false, 'none', 'draft', 'node', null]);
     const insertSpec = `INSERT INTO "Spec" (id, "nodeId", logic) VALUES ($1, $2, $3::jsonb)`;
     await db.query(insertSpec, [`${S.confirmedNodeId}-spec`, S.confirmedNodeId, loc('JF có tối đa 5 vòng phỏng vấn', 'ジョブフェアの面接は最大5回')]);
     await db.query(insertSpec, [`${S.logicNodeId}-spec`, S.logicNodeId, loc('Enterprise phải có hợp đồng active mới được tham gia Job Fair')]);
@@ -105,6 +106,8 @@ test('tools/list exposes search_spec with input and output schemas', async () =>
   expect(tool?.outputSchema).toBeTruthy();
   expect(tool?.description).toContain('terms');
   expect(tool?.description).toContain('url');
+  // A BR-n code is per screen: the description must say a code term hits every screen.
+  expect(tool?.description).toMatch(/`BR-n`[^.]*every screen/);
 });
 
 test('finds items without diacritics, ranks approved/itemName first, and links each to where it is visible', async () => {
@@ -198,4 +201,14 @@ test('get_screen_spec items carry the same url, in json and markdown', async () 
 
   const markdown = await client.callTool({ name: 'get_screen_spec', arguments: { screenDbId: S.approvedScreenId } });
   expect(textOf(markdown)).toContain(`- Link: ${expected}`);
+});
+
+test('get_screen_spec shows a seeded rule by its BR code, never BR-?', async () => {
+  const json = await client.callTool({ name: 'get_screen_spec', arguments: { screenDbId: S.approvedScreenId, format: 'json' } });
+  const items = (json.structuredContent as { items: Array<{ id: string; ruleCode?: string }> }).items;
+  expect(items.find((i) => i.id === S.logicNodeId)?.ruleCode).toBe('BR-4');
+
+  const markdown = textOf(await client.callTool({ name: 'get_screen_spec', arguments: { screenDbId: S.approvedScreenId } }));
+  expect(markdown).toContain('### BR-4 Text — Điều kiện tham gia');
+  expect(markdown).not.toContain('BR-?');
 });

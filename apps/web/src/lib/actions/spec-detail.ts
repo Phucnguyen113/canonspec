@@ -3,8 +3,9 @@
 import { revalidatePath } from 'next/cache';
 import { tryAuthorize } from '@/lib/project-access';
 import { saveSpecDetailCore } from '@/lib/spec-write/spec-detail-core';
+import { linkPlainRuleCodesCore } from '@/lib/spec-write/link-rule-codes-core';
 import type { NodeDTO, NodeStatus, SpecDetailDTO } from '@/lib/node-dto';
-import type { ItemType, LocMap } from '@screen-spec/shared';
+import type { ItemType, LocMap, PlainRuleCodeHit } from '@screen-spec/shared';
 import { withUsage } from '@/lib/usage/with-usage';
 
 type ActionResult<T> = { success: true; data: T } | { success: false; error: string };
@@ -45,7 +46,7 @@ export const saveSpecDetail = withUsage('saveSpecDetail', async (
   // same name (see spec-detail-core.ts's doc comment) -- only restoreSpecRevision
   // (lib/actions/spec-revisions.ts) sets this. The board's own inline save never does.
   options: { unlinkSharedSpec?: boolean } = {},
-): Promise<ActionResult<{ node: NodeDTO; spec: SpecDetailDTO }>> => {
+): Promise<ActionResult<{ node: NodeDTO; spec: SpecDetailDTO; plainRuleCodes: PlainRuleCodeHit[] }>> => {
   const auth = await tryAuthorize({ nodeId }, ['editor']);
   if (!auth.ok) return { success: false, error: auth.error };
   const actor = auth.user;
@@ -80,5 +81,20 @@ export const saveSpecDetail = withUsage('saveSpecDetail', async (
   if (!result.data.spec) return { success: false, error: 'unexpected' };
 
   revalidatePath('/', 'layout');
-  return { success: true, data: { node: result.data.node, spec: result.data.spec } };
+  return { success: true, data: { node: result.data.node, spec: result.data.spec, plainRuleCodes: result.data.plainRuleCodes } };
+});
+
+// Author-triggered only (the editor's "convert to references" button) -- hand-typed codes are
+// never rewritten implicitly. Goes through saveSpecDetailCore, so a revision is written and an
+// approved screen is refused exactly like a normal save.
+export const linkPlainRuleCodes = withUsage('linkPlainRuleCodes', async (
+  nodeId: string,
+): Promise<ActionResult<{ node: NodeDTO; spec: SpecDetailDTO; plainRuleCodes: PlainRuleCodeHit[] }>> => {
+  const auth = await tryAuthorize({ nodeId }, ['editor']);
+  if (!auth.ok) return { success: false, error: auth.error };
+  const result = await linkPlainRuleCodesCore(auth.user, nodeId);
+  if (!result.success) return result;
+  if (!result.data.spec) return { success: false, error: 'unexpected' };
+  revalidatePath('/', 'layout');
+  return { success: true, data: { node: result.data.node, spec: result.data.spec, plainRuleCodes: result.data.plainRuleCodes } };
 });

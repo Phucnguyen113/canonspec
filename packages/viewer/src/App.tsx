@@ -8,7 +8,9 @@ import { LogicPanel } from './logic-panel';
 import { selectLogicItems } from './logic';
 import { ExploreMode } from './modes/explore';
 import { TableMode } from './modes/table';
+import { recordReturn, restorePlan, shouldClearReturn, type ReturnPoint } from './return-point';
 import { RefsContext } from './refs-context';
+import { initialShowCodes, persistShowCodes, safeStorage } from './show-codes';
 
 export interface AppProps {
   bundle: SpecBundle;
@@ -22,6 +24,7 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
   // A content language of the project's, not one of the app's own locales -- the bundle says which
   // it opened on and which others it carries.
   const [lang, setLang] = useState<string>(bundle.lang);
+  const [showCodes, setShowCodes] = useState<boolean>(() => initialShowCodes(bundle, safeStorage()));
   const [mode, setMode] = useState<'explore' | 'table'>(bundle.mode);
   // Only languages this export actually holds text for. A button leading to a blank screen is a
   // product fault in a customer's hands, and the viewer deliberately does not fall back -- a gap
@@ -94,7 +97,52 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
     },
     [bundle.nodes],
   );
-  const refsValue = useMemo(() => ({ bundle, lang, t, openItem, itemLink }), [bundle, lang, t, openItem, itemLink]);
+  // One-step return after "Open full" from a peek. Both the table pane and the page are
+  // captured and restored (see restorePlan): the chip may live in either, and following it can
+  // move either.
+  const [back, setBack] = useState<{ point: ReturnPoint; followedId: string } | null>(null);
+  const [restore, setRestore] = useState<{ pane: number | null; window: number } | null>(null);
+  const currentRef = useRef({ mode, activeDesignId, activeNodeId });
+  currentRef.current = { mode, activeDesignId, activeNodeId };
+  const followFromPeek = useCallback(
+    (nodeId: string) => {
+      const cur = currentRef.current;
+      const pane = rootRef.current?.querySelector<HTMLElement>('.sv-table-pane');
+      const point = recordReturn({
+        mode: cur.mode,
+        designId: cur.activeDesignId,
+        nodeId: cur.activeNodeId,
+        paneScrollTop: pane ? pane.scrollTop : null,
+        windowScrollY: window.scrollY,
+      });
+      setBack({ point, followedId: nodeId });
+      openItem(nodeId);
+    },
+    [openItem],
+  );
+  useEffect(() => {
+    if (back && shouldClearReturn(back.point, activeNodeId, back.followedId)) setBack(null);
+  }, [activeNodeId]);
+  useEffect(() => {
+    if (!restore) return;
+    const pane = rootRef.current?.querySelector<HTMLElement>('.sv-table-pane');
+    if (pane && restore.pane !== null) pane.scrollTop = restore.pane;
+    window.scrollTo({ top: restore.window });
+    setRestore(null);
+  }, [restore]);
+  function goBack() {
+    if (!back) return;
+    const p = back.point;
+    setMode(p.mode);
+    if (p.designId) setActiveDesignId(p.designId);
+    setActiveNodeId(p.nodeId);
+    setRestore(restorePlan(p));
+    setBack(null);
+  }
+  const refsValue = useMemo(
+    () => ({ bundle, lang, showCodes, t, openItem, peekDepth: 0, followFromPeek, itemLink }),
+    [bundle, lang, showCodes, t, openItem, followFromPeek, itemLink],
+  );
 
   return (
     <RefsContext.Provider value={refsValue}>
@@ -153,6 +201,18 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
         >
           {t.revealHotspots}
         </button>
+        <button
+          type="button"
+          aria-pressed={showCodes}
+          className={`sv-btn sv-codes-toggle${showCodes ? ' active' : ''}`}
+          onClick={() => {
+            const next = !showCodes;
+            setShowCodes(next);
+            persistShowCodes(next, safeStorage());
+          }}
+        >
+          {t.showCodes}
+        </button>
         {(bundle.refs?.incoming[`screen:${bundle.screen.id}`]?.length ?? 0) > 0 && (
           <details className="sv-screen-backlinks">
             <summary className="sv-btn">{t.backlinksTitle(bundle.refs!.incoming[`screen:${bundle.screen.id}`].length)}</summary>
@@ -202,6 +262,11 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
           revealAll={revealAll}
           onSelectNode={selectNode}
         />
+      )}
+      {back && (
+        <button type="button" className="sv-return-pill" onClick={goBack}>
+          {t.backToReading}
+        </button>
       )}
     </div>
     </RefsContext.Provider>

@@ -50,6 +50,7 @@ function makeBundle(): SpecBundle {
       {
         id: 'logic-1',
         badge: 26,
+        ruleNumber: 6,
         name: { vi: 'Múi giờ', en: 'Timezone rule', ja: 'タイムゾーン規則' },
         logic: { vi: 'Mọi mốc thời gian theo giờ Nhật', en: 'All timestamps are JST', ja: 'すべて日本時間' },
       },
@@ -116,7 +117,10 @@ test('exported HTML runs fully offline with zero external requests', async () =>
     // shared rather than duplicated; what is worth asserting is that it survives a language
     // switch like everything else, and renders in both modes.
     await expect(page.getByText('Mọi mốc thời gian theo giờ Nhật')).toBeVisible();
-    await expect(page.getByText('BL-26')).toBeVisible();
+    // Codes are hidden by default (bundle.showCodesDefault absent); the toggle reveals BR-n.
+    await expect(page.getByText('BR-6')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Hiện mã' }).click();
+    await expect(page.getByText('BR-6')).toBeVisible();
     // Vietnamese label: the chrome switched language earlier in this test, so the button that
     // switches BACK is named in Vietnamese by then.
     await page.getByRole('button', { name: 'Đổi sang English' }).click();
@@ -133,9 +137,93 @@ test('exported HTML runs fully offline with zero external requests', async () =>
     await page.getByRole('tab', { name: 'Table' }).click();
     await expect(page.getByText('All timestamps are JST')).toBeVisible();
     await expect(page.getByText('On the designs: 1')).toBeVisible();
-    await expect(page.getByText('Business logic: 1')).toBeVisible();
+    await expect(page.getByText('Business rules: 1')).toBeVisible();
 
     expect(externalRequests).toEqual([]);
+  } finally {
+    await browser.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// Two rules that mention each other, and one that mentions itself. A peek's body renders chips
+// too; before the depth cap every such chip mounted its own (hidden) popover, so a cycle
+// recursed until "Maximum call stack size exceeded" and the page never rendered.
+function makeCycleBundle(): SpecBundle {
+  const base = makeBundle();
+  const textA = 'A needs [@Rule B ·BR-2](spec:node/rule-b) and itself [@Rule A ·BR-1](spec:node/rule-a).';
+  const textB = 'B goes back to [@Rule A ·BR-1](spec:node/rule-a).';
+  const rule = (n: number, name: string) => ({
+    kind: 'node' as const,
+    label: { en: `BR-${n} ${name}` },
+    name: { en: name },
+    code: `BR-${n}`,
+    broken: false,
+    exported: true,
+    isRule: true,
+    screenId: 'test-screen',
+  });
+  return {
+    ...base,
+    lang: 'en',
+    logic: [
+      { id: 'rule-a', badge: 30, ruleNumber: 1, name: { en: 'Rule A' }, logic: { en: textA } },
+      { id: 'rule-b', badge: 31, ruleNumber: 2, name: { en: 'Rule B' }, logic: { en: textB } },
+    ],
+    refs: {
+      targets: {
+        // No `peek` copies: both rules are in this bundle, so (like buildSpecBundleRefs) the
+        // targets carry none and the viewer reads each rule's text from bundle.logic.
+        'node:rule-a': rule(1, 'Rule A'),
+        'node:rule-b': rule(2, 'Rule B'),
+      },
+      incoming: {},
+    },
+  };
+}
+
+test('a reference cycle and a self-reference render, and their peeks open one level deep', async () => {
+  const viewerScript = await readFile(VIEWER_IIFE_PATH, 'utf-8');
+  const html = renderExportHtml(makeCycleBundle(), viewerScript);
+  const dir = await mkdtemp(path.join(tmpdir(), 'export-ref-cycle-'));
+  const filePath = path.join(dir, 'cycle.html');
+  await writeFile(filePath, html, 'utf-8');
+
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(pathToFileURL(filePath).href);
+
+    await expect(page.locator('.sv-root')).toBeVisible();
+    const ruleA = page.locator('[data-sv-item="rule-a"]');
+    await expect(ruleA.getByText('A needs')).toBeVisible();
+    // Popover bodies are mounted lazily: none exist until a chip is hovered or focused.
+    await expect(page.locator('.sv-ref-peek')).toHaveCount(0);
+
+    // Hover "Rule B" inside rule A: its popover shows B's text, whose own chip is plain.
+    const chipB = ruleA.locator('button.sv-ref', { hasText: 'Rule B' });
+    await chipB.hover();
+    const peek = ruleA.locator('.sv-ref-peek');
+    await expect(peek).toBeVisible();
+    await expect(peek).toContainText('B goes back to');
+    await expect(peek.locator('.sv-ref-wrap')).toHaveCount(0);
+    await expect(peek.locator('.sv-ref-peek')).toHaveCount(0);
+
+    // Click expands in place; the expansion's chips are plain too.
+    await chipB.click();
+    const expand = ruleA.locator('.sv-ref-expand');
+    await expect(expand).toContainText('B goes back to');
+    await expect(expand.locator('.sv-ref-wrap')).toHaveCount(0);
+    await expect(expand.locator('button.sv-ref', { hasText: 'Rule A' })).toBeVisible();
+
+    // The self-reference expands once and stops there.
+    const self = ruleA.locator('.sv-logic-text > p > .sv-ref-wrap > button.sv-ref', { hasText: /^Rule A$/ });
+    await self.click();
+    await expect(ruleA.locator('.sv-ref-expand', { hasText: 'A needs' })).toBeVisible();
+
+    expect(errors).toEqual([]);
   } finally {
     await browser.close();
     await rm(dir, { recursive: true, force: true });

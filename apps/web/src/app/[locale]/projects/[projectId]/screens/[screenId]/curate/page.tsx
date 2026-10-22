@@ -173,6 +173,7 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
       ) : (
         <SpecRefProvider
           projectId={projectId}
+          screenId={screen.id}
           locale={locale as UiLocale}
           languages={screen.project.languages}
           primaryLanguage={screen.project.primaryLanguage}
@@ -290,6 +291,12 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
               copyLinkButton: authoringT('copyLinkButton'),
               linkCopiedButton: authoringT('linkCopiedButton'),
               copyLinkFailed: authoringT('copyLinkFailed'),
+              ruleNameLongWarning: authoringT('ruleNameLongWarning'),
+              // .raw(): {n}/{codes}/{code} are interpolated client-side against the saved logic.
+              plainCodesBanner: authoringT.raw('plainCodesBanner'),
+              plainCodesConvertButton: authoringT('plainCodesConvertButton'),
+              plainCodesConverting: authoringT('plainCodesConverting'),
+              plainCodeMissing: authoringT.raw('plainCodeMissing'),
               groupBasicLabel: authoringT('groupBasicLabel'),
               groupConstraintsLabel: authoringT('groupConstraintsLabel'),
               groupLogicLabel: authoringT('groupLogicLabel'),

@@ -18,6 +18,7 @@ import {
   specLanguageLabel,
   untranslatedLanguages,
   ITEM_TYPES,
+  itemCodeLabel,
   type BadgePlacement,
   type BBoxPercent,
   type ItemType,
@@ -35,7 +36,7 @@ import {
   unanchorSpecItem,
   type ReAnchorInput,
 } from '@/lib/actions/spec-items';
-import { saveSpecDetail } from '@/lib/actions/spec-detail';
+import { linkPlainRuleCodes, saveSpecDetail } from '@/lib/actions/spec-detail';
 import { idsForAnchorConfirm, idsForStatusChange } from '@/lib/board-bulk-selection';
 import { createSection } from '@/lib/actions/sections';
 import type { NodeDTO, NodeStatus, SectionDTO, SpecDetailDTO } from '@/lib/node-dto';
@@ -47,7 +48,7 @@ import type { CommentThreadLabels } from '@/components/comment-thread';
 import type { SpecHistoryLabels } from '@/components/spec-history';
 import type { SharedSpecLabels } from '@/components/shared-spec-picker';
 import type { SharedSpecDTO } from '@/lib/spec-write/shared-spec-core';
-import { clampPan, fitTransform, refKeysIn, zoomAt, type Size, type Transform } from '@screen-spec/shared';
+import { clampPan, fitTransform, refKeysIn, zoomAt, type PlainRuleCodeHit, type Size, type Transform } from '@screen-spec/shared';
 import { useSpecRefs } from '@/components/spec-ref-context';
 import { withBasePath } from '@/lib/base-path';
 import { toExportInclusionInput } from '@/lib/export/export-inclusion-input';
@@ -105,6 +106,11 @@ export type Labels = Record<
   | 'copyLinkButton'
   | 'linkCopiedButton'
   | 'copyLinkFailed'
+  | 'ruleNameLongWarning'
+  | 'plainCodesBanner'
+  | 'plainCodesConvertButton'
+  | 'plainCodesConverting'
+  | 'plainCodeMissing'
   | 'groupBasicLabel'
   | 'groupConstraintsLabel'
   | 'groupLogicLabel'
@@ -297,6 +303,8 @@ export function AuthoringBoard({
   const [sectionError, setSectionError] = useState<string | null>(null);
   const [savingDetail, setSavingDetail] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [plainCodes, setPlainCodes] = useState<{ nodeId: string; hits: PlainRuleCodeHit[] } | null>(null);
+  // The strip only renders for the node it was set for (see plainRuleCodes below); close clears it.
   // Tracks the editor's <select> live, separate from the persisted selectedItem.itemType --
   // needed so DATA_ENTRY_TYPES show/hide reacts to the user's in-progress choice instead of
   // only updating after a save round-trip. Kept in sync on selection change (not on every
@@ -390,7 +398,10 @@ export function AuthoringBoard({
   // Matched by exact equality, with every other bucket taking the complement -- so an
   // unexpected stored specScope degrades to "visible in the unanchored bucket" rather than
   // vanishing from all three groups at once.
-  const logicItems = useMemo(() => sortedItems.filter((it) => it.specScope === 'screen'), [sortedItems]);
+  const logicItems = useMemo(
+    () => sortedItems.filter((it) => it.specScope === 'screen').sort((a, b) => (a.ruleNumber ?? Infinity) - (b.ruleNumber ?? Infinity) || a.badgeNumber - b.badgeNumber),
+    [sortedItems],
+  );
   const unanchoredItems = useMemo(
     () =>
       sortedItems.filter(
@@ -1054,6 +1065,7 @@ export function AuthoringBoard({
     if (!selectedItem) return;
     setSavingDetail(true);
     setDetailError(null);
+    setPlainCodes(null);
     const formData = new FormData(e.currentTarget);
     const itemType = String(formData.get('itemType') ?? selectedItem.itemType) as ItemType;
     const sectionIdValue = String(formData.get('sectionId') ?? '');
@@ -1082,7 +1094,25 @@ export function AuthoringBoard({
     }
     setItems((prev) => prev.map((it) => (it.id === result.data.node.id ? result.data.node : it)));
     setSpecs((prev) => ({ ...prev, [result.data.node.id]: result.data.spec }));
+    // Hand-typed rule codes: keep the editor open only when something is actionable (a code that
+    // matches a rule); unmatched-only codes close as before.
+    if (result.data.plainRuleCodes.some((h) => h.match)) {
+      setPlainCodes({ nodeId: result.data.node.id, hits: result.data.plainRuleCodes });
+      return;
+    }
+    setPlainCodes(null);
     setSelectedItemId(null);
+  }
+
+  // Author-clicked conversion of hand-typed codes; returns an error message or null.
+  async function handleLinkPlainRuleCodes(): Promise<string | null> {
+    if (!selectedItem) return null;
+    const result = await linkPlainRuleCodes(selectedItem.id);
+    if (!result.success) return result.error;
+    setItems((prev) => prev.map((it) => (it.id === result.data.node.id ? result.data.node : it)));
+    setSpecs((prev) => ({ ...prev, [result.data.node.id]: result.data.spec }));
+    setPlainCodes({ nodeId: result.data.node.id, hits: result.data.plainRuleCodes });
+    return null;
   }
 
   // Restoring re-runs saveSpecDetail server-side (see spec-revisions.ts), so the result shape
@@ -1204,7 +1234,7 @@ export function AuthoringBoard({
           className="flex min-w-0 flex-1 cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 rounded-xs text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           <span className="w-14 shrink-0 font-mono text-xs text-ink-faint">
-            {it.specScope === 'screen' ? `BL-${it.badgeNumber}` : `#${it.badgeNumber}`}
+            {itemCodeLabel({ specScope: it.specScope, badge: it.badgeNumber, ruleNumber: it.ruleNumber })}
           </span>
           {/* Tên là thứ người dùng dùng để nhận ra dòng: luôn giữ ít nhất 6rem, tag nhường chỗ trước. */}
           <span
@@ -1794,7 +1824,7 @@ export function AuthoringBoard({
                 const it = itemsById.get(id)!;
                 return (
                   <li key={id} className="truncate">
-                    {it.specScope === 'screen' ? `BL-${it.badgeNumber}` : `#${it.badgeNumber}`}{' '}
+                    {itemCodeLabel({ specScope: it.specScope, badge: it.badgeNumber, ruleNumber: it.ruleNumber })}{' '}
                     {it.itemName[locale] || it.figmaName || it.id}
                   </li>
                 );
@@ -1841,7 +1871,12 @@ export function AuthoringBoard({
         formItemType={formItemType}
         onFormItemTypeChange={setFormItemType}
         onSaveDetail={handleSaveDetail}
-        onCloseEdit={() => setSelectedItemId(null)}
+        plainRuleCodes={plainCodes && selectedItem && plainCodes.nodeId === selectedItem.id ? plainCodes.hits : []}
+        onLinkPlainRuleCodes={handleLinkPlainRuleCodes}
+        onCloseEdit={() => {
+          setPlainCodes(null);
+          setSelectedItemId(null);
+        }}
         newSectionOpen={newSectionOpen}
         onToggleNewSection={() => setNewSectionOpen((v) => !v)}
         creatingSection={creatingSection}

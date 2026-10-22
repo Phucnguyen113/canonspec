@@ -76,6 +76,21 @@ describe('renderAgentSpecMarkdown', () => {
     expect(md).not.toContain('- Anchor: none');
   });
 
+  it('headlines a rule as BR-n and an on-image item as #badge', () => {
+    const md = renderAgentSpecMarkdown(
+      input({
+        items: [
+          item({ id: 'i-logic', badge: 37, ruleNumber: 6, anchorStatus: 'none', specScope: 'screen' }),
+          item({ id: 'i-img', badge: 12 }),
+        ],
+      }),
+      'en',
+    );
+    expect(md).toMatch(/^### BR-6 Text — /m);
+    expect(md).toMatch(/^### #12 Text — /m);
+    expect(md).not.toContain('BL-');
+  });
+
   it('still renders the anchor line for an ordinary unanchored item', () => {
     const md = renderAgentSpecMarkdown(
       input({ items: [item({ id: 'i-plain', badge: 1, anchorStatus: 'none' })] }),
@@ -345,6 +360,17 @@ describe('bbox rendering', () => {
     const md = renderAgentSpecMarkdown(input({ items: [item({ designId: 'does-not-exist', bbox: BBOX })] }), 'en');
     expect(md).toContain('- Position: x 12.34% · y 5.00% · w 25.00% · h 4.17%');
     expect(md).not.toContain('(of design');
+  });
+});
+
+describe('buildAgentSpecJson ruleCode', () => {
+  it('emits ruleCode only for a rule item', () => {
+    const json = buildAgentSpecJson(
+      input({ items: [item({ id: 'r', badge: 37, ruleNumber: 6, specScope: 'screen', anchorStatus: 'none' }), item({ id: 'n', badge: 38 })] }),
+      'en',
+    );
+    expect(json.items.find((i) => i.id === 'r')?.ruleCode).toBe('BR-6');
+    expect(json.items.find((i) => i.id === 'n')).not.toHaveProperty('ruleCode');
   });
 });
 

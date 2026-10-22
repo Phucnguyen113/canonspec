@@ -20,6 +20,7 @@ export function SpecRefPicker({ onPick, onCancel }: { onPick: (target: SpecRefTa
   const [settled, setSettled] = useState('');
   const projectId = refs?.projectId;
   const language = refs?.language;
+  const screenId = refs?.screenId;
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -34,7 +35,7 @@ export function SpecRefPicker({ onPick, onCancel }: { onPick: (target: SpecRefTa
     const timer = setTimeout(async () => {
       let found: SpecRefTarget[] = [];
       try {
-        const result = await searchRefTargets(projectId, q, language);
+        const result = await searchRefTargets(projectId, q, language, screenId);
         if (result.success) found = result.data;
       } catch {
         // A rejected search settles as "no results" instead of "Searching..." forever.
@@ -48,7 +49,7 @@ export function SpecRefPicker({ onPick, onCancel }: { onPick: (target: SpecRefTa
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, projectId, language]);
+  }, [query, projectId, language, screenId]);
 
   const searching = query.trim() !== settled;
   // Results answer `settled`; only show/pick them while that is still the current query.

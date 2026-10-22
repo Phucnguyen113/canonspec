@@ -41,6 +41,11 @@ export interface ViewerLabels {
   screenTotalCount: (n: number) => string;
   logicSummaryCount: (n: number) => string;
   revealHotspots: string;
+  showCodes: string;
+  ruleStripTitle: string;
+  ruleStripCompact: (n: number) => string;
+  ruleStripMore: (n: number) => string;
+  ruleStripLess: string;
   // Zoom control (Explore mode's stage). `zoomFit` doubles as both the button's label and its
   // title (it also shows the current percentage), so it reads as an action ("fit to screen")
   // rather than a state.
@@ -55,6 +60,8 @@ export interface ViewerLabels {
   // Tham chiếu spec. `sharedRuleLabel` stands in for a shared spec's code and name, which never
   // reach a customer's file.
   refDeleted: string;
+  openFull: string;
+  backToReading: string;
   sharedRuleLabel: string;
   backlinksTitle: (n: number) => string;
   tourPrev: string;
@@ -93,15 +100,22 @@ const LABELS: Record<UiLocale, ViewerLabels> = {
     unspecified: 'Chưa spec',
     thisDesignCount: (n) => `${n} mục trên design này`,
     screenTotalCount: (n) => `Trên thiết kế: ${n}`,
-    logicSummaryCount: (n) => `Logic nghiệp vụ: ${n}`,
+    logicSummaryCount: (n) => `Quy tắc nghiệp vụ: ${n}`,
     revealHotspots: 'Hiện hotspot',
+    showCodes: 'Hiện mã',
+    ruleStripTitle: 'Quy tắc trong phần này',
+    ruleStripCompact: (n) => `📌 ${n} quy tắc`,
+    ruleStripMore: (n) => `+${n}`,
+    ruleStripLess: 'Thu gọn',
     zoomIn: 'Phóng to',
     zoomOut: 'Thu nhỏ',
     zoomFit: 'Vừa màn hình',
-    logicPanelTitle: (n) => `Logic nghiệp vụ (${n})`,
+    logicPanelTitle: (n) => `Quy tắc nghiệp vụ (${n})`,
     logicPanelHint: 'Các quy tắc áp dụng cho cả màn, không gắn với vị trí nào trên thiết kế.',
     logicNoText: 'Chưa có nội dung',
     refDeleted: 'đã xoá',
+    openFull: 'Mở đầy đủ ↗',
+    backToReading: '← Quay lại chỗ đang đọc',
     sharedRuleLabel: 'Quy tắc chung',
     backlinksTitle: (n) => `Được nhắc tới bởi (${n})`,
     tourPrev: 'Trước',
@@ -134,15 +148,22 @@ const LABELS: Record<UiLocale, ViewerLabels> = {
     unspecified: 'Not specced yet',
     thisDesignCount: (n) => `${n} item${n === 1 ? '' : 's'} on this design`,
     screenTotalCount: (n) => `On the designs: ${n}`,
-    logicSummaryCount: (n) => `Business logic: ${n}`,
+    logicSummaryCount: (n) => `Business rules: ${n}`,
     revealHotspots: 'Show hotspots',
+    showCodes: 'Show codes',
+    ruleStripTitle: 'Rules in view',
+    ruleStripCompact: (n) => `📌 ${n} rules`,
+    ruleStripMore: (n) => `+${n}`,
+    ruleStripLess: 'Show less',
     zoomIn: 'Zoom in',
     zoomOut: 'Zoom out',
     zoomFit: 'Fit to screen',
-    logicPanelTitle: (n) => `Business logic (${n})`,
+    logicPanelTitle: (n) => `Business rules (${n})`,
     logicPanelHint: 'Rules that apply to the whole screen, with no place on the design to point at.',
     logicNoText: 'No content yet',
     refDeleted: 'deleted',
+    openFull: 'Open full ↗',
+    backToReading: '← Back to where you were',
     sharedRuleLabel: 'Shared rule',
     backlinksTitle: (n) => `Referenced by (${n})`,
     tourPrev: 'Previous',
@@ -175,15 +196,22 @@ const LABELS: Record<UiLocale, ViewerLabels> = {
     unspecified: '仕様未登録',
     thisDesignCount: (n) => `このデザインに ${n} 件`,
     screenTotalCount: (n) => `デザイン上: ${n} 件`,
-    logicSummaryCount: (n) => `業務ロジック: ${n} 件`,
+    logicSummaryCount: (n) => `業務ルール: ${n} 件`,
     revealHotspots: 'ホットスポット表示',
+    showCodes: 'コード表示',
+    ruleStripTitle: 'この部分のルール',
+    ruleStripCompact: (n) => `📌 ルール ${n} 件`,
+    ruleStripMore: (n) => `+${n}`,
+    ruleStripLess: '折りたたむ',
     zoomIn: '拡大',
     zoomOut: '縮小',
     zoomFit: '画面に合わせる',
-    logicPanelTitle: (n) => `業務ロジック（${n}）`,
+    logicPanelTitle: (n) => `業務ルール（${n}）`,
     logicPanelHint: '画面全体に適用され、デザイン上の位置を持たないルールです。',
     logicNoText: '内容未記入',
     refDeleted: '削除済み',
+    openFull: '全文を開く ↗',
+    backToReading: '← 読んでいた位置に戻る',
     sharedRuleLabel: '共通ルール',
     backlinksTitle: (n) => `参照元（${n}）`,
     tourPrev: '前へ',

@@ -251,6 +251,7 @@ const agentSpecBboxSchema = z.object({ x: z.number(), y: z.number(), w: z.number
 const agentSpecJsonItemSchema = z.object({
   id: z.string(),
   badge: z.number(),
+  ruleCode: z.string().optional(),
   itemType: z.string(),
   name: z.string(),
   nameLocaleUsed: specLocSchema.optional(),

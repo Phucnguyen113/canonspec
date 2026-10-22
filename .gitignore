@@ -13,3 +13,5 @@ test-results/
 skills-lock.json
 # Visual brainstorming companion (mockups, session state)
 .superpowers/
+# Instance backups (pnpm instance:export) hold the whole database
+screenspec-backup-*.tar.gz

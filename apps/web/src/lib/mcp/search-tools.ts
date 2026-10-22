@@ -12,6 +12,7 @@ import { businessError } from '@/lib/mcp/write-guards';
 import { prisma } from '@/lib/prisma';
 import {
   buildItemUrl,
+  itemCodeLabel,
   itemLinkTarget,
   pickUrlLocale,
   resolveLoc,
@@ -55,6 +56,7 @@ const searchSpecOutputSchema = z.object({
       node: z.object({
         id: z.string(),
         badge: z.number(),
+        ruleNumber: z.number().nullable(),
         itemName: z.string(),
         itemType: z.string(),
         status: z.string(),
@@ -62,7 +64,7 @@ const searchSpecOutputSchema = z.object({
       }),
       section: z.string().nullable(),
       matchedTerms: z.array(z.string()),
-      matchedFields: z.array(z.enum(['itemName', 'logic', 'minMaxDefault', 'section', 'screenName'])),
+      matchedFields: z.array(z.enum(['itemName', 'logic', 'minMaxDefault', 'section', 'screenName', 'ruleCode'])),
       snippet: z.string(),
       snippetLanguage: z.string().optional(),
       url: z.string(),
@@ -93,7 +95,7 @@ function renderSearchMarkdown(output: SearchOutput, terms: readonly string[]): s
   if (output.hits.length === 0) return `${NO_HITS_HINT} (searched: ${terms.join(', ')})`;
   const lines = [`Found ${output.hits.length} item(s) for: ${terms.join(', ')}`, '', PROVENANCE_CAUTION_LINE, ''];
   output.hits.forEach((hit, index) => {
-    const badge = hit.node.specScope === 'screen' ? `BL-${hit.node.badge}` : `#${hit.node.badge}`;
+    const badge = itemCodeLabel(hit.node);
     const section = hit.section ? ` · ${hit.section}` : '';
     lines.push(
       `${index + 1}. ${hit.screen.code} ${hit.screen.name}${section} — ${badge} ${hit.node.itemName} ` +
@@ -118,7 +120,9 @@ export function registerSearchSpec(server: McpServer, guard: ToolGuard, actor: S
         'about the spec without reading every screen. Pass SEVERAL variants in `terms` (abbreviation and full form, every ' +
         "language the project writes in, synonyms); zero hits means retry with different terms before concluding the spec " +
         'is silent. A snippet can lack context: call get_screen_spec(screenDbId) to read the full item before answering. ' +
-        'ALWAYS cite each hit\'s `url` as the source. A screen whose status is not "approved" is a draft, and ' +
+        'ALWAYS cite each hit\'s `url` as the source. A business-rule code term (`BR-n`) matches that number on every screen ' +
+        'in the project, since each screen numbers its own rules: keep only the hits whose `screen` is the one you mean. ' +
+        'A screen whose status is not "approved" is a draft, and ' +
         '`linkTarget: "curate"` means the item is not finished (not yet published to the viewer) -- say so in your answer.',
       inputSchema: searchSpecInputSchema,
       outputSchema: searchSpecOutputSchema,
@@ -148,6 +152,7 @@ export function registerSearchSpec(server: McpServer, guard: ToolGuard, actor: S
             itemName: true,
             itemType: true,
             status: true,
+            ruleNumber: true,
             specScope: true,
             anchorStatus: true,
             include: true,
@@ -162,6 +167,7 @@ export function registerSearchSpec(server: McpServer, guard: ToolGuard, actor: S
         const rows: Row[] = nodes.map((node) => ({
           nodeId: node.id,
           badge: node.badgeNumber,
+          ruleNumber: node.ruleNumber,
           screenId: node.screen.id,
           screenCode: node.screen.screenId,
           screenName: node.screen.name,
@@ -191,6 +197,7 @@ export function registerSearchSpec(server: McpServer, guard: ToolGuard, actor: S
             node: {
               id: row.nodeId,
               badge: row.badge,
+              ruleNumber: row.ruleNumber ?? null,
               itemName: resolveLoc(row.itemName, resolved.language, '(untitled)', fallback).text,
               itemType: row.itemType,
               status: row.itemStatus,

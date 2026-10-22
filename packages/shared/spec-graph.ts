@@ -7,6 +7,7 @@
 // would multiply every CS ref by the consumer count. It contributes one `consumes` edge instead.
 // No structural edges (item ∈ screen/section/design): the hierarchy is already in the data;
 // the graph holds only what people wrote.
+import { itemCodeLabel, parseRuleCodeQuery } from './item-code';
 import { isExportedItem, type ExportInclusionInput } from './export-inclusion';
 import type { LocMap } from './loc-access';
 import { normalizeSearchText } from './normalize-logic';
@@ -115,6 +116,7 @@ export interface SpecGraphNode {
   id: string;
   screenId: string;
   badge: number;
+  ruleNumber: number | null;
   itemName: LocMap;
   specScope: string;
   itemStatus: string;
@@ -173,6 +175,7 @@ export interface SpecRefTarget {
   screenName?: string;
   screenStatus?: string;
   badge?: number;
+  ruleNumber?: number | null;
   specScope?: string;
   itemStatus?: string;
   include?: boolean;
@@ -229,7 +232,8 @@ export function formatRefTargetLabel(
   languages: readonly string[],
 ): string {
   const name = typeof target.name === 'string' ? target.name : resolveName(target.name, language, languages);
-  return `${target.prefix} ${name}`.trim();
+  // Name first: a reader scans for the name, the code is a tail. The code hugs the "·" on purpose.
+  return target.prefix ? `${name} ·${target.prefix}` : name;
 }
 
 // ---- index -------------------------------------------------------------------------------
@@ -273,12 +277,13 @@ function describeIn(index: TargetIndex, languages: readonly string[], key: RefKe
     const node = index.nodes.get(id);
     const screen = node && index.screens.get(node.screenId);
     if (!node || !screen) return null;
-    const badge = node.specScope === 'screen' ? `BL-${node.badge}` : `#${node.badge}`;
+    const badge = itemCodeLabel({ specScope: node.specScope, badge: node.badge, ruleNumber: node.ruleNumber });
     return finish({
       prefix: `${screen.code} · ${badge}`,
       name: node.itemName,
       ...screenFields(screen),
       badge: node.badge,
+      ruleNumber: node.ruleNumber,
       specScope: node.specScope,
       itemStatus: node.itemStatus,
       include: node.inclusion.include,
@@ -299,7 +304,7 @@ function describeIn(index: TargetIndex, languages: readonly string[], key: RefKe
     const design = index.designs.get(id);
     const screen = design && index.screens.get(design.screenId);
     if (!design || !screen) return null;
-    return finish({ prefix: `${screen.code} ·`, name: design.label, ...screenFields(screen), exported: screen.hasDesign });
+    return finish({ prefix: screen.code, name: design.label, ...screenFields(screen), exported: screen.hasDesign });
   }
   if (kind === 'flow') {
     const flow = index.flow.get(id);
@@ -499,16 +504,34 @@ function fold(value: string): string {
   return normalizeSearchText(value.normalize('NFKC')).replace(/\s+/g, ' ').trim();
 }
 
-// Coarse targets before items on an equal match: a screen code prefixes every item label on that
-// screen ("<code> · #n ..."), and "·" sorts before any letter, so ranking by label alone pushed the
-// screen itself past the result cap on any screen with more items than the limit.
+// Coarse targets before items on an equal match. Labels are name-first ("<name> ·<code>"), so a
+// screen-code query only *contains* in the screen's label and in every item label on that screen:
+// all tie on rank, and without KIND_RANK the screen could fall past the result cap on a screen with
+// more items than the limit. KIND_RANK is what keeps the screen first.
 const KIND_RANK: Record<SpecRefKind, number> = { screen: 0, flow: 0, actor: 1, shared: 1, section: 2, design: 2, node: 3 };
 
-export function searchRefTargets(targets: readonly SpecRefTarget[], query: string, limit = 20): SpecRefTarget[] {
+export interface SearchRefTargetsOptions {
+  limit?: number;
+  // The screen the author is editing. A rule code is per screen (every screen has its own BR-6),
+  // so that screen's rule comes first, then the same code on other screens.
+  screenId?: string;
+}
+
+export function searchRefTargets(targets: readonly SpecRefTarget[], query: string, options: SearchRefTargetsOptions = {}): SpecRefTarget[] {
+  const { limit = 20, screenId } = options;
   const q = fold(query);
   if (!q) return [];
+  const ruleCode = parseRuleCodeQuery(query);
   const scored: { target: SpecRefTarget; rank: number }[] = [];
   for (const target of targets) {
+    const isRule = target.kind === 'node' && target.specScope === 'screen';
+    // A rule's code (BR-n) is not in its label text the viewer folds; match it by number. Only rules:
+    // a node moved to the image keeps its number but is no longer a BR.
+    if (ruleCode !== null && isRule) {
+      // By number only: a label match would let `BR-6` list BR-60..69 too.
+      if (target.ruleNumber === ruleCode) scored.push({ target, rank: screenId && target.screenId === screenId ? -2 : -1 });
+      continue;
+    }
     const label = fold(target.label);
     const haystack = `${label} ${fold(target.screenName ?? '')}`;
     if (!haystack.includes(q)) continue;

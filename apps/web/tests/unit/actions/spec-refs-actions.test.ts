@@ -32,6 +32,16 @@ describe('spec-refs actions', () => {
     expect(result.success && result.data.map((t) => t.key)).toEqual([`node:${s.target.id}`]);
   });
 
+  it('searchRefTargets ranks the editing screen first for a BR code', async () => {
+    const s = await seed();
+    const onA = await createTestNode(s.a.id, { specScope: 'screen', ruleNumber: 6, badgeNumber: 30, itemName: loc('Ở A') });
+    const onB = await createTestNode(s.b.id, { specScope: 'screen', ruleNumber: 6, badgeNumber: 30, itemName: loc('Ở B') });
+    const fromB = await searchRefTargets(s.project.id, 'BR-6', 'vi', s.b.id);
+    expect(fromB.success && fromB.data.map((t) => t.key)).toEqual([`node:${onB.id}`, `node:${onA.id}`]);
+    const fromA = await searchRefTargets(s.project.id, 'BR-6', 'vi', s.a.id);
+    expect(fromA.success && fromA.data.map((t) => t.key)).toEqual([`node:${onA.id}`, `node:${onB.id}`]);
+  });
+
   it('getRefBacklinks lists sources with a curate href and context', async () => {
     const s = await seed();
     const result = await getRefBacklinks(`node:${s.target.id}`, 'vi');
