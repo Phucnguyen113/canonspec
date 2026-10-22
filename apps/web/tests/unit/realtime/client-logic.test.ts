@@ -167,12 +167,20 @@ const withState = (
 ): PresenceMember => ({ ...member(connectionId, userId), state: { tab, selectedNodeId, editingNodeId } });
 
 describe('formSnapshot', () => {
-  it('keys the form on the version it was opened at', () => {
-    expect(formSnapshot('n1', 3, 3)).toEqual({ key: 'n1:3', stale: false });
+  it('keys the form on its load, not on content', () => {
+    expect(formSnapshot('n1', 1, 3, 3)).toEqual({ key: 'n1:1', stale: false });
   });
 
   it('keeps the key when newer data arrives, so the draft is not remounted away, and flags it stale', () => {
-    expect(formSnapshot('n1', 3, 4)).toEqual({ key: 'n1:3', stale: true });
+    expect(formSnapshot('n1', 1, 3, 4)).toEqual({ key: 'n1:1', stale: true });
+  });
+
+  it("keeps the key when the author's own write moves the baseline version", () => {
+    expect(formSnapshot('n1', 1, 4, 4)).toEqual({ key: 'n1:1', stale: false });
+  });
+
+  it('changes the key only on a new load (selection, load latest, restore)', () => {
+    expect(formSnapshot('n1', 2, 4, 4).key).toBe('n1:2');
   });
 });
 

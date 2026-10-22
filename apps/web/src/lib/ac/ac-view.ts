@@ -69,6 +69,26 @@ export function groupAcBySection<T extends { sectionId: string | null }>(
   return groups;
 }
 
+/**
+ * The rows to list while one is being edited: that row stays in the group it was opened in, and
+ * stays listed when a refresh filtered it out or deleted it (from the snapshot, at the end), so
+ * its edit form never remounts and loses the draft. The live copy wins while it exists.
+ */
+export function pinEditingRow<T extends { id: string; sectionId: string | null }>(
+  items: readonly T[],
+  pinned: { row: T; sectionId: string | null } | null,
+): readonly T[] {
+  if (!pinned) return items;
+  let found = false;
+  const out = items.map((i) => {
+    if (i.id !== pinned.row.id) return i;
+    found = true;
+    return { ...i, sectionId: pinned.sectionId };
+  });
+  if (!found) out.push({ ...pinned.row, sectionId: pinned.sectionId });
+  return out;
+}
+
 /** Inserts `refMarkdown` at `caret` (clamped to the text); the returned caret sits right after it. */
 export function insertRefAt(text: string, caret: number, refMarkdown: string): { text: string; caret: number } {
   const at = Math.min(Math.max(Number.isFinite(caret) ? caret : text.length, 0), text.length);

@@ -204,6 +204,7 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
     fixtureCancel: acT('fixtureCancel'),
     fixturePlaceholder: acT('fixturePlaceholder'),
     errConflict: acT('errConflict'),
+    deletedWhileEditing: acT('deletedWhileEditing'),
     errFixtureConflict: acT('errFixtureConflict'),
     reload: acT('reload'),
     errTarget: acT('errTarget'),
@@ -342,6 +343,7 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
           filter={acFilter}
           items={acItems}
           totalCount={acData.items.length}
+          existingIds={acData.items.map((i) => i.id)}
           fixture={acData.fixture}
           uncoveredRules={acData.uncoveredRules}
           allRules={acRules}

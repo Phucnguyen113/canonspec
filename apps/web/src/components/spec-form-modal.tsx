@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { ITEM_TYPES, type ItemType, type Loc, type UiLocale, type SpecRevisionSnapshot, type LocMap, type PlainRuleCodeHit, isRuleNameTooLong, locTextOrAny, specLanguageLabel } from '@screen-spec/shared';
 import { NODE_STATUSES, type NodeDTO, type NodeStatus, type SectionDTO, type SpecDetailDTO } from '@/lib/node-dto';
@@ -127,6 +127,7 @@ export function SpecFormModal({
   canMutate,
   pending,
   selectedItem,
+  itemDeleted,
   formSource,
   onShowLatest,
   selectedItemLinkPath,
@@ -175,6 +176,9 @@ export function SpecFormModal({
   canMutate: boolean;
   pending: PendingCreate | null;
   selectedItem: NodeDTO | null;
+  // The open item is gone from the board (deleted elsewhere): `selectedItem` is then the form's
+  // snapshot, shown read-only so the draft can still be copied.
+  itemDeleted: boolean;
   // What the edit form shows: the item as it was when opened (or last saved by this author),
   // which can be older than `selectedItem` once someone else saves.
   formSource: OpenedSpec | null;
@@ -316,6 +320,9 @@ export function SpecFormModal({
             key={selectedItem.id}
             formItem={formSource.item}
             formSpec={formSource.spec}
+            load={formSource.load}
+            logicLoad={formSource.logicLoad}
+            itemDeleted={itemDeleted}
             onShowLatest={onShowLatest}
             labels={labels}
             locale={locale}
@@ -367,6 +374,9 @@ function SpecEditForm({
   selectedItem,
   formItem,
   formSpec,
+  load,
+  logicLoad,
+  itemDeleted,
   onShowLatest,
   sections,
   specs,
@@ -405,6 +415,11 @@ function SpecEditForm({
   /** What the form fields were loaded from (see SpecFormModal's `formSource`). */
   formItem: NodeDTO;
   formSpec: SpecDetailDTO | null;
+  /** Re-keys the whole form (see OpenedSpec). */
+  load: number;
+  /** Re-keys only the logic editor (see OpenedSpec). */
+  logicLoad: number;
+  itemDeleted: boolean;
   onShowLatest: () => void;
   sections: SectionDTO[];
   specs: Record<string, SpecDetailDTO>;
@@ -434,9 +449,10 @@ function SpecEditForm({
 }) {
   const realtimeT = useTranslations('Realtime');
   const realtime = useRealtime();
-  // Keyed on the version the form was opened at, never on the text: a refresh carrying someone
-  // else's save must not remount the fields (that would wipe the draft); `stale` raises the banner.
-  const snapshot = formSnapshot(selectedItem.id, formItem.contentVersion, selectedItem.contentVersion);
+  // Keyed on the load, never on text or version: neither a refresh carrying someone else's save
+  // nor the author's own write may remount the fields (that would wipe the draft); `stale` raises
+  // the banner.
+  const snapshot = formSnapshot(selectedItem.id, load, formItem.contentVersion, selectedItem.contentVersion);
   const formRef = useRef<HTMLFormElement>(null);
   // "Your draft": what was in the fields when the author chose to load the newer version.
   const [draftCopy, setDraftCopy] = useState<string | null>(null);
@@ -447,7 +463,7 @@ function SpecEditForm({
   const isRule = formItem.specScope === 'screen';
   const [liveName, setLiveName] = useState<LocMap>(formItem.itemName);
   const [sectionDraft, setSectionDraft] = useState<NewSectionValues>({ code: '', name: {} });
-  // The <form> below remounts on a new snapshot key (own save, "load latest"); the controlled
+  // The <form> below remounts on a new snapshot key (open, "load latest", restore); the controlled
   // field state that lives out here has to follow it, during render like the board's resets.
   const [stateKey, setStateKey] = useState(snapshot.key);
   if (stateKey !== snapshot.key) {
@@ -461,33 +477,43 @@ function SpecEditForm({
   const savedBy = snapshot.stale ? realtime.lastSaveBy(selectedItem.id) : null;
   const nameOf = (name: string) => name || realtimeT('someone');
 
-  function handleShowLatest() {
+  // Copies what is in the name/logic fields into the "your draft" box, before anything replaces
+  // them. Reads the elements, not FormData, which skips the disabled fields of a deleted item.
+  function captureDraft() {
     const form = formRef.current;
-    if (form) {
-      const data = new FormData(form);
-      const draftLabels = { name: labels.nameLabel, logic: labels.logicLabel };
-      const draft = formatDraft(
-        specLanguages.map((language) => ({
-          language: specLanguageLabel(language),
-          name: String(data.get(`name_${language}`) ?? ''),
-          logic: String(data.get(`logic_${language}`) ?? ''),
-        })),
-        draftLabels,
-      );
-      // Only worth a box when the author actually changed something.
-      const loaded = formatDraft(
-        specLanguages.map((language) => ({
-          language: specLanguageLabel(language),
-          name: formItem.itemName[language] ?? '',
-          logic: formSpec?.sharedSpec ? '' : (formSpec?.logic[language] ?? ''),
-        })),
-        draftLabels,
-      );
-      // A second "load latest" with nothing typed keeps the earlier copy.
-      if (draft && draft !== loaded) setDraftCopy(draft);
-    }
+    if (!form) return;
+    const read = (name: string) => {
+      const el = form.elements.namedItem(name);
+      return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : '';
+    };
+    const draftLabels = { name: labels.nameLabel, logic: labels.logicLabel };
+    const draft = formatDraft(
+      specLanguages.map((language) => ({ language: specLanguageLabel(language), name: read(`name_${language}`), logic: read(`logic_${language}`) })),
+      draftLabels,
+    );
+    // Only worth a box when the author actually changed something.
+    const loaded = formatDraft(
+      specLanguages.map((language) => ({
+        language: specLanguageLabel(language),
+        name: formItem.itemName[language] ?? '',
+        logic: formSpec?.sharedSpec ? '' : (formSpec?.logic[language] ?? ''),
+      })),
+      draftLabels,
+    );
+    // A later capture with nothing typed keeps the earlier copy.
+    if (draft && draft !== loaded) setDraftCopy(draft);
+  }
+
+  function handleShowLatest() {
+    captureDraft();
     onShowLatest();
   }
+
+  // Deleted under the author: keep what they typed where it can be copied.
+  const onDeleted = useEffectEvent(captureDraft);
+  useEffect(() => {
+    if (itemDeleted) onDeleted();
+  }, [itemDeleted]);
   // Code plus the primary language: the same bar createSectionCore enforces.
   const sectionDraftComplete = sectionDraft.code.trim() !== '' && (sectionDraft.name[primaryLanguage] ?? '').trim() !== '';
 
@@ -547,7 +573,12 @@ function SpecEditForm({
                 {realtimeT('editingBanner', { name: others.editing.map((m) => nameOf(m.name)).join(', ') })}
               </p>
             )}
-            {canMutate && snapshot.stale && (
+            {itemDeleted && (
+              <p role="alert" className="mb-3 rounded-md border border-line-strong bg-danger-soft px-3 py-2 text-sm text-danger-text">
+                {realtimeT('deletedBanner')}
+              </p>
+            )}
+            {!itemDeleted && snapshot.stale && (
               <div role="status" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-accent bg-accent-soft px-3 py-2 text-sm text-accent-text">
                 <span>{savedBy ? realtimeT('savedBanner', { name: nameOf(savedBy.name) }) : realtimeT('staleBanner')}</span>
                 <button type="button" onClick={handleShowLatest} className="btn btn-sm btn-outline shrink-0">
@@ -775,12 +806,12 @@ function SpecEditForm({
               <GroupHeading>{labels.groupLogicLabel}</GroupHeading>
               {/* The logic editor (SpecMarkdownField) is UNCONTROLLED (it reads defaultValue once
                   into its own state), so whatever changes what it should show needs a remount.
-                  Link and an edit-shared-spec fan-out bump the content version, which re-keys the
-                  whole <form> above; unlink keeps the version, so the shared-spec identity is
-                  keyed here. Never the text itself: a refresh carrying someone else's save would
-                  then remount the editor and wipe the author's draft. */}
+                  The author's own writes that replace the logic (link, unlink, an edit-shared-spec
+                  fan-out, rule-code conversion) bump `logicLoad`; the shared-spec identity is keyed
+                  too. Never the text itself: a refresh carrying someone else's save would then
+                  remount the editor and wipe the author's draft. */}
               <div
-                key={`logic-${formSpec?.sharedSpec?.id ?? 'none'}`}
+                key={`logic-${formSpec?.sharedSpec?.id ?? 'none'}-${logicLoad}`}
                 className="flex flex-col gap-2"
               >
                 {formSpec?.sharedSpec && (
@@ -849,6 +880,9 @@ function SpecEditForm({
 
             </form>
 
+            {/* A deleted item has no backlinks, ACs, comments or history left to show. */}
+            {!itemDeleted && (
+              <>
             <SpecBacklinks key={`backlinks-${selectedItem.id}`} refKey={`node:${selectedItem.id}`} />
 
             <AcForNode data={acForNode} nodeId={selectedItem.id} isRule={selectedItem.specScope === 'screen'} />
@@ -867,8 +901,14 @@ function SpecEditForm({
               locale={locale}
               labels={labels}
               historyLabels={historyLabels}
-              onRevisionRestored={onRevisionRestored}
+              // A restore replaces every field: copy the draft out first, as "load latest" does.
+              onRevisionRestored={(result) => {
+                captureDraft();
+                onRevisionRestored(result);
+              }}
             />
+              </>
+            )}
 
             {sharedSpecEditTarget && (
               <SharedSpecEditDialog

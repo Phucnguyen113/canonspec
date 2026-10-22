@@ -150,11 +150,13 @@ export function presenceOnNode(
 }
 
 /**
- * The spec form is keyed on the content version it was opened at, not on the content itself:
- * fresh data from a refresh must not remount (and wipe) a draft. `stale` says newer data exists.
+ * The spec form is keyed on its load (a counter bumped only when the author opens the item, asks
+ * for the latest or restores a revision), never on content or version: neither fresh data from a
+ * refresh nor the author's own write may remount (and wipe) a draft. `stale` compares the version
+ * the form is based on with the current one.
  */
-export function formSnapshot(nodeId: string, openedVersion: number, currentVersion: number): { key: string; stale: boolean } {
-  return { key: `${nodeId}:${openedVersion}`, stale: currentVersion > openedVersion };
+export function formSnapshot(nodeId: string, load: number, openedVersion: number, currentVersion: number): { key: string; stale: boolean } {
+  return { key: `${nodeId}:${load}`, stale: currentVersion > openedVersion };
 }
 
 /** The board opens the editor on selection, so an editor's selected item counts as "editing"; the AC tab has its own guard. */

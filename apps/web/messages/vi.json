@@ -987,7 +987,8 @@
     "yourDraft": "Bản nháp của bạn",
     "yourDraftHint": "Copy phần cần giữ rồi dán lại vào form.",
     "dismissDraft": "Bỏ bản nháp",
-    "conflict": "Người khác đã lưu mục này sau khi bạn mở. Chưa lưu gì, bản nháp của bạn vẫn còn."
+    "conflict": "Người khác đã lưu mục này sau khi bạn mở. Chưa lưu gì, bản nháp của bạn vẫn còn.",
+    "deletedBanner": "Mục này đã bị xoá nên không lưu được nữa."
   },
   "Roles": {
     "viewer": "Xem",
@@ -1170,6 +1171,7 @@
     "fixtureCancel": "Huỷ",
     "fixturePlaceholder": "Dữ liệu test dùng chung (markdown)",
     "errConflict": "AC vừa được sửa ở nơi khác, tải lại",
+    "deletedWhileEditing": "AC này vừa bị xoá nên không lưu được nữa. Hãy copy phần cần giữ.",
     "errFixtureConflict": "Dữ liệu test dùng chung vừa được sửa ở nơi khác, tải lại để xem bản mới.",
     "reload": "Tải lại",
     "errTarget": "Quy tắc phải thuộc cùng màn hình.",

@@ -23,6 +23,7 @@ export function AcEditForm({
   lang,
   labels,
   onClose,
+  deleted = false,
 }: {
   screenId: string;
   /** null = new AC. */
@@ -35,6 +36,8 @@ export function AcEditForm({
   lang: string;
   labels: AcLabels;
   onClose: () => void;
+  /** The row was deleted elsewhere while this form was open: the form stays so the text can be copied. */
+  deleted?: boolean;
 }) {
   const router = useRouter();
   const refs = useSpecRefs();
@@ -110,6 +113,11 @@ export function AcEditForm({
   return (
     <div className="flex flex-col gap-3 px-3 py-3">
       <div className="text-sm font-medium">{row ? row.code : labels.newAcTitle}</div>
+      {deleted && (
+        <p role="alert" className="rounded-md border border-line-strong bg-danger-soft px-3 py-2 text-sm text-danger-text">
+          {labels.deletedWhileEditing}
+        </p>
+      )}
 
       {fields.map(([field, label]) => (
         <div key={field} className="field">

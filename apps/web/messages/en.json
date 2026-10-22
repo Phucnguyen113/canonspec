@@ -987,7 +987,8 @@
     "yourDraft": "Your draft",
     "yourDraftHint": "Copy what you want to keep back into the form.",
     "dismissDraft": "Discard draft",
-    "conflict": "Someone else saved this item after you opened it. Nothing was saved; your draft is still here."
+    "conflict": "Someone else saved this item after you opened it. Nothing was saved; your draft is still here.",
+    "deletedBanner": "This item has been deleted, so it can no longer be saved."
   },
   "Roles": {
     "viewer": "Viewer",
@@ -1170,6 +1171,7 @@
     "fixtureCancel": "Cancel",
     "fixturePlaceholder": "Shared test data (markdown)",
     "errConflict": "This AC was just changed elsewhere. Reload.",
+    "deletedWhileEditing": "This AC has been deleted, so it can no longer be saved. Copy anything you want to keep.",
     "errFixtureConflict": "The shared test data was just changed elsewhere. Reload to see the new version.",
     "reload": "Reload",
     "errTarget": "Rules must belong to this screen.",

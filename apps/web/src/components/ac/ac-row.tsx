@@ -13,6 +13,8 @@ export type AcRowEdit = {
   /** A filter is active: swaps act on the full section, so reordering is off. */
   reorderDisabled: boolean;
   editing: boolean;
+  /** The row being edited no longer exists (deleted elsewhere). */
+  deleted: boolean;
   busy: boolean;
   isFirst: boolean;
   isLast: boolean;
@@ -40,7 +42,7 @@ export function AcRow({
   if (edit?.editing) {
     return (
       <li>
-        <AcEditForm screenId={edit.screenId} row={row} sections={edit.sections} nodes={edit.nodes} lang={lang} labels={labels} onClose={edit.onClose} />
+        <AcEditForm screenId={edit.screenId} row={row} sections={edit.sections} nodes={edit.nodes} lang={lang} labels={labels} onClose={edit.onClose} deleted={edit.deleted} />
       </li>
     );
   }

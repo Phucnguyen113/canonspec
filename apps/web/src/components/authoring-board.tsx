@@ -64,8 +64,13 @@ import { editingNodeIdFor, presenceOnNode } from '@/lib/realtime/client-logic';
 // which is server-only, so the literal is repeated here).
 const SPEC_CONFLICT = 'SPEC_CONFLICT';
 
-/** What the open spec form was loaded from: frozen until the author saves or asks for the latest. */
-export type OpenedSpec = { item: NodeDTO; spec: SpecDetailDTO | null };
+/**
+ * What the open spec form was loaded from. Frozen: a refresh never touches it. `item.contentVersion`
+ * is the baseline sent as expectedContentVersion. `load` re-keys the whole form and only changes when
+ * the author opens the item, asks for the latest or restores a revision; `logicLoad` re-keys only the
+ * logic editor, for the author's own writes that replace the logic text (link, fan-out, rule codes).
+ */
+export type OpenedSpec = { item: NodeDTO; spec: SpecDetailDTO | null; load: number; logicLoad: number };
 
 export type Labels = Record<
   | 'clickHint'
@@ -294,22 +299,6 @@ export function AuthoringBoard({
   const router = useRouter();
   const realtime = useRealtime();
   const [comments, setComments] = useState(initialComments);
-  // A refresh (realtime event, or an action's revalidatePath) brings new server props; adopt them,
-  // during render like the selection reset below. The open spec form is not affected: it renders
-  // from `opened`, so a draft survives fresh data.
-  const [syncedProps, setSyncedProps] = useState({ initialItems, initialSections, initialSpecs, initialComments });
-  if (
-    syncedProps.initialItems !== initialItems ||
-    syncedProps.initialSections !== initialSections ||
-    syncedProps.initialSpecs !== initialSpecs ||
-    syncedProps.initialComments !== initialComments
-  ) {
-    setSyncedProps({ initialItems, initialSections, initialSpecs, initialComments });
-    if (syncedProps.initialItems !== initialItems) setItems(initialItems);
-    if (syncedProps.initialSections !== initialSections) setSections(initialSections);
-    if (syncedProps.initialSpecs !== initialSpecs) setSpecs(initialSpecs);
-    if (syncedProps.initialComments !== initialComments) setComments(initialComments);
-  }
   const [picker, setPicker] = useState<PickerState | null>(null);
   const [drawMode, setDrawMode] = useState(false);
   const [dragRect, setDragRect] = useState<{ start: Point; current: Point } | null>(null);
@@ -326,6 +315,28 @@ export function AuthoringBoard({
   // Bulk reclassification. Kept in its own state and cleared on any anchoring action so it
   // can never entangle with the click-to-anchor chain above.
   const [selectedForScope, setSelectedForScope] = useState<Set<string>>(new Set());
+  // A refresh (realtime event, or an action's revalidatePath) brings new server props; adopt them,
+  // during render like the selection reset below. The open spec form is not affected: it renders
+  // from `opened`, so a draft survives fresh data (even the item's deletion, see `openItem`).
+  const [syncedProps, setSyncedProps] = useState({ initialItems, initialSections, initialSpecs, initialComments });
+  if (
+    syncedProps.initialItems !== initialItems ||
+    syncedProps.initialSections !== initialSections ||
+    syncedProps.initialSpecs !== initialSpecs ||
+    syncedProps.initialComments !== initialComments
+  ) {
+    setSyncedProps({ initialItems, initialSections, initialSpecs, initialComments });
+    if (syncedProps.initialItems !== initialItems) {
+      setItems(initialItems);
+      // Ids someone else deleted must not linger in the bulk selection or the anchoring target.
+      const live = new Set(initialItems.map((it) => it.id));
+      if ([...selectedForScope].some((id) => !live.has(id))) setSelectedForScope(new Set([...selectedForScope].filter((id) => live.has(id))));
+      if (anchoringItemId && !live.has(anchoringItemId)) setAnchoringItemId(null);
+    }
+    if (syncedProps.initialSections !== initialSections) setSections(initialSections);
+    if (syncedProps.initialSpecs !== initialSpecs) setSpecs(initialSpecs);
+    if (syncedProps.initialComments !== initialComments) setComments(initialComments);
+  }
   const [pendingScopeChange, setPendingScopeChange] = useState<'node' | 'screen' | null>(null);
   const [scopeBusy, setScopeBusy] = useState(false);
   // Target of the bulk status control. Defaults to 'review' rather than 'draft': the control
@@ -485,7 +496,7 @@ export function AuthoringBoard({
   if (selectedItemId !== formItemTypeFor) {
     setFormItemTypeFor(selectedItemId);
     setFormItemType((selectedItem?.itemType as ItemType) ?? null);
-    setOpened(selectedItem ? { item: selectedItem, spec: specs[selectedItem.id] ?? null } : null);
+    setOpened((prev) => (selectedItem ? { item: selectedItem, spec: specs[selectedItem.id] ?? null, load: (prev?.load ?? 0) + 1, logicLoad: 0 } : null));
     setDetailError(null);
     setSectionError(null);
     setNewSectionOpen(false);
@@ -1106,17 +1117,33 @@ export function AuthoringBoard({
     return result.data;
   }
 
-  // The author's own write is the open form's new baseline (it is what the form now shows).
-  function reopenWith(node: NodeDTO, spec: SpecDetailDTO | null) {
-    setOpened((prev) => (prev && prev.item.id === node.id ? { item: node, spec } : prev));
+  // The author's own write on the open item that replaced its logic (link, unlink, rule codes): the
+  // logic editor reloads, every other field keeps what the author is typing. The version baseline
+  // follows only when nobody else wrote in between (the version moved by exactly this write);
+  // otherwise it stays, so the form stays stale and a save still conflicts instead of overwriting.
+  function adoptOwnLogicWrite(node: NodeDTO, spec: SpecDetailDTO, bumped: boolean) {
+    setOpened((prev) => {
+      if (!prev || prev.item.id !== node.id) return prev;
+      const consecutive = node.contentVersion === prev.item.contentVersion + (bumped ? 1 : 0);
+      return {
+        ...prev,
+        item: consecutive ? { ...prev.item, contentVersion: node.contentVersion } : prev.item,
+        spec: prev.spec ? { ...prev.spec, logic: spec.logic, sharedSpec: spec.sharedSpec } : spec,
+        logicLoad: prev.logicLoad + 1,
+      };
+    });
   }
 
-  // "Load latest": the form remounts on the current server data (the draft was copied out first).
-  function handleShowLatest() {
-    if (!selectedItem) return;
-    setOpened({ item: selectedItem, spec: specs[selectedItem.id] ?? null });
-    setFormItemType(selectedItem.itemType as ItemType);
+  // A fresh load of the open form from `node`: the fields remount on it. The caller copies the draft out first.
+  function reloadForm(node: NodeDTO, spec: SpecDetailDTO | null) {
+    setOpened((prev) => (prev && prev.item.id !== node.id ? prev : { item: node, spec, load: (prev?.load ?? 0) + 1, logicLoad: 0 }));
+    setFormItemType(node.itemType as ItemType);
     setDetailError(null);
+  }
+
+  // "Load latest".
+  function handleShowLatest() {
+    if (selectedItem) reloadForm(selectedItem, specs[selectedItem.id] ?? null);
   }
 
   async function handleSaveDetail(e: React.FormEvent<HTMLFormElement>) {
@@ -1160,7 +1187,8 @@ export function AuthoringBoard({
     }
     setItems((prev) => prev.map((it) => (it.id === result.data.node.id ? result.data.node : it)));
     setSpecs((prev) => ({ ...prev, [result.data.node.id]: result.data.spec }));
-    reopenWith(result.data.node, result.data.spec);
+    // The saved values are what the fields already show: new baseline, no remount.
+    setOpened((prev) => (prev && prev.item.id === result.data.node.id ? { ...prev, item: result.data.node, spec: result.data.spec } : prev));
     // Hand-typed rule codes: keep the editor open only when something is actionable (a code that
     // matches a rule); unmatched-only codes close as before.
     if (result.data.plainRuleCodes.some((h) => h.match)) {
@@ -1178,7 +1206,7 @@ export function AuthoringBoard({
     if (!result.success) return result.error;
     setItems((prev) => prev.map((it) => (it.id === result.data.node.id ? result.data.node : it)));
     setSpecs((prev) => ({ ...prev, [result.data.node.id]: result.data.spec }));
-    reopenWith(result.data.node, result.data.spec);
+    adoptOwnLogicWrite(result.data.node, result.data.spec, true);
     setPlainCodes({ nodeId: result.data.node.id, hits: result.data.plainRuleCodes });
     return null;
   }
@@ -1188,7 +1216,8 @@ export function AuthoringBoard({
   function handleRevisionRestored(result: { node: NodeDTO; spec: SpecDetailDTO }) {
     setItems((prev) => prev.map((it) => (it.id === result.node.id ? result.node : it)));
     setSpecs((prev) => ({ ...prev, [result.node.id]: result.spec }));
-    reopenWith(result.node, result.spec);
+    // A restore rewrites every field: the form reloads on it (spec-form-modal copied the draft out).
+    reloadForm(result.node, result.spec);
   }
 
   // link/unlink both touch exactly the ONE node the editor has open -- same merge shape as
@@ -1196,7 +1225,8 @@ export function AuthoringBoard({
   function handleSharedSpecLinkChanged(result: { node: NodeDTO; spec: SpecDetailDTO }) {
     setItems((prev) => prev.map((it) => (it.id === result.node.id ? result.node : it)));
     setSpecs((prev) => ({ ...prev, [result.node.id]: result.spec }));
-    reopenWith(result.node, result.spec);
+    // Linking replaces the logic and bumps the version; unlinking keeps both.
+    adoptOwnLogicWrite(result.node, result.spec, result.spec.sharedSpec != null);
   }
 
   // A SharedSpec edit fans out to every consumer, which can include nodes on OTHER screens
@@ -1231,15 +1261,14 @@ export function AuthoringBoard({
     });
     // The fan-out bumped each rewritten node's contentVersion by one (shared-spec-core.ts). The
     // open form's baseline follows, or the author's next save would conflict with their own edit;
-    // `items` gets the real number from the refresh that comes with the action.
+    // `items` gets the real number from the refresh that comes with the action. Only the (read-only,
+    // linked) logic editor reloads.
     setOpened((prev) => {
       if (!prev?.spec) return prev;
       const patched = patch(prev.item.id, prev.spec);
       if (!patched) return prev;
-      return {
-        item: rewritten.has(prev.item.id) ? { ...prev.item, contentVersion: prev.item.contentVersion + 1 } : prev.item,
-        spec: patched,
-      };
+      if (!rewritten.has(prev.item.id)) return { ...prev, spec: patched };
+      return { ...prev, item: { ...prev.item, contentVersion: prev.item.contentVersion + 1 }, spec: patched, logicLoad: prev.logicLoad + 1 };
     });
   }
 
@@ -1379,11 +1408,14 @@ export function AuthoringBoard({
     );
   }
 
-  // An editor's form stays on what it opened; a read-only viewer has no draft, so it follows the live data.
-  const formSource: OpenedSpec | null = selectedItem
-    ? canMutate && opened?.item.id === selectedItem.id
+  // The form renders from `opened`. When a refresh removed the open item (someone deleted it), the
+  // panel stays on that snapshot, read-only, so the author can still copy the draft.
+  const openItem = selectedItem ?? (selectedItemId && opened?.item.id === selectedItemId ? opened.item : null);
+  const itemDeleted = !selectedItem && openItem != null;
+  const formSource: OpenedSpec | null = openItem
+    ? opened?.item.id === openItem.id
       ? opened
-      : { item: selectedItem, spec: specs[selectedItem.id] ?? null }
+      : { item: openItem, spec: specs[openItem.id] ?? null, load: 0, logicLoad: 0 }
     : null;
 
   const focusedTarget = picker ? targetFromKey(picker.focusKey) : null;
@@ -1979,9 +2011,10 @@ export function AuthoringBoard({
         specLanguages={specLanguages}
         primaryLanguage={primaryLanguage}
         locPreviewLabels={locPreviewLabels}
-        canMutate={canMutate}
+        canMutate={canMutate && !itemDeleted}
         pending={pending}
-        selectedItem={selectedItem}
+        selectedItem={openItem}
+        itemDeleted={itemDeleted}
         formSource={formSource}
         onShowLatest={handleShowLatest}
         selectedItemLinkPath={selectedItemLinkPath}
@@ -1996,7 +2029,7 @@ export function AuthoringBoard({
         }}
         savingDetail={savingDetail}
         detailError={detailError}
-        formItemType={canMutate ? formItemType : null}
+        formItemType={formItemType}
         onFormItemTypeChange={setFormItemType}
         onSaveDetail={handleSaveDetail}
         plainRuleCodes={plainCodes && selectedItem && plainCodes.nodeId === selectedItem.id ? plainCodes.hits : []}
