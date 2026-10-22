@@ -529,6 +529,7 @@ describe('realtime server: re-authorization', () => {
     await server.reauthorize();
 
     await b.waitFor(screenPresence(room, (ms) => ms.length === 1 && ms[0].userId === minh.id));
+    await new Promise((r) => setTimeout(r, 200)); // a's two errors travel on a different socket than b's update
     expect(a.messages.filter((m) => m.t === 'error' && m.code === 'forbidden')).toHaveLength(2);
     expect(server.store.members(room).map((m) => m.userId)).toEqual([minh.id]);
     expect(server.store.members(projectRoom)).toEqual([]);
