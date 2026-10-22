@@ -4,10 +4,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { prisma } from '@/lib/prisma';
 import { sessionCookieName } from '@/lib/auth-cookie';
-import type { PresenceMember, ServerMessage } from '@/lib/realtime/protocol';
+import type { PresenceMember, ScreenEvent, ServerMessage, StoredScreenEvent } from '@/lib/realtime/protocol';
+import { publishScreenEvent } from '@/lib/realtime/publish';
 import { createRealtimeServer, type RealtimeServer } from '../../../realtime/app';
+import { UNIT_TEST_DATABASE_URL } from '../support/db';
 import { resetUnitTestDb } from '../support/reset-db';
-import { createTestProject, createTestScreen, createTestUser } from '../support/fixtures';
+import { createTestProject, createTestScreen, createTestUser, revokeProject } from '../support/fixtures';
 
 const NEXTAUTH_URL = 'http://localhost:3000/screen-spec/api/auth';
 const ORIGIN = 'http://localhost:3000';
@@ -94,7 +96,14 @@ const board = (selectedNodeId: string | null) => ({ tab: 'board' as const, selec
 beforeEach(async () => {
   await resetUnitTestDb();
   clock = Date.now();
-  server = await createRealtimeServer({ port: 0, db: prisma, nextAuthUrl: NEXTAUTH_URL, basePath: BASE_PATH, now: () => clock });
+  server = await createRealtimeServer({
+    port: 0,
+    db: prisma,
+    nextAuthUrl: NEXTAUTH_URL,
+    basePath: BASE_PATH,
+    databaseUrl: UNIT_TEST_DATABASE_URL,
+    now: () => clock,
+  });
 });
 
 afterEach(async () => {
@@ -106,7 +115,7 @@ describe('realtime server: upgrade', () => {
   it('serves healthz under the base path', async () => {
     const res = await fetch(`http://127.0.0.1:${server.port}${BASE_PATH}/realtime/healthz`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, listening: false });
+    expect(await res.json()).toEqual({ ok: true, listening: true });
   });
 
   it('refuses an upgrade on any other path with 404', async () => {
@@ -340,5 +349,205 @@ describe('realtime server: limits', () => {
     const replacement = await connect(token);
     await new Promise((r) => setTimeout(r, 100));
     expect(replacement.ws.readyState).toBe(WebSocket.OPEN);
+  });
+});
+
+/** Commits one notify on `screen_events`, like a write path does after its transaction. */
+async function publish(event: StoredScreenEvent): Promise<void> {
+  await prisma.$transaction(async (tx) => publishScreenEvent(tx, event));
+}
+
+function eventIn(room: string, kind?: StoredScreenEvent['kind']) {
+  return (m: ServerMessage): m is Extract<ServerMessage, { t: 'event' }> =>
+    m.t === 'event' && m.room === room && (!kind || m.event.kind === kind);
+}
+
+function eventsOf(c: Client): { room: string; event: ScreenEvent }[] {
+  return c.messages.filter((m): m is Extract<ServerMessage, { t: 'event' }> => m.t === 'event');
+}
+
+async function healthz(): Promise<{ status: number; body: unknown }> {
+  const res = await fetch(`http://127.0.0.1:${server.port}${BASE_PATH}/realtime/healthz`);
+  return { status: res.status, body: await res.json() };
+}
+
+describe('realtime server: screen events', () => {
+  it('sends a committed event to its screen room with the actor name, and nothing to other screens', async () => {
+    const project = await createTestProject();
+    const screenA = await createTestScreen(project.id, { screenId: 'SCR-A' });
+    const screenB = await createTestScreen(project.id, { screenId: 'SCR-B' });
+    const lan = await createTestUser({ name: 'Lan' });
+    const minh = await createTestUser({ name: 'Minh' });
+    const roomA = `screen:${screenA.id}`;
+    const roomB = `screen:${screenB.id}`;
+    const a = await connect(await sessionFor(lan.id));
+    const b = await connect(await sessionFor(minh.id));
+    a.send({ t: 'join', room: roomA });
+    b.send({ t: 'join', room: roomB });
+    await a.waitFor(screenPresence(roomA, (ms) => ms.length === 1));
+    await b.waitFor(screenPresence(roomB, (ms) => ms.length === 1));
+
+    await publish({ projectId: project.id, screenId: screenB.id, kind: 'node.updated', nodeIds: ['nb'], actor: { userId: lan.id, via: 'ui' } });
+    await publish({ projectId: project.id, screenId: screenA.id, kind: 'node.updated', nodeIds: ['na'], actor: { userId: lan.id, via: 'agent' } });
+
+    const got = await a.waitFor(eventIn(roomA));
+    expect(got.event).toEqual({
+      projectId: project.id,
+      screenId: screenA.id,
+      kind: 'node.updated',
+      nodeIds: ['na'],
+      actor: { userId: lan.id, name: 'Lan', via: 'agent' },
+    });
+    await b.waitFor(eventIn(roomB));
+    expect(eventsOf(a)).toHaveLength(1);
+    expect(eventsOf(b).map((m) => m.event.nodeIds)).toEqual([['nb']]);
+  });
+
+  it('also sends review.changed, screen.changed and project-level events to the project room', async () => {
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id);
+    const lan = await createTestUser({ name: 'Lan' });
+    const minh = await createTestUser({ name: 'Minh' });
+    const screenRoom = `screen:${screen.id}`;
+    const projectRoom = `project:${project.id}`;
+    const s = await connect(await sessionFor(lan.id));
+    const p = await connect(await sessionFor(minh.id));
+    s.send({ t: 'join', room: screenRoom });
+    p.send({ t: 'join', room: projectRoom });
+    await s.waitFor(screenPresence(screenRoom, (ms) => ms.length === 1));
+    await p.waitFor((m) => m.t === 'presence' && m.room === projectRoom);
+
+    const actor = { userId: lan.id, via: 'ui' as const };
+    await publish({ projectId: project.id, screenId: screen.id, kind: 'node.updated', actor });
+    await publish({ projectId: project.id, screenId: screen.id, kind: 'review.changed', actor });
+    await publish({ projectId: project.id, screenId: screen.id, kind: 'screen.changed', actor });
+    await publish({ projectId: project.id, screenId: null, kind: 'screen.changed', actor });
+    // Sentinel: once it reaches the screen room, everything before it has been fanned out.
+    await publish({ projectId: project.id, screenId: screen.id, kind: 'comment.changed', actor });
+
+    await s.waitFor(eventIn(screenRoom, 'comment.changed'));
+    await p.waitFor((m) => m.t === 'event' && m.event.screenId === null);
+    expect(eventsOf(s).map((m) => m.event.kind)).toEqual(['node.updated', 'review.changed', 'screen.changed', 'comment.changed']);
+    expect(eventsOf(p).map((m) => [m.room, m.event.kind, m.event.screenId])).toEqual([
+      [projectRoom, 'review.changed', screen.id],
+      [projectRoom, 'screen.changed', screen.id],
+      [projectRoom, 'screen.changed', null],
+    ]);
+  });
+
+  it('ignores an invalid payload and names an unknown actor neutrally instead of dropping the event', async () => {
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id);
+    const lan = await createTestUser({ name: 'Lan' });
+    const room = `screen:${screen.id}`;
+    const a = await connect(await sessionFor(lan.id));
+    a.send({ t: 'join', room });
+    await a.waitFor(screenPresence(room, (ms) => ms.length === 1));
+
+    await prisma.$executeRaw`SELECT pg_notify('screen_events', 'not json')`;
+    await prisma.$executeRaw`SELECT pg_notify('screen_events', ${JSON.stringify({ projectId: project.id, screenId: screen.id, kind: 'nope' })})`;
+    await publish({ projectId: project.id, screenId: screen.id, kind: 'design.changed', actor: { userId: 'gone-user', via: 'ui' } });
+
+    const got = await a.waitFor(eventIn(room));
+    expect(got.event.actor).toEqual({ userId: 'gone-user', name: '', via: 'ui' });
+    expect(eventsOf(a)).toHaveLength(1);
+    expect((await healthz()).body).toEqual({ ok: true, listening: true });
+  });
+
+  it('sends resync to every connection once the listener is back, and healthz follows the LISTEN state', async () => {
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id);
+    const lan = await createTestUser({ name: 'Lan' });
+    const room = `screen:${screen.id}`;
+    const a = await connect(await sessionFor(lan.id));
+    const idle = await connect(await sessionFor(lan.id));
+    a.send({ t: 'join', room });
+    await a.waitFor(screenPresence(room, (ms) => ms.length === 1));
+
+    server.dropListener();
+    expect(await healthz()).toEqual({ status: 503, body: { ok: false, listening: false } });
+    await a.waitFor((m) => m.t === 'resync', 5000);
+    await idle.waitFor((m) => m.t === 'resync', 5000);
+    expect(await healthz()).toEqual({ status: 200, body: { ok: true, listening: true } });
+
+    // Events flow again on the new LISTEN connection.
+    await publish({ projectId: project.id, screenId: screen.id, kind: 'node.created', actor: { userId: lan.id, via: 'ui' } });
+    await a.waitFor(eventIn(room, 'node.created'));
+  });
+});
+
+describe('realtime server: re-authorization', () => {
+  it('takes a user whose project access was revoked out of the room: forbidden, and gone from presence', async () => {
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id);
+    const lan = await createTestUser({ name: 'Lan' });
+    const minh = await createTestUser({ name: 'Minh' });
+    const room = `screen:${screen.id}`;
+    const projectRoom = `project:${project.id}`;
+    const a = await connect(await sessionFor(lan.id));
+    const b = await connect(await sessionFor(minh.id));
+    a.send({ t: 'join', room });
+    a.send({ t: 'join', room: projectRoom });
+    b.send({ t: 'join', room });
+    await b.waitFor(screenPresence(room, (ms) => ms.length === 2));
+    await a.waitFor((m) => m.t === 'presence' && m.room === projectRoom);
+
+    await revokeProject(lan.id, project.id);
+    await server.reauthorize();
+
+    await b.waitFor(screenPresence(room, (ms) => ms.length === 1 && ms[0].userId === minh.id));
+    expect(a.messages.filter((m) => m.t === 'error' && m.code === 'forbidden')).toHaveLength(2);
+    expect(server.store.members(room).map((m) => m.userId)).toEqual([minh.id]);
+    expect(server.store.members(projectRoom)).toEqual([]);
+    expect(a.ws.readyState).toBe(WebSocket.OPEN);
+    expect(b.messages.some((m) => m.t === 'error')).toBe(false);
+
+    // Out of the room means no more events either.
+    await publish({ projectId: project.id, screenId: screen.id, kind: 'node.updated', actor: { userId: minh.id, via: 'ui' } });
+    await b.waitFor(eventIn(room));
+    expect(eventsOf(a)).toHaveLength(0);
+  });
+
+  it('takes everyone out of the room of a deleted screen', async () => {
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id);
+    const lan = await createTestUser({ name: 'Lan' });
+    const room = `screen:${screen.id}`;
+    const a = await connect(await sessionFor(lan.id));
+    a.send({ t: 'join', room });
+    await a.waitFor(screenPresence(room, (ms) => ms.length === 1));
+
+    await prisma.screen.delete({ where: { id: screen.id } });
+    await server.reauthorize();
+    await a.waitFor((m) => m.t === 'error' && m.code === 'forbidden');
+    expect(server.store.members(room)).toEqual([]);
+  });
+
+  it('closes with 4401 a connection whose session was deleted, expired or whose user was deactivated', async () => {
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id);
+    const room = `screen:${screen.id}`;
+    const deleted = await createTestUser({ name: 'Deleted' });
+    const expiring = await createTestUser({ name: 'Expiring' });
+    const deactivated = await createTestUser({ name: 'Deactivated' });
+    const fine = await createTestUser({ name: 'Fine' });
+    const deletedToken = await sessionFor(deleted.id);
+    const d = await connect(deletedToken);
+    const e = await connect(await sessionFor(expiring.id, new Date(clock + 60_000)));
+    const x = await connect(await sessionFor(deactivated.id));
+    const f = await connect(await sessionFor(fine.id));
+    for (const c of [d, e, x, f]) c.send({ t: 'join', room });
+    await f.waitFor(screenPresence(room, (ms) => ms.length === 4));
+
+    await prisma.session.delete({ where: { sessionToken: deletedToken } });
+    await prisma.user.update({ where: { id: deactivated.id }, data: { deactivatedAt: new Date() } });
+    clock += 120_000;
+    await server.reauthorize();
+
+    expect(await d.closed).toBe(4401);
+    expect(await e.closed).toBe(4401);
+    expect(await x.closed).toBe(4401);
+    await f.waitFor(screenPresence(room, (ms) => ms.length === 1 && ms[0].userId === fine.id));
+    expect(f.ws.readyState).toBe(WebSocket.OPEN);
   });
 });

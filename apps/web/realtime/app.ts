@@ -1,5 +1,6 @@
 // The realtime WebSocket server (spec 2026-10-22-realtime-presence §1, §3): HTTP healthz, an
-// authenticated upgrade at {basePath}/realtime, screen/project rooms and in-memory presence.
+// authenticated upgrade at {basePath}/realtime, screen/project rooms and in-memory presence,
+// screen events fanned out from Postgres LISTEN, and a periodic session + access re-check.
 // server.ts starts it; tests create and close it directly. Relative imports only (no '@/', no
 // 'server-only', no 'next/*'): this runs under tsx, outside Next.
 import { randomUUID } from 'node:crypto';
@@ -9,13 +10,27 @@ import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import { parseAppUrlBase } from '@screen-spec/shared';
 import { sessionCookieName } from '../src/lib/auth-cookie';
 import { loadProjectAccessFor, type ProjectAccessDb } from '../src/lib/project-access-core';
-import { MAX_CLIENT_MESSAGE_BYTES, parseClientMessage, type ServerMessage } from '../src/lib/realtime/protocol';
-import { authenticateUpgrade, type RealtimeUser, type SessionDb } from './auth';
+import {
+  MAX_CLIENT_MESSAGE_BYTES,
+  parseClientMessage,
+  type EventKind,
+  type ScreenEvent,
+  type ServerMessage,
+  type StoredScreenEvent,
+} from '../src/lib/realtime/protocol';
+import { authenticateUpgrade, loadSessionUser, type RealtimeUser, type SessionDb } from './auth';
+import { startScreenEventListener } from './listener';
 import { PresenceStore } from './presence-store';
 
 export interface RealtimeDb extends SessionDb, ProjectAccessDb {
   screen: { findUnique(args: { where: { id: string }; select: { projectId: true } }): PromiseLike<{ projectId: string } | null> };
   project: { findUnique(args: { where: { id: string }; select: { id: true } }): PromiseLike<{ id: string } | null> };
+  user: {
+    findUnique(args: { where: { id: string }; select: { name: true; githubLogin: true } }): PromiseLike<{
+      name: string | null;
+      githubLogin: string | null;
+    } | null>;
+  };
 }
 
 export type RealtimeServerOptions = {
@@ -24,7 +39,9 @@ export type RealtimeServerOptions = {
   nextAuthUrl: string;
   basePath?: string;
   host?: string;
-  /** Clock for presence expiry, session expiry and the message rate window. */
+  /** Postgres URL for the `LISTEN screen_events` connection. */
+  databaseUrl: string;
+  /** Clock for presence expiry, session expiry, the message rate window and the name cache. */
   now?: () => number;
 };
 
@@ -33,6 +50,10 @@ export type RealtimeServer = {
   store: PresenceStore;
   /** Runs one presence-expiry pass now (the server also runs it every 5 s). */
   sweep(): void;
+  /** Runs one session + room access re-check pass now (the server also runs it every 5 min). */
+  reauthorize(): Promise<void>;
+  /** Test hook: drops the LISTEN connection so the reconnect + resync path runs. */
+  dropListener(): void;
   close(): Promise<void>;
 };
 
@@ -46,6 +67,16 @@ const PRESENCE_BROADCAST_GAP_MS = 250;
  * 2 KB and this gets a `bad_message` answer instead of a disconnect. */
 const MAX_FRAME_BYTES = 64 * 1024;
 const CLOSE_GRACE_MS = 1_000;
+const REAUTH_INTERVAL_MS = 5 * 60_000;
+/** Session gone, expired or its user deactivated (found by the periodic re-check). */
+const CLOSE_SESSION_ENDED = 4401;
+const ACTOR_NAME_TTL_MS = 10 * 60_000;
+const ACTOR_NAME_CACHE_MAX = 1_000;
+/** Shown for an actor whose user row is gone; the client renders its own localized placeholder,
+ * the same as for a presence member without a name. */
+const UNKNOWN_ACTOR_NAME = '';
+/** Kinds a project page shows (review status, screen list), so they also reach the project room. */
+const PROJECT_ROOM_KINDS: ReadonlySet<EventKind> = new Set(['review.changed', 'screen.changed']);
 
 const SCREEN_PREFIX = 'screen:';
 const PROJECT_PREFIX = 'project:';
@@ -54,6 +85,8 @@ type Connection = {
   id: string;
   ws: WebSocket;
   user: RealtimeUser;
+  /** For the periodic re-check. In memory only; never logged. */
+  sessionToken: string;
   rooms: Set<string>;
   windowStart: number;
   windowCount: number;
@@ -78,8 +111,8 @@ export async function createRealtimeServer(opts: RealtimeServerOptions): Promise
   /** projectId of every screen room someone joined, so a screen room's change reaches its project room. */
   const screenRoomProject = new Map<string, string>();
   const throttles = new Map<string, RoomThrottle>();
-  // Task 8 sets this while the Postgres LISTEN connection is up.
-  const listening = false;
+  /** Set by close(): no new timers, no more sends from events. */
+  let stopped = false;
 
   // ---- sending -------------------------------------------------------------------------------
 
@@ -125,6 +158,7 @@ export async function createRealtimeServer(opts: RealtimeServerOptions): Promise
    * send, which reads the store when it fires, so the latest state always goes out. Real time on
    * purpose (setTimeout drives it), not the injectable clock. */
   function schedulePresence(room: string): void {
+    if (stopped) return;
     let t = throttles.get(room);
     if (!t) throttles.set(room, (t = { lastSent: 0, timer: null }));
     if (t.timer) return;
@@ -196,14 +230,23 @@ export async function createRealtimeServer(opts: RealtimeServerOptions): Promise
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
 
-  function onConnection(ws: WebSocket, user: RealtimeUser): void {
+  function onConnection(ws: WebSocket, user: RealtimeUser, sessionToken: string): void {
     const count = connectionsPerUser.get(user.id) ?? 0;
     if (count >= MAX_CONNECTIONS_PER_USER) {
       ws.close(1008, 'too many connections');
       return;
     }
     connectionsPerUser.set(user.id, count + 1);
-    const conn: Connection = { id: randomUUID(), ws, user, rooms: new Set(), windowStart: now(), windowCount: 0, queue: Promise.resolve() };
+    const conn: Connection = {
+      id: randomUUID(),
+      ws,
+      user,
+      sessionToken,
+      rooms: new Set(),
+      windowStart: now(),
+      windowCount: 0,
+      queue: Promise.resolve(),
+    };
     connections.set(conn.id, conn);
 
     ws.on('message', (data, isBinary) => {
@@ -250,12 +293,109 @@ export async function createRealtimeServer(opts: RealtimeServerOptions): Promise
     }
   }
 
+  // ---- re-authorization ----------------------------------------------------------------------
+
+  /** Re-checks every connection's session and the access behind each of its rooms. Runs through
+   * each connection's message queue, so it never races a join. Lookups are shared within a pass
+   * (several tabs of one user cost one session read per token and one access read per room). */
+  function reauthorize(): Promise<void> {
+    const t = now();
+    const sessions = new Map<string, Promise<RealtimeUser | null>>();
+    const access = new Map<string, Promise<string | null>>();
+    const sessionUser = (token: string) => memo(sessions, token, () => loadSessionUser(db, token, t));
+    const roomAccess = (user: RealtimeUser, room: string) =>
+      memo(access, `${user.id}\0${user.role}\0${room}`, () => authorizeRoom(user, room));
+
+    async function recheck(conn: Connection): Promise<void> {
+      if (!connections.has(conn.id)) return;
+      const user = await sessionUser(conn.sessionToken);
+      if (!connections.has(conn.id)) return;
+      if (!user || user.id !== conn.user.id) {
+        drop(conn);
+        conn.ws.close(CLOSE_SESSION_ENDED, 'session ended');
+        return;
+      }
+      conn.user.role = user.role; // a changed global role changes what the user may see
+      const rooms = [...conn.rooms];
+      const allowed = await Promise.all(rooms.map((room) => roomAccess(conn.user, room)));
+      if (!connections.has(conn.id)) return;
+      rooms.forEach((room, i) => {
+        if (allowed[i] || !conn.rooms.has(room)) return;
+        leave(conn, room);
+        send(conn, { t: 'error', code: 'forbidden' });
+      });
+    }
+
+    return Promise.all(
+      [...connections.values()].map((conn) => {
+        conn.queue = conn.queue
+          .then(() => recheck(conn))
+          .catch((err: unknown) => console.error('[realtime] re-authorization failed:', errorText(err)));
+        return conn.queue;
+      }),
+    ).then(() => undefined);
+  }
+
+  // ---- screen events -------------------------------------------------------------------------
+
+  const actorNames = new Map<string, { name: Promise<string>; expiresAt: number }>();
+
+  /** The actor's display name, cached for 10 minutes; a missing user (or a failed lookup) gets
+   * the neutral name instead of dropping the event. */
+  function actorName(userId: string): Promise<string> {
+    const t = now();
+    const hit = actorNames.get(userId);
+    if (hit && hit.expiresAt > t) return hit.name;
+    actorNames.delete(userId);
+    // Oldest entry first (Map keeps insertion order).
+    if (actorNames.size >= ACTOR_NAME_CACHE_MAX) actorNames.delete(actorNames.keys().next().value!);
+    const entry = { name: Promise.resolve(UNKNOWN_ACTOR_NAME), expiresAt: t + ACTOR_NAME_TTL_MS };
+    entry.name = Promise.resolve(db.user.findUnique({ where: { id: userId }, select: { name: true, githubLogin: true } })).then(
+      (u) => u?.name ?? u?.githubLogin ?? UNKNOWN_ACTOR_NAME,
+      (err: unknown) => {
+        if (actorNames.get(userId) === entry) actorNames.delete(userId); // retry next time
+        console.error('[realtime] actor name lookup failed:', errorText(err));
+        return UNKNOWN_ACTOR_NAME;
+      },
+    );
+    actorNames.set(userId, entry);
+    return entry.name;
+  }
+
+  async function fanOut(stored: StoredScreenEvent): Promise<void> {
+    const name = await actorName(stored.actor.userId);
+    if (stopped) return;
+    const event: ScreenEvent = { ...stored, actor: { ...stored.actor, name } };
+    if (stored.screenId) {
+      const room = `${SCREEN_PREFIX}${stored.screenId}`;
+      sendToRoom(room, { t: 'event', room, event });
+    }
+    if (!stored.screenId || PROJECT_ROOM_KINDS.has(stored.kind)) {
+      const room = `${PROJECT_PREFIX}${stored.projectId}`;
+      sendToRoom(room, { t: 'event', room, event });
+    }
+  }
+
+  /** Events (and resync) go out in the order Postgres delivered them, name lookups included. */
+  let outbound = Promise.resolve();
+  function enqueueOutbound(task: () => void | Promise<void>): void {
+    outbound = outbound.then(task).catch((err: unknown) => console.error('[realtime] event fan-out failed:', errorText(err)));
+  }
+
+  /** Notifies sent while LISTEN was down are lost: every client refreshes from the server. */
+  function resyncAll(): void {
+    if (stopped) return;
+    for (const conn of connections.values()) send(conn, { t: 'resync' });
+  }
+
   // ---- HTTP ----------------------------------------------------------------------------------
 
   function onRequest(req: IncomingMessage, res: ServerResponse): void {
     if (req.method === 'GET' && pathOf(req) === healthzPath) {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, listening }));
+      // 200 only while LISTEN is up (spec §1): without it clients would miss every change.
+      const listening = listener?.listening ?? false;
+      res.writeHead(listening ? 200 : 503, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: listening, listening }));
       return;
     }
     res.writeHead(404).end();
@@ -268,7 +408,7 @@ export async function createRealtimeServer(opts: RealtimeServerOptions): Promise
       .then((result) => {
         if (socket.destroyed) return;
         if (!result.ok) return refuse(socket, result.status);
-        wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, result.user));
+        wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, result.user, result.sessionToken));
       })
       .catch((err: unknown) => {
         console.error('[realtime] upgrade failed:', errorText(err));
@@ -276,6 +416,7 @@ export async function createRealtimeServer(opts: RealtimeServerOptions): Promise
       });
   }
 
+  let listener: ReturnType<typeof startScreenEventListener> | null = null;
   const http = createServer(onRequest);
   http.on('upgrade', onUpgrade);
   await new Promise<void>((resolve, reject) => {
@@ -287,11 +428,23 @@ export async function createRealtimeServer(opts: RealtimeServerOptions): Promise
   });
   const address = http.address();
   const port = typeof address === 'object' && address ? address.port : opts.port;
+  listener = startScreenEventListener({
+    connectionString: opts.databaseUrl,
+    onEvent: (event) => enqueueOutbound(() => fanOut(event)),
+    onReconnect: () => enqueueOutbound(resyncAll),
+  });
+  // Serve with events from the start when Postgres is reachable; otherwise it keeps retrying
+  // and healthz answers 503 meanwhile.
+  await listener.ready;
   const sweepTimer = setInterval(sweep, SWEEP_INTERVAL_MS);
+  const reauthTimer = setInterval(() => void reauthorize(), REAUTH_INTERVAL_MS);
 
   let closing: Promise<void> | null = null;
   async function shutdown(): Promise<void> {
+    stopped = true;
     clearInterval(sweepTimer);
+    clearInterval(reauthTimer);
+    await listener?.close();
     for (const t of throttles.values()) if (t.timer) clearTimeout(t.timer);
     throttles.clear();
     const sockets = [...wss.clients];
@@ -313,7 +466,14 @@ export async function createRealtimeServer(opts: RealtimeServerOptions): Promise
     await new Promise<void>((resolve) => http.close(() => resolve()));
   }
 
-  return { port, store, sweep, close: () => (closing ??= shutdown()) };
+  return {
+    port,
+    store,
+    sweep,
+    reauthorize,
+    dropListener: () => listener?.dropConnection(),
+    close: () => (closing ??= shutdown()),
+  };
 }
 
 const STATUS_TEXT: Record<number, string> = { 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 500: 'Internal Server Error' };
@@ -331,6 +491,13 @@ function pathOf(req: IncomingMessage): string {
   } catch {
     return '';
   }
+}
+
+/** One lookup per key within a pass; the promise is shared by every caller. */
+function memo<T>(cache: Map<string, Promise<T>>, key: string, load: () => Promise<T>): Promise<T> {
+  let p = cache.get(key);
+  if (!p) cache.set(key, (p = load()));
+  return p;
 }
 
 function rawToString(data: RawData): string {

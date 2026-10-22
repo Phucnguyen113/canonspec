@@ -4,7 +4,8 @@ import type { IncomingMessage } from 'node:http';
 
 export type RealtimeUser = { id: string; name: string; image: string | null; role: string };
 
-export type AuthResult = { ok: true; user: RealtimeUser } | { ok: false; status: 401 | 403 };
+/** `sessionToken` is kept (in memory only) for the periodic re-check; never log it. */
+export type AuthResult = { ok: true; user: RealtimeUser; sessionToken: string } | { ok: false; status: 401 | 403 };
 
 /** Structural, like project-access-core.ts: the app's extended client and a plain PrismaClient fit. */
 export interface SessionDb {
@@ -47,11 +48,17 @@ export async function authenticateUpgrade(
   if (req.headers.origin !== opts.expectedOrigin) return { ok: false, status: 403 };
   const sessionToken = readCookie(req.headers.cookie, opts.cookieName);
   if (!sessionToken) return { ok: false, status: 401 };
+  const user = await loadSessionUser(db, sessionToken, opts.now);
+  return user ? { ok: true, user, sessionToken } : { ok: false, status: 401 };
+}
+
+/** The session's user when the session exists, has not expired and its user is not deactivated. */
+export async function loadSessionUser(db: SessionDb, sessionToken: string, now: number): Promise<RealtimeUser | null> {
   const session = await db.session.findUnique({
     where: { sessionToken },
     select: { expires: true, user: { select: { id: true, name: true, githubLogin: true, image: true, role: true, deactivatedAt: true } } },
   });
-  if (!session || session.expires.getTime() <= opts.now || session.user.deactivatedAt) return { ok: false, status: 401 };
+  if (!session || session.expires.getTime() <= now || session.user.deactivatedAt) return null;
   const { id, name, githubLogin, image, role } = session.user;
-  return { ok: true, user: { id, name: name ?? githubLogin ?? '', image, role } };
+  return { id, name: name ?? githubLogin ?? '', image, role };
 }

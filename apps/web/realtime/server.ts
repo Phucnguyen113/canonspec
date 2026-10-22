@@ -22,12 +22,19 @@ async function main(): Promise<void> {
   loadEnv();
   const nextAuthUrl = process.env.NEXTAUTH_URL;
   if (!nextAuthUrl) throw new Error('NEXTAUTH_URL is not set');
-  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set');
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) throw new Error('DATABASE_URL is not set');
   const port = Number(process.env.REALTIME_PORT || DEFAULT_PORT);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('REALTIME_PORT must be a port number');
 
-  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
-  const server = await createRealtimeServer({ port, db, nextAuthUrl, basePath: process.env.NEXT_PUBLIC_BASE_PATH });
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
+  const server = await createRealtimeServer({
+    port,
+    db,
+    nextAuthUrl,
+    basePath: process.env.NEXT_PUBLIC_BASE_PATH,
+    databaseUrl,
+  });
   console.log(`[realtime] listening on 127.0.0.1:${server.port}`);
 
   let stopping = false;
@@ -39,8 +46,13 @@ async function main(): Promise<void> {
     await db.$disconnect();
     process.exit(0);
   };
-  process.on('SIGTERM', () => void stop('SIGTERM'));
-  process.on('SIGINT', () => void stop('SIGINT'));
+  const onSignal = (signal: string) =>
+    stop(signal).catch((err: unknown) => {
+      console.error('[realtime] shutdown failed:', err instanceof Error ? err.name : 'unknown error');
+      process.exit(1);
+    });
+  process.on('SIGTERM', () => void onSignal('SIGTERM'));
+  process.on('SIGINT', () => void onSignal('SIGINT'));
 }
 
 main().catch((err: unknown) => {
