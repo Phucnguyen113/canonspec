@@ -187,6 +187,28 @@ không chặn gì.
 _Avoid_: % dịch, tiến độ dịch
 _Code_: `translationCoverage`; cho một mục là `untranslatedLanguages`
 
+### Cộng tác thời gian thực
+
+Chốt trong design `docs/superpowers/specs/2026-10-22-realtime-presence-design.md` (ADR 0006);
+code chưa có. `_Code_` dưới đây là tên **dự kiến**.
+
+**Hiện diện**:
+Ai đang mở một màn (hoặc project), đang ở tab nào, đang chọn và đang sửa mục spec nào. Chỉ nằm
+trong bộ nhớ của tiến trình realtime, mất khi tiến trình khởi động lại.
+_Avoid_: online status, trạng thái trực tuyến (khi nói về việc đang xem gì)
+_Code_ (dự kiến): `PresenceMember`
+
+**Sự kiện thay đổi**:
+Thông báo "màn này vừa đổi" phát sau khi một lần ghi commit: loại thay đổi, mục liên quan, ai sửa
+(người hay agent). Không chứa nội dung spec.
+_Avoid_: thông báo (notification) — từ này dành cho thông báo gửi tới người dùng
+_Code_ (dự kiến): `ScreenEvent`, `publishScreenEvent`
+
+**Phiên bản nội dung**:
+Bộ đếm tăng mỗi lần nội dung một mục spec được ghi; form lưu kèm phiên bản lúc mở để không ghi
+đè thay đổi của người khác.
+_Code_ (dự kiến): `Node.contentVersion`
+
 ### Quyền truy cập
 
 **Grant**:
