@@ -9,11 +9,11 @@ import { useRealtime } from './realtime-provider';
 export function ScreenPresence({ screenId }: { screenId: string }) {
   const t = useTranslations('Realtime');
   const { projectScreens, selfUserId } = useRealtime();
-  const { shown, more } = avatarsForScreen(projectScreens, screenId, selfUserId);
+  const { shown, more, rest } = avatarsForScreen(projectScreens, screenId, selfUserId);
   if (shown.length === 0) return null;
-  const label = shown.map((p) => p.name || t('someone')).join(', ') + (more > 0 ? ` +${more}` : '');
+  const label = [...shown, ...rest].map((p) => p.name || t('someone')).join(', ');
   return (
-    <span title={label} aria-label={label} role="img" className="flex shrink-0 items-center -space-x-1">
+    <span title={label} aria-label={label} role="img" className="relative z-10 flex shrink-0 items-center -space-x-1">
       {shown.map((p) => (
         <span
           key={p.userId}

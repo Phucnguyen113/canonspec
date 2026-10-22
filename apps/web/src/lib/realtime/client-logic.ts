@@ -126,15 +126,16 @@ export function groupMembersByUser(members: PresenceMember[], selfUserId: string
   return [...byUser.values()];
 }
 
-/** Who else is on one screen, for the project list: the first `max` people and how many more. */
+/** Who else is on one screen, for the project list: the first `max` people, how many more, and who they are (`rest`). */
 export function avatarsForScreen(
   projectScreens: Record<string, PresenceMember[]>,
   screenId: string,
   selfUserId: string,
   max = 3,
-): { shown: MemberGroup[]; more: number } {
+): { shown: MemberGroup[]; more: number; rest: MemberGroup[] } {
   const people = groupMembersByUser(projectScreens[screenId] ?? [], selfUserId);
-  return { shown: people.slice(0, max), more: Math.max(0, people.length - max) };
+  const rest = people.slice(max);
+  return { shown: people.slice(0, max), more: rest.length, rest };
 }
 
 /**

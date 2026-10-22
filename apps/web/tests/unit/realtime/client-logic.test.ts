@@ -268,6 +268,7 @@ describe('avatarsForScreen', () => {
     const r = avatarsForScreen({ A: five }, 'A', 'me');
     expect(r.shown.map((g) => g.userId)).toEqual(['a', 'b', 'c']);
     expect(r.more).toBe(2);
+    expect(r.rest.map((g) => g.userId)).toEqual(['d', 'e']);
   });
 
   it('leaves out the viewer', () => {
@@ -283,6 +284,6 @@ describe('avatarsForScreen', () => {
   });
 
   it('is empty for a screen nobody is on', () => {
-    expect(avatarsForScreen({}, 'A', 'me')).toEqual({ shown: [], more: 0 });
+    expect(avatarsForScreen({}, 'A', 'me')).toEqual({ shown: [], more: 0, rest: [] });
   });
 });
