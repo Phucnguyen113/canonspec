@@ -3,8 +3,12 @@ import {
   coalesceToasts,
   createRefreshScheduler,
   decideReconnect,
+  editingNodeIdFor,
+  formatDraft,
+  formSnapshot,
   groupMembersByUser,
   nextBackoff,
+  presenceOnNode,
   realtimeUrl,
 } from '../../../src/lib/realtime/client-logic';
 import type { EventKind, PresenceMember, ScreenEvent } from '../../../src/lib/realtime/protocol';
@@ -151,5 +155,80 @@ describe('createRefreshScheduler', () => {
     s.cancel();
     vi.advanceTimersByTime(1000);
     expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+const withState = (
+  connectionId: string,
+  userId: string,
+  selectedNodeId: string | null,
+  editingNodeId: string | null,
+  tab: 'board' | 'ac' = 'board',
+): PresenceMember => ({ ...member(connectionId, userId), state: { tab, selectedNodeId, editingNodeId } });
+
+describe('formSnapshot', () => {
+  it('keys the form on the version it was opened at', () => {
+    expect(formSnapshot('n1', 3, 3)).toEqual({ key: 'n1:3', stale: false });
+  });
+
+  it('keeps the key when newer data arrives, so the draft is not remounted away, and flags it stale', () => {
+    expect(formSnapshot('n1', 3, 4)).toEqual({ key: 'n1:3', stale: true });
+  });
+});
+
+describe('presenceOnNode', () => {
+  it('splits people selecting the item from people editing it', () => {
+    const members = [withState('c1', 'lan', 'n1', null), withState('c2', 'minh', 'n1', 'n1'), withState('c3', 'an', 'n2', 'n2')];
+    const result = presenceOnNode(members, 'n1', 'me');
+    expect(result.selecting.map((m) => m.userId)).toEqual(['lan']);
+    expect(result.editing.map((m) => m.userId)).toEqual(['minh']);
+  });
+
+  it('leaves out the viewer in every tab', () => {
+    const members = [withState('c1', 'me', 'n1', 'n1'), withState('c2', 'me', 'n1', null)];
+    expect(presenceOnNode(members, 'n1', 'me')).toEqual({ selecting: [], editing: [] });
+  });
+
+  it('lists a person once; editing in one tab wins over selecting in another', () => {
+    const members = [withState('c1', 'lan', 'n1', null), withState('c2', 'lan', 'n1', 'n1'), withState('c3', 'lan', 'n1', null)];
+    const result = presenceOnNode(members, 'n1', 'me');
+    expect(result.selecting).toEqual([]);
+    expect(result.editing.map((m) => m.connectionId)).toEqual(['c2']);
+  });
+
+  it('ignores members without presence state', () => {
+    expect(presenceOnNode([member('c1', 'lan')], 'n1', 'me')).toEqual({ selecting: [], editing: [] });
+  });
+});
+
+describe('editingNodeIdFor', () => {
+  it('is the selected item on the board for an editor', () => {
+    expect(editingNodeIdFor('board', 'n1', true)).toBe('n1');
+  });
+
+  it('is never set on the AC tab or for someone who cannot edit', () => {
+    expect(editingNodeIdFor('ac', 'n1', true)).toBeNull();
+    expect(editingNodeIdFor('board', 'n1', false)).toBeNull();
+    expect(editingNodeIdFor('board', null, true)).toBeNull();
+  });
+});
+
+describe('formatDraft', () => {
+  const labels = { name: 'Name', logic: 'Logic' };
+
+  it('writes name and logic for every language that has text', () => {
+    const text = formatDraft(
+      [
+        { language: 'Tiếng Việt', name: 'Nút lưu', logic: 'Bấm để lưu' },
+        { language: 'English', name: '', logic: '' },
+        { language: '日本語', name: '保存', logic: '' },
+      ],
+      labels,
+    );
+    expect(text).toBe('Name (Tiếng Việt): Nút lưu\nLogic (Tiếng Việt):\nBấm để lưu\n\nName (日本語): 保存');
+  });
+
+  it('is empty when nothing was typed', () => {
+    expect(formatDraft([{ language: 'English', name: ' ', logic: '' }], labels)).toBe('');
   });
 });

@@ -16,6 +16,8 @@ import { AcFixture } from './ac-fixture';
 import { AcRow } from './ac-row';
 import { AcRuleChip } from './ac-rule-chip';
 import type { AcLabels, AcRowData, AcRuleRef } from './ac-types';
+import { useRealtime } from '@/components/realtime/realtime-provider';
+import { editingNodeIdFor } from '@/lib/realtime/client-logic';
 
 const COPIED_MS = 2000;
 
@@ -70,6 +72,14 @@ export function AcPanel({
   const [newForm, setNewForm] = useState<{ sectionId: string | null; targets: AcTargetChoice[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<{ message: string; conflict: boolean } | null>(null);
+  const { sendPresence } = useRealtime();
+
+  // On the AC tab: the rule being filtered on counts as selected; nobody is "editing" an item
+  // here (AC rows have their own conflict guard).
+  const selectedNodeId = filter.nodeId ?? null;
+  useEffect(() => {
+    sendPresence({ tab: 'ac', selectedNodeId, editingNodeId: editingNodeIdFor('ac', selectedNodeId, canEdit) });
+  }, [sendPresence, selectedNodeId, canEdit]);
 
   useEffect(() => {
     if (copy !== 'copied') return;

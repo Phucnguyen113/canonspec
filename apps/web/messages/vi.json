@@ -977,7 +977,17 @@
     "commented": "{name} vừa bình luận",
     "reconnecting": "Đang kết nối lại…",
     "online": "Đang cộng tác trực tiếp",
-    "offline": "Không cộng tác trực tiếp"
+    "offline": "Không cộng tác trực tiếp",
+    "presenceLabel": "Người đang mở màn này",
+    "editingTag": "{name} đang sửa",
+    "editingBanner": "{name} đang sửa mục này",
+    "savedBanner": "{name} vừa lưu mục này",
+    "staleBanner": "Mục này đã có bản mới hơn bản bạn đang sửa",
+    "showLatest": "Xem bản mới",
+    "yourDraft": "Bản nháp của bạn",
+    "yourDraftHint": "Copy phần cần giữ rồi dán lại vào form.",
+    "dismissDraft": "Bỏ bản nháp",
+    "conflict": "Người khác đã lưu mục này sau khi bạn mở. Chưa lưu gì, bản nháp của bạn vẫn còn."
   },
   "Roles": {
     "viewer": "Xem",

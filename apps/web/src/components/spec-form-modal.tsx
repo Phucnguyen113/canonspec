@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { ITEM_TYPES, type ItemType, type Loc, type UiLocale, type SpecRevisionSnapshot, type LocMap, type PlainRuleCodeHit, isRuleNameTooLong, locTextOrAny, specLanguageLabel } from '@screen-spec/shared';
 import { NODE_STATUSES, type NodeDTO, type NodeStatus, type SectionDTO, type SpecDetailDTO } from '@/lib/node-dto';
-import type { Labels, PendingCreate } from '@/components/authoring-board';
+import type { Labels, OpenedSpec, PendingCreate } from '@/components/authoring-board';
 import { CommentThread, type CommentThreadLabels } from '@/components/comment-thread';
 import { SpecHistory, type SpecHistoryLabels } from '@/components/spec-history';
 import type { NodeCommentDTO } from '@/lib/review-dto';
@@ -16,6 +17,8 @@ import { AcForNode, type AcForNodeData } from '@/components/ac/ac-for-node';
 import { SpecBacklinks } from '@/components/spec-backlinks';
 import { SpecMarkdownField } from '@/components/spec-markdown-field';
 import { CopyItemLinkButton } from '@/components/copy-item-link-button';
+import { useRealtime } from '@/components/realtime/realtime-provider';
+import { formatDraft, formSnapshot, presenceOnNode } from '@/lib/realtime/client-logic';
 
 // Data-entry fields (required/min/max/default/formatPlaceholder) only make sense for
 // item types that actually take a value -- e.g. an Icon or Button has nothing to validate.
@@ -124,6 +127,8 @@ export function SpecFormModal({
   canMutate,
   pending,
   selectedItem,
+  formSource,
+  onShowLatest,
   selectedItemLinkPath,
   sections,
   specs,
@@ -170,6 +175,10 @@ export function SpecFormModal({
   canMutate: boolean;
   pending: PendingCreate | null;
   selectedItem: NodeDTO | null;
+  // What the edit form shows: the item as it was when opened (or last saved by this author),
+  // which can be older than `selectedItem` once someone else saves.
+  formSource: OpenedSpec | null;
+  onShowLatest: () => void;
   // Base-path-prefixed share path of the selected item (view or curate, per itemLinkTarget).
   selectedItemLinkPath: string | null;
   sections: SectionDTO[];
@@ -211,7 +220,7 @@ export function SpecFormModal({
   acForNode: AcForNodeData;
 }) {
   // Create wins if both are set, matching the ternary precedence this replaces.
-  const mode = pending ? 'create' : selectedItem ? 'edit' : null;
+  const mode = pending ? 'create' : selectedItem && formSource ? 'edit' : null;
   if (mode == null) return null;
   const onClose = mode === 'create' ? onCancelCreate : onCloseEdit;
   const closeLabel = mode === 'create' ? labels.cancelButton : labels.closeEditorButton;
@@ -300,11 +309,14 @@ export function SpecFormModal({
           </form>
         )}
 
-        {mode === 'edit' && selectedItem && (
+        {mode === 'edit' && selectedItem && formSource && (
           // Keyed so the controlled state inside (selected section, section draft) resets when
           // a different item is opened -- SlidePanelShell's own key can't do that from out here.
           <SpecEditForm
             key={selectedItem.id}
+            formItem={formSource.item}
+            formSpec={formSource.spec}
+            onShowLatest={onShowLatest}
             labels={labels}
             locale={locale}
             specLanguages={specLanguages}
@@ -353,6 +365,9 @@ function SpecEditForm({
   locPreviewLabels,
   canMutate,
   selectedItem,
+  formItem,
+  formSpec,
+  onShowLatest,
   sections,
   specs,
   formItemType,
@@ -385,7 +400,12 @@ function SpecEditForm({
   primaryLanguage: string;
   locPreviewLabels: LocPreviewLabels;
   canMutate: boolean;
+  /** Live item: comments, history and the version check read this. */
   selectedItem: NodeDTO;
+  /** What the form fields were loaded from (see SpecFormModal's `formSource`). */
+  formItem: NodeDTO;
+  formSpec: SpecDetailDTO | null;
+  onShowLatest: () => void;
   sections: SectionDTO[];
   specs: Record<string, SpecDetailDTO>;
   formItemType: ItemType | null;
@@ -412,13 +432,62 @@ function SpecEditForm({
   onSharedSpecUnlinkedAll: (unlinkedNodeIds: string[]) => void;
   acForNode: AcForNodeData;
 }) {
+  const realtimeT = useTranslations('Realtime');
+  const realtime = useRealtime();
+  // Keyed on the version the form was opened at, never on the text: a refresh carrying someone
+  // else's save must not remount the fields (that would wipe the draft); `stale` raises the banner.
+  const snapshot = formSnapshot(selectedItem.id, formItem.contentVersion, selectedItem.contentVersion);
+  const formRef = useRef<HTMLFormElement>(null);
+  // "Your draft": what was in the fields when the author chose to load the newer version.
+  const [draftCopy, setDraftCopy] = useState<string | null>(null);
   // Controlled so a freshly created section can be selected without touching the DOM.
-  const [sectionId, setSectionId] = useState(selectedItem.sectionId ?? '');
+  const [sectionId, setSectionId] = useState(formItem.sectionId ?? '');
   // Soft warning only for business rules (specScope 'screen'): the name is what a chip shows.
   // Tracked live, but the field stays a plain named input -- saving is never blocked.
-  const isRule = selectedItem.specScope === 'screen';
-  const [liveName, setLiveName] = useState<LocMap>(selectedItem.itemName);
+  const isRule = formItem.specScope === 'screen';
+  const [liveName, setLiveName] = useState<LocMap>(formItem.itemName);
   const [sectionDraft, setSectionDraft] = useState<NewSectionValues>({ code: '', name: {} });
+  // The <form> below remounts on a new snapshot key (own save, "load latest"); the controlled
+  // field state that lives out here has to follow it, during render like the board's resets.
+  const [stateKey, setStateKey] = useState(snapshot.key);
+  if (stateKey !== snapshot.key) {
+    setStateKey(snapshot.key);
+    setSectionId(formItem.sectionId ?? '');
+    setLiveName(formItem.itemName);
+    setSectionDraft({ code: '', name: {} });
+  }
+
+  const others = presenceOnNode(realtime.members, selectedItem.id, realtime.selfUserId);
+  const savedBy = snapshot.stale ? realtime.lastSaveBy(selectedItem.id) : null;
+  const nameOf = (name: string) => name || realtimeT('someone');
+
+  function handleShowLatest() {
+    const form = formRef.current;
+    if (form) {
+      const data = new FormData(form);
+      const draftLabels = { name: labels.nameLabel, logic: labels.logicLabel };
+      const draft = formatDraft(
+        specLanguages.map((language) => ({
+          language: specLanguageLabel(language),
+          name: String(data.get(`name_${language}`) ?? ''),
+          logic: String(data.get(`logic_${language}`) ?? ''),
+        })),
+        draftLabels,
+      );
+      // Only worth a box when the author actually changed something.
+      const loaded = formatDraft(
+        specLanguages.map((language) => ({
+          language: specLanguageLabel(language),
+          name: formItem.itemName[language] ?? '',
+          logic: formSpec?.sharedSpec ? '' : (formSpec?.logic[language] ?? ''),
+        })),
+        draftLabels,
+      );
+      // A second "load latest" with nothing typed keeps the earlier copy.
+      if (draft && draft !== loaded) setDraftCopy(draft);
+    }
+    onShowLatest();
+  }
   // Code plus the primary language: the same bar createSectionCore enforces.
   const sectionDraftComplete = sectionDraft.code.trim() !== '' && (sectionDraft.name[primaryLanguage] ?? '').trim() !== '';
 
@@ -473,6 +542,33 @@ function SpecEditForm({
 
   return (
     <>
+            {others.editing.length > 0 && (
+              <p role="status" className="mb-3 rounded-md border border-line-strong bg-warning-soft px-3 py-2 text-sm text-warning-text">
+                {realtimeT('editingBanner', { name: others.editing.map((m) => nameOf(m.name)).join(', ') })}
+              </p>
+            )}
+            {canMutate && snapshot.stale && (
+              <div role="status" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-accent bg-accent-soft px-3 py-2 text-sm text-accent-text">
+                <span>{savedBy ? realtimeT('savedBanner', { name: nameOf(savedBy.name) }) : realtimeT('staleBanner')}</span>
+                <button type="button" onClick={handleShowLatest} className="btn btn-sm btn-outline shrink-0">
+                  {realtimeT('showLatest')}
+                </button>
+              </div>
+            )}
+            {draftCopy && (
+              <div className="mb-3 flex flex-col gap-1.5 rounded-md border border-dashed border-line-strong p-3">
+                <label className="field">
+                  {realtimeT('yourDraft')}
+                  <textarea readOnly value={draftCopy} rows={6} onFocus={(e) => e.currentTarget.select()} className="input font-mono text-xs" />
+                </label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-ink-muted">{realtimeT('yourDraftHint')}</p>
+                  <button type="button" onClick={() => setDraftCopy(null)} className="btn btn-sm btn-ghost">
+                    {realtimeT('dismissDraft')}
+                  </button>
+                </div>
+              </div>
+            )}
             {/* Both keys are prefixed because these are siblings in one fragment: keying
                 both on the bare node id makes them collide as duplicate React keys. */}
             {plainRuleCodes.length > 0 && (
@@ -480,7 +576,8 @@ function SpecEditForm({
             )}
             <form
               id={EDIT_FORM_ID}
-              key={`spec-form-${selectedItem.id}`}
+              key={`spec-form-${snapshot.key}`}
+              ref={formRef}
               onSubmit={onSaveDetail}
               className="flex flex-col gap-3"
             >
@@ -490,7 +587,7 @@ function SpecEditForm({
                 primaryLanguage={primaryLanguage}
                 fieldPrefix="name"
                 legend={labels.nameLabel}
-                value={isRule ? liveName : selectedItem.itemName}
+                value={isRule ? liveName : formItem.itemName}
                 disabled={!canMutate}
                 autoFocusPrimary
                 onChange={isRule ? setLiveName : undefined}
@@ -504,7 +601,7 @@ function SpecEditForm({
                   {labels.itemTypeLabel}
                   <select
                     name="itemType"
-                    value={formItemType ?? selectedItem.itemType}
+                    value={formItemType ?? formItem.itemType}
                     onChange={(e) => onFormItemTypeChange(e.target.value as ItemType)}
                     disabled={!canMutate}
                     className="input"
@@ -548,7 +645,7 @@ function SpecEditForm({
                   {labels.statusLabel}
                   <select
                     name="status"
-                    defaultValue={selectedItem.status}
+                    defaultValue={formItem.status}
                     disabled={!canMutate}
                     className="input"
                   >
@@ -611,17 +708,17 @@ function SpecEditForm({
                   item's stored constraints on the next save of its logic text. Keeping them in
                   the form is also what lets a conversion back to design scope return the item
                   intact. */}
-              {selectedItem.specScope === 'screen' && (
+              {formItem.specScope === 'screen' && (
                 <>
-                  {specs[selectedItem.id]?.required && <input type="hidden" name="required" value="on" />}
-                  <input type="hidden" name="min" value={specs[selectedItem.id]?.min ?? ''} />
-                  <input type="hidden" name="max" value={specs[selectedItem.id]?.max ?? ''} />
-                  <input type="hidden" name="defaultValue" value={specs[selectedItem.id]?.default ?? ''} />
-                  <input type="hidden" name="formatPlaceholder" value={specs[selectedItem.id]?.formatPlaceholder ?? ''} />
+                  {formSpec?.required && <input type="hidden" name="required" value="on" />}
+                  <input type="hidden" name="min" value={formSpec?.min ?? ''} />
+                  <input type="hidden" name="max" value={formSpec?.max ?? ''} />
+                  <input type="hidden" name="defaultValue" value={formSpec?.default ?? ''} />
+                  <input type="hidden" name="formatPlaceholder" value={formSpec?.formatPlaceholder ?? ''} />
                 </>
               )}
-              {selectedItem.specScope !== 'screen' &&
-                DATA_ENTRY_TYPES.includes(formItemType ?? (selectedItem.itemType as ItemType)) && (
+              {formItem.specScope !== 'screen' &&
+                DATA_ENTRY_TYPES.includes(formItemType ?? (formItem.itemType as ItemType)) && (
                 <div className="flex flex-col gap-3 rounded-md border border-line bg-surface-2/50 p-3">
                   <GroupHeading>{labels.groupConstraintsLabel}</GroupHeading>
                   <label className="flex cursor-pointer items-center gap-2 text-sm">
@@ -629,7 +726,7 @@ function SpecEditForm({
                       type="checkbox"
                       name="required"
                       className="accent-accent"
-                      defaultChecked={specs[selectedItem.id]?.required ?? false}
+                      defaultChecked={formSpec?.required ?? false}
                       disabled={!canMutate}
                     />
                     {labels.requiredLabel}
@@ -639,7 +736,7 @@ function SpecEditForm({
                       {labels.minLabel}
                       <input
                         name="min"
-                        defaultValue={specs[selectedItem.id]?.min ?? ''}
+                        defaultValue={formSpec?.min ?? ''}
                         disabled={!canMutate}
                         className="input"
                       />
@@ -648,7 +745,7 @@ function SpecEditForm({
                       {labels.maxLabel}
                       <input
                         name="max"
-                        defaultValue={specs[selectedItem.id]?.max ?? ''}
+                        defaultValue={formSpec?.max ?? ''}
                         disabled={!canMutate}
                         className="input"
                       />
@@ -657,7 +754,7 @@ function SpecEditForm({
                       {labels.defaultLabel}
                       <input
                         name="defaultValue"
-                        defaultValue={specs[selectedItem.id]?.default ?? ''}
+                        defaultValue={formSpec?.default ?? ''}
                         disabled={!canMutate}
                         className="input"
                       />
@@ -666,7 +763,7 @@ function SpecEditForm({
                       {labels.formatPlaceholderLabel}
                       <input
                         name="formatPlaceholder"
-                        defaultValue={specs[selectedItem.id]?.formatPlaceholder ?? ''}
+                        defaultValue={formSpec?.formatPlaceholder ?? ''}
                         disabled={!canMutate}
                         className="input"
                       />
@@ -676,30 +773,29 @@ function SpecEditForm({
               )}
 
               <GroupHeading>{labels.groupLogicLabel}</GroupHeading>
-              {/* Keyed on the shared-spec identity AND the resolved text itself: the logic
-                  editor (SpecMarkdownField) is UNCONTROLLED (it reads defaultValue once into its
-                  own state), so any transition that changes what should be on screen -- link, unlink, OR an edit-shared-spec fan-out landing
-                  while this same node is open -- needs a deliberate remount to pick it up.
-                  Identity alone isn't enough: a fan-out update keeps the same sharedSpec.id,
-                  only its `logic` changes, so the key must react to the text too, or a save
-                  in the edit dialog closes having visibly changed nothing until a reload. */}
+              {/* The logic editor (SpecMarkdownField) is UNCONTROLLED (it reads defaultValue once
+                  into its own state), so whatever changes what it should show needs a remount.
+                  Link and an edit-shared-spec fan-out bump the content version, which re-keys the
+                  whole <form> above; unlink keeps the version, so the shared-spec identity is
+                  keyed here. Never the text itself: a refresh carrying someone else's save would
+                  then remount the editor and wipe the author's draft. */}
               <div
-                key={`logic-${spec?.sharedSpec?.id ?? 'none'}-${spec?.logic.vi ?? ''}-${spec?.logic.en ?? ''}-${spec?.logic.ja ?? ''}`}
+                key={`logic-${formSpec?.sharedSpec?.id ?? 'none'}`}
                 className="flex flex-col gap-2"
               >
-                {spec?.sharedSpec && (
+                {formSpec?.sharedSpec && (
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="tag tag-accent">{formatMessage(sharedSpecLabels.badge, { code: spec.sharedSpec.code, name: spec.sharedSpec.name })}</span>
+                    <span className="tag tag-accent">{formatMessage(sharedSpecLabels.badge, { code: formSpec.sharedSpec.code, name: formSpec.sharedSpec.name })}</span>
                     {canMutate && (
                       <>
                         <button
                           type="button"
                           // Captured into a local const, not read off `spec` inside the closure --
-                          // narrowing from the outer `spec?.sharedSpec &&` doesn't survive into a
+                          // narrowing from the outer `formSpec?.sharedSpec &&` doesn't survive into a
                           // callback body, only into code that runs synchronously in this render.
                           onClick={() => {
-                            const currentSharedSpec = spec.sharedSpec;
-                            if (currentSharedSpec) setSharedSpecEditTarget({ ...currentSharedSpec, logic: spec.logic });
+                            const currentSharedSpec = formSpec.sharedSpec;
+                            if (currentSharedSpec) setSharedSpecEditTarget({ ...currentSharedSpec, logic: formSpec.logic });
                           }}
                           className="link"
                         >
@@ -718,22 +814,22 @@ function SpecEditForm({
                   key={selectedItem.id}
                   languages={specLanguages}
                   primaryLanguage={primaryLanguage}
-                  namePrefix={spec?.sharedSpec ? undefined : 'logic'}
-                  defaultValue={specs[selectedItem.id]?.logic}
-                  readOnly={!canMutate || Boolean(spec?.sharedSpec)}
+                  namePrefix={formSpec?.sharedSpec ? undefined : 'logic'}
+                  defaultValue={formSpec?.logic}
+                  readOnly={!canMutate || Boolean(formSpec?.sharedSpec)}
                   required
                 />
 
-                {!spec?.sharedSpec && canMutate && !sharedSpecPickerOpen && (
+                {!formSpec?.sharedSpec && canMutate && !sharedSpecPickerOpen && (
                   <button type="button" onClick={() => setSharedSpecPickerOpen(true)} className="link self-start text-xs">
                     {sharedSpecLabels.useButton}
                   </button>
                 )}
-                {!spec?.sharedSpec && sharedSpecPickerOpen && (
+                {!formSpec?.sharedSpec && sharedSpecPickerOpen && (
                   <SharedSpecPicker
                     projectId={projectId}
                     nodeId={selectedItem.id}
-                    currentLogic={specs[selectedItem.id]?.logic ?? EMPTY_LOC}
+                    currentLogic={formSpec?.logic ?? EMPTY_LOC}
                     locale={locale}
                     primaryLanguage={primaryLanguage}
                     locPreviewLabels={locPreviewLabels}

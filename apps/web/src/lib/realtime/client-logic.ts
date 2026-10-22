@@ -1,5 +1,5 @@
 // Pure client-side realtime logic, kept apart from the React provider so it can be tested in node.
-import type { PresenceMember, ScreenEvent } from './protocol';
+import type { PresenceMember, PresenceState, ScreenEvent } from './protocol';
 
 const BACKOFF_BASE_MS = 1000;
 const BACKOFF_MAX_MS = 30_000;
@@ -124,6 +124,57 @@ export function groupMembersByUser(members: PresenceMember[], selfUserId: string
     else byUser.set(m.userId, { userId: m.userId, name: m.name, image: m.image, color: m.color, connections: [m] });
   }
   return [...byUser.values()];
+}
+
+/**
+ * Who else is on one item: `editing` people have it open in the editor, `selecting` people only
+ * have it selected. One entry per person (editing in any tab wins), never the viewer themself.
+ */
+export function presenceOnNode(
+  members: PresenceMember[],
+  nodeId: string,
+  selfUserId: string,
+): { selecting: PresenceMember[]; editing: PresenceMember[] } {
+  const editing = new Map<string, PresenceMember>();
+  const selecting = new Map<string, PresenceMember>();
+  for (const m of members) {
+    if (m.userId === selfUserId || !m.state) continue;
+    if (m.state.editingNodeId === nodeId) {
+      if (!editing.has(m.userId)) editing.set(m.userId, m);
+    } else if (m.state.selectedNodeId === nodeId && !selecting.has(m.userId)) {
+      selecting.set(m.userId, m);
+    }
+  }
+  for (const userId of editing.keys()) selecting.delete(userId);
+  return { selecting: [...selecting.values()], editing: [...editing.values()] };
+}
+
+/**
+ * The spec form is keyed on the content version it was opened at, not on the content itself:
+ * fresh data from a refresh must not remount (and wipe) a draft. `stale` says newer data exists.
+ */
+export function formSnapshot(nodeId: string, openedVersion: number, currentVersion: number): { key: string; stale: boolean } {
+  return { key: `${nodeId}:${openedVersion}`, stale: currentVersion > openedVersion };
+}
+
+/** The board opens the editor on selection, so an editor's selected item counts as "editing"; the AC tab has its own guard. */
+export function editingNodeIdFor(tab: PresenceState['tab'], selectedItemId: string | null, canEdit: boolean): string | null {
+  return tab === 'board' && canEdit ? selectedItemId : null;
+}
+
+/** Plain-text copy of an unsaved draft (name + logic per language), for the "your draft" box. Blank languages are left out. */
+export function formatDraft(
+  entries: { language: string; name: string; logic: string }[],
+  labels: { name: string; logic: string },
+): string {
+  const blocks: string[] = [];
+  for (const { language, name, logic } of entries) {
+    const lines: string[] = [];
+    if (name.trim()) lines.push(`${labels.name} (${language}): ${name.trim()}`);
+    if (logic.trim()) lines.push(`${labels.logic} (${language}):`, logic.trim());
+    if (lines.length > 0) blocks.push(lines.join('\n'));
+  }
+  return blocks.join('\n\n');
 }
 
 /** Trailing-edge debounce: any number of calls inside the window produce one refresh. */

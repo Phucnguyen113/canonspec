@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { useRouter } from 'next/navigation';
 import { RowMenu } from '@/components/ui/row-menu';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -55,6 +56,16 @@ import { withBasePath } from '@/lib/base-path';
 import { toExportInclusionInput } from '@/lib/export/export-inclusion-input';
 import { getIncomingRefs } from '@/lib/actions/spec-refs';
 import { formatIncomingRefsWarning } from '@/lib/spec-ref-warning';
+import { useRealtime } from '@/components/realtime/realtime-provider';
+import { PresenceDots, presenceOutline } from '@/components/realtime/presence-dots';
+import { editingNodeIdFor, presenceOnNode } from '@/lib/realtime/client-logic';
+
+// The error token saveSpecDetail returns for a stale contentVersion (lib/spec-write/errors.ts,
+// which is server-only, so the literal is repeated here).
+const SPEC_CONFLICT = 'SPEC_CONFLICT';
+
+/** What the open spec form was loaded from: frozen until the author saves or asks for the latest. */
+export type OpenedSpec = { item: NodeDTO; spec: SpecDetailDTO | null };
 
 export type Labels = Record<
   | 'clickHint'
@@ -279,7 +290,26 @@ export function AuthoringBoard({
   const specRefs = useSpecRefs();
   const refsT = useTranslations('SpecRefs');
   const boardT = useTranslations('AuthoringBoard');
+  const realtimeT = useTranslations('Realtime');
+  const router = useRouter();
+  const realtime = useRealtime();
   const [comments, setComments] = useState(initialComments);
+  // A refresh (realtime event, or an action's revalidatePath) brings new server props; adopt them,
+  // during render like the selection reset below. The open spec form is not affected: it renders
+  // from `opened`, so a draft survives fresh data.
+  const [syncedProps, setSyncedProps] = useState({ initialItems, initialSections, initialSpecs, initialComments });
+  if (
+    syncedProps.initialItems !== initialItems ||
+    syncedProps.initialSections !== initialSections ||
+    syncedProps.initialSpecs !== initialSpecs ||
+    syncedProps.initialComments !== initialComments
+  ) {
+    setSyncedProps({ initialItems, initialSections, initialSpecs, initialComments });
+    if (syncedProps.initialItems !== initialItems) setItems(initialItems);
+    if (syncedProps.initialSections !== initialSections) setSections(initialSections);
+    if (syncedProps.initialSpecs !== initialSpecs) setSpecs(initialSpecs);
+    if (syncedProps.initialComments !== initialComments) setComments(initialComments);
+  }
   const [picker, setPicker] = useState<PickerState | null>(null);
   const [drawMode, setDrawMode] = useState(false);
   const [dragRect, setDragRect] = useState<{ start: Point; current: Point } | null>(null);
@@ -315,6 +345,7 @@ export function AuthoringBoard({
   // `items` update, which would clobber this while the user is mid-edit).
   const [formItemType, setFormItemType] = useState<ItemType | null>(null);
   const [formItemTypeFor, setFormItemTypeFor] = useState<string | null>(null);
+  const [opened, setOpened] = useState<OpenedSpec | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const boardRef = useRef<HTMLDivElement>(null);
   const [rightWidth, setRightWidth] = useState(RIGHT_PANE_DEFAULT_WIDTH);
@@ -386,6 +417,16 @@ export function AuthoringBoard({
     if (search === window.location.search) return;
     window.history.replaceState(window.history.state, '', `${window.location.pathname}${search}`);
   }, [selectedItemId]);
+  // Where this author is, for everyone else's presence bar and outlines. The provider debounces it
+  // and replays the last state after a reconnect; with realtime off it goes nowhere.
+  const { sendPresence, members, selfUserId } = realtime;
+  const editingNodeId = editingNodeIdFor('board', selectedItemId, canMutate);
+  useEffect(() => {
+    sendPresence({ tab: 'board', selectedNodeId: selectedItemId, editingNodeId });
+  }, [sendPresence, selectedItemId, editingNodeId]);
+  const presenceFor = (nodeId: string) => presenceOnNode(members, nodeId, selfUserId);
+  const editingTag = (names: string[]) => realtimeT('editingTag', { name: names.join(', ') });
+  const nameOf = (m: { name: string }) => m.name || realtimeT('someone');
   const anchoringItem = useMemo(() => items.find((it) => it.id === anchoringItemId) ?? null, [items, anchoringItemId]);
   const readyItems = useMemo(
     () => sortedItems.filter((it) => it.specScope !== 'screen' && it.anchorStatus === 'confirmed'),
@@ -444,6 +485,7 @@ export function AuthoringBoard({
   if (selectedItemId !== formItemTypeFor) {
     setFormItemTypeFor(selectedItemId);
     setFormItemType((selectedItem?.itemType as ItemType) ?? null);
+    setOpened(selectedItem ? { item: selectedItem, spec: specs[selectedItem.id] ?? null } : null);
     setDetailError(null);
     setSectionError(null);
     setNewSectionOpen(false);
@@ -1064,6 +1106,19 @@ export function AuthoringBoard({
     return result.data;
   }
 
+  // The author's own write is the open form's new baseline (it is what the form now shows).
+  function reopenWith(node: NodeDTO, spec: SpecDetailDTO | null) {
+    setOpened((prev) => (prev && prev.item.id === node.id ? { item: node, spec } : prev));
+  }
+
+  // "Load latest": the form remounts on the current server data (the draft was copied out first).
+  function handleShowLatest() {
+    if (!selectedItem) return;
+    setOpened({ item: selectedItem, spec: specs[selectedItem.id] ?? null });
+    setFormItemType(selectedItem.itemType as ItemType);
+    setDetailError(null);
+  }
+
   async function handleSaveDetail(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!selectedItem) return;
@@ -1090,14 +1145,22 @@ export function AuthoringBoard({
         // changes name/status/required without touching, or being blocked over, logic.
         ...(formData.has(`logic_${primaryLanguage}`) ? { logic: locFromForm(formData, 'logic', specLanguages) } : {}),
       },
-    });
+    }, { expectedContentVersion: (opened?.item.id === selectedItem.id ? opened.item : selectedItem).contentVersion });
     setSavingDetail(false);
     if (!result.success) {
+      if (result.error === SPEC_CONFLICT) {
+        // Nothing was written and the form stays open with the draft. Pull the newer version so
+        // the panel can offer "Load latest" -- with realtime off nothing else would fetch it.
+        setDetailError(realtimeT('conflict'));
+        router.refresh();
+        return;
+      }
       setDetailError(result.error);
       return;
     }
     setItems((prev) => prev.map((it) => (it.id === result.data.node.id ? result.data.node : it)));
     setSpecs((prev) => ({ ...prev, [result.data.node.id]: result.data.spec }));
+    reopenWith(result.data.node, result.data.spec);
     // Hand-typed rule codes: keep the editor open only when something is actionable (a code that
     // matches a rule); unmatched-only codes close as before.
     if (result.data.plainRuleCodes.some((h) => h.match)) {
@@ -1115,6 +1178,7 @@ export function AuthoringBoard({
     if (!result.success) return result.error;
     setItems((prev) => prev.map((it) => (it.id === result.data.node.id ? result.data.node : it)));
     setSpecs((prev) => ({ ...prev, [result.data.node.id]: result.data.spec }));
+    reopenWith(result.data.node, result.data.spec);
     setPlainCodes({ nodeId: result.data.node.id, hits: result.data.plainRuleCodes });
     return null;
   }
@@ -1124,6 +1188,7 @@ export function AuthoringBoard({
   function handleRevisionRestored(result: { node: NodeDTO; spec: SpecDetailDTO }) {
     setItems((prev) => prev.map((it) => (it.id === result.node.id ? result.node : it)));
     setSpecs((prev) => ({ ...prev, [result.node.id]: result.spec }));
+    reopenWith(result.node, result.spec);
   }
 
   // link/unlink both touch exactly the ONE node the editor has open -- same merge shape as
@@ -1131,6 +1196,7 @@ export function AuthoringBoard({
   function handleSharedSpecLinkChanged(result: { node: NodeDTO; spec: SpecDetailDTO }) {
     setItems((prev) => prev.map((it) => (it.id === result.node.id ? result.node : it)));
     setSpecs((prev) => ({ ...prev, [result.node.id]: result.spec }));
+    reopenWith(result.node, result.spec);
   }
 
   // A SharedSpec edit fans out to every consumer, which can include nodes on OTHER screens
@@ -1145,19 +1211,35 @@ export function AuthoringBoard({
   // until a reload, on the rename path specifically.
   function handleSharedSpecUpdated(result: { sharedSpec: SharedSpecDTO; updatedNodeIds: string[] }) {
     const rewritten = new Set(result.updatedNodeIds);
+    const patch = (nodeId: string, existing: SpecDetailDTO): SpecDetailDTO | null => {
+      const isRewritten = rewritten.has(nodeId);
+      if (!isRewritten && existing.sharedSpec?.id !== result.sharedSpec.id) return null;
+      return {
+        ...existing,
+        ...(isRewritten ? { logic: result.sharedSpec.logic } : {}),
+        sharedSpec: { id: result.sharedSpec.id, code: result.sharedSpec.code, name: result.sharedSpec.name },
+      };
+    };
     setSpecs((prev) => {
       const next = { ...prev };
       for (const [nodeId, existing] of Object.entries(prev)) {
         if (!existing) continue;
-        const isRewritten = rewritten.has(nodeId);
-        if (!isRewritten && existing.sharedSpec?.id !== result.sharedSpec.id) continue;
-        next[nodeId] = {
-          ...existing,
-          ...(isRewritten ? { logic: result.sharedSpec.logic } : {}),
-          sharedSpec: { id: result.sharedSpec.id, code: result.sharedSpec.code, name: result.sharedSpec.name },
-        };
+        const patched = patch(nodeId, existing);
+        if (patched) next[nodeId] = patched;
       }
       return next;
+    });
+    // The fan-out bumped each rewritten node's contentVersion by one (shared-spec-core.ts). The
+    // open form's baseline follows, or the author's next save would conflict with their own edit;
+    // `items` gets the real number from the refresh that comes with the action.
+    setOpened((prev) => {
+      if (!prev?.spec) return prev;
+      const patched = patch(prev.item.id, prev.spec);
+      if (!patched) return prev;
+      return {
+        item: rewritten.has(prev.item.id) ? { ...prev.item, contentVersion: prev.item.contentVersion + 1 } : prev.item,
+        spec: patched,
+      };
     });
   }
 
@@ -1173,6 +1255,7 @@ export function AuthoringBoard({
       }
       return next;
     });
+    setOpened((prev) => (prev?.spec && unlinkedNodeIds.includes(prev.item.id) ? { ...prev, spec: { ...prev.spec, sharedSpec: null } } : prev));
   }
 
   function handleCommentChanged(comment: NodeCommentDTO) {
@@ -1200,6 +1283,8 @@ export function AuthoringBoard({
     // construction, so falling through to the anchor chain would tag finished business rules
     // with the same amber "not anchored yet" chip as genuinely outstanding work -- the exact
     // conflation this whole change exists to remove.
+    const presence = presenceFor(it.id);
+    const outline = presenceOutline(presence);
     const statusTag =
       it.specScope === 'screen'
         ? { cls: 'tag-neutral', text: labels.scopeLogicTag }
@@ -1217,6 +1302,8 @@ export function AuthoringBoard({
         className={`flex items-center gap-2 px-2 py-1.5 transition-colors duration-150 ${
           it.id === selectedItemId || it.id === anchoringItemId ? 'bg-accent-soft' : ''
         }`}
+        // Someone else on this row: a hairline in their colour when selected, thicker while editing.
+        style={outline ? { outline: `${outline.thick ? 2 : 1}px solid ${outline.color}`, outlineOffset: -1 } : undefined}
       >
         {options.selectable && canMutate && (
           <input
@@ -1261,6 +1348,8 @@ export function AuthoringBoard({
             <span className="tag tag-accent shrink-0">{formatMessage(commentLabels.badgeTag, { count: unresolvedCount })}</span>
           )}
           {brokenRefCount > 0 && <span className="tag tag-danger shrink-0">{refsT('brokenTag', { count: brokenRefCount })}</span>}
+          {presence.editing.length > 0 && <span className="tag tag-warning shrink-0">{editingTag(presence.editing.map(nameOf))}</span>}
+          <PresenceDots presence={presence} tone="list" someone={realtimeT('someone')} />
         </button>
         {it.bbox && it.designId && it.designId !== activeDesignId && (
           <Link
@@ -1289,6 +1378,13 @@ export function AuthoringBoard({
       </li>
     );
   }
+
+  // An editor's form stays on what it opened; a read-only viewer has no draft, so it follows the live data.
+  const formSource: OpenedSpec | null = selectedItem
+    ? canMutate && opened?.item.id === selectedItem.id
+      ? opened
+      : { item: selectedItem, spec: specs[selectedItem.id] ?? null }
+    : null;
 
   const focusedTarget = picker ? targetFromKey(picker.focusKey) : null;
   const focusedCandidate = focusedTarget?.kind === 'candidate' ? candidatesById.get(focusedTarget.figmaNodeId) : undefined;
@@ -1391,7 +1487,10 @@ export function AuthoringBoard({
 
             {sortedItems
               .filter((it) => it.bbox && it.designId === activeDesignId)
-              .map((it) => (
+              .map((it) => {
+                const presence = presenceFor(it.id);
+                const outline = presenceOutline(presence);
+                return (
                 <div
                   key={it.id}
                   className={`absolute flex items-start justify-start border text-xs font-semibold ${
@@ -1412,6 +1511,18 @@ export function AuthoringBoard({
                     borderWidth: Math.max(1, 2 / transform.scale),
                   }}
                 >
+                  {/* Someone else's outline, outside the box's own border: thin while they have it
+                      selected, thick while they edit it. Before the chip so the chip stays on top. */}
+                  {outline && (
+                    <span
+                      aria-hidden
+                      className="pointer-events-none absolute"
+                      style={{
+                        inset: -Math.max(1, 2 / transform.scale) * 2,
+                        border: `${(outline.thick ? 3 : 1.5) / transform.scale}px solid ${outline.color}`,
+                      }}
+                    />
+                  )}
                   {/* Transform reads right-to-left: centre the chip on the box's corner,
                       undo the canvas zoom so it keeps a constant screen size, then apply the
                       de-collision offset. The offsets are divided by the scale because they
@@ -1425,7 +1536,7 @@ export function AuthoringBoard({
                       page instead of the thing it labels — and turn invisible the moment
                       the design underneath happens to match it. */}
                   <span
-                    className="rounded-full bg-black/70 px-1.5 font-mono text-white"
+                    className="relative rounded-full bg-black/70 px-1.5 font-mono text-white"
                     style={{
                       transform: `translate(${(badgeById.get(it.id)?.dx ?? 0) / transform.scale}px, ${
                         (badgeById.get(it.id)?.dy ?? 0) / transform.scale
@@ -1434,9 +1545,19 @@ export function AuthoringBoard({
                     }}
                   >
                     {it.badgeNumber}
+                    {/* Hung off the chip's corner, outside the badge layout's footprint. */}
+                    {outline && (
+                      <span className="pointer-events-none absolute top-0 left-full ml-0.5 flex items-center gap-1 font-sans whitespace-nowrap">
+                        <PresenceDots presence={presence} tone="canvas" someone={realtimeT('someone')} />
+                        {presence.editing.length > 0 && (
+                          <span className="rounded-full bg-black/70 px-1.5 font-normal text-white">{editingTag(presence.editing.map(nameOf))}</span>
+                        )}
+                      </span>
+                    )}
                   </span>
                 </div>
-              ))}
+                );
+              })}
 
             {focusedCandidate && (
               <div
@@ -1861,6 +1982,8 @@ export function AuthoringBoard({
         canMutate={canMutate}
         pending={pending}
         selectedItem={selectedItem}
+        formSource={formSource}
+        onShowLatest={handleShowLatest}
         selectedItemLinkPath={selectedItemLinkPath}
         sections={sections}
         specs={specs}
@@ -1873,7 +1996,7 @@ export function AuthoringBoard({
         }}
         savingDetail={savingDetail}
         detailError={detailError}
-        formItemType={formItemType}
+        formItemType={canMutate ? formItemType : null}
         onFormItemTypeChange={setFormItemType}
         onSaveDetail={handleSaveDetail}
         plainRuleCodes={plainCodes && selectedItem && plainCodes.nodeId === selectedItem.id ? plainCodes.hits : []}

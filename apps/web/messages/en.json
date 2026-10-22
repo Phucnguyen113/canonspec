@@ -977,7 +977,17 @@
     "commented": "{name} just commented",
     "reconnecting": "Reconnecting…",
     "online": "Live collaboration on",
-    "offline": "Live collaboration off"
+    "offline": "Live collaboration off",
+    "presenceLabel": "People on this screen",
+    "editingTag": "{name} is editing",
+    "editingBanner": "{name} is editing this item",
+    "savedBanner": "{name} just saved this item",
+    "staleBanner": "A newer version of this item has been saved",
+    "showLatest": "Load latest",
+    "yourDraft": "Your draft",
+    "yourDraftHint": "Copy what you want to keep back into the form.",
+    "dismissDraft": "Discard draft",
+    "conflict": "Someone else saved this item after you opened it. Nothing was saved; your draft is still here."
   },
   "Roles": {
     "viewer": "Viewer",

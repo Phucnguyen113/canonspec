@@ -22,6 +22,8 @@ import { acCountsByNode, acPreviewByNode, listAcCore } from '@/lib/ac/ac-read-co
 import { acPermissions, applyAcFilter, parseAcFilter } from '@/lib/ac/ac-view';
 import { AcPanel } from '@/components/ac/ac-panel';
 import type { AcLabels } from '@/components/ac/ac-types';
+import { ScreenRealtime } from '@/components/realtime/screen-realtime';
+import { PresenceBar } from '@/components/realtime/presence-bar';
 
 export const dynamic = 'force-dynamic';
 
@@ -228,15 +230,26 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
     }));
 
   const designTabLabels = shortDesignLabels(screen.designs.map((d) => d.label));
+  // Realtime labels ("#12 Name") for toasts and the presence tooltips -- every node, both tabs.
+  const nodeLabels = Object.fromEntries(
+    screen.nodes.map((n) => [
+      n.id,
+      `${itemCodeLabel({ specScope: n.specScope, badge: n.badgeNumber, ruleNumber: n.ruleNumber })} ${locTextOrAny(n.itemName as unknown as LocMap, contentLanguage)}`.trim(),
+    ]),
+  );
 
   return (
+    <ScreenRealtime screenId={screen.id} selfUserId={userId} nodeLabels={nodeLabels}>
     <div className="shell-wide">
       <Breadcrumbs items={[{ label: screen.project.name, href: `/projects/${projectId}` }, { label: screen.name }, { label: t('crumbCurate') }]} />
 
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="min-w-0 text-2xl font-semibold">
-          {screen.name} <span className="font-mono text-base font-normal text-ink-faint">{screen.screenId}</span>
-        </h1>
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
+          <h1 className="min-w-0 text-2xl font-semibold">
+            {screen.name} <span className="font-mono text-base font-normal text-ink-faint">{screen.screenId}</span>
+          </h1>
+          <PresenceBar />
+        </div>
         {/* Outside every `design`/`designs.length` check on purpose -- this is the only
             always-available way back to the Figma import form once a design exists. */}
         <div className="flex shrink-0 items-center gap-2">
@@ -545,5 +558,6 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
         </SpecRefProvider>
       )}
     </div>
+    </ScreenRealtime>
   );
 }

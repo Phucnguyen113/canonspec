@@ -24,6 +24,8 @@ export type RealtimeApi = {
   sendPresence(state: PresenceState): void;
   lastSaveBy(nodeId: string): SaveInfo | null;
   selfUserId: string;
+  /** "#12 Name" for an item of this screen, when the page provided labels. */
+  describeNode(nodeId: string): string | null;
 };
 
 const PING_MS = 15_000;
@@ -36,7 +38,10 @@ const RealtimeContext = createContext<RealtimeApi>({
   sendPresence: () => {},
   lastSaveBy: () => null,
   selfUserId: '',
+  describeNode: () => null,
 });
+
+const noLabel = () => null;
 
 export const useRealtime = () => useContext(RealtimeContext);
 
@@ -252,8 +257,8 @@ export function RealtimeProvider({
   const lastSaveBy = useCallback((nodeId: string) => saves[nodeId] ?? null, [saves]);
 
   const value = useMemo<RealtimeApi>(
-    () => ({ status, members, projectScreens, sendPresence, lastSaveBy, selfUserId }),
-    [status, members, projectScreens, sendPresence, lastSaveBy, selfUserId],
+    () => ({ status, members, projectScreens, sendPresence, lastSaveBy, selfUserId, describeNode: describeNode ?? noLabel }),
+    [status, members, projectScreens, sendPresence, lastSaveBy, selfUserId, describeNode],
   );
 
   return <RealtimeContext.Provider value={value}>{children}</RealtimeContext.Provider>;

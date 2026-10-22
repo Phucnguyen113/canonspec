@@ -42,9 +42,11 @@ export type SaveSpecDetailInput = {
 export const saveSpecDetail = withUsage('saveSpecDetail', async (
   nodeId: string,
   input: SaveSpecDetailInput,
-  // 2026-08-29-shared-spec-reuse, phase 3: forwarded straight to the core's option of the
-  // same name (see spec-detail-core.ts's doc comment) -- only restoreSpecRevision
-  // (lib/actions/spec-revisions.ts) sets this. The board's own inline save never does.
+  // Both forwarded straight to the core's options of the same name (see spec-detail-core.ts).
+  // `unlinkSharedSpec` (2026-08-29-shared-spec-reuse, phase 3): only restoreSpecRevision
+  // (lib/actions/spec-revisions.ts) sets it; the board's inline save never does.
+  // `expectedContentVersion`: the board's inline save always sends the version its form opened
+  // at, so a save over someone else's newer write fails with SPEC_CONFLICT instead of overwriting.
   options: { unlinkSharedSpec?: boolean; expectedContentVersion?: number } = {},
 ): Promise<ActionResult<{ node: NodeDTO; spec: SpecDetailDTO; plainRuleCodes: PlainRuleCodeHit[] }>> => {
   const auth = await tryAuthorize({ nodeId }, ['editor']);
