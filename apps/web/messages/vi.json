@@ -965,6 +965,20 @@
     "errorGeneric": "Không lưu được. Thử lại sau.",
     "breadcrumb": "Đường dẫn"
   },
+  "Realtime": {
+    "someone": "Ai đó",
+    "oneItem": "1 mục",
+    "edited": "{name} vừa sửa {item}",
+    "editedMany": "{name} vừa sửa {count} mục",
+    "editedBulk": "{name} vừa sửa nhiều mục",
+    "agentEdited": "Agent của {name} vừa sửa {count} mục",
+    "agentEditedBulk": "Agent của {name} vừa sửa nhiều mục",
+    "reviewChanged": "{name} vừa đổi trạng thái duyệt",
+    "commented": "{name} vừa bình luận",
+    "reconnecting": "Đang kết nối lại…",
+    "online": "Đang cộng tác trực tiếp",
+    "offline": "Không cộng tác trực tiếp"
+  },
   "Roles": {
     "viewer": "Xem",
     "editor": "Editor",

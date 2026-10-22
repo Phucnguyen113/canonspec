@@ -965,6 +965,20 @@
     "errorGeneric": "Couldn't save. Try again later.",
     "breadcrumb": "Breadcrumb"
   },
+  "Realtime": {
+    "someone": "Someone",
+    "oneItem": "1 item",
+    "edited": "{name} just edited {item}",
+    "editedMany": "{name} just edited {count} items",
+    "editedBulk": "{name} just edited many items",
+    "agentEdited": "{name}'s agent just edited {count} items",
+    "agentEditedBulk": "{name}'s agent just edited many items",
+    "reviewChanged": "{name} just changed the review status",
+    "commented": "{name} just commented",
+    "reconnecting": "Reconnecting…",
+    "online": "Live collaboration on",
+    "offline": "Live collaboration off"
+  },
   "Roles": {
     "viewer": "Viewer",
     "editor": "Editor",

@@ -965,6 +965,20 @@
     "errorGeneric": "保存できませんでした。後でもう一度お試しください。",
     "breadcrumb": "パンくずリスト"
   },
+  "Realtime": {
+    "someone": "誰か",
+    "oneItem": "1 件",
+    "edited": "{name} さんが {item} を編集しました",
+    "editedMany": "{name} さんが {count} 件を編集しました",
+    "editedBulk": "{name} さんが多数の項目を編集しました",
+    "agentEdited": "{name} さんのエージェントが {count} 件を編集しました",
+    "agentEditedBulk": "{name} さんのエージェントが多数の項目を編集しました",
+    "reviewChanged": "{name} さんがレビュー状態を変更しました",
+    "commented": "{name} さんがコメントしました",
+    "reconnecting": "再接続中…",
+    "online": "リアルタイム共同編集中",
+    "offline": "リアルタイム共同編集は無効です"
+  },
   "Roles": {
     "viewer": "閲覧者",
     "editor": "編集者",
