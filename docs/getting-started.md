@@ -107,8 +107,12 @@ pnpm dev
 ```
 
 This builds `@screen-spec/viewer` (the Preact SpecViewer engine, a separate build step
-since apps/web imports its compiled output, not raw source) before starting the Next dev
-server. If you instead run `pnpm --filter web dev` directly, build the viewer package
+since apps/web imports its compiled output, not raw source) before starting two processes
+side by side: the Next dev server and the realtime presence server (`apps/web/realtime/server.ts`,
+port `REALTIME_PORT`, default 3401; it reads the same `apps/web/.env`). Realtime is optional: to
+see who else is on a screen and get live refreshes, set `NEXT_PUBLIC_REALTIME_URL="ws://localhost:3401"`
+in `apps/web/.env` and restart. Left empty, the app runs exactly as before. Health check:
+`curl http://localhost:3401/realtime/healthz` (200 once it is listening to Postgres). If you instead run `pnpm --filter web dev` directly, build the viewer package
 first with `pnpm --filter @screen-spec/viewer build` or its import will fail.
 
 The app runs at `http://localhost:3000` with locale routing:

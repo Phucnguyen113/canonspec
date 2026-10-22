@@ -101,7 +101,7 @@ có. `_Code_` dưới đây là tên **dự kiến**, chưa tồn tại.
 Văn bản cấp project trả lời "dự án để làm gì, ai dùng", kèm danh sách actor. Một đơn vị duyệt;
 đi vào bản xuất cho khách.
 _Avoid_: README, giới thiệu
-_Code_ (dự kiến): `ProjectOverview`
+_Code_: `ProjectOverview`
 
 **Actor**:
 Một vai trò người dùng (hoặc "Hệ thống") của sản phẩm, khai báo trong tổng quan project. Khoá cùng
@@ -116,17 +116,17 @@ _Code_: `Actor`
 Chuỗi bước tuyến tính kể một hành trình nghiệp vụ ("Khách đặt hàng"), kèm mục đích. Một đơn vị
 duyệt riêng; trạng thái độc lập với các màn bên trong. Mã người-đọc-được FL-xx, cấp như CS-xx.
 _Avoid_: flow chart, sơ đồ, feature
-_Code_ (dự kiến): `Flow`
+_Code_: `Flow`
 
 **Bước**:
 Một mục trong luồng: hoặc trỏ tới một màn (tuỳ chọn tới một thiết kế của màn), hoặc là **bước
 ngoài màn** chỉ có tiêu đề (email, cổng thanh toán, batch). Luôn có ghi chú. Trên giao diện, bước
 ngoài màn hiện là "Bước không có màn hình" (nhãn "Không có màn hình").
-_Code_ (dự kiến): `FlowStep`
+_Code_: `FlowStep`
 
 **Bước gãy**:
 Bước từng trỏ tới một màn nay đã bị xoá. Hiển thị bằng nhãn cuối cùng đã biết. Khác bước ngoài màn.
-_Code_ (dự kiến): `FlowStep.screenId == null && title == null`
+_Code_: `FlowStep.screenId == null && title == null`
 
 ### Tham chiếu giữa các spec
 
@@ -189,25 +189,24 @@ _Code_: `translationCoverage`; cho một mục là `untranslatedLanguages`
 
 ### Cộng tác thời gian thực
 
-Chốt trong design `docs/superpowers/specs/2026-10-22-realtime-presence-design.md` (ADR 0006);
-code chưa có. `_Code_` dưới đây là tên **dự kiến**.
+Chốt trong design `docs/superpowers/specs/2026-10-22-realtime-presence-design.md` (ADR 0006).
 
 **Hiện diện**:
 Ai đang mở một màn (hoặc project), đang ở tab nào, đang chọn và đang sửa mục spec nào. Chỉ nằm
 trong bộ nhớ của tiến trình realtime, mất khi tiến trình khởi động lại.
 _Avoid_: online status, trạng thái trực tuyến (khi nói về việc đang xem gì)
-_Code_ (dự kiến): `PresenceMember`
+_Code_: `PresenceMember`
 
 **Sự kiện thay đổi**:
 Thông báo "màn này vừa đổi" phát sau khi một lần ghi commit: loại thay đổi, mục liên quan, ai sửa
 (người hay agent). Không chứa nội dung spec.
 _Avoid_: thông báo (notification) — từ này dành cho thông báo gửi tới người dùng
-_Code_ (dự kiến): `ScreenEvent`, `publishScreenEvent`
+_Code_: `ScreenEvent`, `publishScreenEvent`
 
 **Phiên bản nội dung**:
 Bộ đếm tăng mỗi lần nội dung một mục spec được ghi; form lưu kèm phiên bản lúc mở để không ghi
 đè thay đổi của người khác.
-_Code_ (dự kiến): `Node.contentVersion`
+_Code_: `Node.contentVersion`
 
 ### Quyền truy cập
 
