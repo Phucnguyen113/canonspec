@@ -392,7 +392,7 @@ function registerCreateSection(server: McpServer, actor: SessionUser, guard: Too
           actor,
           input.screenDbId,
           { code: input.code, name: input.name },
-          { expectedFingerprint: input.expectedFingerprint },
+          { expectedFingerprint: input.expectedFingerprint, via: 'agent' },
         );
         if (!result.success) return mapCoreError(result.error);
         if (!result.data.newFingerprint) return businessError('internal error');
@@ -602,7 +602,7 @@ function registerCreateScreen(server: McpServer, actor: SessionUser, guard: Tool
           screenCode: input.screenCode,
           name: input.name,
           designUrl: input.designUrl,
-        });
+        }, { via: 'agent' });
         if (!result.success) return mapCoreError(result.error);
         if (!result.data.newFingerprint) return businessError('internal error');
 
@@ -807,7 +807,7 @@ function registerAddNodeComment(server: McpServer, actor: SessionUser, guard: To
         const gate = await mcpAuthorize(actor, { nodeId: input.nodeId }, []);
         if (!gate.ok) return gate.result;
 
-        const result = await createCommentCore(actor, input.nodeId, input.body);
+        const result = await createCommentCore(actor, input.nodeId, input.body, 'agent');
         if (!result.success) return mapCoreError(result.error);
 
         revalidatePath('/', 'layout');
@@ -845,7 +845,7 @@ function registerResolveNodeComment(server: McpServer, actor: SessionUser, guard
         const gate = await mcpAuthorize(actor, { commentId: input.commentId }, []);
         if (!gate.ok) return gate.result;
 
-        const result = await resolveCommentCore(actor, input.commentId, input.resolved);
+        const result = await resolveCommentCore(actor, input.commentId, input.resolved, 'agent');
         if (!result.success) return mapCoreError(result.error);
 
         revalidatePath('/', 'layout');
@@ -893,6 +893,7 @@ function registerSubmitScreenForReview(server: McpServer, actor: SessionUser, gu
 
         const result = await transitionScreenStatusCore(actor, input.screenDbId, 'submit', input.note, {
           expectedFingerprint: input.expectedFingerprint,
+          via: 'agent',
         });
         if (!result.success && result.error === SUBMIT_BLOCKED_ERROR) {
           return businessError('Nothing on this screen is written in the primary language yet -- write items before submitting.');

@@ -22,6 +22,7 @@ import { toReviewEventDTO, type ReviewEventDTO } from '@/lib/review-dto';
 import type { ActionResult } from './action-result';
 import { BusinessError, classifySpecWriteError } from './errors';
 import { runFingerprintGatedMutation } from './fingerprint-gate';
+import { viaOf } from '@/lib/realtime/publish';
 import { loadSubmitReadiness } from './submit-readiness';
 import { transitionReviewSubject, type ReviewSubject } from './review-subject-core';
 
@@ -36,7 +37,7 @@ export async function transitionScreenStatusCore(
   screenId: string,
   action: ReviewAction,
   note: string | undefined,
-  options: { expectedFingerprint?: string; acknowledgeIncomplete?: boolean } = {},
+  options: { expectedFingerprint?: string; acknowledgeIncomplete?: boolean; via?: 'ui' | 'agent' } = {},
 ): Promise<ActionResult<TransitionScreenStatusCoreData>> {
   let target: { projectId: string } | null;
   try {
@@ -47,6 +48,7 @@ export async function transitionScreenStatusCore(
   if (!target) return { success: false, error: 'Screen not found' };
   const subject: ReviewSubject = {
     projectId: target.projectId,
+    screenId,
     staleMessage: 'This screen’s status has already changed. Reload and try again.',
     logContext: 'transitionScreenStatusCore',
     lock:
@@ -68,5 +70,5 @@ export async function transitionScreenStatusCore(
         }),
       ),
   };
-  return transitionReviewSubject(actor, subject, action, note, { acknowledgeIncomplete: options.acknowledgeIncomplete });
+  return transitionReviewSubject(actor, subject, action, note, { acknowledgeIncomplete: options.acknowledgeIncomplete, via: viaOf(options) });
 }

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { Prisma } from '@/generated/prisma/client';
 import { authorize } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';
+import { publishScreenChange } from '@/lib/realtime/publish-screen';
 import { assertScreenEditable } from '@/lib/screen-editable';
 import { withUsage } from '@/lib/usage/with-usage';
 
@@ -20,7 +21,7 @@ const UPLOADS_ROOT = path.join(process.cwd(), 'uploads');
 // onDelete: SetNull would leave a dangling bbox behind (it can't null a second column).
 export const deleteDesign = withUsage('deleteDesign', async (designId: string): Promise<ActionResult<{ id: string; unanchoredCount: number }>> => {
   try {
-    await authorize({ designId }, ['editor']);
+    const { user } = await authorize({ designId }, ['editor']);
 
     const design = await prisma.design.findUniqueOrThrow({ where: { id: designId } });
 
@@ -31,6 +32,8 @@ export const deleteDesign = withUsage('deleteDesign', async (designId: string): 
         data: { bbox: Prisma.DbNull, designId: null, anchorStatus: 'none' },
       });
       await tx.design.delete({ where: { id: designId } });
+      await publishScreenChange(tx, design.screenId, 'design.changed', { userId: user.id, via: 'ui' });
+      if (count > 0) await publishScreenChange(tx, design.screenId, 'nodes.bulk', { userId: user.id, via: 'ui' });
       return { unanchoredCount: count };
     });
 
@@ -49,7 +52,7 @@ export const deleteDesign = withUsage('deleteDesign', async (designId: string): 
 
 export const updateDesignLabel = withUsage('updateDesignLabel', async (designId: string, label: string): Promise<ActionResult<{ id: string }>> => {
   try {
-    await authorize({ designId }, ['editor']);
+    const { user } = await authorize({ designId }, ['editor']);
 
     const trimmed = label.trim();
     if (!trimmed) {
@@ -59,6 +62,7 @@ export const updateDesignLabel = withUsage('updateDesignLabel', async (designId:
       const design = await tx.design.findUniqueOrThrow({ where: { id: designId }, select: { screenId: true } });
       await assertScreenEditable(tx, design.screenId);
       await tx.design.update({ where: { id: designId }, data: { label: trimmed } });
+      await publishScreenChange(tx, design.screenId, 'design.changed', { userId: user.id, via: 'ui' });
     });
     revalidatePath('/', 'layout');
     return { success: true, data: { id: designId } };
@@ -72,7 +76,7 @@ export const updateDesignLabel = withUsage('updateDesignLabel', async (designId:
 // (list changed in another tab) should just do nothing rather than throw.
 export const moveDesign = withUsage('moveDesign', async (designId: string, direction: 'up' | 'down'): Promise<ActionResult<{ id: string }>> => {
   try {
-    await authorize({ designId }, ['editor']);
+    const { user } = await authorize({ designId }, ['editor']);
 
     const design = await prisma.design.findUniqueOrThrow({ where: { id: designId } });
     const neighbor = await prisma.design.findFirst({
@@ -94,6 +98,7 @@ export const moveDesign = withUsage('moveDesign', async (designId: string, direc
       await assertScreenEditable(tx, design.screenId);
       await tx.design.update({ where: { id: design.id }, data: { order: neighbor.order } });
       await tx.design.update({ where: { id: neighbor.id }, data: { order: design.order } });
+      await publishScreenChange(tx, design.screenId, 'design.changed', { userId: user.id, via: 'ui' });
     });
 
     revalidatePath('/', 'layout');

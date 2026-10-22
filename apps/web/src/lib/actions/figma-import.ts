@@ -71,6 +71,7 @@ export const importFigmaFrame = withUsage('importFigmaFrame', async (
     const tImageDone = performance.now();
 
     const result = await createDesignFromFrame({
+      actor: { userId, via: 'ui' },
       target: { kind: 'existing', screenId: screen.id },
       fileKey,
       prepared,

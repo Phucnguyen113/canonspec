@@ -8,6 +8,7 @@
 import 'server-only';
 import { prisma, type PrismaTx } from '@/lib/prisma';
 import type { SessionUser } from '@/lib/auth-guard';
+import { publishScreenEvent } from '@/lib/realtime/publish';
 import { getProjectAccess } from '@/lib/project-access';
 import { resolveReviewTransition, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, type ReviewAction, type SubmitVerdict } from '@screen-spec/shared';
 import type { ReviewEventDTO } from '@/lib/review-dto';
@@ -16,6 +17,8 @@ import { classifySpecWriteError } from './errors';
 
 export interface ReviewSubject {
   projectId: string;
+  /** Set for a screen subject: its transition publishes review.changed on that screen's room. */
+  screenId?: string;
   staleMessage: string;
   logContext: string;
   lock?(tx: PrismaTx): Promise<void>;
@@ -41,7 +44,7 @@ export async function transitionReviewSubject(
   subject: ReviewSubject,
   action: ReviewAction,
   note: string | undefined,
-  options: { acknowledgeIncomplete?: boolean } = {},
+  options: { acknowledgeIncomplete?: boolean; via?: 'ui' | 'agent' } = {},
 ): Promise<ActionResult<ReviewTransitionData>> {
   try {
     const access = await getProjectAccess(actor, subject.projectId);
@@ -63,6 +66,9 @@ export async function transitionReviewSubject(
         }
         if ((await subject.setStatus(tx, rule.from, rule.to)) !== 1) throw new StaleTransitionError(subject.staleMessage);
         const event = await subject.recordEvent(tx, actor.id, action, trimmedNote);
+        if (subject.screenId) {
+          await publishScreenEvent(tx, { projectId: subject.projectId, screenId: subject.screenId, kind: 'review.changed', actor: { userId: actor.id, via: options.via ?? 'ui' } });
+        }
         return { status: rule.to, event };
       };
       return subject.wrap ? subject.wrap(tx, body) : { data: await body() };

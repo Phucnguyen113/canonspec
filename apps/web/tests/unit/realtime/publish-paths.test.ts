@@ -16,6 +16,16 @@ import {
 import { linkManyToSharedCore, linkSpecToSharedCore, unlinkSpecCore, updateSharedSpecCore } from '@/lib/spec-write/shared-spec-core';
 import { importParsedItems } from '@/lib/excel/import';
 import { confirmAcCore, createAcCore, deleteAcCore, moveAcCore, setFixtureCore, updateAcCore, type AcAuthor } from '@/lib/ac/ac-write-core';
+import { createCommentCore, resolveCommentCore } from '@/lib/spec-write/comments-core';
+import { transitionScreenStatusCore } from '@/lib/spec-write/review-core';
+import { createSectionCore } from '@/lib/spec-write/sections-core';
+import { createScreenCore, updateScreenCore } from '@/lib/spec-write/screens-core';
+import { createDesignFromFrame, prepareFrame, resyncDesignFromFrame } from '@/lib/design-ingest';
+import { screenFingerprint } from '@/lib/agent-spec/build-input';
+import { prisma } from '@/lib/prisma';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { parseStoredEvent, type StoredScreenEvent } from '@/lib/realtime/protocol';
 import type { ParseResult } from '@screen-spec/shared';
 import { UNIT_TEST_DATABASE_URL } from '../support/db';
@@ -32,6 +42,7 @@ import {
   createTestUser,
   loc,
 } from '../support/fixtures';
+import { loginFrame } from '../support/figma-fixtures';
 
 let listener: pg.Client;
 const received: string[] = [];
@@ -362,5 +373,143 @@ describe('acceptance criteria', () => {
     expect(badFixture).toHaveLength(0);
     const empty = await events(() => createAcCore(ui, screen.id, [{ ...item, given: '   ' }]));
     expect(empty).toHaveLength(0);
+  });
+});
+
+describe('comments', () => {
+  it('create and resolve -> comment.changed on the commented node; via ui by default, agent from MCP', async () => {
+    const { user, actor, project, screen } = await setup();
+    const node = await createTestNode(screen.id);
+    let commentId = '';
+    const created = await events(async () => {
+      const r = await createCommentCore(actor, node.id, 'hello');
+      if (r.success) commentId = r.data.id;
+    });
+    expect(created).toEqual([
+      { projectId: project.id, screenId: screen.id, kind: 'comment.changed', nodeIds: [node.id], actor: { userId: user.id, via: 'ui' } },
+    ]);
+    const resolved = await events(() => resolveCommentCore(actor, commentId, true));
+    expect(resolved).toMatchObject([{ kind: 'comment.changed', nodeIds: [node.id], actor: { via: 'ui' } }]);
+    const agent = await events(() => createCommentCore(actor, node.id, 'from agent', 'agent'));
+    expect(agent[0].actor.via).toBe('agent');
+    const agentResolve = await events(() => resolveCommentCore(actor, commentId, false, 'agent'));
+    expect(agentResolve[0].actor.via).toBe('agent');
+  });
+
+  it('an empty comment emits nothing', async () => {
+    const { actor, screen } = await setup();
+    const node = await createTestNode(screen.id);
+    expect(await events(() => createCommentCore(actor, node.id, '   '))).toHaveLength(0);
+  });
+});
+
+describe('review', () => {
+  it('a transition -> review.changed; an expectedFingerprint caller is the agent; a refused one emits nothing', async () => {
+    const user = await createTestUser({ role: 'admin' });
+    const actor = actorFor(user);
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id, { status: 'review' });
+    const ui = await events(() => transitionScreenStatusCore(actor, screen.id, 'reject', 'needs work'));
+    expect(ui).toEqual([
+      { projectId: project.id, screenId: screen.id, kind: 'review.changed', actor: { userId: user.id, via: 'ui' } },
+    ]);
+    const second = await createTestScreen(project.id, { status: 'review' });
+    const fingerprint = (await screenFingerprint(second.id))!;
+    const agent = await events(() => transitionScreenStatusCore(actor, second.id, 'reject', 'agent note', { expectedFingerprint: fingerprint }));
+    expect(agent).toHaveLength(1);
+    expect(agent[0]).toMatchObject({ kind: 'review.changed', actor: { via: 'agent' } });
+    // draft -> approve is not a legal transition: refused, nothing published.
+    const draft = await createTestScreen(project.id, { status: 'draft' });
+    expect(await events(() => transitionScreenStatusCore(actor, draft.id, 'approve', undefined))).toHaveLength(0);
+  });
+});
+
+describe('sections', () => {
+  it('createSectionCore -> section.changed; an expectedFingerprint or explicit via is the agent; a duplicate emits nothing', async () => {
+    const { user, actor, project, screen } = await setup();
+    const ui = await events(() => createSectionCore(actor, screen.id, { code: 'S1', name: loc('One') }));
+    expect(ui).toEqual([
+      { projectId: project.id, screenId: screen.id, kind: 'section.changed', actor: { userId: user.id, via: 'ui' } },
+    ]);
+    const agent = await events(() => createSectionCore(actor, screen.id, { code: 'S2', name: loc('Two') }, { via: 'agent' }));
+    expect(agent[0].actor.via).toBe('agent');
+    expect(await events(() => createSectionCore(actor, screen.id, { code: 'S1', name: loc('Again') }))).toHaveLength(0);
+  });
+});
+
+describe('screens', () => {
+  it('createScreenCore and updateScreenCore -> screen.changed with the screen id', async () => {
+    const { user, actor, project, screen } = await setup();
+    let createdId = '';
+    const created = await events(async () => {
+      const r = await createScreenCore(actor, { projectId: project.id, screenCode: 'SCR-NEW', name: 'New' }, { via: 'agent' });
+      if (r.success) createdId = r.data.screenDbId;
+    });
+    expect(created).toEqual([
+      { projectId: project.id, screenId: createdId, kind: 'screen.changed', actor: { userId: user.id, via: 'agent' } },
+    ]);
+    const updated = await events(() => updateScreenCore(actor, { screenDbId: screen.id, screenCode: 'SCR-RENAMED', name: 'Renamed' }));
+    expect(updated).toEqual([
+      { projectId: project.id, screenId: screen.id, kind: 'screen.changed', actor: { userId: user.id, via: 'ui' } },
+    ]);
+    // duplicate code: the create fails and publishes nothing
+    expect(await events(() => createScreenCore(actor, { projectId: project.id, screenCode: 'SCR-NEW', name: 'Dup' }))).toHaveLength(0);
+  });
+});
+
+describe('designs', () => {
+  let uploads: string;
+  beforeAll(async () => {
+    uploads = await mkdtemp(path.join(os.tmpdir(), 'xfs-publish-'));
+    process.env.UPLOADS_DIR = uploads;
+  });
+  afterAll(async () => {
+    delete process.env.UPLOADS_DIR;
+    await rm(uploads, { recursive: true, force: true });
+  });
+
+  const ingest = (user: { id: string }) => ({
+    actor: { userId: user.id, via: 'ui' as const },
+    fileKey: 'file-key',
+    prepared: prepareFrame(loginFrame()),
+    image: Buffer.from('png'),
+    label: '',
+    hashes: null,
+  });
+
+  it('createDesignFromFrame -> design.changed (plus screen.changed for a new screen); resync -> design.changed and nodes.bulk only when anchors moved', async () => {
+    const { user, project, screen } = await setup();
+    let designId = '';
+    const existing = await events(async () => {
+      designId = (await createDesignFromFrame({ ...ingest(user), target: { kind: 'existing', screenId: screen.id } })).designId;
+    });
+    expect(existing).toEqual([
+      { projectId: project.id, screenId: screen.id, kind: 'design.changed', actor: { userId: user.id, via: 'ui' } },
+    ]);
+
+    let newScreenId = '';
+    const fresh = await events(async () => {
+      newScreenId = (await createDesignFromFrame({ ...ingest(user), target: { kind: 'new', projectId: project.id, code: 'NEW-1', name: 'N' } })).screenId;
+    });
+    expect(fresh.map((e) => e.kind).sort()).toEqual(['design.changed', 'screen.changed']);
+    expect(fresh.every((e) => e.screenId === newScreenId && e.projectId === project.id)).toBe(true);
+
+    // no anchored node: design.changed only
+    const plain = await events(() => resyncDesignFromFrame({ ...ingest(user), designId }));
+    expect(plain.map((e) => e.kind)).toEqual(['design.changed']);
+
+    // an anchored node whose figma node vanished from the pool is marked stale -> nodes.bulk
+    const node = await createTestNode(screen.id, { anchorStatus: 'confirmed' });
+    await prisma.node.update({ where: { id: node.id }, data: { designId, figmaNodeId: 'gone-from-pool', bbox: BBOX } });
+    const bulk = await events(() => resyncDesignFromFrame({ ...ingest(user), designId }));
+    expect(bulk.map((e) => e.kind).sort()).toEqual(['design.changed', 'nodes.bulk']);
+    expect(bulk.every((e) => e.nodeIds === undefined && e.screenId === screen.id)).toBe(true);
+  });
+
+  it('a refused ingest (duplicate frame) emits nothing', async () => {
+    const { user, screen } = await setup();
+    await createDesignFromFrame({ ...ingest(user), target: { kind: 'existing', screenId: screen.id } });
+    const again = await events(() => createDesignFromFrame({ ...ingest(user), target: { kind: 'existing', screenId: screen.id } }).catch(() => undefined));
+    expect(again).toHaveLength(0);
   });
 });

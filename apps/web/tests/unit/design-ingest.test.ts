@@ -35,7 +35,7 @@ async function filesIn(screenId: string): Promise<string[]> {
 }
 
 function createInput(target: Parameters<typeof createDesignFromFrame>[0]['target']) {
-  return { target, fileKey: FIGMA_FILE_KEY, prepared: prepareFrame(loginFrame()), image: Buffer.from('png'), label: '', hashes: HASHES };
+  return { actor: { userId: 'test-user', via: 'ui' as const }, target, fileKey: FIGMA_FILE_KEY, prepared: prepareFrame(loginFrame()), image: Buffer.from('png'), label: '', hashes: HASHES };
 }
 
 describe('createDesignFromFrame', () => {
@@ -90,7 +90,7 @@ describe('resyncDesignFromFrame', () => {
     const before = await prisma.figmaSnapshot.findUniqueOrThrow({ where: { designId } });
 
     await expect(resyncDesignFromFrame({
-      designId, prepared: prepareFrame(loginFrame()), image: Buffer.from('png-2'), hashes: HASHES,
+      actor: { userId: 'test-user', via: 'ui' as const }, designId, prepared: prepareFrame(loginFrame()), image: Buffer.from('png-2'), hashes: HASHES,
       expectedPoolVersion: new Date(before.poolVersion.getTime() - 1000),
     })).rejects.toMatchObject({ code: 'pool_changed' });
 
@@ -104,7 +104,7 @@ describe('resyncDesignFromFrame', () => {
     const screen = await createTestScreen(project.id);
     const { designId } = await createDesignFromFrame(createInput({ kind: 'existing', screenId: screen.id }));
 
-    await resyncDesignFromFrame({ designId, prepared: prepareFrame(loginFrame()), image: Buffer.from('png-2'), hashes: null });
+    await resyncDesignFromFrame({ actor: { userId: 'test-user', via: 'ui' as const }, designId, prepared: prepareFrame(loginFrame()), image: Buffer.from('png-2'), hashes: null });
 
     const snapshot = await prisma.figmaSnapshot.findUniqueOrThrow({ where: { designId } });
     expect(snapshot).toMatchObject({ structureHash: null, visualHash: null });
@@ -117,7 +117,7 @@ describe('resyncDesignFromFrame', () => {
     const before = await prisma.figmaSnapshot.findUniqueOrThrow({ where: { designId } });
 
     const result = await resyncDesignFromFrame({
-      designId, prepared: prepareFrame(loginFrame()), image: Buffer.from('png-2'), hashes: HASHES, expectedPoolVersion: before.poolVersion,
+      actor: { userId: 'test-user', via: 'ui' as const }, designId, prepared: prepareFrame(loginFrame()), image: Buffer.from('png-2'), hashes: HASHES, expectedPoolVersion: before.poolVersion,
     });
 
     expect(result.candidateCount).toBe(prepareFrame(loginFrame()).candidates.length);
