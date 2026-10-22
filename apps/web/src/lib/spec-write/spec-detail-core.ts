@@ -16,6 +16,8 @@ import { primaryLanguageFor } from '@/lib/spec-write/project-language';
 import type { ActionResult } from './action-result';
 import { assertMayPublishScope, assertNodeIncluded, BusinessError, classifySpecWriteError, SharedSpecEditBlockedError, SpecConflictError } from './errors';
 import { runFingerprintGatedMutation } from './fingerprint-gate';
+import { publishScreenChange } from '@/lib/realtime/publish-screen';
+import { viaOf } from '@/lib/realtime/publish';
 
 export interface SaveSpecDetailSpecPatch {
   required?: boolean;
@@ -267,6 +269,8 @@ export async function saveSpecDetailCore(
             data: { nodeId, actorId: actor.id, data: revisionSnapshot as unknown as Prisma.InputJsonValue },
           });
         }
+
+        await publishScreenChange(tx, currentNode.screenId, 'node.updated', { userId: actor.id, via: viaOf(options) }, [nodeId]);
 
         return { node: toNodeDTO(updatedNode), spec: updatedSpecRow ? toSpecDetailDTO(updatedSpecRow) : (currentSpec ? toSpecDetailDTO(currentSpec) : null) };
       });

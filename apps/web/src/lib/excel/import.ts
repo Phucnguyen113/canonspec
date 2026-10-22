@@ -6,6 +6,7 @@
 import { Prisma } from '@/generated/prisma/client';
 import { prisma } from '@/lib/prisma';
 import { assertScreenEditable } from '@/lib/screen-editable';
+import { publishScreenEvent } from '@/lib/realtime/publish';
 import { planImport, type ExistingNodeRef } from '@screen-spec/shared';
 import { DEFAULT_IMPORT_LANGUAGE_MAP, mergeLoc, type ImportLanguageMap, type LocMap, BBoxPercent, ItemType, Loc, MatchCandidate, ParseResult, SpecRevisionSnapshot } from '@screen-spec/shared';
 
@@ -244,6 +245,9 @@ export async function importParsedItems(
       if (revisionRecords.length > 0) {
         await tx.specRevision.createMany({ data: revisionRecords });
       }
+
+      // An import touches an unbounded set of nodes and sections: always the collapsed kind.
+      await publishScreenEvent(tx, { projectId: screen.projectId, screenId: screen.id, kind: 'nodes.bulk', actor: { userId: actorId, via: 'ui' } });
     },
     // Real sheets run ~50-100 items (see plan risk notes) -- well past Prisma's 5s default
     // interactive-transaction timeout once section/badge lookups and per-item create+spec

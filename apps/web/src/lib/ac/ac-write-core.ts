@@ -6,6 +6,7 @@ import 'server-only';
 import { prisma, type PrismaTx } from '@/lib/prisma';
 import { lockScreen } from '@/lib/screen-editable';
 import { acCode } from '@screen-spec/shared';
+import { publishScreenChange } from '@/lib/realtime/publish-screen';
 import type { ActionResult } from '@/lib/spec-write/action-result';
 import { BusinessError, classifySpecWriteError, NOT_FOUND_ERROR } from '@/lib/spec-write/errors';
 import {
@@ -120,6 +121,10 @@ async function writeRevision(tx: PrismaTx, author: AcAuthor, acId: string, data:
   await tx.acRevision.create({ data: { acId, actorId: author.actorId, data } });
 }
 
+async function publishAc(tx: PrismaTx, screenId: string, author: AcAuthor) {
+  await publishScreenChange(tx, screenId, 'ac.changed', { userId: author.actorId, via: author.via });
+}
+
 export const withTargets = { targets: { select: { nodeId: true } } } as const;
 
 export async function createAcCore(
@@ -163,6 +168,7 @@ export async function createAcCore(
         });
         out.push({ id: row.id, code: acCode(number) });
       }
+      await publishAc(tx, screenId, author);
       return out;
     });
     return { success: true, data };
@@ -214,6 +220,7 @@ export async function updateAcCore(
         include: withTargets,
       });
       await writeRevision(tx, author, id, { ...next, targetIds: row.targets.map((t) => t.nodeId) });
+      await publishAc(tx, cur.screenId, author);
       return toDTO(row);
     });
     return { success: true, data };
@@ -243,6 +250,7 @@ export async function confirmAcCore(
         });
         confirmed += 1;
       }
+      for (const sid of [...new Set(probes.map((p) => p.screenId))].sort()) await publishAc(tx, sid, author);
       return { confirmed };
     });
     return { success: true, data };
@@ -261,6 +269,7 @@ export async function deleteAcCore(author: AcAuthor, id: string): Promise<Action
       if (!cur) throw new BusinessError(NOT_FOUND_ERROR);
       if (author.via === 'agent' && cur.status === 'confirmed') throw new BusinessError(AC_CONFIRMED_DELETE_UI_ONLY);
       await tx.acceptanceCriterion.delete({ where: { id } });
+      await publishAc(tx, probe.screenId, author);
     });
     return { success: true, data: { id } };
   } catch (err) {
@@ -269,7 +278,7 @@ export async function deleteAcCore(author: AcAuthor, id: string): Promise<Action
 }
 
 export async function setFixtureCore(
-  _author: AcAuthor,
+  author: AcAuthor,
   screenId: string,
   body: string,
   // The fixture's updatedAt the caller last saw; null = "no fixture yet". Checked under the lock.
@@ -281,7 +290,9 @@ export async function setFixtureCore(
       await lockScreen(tx, screenId);
       const cur = await tx.screenFixture.findUnique({ where: { screenId }, select: { updatedAt: true } });
       if ((cur?.updatedAt.toISOString() ?? null) !== expectedUpdatedAt) throw new BusinessError(AC_CONFLICT);
-      return tx.screenFixture.upsert({ where: { screenId }, create: { screenId, body }, update: { body } });
+      const upserted = await tx.screenFixture.upsert({ where: { screenId }, create: { screenId, body }, update: { body } });
+      await publishScreenChange(tx, screenId, 'fixture.changed', { userId: author.actorId, via: author.via });
+      return upserted;
     });
     return { success: true, data: { updatedAt: row.updatedAt.toISOString() } };
   } catch (err) {
@@ -314,6 +325,7 @@ export async function moveAcCore(
         if (!neighbour) return toDTO(cur);
         await tx.acceptanceCriterion.update({ where: { id: neighbour.id }, data: { order: cur.order, updatedAt: neighbour.updatedAt } });
         const row = await tx.acceptanceCriterion.update({ where: { id }, data: { order: neighbour.order }, include: withTargets });
+        await publishAc(tx, cur.screenId, author);
         return toDTO(row);
       }
 
@@ -329,6 +341,7 @@ export async function moveAcCore(
         given: row.given, when: row.when, then: row.then, verify: row.verify, status: row.status,
         sectionId: row.sectionId, targetIds: row.targets.map((t) => t.nodeId),
       });
+      await publishAc(tx, cur.screenId, author);
       return toDTO(row);
     });
     return { success: true, data };

@@ -699,7 +699,7 @@ function registerLinkSharedSpec(server: McpServer, actor: SessionUser, guard: To
         const ss = await mcpAuthorize(actor, { sharedSpecId: input.sharedSpecId }, [], 'Shared spec not found');
         if (!ss.ok) return ss.result;
 
-        const result = await linkSpecToSharedCore(actor, input.nodeId, input.sharedSpecId, { requireIncluded: MCP_REQUIRE_INCLUDED });
+        const result = await linkSpecToSharedCore(actor, input.nodeId, input.sharedSpecId, { requireIncluded: MCP_REQUIRE_INCLUDED, via: 'agent' });
         if (!result.success) return mapCoreError(result.error);
 
         revalidatePath('/', 'layout');
@@ -761,7 +761,7 @@ function registerUpdateSharedSpec(server: McpServer, actor: SessionUser, guard: 
           actor,
           input.sharedSpecId,
           { name: input.name, logic: input.logic },
-          { expectedSharedSpecVersion: input.expectedSharedSpecVersion },
+          { expectedSharedSpecVersion: input.expectedSharedSpecVersion, via: 'agent' },
         );
         if (!result.success) return mapCoreError(result.error);
 
