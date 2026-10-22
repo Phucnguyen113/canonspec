@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import net from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { prisma } from '@/lib/prisma';
@@ -136,6 +137,38 @@ describe('realtime server: upgrade', () => {
     const token = await sessionFor(user.id);
     expect(await refusedStatus({ Cookie: `${COOKIE}=${token}`, Origin: 'http://evil.example' })).toBe(403);
     expect(await refusedStatus({ Cookie: `${COOKIE}=${token}` })).toBe(403);
+  });
+});
+
+/** Writes a raw HTTP request and resolves with whatever came back once the server closes it. */
+function rawRequest(lines: string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(server.port, '127.0.0.1', () => socket.write(`${lines.join('\r\n')}\r\n\r\n`));
+    let reply = '';
+    socket.on('data', (d) => (reply += String(d)));
+    socket.on('close', () => resolve(reply));
+    socket.on('error', reject);
+    socket.setTimeout(2000, () => socket.destroy());
+  });
+}
+
+describe('realtime server: malformed requests', () => {
+  it('survives an unparseable request target on the plain and the upgrade path', async () => {
+    const plain = await rawRequest(['GET http://[ HTTP/1.1', 'Host: localhost', 'Connection: close']);
+    expect(plain).toMatch(/^HTTP\/1\.1 404/);
+    const upgrade = await rawRequest([
+      'GET http://[ HTTP/1.1',
+      'Host: localhost',
+      'Connection: Upgrade',
+      'Upgrade: websocket',
+      'Sec-WebSocket-Version: 13',
+      'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
+      `Origin: ${ORIGIN}`,
+    ]);
+    expect(upgrade).toMatch(/^HTTP\/1\.1 404/);
+
+    const res = await fetch(`http://127.0.0.1:${server.port}${BASE_PATH}/realtime/healthz`);
+    expect(res.status).toBe(200);
   });
 });
 

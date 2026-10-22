@@ -323,8 +323,14 @@ function refuse(socket: Duplex, status: number): void {
   socket.end(`HTTP/1.1 ${status} ${STATUS_TEXT[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`, () => socket.destroy());
 }
 
+/** Never throws: an unparseable request target (e.g. `GET http://[`) arrives before any auth and
+ * would otherwise crash the process from inside the request/upgrade handler. '' matches no route. */
 function pathOf(req: IncomingMessage): string {
-  return new URL(req.url ?? '/', 'http://localhost').pathname;
+  try {
+    return new URL(req.url ?? '/', 'http://localhost').pathname;
+  } catch {
+    return '';
+  }
 }
 
 function rawToString(data: RawData): string {
