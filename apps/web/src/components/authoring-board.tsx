@@ -60,9 +60,7 @@ import { useRealtime } from '@/components/realtime/realtime-provider';
 import { PresenceDots, presenceOutline } from '@/components/realtime/presence-dots';
 import { editingNodeIdFor, presenceOnNode } from '@/lib/realtime/client-logic';
 
-// The error token saveSpecDetail returns for a stale contentVersion (lib/spec-write/errors.ts,
-// which is server-only, so the literal is repeated here).
-const SPEC_CONFLICT = 'SPEC_CONFLICT';
+import { SPEC_CONFLICT } from '@/lib/spec-write/spec-errors';
 
 /**
  * What the open spec form was loaded from. Frozen: a refresh never touches it. `item.contentVersion`

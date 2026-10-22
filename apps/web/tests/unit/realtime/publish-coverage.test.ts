@@ -4,7 +4,7 @@
 // screen write (a read, a write outside any screen, or a thin wrapper over a core that
 // publishes), and a new function in those files fails here until someone decides which.
 // Fails in BOTH directions, like usage/registry-drift.test.ts. No DB needed.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -185,6 +185,22 @@ const found = FILES.flatMap((file) => declarations(readFileSync(path.join(LIB, f
 describe('every screen write path publishes a realtime event', () => {
   it('scans a non-trivial number of functions (a broken regex must not pass vacuously)', () => {
     expect(found.length).toBeGreaterThan(80);
+  });
+
+  it('every spec-write *-core.ts file is scanned (a new core cannot escape the guard)', () => {
+    const cores = readdirSync(path.join(LIB, 'spec-write'))
+      .filter((f) => f.endsWith('-core.ts'))
+      .map((f) => `spec-write/${f}`);
+    expect(cores.filter((f) => !FILES.includes(f))).toEqual([]);
+  });
+
+  it('every "delegates to X" classification really calls X(', () => {
+    const source = readFileSync(__filename, 'utf8');
+    const claims = [...source.matchAll(/^  '(\w+)', \/\/ delegates to (\w+)/gm)].map((m) => ({ name: m[1]!, target: m[2]! }));
+    expect(claims.length).toBeGreaterThan(20);
+    const bodies = new Map(found.map((d) => [d.name, d.body]));
+    const lies = claims.filter((c) => !new RegExp(`\\b${c.target}\\(`).test(bodies.get(c.name) ?? '')).map((c) => `${c.name} -> ${c.target}`);
+    expect(lies).toEqual([]);
   });
 
   it('every exported function is classified exactly once', () => {

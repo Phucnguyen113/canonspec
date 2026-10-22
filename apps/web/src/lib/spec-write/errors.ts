@@ -12,9 +12,11 @@ import { ForbiddenError } from '@/lib/auth-guard';
 import { ScreenLockedError } from '@/lib/screen-editable';
 import { StaleFingerprintError, StaleSharedSpecVersionError } from '@/lib/mcp/write-guards';
 
-/** Token returned (as `ActionResult.error`) when the UI saves spec content against a stale
- * `Node.contentVersion` -- someone else wrote the item since the form opened. */
-export const SPEC_CONFLICT = 'SPEC_CONFLICT';
+import { SPEC_CONFLICT } from './spec-errors';
+
+// Re-exported so server code keeps one import site; the token itself lives in a Prisma-free module
+// the client board can import.
+export { SPEC_CONFLICT };
 
 export class SpecConflictError extends Error {
   constructor() {

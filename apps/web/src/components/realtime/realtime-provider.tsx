@@ -10,6 +10,7 @@ import {
   coalesceToasts,
   createRefreshScheduler,
   decideReconnect,
+  shouldRefreshOnOpen,
   type ToastSpec,
 } from '@/lib/realtime/client-logic';
 import type { ClientMessage, PresenceMember, PresenceState, ScreenEvent, ServerMessage } from '@/lib/realtime/protocol';
@@ -77,6 +78,8 @@ export function RealtimeProvider({
   const socketRef = useRef<WebSocket | null>(null);
   const presenceRef = useRef<PresenceState | null>(null);
   const presenceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Set when the server refused this room (access revoked): no more presence until a fresh join succeeds.
+  const forbiddenRef = useRef(false);
 
   const send = useCallback((msg: ClientMessage) => {
     const ws = socketRef.current;
@@ -88,9 +91,11 @@ export function RealtimeProvider({
       // Only screen rooms carry presence state.
       if (!room.startsWith('screen:')) return;
       presenceRef.current = state;
+      if (forbiddenRef.current) return;
       if (presenceTimer.current) clearTimeout(presenceTimer.current);
       presenceTimer.current = setTimeout(() => {
         presenceTimer.current = null;
+        if (forbiddenRef.current) return;
         send({ t: 'presence', room, state });
       }, PRESENCE_DEBOUNCE_MS);
     },
@@ -133,6 +138,9 @@ export function RealtimeProvider({
           break;
         case 'comment':
           message = tr('commented', { name });
+          break;
+        case 'other':
+          message = tr(`${spec.what}Changed${spec.agent ? 'Agent' : ''}` as 'acChanged', { name });
           break;
       }
       show(message, { tone: 'info' });
@@ -182,7 +190,10 @@ export function RealtimeProvider({
       };
 
       ws.onopen = () => {
+        // Events published while the socket was down are gone for good; catch up with the server.
+        if (shouldRefreshOnOpen(everOpened)) scheduler.flush();
         everOpened = true;
+        forbiddenRef.current = false;
         setStatus('online');
         send({ t: 'join', room });
         if (presenceRef.current && room.startsWith('screen:')) send({ t: 'presence', room, state: presenceRef.current });
@@ -206,6 +217,13 @@ export function RealtimeProvider({
           onEvent(msg.event);
         } else if (msg.t === 'resync') {
           scheduler.flush();
+        } else if (msg.t === 'error' && msg.code === 'forbidden') {
+          // Access was revoked: stop showing and sending presence for this room, keep the socket (no retry loop).
+          forbiddenRef.current = true;
+          if (presenceTimer.current) clearTimeout(presenceTimer.current);
+          presenceTimer.current = null;
+          setMembers([]);
+          setProjectScreens({});
         }
       };
 

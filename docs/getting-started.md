@@ -107,13 +107,19 @@ pnpm dev
 ```
 
 This builds `@screen-spec/viewer` (the Preact SpecViewer engine, a separate build step
-since apps/web imports its compiled output, not raw source) before starting two processes
+since apps/web imports its compiled output, not raw source) and then starts two processes
 side by side: the Next dev server and the realtime presence server (`apps/web/realtime/server.ts`,
-port `REALTIME_PORT`, default 3401; it reads the same `apps/web/.env`). Realtime is optional: to
-see who else is on a screen and get live refreshes, set `NEXT_PUBLIC_REALTIME_URL="ws://localhost:3401"`
-in `apps/web/.env` and restart. Left empty, the app runs exactly as before. Health check:
-`curl http://localhost:3401/realtime/healthz` (200 once it is listening to Postgres). If you instead run `pnpm --filter web dev` directly, build the viewer package
-first with `pnpm --filter @screen-spec/viewer build` or its import will fail.
+port `REALTIME_PORT`, default 3401; it reads the same `apps/web/.env`).
+
+If you instead run `pnpm --filter web dev` directly, build the viewer package first with
+`pnpm --filter @screen-spec/viewer build` or its import will fail; that starts only the Next
+server, not realtime (`pnpm --filter web dev:realtime` starts the realtime server alone).
+
+Realtime is optional: to see who else is on a screen and get live refreshes, set
+`NEXT_PUBLIC_REALTIME_URL="ws://localhost:3401"` in `apps/web/.env` and restart. Left empty, the app
+runs exactly as before. Health check (200 once it is listening to Postgres):
+`curl http://localhost:3401${NEXT_PUBLIC_BASE_PATH}/realtime/healthz`, i.e. `/realtime/healthz`
+when the base path is empty.
 
 The app runs at `http://localhost:3000` with locale routing:
 - `http://localhost:3000/vi` — Vietnamese (default)

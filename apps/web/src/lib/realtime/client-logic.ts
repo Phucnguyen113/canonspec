@@ -27,6 +27,11 @@ export const AUTH_CLOSE_CODE = 4401;
 /** A connection that stays open this long without being dropped counts as stable. */
 export const STABLE_AFTER_MS = 5000;
 
+/** A socket that opens after having opened before missed whatever happened while it was down, so the page must refresh; the first open has nothing to catch up on. */
+export function shouldRefreshOnOpen(openedBefore: boolean): boolean {
+  return openedBefore;
+}
+
 export type ReconnectDecision = { action: 'stop' } | { action: 'retry'; delayMs: number; attempt: number };
 
 /**
@@ -46,7 +51,19 @@ export type ToastSpec =
   | { kind: 'bulk'; userId: string; name: string; agent: boolean }
   | { kind: 'agent'; userId: string; name: string; count: number }
   | { kind: 'review'; userId: string; name: string }
-  | { kind: 'comment'; userId: string; name: string };
+  | { kind: 'comment'; userId: string; name: string }
+  | { kind: 'other'; userId: string; name: string; what: OtherChange; agent: boolean };
+
+/** Changes that are not about spec items and carry no nodeIds. */
+export type OtherChange = 'ac' | 'design' | 'section' | 'fixture' | 'screen';
+
+const OTHER_KINDS: Partial<Record<ScreenEvent['kind'], OtherChange>> = {
+  'ac.changed': 'ac',
+  'design.changed': 'design',
+  'section.changed': 'section',
+  'fixture.changed': 'fixture',
+  'screen.changed': 'screen',
+};
 
 type Group = {
   userId: string;
@@ -57,6 +74,7 @@ type Group = {
   bulk: boolean;
   review: boolean;
   comment: boolean;
+  others: Set<OtherChange>;
 };
 
 /**
@@ -76,12 +94,13 @@ export function coalesceToasts(
     const key = `${e.actor.userId}:${agent ? 'agent' : 'ui'}`;
     let g = groups.get(key);
     if (!g) {
-      g = { userId: e.actor.userId, name: e.actor.name, agent, nodeIds: new Set(), anonymous: 0, bulk: false, review: false, comment: false };
+      g = { userId: e.actor.userId, name: e.actor.name, agent, nodeIds: new Set(), anonymous: 0, bulk: false, review: false, comment: false, others: new Set() };
       groups.set(key, g);
     }
     if (e.kind === 'review.changed') g.review = true;
     else if (e.kind === 'comment.changed') g.comment = true;
     else if (e.kind === 'nodes.bulk') g.bulk = true;
+    else if (OTHER_KINDS[e.kind]) g.others.add(OTHER_KINDS[e.kind]!);
     else if (e.nodeIds && e.nodeIds.length > 0) for (const id of e.nodeIds) g.nodeIds.add(id);
     else g.anonymous += 1;
   }
@@ -100,6 +119,7 @@ export function coalesceToasts(
         } else out.push({ kind: 'items', ...base, count });
       }
     }
+    for (const what of g.others) out.push({ kind: 'other', ...base, what, agent: g.agent });
     if (g.review) out.push({ kind: 'review', ...base });
     if (g.comment) out.push({ kind: 'comment', ...base });
   }

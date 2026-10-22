@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   avatarsForScreen,
   coalesceToasts,
+  shouldRefreshOnOpen,
   createRefreshScheduler,
   decideReconnect,
   editingNodeIdFor,
@@ -76,6 +77,13 @@ describe('decideReconnect', () => {
   });
 });
 
+describe('shouldRefreshOnOpen', () => {
+  it('skips the first open and refreshes every re-open', () => {
+    expect(shouldRefreshOnOpen(false)).toBe(false);
+    expect(shouldRefreshOnOpen(true)).toBe(true);
+  });
+});
+
 describe('coalesceToasts', () => {
   it('merges three events of one person into one "3 items" toast', () => {
     const t = coalesceToasts(
@@ -111,6 +119,21 @@ describe('coalesceToasts', () => {
   it('handles review and comment events', () => {
     const t = coalesceToasts([ev('lan', 'Lan', 'review.changed'), ev('lan', 'Lan', 'comment.changed')], 'me');
     expect(t.map((x) => x.kind)).toEqual(['review', 'comment']);
+  });
+  it('gives non-item kinds their own toast instead of counting them as items', () => {
+    const t = coalesceToasts(
+      [ev('lan', 'Lan', 'ac.changed'), ev('lan', 'Lan', 'ac.changed'), ev('lan', 'Lan', 'design.changed'), ev('lan', 'Lan', 'fixture.changed', undefined, 'agent')],
+      'me',
+    );
+    expect(t).toEqual([
+      { kind: 'other', userId: 'lan', name: 'Lan', what: 'ac', agent: false },
+      { kind: 'other', userId: 'lan', name: 'Lan', what: 'design', agent: false },
+      { kind: 'other', userId: 'lan', name: 'Lan', what: 'fixture', agent: true },
+    ]);
+  });
+  it('keeps item toasts separate from section and screen changes', () => {
+    const t = coalesceToasts([ev('lan', 'Lan', 'node.updated', ['a']), ev('lan', 'Lan', 'section.changed'), ev('lan', 'Lan', 'screen.changed')], 'me');
+    expect(t.map((x) => x.kind === 'other' ? x.what : x.kind)).toEqual(['item', 'section', 'screen']);
   });
   it('keeps an empty actor name for the caller to translate', () => {
     expect(coalesceToasts([ev('x', '', 'comment.changed')], 'me')[0]).toMatchObject({ name: '' });
