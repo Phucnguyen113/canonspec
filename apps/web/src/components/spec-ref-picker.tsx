@@ -8,7 +8,13 @@ import { useSpecRefs } from '@/components/spec-ref-context';
 
 const SEARCH_DEBOUNCE_MS = 150;
 
-export function SpecRefPicker({ onPick, onCancel }: { onPick: (target: SpecRefTarget) => void; onCancel: () => void }) {
+export function SpecRefPicker({
+  onPick,
+  onCancel,
+}: {
+  onPick: (target: SpecRefTarget) => void;
+  onCancel: () => void;
+}) {
   const refs = useSpecRefs();
   const t = useTranslations('SpecRefs');
   const inputId = useId();

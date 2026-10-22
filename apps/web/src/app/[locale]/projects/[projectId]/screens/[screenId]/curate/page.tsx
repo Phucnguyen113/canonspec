@@ -11,24 +11,35 @@ import { buildReviewGateLabels } from '@/lib/review-gate-labels';
 import { loadSubmitReadiness } from '@/lib/spec-write/submit-readiness';
 import { AuthoringBoard } from '@/components/authoring-board';
 import { ReviewGatePanel } from '@/components/review-gate-panel';
-import { refKeysIn, type LocMap, type UiLocale } from '@screen-spec/shared';
+import { itemCodeLabel, locTextOrAny, refKeysIn, type LocMap, type UiLocale } from '@screen-spec/shared';
 import { countBrokenRefsOnScreen, loadRefTargets } from '@/lib/spec-graph/load-graph';
 import { SpecRefProvider } from '@/components/spec-ref-context';
 import { ScreenBacklinksButton } from '@/components/screen-backlinks-button';
 import { recordPageView } from '@/lib/usage/record';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
 import { shortDesignLabels } from '@/lib/design-labels';
+import { acCountsByNode, acPreviewByNode, listAcCore } from '@/lib/ac/ac-read-core';
+import { acPermissions, applyAcFilter, parseAcFilter } from '@/lib/ac/ac-view';
+import { AcPanel } from '@/components/ac/ac-panel';
+import type { AcLabels } from '@/components/ac/ac-types';
 
 export const dynamic = 'force-dynamic';
 
 type Props = {
   params: Promise<{ locale: string; projectId: string; screenId: string }>;
-  searchParams: Promise<{ design?: string; item?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 export default async function CurateScreenPage({ params, searchParams }: Props) {
   const { locale, projectId, screenId } = await params;
-  const { design: requestedDesignId, item: requestedItemId } = await searchParams;
+  const query = await searchParams;
+  const one = (key: string) => {
+    const value = query[key];
+    return Array.isArray(value) ? value[0] : value;
+  };
+  const requestedDesignId = one('design');
+  const requestedItemId = one('item');
+  const tab = one('tab') === 'ac' ? 'ac' : 'board';
   setRequestLocale(locale);
 
   // Gate at the data source, not in layout.tsx (a layout does not re-render on client-side
@@ -44,22 +55,17 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
   const reviewGateT = await getTranslations('ReviewGate');
   const sharedSpecT = await getTranslations('SharedSpec');
 
+  // Light shell shared by both tabs. The board's heavy data (specs, comments, review events) is
+  // loaded below only for tab=board.
   const screen = await prisma.screen.findUnique({
     where: { id: screenId },
     include: {
-      nodes: {
-        include: {
-          spec: { include: { sharedSpec: true } },
-          comments: { orderBy: { createdAt: 'asc' }, include: { author: { select: { name: true, githubLogin: true } } } },
-        },
-        orderBy: { badgeNumber: 'asc' },
-      },
+      nodes: { orderBy: { badgeNumber: 'asc' } },
       sections: { orderBy: { order: 'asc' } },
       designs: {
         orderBy: { order: 'asc' },
         include: { _count: { select: { nodes: true } } },
       },
-      reviewEvents: { orderBy: { createdAt: 'desc' }, include: { actor: { select: { name: true, githubLogin: true } } } },
       // Whether an item counts as written is a project-level decision now, so the board cannot
       // compute its own badges without it.
       project: { select: { name: true, languages: true, primaryLanguage: true } },
@@ -73,9 +79,27 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
   // this only keeps the board from offering controls that would just 403/throw.
   const canMutate = access.roles.has('editor') && screen.status !== 'approved';
 
+  const isBoard = tab === 'board';
+  const boardNodes = isBoard
+    ? await prisma.node.findMany({
+        where: { screenId: screen.id },
+        include: {
+          spec: { include: { sharedSpec: true } },
+          comments: { orderBy: { createdAt: 'asc' }, include: { author: { select: { name: true, githubLogin: true } } } },
+        },
+        orderBy: { badgeNumber: 'asc' },
+      })
+    : [];
+  const reviewEvents = isBoard
+    ? await prisma.reviewEvent.findMany({
+        where: { screenId: screen.id },
+        orderBy: { createdAt: 'desc' },
+        include: { actor: { select: { name: true, githubLogin: true } } },
+      })
+    : [];
   const specsByNodeId: Record<string, SpecDetailDTO> = {};
   const commentsByNodeId: Record<string, NodeCommentDTO[]> = {};
-  for (const node of screen.nodes) {
+  for (const node of boardNodes) {
     if (node.spec) specsByNodeId[node.id] = toSpecDetailDTO(node.spec);
     commentsByNodeId[node.id] = node.comments.map(toNodeCommentDTO);
   }
@@ -89,19 +113,119 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
   // Loaded separately from the design list above, and only for the active one -- a
   // table-scale screen can have ~450 candidates per design, so pulling every design's pool
   // on every render (instead of just the one being viewed) doesn't scale with design count.
-  const snapshot = design
+  const snapshot = isBoard && design
     ? await prisma.figmaSnapshot.findUnique({
         where: { designId: design.id },
         include: { candidates: { orderBy: { badge: 'asc' } } },
       })
     : null;
-  const submitReadiness = await loadSubmitReadiness(screen.id);
-  const brokenRefCount = await countBrokenRefsOnScreen(screen.id);
+  const submitReadiness = isBoard ? await loadSubmitReadiness(screen.id) : null;
+  const brokenRefCount = isBoard ? await countBrokenRefsOnScreen(screen.id) : 0;
   // Chip labels for every ref already written on this screen, in one targeted query per kind --
   // not the whole project graph, which only the item panel's backlinks need (and load on open).
-  const refKeys = refKeysIn(screen.nodes.map((node) => (node.spec?.logic as LocMap | undefined) ?? null));
+  const refKeys = refKeysIn(boardNodes.map((node) => (node.spec?.logic as LocMap | undefined) ?? null));
   const contentLanguage = screen.project.languages.includes(locale) ? locale : screen.project.primaryLanguage;
-  const refTargets = await loadRefTargets(projectId, refKeys, contentLanguage);
+  // The AC tab's picker registers what it picks; it has no stored refs to label up front.
+  const refTargets = isBoard ? await loadRefTargets(projectId, refKeys, contentLanguage) : {};
+
+  // AC tab data. Authorization is the requireProjectPage above (read = anyone who can see the
+  // project); editing affordances (Task 9) are gated by acPermissions, never by screen status.
+  const acT = await getTranslations('AcceptanceCriteria');
+  const curateHref = `/projects/${projectId}/screens/${screenId}/curate`;
+  const keepDesign = requestedDesignId ? `design=${encodeURIComponent(requestedDesignId)}` : '';
+  const boardHref = keepDesign ? `${curateHref}?${keepDesign}` : curateHref;
+  const acBaseHref = `${curateHref}?tab=ac${keepDesign ? `&${keepDesign}` : ''}`;
+  const [acCounts, acPreviews] = isBoard
+    ? await Promise.all([acCountsByNode(screen.id), acPreviewByNode(screen.id)])
+    : [new Map<string, number>(), new Map<string, { code: string; then: string }[]>()];
+  const acForNode = {
+    labels: { title: acT('forNodeTitle'), then: acT('then'), viewAll: acT.raw('forNodeViewAll') as string, none: acT('forNodeNone') },
+    acHref: acBaseHref,
+    byNode: Object.fromEntries([...acCounts].map(([id, count]) => [id, { count, preview: acPreviews.get(id) ?? [] }])),
+  };
+  const acData = tab === 'ac' ? await listAcCore(screen.id) : null;
+  const acFilter = parseAcFilter(
+    new URLSearchParams(Object.entries(query).flatMap(([k, v]) => (typeof v === 'string' ? [[k, v] as [string, string]] : []))),
+  );
+  const { canEdit: canEditAc } = acPermissions(access.roles);
+  const acLabels: AcLabels = {
+    fixtureTitle: acT('fixtureTitle'),
+    fixtureEmpty: acT('fixtureEmpty'),
+    uncoveredLine: acT.raw('uncoveredLine'),
+    uncoveredLineOne: acT.raw('uncoveredLineOne'),
+    allCovered: acT('allCovered'),
+    lastEdited: acT.raw('lastEdited'),
+    showCodes: acT('showCodes'),
+    filterSection: acT('filterSection'),
+    filterRule: acT('filterRule'),
+    filterStatus: acT('filterStatus'),
+    filterVerify: acT('filterVerify'),
+    filterAll: acT('filterAll'),
+    noSection: acT('noSection'),
+    statusSuggested: acT('statusSuggested'),
+    statusConfirmed: acT('statusConfirmed'),
+    verifyAuto: acT('verifyAuto'),
+    verifyManual: acT('verifyManual'),
+    given: acT('given'),
+    when: acT('when'),
+    then: acT('then'),
+    noTarget: acT('noTarget'),
+    suggestedBadge: acT('suggestedBadge'),
+    copyForQa: acT('copyForQa'),
+    copied: acT('copied'),
+    copyFailed: acT('copyFailed'),
+    empty: acT('empty'),
+    noMatch: acT('noMatch'),
+    clearFilters: acT('clearFilters'),
+    countLine: acT.raw('countLine'),
+    addAc: acT('addAc'),
+    addAcForRule: acT('addAcForRule'),
+    editAc: acT('editAc'),
+    save: acT('save'),
+    saving: acT('saving'),
+    cancel: acT('cancel'),
+    deleteAc: acT('deleteAc'),
+    deleteConfirm: acT.raw('deleteConfirm'),
+    confirmOne: acT('confirmOne'),
+    confirmAll: acT.raw('confirmAll'),
+    moveUp: acT('moveUp'),
+    moveDown: acT('moveDown'),
+    insertRef: acT('insertRef'),
+    targetsLabel: acT('targetsLabel'),
+    addTarget: acT('addTarget'),
+    removeTarget: acT('removeTarget'),
+    sectionLabel: acT('sectionLabel'),
+    verifyLabel: acT('verifyLabel'),
+    newAcTitle: acT('newAcTitle'),
+    fixtureEdit: acT('fixtureEdit'),
+    fixtureSave: acT('fixtureSave'),
+    fixtureCancel: acT('fixtureCancel'),
+    fixturePlaceholder: acT('fixturePlaceholder'),
+    errConflict: acT('errConflict'),
+    errFixtureConflict: acT('errFixtureConflict'),
+    reload: acT('reload'),
+    errTarget: acT('errTarget'),
+    errEmpty: acT('errEmpty'),
+    errInvalid: acT('errInvalid'),
+    errGeneric: acT('errGeneric'),
+    reorderHint: acT('reorderHint'),
+    targetSearch: acT('targetSearch'),
+    tsvHeaders: [acT('tsvAc'), acT('tsvRule'), acT('given'), acT('when'), acT('then'), acT('tsvVerify'), acT('tsvResult')],
+  };
+  const acItems = acData ? applyAcFilter(acData.items, acFilter) : [];
+  const acRules = screen.nodes
+    .filter((n) => n.specScope === 'screen' && n.include)
+    .sort((a, b) => (a.ruleNumber ?? 0) - (b.ruleNumber ?? 0) || a.badgeNumber - b.badgeNumber)
+    .map((n) => ({ id: n.id, code: itemCodeLabel({ specScope: n.specScope, badge: n.badgeNumber, ruleNumber: n.ruleNumber }), name: n.itemName as unknown as LocMap }));
+
+  const acNodes = [...screen.nodes]
+    .sort((a, b) => a.badgeNumber - b.badgeNumber)
+    .map((n) => ({
+      id: n.id,
+      code: itemCodeLabel({ specScope: n.specScope, badge: n.badgeNumber, ruleNumber: n.ruleNumber }),
+      name: locTextOrAny(n.itemName as unknown as LocMap, contentLanguage),
+      isRule: n.specScope === 'screen',
+    }));
 
   const designTabLabels = shortDesignLabels(screen.designs.map((d) => d.label));
 
@@ -126,22 +250,47 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
         </div>
       </div>
 
+      {isBoard && submitReadiness && (
       <div className="mb-6">
         <ReviewGatePanel
           screenId={screen.id}
           projectRoles={[...access.roles]}
           initialStatus={screen.status}
-          initialEvents={screen.reviewEvents.map(toReviewEventDTO)}
+          initialEvents={reviewEvents.map(toReviewEventDTO)}
           labels={buildReviewGateLabels(reviewGateT)}
           submitReadiness={submitReadiness}
           brokenRefCount={brokenRefCount}
         />
       </div>
+      )}
 
       {/* One scrolling row, not three wrapped ones: Figma frame names run past 60 characters and
           mostly repeat each other ("Ad_JF_002|Create JF_Input default", "…_Input_1 schedule"), so
           each tab shows only the part that differs and keeps the full name as its tooltip. */}
-      {screen.designs.length > 1 && (
+      <div className="mb-4 flex gap-1.5" role="tablist" aria-label={acT('tabsLabel')}>
+        {(
+          [
+            ['board', boardHref, acT('tabBoard')],
+            ['ac', acBaseHref, acT('tabAc')],
+          ] as const
+        ).map(([key, href, label]) => (
+          <Link
+            key={key}
+            href={href}
+            role="tab"
+            aria-selected={tab === key}
+            className={`rounded-md border px-3 py-1.5 text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+              tab === key
+                ? 'border-accent bg-accent-soft font-medium text-accent-text'
+                : 'border-line text-ink-muted hover:border-line-strong hover:bg-surface-2 hover:text-ink'
+            }`}
+          >
+            {label}
+          </Link>
+        ))}
+      </div>
+
+      {tab === 'board' && screen.designs.length > 1 && (
         <div className="-mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 pb-1" role="tablist" aria-label={t('designTabsLabel')}>
           {screen.designs.map((d, index) => (
             <Link
@@ -163,7 +312,35 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
         </div>
       )}
 
-      {!design ? (
+      {tab === 'ac' && acData ? (
+        <SpecRefProvider
+          projectId={projectId}
+          screenId={screen.id}
+          locale={locale as UiLocale}
+          languages={screen.project.languages}
+          primaryLanguage={screen.project.primaryLanguage}
+          initialTargets={refTargets}
+          resolvedKeys={[]}
+        >
+        <AcPanel
+          screenId={screen.id}
+          canEdit={canEditAc}
+          baseHref={acBaseHref}
+          filter={acFilter}
+          items={acItems}
+          totalCount={acData.items.length}
+          fixture={acData.fixture}
+          uncoveredRules={acData.uncoveredRules}
+          allRules={acRules}
+          nodes={acNodes}
+          lastEditedAt={acData.lastEditedAt}
+          sections={screen.sections.map((sec) => ({ id: sec.id, label: `${sec.code} ${locTextOrAny(sec.name as unknown as LocMap, contentLanguage)}`.trim() }))}
+          lang={contentLanguage}
+          locale={locale}
+          labels={acLabels}
+        />
+        </SpecRefProvider>
+      ) : !design ? (
         <p className="empty-state">
           {t('notImportedYet')}{' '}
           <Link href={`/projects/${projectId}/screens/${screenId}/import`} className="link">
@@ -194,7 +371,8 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
             specLanguages={screen.project.languages}
             locPreviewLabels={{ fallbackNote: sharedSpecT.raw('fallbackNote'), empty: sharedSpecT('emptyText') }}
             primaryLanguage={screen.project.primaryLanguage}
-            initialItems={screen.nodes.map(toNodeDTO)}
+            initialItems={boardNodes.map(toNodeDTO)}
+            acForNode={acForNode}
             candidates={(snapshot?.candidates ?? []).map(toCandidateDTO)}
             initialSections={screen.sections.map(toSectionDTO)}
             initialSpecs={specsByNodeId}

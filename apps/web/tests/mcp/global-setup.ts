@@ -48,7 +48,7 @@ export async function grantLegacyRoles(db: PgClient, projectId: string): Promise
 // instead of hand-ordering deletes.
 async function truncateFixtureTables(db: PgClient): Promise<void> {
   await db.query(
-    `TRUNCATE TABLE "NarrativeReviewEvent", "FlowStepActor", "FlowStep", "Actor", "Flow", "ProjectOverview", "ProjectMemberGrant", "ProjectTeamGrant", "TeamMember", "Team", "UsageEvent", "NodeComment", "SpecRevision", "Spec", "Node", "FigmaCandidate", "FigmaSnapshot", ` +
+    `TRUNCATE TABLE "AcRevision", "AcceptanceCriterionTarget", "AcceptanceCriterion", "ScreenFixture", "NarrativeReviewEvent", "FlowStepActor", "FlowStep", "Actor", "Flow", "ProjectOverview", "ProjectMemberGrant", "ProjectTeamGrant", "TeamMember", "Team", "UsageEvent", "NodeComment", "SpecRevision", "Spec", "Node", "FigmaCandidate", "FigmaSnapshot", ` +
       `"Design", "Section", "ReviewEvent", "Screen", "Project", "ApiKey", "FigmaCredential", ` +
       `"Account", "Session", "User" RESTART IDENTITY CASCADE`,
   );

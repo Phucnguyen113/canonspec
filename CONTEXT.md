@@ -71,6 +71,20 @@ mọi chỗ hiển thị đặt tên trước, mã sau, và người đọc tắ
 _Avoid_: số quy tắc, ID quy tắc
 _Code_: `Node.ruleNumber`, hiển thị qua `itemCodeLabel()`
 
+**Tiêu chí nghiệm thu**:
+Một tình huống kiểm thử Điều kiện / Thao tác / Kết quả mong đợi (Given / When / Then) của một màn, mã AC-n riêng từng màn,
+trỏ tới các quy tắc hoặc item nó kiểm. Dành cho QA và dev/agent, không đi vào bản xuất cho khách,
+chỉ viết bằng ngôn ngữ chính. Không khoá theo duyệt màn (ADR 0005). Chốt trong design
+`docs/superpowers/specs/2026-10-16-acceptance-criteria-design.md`.
+_Avoid_: test case (khi nói về dữ liệu trong app), kịch bản
+_Code_: `AcceptanceCriterion`, `AcceptanceCriterionTarget`
+
+**Dữ liệu test dùng chung**:
+Phần "Điều kiện" chung cho mọi tiêu chí nghiệm thu của một màn: vai người dùng, "hôm nay" cố định, dữ
+liệu mẫu có tên. Mỗi AC chỉ viết phần riêng của nó.
+_Avoid_: fixture (trên giao diện), seed
+_Code_: `ScreenFixture`
+
 **Gắn neo**:
 Việc buộc một mục spec vào một vùng hình chữ nhật trên một thiết kế. Đây là cửa xuất bản của
 mục spec gắn vào thiết kế: chưa neo xong thì không đi vào bản xuất. Mục spec thuộc cả màn

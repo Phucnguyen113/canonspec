@@ -44,3 +44,4 @@ export * from './spec-ref-url';
 export * from './spec-bundle-refs';
 export * from './item-code';
 export * from './plain-rule-codes';
+export * from './acceptance-criteria';

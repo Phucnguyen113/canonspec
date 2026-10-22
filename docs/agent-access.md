@@ -151,7 +151,7 @@ claude mcp remove spec-test -s user
 
 ## Prompts (slash commands)
 
-Five stored scripts the server hands to a client on request. A prompt reads nothing and writes
+Six stored scripts the server hands to a client on request. A prompt reads nothing and writes
 nothing itself -- it drops a workflow into your conversation as if you had typed it, and the
 model then does the work with the tools below. The scripts encode the parts of this document
 that are easy to skip: check for an existing shared spec before writing a new rule, take the
@@ -165,6 +165,7 @@ exact bbox from Figma instead of measuring pixels, and look at a hand-drawn box 
 | `verify_anchors` | `screen` | Checks the anchors already on a screen and reports drift | No |
 | `audit_spec` | `screen` | Compares a file or your local codebase against the stored spec | No |
 | `find_shared_spec` | `project` | Lists existing shared specs so you reuse one instead of creating a duplicate | No |
+| `draft_acceptance_criteria` | `screen` | Drafts Given/When/Then acceptance criteria for a screen from its rules, as `suggested` | Yes |
 
 The three that write nothing are safe to run at any time, on any screen, as many times as you
 like.
@@ -179,33 +180,51 @@ because an argument that has to survive a client's own parsing is not the place 
 throwaway `@modelcontextprotocol/client` script (the same `Client` + `StreamableHTTPClientTransport`
 pairing `apps/web/tests/mcp/prompts.test.ts` uses) connected to a local dev server at
 `http://localhost:3000/api/mcp` with an admin-role bearer key, called `listPrompts()`, and got
-back all five prompts with their titles, descriptions, and one required argument each, exactly as
+back all six prompts with their titles, descriptions, and one required argument each, exactly as
 listed above. A follow-up `getPrompt('audit_spec', { screen: 'Màn giỏ hàng' })` -- a value with a
 space and non-ASCII characters -- returned the full phrase `screen "Màn giỏ hàng"` inside the
 generated text, not just the first word: the server passes an argument through whole, however a
 client's own command-line parsing chooses to split (or not split) what the person typed before it
-reaches the server. Whether each client below actually renders these five as slash commands was
+reaches the server. Whether each client below actually renders these six as slash commands was
 **not confirmed in this session** -- that is a client-UI question this script cannot answer.
 Check it yourself: in Claude Code, type `/mcp__spec-tool__` and read the suggestion list; in
 OpenCode, connect per `opencode.json` at the repo root and look for the same prefix; in Codex
 CLI, connect per `~/.codex/config.toml` (see the Codex section above) and check its prompt/command
 listing. Whichever client you use, reconnect the session first -- see the upgrade note below.
 
-**Which prompt writes, and what it cannot do.** `import_spec` and `anchor_items` call write
-tools, so the key's user needs the project `editor` role on the project (or global `admin`) and they respect every rule in "Safety
+**Which prompt writes, and what it cannot do.** `import_spec`, `anchor_items` and `draft_acceptance_criteria` call write
+tools (the last one through `create_acceptance_criteria` and `set_screen_fixture`), so the key's user needs the project `editor` role on the project (or global `admin`) and they respect every rule in "Safety
 model" below: an approved screen refuses them, and an anchor they create always lands
-`suggested` for a human to confirm. Prompts are not filtered by role -- a key whose user lacks the `editor` role on the project sees
-all five and gets a clear `forbidden:` refusal at the first write step, which the scripts say to expect.
+`suggested` for a human to confirm. Acceptance criteria are the one exception to the approved-screen refusal: they stay writable on an approved screen, and `draft_acceptance_criteria` always creates them `suggested`. Prompts are not filtered by role -- a key whose user lacks the `editor` role on the project sees
+all six and gets a clear `forbidden:` refusal at the first write step, which the scripts say to expect.
 
 **Upgrade note (prompts, released 2026-09-07):** clients cache the prompt list at connect time,
-so **reconnect your session** to see these five. Unlike the bbox and `sharedSpecId` releases
+so **reconnect your session** to see these six. Unlike the bbox and `sharedSpecId` releases
 above, this one changes no tool, no schema and no hashed field -- there is **no**
 `contentFingerprint` churn, and a session that never reconnects keeps working exactly as before,
 just without the slash commands.
 
+## Acceptance criteria
+
+Acceptance criteria (AC) are Given / When / Then test scenarios of a screen, with a per-screen code `AC-n`. They are for QA and dev/agents and never reach the exported spec bundle, for either audience. A screen-wide shared fixture ("Dữ liệu test dùng chung") holds the Given part common to all of that screen's AC.
+
+| Tool | Purpose | Role required |
+|---|---|---|
+| `list_acceptance_criteria` | List a screen's AC, its fixture and the rules no AC covers yet (filter by node or status) | any role on the project |
+| `create_acceptance_criteria` | Create AC in a batch | project `editor` |
+| `update_acceptance_criterion` | Patch one AC | project `editor` |
+| `delete_acceptance_criterion` | Delete one AC | project `editor` |
+| `set_screen_fixture` | Set the screen's shared fixture text | project `editor` |
+
+The `draft_acceptance_criteria` prompt (argument: `screen`) walks the model through reading the screen and creating a batch.
+
+- **Agent-created AC are always `suggested`.** A human confirms them in the UI. An agent edit to a `confirmed` AC sends it back to `suggested`, and an agent cannot delete a `confirmed` AC (UI only).
+- **Batches hold at most 50 items.** A larger batch, an empty Given/When/Then, or a target that is not a node of the same screen fails the whole batch and writes nothing.
+- **Not locked by screen approval.** Unlike spec items, AC (and the fixture) can be written on an `approved` screen. They do not use `expectedFingerprint`, and `get_screen_spec`'s AC summary sits outside the fingerprint.
+
 ## Tools Reference
 
-The MCP endpoint exposes 10 read tools and 14 write tools. All IDs are opaque strings — never assume a format or construct them yourself. Always obtain IDs from a prior tool call.
+The MCP endpoint exposes 15 read tools and 24 write tools. All IDs are opaque strings — never assume a format or construct them yourself. Always obtain IDs from a prior tool call.
 
 ### `list_projects()`
 

@@ -40,6 +40,11 @@ export const MCP_TOOL_NAMES = [
   'add_node_comment',
   'resolve_node_comment',
   'submit_screen_for_review',
+  'list_acceptance_criteria',
+  'create_acceptance_criteria',
+  'update_acceptance_criterion',
+  'delete_acceptance_criterion',
+  'set_screen_fixture',
   'create_flow',
   'update_flow',
   'set_flow_steps',
@@ -54,6 +59,7 @@ export const MCP_PROMPT_NAMES = [
   'verify_anchors',
   'audit_spec',
   'anchor_items',
+  'draft_acceptance_criteria',
 ] as const;
 
 /** Route handlers under app/api/plugin (the Figma plugin's API, 2026-10-02-figma-plugin-sync).
@@ -113,6 +119,13 @@ export const ACTION_NAMES = [
   'linkManyToShared',
   'saveSpecDetail',
   'linkPlainRuleCodes',
+  'listAcceptanceCriteria',
+  'createAcceptanceCriterion',
+  'updateAcceptanceCriterion',
+  'confirmAcceptanceCriteria',
+  'deleteAcceptanceCriterion',
+  'moveAcceptanceCriterion',
+  'saveScreenFixture',
   'createSpecItem',
   'deleteSpecItem',
   'confirmAnchor',

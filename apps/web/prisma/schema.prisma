@@ -193,6 +193,8 @@ model Screen {
   reviewEvents ReviewEvent[]
   project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
   flowSteps    FlowStep[]
+  acceptanceCriteria AcceptanceCriterion[]
+  fixture      ScreenFixture?
 
   @@unique([projectId, screenId])
 }
@@ -309,6 +311,7 @@ model Section {
   order    Int
   screen   Screen @relation(fields: [screenId], references: [id], onDelete: Cascade)
   nodes    Node[]
+  acceptanceCriteria AcceptanceCriterion[]
 
   @@index([screenId])
 }
@@ -379,6 +382,7 @@ model Node {
 
   comments  NodeComment[]
   revisions SpecRevision[]
+  acTargets AcceptanceCriterionTarget[]
 
   // No longer the double-import guard (that's now FigmaSnapshot.designId @unique) --
   // Node is a spec item, not a Figma-tree mirror, since the candidate-pool pivot. Kept as
@@ -488,6 +492,7 @@ model User {
   nodeComments          NodeComment[]
   reviewEvents          ReviewEvent[]
   specRevisions         SpecRevision[]
+  acRevisions           AcRevision[]
   apiKeys               ApiKey[]
   projectGrants         ProjectMemberGrant[]
   teamMemberships       TeamMember[]
@@ -663,4 +668,55 @@ model ProjectTeamGrant {
 
   @@id([projectId, teamId])
   @@index([teamId])
+}
+
+model AcceptanceCriterion {
+  id        String   @id @default(cuid())
+  screenId  String
+  number    Int      // AC-n: lớn nhất của màn + 1, cấp dưới khoá Screen; không đổi khi kéo thả
+  sectionId String?  // nhóm theo khu vực màn
+  given     String   // ngôn ngữ chính, plain text có thể chứa @ref (markdown inline của spec)
+  when      String
+  then      String
+  verify    String   @default("manual") // 'auto' | 'manual'
+  status    String   @default("confirmed") // 'suggested' | 'confirmed'
+  order     Int      // thứ tự hiển thị trong màn
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  screen    Screen   @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  section   Section? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  targets   AcceptanceCriterionTarget[]
+  revisions AcRevision[]
+
+  @@unique([screenId, number])
+  @@index([screenId, order])
+}
+
+model AcceptanceCriterionTarget {   // AC kiểm quy tắc / item nào (n–n)
+  acId   String
+  nodeId String
+  ac     AcceptanceCriterion @relation(fields: [acId], references: [id], onDelete: Cascade)
+  node   Node                @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+
+  @@id([acId, nodeId])
+  @@index([nodeId])
+}
+
+model AcRevision {                  // snapshot đầy đủ mỗi lần ghi, mẫu SpecRevision
+  id        String   @id @default(cuid())
+  acId      String
+  actorId   String
+  createdAt DateTime @default(now())
+  data      Json     // { given, when, then, verify, status, sectionId, targetIds[] }
+  ac        AcceptanceCriterion @relation(fields: [acId], references: [id], onDelete: Cascade)
+  actor     User     @relation(fields: [actorId], references: [id])
+
+  @@index([acId, createdAt])
+}
+
+model ScreenFixture {               // dữ liệu test dùng chung của màn
+  screenId  String   @id
+  body      String   // markdown, ngôn ngữ chính
+  updatedAt DateTime @updatedAt
+  screen    Screen   @relation(fields: [screenId], references: [id], onDelete: Cascade)
 }

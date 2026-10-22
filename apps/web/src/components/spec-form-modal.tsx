@@ -12,6 +12,7 @@ import { SharedSpecPicker, type SharedSpecLabels } from '@/components/shared-spe
 import { SharedSpecEditDialog } from '@/components/shared-spec-edit-dialog';
 import { unlinkSpec } from '@/lib/actions/shared-specs';
 import type { SharedSpecDTO } from '@/lib/spec-write/shared-spec-core';
+import { AcForNode, type AcForNodeData } from '@/components/ac/ac-for-node';
 import { SpecBacklinks } from '@/components/spec-backlinks';
 import { SpecMarkdownField } from '@/components/spec-markdown-field';
 import { CopyItemLinkButton } from '@/components/copy-item-link-button';
@@ -155,6 +156,7 @@ export function SpecFormModal({
   onSharedSpecLinkChanged,
   onSharedSpecUpdated,
   onSharedSpecUnlinkedAll,
+  acForNode,
 }: {
   labels: Labels;
   locale: UiLocale;
@@ -206,6 +208,7 @@ export function SpecFormModal({
   onSharedSpecLinkChanged: (result: { node: NodeDTO; spec: SpecDetailDTO }) => void;
   onSharedSpecUpdated: (result: { sharedSpec: SharedSpecDTO; updatedNodeIds: string[] }) => void;
   onSharedSpecUnlinkedAll: (unlinkedNodeIds: string[]) => void;
+  acForNode: AcForNodeData;
 }) {
   // Create wins if both are set, matching the ternary precedence this replaces.
   const mode = pending ? 'create' : selectedItem ? 'edit' : null;
@@ -333,6 +336,7 @@ export function SpecFormModal({
             onSharedSpecLinkChanged={onSharedSpecLinkChanged}
             onSharedSpecUpdated={onSharedSpecUpdated}
             onSharedSpecUnlinkedAll={onSharedSpecUnlinkedAll}
+            acForNode={acForNode}
           />
         )}
     </SlidePanelShell>
@@ -373,6 +377,7 @@ function SpecEditForm({
   onSharedSpecLinkChanged,
   onSharedSpecUpdated,
   onSharedSpecUnlinkedAll,
+  acForNode,
 }: {
   labels: Labels;
   locale: UiLocale;
@@ -405,6 +410,7 @@ function SpecEditForm({
   onSharedSpecLinkChanged: (result: { node: NodeDTO; spec: SpecDetailDTO }) => void;
   onSharedSpecUpdated: (result: { sharedSpec: SharedSpecDTO; updatedNodeIds: string[] }) => void;
   onSharedSpecUnlinkedAll: (unlinkedNodeIds: string[]) => void;
+  acForNode: AcForNodeData;
 }) {
   // Controlled so a freshly created section can be selected without touching the DOM.
   const [sectionId, setSectionId] = useState(selectedItem.sectionId ?? '');
@@ -748,6 +754,8 @@ function SpecEditForm({
             </form>
 
             <SpecBacklinks key={`backlinks-${selectedItem.id}`} refKey={`node:${selectedItem.id}`} />
+
+            <AcForNode data={acForNode} nodeId={selectedItem.id} isRule={selectedItem.specScope === 'screen'} />
 
             <ThreadTabs
               key={`thread-tabs-${selectedItem.id}`}
