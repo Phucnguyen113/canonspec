@@ -43,6 +43,8 @@ export const MAX_SCOPE_BATCH = 200;
 interface CoreOptions {
   expectedFingerprint?: string;
   requireIncluded?: boolean;
+  /** Overrides how realtime events attribute the write (see viaOf in realtime/publish.ts). */
+  via?: 'ui' | 'agent';
   /** MCP-only opt-in, read by reAnchorSpecItemCore alone -- see assertFigmaLinkNotDroppedSilently. */
   requireExplicitFigmaLink?: boolean;
 }

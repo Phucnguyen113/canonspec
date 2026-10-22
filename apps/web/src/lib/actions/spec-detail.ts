@@ -45,7 +45,7 @@ export const saveSpecDetail = withUsage('saveSpecDetail', async (
   // 2026-08-29-shared-spec-reuse, phase 3: forwarded straight to the core's option of the
   // same name (see spec-detail-core.ts's doc comment) -- only restoreSpecRevision
   // (lib/actions/spec-revisions.ts) sets this. The board's own inline save never does.
-  options: { unlinkSharedSpec?: boolean } = {},
+  options: { unlinkSharedSpec?: boolean; expectedContentVersion?: number } = {},
 ): Promise<ActionResult<{ node: NodeDTO; spec: SpecDetailDTO; plainRuleCodes: PlainRuleCodeHit[] }>> => {
   const auth = await tryAuthorize({ nodeId }, ['editor']);
   if (!auth.ok) return { success: false, error: auth.error };
@@ -72,7 +72,7 @@ export const saveSpecDetail = withUsage('saveSpecDetail', async (
         ...(input.spec.logic !== undefined ? { logic: input.spec.logic } : {}),
       },
     },
-    { unlinkSharedSpec: options.unlinkSharedSpec },
+    { unlinkSharedSpec: options.unlinkSharedSpec, expectedContentVersion: options.expectedContentVersion },
   );
   if (!result.success) return result;
   // Always non-null: this wrapper always supplies `spec` in the patch, so the core always

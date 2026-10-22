@@ -208,6 +208,7 @@ export async function importParsedItems(
           create: { nodeId: update.nodeId, ...baseSpecData, logic: mergedLogic },
           update: sharedSpecId ? baseSpecData : { ...baseSpecData, logic: mergedLogic },
         });
+        await tx.node.update({ where: { id: update.nodeId }, data: { contentVersion: { increment: 1 } } });
         report.updatedCount++;
 
         if (sharedSpecId) {

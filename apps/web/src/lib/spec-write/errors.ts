@@ -12,6 +12,17 @@ import { ForbiddenError } from '@/lib/auth-guard';
 import { ScreenLockedError } from '@/lib/screen-editable';
 import { StaleFingerprintError, StaleSharedSpecVersionError } from '@/lib/mcp/write-guards';
 
+/** Token returned (as `ActionResult.error`) when the UI saves spec content against a stale
+ * `Node.contentVersion` -- someone else wrote the item since the form opened. */
+export const SPEC_CONFLICT = 'SPEC_CONFLICT';
+
+export class SpecConflictError extends Error {
+  constructor() {
+    super(SPEC_CONFLICT);
+    this.name = 'SpecConflictError';
+  }
+}
+
 /** Curated, caller-safe validation/business failure -- its `.message` is always safe to
  * return verbatim from a core (same posture as ScreenLockedError/StaleFingerprintError). */
 export class BusinessError extends Error {}
@@ -156,6 +167,7 @@ export function classifySpecWriteError(err: unknown, logContext: string): string
   if (err instanceof ScreenLockedError) return err.message;
   if (err instanceof StaleFingerprintError) return err.message; // the 'stale_fingerprint' token
   if (err instanceof StaleSharedSpecVersionError) return err.message; // the 'stale_shared_spec_version' token
+  if (err instanceof SpecConflictError) return err.message; // the 'SPEC_CONFLICT' token
   if (err instanceof ExcludedNodeError) return err.message;
   if (err instanceof SharedSpecLockedError) return err.message;
   if (err instanceof SharedSpecEditBlockedError) return err.message;

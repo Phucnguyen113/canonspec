@@ -50,7 +50,7 @@ export async function linkPlainRuleCodesCore(actor: SessionUser, nodeId: string)
     if (rewritten !== text) next[language] = rewritten;
   }
   if (Object.keys(next).length === 0) return { success: false, error: NOTHING_TO_LINK };
-  const saved = await saveSpecDetailCore(actor, nodeId, { spec: { logic: next } }, { expectedFingerprint });
+  const saved = await saveSpecDetailCore(actor, nodeId, { spec: { logic: next } }, { expectedFingerprint, via: 'ui' });
   if (!saved.success && saved.error === new StaleFingerprintError().message) return { success: false, error: CHANGED_WHILE_CONVERTING };
   return saved;
 }

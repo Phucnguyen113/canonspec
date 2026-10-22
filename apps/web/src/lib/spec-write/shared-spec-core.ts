@@ -199,6 +199,9 @@ export async function linkSpecToSharedCore(
         }),
       );
 
+      // Linking replaces the node's logic with the shared text -- a content write.
+      const bumpedNode = await tx.node.update({ where: { id: nodeId }, data: { contentVersion: { increment: 1 } } });
+
       const revisionSnapshot: SpecRevisionSnapshot = {
         itemName: currentNode.itemName as unknown as Loc,
         itemType: currentNode.itemType,
@@ -219,7 +222,7 @@ export async function linkSpecToSharedCore(
       });
 
       return {
-        node: toNodeDTO(currentNode),
+        node: toNodeDTO(bumpedNode),
         spec: toSpecDetailDTO({ ...updatedSpec, sharedSpec: { id: sharedSpecId, code: lockedSharedSpec.code, name: lockedSharedSpec.name } }),
       };
     });
@@ -471,6 +474,7 @@ export async function updateSharedSpecCore(
           // updateMany() doesn't return rows, and the repo convention (spec-items-core.ts's
           // setSpecScopeCore) is to snapshot the POST-update row -- a pre-update snapshot here
           // would be byte-identical to the PREVIOUS revision and render as "no changes".
+          await tx.node.updateMany({ where: { id: { in: nodeIds } }, data: { contentVersion: { increment: 1 } } });
           const updatedNodes = await tx.node.findMany({ where: { id: { in: nodeIds } } });
           const updatedSpecs = await tx.spec.findMany({ where: { nodeId: { in: nodeIds } } });
           const specByNodeId = new Map(updatedSpecs.map((sp) => [sp.nodeId, sp]));
@@ -781,6 +785,8 @@ async function bulkLinkNodesCore(
               update: { logic, sharedSpecId: target.id },
             }),
           );
+
+          await tx.node.update({ where: { id: node.id }, data: { contentVersion: { increment: 1 } } });
 
           const revisionSnapshot: SpecRevisionSnapshot = {
             itemName: node.itemName as unknown as Loc,
