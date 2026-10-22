@@ -164,9 +164,11 @@ export function editingNodeIdFor(tab: PresenceState['tab'], selectedItemId: stri
   return tab === 'board' && canEdit ? selectedItemId : null;
 }
 
+type DraftEntry = { language: string; name: string; logic: string };
+
 /** Plain-text copy of an unsaved draft (name + logic per language), for the "your draft" box. Blank languages are left out. */
 export function formatDraft(
-  entries: { language: string; name: string; logic: string }[],
+  entries: DraftEntry[],
   labels: { name: string; logic: string },
 ): string {
   const blocks: string[] = [];
@@ -177,6 +179,12 @@ export function formatDraft(
     if (lines.length > 0) blocks.push(lines.join('\n'));
   }
   return blocks.join('\n\n');
+}
+
+/** The draft worth putting in the "your draft" box: null when the fields are empty or still hold what was loaded. */
+export function draftToKeep(current: DraftEntry[], loaded: DraftEntry[], labels: { name: string; logic: string }): string | null {
+  const draft = formatDraft(current, labels);
+  return draft && draft !== formatDraft(loaded, labels) ? draft : null;
 }
 
 /** Trailing-edge debounce: any number of calls inside the window produce one refresh. */

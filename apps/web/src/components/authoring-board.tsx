@@ -307,6 +307,10 @@ export function AuthoringBoard({
   const [createError, setCreateError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(initialSelectedItemId ?? null);
+  const selectedItemIdRef = useRef(selectedItemId);
+  useEffect(() => {
+    selectedItemIdRef.current = selectedItemId;
+  });
   // Set while the board is waiting for the next image click/draw to become this item's
   // anchor -- covers both "Anchor" (item.anchorStatus 'none') and "Re-anchor" ('suggested'
   // being corrected). While set, handleImageClick/the draw-rect handler target this item
@@ -1135,8 +1139,11 @@ export function AuthoringBoard({
   }
 
   // A fresh load of the open form from `node`: the fields remount on it. The caller copies the draft out first.
+  // Ignored when the author has since opened another item (a restore that finished late). Reads
+  // the selection through a ref: async callers hold this function from an older render.
   function reloadForm(node: NodeDTO, spec: SpecDetailDTO | null) {
-    setOpened((prev) => (prev && prev.item.id !== node.id ? prev : { item: node, spec, load: (prev?.load ?? 0) + 1, logicLoad: 0 }));
+    if (node.id !== selectedItemIdRef.current) return;
+    setOpened((prev) => ({ item: node, spec, load: (prev?.load ?? 0) + 1, logicLoad: 0 }));
     setFormItemType(node.itemType as ItemType);
     setDetailError(null);
   }
@@ -2011,7 +2018,7 @@ export function AuthoringBoard({
         specLanguages={specLanguages}
         primaryLanguage={primaryLanguage}
         locPreviewLabels={locPreviewLabels}
-        canMutate={canMutate && !itemDeleted}
+        canMutate={canMutate}
         pending={pending}
         selectedItem={openItem}
         itemDeleted={itemDeleted}

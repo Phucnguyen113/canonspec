@@ -4,6 +4,7 @@ import {
   createRefreshScheduler,
   decideReconnect,
   editingNodeIdFor,
+  draftToKeep,
   formatDraft,
   formSnapshot,
   groupMembersByUser,
@@ -238,5 +239,23 @@ describe('formatDraft', () => {
 
   it('is empty when nothing was typed', () => {
     expect(formatDraft([{ language: 'English', name: ' ', logic: '' }], labels)).toBe('');
+  });
+});
+
+describe('draftToKeep', () => {
+  const labels = { name: 'Name', logic: 'Logic' };
+  const loaded = [{ language: 'English', name: 'Save', logic: 'Saves the form' }];
+
+  it('is the formatted draft when the author changed something', () => {
+    const current = [{ language: 'English', name: 'Save', logic: 'Saves the form and closes it' }];
+    expect(draftToKeep(current, loaded, labels)).toBe('Name (English): Save\nLogic (English):\nSaves the form and closes it');
+  });
+
+  it('is null when the fields still hold what was loaded', () => {
+    expect(draftToKeep([{ language: 'English', name: 'Save ', logic: 'Saves the form' }], loaded, labels)).toBeNull();
+  });
+
+  it('is null when everything was cleared', () => {
+    expect(draftToKeep([{ language: 'English', name: '', logic: '' }], loaded, labels)).toBeNull();
   });
 });

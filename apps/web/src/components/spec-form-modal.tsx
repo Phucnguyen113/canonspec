@@ -18,7 +18,7 @@ import { SpecBacklinks } from '@/components/spec-backlinks';
 import { SpecMarkdownField } from '@/components/spec-markdown-field';
 import { CopyItemLinkButton } from '@/components/copy-item-link-button';
 import { useRealtime } from '@/components/realtime/realtime-provider';
-import { formatDraft, formSnapshot, presenceOnNode } from '@/lib/realtime/client-logic';
+import { draftToKeep, formSnapshot, presenceOnNode } from '@/lib/realtime/client-logic';
 
 // Data-entry fields (required/min/max/default/formatPlaceholder) only make sense for
 // item types that actually take a value -- e.g. an Icon or Button has nothing to validate.
@@ -225,6 +225,8 @@ export function SpecFormModal({
 }) {
   // Create wins if both are set, matching the ternary precedence this replaces.
   const mode = pending ? 'create' : selectedItem && formSource ? 'edit' : null;
+  // A deleted item's form turns read-only, but its draft is still the author's to copy.
+  const fieldsEditable = canMutate && !itemDeleted;
   if (mode == null) return null;
   const onClose = mode === 'create' ? onCancelCreate : onCloseEdit;
   const closeLabel = mode === 'create' ? labels.cancelButton : labels.closeEditorButton;
@@ -262,7 +264,7 @@ export function SpecFormModal({
         </button>
       ) : (
         // Reviewers get no save affordance at all -- same gate as the disabled fields below.
-        canMutate && (
+        fieldsEditable && (
           <button type="submit" form={EDIT_FORM_ID} disabled={savingDetail} className="btn btn-primary">
             {savingDetail ? labels.saving : labels.saveButton}
           </button>
@@ -323,13 +325,14 @@ export function SpecFormModal({
             load={formSource.load}
             logicLoad={formSource.logicLoad}
             itemDeleted={itemDeleted}
+            draftable={canMutate}
             onShowLatest={onShowLatest}
             labels={labels}
             locale={locale}
             specLanguages={specLanguages}
             primaryLanguage={primaryLanguage}
             locPreviewLabels={locPreviewLabels}
-            canMutate={canMutate}
+            canMutate={fieldsEditable}
             selectedItem={selectedItem}
             sections={sections}
             specs={specs}
@@ -377,6 +380,7 @@ function SpecEditForm({
   load,
   logicLoad,
   itemDeleted,
+  draftable,
   onShowLatest,
   sections,
   specs,
@@ -420,6 +424,8 @@ function SpecEditForm({
   /** Re-keys only the logic editor (see OpenedSpec). */
   logicLoad: number;
   itemDeleted: boolean;
+  /** The author could edit this form (false for a reviewer): only then is there a draft to copy. */
+  draftable: boolean;
   onShowLatest: () => void;
   sections: SectionDTO[];
   specs: Record<string, SpecDetailDTO>;
@@ -477,31 +483,36 @@ function SpecEditForm({
   const savedBy = snapshot.stale ? realtime.lastSaveBy(selectedItem.id) : null;
   const nameOf = (name: string) => name || realtimeT('someone');
 
+  // What the author typed in the logic editor, tagged with the editor instance it came from (a
+  // remounted editor starts over from its defaultValue). Tracked from onChange, not read from the
+  // editor's hidden inputs: those are not rendered while it is read-only, which is exactly the
+  // state a deleted item's form is in when its draft gets captured.
+  const logicEditorKey = `${snapshot.key}:${formSpec?.sharedSpec?.id ?? 'none'}:${logicLoad}`;
+  const logicDraft = useRef<{ key: string; texts: LocMap } | null>(null);
+
   // Copies what is in the name/logic fields into the "your draft" box, before anything replaces
-  // them. Reads the elements, not FormData, which skips the disabled fields of a deleted item.
+  // them. Names come from the elements, not FormData, which skips the disabled fields of a deleted item.
   function captureDraft() {
     const form = formRef.current;
-    if (!form) return;
+    if (!draftable || !form) return;
     const read = (name: string) => {
       const el = form.elements.namedItem(name);
       return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : '';
     };
-    const draftLabels = { name: labels.nameLabel, logic: labels.logicLabel };
-    const draft = formatDraft(
-      specLanguages.map((language) => ({ language: specLanguageLabel(language), name: read(`name_${language}`), logic: read(`logic_${language}`) })),
-      draftLabels,
-    );
-    // Only worth a box when the author actually changed something.
-    const loaded = formatDraft(
+    const typedLogic = logicDraft.current?.key === logicEditorKey ? logicDraft.current.texts : null;
+    // A linked item's logic is read-only shared text, never a draft.
+    const loadedLogic = (language: string) => (formSpec?.sharedSpec ? '' : (formSpec?.logic[language] ?? ''));
+    const draft = draftToKeep(
       specLanguages.map((language) => ({
         language: specLanguageLabel(language),
-        name: formItem.itemName[language] ?? '',
-        logic: formSpec?.sharedSpec ? '' : (formSpec?.logic[language] ?? ''),
+        name: read(`name_${language}`),
+        logic: formSpec?.sharedSpec ? '' : (typedLogic?.[language] ?? loadedLogic(language)),
       })),
-      draftLabels,
+      specLanguages.map((language) => ({ language: specLanguageLabel(language), name: formItem.itemName[language] ?? '', logic: loadedLogic(language) })),
+      { name: labels.nameLabel, logic: labels.logicLabel },
     );
     // A later capture with nothing typed keeps the earlier copy.
-    if (draft && draft !== loaded) setDraftCopy(draft);
+    if (draft) setDraftCopy(draft);
   }
 
   function handleShowLatest() {
@@ -848,6 +859,10 @@ function SpecEditForm({
                   namePrefix={formSpec?.sharedSpec ? undefined : 'logic'}
                   defaultValue={formSpec?.logic}
                   readOnly={!canMutate || Boolean(formSpec?.sharedSpec)}
+                  // Stays uncontrolled (no `value`); this only records the draft for captureDraft.
+                  onChange={(texts) => {
+                    logicDraft.current = { key: logicEditorKey, texts };
+                  }}
                   required
                 />
 
