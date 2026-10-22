@@ -474,6 +474,39 @@ describe('realtime server: screen events', () => {
     await publish({ projectId: project.id, screenId: screen.id, kind: 'node.created', actor: { userId: lan.id, via: 'ui' } });
     await a.waitFor(eventIn(room, 'node.created'));
   });
+
+  it('notices a LISTEN connection that stops answering its ping, reconnects and sends resync', async () => {
+    await server.close();
+    let pings = 0;
+    server = await createRealtimeServer({
+      port: 0,
+      db: prisma,
+      nextAuthUrl: NEXTAUTH_URL,
+      basePath: BASE_PATH,
+      databaseUrl: UNIT_TEST_DATABASE_URL,
+      now: () => clock,
+      // The first ping never answers, like a link that died without a RST; later ones are real.
+      listenerLiveness: { pingIntervalMs: 50, pingTimeoutMs: 100, ping: (c) => (++pings === 1 ? new Promise(() => {}) : c.query('SELECT 1')) },
+    });
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id);
+    const lan = await createTestUser({ name: 'Lan' });
+    const room = `screen:${screen.id}`;
+    const a = await connect(await sessionFor(lan.id));
+    a.send({ t: 'join', room });
+    await a.waitFor(screenPresence(room, (ms) => ms.length === 1));
+    expect((await healthz()).status).toBe(200);
+
+    await a.waitFor((m) => m.t === 'resync', 5000);
+    expect(await healthz()).toEqual({ status: 200, body: { ok: true, listening: true } });
+    // The new connection answers its pings, so it stays up: no second resync.
+    const pingsAfterResync = pings;
+    await new Promise((r) => setTimeout(r, 300));
+    expect(pings).toBeGreaterThan(pingsAfterResync);
+    expect(a.messages.filter((m) => m.t === 'resync')).toHaveLength(1);
+    await publish({ projectId: project.id, screenId: screen.id, kind: 'node.created', actor: { userId: lan.id, via: 'ui' } });
+    await a.waitFor(eventIn(room, 'node.created'));
+  });
 });
 
 describe('realtime server: re-authorization', () => {

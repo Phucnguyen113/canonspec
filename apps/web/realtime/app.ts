@@ -19,7 +19,7 @@ import {
   type StoredScreenEvent,
 } from '../src/lib/realtime/protocol';
 import { authenticateUpgrade, loadSessionUser, type RealtimeUser, type SessionDb } from './auth';
-import { startScreenEventListener } from './listener';
+import { startScreenEventListener, type ListenerLiveness } from './listener';
 import { PresenceStore } from './presence-store';
 
 export interface RealtimeDb extends SessionDb, ProjectAccessDb {
@@ -41,6 +41,8 @@ export type RealtimeServerOptions = {
   host?: string;
   /** Postgres URL for the `LISTEN screen_events` connection. */
   databaseUrl: string;
+  /** Overrides the LISTEN connection's liveness ping (every 30 s, 10 s timeout); for tests. */
+  listenerLiveness?: ListenerLiveness;
   /** Clock for presence expiry, session expiry, the message rate window and the name cache. */
   now?: () => number;
 };
@@ -429,6 +431,7 @@ export async function createRealtimeServer(opts: RealtimeServerOptions): Promise
   const address = http.address();
   const port = typeof address === 'object' && address ? address.port : opts.port;
   listener = startScreenEventListener({
+    ...opts.listenerLiveness,
     connectionString: opts.databaseUrl,
     onEvent: (event) => enqueueOutbound(() => fanOut(event)),
     onReconnect: () => enqueueOutbound(resyncAll),
