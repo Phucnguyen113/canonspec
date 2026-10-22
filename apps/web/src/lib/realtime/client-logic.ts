@@ -7,15 +7,37 @@ const BACKOFF_MAX_MS = 30_000;
 export const TOAST_WINDOW_MS = 2000;
 export const REFRESH_DELAY_MS = 300;
 
-/** `NEXT_PUBLIC_REALTIME_URL` holds the ws origin only; the endpoint lives under the app's basePath. */
+/**
+ * `NEXT_PUBLIC_REALTIME_URL` holds the ws origin only; the endpoint lives under the app's basePath.
+ * Anything that is not a ws:// or wss:// origin is treated as "not configured".
+ */
 export function realtimeUrl(origin: string | undefined, basePath: string | undefined): string | undefined {
   if (!origin) return undefined;
-  return `${origin}${basePath ?? ''}/realtime`;
+  const trimmed = origin.replace(/\/+$/, '');
+  if (!/^wss?:\/\/[^/\s]+/i.test(trimmed)) return undefined;
+  return `${trimmed}${basePath ?? ''}/realtime`;
 }
 
 /** Reconnect delay for the given (0-based) failed attempt: 1 s doubling up to 30 s. */
 export function nextBackoff(attempt: number): number {
   return Math.min(BACKOFF_BASE_MS * 2 ** Math.max(0, attempt), BACKOFF_MAX_MS);
+}
+
+export const AUTH_CLOSE_CODE = 4401;
+/** A connection that stays open this long without being dropped counts as stable. */
+export const STABLE_AFTER_MS = 5000;
+
+export type ReconnectDecision = { action: 'stop' } | { action: 'retry'; delayMs: number; attempt: number };
+
+/**
+ * What to do when the socket closes. `attempt` is the number of consecutive failed attempts so far;
+ * it only resets when the connection proved stable (first presence message or STABLE_AFTER_MS open),
+ * not merely on open, because the server can accept the upgrade and then close with 1008.
+ */
+export function decideReconnect(closeCode: number, attempt: number, wasStable: boolean): ReconnectDecision {
+  if (closeCode === AUTH_CLOSE_CODE) return { action: 'stop' };
+  const base = wasStable ? 0 : attempt;
+  return { action: 'retry', delayMs: nextBackoff(base), attempt: base + 1 };
 }
 
 export type ToastSpec =

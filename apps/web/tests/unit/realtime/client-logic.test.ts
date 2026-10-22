@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   coalesceToasts,
   createRefreshScheduler,
+  decideReconnect,
   groupMembersByUser,
   nextBackoff,
   realtimeUrl,
@@ -29,6 +30,16 @@ describe('realtimeUrl', () => {
     expect(realtimeUrl('ws://localhost:3401', '/spec')).toBe('ws://localhost:3401/spec/realtime');
     expect(realtimeUrl('wss://x.io', undefined)).toBe('wss://x.io/realtime');
   });
+  it('strips trailing slashes from the origin', () => {
+    expect(realtimeUrl('ws://h/', '/spec')).toBe('ws://h/spec/realtime');
+    expect(realtimeUrl('ws://h//', undefined)).toBe('ws://h/realtime');
+  });
+  it('rejects origins that are not ws:// or wss://', () => {
+    expect(realtimeUrl('http://h', '')).toBeUndefined();
+    expect(realtimeUrl('localhost:3401', '')).toBeUndefined();
+    expect(realtimeUrl('ws://', '')).toBeUndefined();
+    expect(realtimeUrl('not a url', '')).toBeUndefined();
+  });
   it('is undefined for empty origin', () => {
     expect(realtimeUrl(undefined, '/spec')).toBeUndefined();
     expect(realtimeUrl('', '/spec')).toBeUndefined();
@@ -38,6 +49,24 @@ describe('realtimeUrl', () => {
 describe('nextBackoff', () => {
   it('doubles from 1 s and caps at 30 s', () => {
     expect([0, 1, 2, 3, 4, 5, 6].map(nextBackoff)).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000]);
+  });
+});
+
+describe('decideReconnect', () => {
+  it('backs off 1 s then 2 s when the server drops every connection right after open', () => {
+    const first = decideReconnect(1008, 0, false);
+    expect(first).toEqual({ action: 'retry', delayMs: 1000, attempt: 1 });
+    if (first.action !== 'retry') throw new Error('unreachable');
+    expect(decideReconnect(1008, first.attempt, false)).toEqual({ action: 'retry', delayMs: 2000, attempt: 2 });
+  });
+  it('restarts from 1 s after a connection that proved stable', () => {
+    expect(decideReconnect(1006, 4, true)).toEqual({ action: 'retry', delayMs: 1000, attempt: 1 });
+  });
+  it('stops on 4401', () => {
+    expect(decideReconnect(4401, 0, true)).toEqual({ action: 'stop' });
+  });
+  it.each([1000, 1001, 1006, 1008])('retries on %i', (code) => {
+    expect(decideReconnect(code, 0, false).action).toBe('retry');
   });
 });
 

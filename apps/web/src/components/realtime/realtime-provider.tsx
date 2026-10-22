@@ -5,10 +5,11 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useToast } from '@/components/ui/toast';
 import {
+  STABLE_AFTER_MS,
   TOAST_WINDOW_MS,
   coalesceToasts,
   createRefreshScheduler,
-  nextBackoff,
+  decideReconnect,
   type ToastSpec,
 } from '@/lib/realtime/client-logic';
 import type { ClientMessage, PresenceMember, PresenceState, ScreenEvent, ServerMessage } from '@/lib/realtime/protocol';
@@ -27,7 +28,6 @@ export type RealtimeApi = {
 
 const PING_MS = 15_000;
 const PRESENCE_DEBOUNCE_MS = 150;
-const AUTH_CLOSE = 4401;
 
 const RealtimeContext = createContext<RealtimeApi>({
   status: 'off',
@@ -97,6 +97,9 @@ export function RealtimeProvider({
     let disposed = false;
     let attempt = 0;
     let everOpened = false;
+    let stable = false;
+    let stableTimer: ReturnType<typeof setTimeout> | null = null;
+    const toasts = room.startsWith('screen:');
     let pingTimer: ReturnType<typeof setInterval> | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -139,6 +142,8 @@ export function RealtimeProvider({
 
     const onEvent = (event: ScreenEvent) => {
       scheduler.schedule();
+      // Project rooms only refresh; toasts and "saved by" belong to the screen page.
+      if (!toasts) return;
       if (event.actor.userId === live.current.selfUserId) return;
       if (event.kind === 'node.updated') {
         const at = Date.now();
@@ -156,16 +161,28 @@ export function RealtimeProvider({
     const connect = () => {
       if (disposed) return;
       setStatus(everOpened ? 'reconnecting' : 'connecting');
-      const ws = new WebSocket(url);
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(url);
+      } catch {
+        // A malformed URL must not take the page down, and retrying cannot fix it.
+        setStatus('off');
+        return;
+      }
       socketRef.current = ws;
+      stable = false;
+      const markStable = () => {
+        stable = true;
+        attempt = 0;
+      };
 
       ws.onopen = () => {
-        attempt = 0;
         everOpened = true;
         setStatus('online');
         send({ t: 'join', room });
         if (presenceRef.current && room.startsWith('screen:')) send({ t: 'presence', room, state: presenceRef.current });
         pingTimer = setInterval(() => send({ t: 'ping' }), PING_MS);
+        stableTimer = setTimeout(markStable, STABLE_AFTER_MS);
       };
 
       ws.onmessage = (e) => {
@@ -177,6 +194,7 @@ export function RealtimeProvider({
         }
         if (msg.t === 'presence') {
           if (msg.room !== room) return;
+          markStable();
           if ('members' in msg) setMembers(msg.members);
           else setProjectScreens(msg.screens);
         } else if (msg.t === 'event') {
@@ -190,15 +208,19 @@ export function RealtimeProvider({
         if (socketRef.current === ws) socketRef.current = null;
         if (pingTimer) clearInterval(pingTimer);
         pingTimer = null;
+        if (stableTimer) clearTimeout(stableTimer);
+        stableTimer = null;
         if (disposed) return;
         setMembers([]);
         setProjectScreens({});
-        if (e.code === AUTH_CLOSE) {
+        const decision = decideReconnect(e.code, attempt, stable);
+        if (decision.action === 'stop') {
           setStatus('off');
           return;
         }
+        attempt = decision.attempt;
         setStatus('reconnecting');
-        retryTimer = setTimeout(connect, nextBackoff(attempt++));
+        retryTimer = setTimeout(connect, decision.delayMs);
       };
     };
 
@@ -212,6 +234,7 @@ export function RealtimeProvider({
       setSaves({});
       if (pingTimer) clearInterval(pingTimer);
       if (retryTimer) clearTimeout(retryTimer);
+      if (stableTimer) clearTimeout(stableTimer);
       if (toastTimer) clearTimeout(toastTimer);
       if (presenceTimer.current) clearTimeout(presenceTimer.current);
       presenceTimer.current = null;
