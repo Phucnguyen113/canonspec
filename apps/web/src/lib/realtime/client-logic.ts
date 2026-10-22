@@ -126,6 +126,17 @@ export function groupMembersByUser(members: PresenceMember[], selfUserId: string
   return [...byUser.values()];
 }
 
+/** Who else is on one screen, for the project list: the first `max` people and how many more. */
+export function avatarsForScreen(
+  projectScreens: Record<string, PresenceMember[]>,
+  screenId: string,
+  selfUserId: string,
+  max = 3,
+): { shown: MemberGroup[]; more: number } {
+  const people = groupMembersByUser(projectScreens[screenId] ?? [], selfUserId);
+  return { shown: people.slice(0, max), more: Math.max(0, people.length - max) };
+}
+
 /**
  * Who else is on one item: `editing` people have it open in the editor, `selecting` people only
  * have it selected. One entry per person (editing in any tab wins), never the viewer themself.

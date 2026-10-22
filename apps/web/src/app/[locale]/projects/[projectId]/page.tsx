@@ -8,6 +8,7 @@ import { findDuplicateSpecs } from '@/lib/shared-spec/find-duplicates';
 import { ProgressBar, ScreenList } from '@/components/screen-list';
 import type { ScreenListRow } from '@/lib/screen-list-filter';
 import { withBasePath } from '@/lib/base-path';
+import { ProjectRealtime } from '@/components/realtime/project-realtime';
 import { recordPageView } from '@/lib/usage/record';
 
 type Props = {
@@ -20,7 +21,7 @@ export default async function ScreensPage({ params }: Props) {
 
   // Gate at the data source, not in layout.tsx (a layout does not re-render on client-side
   // navigation). No access to this project is a 404, exactly like a project that does not exist.
-  const { access } = await requireProjectPage(projectId);
+  const { user, access } = await requireProjectPage(projectId);
   await recordPageView('project-detail', { projectId });
 
   const t = await getTranslations('ScreensPage');
@@ -175,7 +176,9 @@ export default async function ScreensPage({ params }: Props) {
       {project.screens.length === 0 ? (
         <p className="empty-state">{t('noScreens')}</p>
       ) : (
-        <ScreenList projectId={project.id} rows={rows} canEdit={canEdit} />
+        <ProjectRealtime projectId={project.id} selfUserId={user.id}>
+          <ScreenList projectId={project.id} rows={rows} canEdit={canEdit} />
+        </ProjectRealtime>
       )}
     </div>
   );

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  avatarsForScreen,
   coalesceToasts,
   createRefreshScheduler,
   decideReconnect,
@@ -257,5 +258,31 @@ describe('draftToKeep', () => {
 
   it('is null when everything was cleared', () => {
     expect(draftToKeep([{ language: 'English', name: '', logic: '' }], loaded, labels)).toBeNull();
+  });
+});
+
+describe('avatarsForScreen', () => {
+  const five = ['a', 'b', 'c', 'd', 'e'].map((u, i) => member(`c${i}`, u));
+
+  it('shows three people and counts the rest', () => {
+    const r = avatarsForScreen({ A: five }, 'A', 'me');
+    expect(r.shown.map((g) => g.userId)).toEqual(['a', 'b', 'c']);
+    expect(r.more).toBe(2);
+  });
+
+  it('leaves out the viewer', () => {
+    const r = avatarsForScreen({ A: [member('c0', 'me'), member('c1', 'a')] }, 'A', 'me');
+    expect(r.shown.map((g) => g.userId)).toEqual(['a']);
+    expect(r.more).toBe(0);
+  });
+
+  it('collapses two tabs of one user', () => {
+    const r = avatarsForScreen({ A: [member('c0', 'a'), member('c1', 'a')] }, 'A', 'me');
+    expect(r.shown).toHaveLength(1);
+    expect(r.more).toBe(0);
+  });
+
+  it('is empty for a screen nobody is on', () => {
+    expect(avatarsForScreen({}, 'A', 'me')).toEqual({ shown: [], more: 0 });
   });
 });
