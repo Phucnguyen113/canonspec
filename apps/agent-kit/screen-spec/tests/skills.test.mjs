@@ -129,3 +129,39 @@ test('spec-drift-guard stops before code, asks with the three options, marks dri
     assert.ok(text.includes(phrase), `spec-drift-guard is missing "${phrase}"`);
   }
 });
+
+test('spec-audit is advisory, skips accepted drift, routes findings through spec-drift-guard', () => {
+  const path = 'skills/spec-audit/SKILL.md';
+  assert.ok(existsSync(new URL(path, kitRoot)), 'spec-audit skill missing');
+  const text = read(path);
+  assert.match(text, /^---\nname: spec-audit\ndescription: Use when/);
+  for (const phrase of [
+    'never blocks',
+    '[spec-drift]',
+    'spec-drift-guard',
+    'spec-driver',
+    'spec-grounding',
+    'listDriftNotes',
+    'audit_spec',
+  ]) {
+    assert.ok(text.includes(phrase), `spec-audit is missing "${phrase}"`);
+  }
+});
+
+test('screen-spec-setup runs the config script, verifies with list_projects, never handles the key', () => {
+  const path = 'skills/screen-spec-setup/SKILL.md';
+  assert.ok(existsSync(new URL(path, kitRoot)), 'screen-spec-setup skill missing');
+  const text = read(path);
+  assert.match(text, /^---\nname: screen-spec-setup\ndescription: Use when/);
+  for (const phrase of [
+    'scripts/config.mjs',
+    'list_projects',
+    'never write the key',
+    'docker compose up',
+    'Settings → API Keys',
+    'written',
+    'skipped',
+  ]) {
+    assert.ok(text.includes(phrase), `screen-spec-setup is missing "${phrase}"`);
+  }
+});
