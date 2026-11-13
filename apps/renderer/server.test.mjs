@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
 import net from 'node:net';
 import { WebSocket, WebSocketServer } from 'ws';
-import { createRendererServer } from './server.mjs';
+import { createRendererServer, installProcessGuards } from './server.mjs';
 
 // Stands in for chromium.launchServer(): a WS server that echoes messages and
 // records the upgrade requests it receives.
@@ -282,4 +282,37 @@ test('only the root path is served', async (t) => {
   ws.on('error', () => {});
   ws.terminate();
   assert.equal(launched.length, 0);
+});
+
+// Playwright's server runs in this process and JSON.parses a page's binding
+// payloads outside any try: a page could otherwise exit the whole renderer.
+test('an uncaught error or rejection ends only the current session; the server keeps serving', async (t) => {
+  const { launch, launched } = fakeLauncher();
+  const { renderer, url } = await startServer({ launch });
+  t.after(() => renderer.close());
+  const proc = new EventEmitter();
+  installProcessGuards(renderer, proc);
+
+  for (const [event, error] of [
+    ['unhandledRejection', new SyntaxError('Unexpected token \'x\', "x" is not valid JSON')],
+    ['uncaughtException', new Error('boom')],
+  ]) {
+    const ws = connect(url);
+    await once(ws, 'open');
+    const ended = closed(ws);
+    proc.emit(event, error);
+    assert.equal((await ended).code, 1011, `${event} ends the session as an internal error`);
+    await waitFor(() => launched.at(-1).exited);
+  }
+
+  // No session: nothing to end, nothing thrown.
+  proc.emit('unhandledRejection', new Error('stray'));
+
+  const next = connect(url);
+  await once(next, 'open');
+  next.send('still serving');
+  assert.equal(await nextMessage(next), 'echo:still serving');
+  assert.equal(launched.length, 3);
+  next.close();
+  await closed(next);
 });

@@ -18,6 +18,10 @@ Chromium on its own host: it only has `playwright-core` and connects here with
   it instead.
 - Each connection is cut after 60 s (close code 1008); its browser is closed
   with it. Closing the client, or the browser exiting, ends the other side.
+- An uncaught error or rejection in the process ends only the session in
+  progress (close code 1011, browser closed) and the server keeps serving.
+  Playwright's server runs in this process and parses a page's binding calls
+  unguarded, so a page must not be able to exit it.
 - The browser has no network of its own: every host name resolves to
   NOTFOUND, and IP literals go to a dead proxy (`127.0.0.1:9`, loopback
   included). The app fulfils allowlisted CDN resources through Playwright

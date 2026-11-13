@@ -1,6 +1,7 @@
 // renderHtmlSections against the real renderer container: screenshots and DOM element data per
 // [data-design] section, with the page's CDN resources fetched by the app (Tailwind, Google Fonts:
 // these tests need the Internet).
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -44,6 +45,16 @@ async function pixelAt(png: Buffer, x: number, y: number): Promise<[number, numb
   const { data, info } = await sharp(png).raw().toBuffer({ resolveWithObject: true });
   const at = (Math.round(y) * info.width + Math.round(x)) * info.channels;
   return [data[at], data[at + 1], data[at + 2]];
+}
+
+/** The renderer container's restart count, or null when docker is not reachable from here. */
+function rendererRestartCount(): number | null {
+  try {
+    const id = execFileSync('docker', ['compose', 'ps', '-q', 'renderer'], { cwd: path.join(__dirname, '..', '..', '..', '..'), encoding: 'utf8' }).trim();
+    return id ? Number(execFileSync('docker', ['inspect', '-f', '{{.RestartCount}}', id], { encoding: 'utf8' }).trim()) : null;
+  } catch {
+    return null;
+  }
 }
 
 const byTag = (elements: HtmlRawElement[], tag: string) => elements.filter((el) => el.tag === tag);
@@ -188,6 +199,34 @@ describe('renderHtmlSections: fail-closed', () => {
     const error = await rejection(renderHtmlSections(html, [{ index: 0, label: 'A', width: 800 }]));
     expect(error.code).toBe('html_rejected');
     expect(error.details?.join('\n')).toMatch(reason);
+  });
+
+  it('leaves no Playwright-internal global for the page to call', async () => {
+    const html = `<section data-design="A"><p id="o">x</p></section><script>
+      document.getElementById('o').textContent = 'globals:' + Object.getOwnPropertyNames(window)
+        .filter((n) => /^__|^__pw|playwright|binding/i.test(n)).join(',') + ':' + typeof window.__playwright__binding__;
+    </script>`;
+    const [section] = await renderHtmlSections(html, [{ index: 0, label: 'A', width: 800 }]);
+    expect(section.elements.find((el) => el.directText.startsWith('globals:'))?.directText).toBe('globals::undefined');
+  });
+
+  it("survives a page calling Playwright's binding with garbage: the renderer stays up for the next render", async () => {
+    // Playwright's server in the renderer JSON.parses what reaches that binding outside any try;
+    // with a binding there, "x" exited the renderer process.
+    const before = rendererRestartCount();
+    const call = (target: string) => `try { ${target}.__playwright__binding__('x'); } catch (e) {}`;
+    const main = `<section data-design="A"><p>x</p></section><script>${call('window')}</script>`;
+    const framed = `<section data-design="A"><p>x</p></section><script>
+      const f = document.createElement('iframe'); document.body.append(f); ${call('f.contentWindow')}
+    </script>`;
+    const [section] = await renderHtmlSections(main, [{ index: 0, label: 'A', width: 800 }]);
+    expect(section.label).toBe('A');
+    const error = await rejection(renderHtmlSections(framed, [{ index: 0, label: 'A', width: 800 }]));
+    expect(error.code).toBe('html_rejected'); // the frame itself trips
+
+    const [next] = await renderHtmlSections('<section data-design="B"><p>fine</p></section>', [{ index: 0, label: 'B', width: 800 }]);
+    expect(next.label).toBe('B');
+    if (before !== null) expect(rendererRestartCount()).toBe(before);
   });
 
   it('goes on without an allowlisted resource that cannot be fetched, with a warning', async () => {

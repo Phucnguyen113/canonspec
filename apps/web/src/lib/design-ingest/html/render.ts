@@ -6,14 +6,19 @@
 //   layer 2  Chromium only in the container (chromium.connect, never launch); the injected CSP;
 //            serviceWorkers blocked, downloads refused; the page's network is only what the
 //            route below fulfils (allowlisted https, fetched here by fetchAllowed).
-//   layer 3  route (anything not data:/blob:/allowlist, any non-GET, any navigation),
-//            routeWebSocket, CSP violations (CDP Log, browser side, so page JS cannot hide them;
-//            plus the DOM event as a second source), popups, downloads, any main-frame
-//            navigation, any child frame, and an in-page script that turns window.open,
-//            WebSocket, EventSource, RTCPeerConnection and serviceWorker.register into trips (they
-//            can act without a request reaching the route). It reports over a raw CDP binding
-//            under a random name with a per-page secret, which page code can neither reach nor
-//            replace (tripwire-script.ts).
+//   layer 3  route (anything not data:/blob:/allowlist, any non-GET, any navigation), CSP
+//            violations (CDP Log, browser side, so page JS cannot hide them; plus the DOM event as
+//            a second source), popups, downloads, any main-frame navigation, any child frame, and
+//            an in-page script that turns window.open, WebSocket, EventSource, RTCPeerConnection
+//            and serviceWorker.register into trips (they can act without a request reaching the
+//            route). It reports over a raw CDP binding under a random name with a per-page
+//            secret, which page code can neither reach nor replace (tripwire-script.ts).
+//
+//            No Playwright exposeBinding/exposeFunction/routeWebSocket anywhere here: each puts a
+//            page-callable `__playwright__binding__` in every frame, and the Playwright server in
+//            the renderer JSON.parses whatever is passed to it outside any try -- one bad call
+//            from the page would crash the renderer. WebSockets are blocked without it: the
+//            tripwire's constructor lock, CSP connect-src 'none' and the browser's lack of DNS.
 //   layer 4  one render at a time (runRenderExclusive); the whole pass races `timeoutMs`, and on
 //            timeout the connection is dropped so the renderer kills the browser; section size.
 //   layer 5  the collector runs in an isolated world, refuses a page whose scripts added, removed,
@@ -252,10 +257,6 @@ class RenderPass {
         else this.trip(`request to ${url}: ${error instanceof FetchRefused ? error.reason : 'refused'}`);
         await route.abort().catch(ignore);
       }
-    });
-    await context.routeWebSocket('**', (ws) => {
-      this.trip(`WebSocket to ${ws.url()}`);
-      void ws.close().catch(() => {});
     });
   }
 

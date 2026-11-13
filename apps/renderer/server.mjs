@@ -277,6 +277,14 @@ export function createRendererServer({
         });
       });
     },
+    /** Something threw outside every handler. In practice that is Playwright's
+     * in-process server choking on what a page sent it (it JSON.parses binding
+     * payloads outside any try). With one session at a time it can only belong
+     * to the session in progress: that one ends, the server keeps serving. */
+    failCurrentSession(err) {
+      log('internal-error', { error: String(err?.message ?? err).split('\n')[0].slice(0, 500) });
+      current?.end('internal error', ERROR_CODE);
+    },
     async close() {
       const pending = current?.done;
       current?.end('server shutting down');
@@ -288,6 +296,13 @@ export function createRendererServer({
   };
 }
 
+/** Keeps the process alive through an uncaught error or rejection, failing only
+ * the current session (see failCurrentSession). `proc` is injectable for tests. */
+export function installProcessGuards(renderer, proc = process) {
+  proc.on('uncaughtException', (err) => renderer.failCurrentSession(err));
+  proc.on('unhandledRejection', (err) => renderer.failCurrentSession(err));
+}
+
 function positiveInt(value, fallback) {
   const n = Number(value);
   return Number.isInteger(n) && n > 0 ? n : fallback;
@@ -297,6 +312,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const renderer = createRendererServer({
     sessionTimeoutMs: positiveInt(process.env.RENDERER_SESSION_TIMEOUT_MS, DEFAULT_SESSION_TIMEOUT_MS),
   });
+  installProcessGuards(renderer);
   const { port } = await renderer.listen(positiveInt(process.env.PORT, DEFAULT_PORT), '0.0.0.0');
   log('listening', { port });
   const shutdown = () => renderer.close().then(() => process.exit(0));
