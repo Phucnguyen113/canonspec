@@ -1,0 +1,57 @@
+---
+name: spec-grounding
+description: Use when brainstorming or planning work that touches one or more screens in a repository with a .screen-spec.json file
+---
+
+# Spec Grounding
+
+## Overview
+
+Before brainstorming or planning for a screen, read what the screen spec already decides, ask only about what it leaves open, and record new answers back into Screen-spec. Operation names and write rules come from **superpowers:spec-driver**; this skill decides *when* to use them and does not repeat the rules.
+
+## 1. Opt-in and connection check
+
+Run spec-driver's connection check first. No `.screen-spec.json` → do nothing; return to the calling skill as plain superpowers. Not connected → spec-driver's one warning, then continue without spec (the plan says "not checked against spec").
+
+## 2. Resolve the screens
+
+- Screen named → find it with `listScreens`.
+- Not named → infer it from the code being changed, the route, the component, or UI text, and match against `listScreens`. Ask the developer only if inference fails.
+- Search every project listed in `.screen-spec.json`, not just the first.
+- No matching screen → the screen does not exist yet (see step 4).
+
+## 3. Screen has a spec
+
+`readScreenSpec` (items and design image) and `screenState`. Summarize the decided points to the developer, and do not ask again about anything the spec already decides. Interview only the gaps the task needs: errors, permissions, edge cases, empty and loading states, and similar. Record the answers as in step 4.
+
+## 4. Screen missing or spec thin
+
+Thin = the spec says nothing about the behavior this task touches. Interview the developer, then record the answers:
+
+- Screen in `draft` → `writeSpecItem`: new items unanchored, in a fitting section; a rule with no place on the design gets `specScope: "screen"`.
+- Screen absent → `create_screen`, then write the items.
+- Write in the project's source language; never translate existing text. Other languages the project requires: follow spec-driver.
+
+## 5. Locked screens and shared specs
+
+- Screen in `review` or `approved` → do not write. A gap or conflict becomes a `noteDrift` comment on the related item, and a **risk assumption** in the design doc and plan.
+- Item linked to a shared spec → never edit it, on any screen; comment with `noteDrift`.
+
+## 6. What goes in the design doc
+
+- Per screen: its code and project, its state, and a pointer to it. Do not copy spec content into the design doc; the spec stays the source.
+- Answers recorded in Screen-spec, and risk assumptions from step 5.
+- Parts that belong to no screen (cross-screen logic, APIs, batch jobs, technical decisions) stay in the design doc, linking to the screens they affect.
+
+## 7. Screen has no design
+
+A design can come from `figma`, `html` or `image`; any of them counts. A screen with none → offer **superpowers:spec-design** (only if spec-driver's feature detection found `createDesign`). The developer decides.
+
+## Red flags
+
+| Thought | Reality |
+|---|---|
+| "I'll confirm the spec's rules with them to be safe" | It is decided. Summarize it; do not ask again. |
+| "This approved screen is missing a rule, I'll add it" | Comment and record a risk assumption. Locked screens are comment-only. |
+| "I'll paste the spec into the design doc for context" | Point to the screen. Copies go stale. |
+| "I'll tidy the wording of this existing item while I'm here" | Never rewrite or translate existing text. Add only what is missing. |

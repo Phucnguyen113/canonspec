@@ -88,3 +88,14 @@ test('using-superpowers has exactly one conditional screen-spec block', () => {
     block.includes('If the repository has no .screen-spec.json, ignore this block entirely.'),
   );
 });
+
+test('spec-grounding uses spec-driver and encodes the grounding rules', () => {
+  const path = 'skills/spec-grounding/SKILL.md';
+  assert.ok(existsSync(new URL(path, kitRoot)), 'spec-grounding skill missing');
+  const text = read(path);
+  assert.match(text, /^---\nname: spec-grounding\ndescription: Use when/);
+  assert.ok(text.includes('spec-driver'), 'spec-grounding must defer to spec-driver');
+  for (const phrase of ['do not ask again', 'shared spec', 'review', 'approved', 'create_screen', 'specScope']) {
+    assert.ok(text.includes(phrase), `spec-grounding is missing "${phrase}"`);
+  }
+});
