@@ -169,6 +169,11 @@ You MUST complete each phase before proceeding to the next.
 
 **Fix the root cause, not the symptom:**
 
+<!-- screen-spec:begin -->
+In a repository with .screen-spec.json:
+- Before fixing a bug on a screen, compare the expected result with the screen's spec through superpowers:spec-drift-guard. The bug report's "expected" can itself differ from the spec.
+- A drift goes to your human partner as spec-drift-guard's three options before you write the failing test; the test asserts the behavior they choose.
+<!-- screen-spec:end -->
 1. **Create Failing Test Case**
    - Simplest possible reproduction
    - Automated test if possible

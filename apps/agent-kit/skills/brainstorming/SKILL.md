@@ -49,6 +49,12 @@ parts work today and what this change would touch. Never ask what the
 project or their context already answers, or reopen what they've
 already decided.
 
+<!-- screen-spec:begin -->
+In a repository with .screen-spec.json:
+- Before you ask anything about a screen, run superpowers:spec-grounding for it. Never ask what its spec already answers.
+- Screen decisions (fields, rules, states, messages, behavior) go to Screen-spec through spec-grounding, not into the design doc. The design doc keeps only the parts that belong to no screen, and links to the screens it touches.
+- When your human partner approves a mockup of a screen, offer superpowers:spec-design to push it as that screen's design. They decide.
+<!-- screen-spec:end -->
 ## Your First Message
 
 Move the work forward, with one of these:

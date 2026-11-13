@@ -206,6 +206,11 @@ read its output, and compare. Three outcomes:
 Commit as the plan's commit steps say. A task that spans several commits
 is fine; BASE is what the review range is cut from, never `HEAD~1`.
 
+<!-- screen-spec:begin -->
+In a repository with .screen-spec.json:
+- Before a step changes how a screen behaves, run superpowers:spec-drift-guard for that change, before editing code.
+- A drift it finds is a stop besides the four above: show its block to your human partner and wait for their choice. Never rule on it yourself; ledger their answer, not a Ruling.
+<!-- screen-spec:end -->
 ### 3. The completion contract
 
 Before a task's ledger line, all of the following are true, with evidence

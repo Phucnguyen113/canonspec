@@ -234,6 +234,11 @@ and fix-round diffs need it.
   fix-loop rounds 1-3 resume this agent.
 - Never dispatch multiple implementation subagents in parallel (conflicts).
 
+<!-- screen-spec:begin -->
+In a repository with .screen-spec.json:
+- When a task changes how a screen behaves, add to its dispatch: run superpowers:spec-drift-guard before editing code for that change; on a drift, stop and return the drift block unanswered with status NEEDS_CONTEXT.
+- An implementer that returns a drift block: relay the block verbatim to your human partner, wait for their choice, and pass their answer back to that implementer. Never answer the block yourself or rule on it; it is a stop besides the four above.
+<!-- screen-spec:end -->
 Template: [implementer-prompt.md](implementer-prompt.md)
 
 ### 2. Handle the report

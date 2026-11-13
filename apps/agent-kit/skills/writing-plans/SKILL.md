@@ -137,6 +137,12 @@ git commit -m "feat: add specific feature"
 ```
 ````
 
+<!-- screen-spec:begin -->
+In a repository with .screen-spec.json:
+- Read each screen in scope live with superpowers:spec-driver's `readScreenSpec` (it includes the acceptance criteria), after superpowers:spec-grounding if this session has not grounded it yet.
+- Every task that touches a screen names the screen (code and name) and the spec items and AC it implements, next to its Files. A task that must change behavior the spec states otherwise says so, so the executor runs superpowers:spec-drift-guard on it.
+- Self-review adds one check: every spec item and AC of the screens in scope is implemented by a task or marked out of scope.
+<!-- screen-spec:end -->
 ## What a Step Contains
 
 A step is done when the implementer can write exactly one reasonable thing

@@ -35,6 +35,11 @@ BEFORE claiming any status or expressing satisfaction:
 Skip any step = lying, not verifying
 ```
 
+<!-- screen-spec:begin -->
+In a repository with .screen-spec.json:
+- Before claiming work that touched a screen is complete, run superpowers:spec-audit on the screens it touched, and state its result (or why it was skipped) with your claim.
+- The audit is advisory: it never blocks the claim, and its findings go to your human partner through superpowers:spec-drift-guard. Never decide them yourself.
+<!-- screen-spec:end -->
 ## Common Failures
 
 | Claim | Requires | Not Sufficient |

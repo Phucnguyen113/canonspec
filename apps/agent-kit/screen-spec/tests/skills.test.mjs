@@ -215,3 +215,32 @@ test('spec-design html-design-rules reference holds the server limits and item t
   for (const t of types) assert.ok(text.includes(`\`${t}\``), `html-design-rules is missing item type ${t}`);
   assert.ok(!/cdnjs|jsdelivr|unpkg/i.test(text), 'html-design-rules must not hard-code the CDN allowlist');
 });
+
+test('upstream workflow skills each carry one conditional screen-spec block naming the right skill', () => {
+  const expected = {
+    brainstorming: ['spec-grounding', 'spec-design'],
+    'writing-plans': ['readScreenSpec'],
+    'executing-plans': ['spec-drift-guard'],
+    'subagent-driven-development': ['spec-drift-guard'],
+    'systematic-debugging': ['spec-drift-guard'],
+    'verification-before-completion': ['spec-audit'],
+    'requesting-code-review': ['spec-audit'],
+    'finishing-a-development-branch': ['spec-audit'],
+  };
+  const begin = '<!-- screen-spec:begin -->';
+  const end = '<!-- screen-spec:end -->';
+  for (const [skill, names] of Object.entries(expected)) {
+    const file = `skills/${skill}/SKILL.md`;
+    const text = read(file);
+    assert.equal(text.split(begin).length - 1, 1, `${file}: expected exactly one begin marker`);
+    assert.equal(text.split(end).length - 1, 1, `${file}: expected exactly one end marker`);
+    const start = text.indexOf(begin) + begin.length;
+    const stop = text.indexOf(end);
+    assert.ok(stop > start, `${file}: end marker precedes begin marker`);
+    const lines = text.slice(start, stop).split('\n').filter((l) => l.trim() !== '');
+    assert.equal(lines[0], 'In a repository with .screen-spec.json:', `${file}: block must open with the opt-in line`);
+    for (const name of names) {
+      assert.ok(lines.join('\n').includes(name), `${file}: block does not name ${name}`);
+    }
+  }
+});
