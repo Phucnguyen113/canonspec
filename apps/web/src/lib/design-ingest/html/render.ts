@@ -20,7 +20,9 @@
 //            from the page would crash the renderer. WebSockets are blocked without it: the
 //            tripwire's constructor lock, CSP connect-src 'none' and the browser's lack of DNS.
 //   layer 4  one render at a time (runRenderExclusive); the whole pass races `timeoutMs`, and on
-//            timeout the connection is dropped so the renderer kills the browser; section size.
+//            timeout the connection is dropped so the renderer kills the browser; section size;
+//            the CDN fetches of one render share a budget (fetch-budget.ts: concurrency,
+//            request count, total bytes -- passing the count or bytes is a trip).
 //   layer 5  the collector runs in an isolated world, refuses a page whose scripts added, removed,
 //            relabelled or nested [data-design] sections, and its output is validated with zod;
 //            one element/character budget and one screenshot budget (device pixels, PNG bytes)
@@ -39,6 +41,7 @@ import { COLLECTOR_SOURCE, type CollectInput } from './collect';
 import { htmlDesignConfig } from './config';
 import { buildCsp, injectCsp } from './csp';
 import { FetchRefused, fetchAllowed } from './fetch-allowed';
+import { FetchBudget } from './fetch-budget';
 import {
   HTML_DEVICE_SCALE,
   HTML_MAX_DEPTH,
@@ -80,6 +83,8 @@ export interface RenderOptions {
   /** An allowlisted resource that could not be fetched (timeout, size, network): the render
    * goes on without it. */
   onWarning: (message: string) => void;
+  /** What fetchAllowed fetches with; tests pass a stub CDN. */
+  fetchImpl: typeof fetch;
 }
 
 const CONNECT_TIMEOUT_MS = 5000;
@@ -106,6 +111,7 @@ export async function renderHtmlSections(
     wsUrl: opts.wsUrl ?? config.rendererWsUrl,
     timeoutMs: opts.timeoutMs ?? config.timeoutMs,
     onWarning: opts.onWarning ?? (() => {}),
+    fetchImpl: opts.fetchImpl ?? fetch,
   };
   return runRenderExclusive(() => renderPass(html, sections, options));
 }
@@ -151,6 +157,7 @@ class RenderPass {
   private elementBudget = HTML_MAX_RENDER_ELEMENTS;
   private charBudget = HTML_MAX_RENDER_CHARS;
   private readonly screenshots = new ScreenshotBudget();
+  private readonly fetches = new FetchBudget();
 
   constructor(private readonly options: RenderOptions) {
     this.tripped = new Promise<never>((_, reject) => {
@@ -249,10 +256,23 @@ class RenderPass {
         this.trip(`navigation to ${url}`);
         return route.abort().catch(ignore);
       }
+      if (!this.fetches.chargeRequest()) {
+        this.trip(FetchBudget.reason('requests'));
+        return route.abort().catch(ignore);
+      }
       try {
-        const fetched = await fetchAllowed(url, this.options.allowedHosts);
+        const fetched = await this.fetches.limit(() => {
+          // A trip while this request waited for a slot: the render is over, fetch nothing more.
+          if (this.reasons.length > 0) throw new Error('render already rejected');
+          return fetchAllowed(url, this.options.allowedHosts, this.options.fetchImpl);
+        });
+        if (!this.fetches.chargeBytes(fetched.body.length)) {
+          this.trip(FetchBudget.reason('bytes'));
+          return route.abort().catch(ignore);
+        }
         await route.fulfill({ status: fetched.status, headers: fetched.headers, body: fetched.body }).catch(ignore);
       } catch (error) {
+        if (this.reasons.length > 0 && !(error instanceof FetchRefused)) return route.abort().catch(ignore);
         if (error instanceof FetchRefused && error.kind === 'transient') this.options.onWarning(`Could not load ${url.slice(0, 200)}: ${error.reason}`);
         else this.trip(`request to ${url}: ${error instanceof FetchRefused ? error.reason : 'refused'}`);
         await route.abort().catch(ignore);

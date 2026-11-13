@@ -39,3 +39,8 @@ export const RENDER_QUEUE_MAX_WAITING = 3;
 export const FETCH_MAX_BYTES = 5 * 1024 * 1024;
 export const FETCH_TIMEOUT_MS = 5000;
 export const FETCH_MAX_REDIRECTS = 3;
+/** One render's CDN fetches together (spec §4 layer 4): at most this many at a time, this many
+ * requests and this many body bytes in all. Passing the count or the bytes rejects the render. */
+export const HTML_FETCH_MAX_CONCURRENT = 6;
+export const HTML_FETCH_MAX_REQUESTS = 200;
+export const HTML_FETCH_MAX_TOTAL_BYTES = 32 * 1024 * 1024;

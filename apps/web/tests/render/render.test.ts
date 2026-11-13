@@ -9,7 +9,11 @@ import { describe, expect, it } from 'vitest';
 import type { HtmlRawElement } from '@screen-spec/shared';
 import { IngestError } from '@/lib/design-ingest/errors';
 import {
+  FETCH_MAX_BYTES,
   HTML_DEVICE_SCALE,
+  HTML_FETCH_MAX_CONCURRENT,
+  HTML_FETCH_MAX_REQUESTS,
+  HTML_FETCH_MAX_TOTAL_BYTES,
   HTML_MAX_RENDER_CHARS,
   HTML_MAX_RENDER_DEVICE_PIXELS,
   HTML_MAX_RENDER_ELEMENTS,
@@ -240,6 +244,55 @@ describe('renderHtmlSections: fail-closed', () => {
     });
     expect(section.label).toBe('A');
     expect(warnings).toEqual([expect.stringContaining(`https://${host}/logo.png`)]);
+  });
+
+  describe('fetch budget per render (stubbed CDN: the page is real, the fetches are not)', () => {
+    // A stub, not the real CDN: 200+ real requests per run would be slow and could get the test
+    // rate limited by the CDN. The page, the route interception and the budget are all real.
+    const PNG_1PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const images = (count: number) =>
+      `<section data-design="A">${Array.from({ length: count }, (_, i) => `<img src="https://cdn.jsdelivr.net/x.png?i=${i}" alt="" width="1" height="1">`).join('')}<p>x</p></section>`;
+    function stubFetch(body: Buffer, delayMs = 0) {
+      const stats = { calls: 0, inFlight: 0, maxInFlight: 0 };
+      const fetchImpl = (async () => {
+        stats.calls++;
+        stats.inFlight++;
+        stats.maxInFlight = Math.max(stats.maxInFlight, stats.inFlight);
+        try {
+          if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+          return new Response(new Uint8Array(body), { status: 200, headers: { 'content-type': 'image/png' } });
+        } finally {
+          stats.inFlight--;
+        }
+      }) as typeof fetch;
+      return { fetchImpl, stats };
+    }
+
+    it(`fetches at most ${HTML_FETCH_MAX_CONCURRENT} resources at a time and renders a page within budget`, async () => {
+      const { fetchImpl, stats } = stubFetch(PNG_1PX, 50);
+      const [section] = await renderHtmlSections(images(30), [{ index: 0, label: 'A', width: 800 }], { fetchImpl });
+      expect(section.label).toBe('A');
+      expect(stats.calls).toBe(30);
+      expect(stats.maxInFlight).toBeGreaterThan(1);
+      expect(stats.maxInFlight).toBeLessThanOrEqual(HTML_FETCH_MAX_CONCURRENT);
+    });
+
+    it(`rejects a page with more than ${HTML_FETCH_MAX_REQUESTS} external requests`, async () => {
+      const { fetchImpl, stats } = stubFetch(PNG_1PX);
+      const error = await rejection(renderHtmlSections(images(HTML_FETCH_MAX_REQUESTS + 1), [{ index: 0, label: 'A', width: 800 }], { fetchImpl }));
+      expect(error.code).toBe('html_rejected');
+      expect(error.details?.join('\n')).toMatch(/too many or too large external resources/);
+      expect(stats.calls).toBeLessThanOrEqual(HTML_FETCH_MAX_REQUESTS);
+    });
+
+    it(`rejects a page whose external resources pass ${HTML_FETCH_MAX_TOTAL_BYTES} bytes in all`, async () => {
+      // Each one is within the per-resource cap; together they are not.
+      const count = Math.floor(HTML_FETCH_MAX_TOTAL_BYTES / FETCH_MAX_BYTES) + 1;
+      const { fetchImpl } = stubFetch(Buffer.alloc(FETCH_MAX_BYTES));
+      const error = await rejection(renderHtmlSections(images(count), [{ index: 0, label: 'A', width: 800 }], { fetchImpl }));
+      expect(error.code).toBe('html_rejected');
+      expect(error.details?.join('\n')).toMatch(/too many or too large external resources/);
+    });
   });
 
   it('rejects sections that page scripts nest into each other (the file passes the static scan)', async () => {
