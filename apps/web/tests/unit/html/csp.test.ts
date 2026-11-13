@@ -40,9 +40,16 @@ describe('injectCsp', () => {
     expect(out).toBe(`<!DOCTYPE html>${META}\n<html><head><title>T</title></head></html>`);
   });
 
-  it('finds a doctype behind a BOM and whitespace', () => {
-    const html = '\uFEFF \n<!doctype html><html></html>';
-    expect(injectCsp(html, csp)).toBe(`\uFEFF \n<!doctype html>${META}<html></html>`);
+  it('finds a doctype behind whitespace', () => {
+    const html = ' \t\n\f\r<!doctype html><html></html>';
+    expect(injectCsp(html, csp)).toBe(` \t\n\f\r<!doctype html>${META}<html></html>`);
+  });
+
+  it('puts the meta before a U+FEFF: in a decoded string it is text, not whitespace', () => {
+    // A second BOM survives decoding; the tree builder treats it as body text (and quirks mode),
+    // so a meta placed after it would land in <body> and be ignored.
+    const html = '\uFEFF<!doctype html><html></html>';
+    expect(injectCsp(html, csp)).toBe(`${META}${html}`);
   });
 
   it('puts the meta first when anything else, even a comment, precedes the doctype', () => {
@@ -104,6 +111,9 @@ describe('injectCsp: the parsed result', () => {
     ['<!--> then <xmp>', '<!--><xmp><!-- --><!doctype html></xmp><script>evil()</script>'],
     ['--!> closing a comment', '<!-- a --!><p>x</p><!-- --><!doctype html><script>evil()</script>'],
     ['a comment before the doctype', '<!-- made by a tool --><!doctype html><script>go()</script>'],
+    ['a U+FEFF before the doctype', '\uFEFF<!doctype html><script>evil()</script>'],
+    ['a U+FEFF and whitespace before the doctype', '\uFEFF \n<!doctype html><script>evil()</script>'],
+    ['whitespace before the doctype', ' \n\t<!doctype html><script>go()</script>'],
   ])('%s: the CSP meta is in <head>, before every other element', (_what, html) => {
     const document = parse(injectCsp(html, policy));
     const elements = elementsInOrder(document).filter((el) => el.tagName !== 'html' && el.tagName !== 'head');

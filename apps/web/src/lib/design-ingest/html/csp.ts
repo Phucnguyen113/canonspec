@@ -27,8 +27,8 @@ export function buildCsp(allowedHosts: readonly string[]): string {
   ].join('; ');
 }
 
-/** Puts the CSP <meta> right after a doctype that opens the page (behind only a BOM and
- * whitespace), so the page keeps its standards mode; otherwise at the very start. Either way it
+/** Puts the CSP <meta> right after a doctype that opens the page (behind only HTML whitespace),
+ * so the page keeps its standards mode; otherwise at the very start. Either way it
  * precedes every element that could load something, and the parser places it in <head>.
  * Nothing else is skipped: the tokenizer ends comments in ways a simple scan gets wrong (`<!-->`,
  * `<!--->`, `--!>`), and a scan that misjudges one would put the meta after attacker content. A
@@ -39,9 +39,11 @@ export function injectCsp(html: string, csp: string): string {
   return html.slice(0, at) + meta + html.slice(at);
 }
 
-/** Index just past a `<!doctype …>` behind an optional BOM and whitespace, or 0. */
+/** Index just past a `<!doctype …>` behind HTML whitespace only, or 0. Not behind a U+FEFF: in a
+ * decoded string the tree builder takes it as body text, so a meta after it would land in <body>
+ * (ignored). The decoder strips one BOM; a second one only costs standards mode here. */
 function afterDoctype(html: string): number {
-  const doctype = /\uFEFF?[\t\n\f\r ]*<!doctype\b[^>]*>/iy;
+  const doctype = /[\t\n\f\r ]*<!doctype\b[^>]*>/iy;
   return doctype.test(html) ? doctype.lastIndex : 0;
 }
 
