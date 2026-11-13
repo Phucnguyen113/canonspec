@@ -205,3 +205,8 @@ test('credit suffix is separated by a sentence end', () => {
   assert.equal(creditDescription(''), S);
   assert.equal(creditDescription(`Does things. ${S}`), `Does things. ${S}`);
 });
+
+test('Claude manifests carry no version, so each commit is a new plugin version', () => {
+  assert.equal(json('.claude-plugin/plugin.json').version, undefined);
+  for (const p of json('.claude-plugin/marketplace.json').plugins) assert.equal(p.version, undefined);
+});
