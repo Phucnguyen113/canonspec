@@ -4,7 +4,7 @@ import Image from 'next/image';
 import { RowMenu } from '@/components/ui/row-menu';
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import type { DriftReport, UiLocale } from '@screen-spec/shared';
+import type { DesignSource, DriftReport, UiLocale } from '@screen-spec/shared';
 import { getIncomingRefs } from '@/lib/actions/spec-refs';
 import { formatIncomingRefsWarning } from '@/lib/spec-ref-warning';
 import { deleteDesign, moveDesign, updateDesignLabel } from '@/lib/actions/designs';
@@ -19,6 +19,7 @@ export interface DesignRow {
   label: string;
   order: number;
   backgroundImage: string;
+  source: DesignSource;
   candidateCount: number;
   anchoredCount: number;
   // False unless the design came from Figma (source figma) and has a snapshot to diff against; also hides "Update from Figma".
@@ -62,6 +63,8 @@ type Labels = {
   resyncConfirmButton: string;
   resyncCancelButton: string;
   resyncResultSummary: string; // "{bboxUpdated}" / "{rematched}" / "{stale}"
+  sourceHtml: string;
+  sourceImage: string;
 };
 
 function driftTotal(summary: DriftSummary): number {
@@ -322,6 +325,11 @@ export function DesignManager({
                     <p className="truncate font-medium text-ink">{design.label}</p>
                   )}
                   <p className="text-xs text-ink-muted">
+                    {design.source !== 'figma' && (
+                      <>
+                        <span className="tag tag-neutral">{design.source === 'html' ? labels.sourceHtml : labels.sourceImage}</span>{' '}
+                      </>
+                    )}
                     {labels.candidatesColumn}: <span className="tabular-nums">{design.candidateCount}</span> &middot;{' '}
                     {labels.anchoredColumn}: <span className="tabular-nums">{design.anchoredCount}</span>
                   </p>

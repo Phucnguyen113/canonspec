@@ -292,7 +292,7 @@
   "ImportPage": {
     "title": "Design",
     "backToScreens": "Quay lại danh sách màn hình",
-    "addDesignHeading": "Thêm design từ Figma",
+    "addDesignHeading": "Thêm design",
     "goToCurateLink": "Đi tới Curate",
     "needsToken": "Bạn cần lưu Figma access token trước khi nhập.",
     "needsTokenLink": "Lưu token ngay",
@@ -1154,5 +1154,56 @@
     "errGeneric": "Không lưu được. Thử lại.",
     "reorderHint": "Bỏ lọc để đổi thứ tự",
     "targetSearch": "Tìm quy tắc hoặc item"
+  },
+  "DesignSource": {
+    "tabFigma": "Figma",
+    "tabHtml": "HTML",
+    "tabImage": "Ảnh",
+    "sourceHtml": "HTML",
+    "sourceImage": "Ảnh",
+    "html": {
+      "fileLabel": "File HTML",
+      "fileHint": "Một file .html độc lập, tối đa 5 MB. Đánh dấu mỗi thiết kế bằng data-design=\"Tên\" (có thể thêm data-width).",
+      "widthLabel": "Khổ rộng trang",
+      "widthDesktop": "Desktop 1440",
+      "widthMobile": "Di động 390",
+      "widthCustom": "Tuỳ chỉnh",
+      "widthCustomLabel": "Khổ rộng px (320-2560)",
+      "widthInvalid": "Khổ rộng phải là số nguyên từ 320 đến 2560.",
+      "analyze": "Phân tích",
+      "analyzing": "Đang phân tích...",
+      "foundHeading": "Tìm thấy {count} thiết kế",
+      "wholePageNote": "Không có section data-design -- cả trang sẽ thành một thiết kế.",
+      "sectionWidth": "{width}px (data-width)",
+      "sectionDefaultWidth": "{width}px (khổ đã chọn)",
+      "noneSelected": "Chọn ít nhất một thiết kế.",
+      "warningsHeading": "Cảnh báo",
+      "create": "Tạo thiết kế",
+      "creating": "Đang render...",
+      "violationsHeading": "Không thể nhập file này. Sửa các điểm sau rồi tải lại:",
+      "violationLine": "Dòng {line}",
+      "createdHeading": "Đã tạo thiết kế",
+      "candidates": "{count} gợi ý",
+      "noSuggestions": "Không có gợi ý -- hãy gắn neo bằng cách kéo khung trên thiết kế.",
+      "goToCurate": "Đến màn curate"
+    },
+    "image": {
+      "fileLabel": "File ảnh",
+      "fileHint": "PNG hoặc JPEG, tối đa 10 MB.",
+      "labelLabel": "Tên thiết kế (tuỳ chọn)",
+      "upload": "Tải lên",
+      "uploading": "Đang tải lên...",
+      "done": "Đã thêm thiết kế ({width} x {height}).",
+      "noSuggestions": "Ảnh không có gợi ý -- hãy gắn neo bằng cách kéo khung trên thiết kế.",
+      "goToCurate": "Đến màn curate"
+    },
+    "errors": {
+      "errorLocked": "Màn này đã được duyệt và bị khoá. Mở lại màn trước khi thêm thiết kế.",
+      "errorRetry": "Quá nhiều yêu cầu. Thử lại sau {seconds} giây.",
+      "errorRendererUnavailable": "Bộ render thiết kế hiện không khả dụng. Thử lại sau.",
+      "errorRendererBusy": "Bộ render thiết kế đang bận. Thử lại sau giây lát.",
+      "errorTooLarge": "File quá lớn.",
+      "errorGeneric": "Đã xảy ra lỗi. Hãy thử lại."
+    }
   }
 }

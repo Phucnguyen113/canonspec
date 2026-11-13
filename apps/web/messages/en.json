@@ -292,7 +292,7 @@
   "ImportPage": {
     "title": "Designs",
     "backToScreens": "Back to screens",
-    "addDesignHeading": "Add a design from Figma",
+    "addDesignHeading": "Add a design",
     "goToCurateLink": "Go to Curate",
     "needsToken": "Save a Figma access token before importing.",
     "needsTokenLink": "Save token now",
@@ -1154,5 +1154,56 @@
     "errGeneric": "Could not save. Try again.",
     "reorderHint": "Clear filters to reorder",
     "targetSearch": "Search rules or items"
+  },
+  "DesignSource": {
+    "tabFigma": "Figma",
+    "tabHtml": "HTML",
+    "tabImage": "Image",
+    "sourceHtml": "HTML",
+    "sourceImage": "Image",
+    "html": {
+      "fileLabel": "HTML file",
+      "fileHint": "One self-contained .html file, up to 5 MB. Mark each design with data-design=\"Name\" (optional data-width).",
+      "widthLabel": "Page width",
+      "widthDesktop": "Desktop 1440",
+      "widthMobile": "Mobile 390",
+      "widthCustom": "Custom",
+      "widthCustomLabel": "Width in px (320-2560)",
+      "widthInvalid": "Width must be a whole number from 320 to 2560.",
+      "analyze": "Analyze",
+      "analyzing": "Analyzing...",
+      "foundHeading": "Found {count} design(s)",
+      "wholePageNote": "No data-design sections found -- the whole page becomes one design.",
+      "sectionWidth": "{width}px (data-width)",
+      "sectionDefaultWidth": "{width}px (selected width)",
+      "noneSelected": "Select at least one design.",
+      "warningsHeading": "Warnings",
+      "create": "Create designs",
+      "creating": "Rendering...",
+      "violationsHeading": "This file can't be imported. Fix these and upload it again:",
+      "violationLine": "Line {line}",
+      "createdHeading": "Designs created",
+      "candidates": "{count} suggestion(s)",
+      "noSuggestions": "No suggestions found -- anchor items by dragging a box on the design.",
+      "goToCurate": "Go to curate"
+    },
+    "image": {
+      "fileLabel": "Image file",
+      "fileHint": "PNG or JPEG, up to 10 MB.",
+      "labelLabel": "Design name (optional)",
+      "upload": "Upload",
+      "uploading": "Uploading...",
+      "done": "Design added ({width} x {height}).",
+      "noSuggestions": "No suggestions for an image -- anchor items by dragging a box on the design.",
+      "goToCurate": "Go to curate"
+    },
+    "errors": {
+      "errorLocked": "This screen is approved and locked. Reopen it before adding designs.",
+      "errorRetry": "Too many requests. Try again in {seconds} seconds.",
+      "errorRendererUnavailable": "The design renderer is unavailable. Try again later.",
+      "errorRendererBusy": "The design renderer is busy. Try again in a moment.",
+      "errorTooLarge": "The file is too large.",
+      "errorGeneric": "Something went wrong. Try again."
+    }
   }
 }

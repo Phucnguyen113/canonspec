@@ -292,7 +292,7 @@
   "ImportPage": {
     "title": "デザイン",
     "backToScreens": "画面一覧に戻る",
-    "addDesignHeading": "Figmaからデザインを追加",
+    "addDesignHeading": "デザインを追加",
     "goToCurateLink": "キュレーションへ",
     "needsToken": "取り込む前にFigmaアクセストークンを保存してください。",
     "needsTokenLink": "今すぐトークンを保存",
@@ -1154,5 +1154,56 @@
     "errGeneric": "保存できませんでした。もう一度お試しください。",
     "reorderHint": "並べ替えるにはフィルターを解除",
     "targetSearch": "ルールまたは項目を検索"
+  },
+  "DesignSource": {
+    "tabFigma": "Figma",
+    "tabHtml": "HTML",
+    "tabImage": "画像",
+    "sourceHtml": "HTML",
+    "sourceImage": "画像",
+    "html": {
+      "fileLabel": "HTMLファイル",
+      "fileHint": "単体で完結した .html ファイル(最大 5 MB)。各デザインに data-design=\"名前\" を付けます(data-width は任意)。",
+      "widthLabel": "ページ幅",
+      "widthDesktop": "デスクトップ 1440",
+      "widthMobile": "モバイル 390",
+      "widthCustom": "カスタム",
+      "widthCustomLabel": "幅 px(320-2560)",
+      "widthInvalid": "幅は 320 から 2560 の整数で指定してください。",
+      "analyze": "解析",
+      "analyzing": "解析中...",
+      "foundHeading": "{count} 件のデザインが見つかりました",
+      "wholePageNote": "data-design のセクションがないため、ページ全体が 1 つのデザインになります。",
+      "sectionWidth": "{width}px(data-width)",
+      "sectionDefaultWidth": "{width}px(選択した幅)",
+      "noneSelected": "デザインを 1 つ以上選択してください。",
+      "warningsHeading": "警告",
+      "create": "デザインを作成",
+      "creating": "レンダリング中...",
+      "violationsHeading": "このファイルは取り込めません。次の点を修正して再度アップロードしてください。",
+      "violationLine": "{line} 行目",
+      "createdHeading": "デザインを作成しました",
+      "candidates": "候補 {count} 件",
+      "noSuggestions": "候補がありません。デザイン上でボックスをドラッグしてアンカーを付けてください。",
+      "goToCurate": "キュレートへ"
+    },
+    "image": {
+      "fileLabel": "画像ファイル",
+      "fileHint": "PNG または JPEG(最大 10 MB)。",
+      "labelLabel": "デザイン名(任意)",
+      "upload": "アップロード",
+      "uploading": "アップロード中...",
+      "done": "デザインを追加しました({width} x {height})。",
+      "noSuggestions": "画像には候補がありません。デザイン上でボックスをドラッグしてアンカーを付けてください。",
+      "goToCurate": "キュレートへ"
+    },
+    "errors": {
+      "errorLocked": "この画面は承認済みでロックされています。デザインを追加する前に再度開いてください。",
+      "errorRetry": "リクエストが多すぎます。{seconds} 秒後にもう一度お試しください。",
+      "errorRendererUnavailable": "デザインのレンダラーが利用できません。後でもう一度お試しください。",
+      "errorRendererBusy": "デザインのレンダラーが混み合っています。少し待ってからお試しください。",
+      "errorTooLarge": "ファイルが大きすぎます。",
+      "errorGeneric": "問題が発生しました。もう一度お試しください。"
+    }
   }
 }

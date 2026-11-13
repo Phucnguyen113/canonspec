@@ -4,8 +4,11 @@ import { Link } from '@/i18n/navigation';
 import { prisma } from '@/lib/prisma';
 import { requireProjectPage } from '@/lib/project-access';
 import { FigmaImportForm } from '@/components/figma-import-form';
-import { DesignManager, type DesignRow } from '@/components/design-manager';
-import type { DriftSummary } from '@/lib/actions/design-drift';
+import { DesignManager } from '@/components/design-manager';
+import { DesignSourceTabs } from '@/components/design-source-tabs';
+import { HtmlDesignForm } from '@/components/html-design-form';
+import { ImageDesignForm } from '@/components/image-design-form';
+import { toDesignRow } from '@/lib/design-row';
 import { recordPageView } from '@/lib/usage/record';
 import { ProjectBreadcrumbs } from '@/components/project-breadcrumbs';
 
@@ -28,6 +31,7 @@ export default async function ImportScreenPage({ params }: Props) {
 
   const t = await getTranslations('ImportPage');
   const managerT = await getTranslations('DesignManager');
+  const sourceT = await getTranslations('DesignSource');
 
   const screen = await prisma.screen.findUnique({ where: { id: screenId } });
   if (!screen || screen.projectId !== projectId) {
@@ -46,19 +50,55 @@ export default async function ImportScreenPage({ params }: Props) {
       _count: { select: { nodes: true } },
     },
   });
-  const designRows: DesignRow[] = designs.map((design) => ({
-    id: design.id,
-    label: design.label,
-    order: design.order,
-    backgroundImage: design.backgroundImage,
-    candidateCount: design.figmaSnapshot?._count.candidates ?? 0,
-    anchoredCount: design._count.nodes,
-    // Only a Figma-imported design (figmaSnapshot present) can ever be checked -- a future
-    // manual-upload design has neither and the "Check for updates" button stays hidden.
-    canCheckDrift: design.source === 'figma' && !!design.figmaSnapshot,
-    lastCheckedAt: design.figmaSnapshot?.lastCheckedAt?.toISOString() ?? null,
-    driftSummary: (design.figmaSnapshot?.driftSummary as unknown as DriftSummary | null) ?? null,
-  }));
+  const designRows = designs.map(toDesignRow);
+  const curateHref = `/projects/${projectId}/screens/${screenId}/curate`;
+
+  const uploadErrors = {
+    errorLocked: sourceT('errors.errorLocked'),
+    errorRetry: sourceT.raw('errors.errorRetry') as string,
+    errorRendererUnavailable: sourceT('errors.errorRendererUnavailable'),
+    errorRendererBusy: sourceT('errors.errorRendererBusy'),
+    errorTooLarge: sourceT('errors.errorTooLarge'),
+    errorGeneric: sourceT('errors.errorGeneric'),
+  };
+  // .raw() where the string carries {placeholders} filled client-side (same as the other forms).
+  const raw = (key: string) => sourceT.raw(key) as string;
+  const htmlLabels = {
+    fileLabel: sourceT('html.fileLabel'),
+    fileHint: sourceT('html.fileHint'),
+    widthLabel: sourceT('html.widthLabel'),
+    widthDesktop: sourceT('html.widthDesktop'),
+    widthMobile: sourceT('html.widthMobile'),
+    widthCustom: sourceT('html.widthCustom'),
+    widthCustomLabel: sourceT('html.widthCustomLabel'),
+    widthInvalid: sourceT('html.widthInvalid'),
+    analyze: sourceT('html.analyze'),
+    analyzing: sourceT('html.analyzing'),
+    foundHeading: raw('html.foundHeading'),
+    wholePageNote: sourceT('html.wholePageNote'),
+    sectionWidth: raw('html.sectionWidth'),
+    sectionDefaultWidth: raw('html.sectionDefaultWidth'),
+    noneSelected: sourceT('html.noneSelected'),
+    warningsHeading: sourceT('html.warningsHeading'),
+    create: sourceT('html.create'),
+    creating: sourceT('html.creating'),
+    violationsHeading: sourceT('html.violationsHeading'),
+    violationLine: raw('html.violationLine'),
+    createdHeading: sourceT('html.createdHeading'),
+    candidates: raw('html.candidates'),
+    noSuggestions: sourceT('html.noSuggestions'),
+    goToCurate: sourceT('html.goToCurate'),
+  };
+  const imageLabels = {
+    fileLabel: sourceT('image.fileLabel'),
+    fileHint: sourceT('image.fileHint'),
+    labelLabel: sourceT('image.labelLabel'),
+    upload: sourceT('image.upload'),
+    uploading: sourceT('image.uploading'),
+    done: raw('image.done'),
+    noSuggestions: sourceT('image.noSuggestions'),
+    goToCurate: sourceT('image.goToCurate'),
+  };
 
   return (
     <div className="shell">
@@ -78,6 +118,9 @@ export default async function ImportScreenPage({ params }: Props) {
 
       <div className="mb-8">
         <DesignManager
+          // The manager keeps its rows in state seeded from props, so a refresh after an upload
+          // only shows up if the component remounts.
+          key={designRows.map((d) => d.id).join(',')}
           designs={designRows}
           canMutate={canMutate}
           labels={{
@@ -118,6 +161,8 @@ export default async function ImportScreenPage({ params }: Props) {
             resyncConfirmButton: managerT('resyncConfirmButton'),
             resyncCancelButton: managerT('resyncCancelButton'),
             resyncResultSummary: managerT.raw('resyncResultSummary'),
+            sourceHtml: sourceT('sourceHtml'),
+            sourceImage: sourceT('sourceImage'),
           }}
         />
       </div>
@@ -126,17 +171,23 @@ export default async function ImportScreenPage({ params }: Props) {
 
       {!canMutate ? (
         <p className="empty-state">{t('readOnlyNotice')}</p>
-      ) : !credential ? (
-        <p className="empty-state">
-          {t('needsToken')}{' '}
-          <Link href="/settings/figma-token" className="link">
-            {t('needsTokenLink')}
-          </Link>
-        </p>
       ) : (
-        <FigmaImportForm
+        <DesignSourceTabs
+          // Figma first for someone who has already saved a token, HTML for everyone else.
+          defaultTab={credential ? 'figma' : 'html'}
+          labels={{ figma: sourceT('tabFigma'), html: sourceT('tabHtml'), image: sourceT('tabImage') }}
+          panels={{
+            figma: !credential ? (
+              <p className="empty-state">
+                {t('needsToken')}{' '}
+                <Link href="/settings/figma-token" className="link">
+                  {t('needsTokenLink')}
+                </Link>
+              </p>
+            ) : (
+              <FigmaImportForm
           screenId={screen.id}
-          curateHref={`/projects/${projectId}/screens/${screenId}/curate`}
+          curateHref={curateHref}
           // Only prefills the FIRST design (schema calls designUrl "default URL prefilled for
           // the first design import"). Prefilling it for a second design hands the author a URL
           // that's guaranteed to collide with the already-imported-frame unique guard.
@@ -172,6 +223,11 @@ export default async function ImportScreenPage({ params }: Props) {
             autoImportOffByFailures: t('autoImportOffByFailures'),
             stopQueue: t('stopQueue'),
             stoppedNotice: t('stoppedNotice'),
+          }}
+        />
+            ),
+            html: <HtmlDesignForm screenId={screen.id} curateHref={curateHref} labels={{ ...uploadErrors, ...htmlLabels }} />,
+            image: <ImageDesignForm screenId={screen.id} curateHref={curateHref} labels={{ ...uploadErrors, ...imageLabels }} />,
           }}
         />
       )}
