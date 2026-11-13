@@ -104,9 +104,6 @@ export function registerDiffTools(server: McpServer, guard: ToolGuard, actor: Se
         if (!language.ok) return businessError(language.error);
         const locale = language.language;
 
-        // Recorded like a read, so the fingerprint we return is usable as the next baseline.
-        await recordScreenSnapshot(prisma, current);
-
         const baseline = await findScreenSnapshot(
           prisma,
           screenDbId,
@@ -122,6 +119,10 @@ export function registerDiffTools(server: McpServer, guard: ToolGuard, actor: Se
                 : 'This screen has never been approved, so sinceApproved: true will not work either -- read the whole screen with get_screen_spec.'),
           );
         }
+
+        // Recorded like a read, after the baseline lookup (recording can prune old snapshots), so
+        // the fingerprint we return is usable as the next baseline.
+        await recordScreenSnapshot(prisma, current);
 
         const baselineInfo = { fingerprint: baseline.fingerprint, createdAt: baseline.createdAt.toISOString(), pinned: baseline.pinned };
         const diff = diffAgentSpecInputs(baseline.data, snapshotContentOf(current), locale);

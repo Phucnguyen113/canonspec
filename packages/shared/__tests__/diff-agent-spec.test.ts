@@ -193,7 +193,10 @@ describe('renderAgentSpecDiffMarkdown', () => {
   });
 
   it('renders added, removed and changed', () => {
-    const added = { ...it_('n', 4), name: 'Ten n', status: 'draft', url: 'http://x/n' } as never;
+    const added = {
+      id: 'n', badge: 4, itemType: 'Text', name: 'Ten n', status: 'draft', anchorStatus: 'none', url: 'http://x/n',
+      sectionId: 'sec-1', spec: { required: true, min: '1', max: '10', logic: 'added logic' },
+    } as never;
     const md = renderAgentSpecDiffMarkdown(
       {
         ...empty,
@@ -218,6 +221,10 @@ describe('renderAgentSpecDiffMarkdown', () => {
       screen,
     );
     expect(md).toContain('## Added');
+    expect(md).toContain('- Required: yes');
+    expect(md).toContain('- Min: 1');
+    expect(md).toContain('- Max: 10');
+    expect(md).toContain('added logic');
     expect(md).toContain('## Removed');
     expect(md).toContain('## Changed');
     expect(md).toContain('- status: draft → review');

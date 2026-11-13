@@ -254,8 +254,21 @@ export function renderAgentSpecDiffMarkdown(result: DiffScreenSpecResult, screen
   if (items.added.length) {
     lines.push('', '## Added');
     for (const i of items.added) {
-      lines.push(`- #${i.badge} ${i.name} (${i.itemType}, ${i.status})${i.url ? ` ${i.url}` : ''}`);
-      if (i.spec?.logic) lines.push('', i.spec.logic, '');
+      lines.push('', `### #${i.badge} ${i.itemType} — ${i.name}`, '');
+      lines.push(`- Status: ${i.status}`);
+      if (i.url) lines.push(`- Link: ${i.url}`);
+      if (i.sectionId) lines.push(`- Section: \`${i.sectionId}\``);
+      if (i.designId) lines.push(`- Design: \`${i.designId}\``);
+      if (!i.spec) {
+        lines.push('- Spec: unspecified');
+      } else {
+        lines.push(`- Required: ${i.spec.required ? 'yes' : 'no'}`);
+        lines.push(`- Min: ${i.spec.min ?? '—'}`);
+        lines.push(`- Max: ${i.spec.max ?? '—'}`);
+        lines.push(`- Default: ${i.spec.default ?? '—'}`);
+        lines.push(`- Format placeholder: ${i.spec.formatPlaceholder ?? '—'}`);
+        lines.push('', 'Logic:', '', i.spec.logic);
+      }
     }
   }
   if (items.removed.length) {

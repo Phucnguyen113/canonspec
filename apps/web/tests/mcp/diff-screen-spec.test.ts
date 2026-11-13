@@ -167,4 +167,8 @@ test('sinceApproved', async () => {
   const out = diffOf(await diff({ sinceApproved: true }));
   expect(out.baseline.pinned).toBe(true);
   expect(out.baseline.fingerprint).toBe(fp0);
+  const unknown = await diff({ sinceFingerprint: 'deadbeefdeadbeef' });
+  expect(unknown.isError).toBe(true);
+  expect(textOf(unknown)).toContain('sinceApproved');
+  expect(textOf(unknown)).toContain('has an approved baseline');
 });
