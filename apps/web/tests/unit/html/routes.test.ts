@@ -7,7 +7,7 @@ import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const session: { current: { id: string; role: string; githubLogin: string | null } | null } = { current: null };
-const renderState: { error: Error | null; calls: number } = { error: null, calls: 0 };
+const renderState: { error: Error | null; calls: number; during: (() => Promise<void>) | null } = { error: null, calls: 0, during: null };
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/auth-guard', async (importOriginal) => ({
@@ -19,6 +19,7 @@ vi.mock('@/lib/design-ingest/html/render', async () => {
   return {
     renderHtmlSections: async (_html: string, requests: { index: number | null; label: string; width: number }[]) => {
       renderState.calls += 1;
+      await renderState.during?.();
       if (renderState.error) throw renderState.error;
       return Promise.all(
         requests.map(async (r) => ({
@@ -36,6 +37,7 @@ vi.mock('@/lib/design-ingest/html/render', async () => {
 const { prisma } = await import('@/lib/prisma');
 const { revalidatePath } = await import('next/cache');
 const { IngestError } = await import('@/lib/design-ingest');
+const { HTML_MAX_BYTES } = await import('@/lib/design-ingest/html/limits');
 const { resetRateLimits } = await import('@/lib/rate-limit');
 const { POST: analyze } = await import('@/app/api/screens/[screenId]/designs/html/analyze/route');
 const { POST: createHtml } = await import('@/app/api/screens/[screenId]/designs/html/route');
@@ -59,6 +61,7 @@ beforeEach(async () => {
   resetRateLimits();
   renderState.error = null;
   renderState.calls = 0;
+  renderState.during = null;
   vi.mocked(revalidatePath).mockClear();
   warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   session.current = actorFor(await createTestUser({ role: 'editor' }));
@@ -226,6 +229,50 @@ describe('create HTML designs', () => {
     expect(await prisma.design.count({ where: { screenId: screen.id } })).toBe(0);
   });
 
+  it.each([
+    ['renderer_unavailable', 'The design renderer is unavailable. Try again later.'],
+    ['renderer_busy', 'The design renderer is busy. Try again in a moment.'],
+    ['render_timeout', 'Rendering the file took too long. Simplify it and try again.'],
+    ['section_empty', 'Section "Home" renders to nothing.'],
+    ['section_too_tall', 'Section "Home" is too tall.'],
+  ] as const)('a %s refusal is logged as a rejection (fixed sentences for the renderer)', async (code, message) => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fixed = code.startsWith('render');
+    renderState.error = new IngestError(code, fixed ? 'raw text ws://internal-host:3100' : message, ['Home']);
+    const { params, project, screen } = await seed();
+    await createHtml(formRequest({ file: htmlFile(), width: '1440', sections: '[0]' }), params);
+    const line = warn.mock.calls.find((c) => c[0] === '[html-design] rejected')?.[1] as string | undefined;
+    expect(line).toBeDefined();
+    const logged = JSON.parse(line!);
+    expect(logged).toMatchObject({ projectId: project.id, screenId: screen.id, via: 'web' });
+    expect(logged.reasons[0]).toBe(message);
+    if (fixed) expect(line).not.toContain('internal-host');
+    err.mockRestore();
+  });
+
+  it('a screen approved while rendering -> 409 screen_locked, logged', async () => {
+    const { params, screen } = await seed();
+    renderState.during = async () => {
+      await prisma.screen.update({ where: { id: screen.id }, data: { status: 'approved' } });
+    };
+    const res = await createHtml(formRequest({ file: htmlFile(), width: '1440', sections: '[0]' }), params);
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('screen_locked');
+    expect(warn).toHaveBeenCalledWith('[html-design] rejected', expect.stringContaining('approved'));
+  });
+
+  it('a file the scan rejects is not charged to the render limit', async () => {
+    const { params } = await seed();
+    for (let i = 0; i < 12; i++) {
+      expect((await createHtml(formRequest({ file: htmlFile(BAD_HTML), width: '1440' }), params)).status).toBe(422);
+    }
+    for (let i = 0; i < 10; i++) {
+      expect((await createHtml(formRequest({ file: htmlFile(), width: '1440', sections: '[0]' }), params)).status).toBe(200);
+    }
+    expect((await createHtml(formRequest({ file: htmlFile(), width: '1440', sections: '[0]' }), params)).status).toBe(429);
+    expect(renderState.calls).toBe(10);
+  });
+
   it('renderer failure text never reaches the response, only the server log', async () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     renderState.error = new IngestError('renderer_unavailable', 'The design renderer failed: connect ECONNREFUSED ws://internal-host:3100', ['ws://internal-host:3100']);
@@ -293,6 +340,14 @@ describe('size caps', () => {
     expect(res.status).toBe(413);
     expect(req.bodyUsed).toBe(false);
     expect(warn).toHaveBeenCalledWith('[html-design] rejected', expect.stringContaining('"via":"web"'));
+  });
+
+  it('a file just over the cap inside a body under it -> 413, logged', async () => {
+    const { params } = await seed();
+    const res = await createHtml(formRequest({ file: htmlFile(GOOD_HTML + ' '.repeat(HTML_MAX_BYTES)), width: '1440' }), params);
+    expect(res.status).toBe(413);
+    expect(warn).toHaveBeenCalledWith('[html-design] rejected', expect.stringContaining('"via":"web"'));
+    expect(renderState.calls).toBe(0);
   });
 
   it('a 6MB body without Content-Length -> 413', async () => {

@@ -41,6 +41,10 @@ export interface CreateHtmlDesignsInput {
   width: number;
   /** analyzeHtml's section indexes; null = all. In whole-page mode the page is index 0. */
   sectionIndexes: number[] | null;
+  /** Called once the file passed the static scan and its sections are known, before anything is
+   * rendered: the web route charges the render rate limit here, so a refused file costs no render.
+   * Throwing refuses the upload. */
+  beforeRender?: () => void;
 }
 
 export interface CreateHtmlDesignsResult {
@@ -73,6 +77,7 @@ export async function createDesignsFromHtml(
   const analysis = analyzeHtml(input.html, { allowedHosts });
   if (!analysis.ok) throw new IngestError('html_rejected', REJECTED, analysis.violations.map(violationText));
   const requests = sectionRequests(analysis, input);
+  input.beforeRender?.();
 
   // Warnings from the renderer (an allowlisted resource that could not be loaded) count only
   // while the render runs; a late one would describe a pass that is already over.

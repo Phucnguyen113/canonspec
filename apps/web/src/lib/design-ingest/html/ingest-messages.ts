@@ -18,6 +18,11 @@ export function ingestErrorMessage(error: IngestError): string {
   return fixed;
 }
 
+/** ingestErrorMessage without the server log (for a second use of the same error). */
+export function shownMessage(error: IngestError): string {
+  return RENDERER_MESSAGES[error.code] ?? error.message;
+}
+
 /** True when the message is a fixed one (the details are then withheld too). */
 export function hasFixedMessage(code: IngestErrorCode): boolean {
   return code in RENDERER_MESSAGES;

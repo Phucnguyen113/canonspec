@@ -4,8 +4,9 @@ import { HTML_MAX_BYTES } from '@/lib/design-ingest/html/limits';
 
 // Step 0 of the HTML import: what is in the file, before anything renders. No render, so no
 // render rate limit; a refused file is logged like any other rejection.
-export const POST = designUploadRoute('analyzeHtmlDesign', HTML_MAX_BYTES, async ({ user, screenId, projectId, form }) => {
-  const file = uploadedFile(form, ['.html', '.htm'], HTML_MAX_BYTES);
+export const POST = designUploadRoute('analyzeHtmlDesign', HTML_MAX_BYTES, async (ctx) => {
+  const { user, screenId, projectId } = ctx;
+  const file = uploadedFile(ctx, ['.html', '.htm'], HTML_MAX_BYTES);
   if (file instanceof Response) return file;
 
   const analysis = analyzeHtml(Buffer.from(await file.arrayBuffer()), { allowedHosts: htmlDesignConfig().allowedHosts });

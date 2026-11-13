@@ -1,14 +1,16 @@
 import { revalidatePath } from 'next/cache';
-import { IngestError } from '@/lib/design-ingest';
 import { createDesignsFromHtml, logHtmlRejection } from '@/lib/design-ingest/html';
 import { HTML_MAX_BYTES, HTML_WIDTH_MAX, HTML_WIDTH_MIN } from '@/lib/design-ingest/html/limits';
-import { designUploadRoute, jsonError, uploadedFile } from '@/lib/design-ingest/web-route';
-import { checkLimits } from '@/lib/rate-limit';
+import { designUploadRoute, jsonError, refusalReasons, uploadedFile } from '@/lib/design-ingest/web-route';
+import { checkLimits, RateLimitedError } from '@/lib/rate-limit';
 
 // Creates the chosen sections of an uploaded HTML file as designs of this (existing) screen.
-// This is the route that renders, so it is the one charged to html_render (always enforced).
-export const POST = designUploadRoute('createHtmlDesigns', HTML_MAX_BYTES, async ({ user, screenId, projectId, form }) => {
-  const file = uploadedFile(form, ['.html', '.htm'], HTML_MAX_BYTES);
+// This is the route that renders, so it is the one charged to html_render (always enforced) --
+// after the static scan, like the MCP tool: a refused file costs no render. Every refusal is
+// logged (logHtmlRejection, via 'web').
+export const POST = designUploadRoute('createHtmlDesigns', HTML_MAX_BYTES, async (ctx) => {
+  const { user, screenId, projectId, form } = ctx;
+  const file = uploadedFile(ctx, ['.html', '.htm'], HTML_MAX_BYTES);
   if (file instanceof Response) return file;
 
   const width = Number(form.get('width'));
@@ -20,14 +22,7 @@ export const POST = designUploadRoute('createHtmlDesigns', HTML_MAX_BYTES, async
     return jsonError(422, { code: 'invalid_sections', message: 'The sections must be a JSON array of section numbers.' });
   }
 
-  const decision = checkLimits(user.id, ['html_render'], { alwaysEnforce: true });
-  if (!decision.allowed) {
-    logHtmlRejection({ userId: user.id, projectId, screenId, via: 'web', reasons: [`render rate limit: retry in ${decision.retryAfterSec}s`] });
-    return jsonError(429, { code: 'rate_limited', message: `Too many HTML designs. Try again in ${decision.retryAfterSec} seconds.`, retryAfterSec: decision.retryAfterSec }, {
-      'Retry-After': String(decision.retryAfterSec),
-    });
-  }
-
+  const log = (reasons: string[]) => logHtmlRejection({ userId: user.id, projectId, screenId, via: 'web', reasons });
   try {
     const result = await createDesignsFromHtml({
       actor: { userId: user.id, via: 'ui' },
@@ -36,13 +31,22 @@ export const POST = designUploadRoute('createHtmlDesigns', HTML_MAX_BYTES, async
       fileName: file.name,
       width,
       sectionIndexes,
+      beforeRender: () => {
+        const decision = checkLimits(user.id, ['html_render'], { alwaysEnforce: true });
+        if (!decision.allowed) throw new RateLimitedError(decision.retryAfterSec);
+      },
     });
     revalidatePath('/', 'layout');
     return Response.json(result);
   } catch (error) {
-    if (error instanceof IngestError && error.code === 'html_rejected') {
-      logHtmlRejection({ userId: user.id, projectId, screenId, via: 'web', reasons: error.details ?? [error.message] });
+    if (error instanceof RateLimitedError) {
+      log([`render rate limit: retry in ${error.retryAfterSec}s`]);
+      return jsonError(429, { code: 'rate_limited', message: `Too many HTML designs. Try again in ${error.retryAfterSec} seconds.`, retryAfterSec: error.retryAfterSec }, {
+        'Retry-After': String(error.retryAfterSec),
+      });
     }
+    const reasons = refusalReasons(error);
+    if (reasons) log(reasons);
     throw error;
   }
 });

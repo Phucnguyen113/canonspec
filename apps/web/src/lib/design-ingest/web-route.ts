@@ -14,7 +14,7 @@ import { RateLimitedError } from '@/lib/rate-limit';
 import { SCREEN_LOCKED_MESSAGE, ScreenLockedError } from '@/lib/screen-editable';
 import { prisma } from '@/lib/prisma';
 import { logHtmlRejection } from './html/audit';
-import { hasFixedMessage, ingestErrorMessage } from './html/ingest-messages';
+import { hasFixedMessage, ingestErrorMessage, shownMessage } from './html/ingest-messages';
 import { withUsage } from '@/lib/usage/with-usage';
 import { IngestError, type IngestErrorCode } from './errors';
 
@@ -147,15 +147,29 @@ export function designUploadRoute(name: string, maxBytes: number, handler: Uploa
   };
 }
 
-/** The uploaded `file` field, or the 422 to answer with. Extension check is by name only; the
- * cores validate the bytes. */
-export function uploadedFile(form: FormData, extensions: readonly string[], maxBytes: number): File | Response {
-  const file = form.get('file');
+/** The uploaded `file` field, or the 422/413 to answer with (a 413 is logged like the body-cap
+ * one). Extension check is by name only; the cores validate the bytes. */
+export function uploadedFile(ctx: UploadContext, extensions: readonly string[], maxBytes: number): File | Response {
+  const file = ctx.form.get('file');
   if (!(file instanceof File) || file.size === 0) return jsonError(422, { code: 'file_missing', message: 'Choose a file to upload.' });
   const lower = file.name.toLowerCase();
   if (!extensions.some((ext) => lower.endsWith(ext))) {
     return jsonError(422, { code: 'file_type', message: `The file must be ${extensions.join(' or ')}.` });
   }
-  if (file.size > maxBytes) return tooLarge(maxBytes);
+  if (file.size > maxBytes) {
+    logHtmlRejection({ userId: ctx.user.id, projectId: ctx.projectId, screenId: ctx.screenId, via: 'web', reasons: [`file of ${file.size} bytes, over the ${maxBytes} byte cap`] });
+    return tooLarge(maxBytes);
+  }
   return file;
+}
+
+/** The audit reasons for a typed refusal, or null for an error that is not one. Renderer codes
+ * log their fixed sentence; errorResponse (ingestErrorMessage) sends the original to console.error. */
+export function refusalReasons(error: unknown): string[] | null {
+  if (error instanceof IngestError) {
+    const message = shownMessage(error);
+    return hasFixedMessage(error.code) ? [message] : [message, ...(error.details ?? [])];
+  }
+  if (error instanceof ScreenLockedError) return [SCREEN_LOCKED_MESSAGE];
+  return null;
 }
