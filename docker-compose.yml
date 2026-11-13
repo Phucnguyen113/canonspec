@@ -28,6 +28,7 @@ services:
   # chromium.connect(RENDERER_WS_URL); Chromium never runs on the app host.
   renderer:
     build: ./apps/renderer
+    restart: unless-stopped
     ports:
       - '127.0.0.1:3100:3100'
     init: true

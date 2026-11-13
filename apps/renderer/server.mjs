@@ -111,10 +111,20 @@ export function createRendererServer({
     res.end('WebSocket only\n');
   });
 
-  server.on('upgrade', async (req, socket, head) => {
+  // A throw here must never become an unhandled rejection: that would exit
+  // the process and take the renderer down for everyone.
+  server.on('upgrade', (req, socket, head) => {
     socket.on('error', () => {});
-    const { pathname } = new URL(req.url ?? '/', 'http://renderer');
-    if (pathname !== '/') return rejectUpgrade(socket, 404, 'Not found\n');
+    onUpgrade(req, socket, head).catch((err) => {
+      log('upgrade-error', { error: String(err?.message ?? err) });
+      rejectUpgrade(socket, 500, 'Internal error\n');
+    });
+  });
+
+  async function onUpgrade(req, socket, head) {
+    const target = req.url ?? '';
+    if (!URL.canParse(target, 'http://renderer')) return rejectUpgrade(socket, 400, 'Bad request\n');
+    if (new URL(target, 'http://renderer').pathname !== '/') return rejectUpgrade(socket, 404, 'Not found\n');
 
     // A Playwright client's browser.close() can resolve before its close
     // reaches us, so the next render's connect may arrive first: give the
@@ -136,7 +146,7 @@ export function createRendererServer({
     if (socket.destroyed) return;
     current = startSession(req, socket, head);
     current.done.then(() => (current = null));
-  });
+  }
 
   function startSession(req, socket, head) {
     const startedAt = Date.now();
@@ -197,7 +207,14 @@ export function createRendererServer({
           end('launch failed');
           release();
         },
-      );
+      )
+      // Anything thrown while wiring the session up ends just this session.
+      .catch((err) => {
+        log('session-error', { error: String(err?.message ?? err) });
+        if (!client) rejectUpgrade(socket, 500, 'Internal error\n');
+        end('session error', ERROR_CODE);
+        if (!browserServer) release();
+      });
 
     function connectUpstream() {
       upstream = new WebSocket(browserServer.wsEndpoint(), {

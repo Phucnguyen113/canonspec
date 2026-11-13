@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
+import net from 'node:net';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createRendererServer } from './server.mjs';
 
@@ -213,6 +214,57 @@ test('a launch failure rejects the upgrade and frees the slot', async (t) => {
   ws.terminate();
 
   fail = false;
+  const next = connect(url);
+  await once(next, 'open');
+  next.close();
+  await closed(next);
+});
+
+test('a malformed request-target is refused and the server keeps serving', async (t) => {
+  const { launch, launched } = fakeLauncher();
+  const { renderer, url } = await startServer({ launch });
+  t.after(() => renderer.close());
+
+  const { port } = new URL(url);
+  const raw = net.connect(Number(port), '127.0.0.1');
+  await once(raw, 'connect');
+  raw.write(
+    'GET http://[ HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n' +
+      'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n',
+  );
+  let response = '';
+  raw.on('data', (d) => (response += d));
+  await once(raw, 'close');
+  assert.match(response, /^HTTP\/1\.1 400 /);
+  assert.equal(launched.length, 0);
+
+  const ws = connect(url);
+  await once(ws, 'open');
+  ws.close();
+  await closed(ws);
+});
+
+test('an error while wiring a session up ends only that session', async (t) => {
+  const fake = fakeLauncher();
+  let broken = true;
+  const launch = async () => {
+    const bs = await fake.launch();
+    if (broken) bs.wsEndpoint = () => {
+      throw new Error('boom');
+    };
+    return bs;
+  };
+  const { renderer, url } = await startServer({ launch });
+  t.after(() => renderer.close());
+
+  const ws = connect(url);
+  const [, res] = await once(ws, 'unexpected-response');
+  assert.equal(res.statusCode, 500);
+  ws.on('error', () => {});
+  ws.terminate();
+  await waitFor(() => fake.launched[0].exited);
+
+  broken = false;
   const next = connect(url);
   await once(next, 'open');
   next.close();
