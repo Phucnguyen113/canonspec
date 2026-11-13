@@ -70,6 +70,29 @@ pnpm build
 
 See `docs/getting-started.md` for test prerequisites.
 
+## HTML design renderer
+
+Designs made from an HTML file are rendered by Chromium in a separate container
+(`apps/renderer`). The app must never run Chromium on its own host: it only
+connects to the container over WebSocket, and the container's browser has no
+network of its own (the app fetches allowlisted CDN resources for it).
+
+```bash
+docker compose up -d --build renderer   # listens on 127.0.0.1:3100
+```
+
+App environment (`apps/web/.env`):
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `RENDERER_WS_URL` | `ws://127.0.0.1:3100` | Playwright endpoint of the renderer container |
+| `HTML_DESIGN_ALLOWED_HOSTS` | `cdn.tailwindcss.com,fonts.googleapis.com,fonts.gstatic.com,cdn.jsdelivr.net,unpkg.com` | Hosts (HTTPS only) the app fetches for the page |
+| `HTML_DESIGN_RENDER_TIMEOUT_MS` | `20000` | Time limit for one render |
+
+If the renderer is not running, HTML designs fail with a clear error; the rest
+of the app is unaffected. See `apps/renderer/README.md` for details and a
+manual verification recipe.
+
 ## Deployment
 
 Self-hosted. Requires:

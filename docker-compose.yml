@@ -24,6 +24,24 @@ services:
     volumes:
       - pgadmin-data:/var/lib/pgadmin
 
+  # Isolated Chromium for HTML designs (apps/renderer). The app connects with
+  # chromium.connect(RENDERER_WS_URL); Chromium never runs on the app host.
+  renderer:
+    build: ./apps/renderer
+    ports:
+      - '127.0.0.1:3100:3100'
+    init: true
+    shm_size: 1gb
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      HOME: /tmp
+
 volumes:
   postgres-data:
   pgadmin-data:

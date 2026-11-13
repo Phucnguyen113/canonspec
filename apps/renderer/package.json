@@ -1,0 +1,14 @@
+{
+  "name": "@screen-spec/renderer",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "playwright-core": "1.62.1",
+    "ws": "8.22.2"
+  }
+}
