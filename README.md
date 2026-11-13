@@ -1,6 +1,17 @@
-# Interactive Screen-Spec Tool
+# Screen-spec
 
-A Next.js 16 web application for authoring, viewing, and exporting interactive specifications of UI screens. Bridges **Figma** (design source-of-truth) → **curated spec data** (Postgres) → **multi-language interactive viewer** (Preact engine) → **self-contained HTML exports**.
+Where screen specs and designs are managed, for people and for agents. Author and review interactive specs of UI screens, export them as self-contained HTML, and let coding agents read the same specs and designs over MCP.
+
+| Part | For | Where |
+|---|---|---|
+| Web app | BrSE/PM/designers who write and review specs | `apps/web` |
+| Figma plugin | Designers | `apps/figma-plugin` |
+| MCP server | Agents | `apps/web` (`/api/mcp`) |
+| Agent kit | Devs/PM/QA working through an agent | `apps/agent-kit` |
+
+Powered by [superpowers](https://github.com/obra/superpowers) by Jesse Vincent. The agent kit is documented in [`apps/agent-kit/screen-spec/README.md`](apps/agent-kit/screen-spec/README.md).
+
+The web app bridges **Figma** (design source-of-truth) → **curated spec data** (Postgres) → **multi-language interactive viewer** (Preact engine) → **self-contained HTML exports**.
 
 ## Features
 

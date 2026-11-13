@@ -121,6 +121,9 @@ test('LICENSE is byte-identical to source', () => {
 
 test('README carries the credit line and upstream link', () => {
   const readme = readFileSync(join(out, 'README.md'), 'utf8');
+  const lines = readme.split('\n');
+  assert.equal(lines[0], `# ${config.displayName}`);
+  assert.equal(lines[2], CREDIT);
   assert.ok(readme.includes(CREDIT));
   assert.ok(readme.includes('https://github.com/obra/superpowers'));
 });

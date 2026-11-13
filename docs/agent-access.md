@@ -843,6 +843,10 @@ In Claude Code chat:
 
 Claude should automatically invoke the `list_projects` tool and display the results.
 
+## Agent kit
+
+Instead of wiring prompts by hand, you can install the Screen-spec agent kit (superpowers-based skills for Claude Code, Codex and OpenCode). It reads the same MCP tools described here. Install and setup instructions: [`apps/agent-kit/screen-spec/README.md`](../apps/agent-kit/screen-spec/README.md).
+
 ## Next Steps
 
 - **Set up a project:** Make sure you have at least one project and screen created in the app.
