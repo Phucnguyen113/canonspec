@@ -68,7 +68,7 @@ export async function createScreenCore(
       return created;
     });
 
-    const newFingerprint = (await screenFingerprint(screen.id)) ?? undefined;
+    const newFingerprint = (await screenFingerprint(screen.id, prisma, { record: true })) ?? undefined;
     return { success: true, data: { screenDbId: screen.id, newFingerprint } };
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {

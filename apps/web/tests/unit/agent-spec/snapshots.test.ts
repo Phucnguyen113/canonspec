@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/lib/prisma';
-import { buildAgentSpecInput } from '@/lib/agent-spec/build-input';
+import { buildAgentSpecInput, screenFingerprint } from '@/lib/agent-spec/build-input';
 import {
   SNAPSHOT_KEEP,
   findScreenSnapshot,
   recordScreenSnapshot,
   snapshotContentOf,
 } from '@/lib/agent-spec/snapshots';
-import { createTestNode, createTestProject, createTestScreen } from '../support/fixtures';
+import { createSectionCore } from '@/lib/spec-write/sections-core';
+import { createScreenCore } from '@/lib/spec-write/screens-core';
+import { actorFor, createTestNode, createTestProject, createTestScreen, createTestUser, loc } from '../support/fixtures';
 import { resetUnitTestDb } from '../support/reset-db';
 
 async function screenWithItem(name = 'Test Screen') {
@@ -105,5 +107,40 @@ describe('screen snapshots', () => {
     await recordScreenSnapshot(prisma, await inputFor(screen.id));
     await prisma.screen.delete({ where: { id: screen.id } });
     expect(await prisma.screenSnapshot.count()).toBe(0);
+  });
+});
+
+describe('snapshots recorded on write paths', () => {
+  beforeEach(async () => {
+    await resetUnitTestDb();
+  });
+
+  it('gated write records the post-write fingerprint', async () => {
+    const actor = actorFor(await createTestUser({ role: 'editor' }));
+    const screen = await screenWithItem();
+    const before = await screenFingerprint(screen.id);
+    const result = await createSectionCore(actor, screen.id, { code: 'S9', name: loc('X') }, { expectedFingerprint: before! });
+    if (!result.success) throw new Error(result.error);
+    const fingerprints = (await prisma.screenSnapshot.findMany({ where: { screenId: screen.id } })).map((r) => r.fingerprint);
+    expect(result.data.newFingerprint).toBeDefined();
+    expect(fingerprints).toContain(result.data.newFingerprint);
+    expect(fingerprints).not.toContain(before);
+  });
+
+  it('UI write (no expectedFingerprint) records nothing', async () => {
+    const actor = actorFor(await createTestUser({ role: 'editor' }));
+    const screen = await screenWithItem();
+    const result = await createSectionCore(actor, screen.id, { code: 'S9', name: loc('X') });
+    expect(result.success).toBe(true);
+    expect(await prisma.screenSnapshot.count()).toBe(0);
+  });
+
+  it('createScreenCore records the new screen', async () => {
+    const actor = actorFor(await createTestUser({ role: 'editor' }));
+    const project = await createTestProject();
+    const result = await createScreenCore(actor, { projectId: project.id, screenCode: 'NEW-1', name: 'New' });
+    if (!result.success) throw new Error(result.error);
+    const rows = await prisma.screenSnapshot.findMany({ where: { screenId: result.data.screenDbId } });
+    expect(rows.map((r) => r.fingerprint)).toEqual([result.data.newFingerprint]);
   });
 });

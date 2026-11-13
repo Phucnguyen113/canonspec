@@ -7,6 +7,7 @@
 // here, not an error.
 import 'server-only';
 import { createHash } from 'node:crypto';
+import { recordScreenSnapshot } from './snapshots';
 import { prisma, type PrismaClientExtended, type PrismaTx } from '@/lib/prisma';
 import {
   canonicalizeAgentSpecInput,
@@ -165,8 +166,15 @@ export async function buildAgentSpecInput(screenId: string, client: PrismaClient
  * Never call this after the transaction commits -- the lock is released by then and a
  * concurrent writer could make the result describe state the caller never actually read.
  */
-export async function screenFingerprint(screenId: string, client: PrismaClientOrTx = prisma): Promise<string | null> {
+export async function screenFingerprint(
+  screenId: string,
+  client: PrismaClientOrTx = prisma,
+  opts: { record?: boolean } = {},
+): Promise<string | null> {
   const input = await buildAgentSpecInput(screenId, client);
+  // Every fingerprint handed to an agent gets a stored snapshot to diff from later; recorded
+  // from the SAME input whose fingerprint is returned, so the two can never disagree.
+  if (input && opts.record) await recordScreenSnapshot(client, input);
   return input?.contentFingerprint ?? null;
 }
 

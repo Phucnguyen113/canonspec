@@ -22,6 +22,8 @@ import { toReviewEventDTO, type ReviewEventDTO } from '@/lib/review-dto';
 import type { ActionResult } from './action-result';
 import { BusinessError, classifySpecWriteError } from './errors';
 import { runFingerprintGatedMutation } from './fingerprint-gate';
+import { buildAgentSpecInput } from '@/lib/agent-spec/build-input';
+import { recordScreenSnapshot } from '@/lib/agent-spec/snapshots';
 import { viaOf } from '@/lib/realtime/publish';
 import { loadSubmitReadiness } from './submit-readiness';
 import { transitionReviewSubject, type ReviewSubject } from './review-subject-core';
@@ -62,13 +64,19 @@ export async function transitionScreenStatusCore(
     readStatus: async (tx) => (await tx.screen.findUnique({ where: { id: screenId }, select: { status: true } }))?.status ?? null,
     readinessVerdict: async (tx) => (await loadSubmitReadiness(screenId, tx))?.verdict ?? null,
     setStatus: async (tx, from, to) => (await tx.screen.updateMany({ where: { id: screenId, status: from }, data: { status: to } })).count,
-    recordEvent: async (tx, actorId, act, n) =>
-      toReviewEventDTO(
-        await tx.reviewEvent.create({
-          data: { screenId, actorId, action: act, note: n },
-          include: { actor: { select: { name: true, githubLogin: true } } },
-        }),
-      ),
+    recordEvent: async (tx, actorId, act, n) => {
+      const event = await tx.reviewEvent.create({
+        data: { screenId, actorId, action: act, note: n },
+        include: { actor: { select: { name: true, githubLogin: true } } },
+      });
+      // setStatus already ran, so this input carries status 'approved'. The pinned row is the
+      // baseline a later diff compares against.
+      if (act === 'approve') {
+        const input = await buildAgentSpecInput(screenId, tx);
+        if (input) await recordScreenSnapshot(tx, input, { pinned: true });
+      }
+      return toReviewEventDTO(event);
+    },
   };
   return transitionReviewSubject(actor, subject, action, note, { acknowledgeIncomplete: options.acknowledgeIncomplete, via: viaOf(options) });
 }

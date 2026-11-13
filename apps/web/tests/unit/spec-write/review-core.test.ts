@@ -81,6 +81,26 @@ describe('transitionScreenStatusCore', () => {
     expect(result).toEqual({ success: false, error: 'A note is required to reject.' });
   });
 
+  it('approve pins a snapshot of the approved content', async () => {
+    const reviewer = await createTestUser({ role: 'reviewer' });
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id, { status: 'review' });
+    const result = await transitionScreenStatusCore(actorFor(reviewer), screen.id, 'approve', undefined);
+    expect(result).toMatchObject({ success: true, data: { status: 'approved' } });
+    const pinned = await prisma.screenSnapshot.findMany({ where: { screenId: screen.id, pinned: true } });
+    expect(pinned).toHaveLength(1);
+    expect(pinned[0].fingerprint).toBe(await screenFingerprint(screen.id));
+    expect((pinned[0].data as { screen: { status: string } }).screen.status).toBe('approved');
+  });
+
+  it('reject does not pin', async () => {
+    const reviewer = await createTestUser({ role: 'reviewer' });
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id, { status: 'review' });
+    await transitionScreenStatusCore(actorFor(reviewer), screen.id, 'reject', 'no');
+    expect(await prisma.screenSnapshot.count({ where: { screenId: screen.id, pinned: true } })).toBe(0);
+  });
+
   it('reopen (admin) transitions approved -> draft WITHOUT the screen-editable lock rejecting it', async () => {
     const admin = await createTestUser({ role: 'admin' });
     const project = await createTestProject();

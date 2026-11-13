@@ -37,6 +37,6 @@ export async function runFingerprintGatedMutation<T>(
   const data = await mutate();
 
   if (expectedFingerprint === undefined) return { data };
-  const newFingerprint = await screenFingerprint(screenId, tx);
+  const newFingerprint = await screenFingerprint(screenId, tx, { record: true });
   return { data, newFingerprint: newFingerprint ?? undefined };
 }
