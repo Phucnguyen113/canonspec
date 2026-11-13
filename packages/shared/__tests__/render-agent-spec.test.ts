@@ -595,3 +595,44 @@ describe('renderAgentSpecMarkdown — item refs', () => {
     expect(md).not.toContain('- Referenced by:');
   });
 });
+
+describe('renderAgentSpecMarkdown views', () => {
+  const multi = () =>
+    input({
+      sections: [
+        { id: 'sec-1', code: 'S1', name: fullLoc('Alpha'), order: 0 },
+        { id: 'sec-2', code: 'S2', name: fullLoc('Beta'), order: 1 },
+      ],
+      items: [
+        item({ id: 'i1', badge: 1, sectionId: 'sec-1', name: fullLoc('One'), spec: { required: true, logic: fullLoc('LOGIC-ONE') } }),
+        item({ id: 'i2', badge: 2, sectionId: 'sec-2', name: fullLoc('Two') }),
+        item({ id: 'i3', badge: 3, specScope: 'screen', ruleNumber: 6, name: fullLoc('Rule') }),
+      ],
+    });
+
+  it('partial view keeps whole-screen header', () => {
+    const md = renderAgentSpecMarkdown(multi(), 'en', { view: { itemIds: new Set(['i1']), outline: false } });
+    expect(md).toContain('Content fingerprint: `fingerprint-abc123`');
+    expect(md).toContain('- Items: 3 total');
+    expect(md).toContain('- View: partial — showing 1 of 3 items');
+    expect(md.match(/^### /gm)).toHaveLength(1);
+    expect(md).toContain('## Alpha');
+    expect(md).not.toContain('## Beta');
+    expect(md).not.toContain('## (No section)');
+  });
+
+  it('outline view lists one line per item without logic', () => {
+    const md = renderAgentSpecMarkdown(multi(), 'en', { view: { itemIds: null, outline: true }, itemUrls: { i2: 'http://x/2' } });
+    expect(md).toContain('- View: outline — 3 of 3 items');
+    expect(md).toContain('- #1 Text — One · anchor confirmed · status draft · spec yes');
+    expect(md).toContain('- #2 Text — Two · anchor confirmed · status draft · spec no · http://x/2');
+    expect(md).toContain('- BR-6 Text — Rule · anchor confirmed · status draft · spec no');
+    expect(md).not.toContain('Logic:');
+    expect(md).not.toContain('LOGIC-ONE');
+    expect(md).not.toMatch(/^### /m);
+  });
+
+  it('no view leaves output unchanged', () => {
+    expect(renderAgentSpecMarkdown(multi(), 'en')).not.toContain('- View:');
+  });
+});
