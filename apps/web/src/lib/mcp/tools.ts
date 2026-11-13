@@ -34,6 +34,7 @@ import { resolveScreenRef, screenRefInputShape } from '@/lib/mcp/screen-ref';
 import { recordScreenSnapshot } from '@/lib/agent-spec/snapshots';
 import { accessibleProjectIds, projectWhere } from '@/lib/project-access';
 import { registerWriteTools } from '@/lib/mcp/write-tools';
+import { registerDiffTools } from '@/lib/mcp/diff-tools';
 import { registerAcTools } from '@/lib/mcp/ac-tools';
 import { acSummaryForScreen } from '@/lib/ac/ac-read-core';
 import {
@@ -267,7 +268,7 @@ const agentSpecJsonSpecSchema = z.object({
 // anchor into a whole-screen tool failure under the server's + client's strict structuredContent
 // validation. bbox is emitted only alongside designId (one-directional: bbox ⇒ designId).
 const agentSpecBboxSchema = z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() });
-const agentSpecJsonItemSchema = z.object({
+export const agentSpecJsonItemSchema = z.object({
   id: z.string(),
   badge: z.number(),
   ruleCode: z.string().optional(),
@@ -1228,6 +1229,7 @@ export function registerMcpTools(server: McpServer, actor: SessionUser): void {
   registerListProjects(server, guard, actor);
   registerListScreens(server, guard, actor);
   registerGetScreenSpec(server, guard, actor);
+  registerDiffTools(server, guard, actor);
   registerGetDesignImage(server, guard, actor);
   registerGetDesignImageAnnotated(server, guard, actor);
   registerListNodeComments(server, guard, actor);

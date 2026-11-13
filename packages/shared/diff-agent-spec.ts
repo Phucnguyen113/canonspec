@@ -6,6 +6,7 @@ import {
   resolveLoc,
   type AgentSpecInput,
   type AgentSpecItem,
+  type AgentSpecJsonItem,
   type AgentSpecJsonSpec,
 } from './render-agent-spec';
 import type { SpecDetail, SpecSection } from './specbundle.schema';
@@ -185,4 +186,87 @@ export function diffAgentSpecInputs(before: AgentSpecContent, after: AgentSpecCo
     counts.changed === 0;
 
   return { screen, sections, designs, items, counts, empty };
+}
+
+// What diff_screen_spec returns: the pure diff plus the baseline it was taken against, with
+// added items rendered in full (as get_screen_spec shows them) and a url on added/changed ones.
+export interface DiffScreenSpecResult {
+  baseline: { fingerprint: string; createdAt: string; pinned: boolean };
+  currentFingerprint: string;
+  unchanged: boolean;
+  note?: string;
+  screen: FieldChange[];
+  sections: AgentSpecDiff['sections'];
+  designs: AgentSpecDiff['designs'];
+  items: {
+    added: (AgentSpecJsonItem & { url?: string })[];
+    removed: AgentSpecDiff['items']['removed'];
+    changed: (AgentSpecDiff['items']['changed'][number] & { url?: string })[];
+  };
+  counts: AgentSpecDiff['counts'];
+}
+
+const fmt = (v: unknown): string => (typeof v === 'string' ? v : JSON.stringify(v ?? null));
+
+function fieldLines(fields: FieldChange[]): string[] {
+  const out: string[] = [];
+  for (const f of fields) {
+    const multiline = (f.field === 'spec.logic') || [f.before, f.after].some((v) => typeof v === 'string' && v.includes('\n'));
+    if (multiline) {
+      out.push(`- ${f.field}:`, '', 'Before:', '```', fmt(f.before), '```', '', 'After:', '```', fmt(f.after), '```');
+    } else {
+      out.push(`- ${f.field}: ${fmt(f.before)} → ${fmt(f.after)}`);
+    }
+  }
+  return out;
+}
+
+export function renderAgentSpecDiffMarkdown(result: DiffScreenSpecResult, screen: { screenCode: string; name: string }): string {
+  const lines: string[] = [
+    `# Changes to ${screen.screenCode} — ${screen.name}`,
+    '',
+    `Baseline: ${result.baseline.fingerprint}${result.baseline.pinned ? ' (approved)' : ''}, ${result.baseline.createdAt}`,
+    `Current fingerprint: ${result.currentFingerprint}`,
+  ];
+  const { sections, designs, items, counts } = result;
+  const sectionsChanged = sections.added.length + sections.removed.length + sections.changed.length > 0;
+  const designsChanged = designs.added.length + designs.removed.length > 0;
+  const nothing =
+    result.screen.length === 0 && !sectionsChanged && !designsChanged && counts.added + counts.removed + counts.changed === 0;
+  if (nothing) {
+    lines.push('', 'No changes.');
+    if (result.note) lines.push('', result.note);
+    return lines.join('\n');
+  }
+  if (result.note) lines.push('', result.note);
+  if (result.screen.length) lines.push('', '## Screen', ...fieldLines(result.screen));
+  if (sectionsChanged) {
+    lines.push('', '## Sections');
+    for (const s of sections.added) lines.push(`- added ${s.code}: ${s.name}`);
+    for (const s of sections.removed) lines.push(`- removed ${s.code}: ${s.name}`);
+    for (const s of sections.changed) lines.push(`- changed ${s.code}: ${s.name}`, ...fieldLines(s.fields).map((l) => `  ${l}`));
+  }
+  if (designsChanged) {
+    lines.push('', '## Designs');
+    for (const d of designs.added) lines.push(`- added: ${d.label}`);
+    for (const d of designs.removed) lines.push(`- removed: ${d.label}`);
+  }
+  if (items.added.length) {
+    lines.push('', '## Added');
+    for (const i of items.added) {
+      lines.push(`- #${i.badge} ${i.name} (${i.itemType}, ${i.status})${i.url ? ` ${i.url}` : ''}`);
+      if (i.spec?.logic) lines.push('', i.spec.logic, '');
+    }
+  }
+  if (items.removed.length) {
+    lines.push('', '## Removed');
+    for (const i of items.removed) lines.push(`- #${i.badge} ${i.name} (${i.id})`);
+  }
+  if (items.changed.length) {
+    lines.push('', '## Changed');
+    for (const i of items.changed) {
+      lines.push('', `### #${i.badge} ${i.name}${i.url ? ` ${i.url}` : ''}`, ...fieldLines(i.fields));
+    }
+  }
+  return lines.join('\n');
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diffAgentSpecInputs, type AgentSpecContent } from '../diff-agent-spec';
+import { diffAgentSpecInputs, renderAgentSpecDiffMarkdown, type AgentSpecContent, type DiffScreenSpecResult } from '../diff-agent-spec';
 import type { AgentSpecItem } from '../render-agent-spec';
 
 function it_(id: string, badge: number, overrides: Partial<AgentSpecItem> = {}): AgentSpecItem {
@@ -168,5 +168,60 @@ describe('diffAgentSpecInputs', () => {
     const d = diff(base, after).designs;
     expect(d.added).toEqual([{ id: 'design-2', label: 'Dark' }]);
     expect(d.removed).toEqual([{ id: 'design-1', label: 'Default' }]);
+  });
+});
+
+describe('renderAgentSpecDiffMarkdown', () => {
+  const baseline = { fingerprint: 'abc', createdAt: '2026-11-13T00:00:00.000Z', pinned: false };
+  const empty: DiffScreenSpecResult = {
+    baseline,
+    currentFingerprint: 'def',
+    unchanged: false,
+    screen: [],
+    sections: { added: [], removed: [], changed: [] },
+    designs: { added: [], removed: [] },
+    items: { added: [], removed: [], changed: [] },
+    counts: { added: 0, removed: 0, changed: 0 },
+  };
+  const screen = { screenCode: 'SCR-01', name: 'Login' };
+
+  it('empty result says No changes and prints the note', () => {
+    const md = renderAgentSpecDiffMarkdown({ ...empty, note: 'only other languages' }, screen);
+    expect(md).toContain('No changes');
+    expect(md).toContain('only other languages');
+    expect(md).not.toContain('## Added');
+  });
+
+  it('renders added, removed and changed', () => {
+    const added = { ...it_('n', 4), name: 'Ten n', status: 'draft', url: 'http://x/n' } as never;
+    const md = renderAgentSpecDiffMarkdown(
+      {
+        ...empty,
+        items: {
+          added: [added],
+          removed: [{ id: 'c', badge: 3, name: 'Ten c' }],
+          changed: [
+            {
+              id: 'a',
+              badge: 1,
+              name: 'Ten a',
+              url: 'http://x/a',
+              fields: [
+                { field: 'status', before: 'draft', after: 'review' },
+                { field: 'spec.logic', before: 'old logic', after: 'new logic' },
+              ],
+            },
+          ],
+        },
+        counts: { added: 1, removed: 1, changed: 1 },
+      },
+      screen,
+    );
+    expect(md).toContain('## Added');
+    expect(md).toContain('## Removed');
+    expect(md).toContain('## Changed');
+    expect(md).toContain('- status: draft → review');
+    expect(md).toContain('Before:\n```\nold logic\n```');
+    expect(md).toContain('After:\n```\nnew logic\n```');
   });
 });
