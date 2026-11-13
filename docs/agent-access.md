@@ -234,7 +234,7 @@ The `draft_acceptance_criteria` prompt (argument: `screen`) walks the model thro
 
 ## Tools Reference
 
-The MCP endpoint exposes 15 read tools and 24 write tools. All IDs are opaque strings — never assume a format or construct them yourself. Always obtain IDs from a prior tool call.
+The MCP endpoint exposes 16 read tools and 25 write tools. All IDs are opaque strings — never assume a format or construct them yourself. Always obtain IDs from a prior tool call.
 
 ### `list_projects()`
 

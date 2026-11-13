@@ -257,6 +257,24 @@ Test fixtures grant like the phase-1 migration did: `createTestUser` / `createTe
 
    The vitest `globalSetup` runs `prisma migrate deploy` against `screenspec_unit_test` automatically on first run. Like `test:mcp`, this harness refuses to run against any database not ending in `_unit_test`, as a safety guard — and it is NOT wired into root `pnpm test`, which stays database-less by design.
 
+### HTML Design Renderer and Render Tests
+
+Designs made from an HTML file are rendered by Chromium in a separate container (`apps/renderer`); the app never runs Chromium itself. Start it once (rebuild after changing `apps/renderer`):
+
+```bash
+docker compose up -d --build renderer   # listens on 127.0.0.1:3100 (RENDERER_WS_URL)
+```
+
+Without it the rest of the app works; only HTML designs fail with "renderer unavailable". Keep its port on loopback: the endpoint is unauthenticated (see `apps/renderer/README.md`).
+
+The render suite drives the real container and reuses the `screenspec_unit_test` database above. Some tests load Tailwind and Google Fonts from their CDNs, so it needs the Internet:
+
+```bash
+pnpm --filter web test:render
+```
+
+Renderer proxy tests (no Docker, fake browser): `pnpm --filter @screen-spec/renderer test`.
+
 ## Next Steps
 
 - **Agent Access (MCP):** To use the MCP endpoint for agent-based spec automation, see [`docs/agent-access.md`](./agent-access.md). You can create an API key at **Settings → API Keys** and connect Claude Code, Codex CLI, or OpenCode to fetch specs and design images programmatically — and, with a key whose owner holds the project roles for it, author spec content back (create items/sections/screens, anchor items to designs, comment, and submit for review). Creating a project needs an admin or a team lead.

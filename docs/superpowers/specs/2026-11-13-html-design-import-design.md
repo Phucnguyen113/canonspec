@@ -192,10 +192,23 @@ toàn. Thông báo lỗi phải nói rõ cách sửa để agent tự sửa đư
 **Lớp 3 -- Bẫy lúc chạy.** Tất cả dưới đây kích hoạt → huỷ lượt ngay:
 - `context.route('**')`: request tới URL ngoài `data:`/`blob:`/allowlist (bị abort, và đánh dấu
   lượt là đáng ngờ). Lý do liệt kê URL bị chặn.
-- `context.routeWebSocket('**')`: mọi WebSocket.
+- ~~`context.routeWebSocket('**')`: mọi WebSocket.~~ **Đã bỏ (ruling R17):** `routeWebSocket` (như
+  `exposeBinding`/`exposeFunction`) gắn binding `__playwright__binding__` của Playwright vào mọi
+  frame, mà Playwright server trong renderer `JSON.parse` dữ liệu trang gửi lên ngoài mọi `try` --
+  một lời gọi xấu từ trang làm sập renderer. Họ WebSocket vẫn bị chặn bởi: khoá constructor trong
+  init script (`WebSocket`, `WebSocketStream`, `WebTransport` -- R18), CSP `connect-src 'none'`
+  (vi phạm bắt qua CDP Log), và trình duyệt không có mạng (không DNS, proxy chết; sau này thêm chặn
+  egress ở lớp 7).
+- **Bẫy trong trang (tripwire-script.ts):** init script khoá `window.open`, `WebSocket`,
+  `WebSocketStream`, `WebTransport`, `EventSource`, `RTCPeerConnection`,
+  `serviceWorker.register` thành bẫy. Nó báo về qua một **raw CDP binding** (`Runtime.addBinding`)
+  đặt tên ngẫu nhiên, kèm secret riêng từng trang -- không phải binding của Playwright, nên trang
+  không gọi tới Playwright server được; trang tự gọi kênh đó (sai secret) cũng là bẫy. Trang mà
+  script không trả về `TRIPWIRE_INSTALLED` thì không được thu thập/chụp (fail-closed).
 - Vi phạm CSP: request bị CSP chặn **không** tới `context.route`, nên phải bắt riêng. Nguồn chính:
   CDP session `Log.enable` + `Log.entryAdded` (phía trình duyệt, JS trong trang không giả/che được).
-  Nguồn phụ: init script nghe sự kiện DOM `securitypolicyviolation` + `exposeBinding`. Builder phải
+  Nguồn phụ: init script nghe sự kiện DOM `securitypolicyviolation`, báo qua raw CDP binding ở
+  trên (không dùng `exposeBinding`, xem R17). Builder phải
   kiểm chứng nguồn chính bắt được vi phạm CSP trên Chromium bản đang dùng.
 - `popup`, `download`, main frame điều hướng sau `setContent`, frame con bất kỳ.
 
