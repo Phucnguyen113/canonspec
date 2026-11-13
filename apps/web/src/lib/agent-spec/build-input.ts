@@ -19,7 +19,7 @@ import {
 // Accepts either the app's default singleton or a `$transaction` callback's tx client --
 // write tools (write-tools plan, phase 1) need to compute the fingerprint INSIDE the same
 // locked transaction that later mutates the row, so the tx client must see its own writes.
-type PrismaClientOrTx = PrismaTx | PrismaClientExtended;
+export type PrismaClientOrTx = PrismaTx | PrismaClientExtended;
 
 /**
  * Builds the full agent-facing spec input for one screen, or `null` if the screen id does not

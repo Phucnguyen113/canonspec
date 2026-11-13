@@ -8,7 +8,7 @@ import { prisma } from '@/lib/prisma';
 export async function resetUnitTestDb(): Promise<void> {
   await prisma.$executeRawUnsafe(
     `TRUNCATE TABLE "AcRevision", "AcceptanceCriterionTarget", "AcceptanceCriterion", "ScreenFixture", "NarrativeReviewEvent", "FlowStepActor", "FlowStep", "Actor", "Flow", "ProjectOverview", "UsageEvent", "ProjectMemberGrant", "ProjectTeamGrant", "TeamMember", "Team", "NodeComment", "SpecRevision", "Spec", "Node", "FigmaCandidate", "FigmaSnapshot", ` +
-      `"Design", "Section", "ReviewEvent", "Screen", "Project", "ApiKey", "FigmaCredential", ` +
+      `"Design", "Section", "ReviewEvent", "ScreenSnapshot", "Screen", "Project", "ApiKey", "FigmaCredential", ` +
       `"Account", "Session", "User" RESTART IDENTITY CASCADE`,
   );
 }

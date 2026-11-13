@@ -195,6 +195,7 @@ model Screen {
   flowSteps    FlowStep[]
   acceptanceCriteria AcceptanceCriterion[]
   fixture      ScreenFixture?
+  snapshots    ScreenSnapshot[]
 
   @@unique([projectId, screenId])
 }
@@ -723,4 +724,21 @@ model ScreenFixture {               // dữ liệu test dùng chung của màn
   body      String   // markdown, ngôn ngữ chính
   updatedAt DateTime @updatedAt
   screen    Screen   @relation(fields: [screenId], references: [id], onDelete: Cascade)
+}
+
+// Canonical AgentSpecInput (all locales, minus generatedAt/contentFingerprint) per
+// (screen, contentFingerprint), so diff_screen_spec can compare "the version the agent saw"
+// against current. Unpinned rows are pruned to the newest 30 per screen; pinned = captured
+// at approve and never pruned.
+model ScreenSnapshot {
+  id          String   @id @default(cuid())
+  screenId    String
+  fingerprint String
+  data        Json
+  pinned      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  screen      Screen   @relation(fields: [screenId], references: [id], onDelete: Cascade)
+
+  @@unique([screenId, fingerprint])
+  @@index([screenId, pinned, createdAt])
 }
