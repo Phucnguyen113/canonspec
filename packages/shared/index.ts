@@ -25,6 +25,7 @@ export * from './review-readiness';
 export * from './flow-narrative';
 export * from './loc-diff';
 export * from './render-agent-spec';
+export * from './diff-agent-spec';
 export * from './parse-bearer';
 export * from './render-design-overlay';
 export * from './badge-layout';
