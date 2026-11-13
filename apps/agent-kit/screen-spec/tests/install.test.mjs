@@ -11,6 +11,8 @@ import {
   detectUpstreamSuperpowers,
   mergeOpencodePlugin,
   upstreamUninstallHint,
+  parseArgs,
+  main,
 } from '../bin/install.mjs';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'agent-kit-install-'));
@@ -160,7 +162,8 @@ test('CLI --dry-run prints one block per detected harness and touches nothing', 
   assert.doesNotMatch(out, /codex/);
   const calls = readFileSync(join(bin, 'calls.log'), 'utf8').trim().split('\n');
   assert.deepEqual(calls, ['plugin list --json']);
-  assert.equal((out.match(/^== /gm) ?? []).length, 2);
+  assert.equal((out.match(/^  (claude|opencode):$/gm) ?? []).length, 2);
+  assert.match(out, /REPLACES upstream superpowers/);
   assert.match(out, /Next: in a project repo, ask your agent to run the screen-spec-setup skill\./);
   assert.throws(() => readFileSync(join(home, '.config/opencode/opencode.json')));
   rmSync(bin, { recursive: true, force: true });
@@ -177,4 +180,119 @@ test('CLI defaults --repo to kit.config.json distRepo', () => {
   });
   assert.ok(out.includes(config.distRepo));
   rmSync(bin, { recursive: true, force: true });
+});
+
+// ---- scope / only / prompts ----
+const all3 = { claude: true, codex: true, opencode: true };
+
+test('parseArgs validates --only, --scope, --repo and sets defaults', () => {
+  assert.deepEqual(parseArgs([], 'D'), { dryRun: false, repo: 'D', only: null, scope: 'user', yes: false });
+  const o = parseArgs(['--yes', '--only', 'claude,opencode', '--scope', 'project', '--dry-run'], 'D');
+  assert.deepEqual(o.only, ['claude', 'opencode']);
+  assert.equal(o.scope, 'project');
+  assert.equal(o.yes, true);
+  assert.throws(() => parseArgs(['--only', 'claude,vim'], 'D'), /unknown harness.*vim/);
+  assert.throws(() => parseArgs(['--only'], 'D'), /--only/);
+  assert.throws(() => parseArgs(['--scope', 'local'], 'D'), /--scope/);
+  assert.throws(() => parseArgs(['--scope'], 'D'), /--scope/);
+  assert.throws(() => parseArgs(['--repo', '--yes'], 'D'), /--repo/);
+  assert.throws(() => parseArgs(['--repo'], 'D'), /--repo/);
+});
+
+test('planInstall scope project: claude scoped, codex skipped, opencode in cwd', () => {
+  const plan = planInstall(all3, { repoUrl, name, configHome: '/h/.config', scope: 'project', cwd: '/proj' });
+  assert.deepEqual(plan[0], {
+    harness: 'claude',
+    command: ['claude', 'plugin', 'install', name, '--marketplace', repoUrl, '--scope', 'project'],
+    cwd: '/proj',
+  });
+  const codex = plan.filter((s) => s.harness === 'codex');
+  assert.equal(codex.length, 1);
+  assert.equal(codex[0].command, null);
+  assert.match(codex[0].skipped, /Codex has no project scope; skipped \(use --scope user to install globally\)/);
+  const oc = plan.find((s) => s.harness === 'opencode');
+  assert.equal(oc.configEdit.file, '/proj/opencode.json');
+});
+
+test('planInstall --only limits harnesses', () => {
+  const plan = planInstall(all3, { repoUrl, name, only: ['codex'] });
+  assert.deepEqual([...new Set(plan.map((s) => s.harness))], ['codex']);
+});
+
+function fakeDeps(extra = {}) {
+  const execs = [];
+  const bin = tmp();
+  for (const n of ['claude', 'codex', 'opencode']) {
+    writeFileSync(join(bin, n), '#!/bin/sh\nexit 1\n');
+    chmodSync(join(bin, n), 0o755);
+  }
+  const home = tmp();
+  const cwd = tmp();
+  return {
+    execs,
+    env: { PATH: bin, HOME: home, XDG_CONFIG_HOME: join(home, '.config') },
+    cwd,
+    deps: {
+      cwd,
+      listRun: () => { throw new Error('none'); },
+      exec: (cmd, args) => { execs.push([cmd, ...args]); return 0; },
+      ...extra,
+    },
+    cleanup: () => [bin, home, cwd].forEach((d) => rmSync(d, { recursive: true, force: true })),
+  };
+}
+
+test('non-TTY without --yes installs nothing, prints plan, exits 1', async () => {
+  const f = fakeDeps({ isTTY: false });
+  const out = [];
+  const err = [];
+  const code = await main(['--repo', repoUrl], f.env, { ...f.deps, log: (m) => out.push(m), error: (m) => err.push(m) });
+  assert.equal(code, 1);
+  assert.deepEqual(f.execs, []);
+  const text = [...out, ...err].join('\n');
+  assert.match(text, /re-run with --yes to install non-interactively/);
+  assert.match(text, /replaces upstream superpowers/i);
+  assert.match(text, /claude plugin install/);
+  f.cleanup();
+});
+
+test('--yes with --only installs only those harnesses', async () => {
+  const f = fakeDeps({ isTTY: false });
+  const code = await main(['--yes', '--only', 'claude', '--repo', repoUrl], f.env, { ...f.deps, log() {}, error() {} });
+  assert.equal(code, 0);
+  assert.deepEqual(f.execs, [['claude', 'plugin', 'install', name, '--marketplace', repoUrl]]);
+  f.cleanup();
+});
+
+test('answering n skips a harness, y installs it; default is No', async () => {
+  const f = fakeDeps({ isTTY: true });
+  const asked = [];
+  const answers = { claude: 'n', codex: 'y', opencode: '' };
+  const prompt = async (q) => {
+    asked.push(q);
+    return answers[['claude', 'codex', 'opencode'].find((h) => q.includes(`into ${h} `))];
+  };
+  const code = await main(['--repo', repoUrl], f.env, { ...f.deps, prompt, log() {}, error() {} });
+  assert.equal(code, 0);
+  assert.equal(asked.length, 3);
+  assert.match(asked[0], /Install into claude \(user\)\? \[y\/N\]/);
+  assert.deepEqual(f.execs, [
+    ['codex', 'plugin', 'marketplace', 'add', repoUrl],
+    ['codex', 'plugin', 'add', `${name}@${name}`],
+  ]);
+  assert.throws(() => readFileSync(join(f.env.XDG_CONFIG_HOME, 'opencode/opencode.json')));
+  f.cleanup();
+});
+
+test('scope project via --yes: claude scoped, codex skipped, opencode.json in cwd, warns without .git', async () => {
+  const f = fakeDeps({ isTTY: false });
+  const out = [];
+  const code = await main(['--yes', '--scope', 'project', '--repo', repoUrl], f.env, { ...f.deps, log: (m) => out.push(m), error: (m) => out.push(m) });
+  assert.equal(code, 0);
+  assert.deepEqual(f.execs, [['claude', 'plugin', 'install', name, '--marketplace', repoUrl, '--scope', 'project']]);
+  assert.deepEqual(JSON.parse(readFileSync(join(f.cwd, 'opencode.json'), 'utf8')), { plugin: [`${name}@git+${repoUrl}.git`] });
+  const text = out.join('\n');
+  assert.match(text, /Codex has no project scope/);
+  assert.match(text, /not a git repository root/);
+  f.cleanup();
 });
