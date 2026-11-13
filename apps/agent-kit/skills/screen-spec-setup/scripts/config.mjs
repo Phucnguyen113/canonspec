@@ -1,0 +1,203 @@
+#!/usr/bin/env node
+// Writes .screen-spec.json and per-harness project-level MCP config.
+// Zero dependencies. Never writes an API key value, only the env var name.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const CONFIG_FILE = ".screen-spec.json";
+const SERVER_NAME = "spec-tool";
+const DEFAULT_KEY_ENV = "SPEC_TOOL_KEY";
+const KEY_ENV_RE = /^[A-Z_][A-Z0-9_]*$/;
+const HARNESSES = ["claude", "codex", "opencode"];
+
+function normalizeServer(server) {
+  if (typeof server !== "string" || !/^https?:\/\//.test(server)) {
+    throw new Error("server must be an http(s):// URL");
+  }
+  try {
+    new URL(server);
+  } catch {
+    throw new Error("server must be a valid http(s):// URL");
+  }
+  return server.replace(/\/+$/, "");
+}
+
+function checkKeyEnv(keyEnv) {
+  if (typeof keyEnv !== "string" || !KEY_ENV_RE.test(keyEnv)) {
+    throw new Error(`keyEnv must match ${KEY_ENV_RE} (an environment variable name, not the key itself)`);
+  }
+  return keyEnv;
+}
+
+export function readRepoConfig(repoDir) {
+  let text;
+  try {
+    text = fs.readFileSync(path.join(repoDir, CONFIG_FILE), "utf8");
+  } catch (e) {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  }
+  const cfg = JSON.parse(text);
+  if (!cfg || cfg.version !== 1) throw new Error("unsupported .screen-spec.json version");
+  return cfg;
+}
+
+export function writeRepoConfig(repoDir, { server, keyEnv = DEFAULT_KEY_ENV, projects }) {
+  const url = normalizeServer(server);
+  checkKeyEnv(keyEnv);
+  if (!Array.isArray(projects) || projects.length === 0 || projects.some((p) => typeof p !== "string" || !p.trim())) {
+    throw new Error("projects must be a non-empty list of project ids");
+  }
+  const cfg = { version: 1, server: url, keyEnv, projects };
+  fs.writeFileSync(path.join(repoDir, CONFIG_FILE), JSON.stringify(cfg, null, 2) + "\n");
+  return cfg;
+}
+
+function entries(mcpUrl, keyEnv) {
+  return {
+    claude: { type: "http", url: mcpUrl, headers: { Authorization: `Bearer \${${keyEnv}}` } },
+    opencode: { type: "remote", url: mcpUrl, enabled: true, headers: { Authorization: `Bearer {env:${keyEnv}}` } },
+  };
+}
+
+function tomlBlock(mcpUrl, keyEnv) {
+  return `[mcp_servers.${SERVER_NAME}]\nurl = ${JSON.stringify(mcpUrl)}\nbearer_token_env_var = ${JSON.stringify(keyEnv)}\n`;
+}
+
+// Merge our entry into a JSON file under `key`. Returns "written" | "unchanged" | skipped info.
+function mergeJson(file, key, entry) {
+  let doc = {};
+  let existed = true;
+  let raw;
+  try {
+    raw = fs.readFileSync(file, "utf8");
+  } catch (e) {
+    if (e.code !== "ENOENT") throw e;
+    existed = false;
+  }
+  if (existed && raw.trim() !== "") {
+    try {
+      doc = JSON.parse(raw);
+    } catch {
+      return { skip: "not plain JSON (comments or syntax error); left untouched" };
+    }
+    if (!doc || typeof doc !== "object" || Array.isArray(doc)) {
+      return { skip: "top level is not a JSON object; left untouched" };
+    }
+  }
+  if (doc[key] !== undefined && (doc[key] === null || typeof doc[key] !== "object" || Array.isArray(doc[key]))) {
+    return { skip: `"${key}" is not an object; left untouched` };
+  }
+  doc[key] = { ...(doc[key] ?? {}), [SERVER_NAME]: entry };
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(doc, null, 2) + "\n");
+  return {};
+}
+
+function mergeToml(file, block) {
+  let text = "";
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch (e) {
+    if (e.code !== "ENOENT") throw e;
+  }
+  const header = new RegExp(`^\\[mcp_servers\\.${SERVER_NAME}\\][ \\t]*\\r?$`, "m");
+  const m = header.exec(text);
+  let next;
+  if (m) {
+    const rest = text.slice(m.index + m[0].length);
+    const nh = /^\[/m.exec(rest.replace(/^[^\n]*\n?/, (s) => " ".repeat(s.length)));
+    const end = nh ? m.index + m[0].length + nh.index : text.length;
+    next = text.slice(0, m.index) + block + (nh ? "\n" : "") + text.slice(end);
+  } else if (text.trim() === "") {
+    next = block;
+  } else {
+    next = text.replace(/\s*$/, "\n\n") + block;
+  }
+  if (next === text) return;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, next);
+}
+
+export function writeMcpConfigs(repoDir, { server, keyEnv = DEFAULT_KEY_ENV, harnesses }) {
+  const mcpUrl = normalizeServer(server) + "/api/mcp";
+  checkKeyEnv(keyEnv);
+  if (!Array.isArray(harnesses) || harnesses.some((h) => !HARNESSES.includes(h))) {
+    throw new Error(`harnesses must be a list of: ${HARNESSES.join(", ")}`);
+  }
+  const e = entries(mcpUrl, keyEnv);
+  const written = [];
+  const skipped = [];
+  for (const h of harnesses) {
+    if (h === "codex") {
+      mergeToml(path.join(repoDir, ".codex", "config.toml"), tomlBlock(mcpUrl, keyEnv));
+      written.push(".codex/config.toml");
+      continue;
+    }
+    const [file, key] = h === "claude" ? [".mcp.json", "mcpServers"] : ["opencode.json", "mcp"];
+    const r = mergeJson(path.join(repoDir, file), key, e[h]);
+    if (r.skip) {
+      skipped.push({
+        file,
+        reason: r.skip,
+        snippet: JSON.stringify({ [key]: { [SERVER_NAME]: e[h] } }, null, 2),
+      });
+    } else {
+      written.push(file);
+    }
+  }
+  return { written, skipped };
+}
+
+function parseArgs(argv) {
+  const out = { projects: [], harness: "claude" };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const val = () => {
+      if (i + 1 >= argv.length) throw new Error(`${a} needs a value`);
+      return argv[++i];
+    };
+    if (a === "--server") out.server = val();
+    else if (a === "--project") out.projects.push(val());
+    else if (a === "--key-env") out.keyEnv = val();
+    else if (a === "--harness") out.harness = val();
+    else throw new Error(`unknown argument: ${a}`);
+  }
+  return out;
+}
+
+function main(argv) {
+  const [cmd, ...rest] = argv;
+  if (cmd !== "init") {
+    throw new Error("usage: config.mjs init --server <url> --project <id> [--project <id>...] [--key-env NAME] [--harness claude,codex,opencode]");
+  }
+  const a = parseArgs(rest);
+  const keyEnv = a.keyEnv ?? DEFAULT_KEY_ENV;
+  const harnesses = a.harness.split(",").map((s) => s.trim()).filter(Boolean);
+  // Validate everything before writing anything.
+  normalizeServer(a.server);
+  checkKeyEnv(keyEnv);
+  if (a.projects.length === 0) throw new Error("projects must be a non-empty list of project ids");
+  if (harnesses.some((h) => !HARNESSES.includes(h))) {
+    throw new Error(`harnesses must be a list of: ${HARNESSES.join(", ")}`);
+  }
+  const repoDir = process.cwd();
+  writeRepoConfig(repoDir, { server: a.server, keyEnv, projects: a.projects });
+  const r = writeMcpConfigs(repoDir, { server: a.server, keyEnv, harnesses });
+  console.log(`written: ${CONFIG_FILE}`);
+  for (const f of r.written) console.log(`written: ${f}`);
+  for (const s of r.skipped) {
+    console.log(`skipped: ${s.file} (${s.reason}). Add this yourself:\n${s.snippet}`);
+  }
+  console.log(`export ${keyEnv}=<paste key from Settings → API Keys>`);
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  try {
+    main(process.argv.slice(2));
+  } catch (e) {
+    console.error(e.message);
+    process.exit(1);
+  }
+}

@@ -1,0 +1,138 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import {
+  readRepoConfig,
+  writeRepoConfig,
+  writeMcpConfigs,
+} from "../../skills/screen-spec-setup/scripts/config.mjs";
+
+const SERVER = "https://spec.example.com";
+
+async function tmp() {
+  return fs.mkdtemp(path.join(os.tmpdir(), "ss-config-"));
+}
+const read = (dir, f) => fs.readFile(path.join(dir, f), "utf8");
+const exists = (dir, f) => fs.access(path.join(dir, f)).then(() => true, () => false);
+
+test("readRepoConfig returns null on an empty dir", async () => {
+  assert.equal(readRepoConfig(await tmp()), null);
+});
+
+test("readRepoConfig throws on unsupported version", async () => {
+  const dir = await tmp();
+  await fs.writeFile(path.join(dir, ".screen-spec.json"), JSON.stringify({ version: 2 }));
+  assert.throws(() => readRepoConfig(dir), /unsupported \.screen-spec\.json version/);
+});
+
+test("writeRepoConfig writes the documented shape and round-trips", async () => {
+  const dir = await tmp();
+  const cfg = writeRepoConfig(dir, { server: `${SERVER}/`, projects: ["p1", "p2"] });
+  assert.deepEqual(cfg, { version: 1, server: SERVER, keyEnv: "SPEC_TOOL_KEY", projects: ["p1", "p2"] });
+  assert.deepEqual(JSON.parse(await read(dir, ".screen-spec.json")), cfg);
+  assert.deepEqual(readRepoConfig(dir), cfg);
+});
+
+test("writeRepoConfig validates before writing", async () => {
+  const dir = await tmp();
+  assert.throws(() => writeRepoConfig(dir, { server: "ftp://x", projects: ["a"] }), /server/);
+  assert.throws(() => writeRepoConfig(dir, { server: SERVER, projects: [] }), /projects/);
+  assert.throws(() => writeRepoConfig(dir, { server: SERVER, keyEnv: "xfs_C7Fc", projects: ["a"] }), /keyEnv/);
+  assert.equal(await exists(dir, ".screen-spec.json"), false);
+});
+
+test(".mcp.json gets spec-tool and keeps other servers", async () => {
+  const dir = await tmp();
+  await fs.writeFile(
+    path.join(dir, ".mcp.json"),
+    JSON.stringify({ mcpServers: { other: { command: "x" } }, extra: 1 }),
+  );
+  const r = writeMcpConfigs(dir, { server: `${SERVER}/`, keyEnv: "SPEC_TOOL_KEY", harnesses: ["claude"] });
+  assert.deepEqual(r.written, [".mcp.json"]);
+  const j = JSON.parse(await read(dir, ".mcp.json"));
+  assert.deepEqual(j.mcpServers.other, { command: "x" });
+  assert.equal(j.extra, 1);
+  assert.deepEqual(j.mcpServers["spec-tool"], {
+    type: "http",
+    url: `${SERVER}/api/mcp`,
+    headers: { Authorization: "Bearer ${SPEC_TOOL_KEY}" },
+  });
+});
+
+test("invalid .mcp.json is skipped, not overwritten", async () => {
+  const dir = await tmp();
+  await fs.writeFile(path.join(dir, ".mcp.json"), "{ nope");
+  const r = writeMcpConfigs(dir, { server: SERVER, keyEnv: "SPEC_TOOL_KEY", harnesses: ["claude"] });
+  assert.equal(r.skipped.length, 1);
+  assert.equal(await read(dir, ".mcp.json"), "{ nope");
+});
+
+test("codex config: creates, replaces own block only, idempotent", async () => {
+  const dir = await tmp();
+  await fs.mkdir(path.join(dir, ".codex"));
+  const before =
+    '[model]\nname = "x"\n\n[mcp_servers.spec-tool]\nurl = "http://old/api/mcp"\n\n[mcp_servers.other]\nurl = "http://o"\n';
+  await fs.writeFile(path.join(dir, ".codex/config.toml"), before);
+  const opts = { server: SERVER, keyEnv: "MY_KEY", harnesses: ["codex"] };
+  const r = writeMcpConfigs(dir, opts);
+  assert.deepEqual(r.written, [".codex/config.toml"]);
+  const after = await read(dir, ".codex/config.toml");
+  assert.match(after, /\[mcp_servers\.spec-tool\]\nurl = "https:\/\/spec\.example\.com\/api\/mcp"\nbearer_token_env_var = "MY_KEY"\n/);
+  assert.ok(!after.includes("http://old"));
+  assert.ok(after.startsWith('[model]\nname = "x"\n\n'));
+  assert.ok(after.endsWith('[mcp_servers.other]\nurl = "http://o"\n'));
+  writeMcpConfigs(dir, opts);
+  assert.equal(await read(dir, ".codex/config.toml"), after);
+});
+
+test("codex config is created when missing and appended when block absent", async () => {
+  const dir = await tmp();
+  writeMcpConfigs(dir, { server: SERVER, keyEnv: "SPEC_TOOL_KEY", harnesses: ["codex"] });
+  assert.match(await read(dir, ".codex/config.toml"), /^\[mcp_servers\.spec-tool\]\nurl = /);
+  const dir2 = await tmp();
+  await fs.mkdir(path.join(dir2, ".codex"));
+  await fs.writeFile(path.join(dir2, ".codex/config.toml"), "a = 1");
+  writeMcpConfigs(dir2, { server: SERVER, keyEnv: "SPEC_TOOL_KEY", harnesses: ["codex"] });
+  const t = await read(dir2, ".codex/config.toml");
+  assert.ok(t.startsWith("a = 1\n\n[mcp_servers.spec-tool]\n"));
+});
+
+test("opencode.json gets spec-tool and keeps existing entries", async () => {
+  const dir = await tmp();
+  await fs.writeFile(path.join(dir, "opencode.json"), JSON.stringify({ mcp: { keep: { type: "local" } } }));
+  const r = writeMcpConfigs(dir, { server: SERVER, keyEnv: "SPEC_TOOL_KEY", harnesses: ["opencode"] });
+  assert.deepEqual(r.written, ["opencode.json"]);
+  const j = JSON.parse(await read(dir, "opencode.json"));
+  assert.deepEqual(j.mcp.keep, { type: "local" });
+  assert.deepEqual(j.mcp["spec-tool"], {
+    type: "remote",
+    url: `${SERVER}/api/mcp`,
+    enabled: true,
+    headers: { Authorization: "Bearer {env:SPEC_TOOL_KEY}" },
+  });
+});
+
+test("opencode.json with comments is untouched and reported as skipped", async () => {
+  const dir = await tmp();
+  const original = '{\n  // my comment\n  "mcp": {}\n}\n';
+  await fs.writeFile(path.join(dir, "opencode.json"), original);
+  const r = writeMcpConfigs(dir, { server: SERVER, keyEnv: "SPEC_TOOL_KEY", harnesses: ["opencode"] });
+  assert.deepEqual(r.written, []);
+  assert.equal(r.skipped.length, 1);
+  assert.equal(r.skipped[0].file, "opencode.json");
+  assert.ok(r.skipped[0].reason.length > 0);
+  assert.ok(r.skipped[0].snippet.includes("spec-tool"));
+  assert.ok(r.skipped[0].snippet.includes("{env:SPEC_TOOL_KEY}"));
+  assert.equal(await read(dir, "opencode.json"), original);
+});
+
+test("bad keyEnv or server throws before any file is written", async () => {
+  const dir = await tmp();
+  const all = ["claude", "codex", "opencode"];
+  assert.throws(() => writeMcpConfigs(dir, { server: SERVER, keyEnv: "xfs_C7Fc", harnesses: all }), /keyEnv/);
+  assert.throws(() => writeMcpConfigs(dir, { server: "spec.example.com", keyEnv: "SPEC_TOOL_KEY", harnesses: all }), /server/);
+  assert.throws(() => writeMcpConfigs(dir, { server: SERVER, keyEnv: "SPEC_TOOL_KEY", harnesses: ["vim"] }), /harness/);
+  assert.deepEqual(await fs.readdir(dir), []);
+});
