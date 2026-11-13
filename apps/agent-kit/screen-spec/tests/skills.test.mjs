@@ -218,14 +218,14 @@ test('spec-design html-design-rules reference holds the server limits and item t
 
 test('upstream workflow skills each carry one conditional screen-spec block naming the right skill', () => {
   const expected = {
-    brainstorming: ['spec-grounding', 'spec-design'],
-    'writing-plans': ['readScreenSpec'],
-    'executing-plans': ['spec-drift-guard'],
-    'subagent-driven-development': ['spec-drift-guard'],
-    'systematic-debugging': ['spec-drift-guard'],
-    'verification-before-completion': ['spec-audit'],
-    'requesting-code-review': ['spec-audit'],
-    'finishing-a-development-branch': ['spec-audit'],
+    brainstorming: ['superpowers:spec-grounding', 'superpowers:spec-design', '`createDesign`'],
+    'writing-plans': ['superpowers:spec-driver', '`readScreenSpec`', 'spec items', 'AC'],
+    'executing-plans': ['superpowers:spec-drift-guard'],
+    'subagent-driven-development': ['superpowers:spec-drift-guard', 'unanswered'],
+    'systematic-debugging': ['superpowers:spec-drift-guard'],
+    'verification-before-completion': ['superpowers:spec-audit'],
+    'requesting-code-review': ['superpowers:spec-audit'],
+    'finishing-a-development-branch': ['superpowers:spec-audit'],
   };
   const begin = '<!-- screen-spec:begin -->';
   const end = '<!-- screen-spec:end -->';

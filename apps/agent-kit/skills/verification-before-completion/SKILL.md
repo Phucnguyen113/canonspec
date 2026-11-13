@@ -37,7 +37,8 @@ Skip any step = lying, not verifying
 
 <!-- screen-spec:begin -->
 In a repository with .screen-spec.json:
-- Before claiming work that touched a screen is complete, run superpowers:spec-audit on the screens it touched, and state its result (or why it was skipped) with your claim.
+- Before claiming the whole work complete (an ad-hoc change outside a plan, or the end of a branch or plan), run superpowers:spec-audit on the screens it touched, and state its result (or why it was skipped) with your claim.
+- Skip it for per-task claims inside a running plan (executing-plans, subagent-driven-development): the audit runs once, via requesting-code-review or finishing-a-development-branch.
 - The audit is advisory: it never blocks the claim, and its findings go to your human partner through superpowers:spec-drift-guard. Never decide them yourself.
 <!-- screen-spec:end -->
 ## Common Failures
