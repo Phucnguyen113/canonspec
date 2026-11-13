@@ -89,6 +89,16 @@ describe('checkLimits', () => {
   });
 });
 
+describe('html_analyze (always enforced, fixed)', () => {
+  it('allows 30 analyses per 600 s per user, refuses the 31st even with limiting off, and ignores an env override', () => {
+    vi.stubEnv('RATE_LIMIT_MODE', 'off');
+    vi.stubEnv('RATE_LIMIT_HTML_ANALYZE', '100000/1');
+    for (let i = 0; i < 30; i++) expect(checkLimits('u1', ['html_analyze'], { alwaysEnforce: true }).allowed).toBe(true);
+    expect(checkLimits('u1', ['html_analyze'], { alwaysEnforce: true })).toEqual({ allowed: false, retryAfterSec: 20 });
+    expect(checkLimits('u2', ['html_analyze'], { alwaysEnforce: true }).allowed).toBe(true);
+  });
+});
+
 describe('checkLimits with alwaysEnforce (html_render)', () => {
   it('allows 10 renders per 600 s and refuses the 11th', () => {
     for (let i = 0; i < 10; i++) expect(checkLimits('u1', ['html_render'], { alwaysEnforce: true })).toEqual({ allowed: true });

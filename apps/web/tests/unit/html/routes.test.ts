@@ -221,6 +221,18 @@ describe('create HTML designs', () => {
   it('analyze is not charged to the render limit', async () => {
     const { params } = await seed();
     for (let i = 0; i < 12; i++) expect((await analyze(formRequest({ file: htmlFile() }), params)).status).toBe(200);
+    expect((await createHtml(formRequest({ file: htmlFile(), width: '1440', sections: '[0]' }), params)).status).toBe(200);
+  });
+
+  it('the 31st analyze in 600s -> 429 with Retry-After, even with RATE_LIMIT_MODE=off, and logged', async () => {
+    vi.stubEnv('RATE_LIMIT_MODE', 'off');
+    const { params } = await seed();
+    for (let i = 0; i < 30; i++) expect((await analyze(formRequest({ file: htmlFile() }), params)).status).toBe(200);
+    const res = await analyze(formRequest({ file: htmlFile() }), params);
+    expect(res.status).toBe(429);
+    expect((await res.json()).code).toBe('rate_limited');
+    expect(res.headers.get('retry-after')).toBeTruthy();
+    expect(warn).toHaveBeenCalledWith('[html-design] rejected', expect.stringContaining('analyze rate limit'));
   });
 
   it.each([
