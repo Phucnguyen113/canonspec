@@ -4,7 +4,7 @@ import { requirePageSession } from '@/lib/auth-guard';
 import { getProjectBreakdown, getSurfaceBreakdown, getUserBreakdown } from '@/lib/usage/queries';
 import { now, parseRangeDays, sinceDaysAgo } from '@/lib/usage/range';
 import { usageFeatureHref } from '@/lib/usage/links';
-import { ACTION_NAMES, MCP_PROMPT_NAMES, MCP_TOOL_NAMES, PAGE_NAMES, PLUGIN_API_NAMES } from '@/lib/usage/registry';
+import { ACTION_NAMES, MCP_PROMPT_NAMES, MCP_TOOL_NAMES, PAGE_NAMES, PLUGIN_API_NAMES, WEB_UPLOAD_NAMES } from '@/lib/usage/registry';
 import type { UsageSurface } from '@/lib/usage/record';
 import { UsageRangeNav } from '@/components/usage-range-nav';
 import { UsageTable } from '@/components/usage-table';
@@ -44,7 +44,7 @@ export default async function AdminUsagePage({ params, searchParams }: Props) {
     getUserBreakdown(since),
     getSurfaceBreakdown('mcp_tool', MCP_TOOL_NAMES, since),
     getSurfaceBreakdown('mcp_prompt', MCP_PROMPT_NAMES, since),
-    getSurfaceBreakdown('action', ACTION_NAMES, since),
+    getSurfaceBreakdown('action', [...ACTION_NAMES, ...WEB_UPLOAD_NAMES], since),
     getSurfaceBreakdown('page', PAGE_NAMES, since),
     getSurfaceBreakdown('plugin_api', PLUGIN_API_NAMES, since),
     getProjectBreakdown(since),

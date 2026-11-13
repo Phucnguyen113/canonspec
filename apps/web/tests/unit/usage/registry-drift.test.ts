@@ -13,6 +13,7 @@ import {
   MCP_TOOL_NAMES,
   PAGE_ROUTES,
   PLUGIN_API_NAMES,
+  WEB_UPLOAD_NAMES,
 } from '@/lib/usage/registry';
 
 const SRC = path.resolve(__dirname, '../../../src');
@@ -165,5 +166,13 @@ describe('usage registry stays in sync with the source', () => {
     );
     expect(registered.length).toBeGreaterThan(0);
     expect([...PLUGIN_API_NAMES].sort()).toEqual([...registered].sort());
+  });
+
+  it('liệt kê đúng mọi route upload thiết kế (designUploadRoute)', () => {
+    const registered = findRouteFiles(path.join(SRC, 'app/api/screens')).flatMap((file) =>
+      matchAll(readFileSync(file, 'utf8'), /designUploadRoute\(\s*'([A-Za-z]+)'/g),
+    );
+    expect(registered.length).toBeGreaterThan(0);
+    expect([...WEB_UPLOAD_NAMES].sort()).toEqual([...registered].sort());
   });
 });

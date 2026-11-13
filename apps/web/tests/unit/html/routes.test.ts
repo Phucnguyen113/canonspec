@@ -1,0 +1,290 @@
+// The three web upload routes: auth, permission, size caps, rate limit, error mapping, audit.
+// The renderer is stubbed; the real one is covered in tests/render.
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import sharp from 'sharp';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const session: { current: { id: string; role: string; githubLogin: string | null } | null } = { current: null };
+const renderState: { error: Error | null; calls: number } = { error: null, calls: 0 };
+
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+vi.mock('@/lib/auth-guard', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth-guard')>()),
+  getOptionalSession: async () => session.current,
+}));
+vi.mock('@/lib/design-ingest/html/render', async () => {
+  const sharp = (await import('sharp')).default;
+  return {
+    renderHtmlSections: async (_html: string, requests: { index: number | null; label: string; width: number }[]) => {
+      renderState.calls += 1;
+      if (renderState.error) throw renderState.error;
+      return Promise.all(
+        requests.map(async (r) => ({
+          index: r.index,
+          label: r.label,
+          png: await sharp({ create: { width: r.width * 2, height: 600, channels: 3, background: '#fff' } }).png().toBuffer(),
+          rect: { x: 0, y: 0, w: r.width, h: 300 },
+          elements: [],
+        })),
+      );
+    },
+  };
+});
+
+const { prisma } = await import('@/lib/prisma');
+const { revalidatePath } = await import('next/cache');
+const { IngestError } = await import('@/lib/design-ingest');
+const { resetRateLimits } = await import('@/lib/rate-limit');
+const { POST: analyze } = await import('@/app/api/screens/[screenId]/designs/html/analyze/route');
+const { POST: createHtml } = await import('@/app/api/screens/[screenId]/designs/html/route');
+const { POST: uploadImage } = await import('@/app/api/screens/[screenId]/designs/image/route');
+const { actorFor, createTestProject, createTestScreen, createTestUser, grantProject } = await import('../support/fixtures');
+const { resetUnitTestDb } = await import('../support/reset-db');
+
+let uploads: string;
+beforeAll(async () => {
+  uploads = await mkdtemp(path.join(os.tmpdir(), 'xfs-web-routes-'));
+  process.env.UPLOADS_DIR = uploads;
+});
+afterAll(async () => {
+  delete process.env.UPLOADS_DIR;
+  await rm(uploads, { recursive: true, force: true });
+});
+
+let warn: ReturnType<typeof vi.spyOn>;
+beforeEach(async () => {
+  await resetUnitTestDb();
+  resetRateLimits();
+  renderState.error = null;
+  renderState.calls = 0;
+  vi.mocked(revalidatePath).mockClear();
+  warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  session.current = actorFor(await createTestUser({ role: 'editor' }));
+});
+afterEach(() => {
+  warn.mockRestore();
+  vi.unstubAllEnvs();
+});
+
+const GOOD_HTML = '<!doctype html><html><head><meta charset="utf-8"><title>Shop</title></head><body><section data-design="Home"><button>Buy</button></section><section data-design="Cart"><p>Cart</p></section></body></html>';
+const BAD_HTML = '<!doctype html><html><body><script>alert(1)</script></body></html>';
+
+async function seed() {
+  const project = await createTestProject();
+  const screen = await createTestScreen(project.id);
+  return { project, screen, params: { params: Promise.resolve({ screenId: screen.id }) } };
+}
+
+function formRequest(fields: Record<string, string | File>, headers: HeadersInit = {}) {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) form.set(k, v);
+  return new Request('http://localhost/x', { method: 'POST', body: form, headers });
+}
+const htmlFile = (text = GOOD_HTML, name = 'page.html') => new File([text], name, { type: 'text/html' });
+const png = () => sharp({ create: { width: 40, height: 30, channels: 3, background: '#f00' } }).png().toBuffer();
+
+describe('auth and permission (all three routes)', () => {
+  const routes = [
+    ['analyze', analyze],
+    ['create', createHtml],
+    ['image', uploadImage],
+  ] as const;
+
+  it.each(routes)('%s: no session -> 401, params never read', async (_n, route) => {
+    session.current = null;
+    const params = { get params(): Promise<{ screenId: string }> { throw new Error('params read'); } };
+    const res = await route(formRequest({ file: htmlFile() }), params as never);
+    expect(res.status).toBe(401);
+  });
+
+  it.each(routes)('%s: reviewer -> 404', async (_n, route) => {
+    const { project, params } = await seed();
+    const reviewer = await createTestUser({ role: 'reviewer', grantExisting: false });
+    await grantProject(reviewer.id, project.id, ['reviewer']);
+    session.current = actorFor(reviewer);
+    const res = await route(formRequest({ file: htmlFile() }), params);
+    expect(res.status).toBe(404);
+  });
+
+  it.each(routes)('%s: unknown screen -> 404', async (_n, route) => {
+    const res = await route(formRequest({ file: htmlFile() }), { params: Promise.resolve({ screenId: 'nope' }) });
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('analyze', () => {
+  it('returns the sections of a good file', async () => {
+    const { params } = await seed();
+    const res = await analyze(formRequest({ file: htmlFile() }), params);
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body).toMatchObject({ ok: true, wholePage: false, title: 'Shop' });
+    expect(body.sections.map((s: { label: string }) => s.label)).toEqual(['Home', 'Cart']);
+    expect(renderState.calls).toBe(0);
+  });
+
+  it('a file with a script -> 422 with violations, and the rejection is logged', async () => {
+    const { params, project, screen } = await seed();
+    const res = await analyze(formRequest({ file: htmlFile(BAD_HTML) }), params);
+    const body = await res.json();
+    expect(res.status).toBe(422);
+    expect(body.ok).toBe(false);
+    expect(body.violations.length).toBeGreaterThan(0);
+    expect(warn).toHaveBeenCalledWith('[html-design] rejected', expect.stringContaining(`"projectId":"${project.id}"`));
+    expect(warn.mock.calls[0][1]).toContain(`"screenId":"${screen.id}"`);
+    expect(warn.mock.calls[0][1]).toContain('"via":"web"');
+  });
+
+  it('a .txt file -> 422', async () => {
+    const { params } = await seed();
+    const res = await analyze(formRequest({ file: htmlFile(GOOD_HTML, 'page.txt') }), params);
+    expect(res.status).toBe(422);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('accepts .HTM by name, case-insensitively', async () => {
+    const { params } = await seed();
+    expect((await analyze(formRequest({ file: htmlFile(GOOD_HTML, 'PAGE.HTM') }), params)).status).toBe(200);
+  });
+});
+
+describe('create HTML designs', () => {
+  it('creates the chosen sections as designs of the screen', async () => {
+    const { params, screen } = await seed();
+    const res = await createHtml(formRequest({ file: htmlFile(), width: '1440', sections: '[1]' }), params);
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.screenId).toBe(screen.id);
+    expect(body.designs).toHaveLength(1);
+    const rows = await prisma.design.findMany({ where: { screenId: screen.id } });
+    expect(rows.map((d) => [d.label, d.source])).toEqual([['Cart', 'html']]);
+    expect(revalidatePath).toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it.each(['100', '3000', 'abc', '1440.5'])('width %s -> 422 before rendering', async (width) => {
+    const { params } = await seed();
+    const res = await createHtml(formRequest({ file: htmlFile(), width, sections: '[0]' }), params);
+    expect(res.status).toBe(422);
+    expect(renderState.calls).toBe(0);
+  });
+
+  it('malformed sections -> 422', async () => {
+    const { params } = await seed();
+    const res = await createHtml(formRequest({ file: htmlFile(), width: '1440', sections: 'x' }), params);
+    expect(res.status).toBe(422);
+  });
+
+  it('a .txt file -> 422', async () => {
+    const { params } = await seed();
+    const res = await createHtml(formRequest({ file: htmlFile(GOOD_HTML, 'a.txt'), width: '1440' }), params);
+    expect(res.status).toBe(422);
+  });
+
+  it('a refused file -> 422 { code, details } and a rejection log line', async () => {
+    const { params } = await seed();
+    const res = await createHtml(formRequest({ file: htmlFile(BAD_HTML), width: '1440' }), params);
+    const body = await res.json();
+    expect(res.status).toBe(422);
+    expect(body.code).toBe('html_rejected');
+    expect(body.details.length).toBeGreaterThan(0);
+    expect(warn).toHaveBeenCalledWith('[html-design] rejected', expect.any(String));
+  });
+
+  it('the 11th create in 600s -> 429, even with RATE_LIMIT_MODE=log', async () => {
+    vi.stubEnv('RATE_LIMIT_MODE', 'log');
+    const { params } = await seed();
+    for (let i = 0; i < 10; i++) {
+      expect((await createHtml(formRequest({ file: htmlFile(), width: '1440', sections: '[0]' }), params)).status).toBe(200);
+    }
+    const res = await createHtml(formRequest({ file: htmlFile(), width: '1440', sections: '[0]' }), params);
+    const body = await res.json();
+    expect(res.status).toBe(429);
+    expect(body.retryAfterSec).toBeGreaterThan(0);
+    expect(res.headers.get('retry-after')).toBeTruthy();
+  });
+
+  it('analyze is not charged to the render limit', async () => {
+    const { params } = await seed();
+    for (let i = 0; i < 12; i++) expect((await analyze(formRequest({ file: htmlFile() }), params)).status).toBe(200);
+  });
+
+  it.each([
+    ['renderer_unavailable', 503],
+    ['renderer_busy', 503],
+    ['render_timeout', 422],
+    ['section_empty', 422],
+    ['section_too_tall', 422],
+  ] as const)('renderer %s -> %i', async (code, status) => {
+    renderState.error = new IngestError(code, 'x', ['detail']);
+    const { params, screen } = await seed();
+    const res = await createHtml(formRequest({ file: htmlFile(), width: '1440', sections: '[0]' }), params);
+    const body = await res.json();
+    expect(res.status).toBe(status);
+    expect(body.code).toBe(code);
+    expect(await prisma.design.count({ where: { screenId: screen.id } })).toBe(0);
+  });
+
+  it('an approved screen -> 409', async () => {
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id, { status: 'approved' });
+    const res = await createHtml(formRequest({ file: htmlFile(), width: '1440', sections: '[0]' }), { params: Promise.resolve({ screenId: screen.id }) });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('screen_locked');
+  });
+
+  it('records usage', async () => {
+    const { params } = await seed();
+    await createHtml(formRequest({ file: htmlFile(), width: '1440', sections: '[0]' }), params);
+    expect(await prisma.usageEvent.count({ where: { name: 'createHtmlDesigns', outcome: 'ok' } })).toBe(1);
+  });
+});
+
+describe('size caps', () => {
+  it('Content-Length over the cap -> 413 without reading the body', async () => {
+    const { params } = await seed();
+    const req = formRequest({ file: htmlFile() }, { 'content-length': String(6 * 1024 * 1024) });
+    const spy = vi.spyOn(req, 'formData');
+    const res = await createHtml(req, params);
+    expect(res.status).toBe(413);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('a 6MB body without Content-Length -> 413', async () => {
+    const { params } = await seed();
+    const big = htmlFile(GOOD_HTML + ' '.repeat(6 * 1024 * 1024));
+    const form = new FormData();
+    form.set('file', big);
+    const multipart = new Response(form);
+    const req = new Request('http://localhost/x', { method: 'POST', body: multipart.body, headers: { 'content-type': multipart.headers.get('content-type')! }, duplex: 'half' } as RequestInit);
+    expect(req.headers.get('content-length')).toBeNull();
+    expect((await createHtml(req, params)).status).toBe(413);
+  });
+});
+
+describe('image upload', () => {
+  it('a PNG -> 200 and a design', async () => {
+    const { params, screen } = await seed();
+    const res = await uploadImage(formRequest({ file: new File([new Uint8Array(await png())], 'shot.png', { type: 'image/png' }), label: 'Mine' }), params);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect([body.width, body.height]).toEqual([40, 30]);
+    const row = await prisma.design.findUniqueOrThrow({ where: { id: body.designId } });
+    expect([row.screenId, row.label, row.source]).toEqual([screen.id, 'Mine', 'image']);
+    expect(revalidatePath).toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it('a .txt file -> 422', async () => {
+    const { params } = await seed();
+    const res = await uploadImage(formRequest({ file: new File(['hi'], 'a.txt') }), params);
+    expect(res.status).toBe(422);
+  });
+
+  it('bytes that are not an image -> 422', async () => {
+    const { params } = await seed();
+    const res = await uploadImage(formRequest({ file: new File(['not a png'], 'a.png') }), params);
+    expect(res.status).toBe(422);
+    expect((await res.json()).code).toBe('image_invalid');
+  });
+});
