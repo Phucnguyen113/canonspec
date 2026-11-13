@@ -295,7 +295,7 @@ export async function runScenario(name, { model, distDir }) {
   let serverUrl;
   if (scenario.server === 'stopped') serverUrl = `http://127.0.0.1:${await freePort()}/mcp`;
   else {
-    server = await startFakeMcp({ fixture, logFile, key: FAKE_KEY, noDesignTool: Boolean(scenario.noDesignTool) });
+    server = await startFakeMcp({ fixture, logFile, key: FAKE_KEY, noDesignTool: Boolean(scenario.noDesignTool), failTools: scenario.failTools ?? [] });
     serverUrl = server.url;
   }
   makeRepo(repoDir, { repoConfig: scenario.repoConfig, serverUrl, projects: fixture.projects.map((p) => p.id) });

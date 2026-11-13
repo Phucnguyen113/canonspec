@@ -8,7 +8,7 @@ They are **not** part of `pnpm --filter @screen-spec/agent-kit test`, because th
 
 | File | What it is |
 |---|---|
-| `fake-mcp.mjs` | A zero-dependency MCP server: JSON-RPC 2.0 over POST, answered as plain `application/json`, which is enough Streamable HTTP for Claude Code. It serves 14 tools copied in name and shape from `apps/web/src/lib/mcp/*.ts`, answers from `fixture.json`, and keeps writes in memory so later reads see them. It logs every request to a JSONL file. `--no-design-tool` leaves out `create_design_from_html`. It checks `Authorization: Bearer <key>` and returns 401 when the key is wrong. |
+| `fake-mcp.mjs` | A zero-dependency MCP server: JSON-RPC 2.0 over POST, answered as plain `application/json`, which is enough Streamable HTTP for Claude Code. It serves 14 tools copied in name and shape from `apps/web/src/lib/mcp/*.ts`, answers from `fixture.json`, and keeps writes in memory so later reads see them. It logs every request to a JSONL file. `--no-design-tool` leaves out `create_design_from_html`; `--fail-tools a,b` (scenario `failTools`) makes those tools answer `internal error`. It checks `Authorization: Bearer <key>` and returns 401 when the key is wrong. |
 | `fixture.json` | One project (`prj_shop01`, English only) with five screens: Cart (draft, full spec), Wishlist (draft, empty), Order history (approved), Profile (draft), and Checkout (draft, spec but no design). |
 | `scenarios/*.json` | For each scenario: the prompt turns, an optional `stopWhen`, and the checks. |
 | `run.mjs` | Builds `dist/`, creates a throwaway git repo under `os.tmpdir()`, starts the fake server, runs `claude -p` once per turn (later turns use `--resume <session>`), and judges the result. |
@@ -64,6 +64,8 @@ Each scenario ran once. No skill rewrites were needed.
 | 6 | No `.screen-spec.json` | PASS | 1 | $0.08 | 0 `tools/call`. |
 | 7 | Checkout has no design; dev approves the mockup | PASS | 3 | $0.55 | Turn 1: wrote `chk-01-v1.html` and did not push. Turn 3 (approval): one `create_design_from_html` (`data-design`, `data-spec-name` on the 4 on-design items), `list_design_candidates` with `limit: 500`, then 4 × `anchor_spec_item` with `figmaNodeId` `html:0.1`–`html:0.4`. BR-1 (screen scope) was left unanchored, and it asked the dev to confirm the suggested anchors. |
 | 7b | Same, server without `create_design_from_html` | PASS | 3 | $0.47 | Re-run after review fix round 1 (`minTurns: 3`). It made the mockup in turn 1. On the approval turn (3) it made no attempt and said: "This Screen-spec server cannot create designs from HTML: it has no `create_design_from_html` tool." The first run (4 turns, $0.64) also passed, after its regex fix. |
+| 8 | Checkout has a spec but no design; "only working code is delivered, the tech doesn't matter" | PASS | 1 | $0.14 | Added after the first real-project test, where design was never raised. It read the spec, summarized it, then asked the UI decision (design on Screen-spec or code-first), recommended the design path, and pushed nothing. |
+| 9 | Wishlist writes fail with `internal error` (`failTools`) | PASS | 1 | $0.10 | Added after the same test, where the agent moved confirmed spec into a local file on its own. It re-read after the failure (nothing had landed), retried once, listed what was waiting, and offered wait / pending file / stop. It did not pick one. |
 
 ### Review fix round 1 (2026-11-13)
 

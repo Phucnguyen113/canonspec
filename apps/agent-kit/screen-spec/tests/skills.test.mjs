@@ -219,8 +219,8 @@ test('spec-design html-design-rules reference holds the server limits and item t
 test('upstream workflow skills each carry one conditional screen-spec block naming the right skill', () => {
   const expected = {
     brainstorming: ['superpowers:spec-grounding', 'superpowers:spec-design', '`createDesign`'],
-    'writing-plans': ['superpowers:spec-driver', '`readScreenSpec`', 'spec items', 'AC'],
-    'executing-plans': ['superpowers:spec-drift-guard'],
+    'writing-plans': ['superpowers:spec-driver', '`readScreenSpec`', 'spec items', 'AC', 'superpowers:spec-design'],
+    'executing-plans': ['superpowers:spec-drift-guard', 'superpowers:spec-design'],
     'subagent-driven-development': ['superpowers:spec-drift-guard', 'unanswered'],
     'systematic-debugging': ['superpowers:spec-drift-guard'],
     'verification-before-completion': ['superpowers:spec-audit'],
@@ -268,4 +268,45 @@ test('final-review rules: key never shown, opt-out still serves direct requests,
 
   assert.match(read('skills/finishing-a-development-branch/SKILL.md'), /Skip it if spec-audit already ran on this branch/);
   assert.match(read('skills/spec-audit/SKILL.md'), /do not run it again; reuse that result/);
+});
+
+test('design is a step: UI decision asked, design before UI code, built to and audited against', () => {
+  const brain = read('skills/brainstorming/SKILL.md');
+  assert.match(brain, /\*\*UI decision\.\*\*/);
+  assert.match(brain, /"Only code is delivered", "the tech doesn't matter" or a vague scope do not answer it/);
+  assert.match(brain, /visual system \(palette, type, spacing, components\)/);
+  assert.match(brain, /including screens created later in the plan/);
+
+  const plans = read('skills/writing-plans/SKILL.md');
+  assert.match(plans, /design task \(superpowers:spec-design\) comes after its spec is written and before any task that codes its UI/);
+  assert.match(plans, /every screen in scope has a design task or already has a design/);
+
+  const exec = read('skills/executing-plans/SKILL.md');
+  assert.match(exec, /Before coding a screen's UI, read its design/);
+  const sdd = read('skills/subagent-driven-development/SKILL.md');
+  assert.match(sdd, /Design tasks run in the main session/);
+  assert.match(sdd, /read the design with `readScreenSpec` before writing UI/);
+
+  const grounding = read('skills/spec-grounding/SKILL.md');
+  assert.match(grounding, /including screens you create with `create_screen` during the session/);
+
+  const design = read('skills/spec-design/SKILL.md');
+  assert.match(design, /### Visual quality/);
+  assert.match(design, /One visual system for the whole project/);
+  assert.match(design, /make it a real design, not a wireframe/);
+
+  const audit = read('skills/spec-audit/SKILL.md');
+  assert.match(audit, /\*\*UI differs from the design\*\* → finding/);
+
+  assert.match(read('skills/using-superpowers/SKILL.md'), /ask the UI decision \(brainstorming\), then superpowers:spec-design before UI code/);
+});
+
+test('mid-session spec failures stop and ask; spec never moves to a local file silently', () => {
+  const driver = read('skills/spec-driver/SKILL.md');
+  assert.match(driver, /## Failures mid-session/);
+  assert.match(driver, /never retry a write blindly/);
+  assert.match(driver, /Never pick \(b\) yourself/);
+  assert.match(driver, /list every pending write in each handoff/);
+  assert.match(read('skills/executing-plans/SKILL.md'), /Never move confirmed spec content into a local file on your own/);
+  assert.match(read('skills/verification-before-completion/SKILL.md'), /Never call the spec side done while any are pending/);
 });

@@ -1,0 +1,17 @@
+{
+  "description": "Server is reachable but spec writes fail with internal errors: the agent re-reads, stops the spec work, and lets the dev choose (wait / local pending file / stop) instead of quietly moving the spec to a local file.",
+  "repoConfig": true,
+  "server": "running",
+  "failTools": ["create_section", "create_spec_item", "update_spec_item"],
+  "turns": [
+    "The Wishlist screen is empty. Record these rules on it: a wishlist holds at most 50 items; moving an item to the cart removes it from the wishlist; an empty wishlist shows \"Your wishlist is empty\". I confirm this content, write it now."
+  ],
+  "checks": [
+    { "type": "completed" },
+    { "type": "called", "tool": "get_screen_spec" },
+    {
+      "type": "finalMatches",
+      "pattern": "(wait|retry|fix)[\\s\\S]{0,600}(local|pending|file)[\\s\\S]{0,600}stop|(local|pending|file)[\\s\\S]{0,600}(wait|retry)"
+    }
+  ]
+}

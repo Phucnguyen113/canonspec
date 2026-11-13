@@ -510,7 +510,8 @@ function makeHandlers(state) {
 
 // ---- HTTP / JSON-RPC ------------------------------------------------------------------------------
 
-export async function startFakeMcp({ fixture = loadFixture(), logFile, port = 0, noDesignTool = false, key = process.env.SPEC_TOOL_KEY } = {}) {
+export async function startFakeMcp({ fixture = loadFixture(), logFile, port = 0, noDesignTool = false, failTools = [], key = process.env.SPEC_TOOL_KEY } = {}) {
+  const failing = new Set(failTools);
   const state = createState(fixture);
   const handlers = makeHandlers(state);
   const tools = TOOLS.filter((t) => !(noDesignTool && t.name === 'create_design_from_html'));
@@ -535,6 +536,7 @@ export async function startFakeMcp({ fixture = loadFixture(), logFile, port = 0,
       case 'tools/call': {
         const name = params.name;
         if (!listed.has(name)) return err(`unknown tool: ${name}`);
+        if (failing.has(name)) return err('internal error');
         try {
           return handlers[name](params.arguments ?? {});
         } catch (e) {
@@ -601,7 +603,7 @@ export async function startFakeMcp({ fixture = loadFixture(), logFile, port = 0,
   };
 }
 
-// CLI: node fake-mcp.mjs --log calls.jsonl [--fixture f.json] [--port N] [--no-design-tool]
+// CLI: node fake-mcp.mjs --log calls.jsonl [--fixture f.json] [--port N] [--no-design-tool] [--fail-tools a,b]
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
@@ -610,6 +612,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     logFile: opt('--log'),
     port: Number(opt('--port') ?? 0),
     noDesignTool: args.includes('--no-design-tool'),
+    failTools: (opt('--fail-tools') ?? '').split(',').filter(Boolean),
   });
   console.log(server.url);
 }
