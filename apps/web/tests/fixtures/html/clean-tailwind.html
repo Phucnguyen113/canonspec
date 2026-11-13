@@ -36,7 +36,14 @@
 
   <section data-design="Mobile cart" data-width="390" class="p-4">
     <ul><li>Item 1</li><li>Item 2</li></ul>
-    <button class="w-full rounded bg-brand py-3 text-white">Checkout</button>
+    <button id="checkout" class="w-full rounded bg-brand py-3 text-white">Checkout</button>
   </section>
+  <script>
+    // Agent-generated mocks often build their icons in script.
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    icon.setAttribute('viewBox', '0 0 16 16');
+    document.getElementById('checkout').prepend(icon);
+    document.getElementById('checkout').insertAdjacentHTML('beforeend', '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="8" height="8"></svg>');
+  </script>
 </body>
 </html>

@@ -364,10 +364,10 @@ class Scanner {
     // Absolute URLs written in a script are checked like attribute URLs (a script could load them).
     const seen = new Set<string>();
     for (const [source, lineOf] of [[text, lineInRaw], [decoded, lineInDecoded]] as const) {
-      for (const match of source.matchAll(SCRIPT_URL)) {
-        if (seen.has(match[0])) continue;
-        seen.add(match[0]);
-        this.checkUrl(match[0], `A URL in ${where}`, lineOf(match.index));
+      for (const { url, index } of scriptUrls(source)) {
+        if (seen.has(url) || XML_NAMESPACES.has(url)) continue;
+        seen.add(url);
+        this.checkUrl(url, `A URL in ${where}`, lineOf(index));
       }
     }
   }
@@ -380,7 +380,7 @@ type UrlVerdict = { kind: 'allowed' } | { kind: 'relative' } | { kind: 'forbidde
 
 function judgeUrl(raw: string, allowed: ReadonlySet<string>): UrlVerdict {
   // What a browser does to an attribute URL before parsing it.
-  const value = raw.replace(/[\t\n\r]/g, '').replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '');
+  const value = trimControl(raw.replace(/[\t\n\r]/g, ''));
   if (value === '' || value.startsWith('#')) return { kind: 'allowed' };
   if (/^data:/i.test(value)) return { kind: 'allowed' };
   if (/^[\\/]{2}/.test(value)) return { kind: 'forbidden', reason: 'protocol-relative URLs are not allowed (write the full https:// URL)' };
@@ -405,6 +405,15 @@ function judgeUrl(raw: string, allowed: ReadonlySet<string>): UrlVerdict {
   return { kind: 'allowed' };
 }
 
+/** Leading/trailing C0 controls and spaces off, by index: a /[\x00-\x20]+$/ regex is quadratic on long inner runs. */
+function trimControl(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value.charCodeAt(start) <= 0x20) start++;
+  while (end > start && value.charCodeAt(end - 1) <= 0x20) end--;
+  return value.slice(start, end);
+}
+
 /** Lower-cased, with the whitespace/control characters a browser ignores inside a scheme removed. */
 function stripForScheme(value: string): string {
   return value.replace(/[\x00-\x20]/g, '').toLowerCase();
@@ -421,7 +430,9 @@ function srcsetUrls(value: string): string[] {
     while (i < value.length && !/\s/.test(value[i])) i++;
     let url = value.slice(start, i);
     if (url.endsWith(',')) {
-      url = url.replace(/,+$/, '');
+      let end = url.length;
+      while (end > 0 && url[end - 1] === ',') end--;
+      url = url.slice(0, end);
     } else {
       let parens = 0;
       for (; i < value.length; i++) {
@@ -439,20 +450,66 @@ function srcsetUrls(value: string): string[] {
 // ---------------------------------------------------------------------------------------------
 // CSS: url(...), @import "..." and image-set("...") anywhere in a stylesheet or attribute.
 
+// Every scan below is a plain forward walk that resumes after what it consumed, so the work is
+// linear in the input (a 5MB hostile stylesheet must not block the event loop).
 function cssUrls(text: string): { css: string; urls: { url: string; index: number }[] } {
   // Comments first (string-aware, so "/*" inside a string can't hide what follows), then escapes,
   // so "u\72l(" is seen as "url(" while an escaped "/*" stays a literal.
   const css = decodeCssEscapes(blankCssComments(text));
+  const lower = css.toLowerCase();
   const found: { url: string; index: number }[] = [];
-  for (const match of css.matchAll(/url\(/gi)) {
-    const url = readCssArgument(css, match.index + match[0].length);
-    found.push({ url, index: match.index });
+  for (let at = lower.indexOf('url('); at !== -1; ) {
+    const arg = readCssArgument(css, at + 4);
+    found.push({ url: arg.value, index: at });
+    at = lower.indexOf('url(', Math.max(at + 4, arg.end));
   }
-  for (const match of css.matchAll(/@import\s*(["'])(.*?)\1/gi)) found.push({ url: match[2], index: match.index });
-  for (const match of css.matchAll(/image-set\(([^;{}]*)/gi)) {
-    for (const str of match[1].matchAll(/(["'])(.*?)\1/g)) found.push({ url: str[2], index: match.index });
+  for (let at = lower.indexOf('@import'); at !== -1; ) {
+    let i = skipCssSpace(css, at + 7);
+    if (css[i] === '"' || css[i] === "'") {
+      const str = readCssString(css, i);
+      found.push({ url: str.value, index: at });
+      i = str.end;
+    }
+    at = lower.indexOf('@import', i);
+  }
+  // image-set("a.png" 1x, ...): bare strings are URLs too (url() inside is found above).
+  for (let at = lower.indexOf('image-set('); at !== -1; ) {
+    let i = at + 10;
+    while (i < css.length && !';{}'.includes(css[i])) {
+      if (css[i] === '"' || css[i] === "'") {
+        const str = readCssString(css, i);
+        found.push({ url: str.value, index: at });
+        i = str.end;
+      } else {
+        i++;
+      }
+    }
+    at = lower.indexOf('image-set(', i);
   }
   return { css, urls: found.sort((a, b) => a.index - b.index) };
+}
+
+function skipCssSpace(css: string, from: number): number {
+  let i = from;
+  while (i < css.length && /\s/.test(css[i])) i++;
+  return i;
+}
+
+/** A CSS string starting at its quote; like CSS, it also ends at a newline. */
+function readCssString(css: string, quoteAt: number): { value: string; end: number } {
+  const quote = css[quoteAt];
+  let j = quoteAt + 1;
+  while (j < css.length && css[j] !== quote && css[j] !== '\n') j++;
+  return { value: css.slice(quoteAt + 1, j), end: j + 1 };
+}
+
+/** The argument of url(: a string, or an unquoted run that stops where CSS would end or reject it. */
+function readCssArgument(css: string, from: number): { value: string; end: number } {
+  const i = skipCssSpace(css, from);
+  if (css[i] === '"' || css[i] === "'") return readCssString(css, i);
+  let j = i;
+  while (j < css.length && !/[\s)("']/.test(css[j])) j++;
+  return { value: css.slice(i, j), end: j };
 }
 
 function blankCssComments(text: string): string {
@@ -482,26 +539,13 @@ function decodeCssEscapes(text: string): string {
   return text.replace(/\\(?:([0-9a-fA-F]{1,6})[ \t\n\r\f]?|([^\n0-9a-fA-F]))/g, (_m, hex: string | undefined, ch: string | undefined) => {
     if (ch !== undefined) return ch;
     const code = parseInt(hex!, 16);
-    return code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) ? '�' : String.fromCodePoint(code);
+    return code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) ? '\ufffd' : String.fromCodePoint(code);
   });
-}
-
-function readCssArgument(css: string, from: number): string {
-  let i = from;
-  while (i < css.length && /\s/.test(css[i])) i++;
-  const quote = css[i];
-  if (quote === '"' || quote === "'") {
-    const end = css.indexOf(quote, i + 1);
-    return css.slice(i + 1, end === -1 ? css.length : end);
-  }
-  const start = i;
-  while (i < css.length && css[i] !== ')' && !/\s/.test(css[i])) i++;
-  return css.slice(start, i);
 }
 
 // ---------------------------------------------------------------------------------------------
 // Scripts. Plain, case-sensitive matching on the raw text and on the text with JS escapes decoded
-// (so fetch is still fetch). Deliberately strict: a token inside a comment or string counts.
+// (so f\u0065tch is still fetch). Deliberately strict: a token inside a comment or string counts.
 
 const DANGEROUS_ELEMENTS = 'iframe|frame|frameset|object|embed|applet|portal|fencedframe|base|script|link|meta';
 
@@ -525,12 +569,43 @@ const SCRIPT_RULES: { re: RegExp; what: string }[] = [
   { re: /\blocation\b/, what: 'location (navigation is not allowed)' },
   { re: /atob/, what: 'atob (decoding hidden code is not allowed)' },
   { re: /fromCharCode/, what: 'fromCharCode (building hidden strings is not allowed)' },
-  { re: new RegExp(`createElement(?:NS)?\\s*\\([^)]*['"\`]\\s*(?:${DANGEROUS_ELEMENTS})\\b`, 'i'), what: 'createElement of an embedding element (not allowed)' },
+  // Bounded: an unbounded [^)]* re-scans to the end of the text from every createElement(.
+  { re: new RegExp(`createElement(?:NS)?\\s*\\([^)]{0,200}?['"\`]\\s*(?:${DANGEROUS_ELEMENTS})\\b`, 'i'), what: 'createElement of an embedding element (not allowed)' },
   { re: new RegExp(`<\\s*(?:${DANGEROUS_ELEMENTS})\\b`, 'i'), what: 'markup for an embedding element (not allowed)' },
-  { re: /(?:\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|u\{[0-9a-fA-F]+\}|[0-7]{1,3})){3,}/, what: 'runs of \\x/\\u escape sequences (looks obfuscated; write plain text)' },
+  { re: /(?:\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|u\{[0-9a-fA-F]{1,6}\}|[0-7]{1,3})){3,}/, what: 'runs of \\x/\\u escape sequences (looks obfuscated; write plain text)' },
 ];
 
-const SCRIPT_URL = /\b[a-z][a-z0-9+.-]*:\/\/[^\s'"`<>()\\]*/gi;
+// Namespace identifiers, never fetched: a script building SVG (createElementNS, or markup with
+// xmlns="http://www.w3.org/2000/svg") is normal in a design.
+const XML_NAMESPACES = new Set([
+  'http://www.w3.org/2000/svg',
+  'http://www.w3.org/1999/xlink',
+  'http://www.w3.org/1999/xhtml',
+  'http://www.w3.org/1998/Math/MathML',
+]);
+
+const MAX_SCHEME_LENGTH = 32;
+
+/**
+ * Every "scheme://rest" in a script. Walks from each "://" (back over at most 32 scheme
+ * characters, forward to the end of the URL) and resumes after it, so the work is linear; a
+ * backtracking /\b[a-z][a-z0-9+.-]*:\/\//g regex is quadratic on text like "a.a.a.a.".
+ * A longer run before "://" keeps only its last 32 characters, which is never "https".
+ */
+function scriptUrls(text: string): { url: string; index: number }[] {
+  const urls: { url: string; index: number }[] = [];
+  let from = 0;
+  for (let at = text.indexOf('://'); at !== -1; at = text.indexOf('://', from)) {
+    let start = at;
+    while (start > from && at - start < MAX_SCHEME_LENGTH && /[a-z0-9+.-]/i.test(text[start - 1])) start--;
+    while (start < at && !/[a-z]/i.test(text[start])) start++;
+    let end = at + 3;
+    while (end < text.length && !/[\s'"`<>()\\]/.test(text[end])) end++;
+    if (start < at) urls.push({ url: text.slice(start, end), index: start });
+    from = end;
+  }
+  return urls;
+}
 
 function decodeJsEscapes(text: string): string {
   return text.replace(

@@ -208,6 +208,21 @@ describe('analyzeHtml: scripts', () => {
     expect(only(body)).toMatchObject({ rule: 'forbidden_script_api', line: 4 });
   });
 
+  it('SVG/XLink/XHTML/MathML namespace URIs in a script are not URLs', () => {
+    ok(
+      analyze(
+        page(
+          '<p id="p">x</p><script>var s = document.createElementNS("http://www.w3.org/2000/svg", "svg");' +
+            'document.getElementById("p").insertAdjacentHTML("beforeend", \'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"></svg><math xmlns="http://www.w3.org/1998/Math/MathML"></math><div xmlns="http://www.w3.org/1999/xhtml"></div>\');</script>',
+        ),
+      ),
+    );
+  });
+
+  it('a namespace URI does not exempt other w3.org URLs', () => {
+    expect(only('<script>var u = "http://www.w3.org/2000/svg/evil";</script>')).toMatchObject({ rule: 'forbidden_url' });
+  });
+
   it('an absolute URL inside a script is checked like any other URL', () => {
     expect(only('<script>var u = "http://169.254.169.254/latest";</script>')).toMatchObject({ rule: 'forbidden_url', line: 4 });
   });
@@ -399,5 +414,48 @@ describe('htmlDesignConfig', () => {
     expect(config.timeoutMs).toBe(20_000);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('HTML_DESIGN_RENDER_TIMEOUT_MS'));
     warn.mockRestore();
+  });
+});
+
+// Review round 1: every text scan must stay linear. Each payload fills a whole 5MB file inside a
+// <script>, an on* attribute, a <style> and a style attribute; budgets are generous for CI.
+describe('analyzeHtml: worst-case inputs stay fast', () => {
+  const PAYLOADS: [string, string][] = [
+    ['word boundaries (a.)', 'a.'],
+    ['createElement("', 'createElement("'],
+    ['url(', 'url('],
+    ['://', '://'],
+    ['@import "', "@import '"],
+    ['image-set(', 'image-set('],
+    ['escapes', '\\u{'],
+  ];
+  const fill = (unit: string, room: number) => unit.repeat(Math.floor(room / unit.length));
+  const ROOM = HTML_MAX_BYTES - 200;
+  const CONTAINERS: [string, (p: string) => string][] = [
+    ['<script>', (p) => `<p>x</p><script>${p}</script>`],
+    ['onclick', (p) => `<p onclick='${p}'>x</p>`],
+    ['<style>', (p) => `<p>x</p><style>${p}</style>`],
+    ['style attribute', (p) => `<p style='${p}'>x</p>`],
+  ];
+
+  for (const [payloadName, unit] of PAYLOADS) {
+    for (const [containerName, wrap] of CONTAINERS) {
+      it(`${payloadName} filling a ${containerName}`, () => {
+        const html = page(wrap(fill(unit, ROOM)));
+        expect(Buffer.byteLength(html)).toBeLessThanOrEqual(HTML_MAX_BYTES);
+        const started = performance.now();
+        analyze(html);
+        expect(performance.now() - started).toBeLessThan(3000);
+      });
+    }
+  }
+
+  it.each([
+    ['spaces inside a URL', () => `<img src="a${' '.repeat(ROOM - 10)}a">`],
+    ['commas inside a srcset URL', () => `<img srcset="a${','.repeat(ROOM - 10)}b,">`],
+  ])('%s', (_name, build) => {
+    const started = performance.now();
+    analyze(page(build()));
+    expect(performance.now() - started).toBeLessThan(3000);
   });
 });
