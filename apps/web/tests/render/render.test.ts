@@ -171,6 +171,25 @@ describe('renderHtmlSections: fail-closed', () => {
     expect(error.details?.join('\n')).toMatch(reason);
   });
 
+  it.each([
+    ['RTCPeerConnection', 'new RTCPeerConnection()', /RTCPeerConnection/],
+    ['window.open', 'window.open("https://unpkg.com/")', /window\.open/],
+    ['WebSocket', 'new WebSocket("wss://unpkg.com/")', /WebSocket/],
+  ])('still rejects %s when the page first tries to silence the tripwire', async (_what, call, reason) => {
+    // The reviewer's silence.html: replace Playwright's binding controller (the old channel), and
+    // call every underscore-named global function to jam whatever channel there is now.
+    const html = `<section data-design="A"><p id="o">x</p></section><script>
+      try { window.__playwright__binding__controller__.callBinding = function () {}; } catch (e) {}
+      for (const key of Object.getOwnPropertyNames(window)) {
+        if (key.startsWith('__') && typeof window[key] === 'function') try { window[key] = function () {}; } catch (e) {}
+      }
+      try { ${call}; } catch (e) {}
+    </script>`;
+    const error = await rejection(renderHtmlSections(html, [{ index: 0, label: 'A', width: 800 }]));
+    expect(error.code).toBe('html_rejected');
+    expect(error.details?.join('\n')).toMatch(reason);
+  });
+
   it('goes on without an allowlisted resource that cannot be fetched, with a warning', async () => {
     const host = 'no-such-host.screen-spec.invalid';
     const warnings: string[] = [];

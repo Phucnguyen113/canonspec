@@ -9,9 +9,11 @@
 //   layer 3  route (anything not data:/blob:/allowlist, any non-GET, any navigation),
 //            routeWebSocket, CSP violations (CDP Log, browser side, so page JS cannot hide them;
 //            plus the DOM event as a second source), popups, downloads, any main-frame
-//            navigation, any child frame, and an init script that turns window.open, WebSocket,
-//            EventSource, RTCPeerConnection and serviceWorker.register into trips (they can act
-//            without a request reaching the route).
+//            navigation, any child frame, and an in-page script that turns window.open,
+//            WebSocket, EventSource, RTCPeerConnection and serviceWorker.register into trips (they
+//            can act without a request reaching the route). It reports over a raw CDP binding
+//            under a random name with a per-page secret, which page code can neither reach nor
+//            replace (tripwire-script.ts).
 //   layer 4  one render at a time (runRenderExclusive); the whole pass races `timeoutMs`, and on
 //            timeout the connection is dropped so the renderer kills the browser; section size.
 //   layer 5  the collector runs in an isolated world, refuses a page whose scripts added, removed,
@@ -21,9 +23,10 @@
 //            screenshots are clipped to the validated rect, so the page cannot grow them later.
 //
 // The two scripts that run in the page (collect.ts, tripwire-script.ts) are strings, not
-// serialized functions, so no build tool can break them; the tripwire reports when it is fully
-// installed, and a page without that report is never collected or captured.
+// serialized functions, so no build tool can break them; a page whose tripwire install did not
+// return TRIPWIRE_INSTALLED is never collected or captured.
 import 'server-only';
+import { randomBytes } from 'node:crypto';
 import { chromium, type Browser, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
 import type { HtmlRawElement, HtmlRect } from '@screen-spec/shared';
 import { IngestError } from '../errors';
@@ -45,7 +48,7 @@ import { RAW_NAME_MAX, RAW_TEXT_MAX, collectedSectionSchema } from './raw-schema
 import { runRenderExclusive } from './render-queue';
 import { designSectionCount } from './scan';
 import { ScreenshotBudget } from './screenshot-budget';
-import { TRIPWIRE_INIT_SOURCE, TRIPWIRE_READY } from './tripwire-script';
+import { TRIPWIRE_INIT_SOURCE, TRIPWIRE_INSTALLED } from './tripwire-script';
 
 export interface RenderSectionRequest {
   /** Position among the [data-design] elements; null = the whole page. */
@@ -81,7 +84,6 @@ const SETTLE_MS = 1000;
 /** A close that takes longer than this is abandoned; the connection is already gone by then. */
 const CLOSE_GRACE_MS = 1000;
 const REASON_MAX = 300;
-const TRIP_BINDING = '__screenSpecTripwire';
 const LOCAL_RESOURCE_REFUSED = 'Not allowed to load local resource';
 const TAG_MAX = 64;
 
@@ -136,7 +138,7 @@ class RenderPass {
   private onTrip!: () => void;
   private browser: Browser | undefined;
   private closed = false;
-  /** Pages whose main frame reported the tripwire installed. */
+  /** Pages whose main world returned TRIPWIRE_INSTALLED from the tripwire install. */
   private readonly installed = new WeakSet<Page>();
   /** [data-design] elements in the file as parsed (set by run()). */
   private sectionCount = 0;
@@ -255,13 +257,32 @@ class RenderPass {
       this.trip(`WebSocket to ${ws.url()}`);
       void ws.close().catch(() => {});
     });
-    // Bindings are installed before init scripts run; the script keeps its own reference and
-    // removes the global, so page code can neither replace nor reach it.
-    await context.exposeBinding(TRIP_BINDING, ({ page, frame }, kind: unknown, what: unknown) => {
-      if (kind !== TRIPWIRE_READY) this.trip(`the page used ${String(what).slice(0, 200)}`);
-      else if (page && frame === page.mainFrame()) this.installed.add(page);
+  }
+
+  /** The in-page tripwire (tripwire-script.ts) for one page, before it has any content: a raw CDP
+   * binding under a random name, the script for every later document (frames; a navigation trips
+   * anyway), and the script run now in the main world of the empty page, whose return value is
+   * the only way the page counts as installed. */
+  private async installPageTripwire(page: Page, cdp: CDPSession): Promise<void> {
+    const binding = `__ss${randomBytes(12).toString('hex')}`;
+    const secret = randomBytes(16).toString('hex');
+    cdp.on('Runtime.bindingCalled', ({ name, payload }) => {
+      if (name !== binding) return;
+      const report = parseReport(payload);
+      if (report?.secret === secret) this.trip(`the page used ${report.what.slice(0, 200)}`);
+      else this.trip('the page called the tripwire channel itself');
     });
-    await context.addInitScript({ content: `(${TRIPWIRE_INIT_SOURCE})(${JSON.stringify(TRIP_BINDING)});` });
+    await cdp.send('Runtime.addBinding', { name: binding });
+    const source = `(${TRIPWIRE_INIT_SOURCE})(${JSON.stringify(binding)}, ${JSON.stringify(secret)})`;
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source });
+    const { result, exceptionDetails } = await cdp.send('Runtime.evaluate', { expression: source, returnByValue: true });
+    if (!exceptionDetails && result.value === TRIPWIRE_INSTALLED) {
+      this.installed.add(page);
+      return;
+    }
+    // The global may still be there for the page to call; take it away before failing.
+    await cdp.send('Runtime.removeBinding', { name: binding }).catch(() => {});
+    this.assertInstalled(page);
   }
 
   private async openPage(context: BrowserContext, width: number, content: string): Promise<OpenPage> {
@@ -283,6 +304,7 @@ class RenderPass {
       if (entry.source === 'security' || entry.text.startsWith(LOCAL_RESOURCE_REFUSED)) this.trip(entry.text);
     });
     await cdp.send('Log.enable');
+    await this.installPageTripwire(page, cdp);
 
     await page.setContent(content, { waitUntil: 'load', timeout: 0 }); // the pass deadline governs
     this.assertClean();
@@ -301,11 +323,11 @@ class RenderPass {
     return open;
   }
 
-  /** Fail-closed: without the tripwire's report, the page may be running with it half installed. */
+  /** Fail-closed: a page whose tripwire install did not complete may be running half-locked. */
   private assertInstalled(page: Page): void {
     if (!this.installed.has(page)) {
       throw new IngestError('renderer_unavailable', 'The design renderer could not start its safety checks, so nothing was rendered. Try again later.', [
-        'the tripwire init script did not report itself installed',
+        'the tripwire script did not install',
       ]);
     }
   }
@@ -389,6 +411,16 @@ interface OpenPage {
   page: Page;
   cdp: CDPSession;
   world: number;
+}
+
+function parseReport(payload: string): { secret: string; what: string } | null {
+  try {
+    const value: unknown = JSON.parse(payload);
+    const { secret, what } = (value ?? {}) as Record<string, unknown>;
+    return typeof secret === 'string' && typeof what === 'string' ? { secret, what } : null;
+  } catch {
+    return null;
+  }
 }
 
 function collectedChars(elements: readonly HtmlRawElement[]): number {

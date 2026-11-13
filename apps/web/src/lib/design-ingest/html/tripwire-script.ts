@@ -1,34 +1,52 @@
-// The init script of the layer-3 tripwire (render.ts): runs in every frame of the render context
-// before the page's own scripts. Plain JavaScript in a string, never a function's toString(), so
-// no build tool can rewrite it into something that fails in the page (see collect.ts).
+// The in-page half of the layer-3 tripwire (render.ts). Plain JavaScript in a string, never a
+// function's toString(), so no build tool can rewrite it into something that fails in the page
+// (see collect.ts).
 //
-// It takes the reporting binding into a closure and deletes the global (page code can neither
-// call nor replace it), locks the APIs that can act without any request reaching the route, adds
-// the in-page source of CSP violations, and only then reports TRIPWIRE_READY. The renderer
-// refuses to collect or capture a page that never sent it: a script that failed to install is
-// fail-closed, never a silent pass.
+// How it reports, and why page code cannot interfere:
+// - The channel is a raw CDP binding (Runtime.addBinding) under a random per-page name, not a
+//   Playwright exposeBinding (whose wrapper looks up a page-visible controller on every call, so
+//   page code could replace it and silence every trip). The script takes the native binding
+//   function into its closure and deletes the global before any page script exists, and does not
+//   finish installing if the global is still there afterwards.
+// - Every report carries a random per-page secret that lives only in this closure. A binding
+//   call without it (say, from a frame whose global was reached before its own copy of this
+//   script ran) is itself a trip.
+// - What the script calls after the page's scripts start (addEventListener, JSON.stringify) is
+//   captured at install time and only ever applied to string primitives, so patching prototypes
+//   or globals cannot make a report throw before it is sent.
+// - Every report is a JSON object. The Playwright server in the renderer also sees each binding
+//   call on the page and JSON.parses its payload outside any try: anything else would crash the
+//   renderer process.
+// - "Installed" is not a message the page could send: render.ts evaluates this script in the
+//   main world of the still-empty page and reads TRIPWIRE_INSTALLED as its return value. A page
+//   whose install did not return it is never collected or captured.
 //
-// Binding calls: (TRIPWIRE_READY) once installed; (TRIPWIRE_TRIP, what) for a trip.
+// It locks the APIs that can act without any request reaching the route (window.open,
+// WebSocket, EventSource, RTCPeerConnection, serviceWorker.register) and adds the in-page
+// source of CSP violations.
 
-export const TRIPWIRE_READY = 'ready';
-export const TRIPWIRE_TRIP = 'trip';
+export const TRIPWIRE_INSTALLED = 'installed';
 
-/** A function expression taking the binding's name. */
-export const TRIPWIRE_INIT_SOURCE = String.raw`function (binding) {
+/** A function expression taking (bindingName, secret); returns TRIPWIRE_INSTALLED. */
+export const TRIPWIRE_INIT_SOURCE = String.raw`function (binding, secret) {
   var report = window[binding];
   delete window[binding];
-  if (typeof report !== 'function' || window[binding] !== undefined) throw new Error('tripwire binding unavailable');
-  var send = function (kind, what) {
-    try { report(kind, what); } catch (e) {}
+  if (typeof report !== 'function' || binding in window) throw new Error('tripwire binding unavailable');
+  var defineProperty = Object.defineProperty;
+  var apply = Reflect.apply;
+  var addEventListener = EventTarget.prototype.addEventListener;
+  var stringify = JSON.stringify;
+  var send = function (what) {
+    try { report('{"secret":' + stringify(secret) + ',"what":' + stringify('' + what) + '}'); } catch (e) {}
   };
   var blocked = function (what) {
     return function () {
-      send('trip', what);
+      send(what);
       throw new Error(what + ' is not available to designs');
     };
   };
   var lock = function (target, name, what) {
-    Object.defineProperty(target, name, { value: blocked(what), writable: false, configurable: false });
+    defineProperty(target, name, { value: blocked(what), writable: false, configurable: false });
   };
   lock(window, 'open', 'window.open');
   var names = ['WebSocket', 'EventSource', 'RTCPeerConnection', 'webkitRTCPeerConnection'];
@@ -39,19 +57,21 @@ export const TRIPWIRE_INIT_SOURCE = String.raw`function (binding) {
     // On the about:blank page (opaque origin, not a secure context) the API does not exist; a
     // stand-in makes an attempt to register one visible instead of a silent TypeError.
     var stub = Object.freeze({ register: blocked('navigator.serviceWorker.register') });
-    Object.defineProperty(Navigator.prototype, 'serviceWorker', { get: function () { return stub; }, configurable: false });
+    defineProperty(Navigator.prototype, 'serviceWorker', { get: function () { return stub; }, configurable: false });
   }
   // Second source for CSP violations (the first is the browser's own log). setContent goes through
   // document.open(), which erases every listener on the document; a MutationObserver survives it
   // and sees the new content arrive, so it puts the listener back (adding the same function again
   // is a no-op). Violation events are queued as tasks, after the observer's microtask.
   var onViolation = function (event) {
-    send('trip', 'a CSP-blocked ' + event.effectiveDirective + ' (' + event.blockedURI + ')');
+    var detail = '?';
+    try { detail = '' + event.effectiveDirective + ' (' + event.blockedURI + ')'; } catch (e) {}
+    send('a CSP-blocked ' + detail);
   };
   var listen = function () {
-    document.addEventListener('securitypolicyviolation', onViolation, true);
+    apply(addEventListener, document, ['securitypolicyviolation', onViolation, true]);
   };
   listen();
   new MutationObserver(listen).observe(document, { childList: true, subtree: true });
-  send('ready', '');
+  return 'installed';
 }`;
