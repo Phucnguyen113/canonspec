@@ -120,6 +120,30 @@ describe('analyzeHtml: URLs', () => {
     expect(only('<p>x</p>', `<style>${css}</style>`)).toMatchObject({ rule: 'forbidden_url' });
   });
 
+  // Review round 2: places where a looser tokenizer thought a string ran on and skipped a real url().
+  const EVIL = 'url(https://evil.example/a.png)';
+  it.each([
+    ['a CSS-escaped quote opening an unquoted url', `p{background:url(\\27 x);background:${EVIL}}`],
+    ['a non-breaking space before the quote', `p{background:url(\u00a0'x);background:${EVIL}}`],
+    ['a form feed ending a string', `p{background:url('x\f);background:${EVIL}}`],
+    ['a carriage return ending a string', `p{background:url('x\r);background:${EVIL}}`],
+    ['an escaped quote before a string holding a comment opener', `p{a:\\";b:"/*";background:${EVIL};c:"*/"}`],
+    ['a CRLF line continuation inside a string', `p{a:'x\\\r\n/*';background:${EVIL};c:'*/'}`],
+    ['a CSS-escaped quote after @import', `@import \\27 x;@import "https://evil.example/x.css";`],
+  ])('%s still finds the later url()', (_name, css) => {
+    const inStyle = violations(analyze(page('<p>x</p>', `<style>${css}</style>`)));
+    expect(inStyle.map((v) => v.rule)).toContain('forbidden_url');
+    expect(inStyle.some((v) => v.detail.includes('evil.example'))).toBe(true);
+    if (!css.includes('"')) {
+      const inAttr = violations(analyze(page(`<p style="${css.replace(/^p\{|\}$/g, '')}">x</p>`)));
+      expect(inAttr.some((v) => v.detail.includes('evil.example'))).toBe(true);
+    }
+  });
+
+  it('url(\\27 x) on its own is only a relative-URL warning', () => {
+    ok(analyze(page('<p style="background:url(\\27 x)">x</p>')));
+  });
+
   it('allows data:, #fragment, url(#id), and https to allowlisted hosts (case-insensitive)', () => {
     ok(
       analyze(
@@ -428,6 +452,10 @@ describe('analyzeHtml: worst-case inputs stay fast', () => {
     ['@import "', "@import '"],
     ['image-set(', 'image-set('],
     ['escapes', '\\u{'],
+    ['url(" (strings)', 'url("'],
+    ["url(' + escaped quote", "url(" + '\\' + "27 "],
+    ['image-set( nested', 'image-set(('],
+    ['escaped quotes outside strings', '\\' + '"'],
   ];
   const fill = (unit: string, room: number) => unit.repeat(Math.floor(room / unit.length));
   const ROOM = HTML_MAX_BYTES - 200;

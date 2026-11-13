@@ -449,67 +449,79 @@ function srcsetUrls(value: string): string[] {
 
 // ---------------------------------------------------------------------------------------------
 // CSS: url(...), @import "..." and image-set("...") anywhere in a stylesheet or attribute.
+//
+// Tokenizing follows CSS syntax closely enough that this scanner and the browser agree on where
+// a url( argument or string ends, and every url( / @import is examined (the search always resumes
+// right after the keyword, never after the argument it read). The work stays linear because each
+// read is bounded by the next delimiter: an unquoted argument stops at whitespace, ( ) or a quote
+// and so never past the next "url("), and a string runs to the next quote of its kind or a
+// newline, so strings from different quotes never overlap.
 
-// Every scan below is a plain forward walk that resumes after what it consumed, so the work is
-// linear in the input (a 5MB hostile stylesheet must not block the event loop).
+const CSS_SPACE = /[ \t\n\r\f]/;
+const CSS_NEWLINE = /[\n\r\f]/;
+
 function cssUrls(text: string): { css: string; urls: { url: string; index: number }[] } {
-  // Comments first (string-aware, so "/*" inside a string can't hide what follows), then escapes,
-  // so "u\72l(" is seen as "url(" while an escaped "/*" stays a literal.
-  const css = decodeCssEscapes(blankCssComments(text));
-  const lower = css.toLowerCase();
+  // CSS preprocessing turns CRLF, CR and FF into LF; doing the same keeps escapes and strings in step.
+  const normalized = text.replace(/\r\n?|\f/g, '\n');
+  const { value: css, structural } = decodeCssEscapes(blankCssComments(normalized));
+  const lower = asciiLower(structural);
   const found: { url: string; index: number }[] = [];
-  for (let at = lower.indexOf('url('); at !== -1; ) {
-    const arg = readCssArgument(css, at + 4);
-    found.push({ url: arg.value, index: at });
-    at = lower.indexOf('url(', Math.max(at + 4, arg.end));
+  for (let at = lower.indexOf('url('); at !== -1; at = lower.indexOf('url(', at + 4)) {
+    found.push({ url: readUrlArgument(structural, css, at + 4), index: at });
   }
-  for (let at = lower.indexOf('@import'); at !== -1; ) {
-    let i = skipCssSpace(css, at + 7);
-    if (css[i] === '"' || css[i] === "'") {
-      const str = readCssString(css, i);
-      found.push({ url: str.value, index: at });
-      i = str.end;
-    }
-    at = lower.indexOf('@import', i);
+  for (let at = lower.indexOf('@import'); at !== -1; at = lower.indexOf('@import', at + 7)) {
+    const i = skipCssSpace(structural, at + 7);
+    if (structural[i] === '"' || structural[i] === "'") found.push({ url: readCssString(structural, css, i).value, index: at });
   }
-  // image-set("a.png" 1x, ...): bare strings are URLs too (url() inside is found above).
+  // image-set("a.png" 1x, ...): bare strings are URLs too (url() inside is found above). The scan
+  // of one image-set( covers every string up to its closing paren (or ; { }), nested image-set(
+  // included, so the search resumes after it.
   for (let at = lower.indexOf('image-set('); at !== -1; ) {
     let i = at + 10;
-    while (i < css.length && !';{}'.includes(css[i])) {
-      if (css[i] === '"' || css[i] === "'") {
-        const str = readCssString(css, i);
+    let depth = 0;
+    while (i < structural.length && !';{}'.includes(structural[i])) {
+      const c = structural[i];
+      if (c === '"' || c === "'") {
+        const str = readCssString(structural, css, i);
         found.push({ url: str.value, index: at });
         i = str.end;
-      } else {
-        i++;
+        continue;
       }
+      if (c === '(') depth++;
+      if (c === ')' && depth-- === 0) break;
+      i++;
     }
-    at = lower.indexOf('image-set(', i);
+    at = lower.indexOf('image-set(', Math.max(at + 10, i));
   }
   return { css, urls: found.sort((a, b) => a.index - b.index) };
 }
 
-function skipCssSpace(css: string, from: number): number {
+function asciiLower(text: string): string {
+  // Not toLowerCase(): it can change the length of some non-ASCII text and shift every index.
+  return text.replace(/[A-Z]/g, (c) => c.toLowerCase());
+}
+
+function skipCssSpace(structural: string, from: number): number {
   let i = from;
-  while (i < css.length && /\s/.test(css[i])) i++;
+  while (i < structural.length && CSS_SPACE.test(structural[i])) i++;
   return i;
 }
 
 /** A CSS string starting at its quote; like CSS, it also ends at a newline. */
-function readCssString(css: string, quoteAt: number): { value: string; end: number } {
-  const quote = css[quoteAt];
+function readCssString(structural: string, css: string, quoteAt: number): { value: string; end: number } {
+  const quote = structural[quoteAt];
   let j = quoteAt + 1;
-  while (j < css.length && css[j] !== quote && css[j] !== '\n') j++;
+  while (j < structural.length && structural[j] !== quote && !CSS_NEWLINE.test(structural[j])) j++;
   return { value: css.slice(quoteAt + 1, j), end: j + 1 };
 }
 
-/** The argument of url(: a string, or an unquoted run that stops where CSS would end or reject it. */
-function readCssArgument(css: string, from: number): { value: string; end: number } {
-  const i = skipCssSpace(css, from);
-  if (css[i] === '"' || css[i] === "'") return readCssString(css, i);
+/** The argument of url(: a string, or an unquoted run up to where CSS would end or reject it. */
+function readUrlArgument(structural: string, css: string, from: number): string {
+  const i = skipCssSpace(structural, from);
+  if (structural[i] === '"' || structural[i] === "'") return readCssString(structural, css, i).value;
   let j = i;
-  while (j < css.length && !/[\s)("']/.test(css[j])) j++;
-  return { value: css.slice(i, j), end: j };
+  while (j < structural.length && !/[ \t\n\r\f)("']/.test(structural[j])) j++;
+  return css.slice(i, j);
 }
 
 function blankCssComments(text: string): string {
@@ -519,9 +531,13 @@ function blankCssComments(text: string): string {
     const c = text[i];
     if (c === '"' || c === "'") {
       let j = i + 1;
-      while (j < text.length && text[j] !== c && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1;
+      while (j < text.length && text[j] !== c && !CSS_NEWLINE.test(text[j])) j += text[j] === '\\' ? 2 : 1;
       out += text.slice(i, j + 1);
       i = j + 1;
+    } else if (c === '\\') {
+      // An escape outside a string: an escaped quote must not open a string here either.
+      out += text.slice(i, i + 2);
+      i += 2;
     } else if (c === '/' && text[i + 1] === '*') {
       const end = text.indexOf('*/', i + 2);
       const stop = end === -1 ? text.length : end + 2;
@@ -535,12 +551,39 @@ function blankCssComments(text: string): string {
   return out;
 }
 
-function decodeCssEscapes(text: string): string {
-  return text.replace(/\\(?:([0-9a-fA-F]{1,6})[ \t\n\r\f]?|([^\n0-9a-fA-F]))/g, (_m, hex: string | undefined, ch: string | undefined) => {
-    if (ch !== undefined) return ch;
-    const code = parseInt(hex!, 16);
-    return code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) ? '\ufffd' : String.fromCodePoint(code);
-  });
+const CSS_ESCAPE = /\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\n\r\f])?|(\r\n|[\n\r\f])|([^]))/g;
+
+/**
+ * CSS escapes decoded, as two strings of the same length: `value` holds the real characters (what
+ * a URL is judged on); `structural` is what the tokenizer above reads. In it, an escaped
+ * character that is not a name character becomes "_", because CSS never treats an escaped quote,
+ * paren or space as a delimiter (url(\27 x) is an unquoted URL, not a string), while u\72l( still
+ * reads as url(. An escaped newline (a line continuation inside a string) is dropped from both.
+ */
+function decodeCssEscapes(text: string): { value: string; structural: string } {
+  const value: string[] = [];
+  const structural: string[] = [];
+  let last = 0;
+  for (const m of text.matchAll(CSS_ESCAPE)) {
+    const plain = text.slice(last, m.index);
+    value.push(plain);
+    structural.push(plain);
+    last = m.index + m[0].length;
+    if (m[2] !== undefined) continue;
+    let ch: string;
+    if (m[1] !== undefined) {
+      const code = parseInt(m[1], 16);
+      ch = code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) ? '\ufffd' : String.fromCodePoint(code);
+    } else {
+      ch = m[3];
+    }
+    value.push(ch);
+    structural.push(/^[A-Za-z0-9_-]$/.test(ch) || ch.charCodeAt(0) >= 0x80 ? ch : '_'.repeat(ch.length));
+  }
+  const rest = text.slice(last);
+  value.push(rest);
+  structural.push(rest);
+  return { value: value.join(''), structural: structural.join('') };
 }
 
 // ---------------------------------------------------------------------------------------------
