@@ -35,7 +35,7 @@ test('tools/list: the tool teaches the HTML conventions, the allowlist and the b
   const tool = tools.find((t) => t.name === 'create_design_from_html');
   expect(tool).toBeTruthy();
   const d = tool?.description ?? '';
-  for (const needle of ['data-design', 'data-width', 'data-spec-name', 'data-spec-type', 'data-spec-ignore', 'cdn.tailwindcss.com', 'fetch', 'iframe', 'form action', '5MB', '8000', '1440']) {
+  for (const needle of ['data-design', 'data-width', 'data-spec-name', 'data-spec-type', 'data-spec-ignore', 'cdn.tailwindcss.com', 'fetch', 'iframe', 'form action', '5MB', '8000', '1440', 'history.pushState', 'location.hash']) {
     expect(d, needle).toContain(needle);
   }
 });
@@ -71,4 +71,10 @@ test('an approved screen is refused before the HTML is looked at', async () => {
 test('width out of range is refused', async () => {
   const res = await call(editorClient, { screenId: FIXTURE.writeScreenId, html: SECTIONS_HTML, width: 100 });
   expect(res.isError).toBe(true);
+});
+
+test('an empty sections list is refused by the input schema', async () => {
+  const res = await call(editorClient, { screenId: FIXTURE.writeScreenId, html: SECTIONS_HTML, sections: [] });
+  expect(res.isError).toBe(true);
+  expect(text(res).toLowerCase()).toContain('validation');
 });

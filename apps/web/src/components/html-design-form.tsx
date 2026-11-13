@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Link } from '@/i18n/navigation';
+import { HTML_DEVICE_SCALE, HTML_WIDTH_MAX, HTML_WIDTH_MIN } from '@/lib/design-ingest/html/limits';
 import { formatMessage } from '@/lib/format-message';
 import { postDesignForm, uploadErrorText, type UploadLabels } from '@/lib/design-upload-client';
 
@@ -37,8 +38,10 @@ type Section = { index: number; label: string; width: number | null };
 type Violation = { rule: string; line: number | null; detail: string };
 type Created = { id: string; label: string; width: number; height: number; candidateCount: number };
 
-const WIDTH_MIN = 320;
-const WIDTH_MAX = 2560;
+// The width bounds live in html/limits.ts (a plain constants module, safe in the client bundle);
+// the server checks again.
+const WIDTH_MIN = HTML_WIDTH_MIN;
+const WIDTH_MAX = HTML_WIDTH_MAX;
 
 export function HtmlDesignForm({ screenId, curateHref, labels }: { screenId: string; curateHref: string; labels: Labels }) {
   const router = useRouter();
@@ -222,7 +225,8 @@ export function HtmlDesignForm({ screenId, curateHref, labels }: { screenId: str
                 <li key={d.id} className="text-sm">
                   <span className="font-medium">{d.label}</span>{' '}
                   <span className="text-xs tabular-nums text-ink-muted">
-                    {d.width}×{d.height} &middot; {formatMessage(labels.candidates, { count: d.candidateCount })}
+                    {/* Stored at HTML_DEVICE_SCALE; shown in CSS px like the widths above. */}
+                    {Math.round(d.width / HTML_DEVICE_SCALE)}×{Math.round(d.height / HTML_DEVICE_SCALE)}px &middot; {formatMessage(labels.candidates, { count: d.candidateCount })}
                   </span>
                   {d.candidateCount === 0 && <p className="mt-1 rounded bg-warning-soft p-2 text-xs text-warning-text">{labels.noSuggestions}</p>}
                 </li>

@@ -116,6 +116,20 @@ describe('extractHtmlCandidates', () => {
     expect(a.collapsed).toBeUndefined();
   });
 
+  it('whitespace-only specName / ariaLabel do not win the name; names are trimmed', () => {
+    const [a, b, c] = extractHtmlCandidates(
+      [
+        el({ path: 'a', tag: 'button', specName: '   ', ariaLabel: ' \n ', directText: 'Txt', rect: { x: 0, y: 110, w: 10, h: 10 } }),
+        el({ path: 'b', tag: 'button', specName: '  ', ariaLabel: '  Close  ', rect: { x: 0, y: 130, w: 10, h: 10 } }),
+        el({ path: 'c', tag: 'button', specName: '  Buy now ', rect: { x: 0, y: 150, w: 10, h: 10 } }),
+      ],
+      SECTION,
+    ).candidates;
+    expect(a.figmaName).toBe('Txt');
+    expect(b.figmaName).toBe('Close');
+    expect(c.figmaName).toBe('Buy now');
+  });
+
   it('nests a label inside a button and leaves the button un-nested', () => {
     const { candidates } = extractHtmlCandidates(
       [

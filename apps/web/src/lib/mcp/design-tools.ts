@@ -16,6 +16,7 @@ import { htmlDesignConfig } from '@/lib/design-ingest/html/config';
 import { createDesignsFromHtml } from '@/lib/design-ingest/html/create';
 import { ingestErrorMessage } from '@/lib/design-ingest/html/ingest-messages';
 import {
+  HTML_LABEL_MAX,
   HTML_MAX_BYTES,
   HTML_MAX_SECTION_CSS_HEIGHT,
   HTML_MAX_SECTIONS,
@@ -123,6 +124,7 @@ function describeTool(): string {
     'Pass `sections` (labels, matched exactly) to create only some of them; omit it for all. ' +
     'Hints on elements: `data-spec-name="Name"` names the candidate, `data-spec-type="<type>"` sets its type (' + ITEM_TYPES.join(', ') + '), `data-spec-ignore` leaves it and its children out. ' +
     'Static HTML only: no fetch/XHR/WebSocket/iframe/form action/eval or other script APIs (inline scripts that only shape the page are fine). ' +
+    "Don't call history.pushState or change location.hash: any navigation aborts the render. " +
     `External resources (scripts, styles, fonts, images) only over https from: ${hosts}; inline data: images are fine. ` +
     `Limits: HTML up to ${HTML_MAX_BYTES / 1024 / 1024}MB, ${HTML_MAX_SECTIONS} designs per file, each design at most ${HTML_MAX_SECTION_CSS_HEIGHT} CSS px tall, width ${HTML_WIDTH_MIN}-${HTML_WIDTH_MAX} (default ${HTML_WIDTH_DEFAULT}). ` +
     'All or nothing: a rejected file creates nothing, and the error lists each problem with its line so you can fix the HTML. ' +
@@ -143,7 +145,7 @@ function registerCreateDesignFromHtml(server: McpServer, actor: SessionUser, gua
         // Characters are at least one byte each, so this only stops absurd strings early; the byte cap is checked in the tool.
         html: z.string().min(1).max(HTML_MAX_BYTES).describe('The complete HTML document (UTF-8, at most 5MB).'),
         width: z.number().int().min(HTML_WIDTH_MIN).max(HTML_WIDTH_MAX).optional().describe(`Viewport width in CSS px for designs without data-width. Default ${HTML_WIDTH_DEFAULT}.`),
-        sections: z.array(z.string().min(1).max(200)).max(HTML_MAX_SECTIONS).optional().describe('Labels of the data-design sections to create. Omit for all.'),
+        sections: z.array(z.string().min(1).max(HTML_LABEL_MAX)).min(1).max(HTML_MAX_SECTIONS).optional().describe('Labels of the data-design sections to create (at least one). Omit for all.'),
       }),
       outputSchema: z.object({ designs: z.array(designOutput), warnings: z.array(z.string()) }),
     },

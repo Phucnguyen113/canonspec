@@ -114,7 +114,8 @@ export function extractHtmlCandidates(
     const text = c.el.directText.trim();
     return {
       figmaNodeId: `html:${c.el.path}`,
-      figmaName: (c.el.specName || c.el.ariaLabel || text || c.el.tag).slice(0, NAME_MAX),
+      // Trimmed first, so a whitespace-only hint does not win over the text.
+      figmaName: (c.el.specName?.trim() || c.el.ariaLabel?.trim() || text || c.el.tag).slice(0, NAME_MAX),
       bbox: c.pct,
       zOrder: c.el.docOrder,
       badge: i + 1,

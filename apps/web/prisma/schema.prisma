@@ -232,7 +232,7 @@ model Design {
   // Where the image came from: 'figma' (frame import / plugin), 'html' (rendered HTML file) or
   // 'image' (plain upload). Every Figma-only path (drift, resync, plugin sync) gates on 'figma'.
   source          String         @default("figma")
-  // sha256 of the uploaded HTML/image bytes (null for figma designs).
+  // sha256 of the uploaded HTML bytes; null for figma/image.
   sourceHash      String?
   backgroundImage String // "/api/screens/{screenId}/designs/{id}/background"
   // Pixel dimensions of `backgroundImage`, required alongside it to satisfy
