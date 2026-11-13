@@ -40,6 +40,17 @@ export function readRepoConfig(repoDir) {
   }
   const cfg = JSON.parse(text);
   if (!cfg || cfg.version !== 1) throw new Error("unsupported .screen-spec.json version");
+  if (typeof cfg.keyEnv !== "string" || !KEY_ENV_RE.test(cfg.keyEnv)) {
+    throw new Error(`invalid .screen-spec.json: keyEnv must match ${KEY_ENV_RE}`);
+  }
+  try {
+    normalizeServer(cfg.server);
+  } catch {
+    throw new Error("invalid .screen-spec.json: server must be an http(s):// URL");
+  }
+  if (!Array.isArray(cfg.projects) || cfg.projects.length === 0 || cfg.projects.some((p) => typeof p !== "string" || !p.trim())) {
+    throw new Error("invalid .screen-spec.json: projects must be a non-empty list of project ids");
+  }
   return cfg;
 }
 
@@ -95,6 +106,21 @@ function mergeJson(file, key, entry) {
   return {};
 }
 
+const PLAIN_HEADER = new RegExp(`^\\[mcp_servers\\.${SERVER_NAME}\\][ \\t]*(#.*)?\\r?$`, "m");
+
+// Any other spelling of our server (quoted/spaced header, subtable, inline or dotted key).
+function hasUnsupportedToml(text) {
+  return text.split("\n").some((line) => {
+    if (/^\s*#/.test(line) || PLAIN_HEADER.test(line)) return false;
+    return (
+      /^\s*\[.*spec-tool/.test(line) ||
+      /^\s*["']?spec-tool["']?\s*=/.test(line) ||
+      /^\s*mcp_servers\s*\.\s*["']?spec-tool/.test(line)
+    );
+  });
+}
+
+// Returns { skip } if the file must be left alone, else { changed }.
 function mergeToml(file, block) {
   let text = "";
   try {
@@ -102,22 +128,25 @@ function mergeToml(file, block) {
   } catch (e) {
     if (e.code !== "ENOENT") throw e;
   }
-  const header = new RegExp(`^\\[mcp_servers\\.${SERVER_NAME}\\][ \\t]*\\r?$`, "m");
-  const m = header.exec(text);
+  if (hasUnsupportedToml(text)) {
+    return { skip: "spec-tool is already defined in a form this script does not rewrite; left untouched" };
+  }
+  const m = PLAIN_HEADER.exec(text);
   let next;
   if (m) {
-    const rest = text.slice(m.index + m[0].length);
-    const nh = /^\[/m.exec(rest.replace(/^[^\n]*\n?/, (s) => " ".repeat(s.length)));
-    const end = nh ? m.index + m[0].length + nh.index : text.length;
+    const bodyStart = m.index + m[0].length;
+    const nh = /\n\[/.exec(text.slice(bodyStart));
+    const end = nh ? bodyStart + nh.index + 1 : text.length;
     next = text.slice(0, m.index) + block + (nh ? "\n" : "") + text.slice(end);
   } else if (text.trim() === "") {
     next = block;
   } else {
     next = text.replace(/\s*$/, "\n\n") + block;
   }
-  if (next === text) return;
+  if (next === text) return { changed: false };
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, next);
+  return { changed: true };
 }
 
 export function writeMcpConfigs(repoDir, { server, keyEnv = DEFAULT_KEY_ENV, harnesses }) {
@@ -131,8 +160,10 @@ export function writeMcpConfigs(repoDir, { server, keyEnv = DEFAULT_KEY_ENV, har
   const skipped = [];
   for (const h of harnesses) {
     if (h === "codex") {
-      mergeToml(path.join(repoDir, ".codex", "config.toml"), tomlBlock(mcpUrl, keyEnv));
-      written.push(".codex/config.toml");
+      const block = tomlBlock(mcpUrl, keyEnv);
+      const r = mergeToml(path.join(repoDir, ".codex", "config.toml"), block);
+      if (r.skip) skipped.push({ file: ".codex/config.toml", reason: r.skip, snippet: block });
+      else if (r.changed) written.push(".codex/config.toml");
       continue;
     }
     const [file, key] = h === "claude" ? [".mcp.json", "mcpServers"] : ["opencode.json", "mcp"];
@@ -193,7 +224,7 @@ function main(argv) {
   console.log(`export ${keyEnv}=<paste key from Settings → API Keys>`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
   try {
     main(process.argv.slice(2));
   } catch (e) {

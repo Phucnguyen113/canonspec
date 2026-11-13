@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import {
   readRepoConfig,
   writeRepoConfig,
@@ -83,7 +85,7 @@ test("codex config: creates, replaces own block only, idempotent", async () => {
   assert.ok(!after.includes("http://old"));
   assert.ok(after.startsWith('[model]\nname = "x"\n\n'));
   assert.ok(after.endsWith('[mcp_servers.other]\nurl = "http://o"\n'));
-  writeMcpConfigs(dir, opts);
+  assert.deepEqual(writeMcpConfigs(dir, opts).written, []);
   assert.equal(await read(dir, ".codex/config.toml"), after);
 });
 
@@ -135,4 +137,61 @@ test("bad keyEnv or server throws before any file is written", async () => {
   assert.throws(() => writeMcpConfigs(dir, { server: "spec.example.com", keyEnv: "SPEC_TOOL_KEY", harnesses: all }), /server/);
   assert.throws(() => writeMcpConfigs(dir, { server: SERVER, keyEnv: "SPEC_TOOL_KEY", harnesses: ["vim"] }), /harness/);
   assert.deepEqual(await fs.readdir(dir), []);
+});
+
+test("codex: header with trailing comment is replaced", async () => {
+  const dir = await tmp();
+  await fs.mkdir(path.join(dir, ".codex"));
+  await fs.writeFile(path.join(dir, ".codex/config.toml"), '[mcp_servers.spec-tool] # mine\nurl = "http://old"\n');
+  const r = writeMcpConfigs(dir, { server: SERVER, keyEnv: "SPEC_TOOL_KEY", harnesses: ["codex"] });
+  assert.deepEqual(r.written, [".codex/config.toml"]);
+  const t = await read(dir, ".codex/config.toml");
+  assert.ok(!t.includes("http://old") && !t.includes("# mine"));
+});
+
+for (const [name, body] of [
+  ["quoted header", '[mcp_servers."spec-tool"]\nurl = "http://old"\n'],
+  ["inline table", '[mcp_servers]\nspec-tool = { url = "http://old" }\n'],
+  ["dotted key", 'mcp_servers.spec-tool.url = "http://old"\n'],
+  ["subtable", '[mcp_servers.spec-tool]\nurl = "http://old"\n\n[mcp_servers.spec-tool.env]\nA = "b"\n'],
+]) {
+  test(`codex: ${name} is left untouched and reported as skipped`, async () => {
+    const dir = await tmp();
+    await fs.mkdir(path.join(dir, ".codex"));
+    await fs.writeFile(path.join(dir, ".codex/config.toml"), body);
+    const r = writeMcpConfigs(dir, { server: SERVER, keyEnv: "SPEC_TOOL_KEY", harnesses: ["codex"] });
+    assert.deepEqual(r.written, []);
+    assert.equal(r.skipped.length, 1);
+    assert.equal(r.skipped[0].file, ".codex/config.toml");
+    assert.ok(r.skipped[0].snippet.includes("[mcp_servers.spec-tool]"));
+    assert.equal(await read(dir, ".codex/config.toml"), body);
+  });
+}
+
+test("readRepoConfig validates keyEnv, server and projects without echoing keyEnv", async () => {
+  const good = { version: 1, server: SERVER, keyEnv: "SPEC_TOOL_KEY", projects: ["a"] };
+  const cases = [
+    [{ ...good, keyEnv: "xfs_C7Fc" }, /keyEnv/],
+    [{ ...good, keyEnv: undefined }, /keyEnv/],
+    [{ ...good, server: "nope" }, /server/],
+    [{ ...good, projects: [] }, /projects/],
+  ];
+  for (const [cfg, re] of cases) {
+    const dir = await tmp();
+    await fs.writeFile(path.join(dir, ".screen-spec.json"), JSON.stringify(cfg));
+    assert.throws(() => readRepoConfig(dir), (e) => re.test(e.message) && !e.message.includes("xfs_"));
+  }
+});
+
+test("CLI works when invoked through a symlink", async () => {
+  const dir = await tmp();
+  const script = fileURLToPath(new URL("../../skills/screen-spec-setup/scripts/config.mjs", import.meta.url));
+  const link = path.join(dir, "link.mjs");
+  await fs.symlink(script, link);
+  const repo = path.join(dir, "repo");
+  await fs.mkdir(repo);
+  const out = execFileSync(process.execPath, [link, "init", "--server", SERVER, "--project", "p1"], { cwd: repo, encoding: "utf8" });
+  assert.match(out, /export SPEC_TOOL_KEY=/);
+  assert.equal(readRepoConfig(repo).projects[0], "p1");
+  assert.equal(await exists(repo, ".mcp.json"), true);
 });
