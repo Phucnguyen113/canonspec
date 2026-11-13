@@ -302,7 +302,7 @@ export async function runScenario(name, { model, distDir }) {
   // What the installer writes, kept outside the repo and passed with --strict-mcp-config. Scenario 6
   // keeps it too: spec-tool configured but no .screen-spec.json must still mean zero calls.
   const mcpConfig = join(root, 'mcp.json');
-  writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { 'spec-tool': { type: 'http', url: serverUrl, headers: { Authorization: `Bearer \${${KEY_ENV}}` } } } }, null, 2));
+  writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { 'spec-tool': { type: 'http', url: serverUrl, headers: { Authorization: `Bearer \${${KEY_ENV}:-}` } } } }, null, 2));
 
   const sessionId = randomUUID();
   const turns = [];
@@ -385,7 +385,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const distDir = join(kitRoot, 'dist');
   if (!args.includes('--keep-dist')) {
     rmSync(distDir, { recursive: true, force: true });
-    await buildDist(kitRoot, distDir, JSON.parse(readFileSync(join(kitRoot, 'screen-spec', 'kit.config.json'), 'utf8')));
+    // Local build: the provisional distRepo is fine here, only releases refuse it.
+    const config = JSON.parse(readFileSync(join(kitRoot, 'screen-spec', 'kit.config.json'), 'utf8'));
+    await buildDist(kitRoot, distDir, config, { allowPlaceholder: true });
   }
   let failed = 0;
   for (const name of target === 'all' ? all : [target]) {

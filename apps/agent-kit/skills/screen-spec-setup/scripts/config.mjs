@@ -15,10 +15,14 @@ function normalizeServer(server) {
   if (typeof server !== "string" || !/^https?:\/\//.test(server)) {
     throw new Error("server must be an http(s):// URL");
   }
+  let u;
   try {
-    new URL(server);
+    u = new URL(server);
   } catch {
     throw new Error("server must be a valid http(s):// URL");
+  }
+  if (u.username || u.password || server.includes("?") || server.includes("#")) {
+    throw new Error("server must be a plain http(s):// URL without credentials, query or fragment");
   }
   return server.replace(/\/+$/, "");
 }
@@ -67,7 +71,7 @@ export function writeRepoConfig(repoDir, { server, keyEnv = DEFAULT_KEY_ENV, pro
 
 function entries(mcpUrl, keyEnv) {
   return {
-    claude: { type: "http", url: mcpUrl, headers: { Authorization: `Bearer \${${keyEnv}}` } },
+    claude: { type: "http", url: mcpUrl, headers: { Authorization: `Bearer \${${keyEnv}:-}` } },
     opencode: { type: "remote", url: mcpUrl, enabled: true, headers: { Authorization: `Bearer {env:${keyEnv}}` } },
   };
 }
@@ -138,7 +142,13 @@ function mergeToml(file, block) {
     const bodyStart = m.index + m[0].length;
     const nh = /\n\[/.exec(text.slice(bodyStart));
     const end = nh ? bodyStart + nh.index + 1 : text.length;
-    next = text.slice(0, m.index) + block + (nh ? "\n" : "") + text.slice(end);
+    // The section ends after its last key line; blank lines and comments that precede the
+    // next header belong to what follows and are kept.
+    let cut = bodyStart;
+    for (const line of text.slice(bodyStart, end).matchAll(/\n([^\n]*)/g)) {
+      if (line[1].trim() !== "" && !/^\s*#/.test(line[1])) cut = bodyStart + line.index + line[0].length;
+    }
+    next = text.slice(0, m.index) + block + text.slice(cut + 1);
   } else if (text.trim() === "") {
     next = block;
   } else {

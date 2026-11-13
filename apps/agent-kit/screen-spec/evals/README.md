@@ -31,7 +31,7 @@ Everything is set per invocation. No user-level config (`~/.claude*`) is changed
 
 - `--plugin-dir dist` loads the built plugin as `screen-spec-agent@inline`.
 - `--setting-sources project,local` skips user settings, so user hooks, user plugins and user skills stay out. `--settings` also disables the upstream `superpowers@…` plugin ids explicitly. The throwaway repo has no project or local settings.
-- `--strict-mcp-config --mcp-config <file>` makes the fake server the only MCP server. The file is what the installer writes for Claude (`spec-tool`, `Authorization: Bearer ${SPEC_TOOL_KEY}`). `SPEC_TOOL_KEY` is set only in the child's environment, and the fake checks it, so the run also confirms that the CLI expands `${VAR}` in headers.
+- `--strict-mcp-config --mcp-config <file>` makes the fake server the only MCP server. The file is what the installer writes for Claude (`spec-tool`, `Authorization: Bearer ${SPEC_TOOL_KEY:-}`). `SPEC_TOOL_KEY` is set only in the child's environment, and the fake checks it, so the run also confirms that the CLI expands `${VAR:-}` in headers.
 - The child runs without the parent session's `CLAUDE*` variables.
 - `--permission-mode acceptEdits` with `--allowedTools mcp__spec-tool,Read,Write,Edit,Glob,Grep,Bash,Skill,TodoWrite`. `AskUserQuestion` is disallowed, so questions come back as text. `Bash(open:*)` is disallowed too, because one 7b run opened the mockup in a browser on the host.
 

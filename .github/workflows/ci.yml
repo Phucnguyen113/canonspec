@@ -1,6 +1,6 @@
 name: CI
 
-# Only packages/shared and packages/viewer are covered. apps/web is deliberately
+# Only packages/shared, packages/viewer and apps/agent-kit are covered. apps/web is deliberately
 # out of scope: its unit tests talk to a real Postgres and its e2e suite drives a
 # browser, so putting it here would mean standing up a service container for a
 # check that is not the one this workflow exists to provide.
@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   packages:
-    name: typecheck + test (shared, viewer)
+    name: typecheck + test (shared, viewer, agent-kit)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -51,3 +51,7 @@ jobs:
       # The viewer's tests import the built bundle, so the build has to come first.
       - run: pnpm --filter @screen-spec/viewer build
       - run: pnpm --filter @screen-spec/viewer test
+
+      # Zero-dependency node:test suite for the agent kit (config writer, installer,
+      # release build, skill checks). Evals are manual and not run here.
+      - run: pnpm --filter @screen-spec/agent-kit test

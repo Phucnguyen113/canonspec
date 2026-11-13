@@ -52,8 +52,8 @@ Push only after the dev says yes to this exact version. Re-check `screenState` r
 
 For each new design:
 
-1. `listDesignCandidates` with the design's `id` and `limit: 500` (the default returns fewer). Keep its `poolVersion`.
-2. For each spec item that is not yet anchored (no `designId`), not `specScope: "screen"`, and that you annotated in this design: pick the candidate whose `figmaName` equals the item's name (= its `data-spec-name`). Exactly one match → anchor it. Several matches → prefer the one whose `itemType` equals the item's; still several → ambiguous.
+1. `listDesignCandidates` with `designDbId` = the design's `id` and `limit: 500` (the default returns fewer). Keep its `poolVersion`.
+2. For each spec item that is not yet anchored (no `designId`), not `specScope: "screen"`, and that you annotated in this design: find the candidates whose `figmaName` equals the item's name (= its `data-spec-name`) **and** whose `itemType` equals the `data-spec-type` you set on that element. A candidate with the right name but a different `itemType` is not that element: never anchor to it. Exactly one candidate matches both → anchor it. Several match both → ambiguous. None matches both, but some match the name only (even just one) → ambiguous too: leave the item unanchored and tell the developer.
 3. `anchorItem` with `nodeId` = the item's `id`, `designDbId` = the design's `id`, the candidate's `bbox` and `figmaNodeId` (e.g. `html:0.3.1`) verbatim, the `poolVersion`, and the current fingerprint, chaining `expectedFingerprint` → `newFingerprint` as spec-driver says. Skip candidates that have `anchoredByNodeId` set.
 4. An item shown in several states is anchored once, on the first design (in section order) where it matches.
 

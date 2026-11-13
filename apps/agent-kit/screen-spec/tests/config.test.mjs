@@ -59,8 +59,15 @@ test(".mcp.json gets spec-tool and keeps other servers", async () => {
   assert.deepEqual(j.mcpServers["spec-tool"], {
     type: "http",
     url: `${SERVER}/api/mcp`,
-    headers: { Authorization: "Bearer ${SPEC_TOOL_KEY}" },
+    headers: { Authorization: "Bearer ${SPEC_TOOL_KEY:-}" },
   });
+});
+
+test(".mcp.json uses the custom keyEnv with an empty default", async () => {
+  const dir = await tmp();
+  writeMcpConfigs(dir, { server: SERVER, keyEnv: "MY_KEY", harnesses: ["claude"] });
+  const j = JSON.parse(await read(dir, ".mcp.json"));
+  assert.equal(j.mcpServers["spec-tool"].headers.Authorization, "Bearer ${MY_KEY:-}");
 });
 
 test("invalid .mcp.json is skipped, not overwritten", async () => {
@@ -216,4 +223,34 @@ test("codex: other-spec-tool is a different key and does not block", async () =>
 test("importing the module with a nonexistent argv[1] does not throw", () => {
   const script = fileURLToPath(new URL("../../skills/screen-spec-setup/scripts/config.mjs", import.meta.url));
   execFileSync(process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(script)})`, "/nonexistent/x"]);
+});
+
+test("codex: comments and blank lines before the next header survive a reconfigure", async () => {
+  const dir = await tmp();
+  await fs.mkdir(path.join(dir, ".codex"));
+  const before =
+    '[mcp_servers.spec-tool]\nurl = "http://old"\n\n# note about other\n[mcp_servers.other]\nurl = "http://o"\n';
+  await fs.writeFile(path.join(dir, ".codex/config.toml"), before);
+  const opts = { server: SERVER, keyEnv: "SPEC_TOOL_KEY", harnesses: ["codex"] };
+  writeMcpConfigs(dir, opts);
+  const after = await read(dir, ".codex/config.toml");
+  assert.ok(!after.includes("http://old"));
+  assert.ok(after.endsWith('bearer_token_env_var = "SPEC_TOOL_KEY"\n\n# note about other\n[mcp_servers.other]\nurl = "http://o"\n'), after);
+  assert.deepEqual(writeMcpConfigs(dir, opts).written, []);
+  assert.equal(await read(dir, ".codex/config.toml"), after);
+});
+
+test("server URL with userinfo, query or hash is rejected", async () => {
+  const dir = await tmp();
+  for (const server of [
+    "https://user:pass@spec.example.com",
+    "https://user@spec.example.com",
+    "https://spec.example.com/?token=x",
+    "https://spec.example.com/#frag",
+    "https://spec.example.com/?",
+  ]) {
+    assert.throws(() => writeRepoConfig(dir, { server, projects: ["a"] }), /server/, server);
+    assert.throws(() => writeMcpConfigs(dir, { server, harnesses: ["claude"] }), /server/, server);
+  }
+  assert.deepEqual(await fs.readdir(dir), []);
 });

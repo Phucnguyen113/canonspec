@@ -9,10 +9,10 @@ This kit is one part of Screen-spec, next to the web app, the Figma plugin and t
 ## Install
 
 ```sh
-npx github:<org>/screen-spec-agent
+npx github:{{distRepoSlug}}
 ```
 
-`<org>/screen-spec-agent` is the distribution repo (`distRepo` in `screen-spec/kit.config.json`; the final name and org are not decided yet). The installer adds the kit to every supported harness found on your PATH. It does not write any MCP configuration.
+{{distRepo}} is the distribution repo. Its name comes from `distRepo` in `screen-spec/kit.config.json`, which the release build fills in here. The installer adds the kit to every supported harness found on your PATH. It does not write any MCP configuration.
 
 The install commands it runs come from each harness's `--help` output and docs. They have not been verified by a real install. See [`screen-spec/docs/harness-install.md`](screen-spec/docs/harness-install.md) for the exact commands per harness.
 

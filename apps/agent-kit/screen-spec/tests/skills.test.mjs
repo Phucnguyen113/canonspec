@@ -88,7 +88,7 @@ test('using-superpowers has exactly one conditional screen-spec block', () => {
   assert.ok(block.length > 0, 'end marker precedes begin marker');
   assert.ok(block.includes('.screen-spec.json'));
   assert.ok(
-    block.includes('If the repository has no .screen-spec.json, ignore this block entirely.'),
+    block.includes('If the repository has no .screen-spec.json, ignore this block entirely and do not mention Screen-spec.'),
   );
 });
 
@@ -243,4 +243,29 @@ test('upstream workflow skills each carry one conditional screen-spec block nami
       assert.ok(lines.join('\n').includes(name), `${file}: block does not name ${name}`);
     }
   }
+});
+
+test('final-review rules: key never shown, opt-out still serves direct requests, drift fallbacks', () => {
+  const driver = read('skills/spec-driver/SKILL.md');
+  assert.match(driver, /Never echo, print or log the key/);
+  assert.match(driver, /never dump the environment/);
+  assert.doesNotMatch(driver, /echo "?\$\{?SPEC_TOOL_KEY\}?"?(?!:)/);
+  assert.match(driver, /asks directly to use the spec tools/);
+  assert.match(driver, /no item at all/);
+  assert.match(driver, /record it as a risk/);
+
+  const guard = read('skills/spec-drift-guard/SKILL.md');
+  assert.match(guard, /`Changed per dev request:`, `Needs review\.`, `Spec:` and `Code now:` stay verbatim, in English/);
+
+  const design = read('skills/spec-design/SKILL.md');
+  assert.match(design, /`listDesignCandidates` with `designDbId` = the design's `id`/);
+  assert.match(design, /different `itemType` is not that element/);
+  assert.match(design, /\(even just one\) → ambiguous/);
+
+  const setup = read('skills/screen-spec-setup/SKILL.md');
+  assert.match(setup, /approve the servers in a project `\.mcp\.json`/);
+  assert.match(setup, /`\.codex\/config\.toml` only for a trusted project/);
+
+  assert.match(read('skills/finishing-a-development-branch/SKILL.md'), /Skip it if spec-audit already ran on this branch/);
+  assert.match(read('skills/spec-audit/SKILL.md'), /do not run it again; reuse that result/);
 });

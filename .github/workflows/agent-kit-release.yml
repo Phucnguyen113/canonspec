@@ -38,6 +38,17 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      - name: Check distRepo matches the distribution repo
+        env:
+          DIST_REPO: ${{ vars.AGENT_KIT_DIST_REPO }}
+        run: |
+          configured="$(node -p "require('./apps/agent-kit/screen-spec/kit.config.json').distRepo")"
+          expected="https://github.com/${DIST_REPO}"
+          if [ "$configured" != "$expected" ]; then
+            echo "::error::distRepo in apps/agent-kit/screen-spec/kit.config.json is '$configured' but AGENT_KIT_DIST_REPO points to '$expected'. Make them match before releasing. Nothing was pushed."
+            exit 1
+          fi
+
       - run: pnpm install --frozen-lockfile
 
       - run: pnpm --filter @screen-spec/agent-kit test

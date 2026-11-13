@@ -1,13 +1,15 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, readdirSync, existsSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, basename } from 'node:path';
+import { join, basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildDist } from '../release/build-dist.mjs';
+import { buildDist, creditDescription } from '../release/build-dist.mjs';
 
 const srcDir = fileURLToPath(new URL('../../', import.meta.url));
-const config = JSON.parse(readFileSync(join(srcDir, 'screen-spec/kit.config.json'), 'utf8'));
+const realConfig = JSON.parse(readFileSync(join(srcDir, 'screen-spec/kit.config.json'), 'utf8'));
+// kit.config.json keeps a placeholder distRepo until the real repo exists; releases refuse it.
+const config = { ...realConfig, distRepo: 'https://github.com/acme/screen-spec-agent' };
 const CREDIT = 'Powered by [superpowers](https://github.com/obra/superpowers) by Jesse Vincent.';
 let out;
 const json = (p) => JSON.parse(readFileSync(join(out, p), 'utf8'));
@@ -30,7 +32,7 @@ test('no superpowers: skill prefix remains under skills, hooks, .opencode', () =
   for (const d of ['skills', 'hooks', '.opencode']) {
     for (const f of walk(join(out, d))) {
       const text = readFileSync(f, 'utf8');
-      assert.doesNotMatch(text, /\bsuperpowers:(?=[a-z])/, f);
+      assert.doesNotMatch(text, /\bsuperpowers:(?=[a-z]|\\?`)/, f);
     }
   }
   assert.match(
@@ -134,4 +136,72 @@ test('dist, node_modules, screen-spec/tests and screen-spec/evals are not copied
   assert.equal(existsSync(join(out, 'screen-spec/tests')), false);
   assert.equal(existsSync(join(out, 'screen-spec/evals')), false);
   assert.ok(statSync(join(out, 'screen-spec/kit.config.json')).isFile());
+});
+
+test('backticked superpowers: prefix in the OpenCode plugin is renamed', () => {
+  const text = readFileSync(join(out, '.opencode/plugins/superpowers.js'), 'utf8');
+  assert.doesNotMatch(text, /superpowers:\\?`/);
+  assert.match(text, new RegExp(`${config.name}:\\\\\``));
+});
+
+test('README install line is built from distRepo', () => {
+  const readme = readFileSync(join(out, 'README.md'), 'utf8');
+  assert.ok(readme.includes('npx github:acme/screen-spec-agent'), readme);
+  assert.ok(readme.includes(config.distRepo));
+  assert.doesNotMatch(readme, /\{\{|<org>/);
+  const source = readFileSync(join(srcDir, 'screen-spec/README.md'), 'utf8');
+  assert.ok(!source.includes(config.name), 'the dist name lives only in kit.config.json');
+});
+
+test('placeholder distRepo is refused before anything is written', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agent-kit-dist-'));
+  try {
+    await assert.rejects(buildDist(srcDir, join(dir, 'out'), realConfig), /distRepo/);
+    assert.equal(existsSync(join(dir, 'out')), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('outDir equal to or an ancestor of srcDir is refused', async () => {
+  await assert.rejects(buildDist(srcDir, srcDir, config), /outDir/);
+  await assert.rejects(buildDist(srcDir, dirname(srcDir), config), /outDir/);
+  assert.ok(existsSync(join(srcDir, 'skills')));
+});
+
+test('a non-empty outDir that is not a previous dist is refused and left alone', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agent-kit-dist-'));
+  try {
+    writeFileSync(join(dir, 'keep.txt'), 'mine');
+    await assert.rejects(buildDist(srcDir, dir, config), /outDir/);
+    assert.deepEqual(readdirSync(dir), ['keep.txt']);
+    mkdirSync(join(dir, '.claude-plugin'));
+    writeFileSync(join(dir, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'something-else' }));
+    await assert.rejects(buildDist(srcDir, dir, config), /outDir/);
+    assert.ok(existsSync(join(dir, 'keep.txt')));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a previous dist in outDir is cleared before building', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agent-kit-dist-'));
+  try {
+    await buildDist(srcDir, dir, config);
+    writeFileSync(join(dir, 'stale.txt'), 'old');
+    await buildDist(srcDir, dir, config);
+    assert.equal(existsSync(join(dir, 'stale.txt')), false);
+    assert.ok(existsSync(join(dir, 'skills')));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('credit suffix is separated by a sentence end', () => {
+  const S = SUFFIX.trim();
+  assert.equal(creditDescription('Does things'), `Does things. ${S}`);
+  assert.equal(creditDescription('Does things.'), `Does things. ${S}`);
+  assert.equal(creditDescription('Does things!  '), `Does things! ${S}`);
+  assert.equal(creditDescription(''), S);
+  assert.equal(creditDescription(`Does things. ${S}`), `Does things. ${S}`);
 });

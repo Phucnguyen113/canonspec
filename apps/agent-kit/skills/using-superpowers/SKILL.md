@@ -67,7 +67,7 @@ User instructions (CLAUDE.md, AGENTS.md, GEMINI.md, etc, direct requests) take p
 <!-- screen-spec:begin -->
 ## Screen-spec
 
-If the repository has no .screen-spec.json, ignore this block entirely.
+If the repository has no .screen-spec.json, ignore this block entirely and do not mention Screen-spec.
 
 If it has one, specs live in Screen-spec:
 - Before brainstorming or planning work on a screen → superpowers:spec-grounding.

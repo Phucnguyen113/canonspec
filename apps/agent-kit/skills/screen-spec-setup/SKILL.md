@@ -68,13 +68,18 @@ Show the developer the script's output:
 
 Tell the developer to set the env var in the shell that starts the harness, then restart the harness or reconnect its MCP servers (in Claude Code, a restart or `/mcp`). The new session picks up `spec-tool`. Ask them to run this skill again afterwards to verify.
 
+Tell them what the harness may ask on that restart:
+
+- **Claude Code** asks the developer to approve the servers in a project `.mcp.json` before it connects them. They must approve `spec-tool` (or enable it later in `/mcp`).
+- **Codex** loads `.codex/config.toml` only for a trusted project. If Codex has not marked this repository as trusted, it ignores the file and `spec-tool` stays missing.
+
 ## 8. Verify
 
 Run `listProjects`. Every id in `.screen-spec.json` must be in the result.
 
 | Result | Likely cause | Fix |
 |---|---|---|
-| `spec-tool` tools missing | Env var not set where the harness started, harness not restarted, or a skipped config file not added | Set the var, add the snippet, restart |
+| `spec-tool` tools missing | Env var not set where the harness started, harness not restarted, a skipped config file not added, the project `.mcp.json` server not approved in Claude Code, or the repository not trusted in Codex | Set the var, add the snippet, approve the server (`/mcp`) or trust the project, restart |
 | Connection error | Server down, wrong URL, or the host is not allowed by the server (see the Screen-spec repo's `docs/agent-access.md`) | Check the URL in a browser; rerun step 5 with the right one |
 | `401` / unauthorized | Key wrong, revoked, or not the one in the env var | New key in Settings → API Keys, set the var again, restart |
 | A configured id is missing | Wrong id, or the key's user has no access to that project | Rerun step 5 with the right ids, or ask a project maintainer for access |

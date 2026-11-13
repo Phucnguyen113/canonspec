@@ -22,6 +22,8 @@ spec-drift-guard catches drift while the agent changes code. The audit catches w
 
 Run spec-driver's connection check first. No `.screen-spec.json` → do nothing; the calling skill carries on as plain superpowers. Not connected → say "spec audit skipped: screen-spec not reachable; not checked against spec" and return. The audit never blocks.
 
+Already audited this branch in this session (e.g. before code review) and nothing changed since, neither the code nor your human partner's decisions on its findings → do not run it again; reuse that result and its open findings.
+
 ## 2. Find the touched screens
 
 1. Get the branch diff: committed changes since the merge base with the base branch (`git merge-base HEAD <base>`; base = the branch the work will merge into, usually the default branch) plus uncommitted changes. The developer named screens instead → use those and skip the diff.
