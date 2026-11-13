@@ -12,6 +12,8 @@ import { ForbiddenError, getOptionalSession, type SessionUser } from '@/lib/auth
 import { authorizeFor, ProjectNotFoundError } from '@/lib/project-access';
 import { RateLimitedError } from '@/lib/rate-limit';
 import { SCREEN_LOCKED_MESSAGE, ScreenLockedError } from '@/lib/screen-editable';
+import { prisma } from '@/lib/prisma';
+import { logHtmlRejection } from './html/audit';
 import { withUsage } from '@/lib/usage/with-usage';
 import { IngestError, type IngestErrorCode } from './errors';
 
@@ -48,6 +50,12 @@ const STATUS: Record<IngestErrorCode, number> = {
   rate_limited: 429,
 };
 
+const RENDERER_MESSAGES: Partial<Record<IngestErrorCode, string>> = {
+  renderer_unavailable: 'The design renderer is unavailable. Try again later.',
+  renderer_busy: 'The design renderer is busy. Try again in a moment.',
+  render_timeout: 'Rendering the file took too long. Simplify it and try again.',
+};
+
 export function jsonError(status: number, body: Record<string, unknown>, headers?: Record<string, string>): Response {
   return Response.json({ ok: false, ...body }, { status, headers });
 }
@@ -56,9 +64,12 @@ export function jsonError(status: number, body: Record<string, unknown>, headers
 export function errorResponse(error: unknown): Response | null {
   if (error instanceof IngestError) {
     const status = STATUS[error.code];
-    // Renderer failures say only the code: the details would describe the app's internals.
-    if (error.code === 'renderer_unavailable' || error.code === 'renderer_busy') {
-      return jsonError(status, { code: error.code, message: error.message });
+    // Renderer failures: a fixed sentence per code. The original text can carry the renderer's
+    // address or Playwright internals; it goes to the server log only.
+    const fixed = RENDERER_MESSAGES[error.code];
+    if (fixed) {
+      console.error(`[html-design] ${error.code}: ${error.message}`, error.details ?? []);
+      return jsonError(status, { code: error.code, message: fixed });
     }
     return jsonError(status, { code: error.code, message: error.message, details: error.details ?? [] });
   }
@@ -92,6 +103,12 @@ async function readCapped(request: Request, cap: number): Promise<Uint8Array> {
 const tooLarge = (maxBytes: number) =>
   jsonError(413, { code: 'too_large', message: `The upload is too large (at most ${Math.floor(maxBytes / 1024 / 1024)}MB).` });
 
+function rejectTooLarge(userId: string, projectId: string, screenId: string, maxBytes: number): Response {
+  const res = tooLarge(maxBytes);
+  logHtmlRejection({ userId, projectId, screenId, via: 'web', reasons: [`upload over the ${maxBytes + BODY_OVERHEAD_BYTES} byte cap`] });
+  return res;
+}
+
 export function designUploadRoute(name: string, maxBytes: number, handler: UploadHandler) {
   const run = withUsage(name, async (ctx: UploadContext): Promise<Response> => {
     try {
@@ -117,15 +134,23 @@ export function designUploadRoute(name: string, maxBytes: number, handler: Uploa
       throw error;
     }
 
+    // Layer 0: an approved screen is refused before the body is read (the cores check again in
+    // their transaction, which stays the guarantee).
+    const screen = await prisma.screen.findUnique({ where: { id: screenId }, select: { status: true } });
+    if (screen?.status === 'approved') {
+      logHtmlRejection({ userId: user.id, projectId, screenId, via: 'web', reasons: [SCREEN_LOCKED_MESSAGE] });
+      return jsonError(409, { code: 'screen_locked', message: SCREEN_LOCKED_MESSAGE });
+    }
+
     const declared = Number(request.headers.get('content-length'));
-    if (Number.isFinite(declared) && declared > cap) return tooLarge(maxBytes);
+    if (Number.isFinite(declared) && declared > cap) return rejectTooLarge(user.id, projectId, screenId, maxBytes);
 
     let form: FormData;
     try {
       const body = await readCapped(request, cap);
       form = await new Response(Buffer.from(body), { headers: { 'content-type': request.headers.get('content-type') ?? '' } }).formData();
     } catch (error) {
-      if (error instanceof BodyTooLarge) return tooLarge(maxBytes);
+      if (error instanceof BodyTooLarge) return rejectTooLarge(user.id, projectId, screenId, maxBytes);
       return jsonError(400, { code: 'invalid_form', message: 'The upload is not a valid multipart form.' });
     }
     return run({ user, screenId, projectId, form });

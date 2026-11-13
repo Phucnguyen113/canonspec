@@ -22,6 +22,7 @@ export const POST = designUploadRoute('createHtmlDesigns', HTML_MAX_BYTES, async
 
   const decision = checkLimits(user.id, ['html_render'], { alwaysEnforce: true });
   if (!decision.allowed) {
+    logHtmlRejection({ userId: user.id, projectId, screenId, via: 'web', reasons: [`render rate limit: retry in ${decision.retryAfterSec}s`] });
     return jsonError(429, { code: 'rate_limited', message: `Too many HTML designs. Try again in ${decision.retryAfterSec} seconds.`, retryAfterSec: decision.retryAfterSec }, {
       'Retry-After': String(decision.retryAfterSec),
     });

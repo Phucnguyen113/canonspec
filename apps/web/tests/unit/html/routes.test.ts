@@ -226,12 +226,56 @@ describe('create HTML designs', () => {
     expect(await prisma.design.count({ where: { screenId: screen.id } })).toBe(0);
   });
 
-  it('an approved screen -> 409', async () => {
-    const project = await createTestProject();
-    const screen = await createTestScreen(project.id, { status: 'approved' });
-    const res = await createHtml(formRequest({ file: htmlFile(), width: '1440', sections: '[0]' }), { params: Promise.resolve({ screenId: screen.id }) });
-    expect(res.status).toBe(409);
-    expect((await res.json()).code).toBe('screen_locked');
+  it('renderer failure text never reaches the response, only the server log', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderState.error = new IngestError('renderer_unavailable', 'The design renderer failed: connect ECONNREFUSED ws://internal-host:3100', ['ws://internal-host:3100']);
+    const { params } = await seed();
+    const res = await createHtml(formRequest({ file: htmlFile(), width: '1440', sections: '[0]' }), params);
+    expect(res.status).toBe(503);
+    expect(JSON.stringify(await res.json())).not.toContain('internal-host');
+    expect(err).toHaveBeenCalledWith(expect.stringContaining('ws://internal-host:3100'), expect.anything());
+    err.mockRestore();
+  });
+
+  it('the 429 is logged as a rejection', async () => {
+    const { params } = await seed();
+    for (let i = 0; i < 10; i++) await createHtml(formRequest({ file: htmlFile(), width: '1440', sections: '[0]' }), params);
+    warn.mockClear();
+    expect((await createHtml(formRequest({ file: htmlFile(), width: '1440', sections: '[0]' }), params)).status).toBe(429);
+    expect(warn).toHaveBeenCalledWith('[html-design] rejected', expect.stringContaining('rate limit'));
+  });
+
+  describe('approved screen', () => {
+    async function approved() {
+      const project = await createTestProject();
+      const screen = await createTestScreen(project.id, { status: 'approved' });
+      return { screen, params: { params: Promise.resolve({ screenId: screen.id }) } };
+    }
+    it('analyze, create and image -> 409 screen_locked, logged', async () => {
+      const { params } = await approved();
+      const reqs = [
+        analyze(formRequest({ file: htmlFile() }), params),
+        createHtml(formRequest({ file: htmlFile(), width: '1440', sections: '[0]' }), params),
+        uploadImage(formRequest({ file: new File([new Uint8Array(await png())], 'a.png') }), params),
+      ];
+      for (const res of await Promise.all(reqs)) {
+        expect(res.status).toBe(409);
+        expect((await res.json()).code).toBe('screen_locked');
+      }
+      expect(warn).toHaveBeenCalledWith('[html-design] rejected', expect.any(String));
+      expect(renderState.calls).toBe(0);
+    });
+
+    it('does not consume a render token, and does not read the body', async () => {
+      const locked = await approved();
+      const req = formRequest({ file: htmlFile(), width: '1440', sections: '[0]' });
+      expect((await createHtml(req, locked.params)).status).toBe(409);
+      expect(req.bodyUsed).toBe(false);
+      const { params } = await seed();
+      for (let i = 0; i < 10; i++) {
+        expect((await createHtml(formRequest({ file: htmlFile(), width: '1440', sections: '[0]' }), params)).status).toBe(200);
+      }
+    });
   });
 
   it('records usage', async () => {
@@ -245,10 +289,10 @@ describe('size caps', () => {
   it('Content-Length over the cap -> 413 without reading the body', async () => {
     const { params } = await seed();
     const req = formRequest({ file: htmlFile() }, { 'content-length': String(6 * 1024 * 1024) });
-    const spy = vi.spyOn(req, 'formData');
     const res = await createHtml(req, params);
     expect(res.status).toBe(413);
-    expect(spy).not.toHaveBeenCalled();
+    expect(req.bodyUsed).toBe(false);
+    expect(warn).toHaveBeenCalledWith('[html-design] rejected', expect.stringContaining('"via":"web"'));
   });
 
   it('a 6MB body without Content-Length -> 413', async () => {

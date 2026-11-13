@@ -123,7 +123,7 @@ function scan(): { actions: number; tools: number; unguarded: string[] } {
   for (const relative of walk(path.join(SRC, 'app'), 'route.ts')) {
     const id = `route:app/${relative}`;
     if (NOT_PROJECT_SCOPED.has(id)) continue;
-    if (!guardedBefore(read(`app/${relative}`), /\b(authorizeFor|authorize|accessibleProjectIds)\(/, DB_TOUCHES)) out.push(id);
+    if (!guardedBefore(read(`app/${relative}`), /\b(authorizeFor|authorize|accessibleProjectIds|designUploadRoute)\(/, DB_TOUCHES)) out.push(id);
   }
 
   // Pages under /projects/[projectId], plus the home page's project list.
@@ -163,6 +163,14 @@ describe('per-project access coverage', () => {
     expect(guardedBefore('prisma.team.find(); await requireTeamPage(id)', /\brequireTeamPage\(/, DB_TOUCHES)).toBe(false);
     expect(isUseServerFile("'use server';\nimport x from 'y';")).toBe(true);
     expect(isUseServerFile("import x from 'y';\n'use server';")).toBe(false);
+  });
+
+  // designUploadRoute() counts as the guard for the routes that use it, so the wrapper itself must
+  // authorize the screen before it touches the database.
+  it('designUploadRoute authorizes before any database touch', () => {
+    const source = read('lib/design-ingest/web-route.ts');
+    const body = source.slice(source.indexOf('export function designUploadRoute'));
+    expect(guardedBefore(body, /\bauthorizeFor\(/, DB_TOUCHES)).toBe(true);
   });
 
   it('every route file exports exactly one HTTP handler (a second cannot hide behind the first guard)', () => {
