@@ -33,6 +33,7 @@ import { mcpAuthorize } from '@/lib/mcp/authorize';
 import { accessibleProjectIds, projectWhere } from '@/lib/project-access';
 import { registerWriteTools } from '@/lib/mcp/write-tools';
 import { registerAcTools } from '@/lib/mcp/ac-tools';
+import { registerDesignTools } from '@/lib/mcp/design-tools';
 import { acSummaryForScreen } from '@/lib/ac/ac-read-core';
 import {
   agentItemRefs,
@@ -1203,5 +1204,6 @@ export function registerMcpTools(server: McpServer, actor: SessionUser): void {
   registerNarrativeReadTools(server, guard, actor);
   registerWriteTools(server, actor);
   registerAcTools(server, actor);
+  registerDesignTools(server, actor);
   registerNarrativeWriteTools(server, makeToolGuard(actor, 'write'), actor);
 }

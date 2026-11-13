@@ -222,6 +222,16 @@ The `draft_acceptance_criteria` prompt (argument: `screen`) walks the model thro
 - **Batches hold at most 50 items.** A larger batch, an empty Given/When/Then, or a target that is not a node of the same screen fails the whole batch and writes nothing.
 - **Not locked by screen approval.** Unlike spec items, AC (and the fixture) can be written on an `approved` screen. They do not use `expectedFingerprint`, and `get_screen_spec`'s AC summary sits outside the fingerprint.
 
+## Designs from HTML
+
+`create_design_from_html({ screenId, html, width?, sections? })` renders HTML you generated and adds the result to the screen as designs, with anchor candidates extracted the same way as for an uploaded design. It needs the project `editor` role, is refused on an `approved` screen, and is all or nothing: a rejected file creates nothing.
+
+- **Many designs from one file:** mark each with `data-design="Label"` (optional `data-width="1024"`). With no `data-design`, the whole page is one design. Pass `sections` (labels, matched exactly) to create only some; a label used by several sections selects all of them. An unknown label returns the available ones.
+- **Hints:** `data-spec-name="Name"`, `data-spec-type="<item type>"`, `data-spec-ignore` (leaves the element and its children out).
+- **Static HTML only:** no `fetch`/XHR/WebSocket/`iframe`/form `action`/`eval`. External resources load only over https from the allowlist (`HTML_DESIGN_ALLOWED_HOSTS`; the live list is in the tool description).
+- **Limits:** 5MB, 20 designs per file, each at most 8000 CSS px tall, width 320-2560 (default 1440). Renders are limited per user (10 per 10 minutes).
+- **Errors:** a scan rejection lists every violation as `rule (line n): detail` so you can fix the HTML and call again.
+
 ## Tools Reference
 
 The MCP endpoint exposes 15 read tools and 24 write tools. All IDs are opaque strings — never assume a format or construct them yourself. Always obtain IDs from a prior tool call.
@@ -575,6 +585,7 @@ An agent whose API key belongs to a user holding the **`editor` role on a projec
 | `unanchor_spec_item` | Detach an item from its visual anchor | project `editor` | required |
 | `create_project` | Create a new, empty project. Only admins and team leads may create a project. Pass `teamId` when you lead several teams; the project is shared with that team (viewer) and you get editor + maintainer on it | global `admin`, or lead of a team | n/a (nothing to hash yet) |
 | `create_screen` | Create a new, empty screen | project `editor` | n/a (returns one so the next write can chain) |
+| `create_design_from_html` | Create designs on a screen from HTML you generated (one file -> many designs via `data-design`). Refused on an approved screen; renders are rate limited — see "Designs from HTML" | project `editor` | n/a (adds designs, no item content) |
 | `add_node_comment` | Comment on a spec item | any role on the project (viewer is enough) | n/a (comments aren't hashed) |
 | `resolve_node_comment` | Resolve or reopen a comment | any role on the project (viewer is enough) | n/a |
 | `submit_screen_for_review` | The *only* review-gate transition exposed to MCP: draft → review. Refused unless every item on the screen is complete — see below | project `editor` | required |

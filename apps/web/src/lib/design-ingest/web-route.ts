@@ -14,6 +14,7 @@ import { RateLimitedError } from '@/lib/rate-limit';
 import { SCREEN_LOCKED_MESSAGE, ScreenLockedError } from '@/lib/screen-editable';
 import { prisma } from '@/lib/prisma';
 import { logHtmlRejection } from './html/audit';
+import { hasFixedMessage, ingestErrorMessage } from './html/ingest-messages';
 import { withUsage } from '@/lib/usage/with-usage';
 import { IngestError, type IngestErrorCode } from './errors';
 
@@ -50,12 +51,6 @@ const STATUS: Record<IngestErrorCode, number> = {
   rate_limited: 429,
 };
 
-const RENDERER_MESSAGES: Partial<Record<IngestErrorCode, string>> = {
-  renderer_unavailable: 'The design renderer is unavailable. Try again later.',
-  renderer_busy: 'The design renderer is busy. Try again in a moment.',
-  render_timeout: 'Rendering the file took too long. Simplify it and try again.',
-};
-
 export function jsonError(status: number, body: Record<string, unknown>, headers?: Record<string, string>): Response {
   return Response.json({ ok: false, ...body }, { status, headers });
 }
@@ -64,14 +59,9 @@ export function jsonError(status: number, body: Record<string, unknown>, headers
 export function errorResponse(error: unknown): Response | null {
   if (error instanceof IngestError) {
     const status = STATUS[error.code];
-    // Renderer failures: a fixed sentence per code. The original text can carry the renderer's
-    // address or Playwright internals; it goes to the server log only.
-    const fixed = RENDERER_MESSAGES[error.code];
-    if (fixed) {
-      console.error(`[html-design] ${error.code}: ${error.message}`, error.details ?? []);
-      return jsonError(status, { code: error.code, message: fixed });
-    }
-    return jsonError(status, { code: error.code, message: error.message, details: error.details ?? [] });
+    const message = ingestErrorMessage(error);
+    if (hasFixedMessage(error.code)) return jsonError(status, { code: error.code, message });
+    return jsonError(status, { code: error.code, message, details: error.details ?? [] });
   }
   if (error instanceof ScreenLockedError) return jsonError(409, { code: 'screen_locked', message: SCREEN_LOCKED_MESSAGE });
   if (error instanceof RateLimitedError) {
