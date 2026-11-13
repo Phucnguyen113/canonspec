@@ -18,18 +18,18 @@ Run spec-driver's connection check first. No `.screen-spec.json` → do nothing;
 - Screen named → find it with `listScreens`.
 - Not named → infer it from the code being changed, the route, the component, or UI text, and match against `listScreens`. Ask the developer only if inference fails.
 - Search every project listed in `.screen-spec.json`, not just the first.
-- No matching screen → the screen does not exist yet (see step 4).
+- No match by code → also search by text with `listScreens` (its text search) before concluding anything. Still nothing → ask the developer whether this is a new screen or one you missed. Treat it as absent (step 4) only after they confirm it is new.
 
 ## 3. Screen has a spec
 
-`readScreenSpec` (items and design image) and `screenState`. Summarize the decided points to the developer, and do not ask again about anything the spec already decides. Interview only the gaps the task needs: errors, permissions, edge cases, empty and loading states, and similar. Record the answers as in step 4.
+`readScreenSpec` (items and design image) and `screenState`. Summarize the decided points to the developer, and do not ask again about anything the spec already decides. Interview only the gaps the task needs: errors, permissions, edge cases, empty and loading states, and similar. Record the answers as in step 4 (`draft`) or step 5 (`review`/`approved`).
 
 ## 4. Screen missing or spec thin
 
-Thin = the spec says nothing about the behavior this task touches. Interview the developer, then record the answers:
+Thin = the spec says nothing about the behavior this task touches. Interview the developer, read your summary of their answers back, and record them only after they confirm. Afterwards, tell them what was written and where.
 
 - Screen in `draft` → `writeSpecItem`: new items unanchored, in a fitting section; a rule with no place on the design gets `specScope: "screen"`.
-- Screen absent → `create_screen`, then write the items.
+- Screen absent → `writeSpecItem` (`create_screen`), then write the items. Create it in the project the task belongs to; if more than one listed project fits, ask which.
 - Write in the project's source language; never translate existing text. Other languages the project requires: follow spec-driver.
 
 ## 5. Locked screens and shared specs
@@ -40,7 +40,7 @@ Thin = the spec says nothing about the behavior this task touches. Interview the
 ## 6. What goes in the design doc
 
 - Per screen: its code and project, its state, and a pointer to it. Do not copy spec content into the design doc; the spec stays the source.
-- Answers recorded in Screen-spec, and risk assumptions from step 5.
+- A list of what was written to Screen-spec (screen and item, with a pointer to each), never the written content itself; plus the risk assumptions from step 5.
 - Parts that belong to no screen (cross-screen logic, APIs, batch jobs, technical decisions) stay in the design doc, linking to the screens they affect.
 
 ## 7. Screen has no design
