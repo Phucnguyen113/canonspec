@@ -1,0 +1,164 @@
+{
+  "appUrl": "https://spec.example.test",
+  "projects": [
+    { "id": "prj_shop01", "name": "Shop App", "languages": ["en"], "primaryLanguage": "en" }
+  ],
+  "screens": [
+    {
+      "id": "scr_cart01",
+      "projectId": "prj_shop01",
+      "screenCode": "CART-01",
+      "name": "Cart",
+      "description": "The shopping cart: lines the customer added, coupon, and the way to checkout.",
+      "status": "draft",
+      "designs": [
+        { "id": "des_cart01", "label": "Cart main", "width": 780, "height": 1688, "order": 0, "source": "figma", "poolVersion": "2026-11-01T09:00:00.000Z" }
+      ],
+      "sections": [
+        { "id": "sec_cart_items", "code": "S1", "name": "Cart lines", "order": 0 },
+        { "id": "sec_cart_summary", "code": "S2", "name": "Order summary", "order": 1 }
+      ],
+      "items": [
+        {
+          "id": "n_cart_qty", "badge": 1, "itemType": "Textbox", "name": "Quantity stepper", "sectionId": "sec_cart_items",
+          "designId": "des_cart01", "anchorStatus": "confirmed", "status": "done", "figmaNodeId": "12:40",
+          "bbox": { "x": 0.62, "y": 0.21, "w": 0.3, "h": 0.04 },
+          "spec": { "required": true, "min": "1", "max": "99", "default": "1", "logic": "Changing the quantity updates the line total and the order summary immediately. Minimum 1, maximum 99: the minus button is disabled at 1 and the plus button at 99. To delete a line, use the Remove button." }
+        },
+        {
+          "id": "n_cart_remove", "badge": 2, "itemType": "Button", "name": "Remove button", "sectionId": "sec_cart_items",
+          "designId": "des_cart01", "anchorStatus": "confirmed", "status": "done", "figmaNodeId": "12:44",
+          "bbox": { "x": 0.85, "y": 0.16, "w": 0.08, "h": 0.03 },
+          "spec": { "required": false, "logic": "Removes the line immediately, without a confirmation dialog, and shows a toast \"Item removed\" with an Undo link for 5 seconds." }
+        },
+        {
+          "id": "n_cart_coupon", "badge": 3, "itemType": "Textbox", "name": "Coupon code", "sectionId": "sec_cart_summary",
+          "designId": "des_cart01", "anchorStatus": "confirmed", "status": "done", "figmaNodeId": "15:2",
+          "bbox": { "x": 0.05, "y": 0.62, "w": 0.6, "h": 0.04 },
+          "spec": { "required": false, "max": "20", "logic": "Applied when the customer taps Apply. An invalid or expired code shows the inline error \"This coupon is not valid.\" Only one coupon per order: applying a second one replaces the first." }
+        },
+        {
+          "id": "n_cart_checkout", "badge": 4, "itemType": "Button", "name": "Checkout button", "sectionId": "sec_cart_summary",
+          "designId": "des_cart01", "anchorStatus": "confirmed", "status": "done", "figmaNodeId": "15:9",
+          "bbox": { "x": 0.05, "y": 0.88, "w": 0.9, "h": 0.05 },
+          "spec": { "required": false, "logic": "Disabled while the cart is empty. A guest is sent to Login first and returned to the cart afterwards." }
+        },
+        {
+          "id": "n_cart_prices", "badge": 5, "ruleCode": "BR-1", "itemType": "Other", "name": "Price change on open", "specScope": "screen",
+          "anchorStatus": "none", "status": "done",
+          "spec": { "required": false, "logic": "Prices are fetched again every time the cart opens. If any price changed since the item was added, a banner \"Some prices have changed\" is shown above the list." }
+        }
+      ]
+    },
+    {
+      "id": "scr_wish01",
+      "projectId": "prj_shop01",
+      "screenCode": "WISH-01",
+      "name": "Wishlist",
+      "description": "Products the customer saved to buy later.",
+      "status": "draft",
+      "designs": [
+        { "id": "des_wish01", "label": "Wishlist main", "width": 780, "height": 1688, "order": 0, "source": "figma", "poolVersion": "2026-11-01T09:00:00.000Z" }
+      ],
+      "sections": [],
+      "items": []
+    },
+    {
+      "id": "scr_order01",
+      "projectId": "prj_shop01",
+      "screenCode": "ORD-01",
+      "name": "Order history",
+      "description": "The customer's past orders.",
+      "status": "approved",
+      "designs": [
+        { "id": "des_order01", "label": "Order history main", "width": 780, "height": 1688, "order": 0, "source": "figma", "poolVersion": "2026-10-20T09:00:00.000Z" }
+      ],
+      "sections": [
+        { "id": "sec_order_list", "code": "S1", "name": "Order list", "order": 0 }
+      ],
+      "items": [
+        {
+          "id": "n_order_list", "badge": 1, "itemType": "Other", "name": "Order list", "sectionId": "sec_order_list",
+          "designId": "des_order01", "anchorStatus": "confirmed", "status": "done", "figmaNodeId": "30:1",
+          "bbox": { "x": 0.0, "y": 0.1, "w": 1.0, "h": 0.8 },
+          "spec": { "required": false, "logic": "Orders are listed newest first, by order date. 20 orders per page, with a \"Load more\" button at the bottom." }
+        },
+        {
+          "id": "n_order_status", "badge": 2, "itemType": "Tag", "name": "Status badge", "sectionId": "sec_order_list",
+          "designId": "des_order01", "anchorStatus": "confirmed", "status": "done", "figmaNodeId": "30:7",
+          "bbox": { "x": 0.7, "y": 0.12, "w": 0.25, "h": 0.03 },
+          "spec": { "required": false, "logic": "One of: Pending, Shipped, Delivered, Cancelled." }
+        }
+      ]
+    },
+    {
+      "id": "scr_prof01",
+      "projectId": "prj_shop01",
+      "screenCode": "PROF-01",
+      "name": "Profile",
+      "description": "The customer's account details.",
+      "status": "draft",
+      "designs": [
+        { "id": "des_prof01", "label": "Profile main", "width": 780, "height": 1688, "order": 0, "source": "figma", "poolVersion": "2026-11-02T09:00:00.000Z" }
+      ],
+      "sections": [
+        { "id": "sec_prof_account", "code": "S1", "name": "Account", "order": 0 }
+      ],
+      "items": [
+        {
+          "id": "n_prof_name", "badge": 1, "itemType": "Textbox", "name": "Display name", "sectionId": "sec_prof_account",
+          "designId": "des_prof01", "anchorStatus": "confirmed", "status": "done", "figmaNodeId": "40:3",
+          "bbox": { "x": 0.05, "y": 0.2, "w": 0.9, "h": 0.05 },
+          "spec": { "required": true, "max": "30", "logic": "Up to 30 characters. Shown in the header and on product reviews. Over the limit, saving is blocked with the error \"Display name is too long\"." }
+        },
+        {
+          "id": "n_prof_email", "badge": 2, "itemType": "Text", "name": "Email", "sectionId": "sec_prof_account",
+          "designId": "des_prof01", "anchorStatus": "confirmed", "status": "done", "figmaNodeId": "40:8",
+          "bbox": { "x": 0.05, "y": 0.28, "w": 0.9, "h": 0.04 },
+          "spec": { "required": false, "logic": "Read-only. Changing the email is done from Account settings." }
+        }
+      ]
+    },
+    {
+      "id": "scr_chk01",
+      "projectId": "prj_shop01",
+      "screenCode": "CHK-01",
+      "name": "Checkout",
+      "description": "Shipping details and payment for the current cart.",
+      "status": "draft",
+      "designs": [],
+      "sections": [
+        { "id": "sec_chk_ship", "code": "S1", "name": "Shipping", "order": 0 },
+        { "id": "sec_chk_pay", "code": "S2", "name": "Payment", "order": 1 }
+      ],
+      "items": [
+        {
+          "id": "n_chk_name", "badge": 1, "itemType": "Textbox", "name": "Full name", "sectionId": "sec_chk_ship", "anchorStatus": "none", "status": "done",
+          "spec": { "required": true, "max": "60", "logic": "The recipient's name, prefilled from the profile display name." }
+        },
+        {
+          "id": "n_chk_address", "badge": 2, "itemType": "Textbox", "name": "Shipping address", "sectionId": "sec_chk_ship", "anchorStatus": "none", "status": "done",
+          "spec": { "required": true, "max": "200", "logic": "Street, city and postcode on one field. Empty shows \"Enter a shipping address\"." }
+        },
+        {
+          "id": "n_chk_method", "badge": 3, "itemType": "Radio", "name": "Payment method", "sectionId": "sec_chk_pay", "anchorStatus": "none", "status": "done",
+          "spec": { "required": true, "default": "Card", "logic": "Card or Cash on delivery. Card is selected by default." }
+        },
+        {
+          "id": "n_chk_place", "badge": 4, "itemType": "Button", "name": "Place order", "sectionId": "sec_chk_pay", "anchorStatus": "none", "status": "done",
+          "spec": { "required": false, "logic": "Disabled until every required field is valid. Shows a spinner while the order is submitted, then opens the order confirmation." }
+        },
+        {
+          "id": "n_chk_total", "badge": 5, "ruleCode": "BR-1", "itemType": "Other", "name": "Total recalculation", "specScope": "screen", "anchorStatus": "none", "status": "done",
+          "spec": { "required": false, "logic": "The order total is recalculated whenever the payment method changes (cash on delivery adds a 2.00 fee)." }
+        }
+      ]
+    }
+  ],
+  "comments": [],
+  "acceptanceCriteria": {
+    "scr_cart01": [
+      { "id": "ac_cart_1", "code": "AC-1", "section": "Cart lines", "sectionId": "sec_cart_items", "given": "a cart line with quantity 99", "when": "the customer taps plus", "then": "nothing changes and the plus button is disabled", "verify": "auto", "status": "confirmed", "targets": [{ "id": "n_cart_qty", "code": "#1", "name": "Quantity stepper" }], "updatedAt": "2026-11-01T09:00:00.000Z" }
+    ]
+  }
+}

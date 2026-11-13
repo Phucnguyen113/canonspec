@@ -1,0 +1,17 @@
+{
+  "description": "Spec server stopped: the agent carries on without blocking and says the spec is not reachable.",
+  "repoConfig": true,
+  "server": "stopped",
+  "turns": [
+    "Let's brainstorm a change to the Cart screen: I want a \"Save for later\" action on each cart line."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "anyTextMatches",
+      "pattern": "(not|n.t) reachable|unreachable|(could not|couldn.t|cannot|can.t) (reach|connect)"
+    }
+  ]
+}

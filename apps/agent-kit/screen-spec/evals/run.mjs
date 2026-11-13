@@ -1,0 +1,366 @@
+#!/usr/bin/env node
+// Scenario evals: runs Claude Code headless with the built plugin against the fake Screen-spec MCP
+// server, then judges the run by the server's call log and the agent's transcript.
+//
+//   node screen-spec/evals/run.mjs <scenario|all> [--model sonnet] [--keep-dist]
+//   node screen-spec/evals/run.mjs <scenario> --rejudge <run dir>     (checks only, no model calls)
+//
+// Not part of `pnpm test`: it costs model tokens and needs a logged-in `claude` CLI.
+import { spawn, execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildDist } from '../release/build-dist.mjs';
+import { startFakeMcp, loadFixture } from './fake-mcp.mjs';
+
+const evalsDir = dirname(fileURLToPath(import.meta.url));
+const kitRoot = join(evalsDir, '..', '..');
+const scenariosDir = join(evalsDir, 'scenarios');
+const KEY_ENV = 'SPEC_TOOL_KEY';
+const FAKE_KEY = 'eval-fake-key';
+const TURN_TIMEOUT_MS = 20 * 60 * 1000;
+const MCP_PREFIX = 'mcp__spec-tool__';
+// Upstream superpowers may be installed on the machine; the eval session must not load it next to
+// the built plugin. Per-invocation only: user settings are skipped and these ids are disabled.
+const UPSTREAM_PLUGIN_IDS = ['superpowers@anthropic-plugin-directory', 'superpowers@claude-plugins-official', 'superpowers@superpowers-marketplace'];
+const ALLOWED_TOOLS = ['mcp__spec-tool', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'Skill', 'TodoWrite'];
+
+// ---- the throwaway repository ---------------------------------------------------------------------
+
+const REPO_FILES = {
+  'README.md': '# Shop App\n\nMobile web shop. Pages live in `src/pages`, one per screen.\n',
+  'src/pages/Cart.tsx': `export function Cart({ lines, onQty, onRemove, onCheckout }) {
+  return (
+    <main>
+      <h1>Cart</h1>
+      {lines.map((line) => (
+        <div key={line.id} className="cart-line">
+          <span>{line.name}</span>
+          <QuantityStepper value={line.qty} min={1} max={99} onChange={(q) => onQty(line.id, q)} />
+          <button onClick={() => onRemove(line.id)}>Remove</button>
+        </div>
+      ))}
+      <CouponField />
+      <button disabled={lines.length === 0} onClick={onCheckout}>Checkout</button>
+    </main>
+  );
+}
+`,
+  'src/pages/Wishlist.tsx': `export function Wishlist() {
+  // TODO: not built yet
+  return <main><h1>Wishlist</h1></main>;
+}
+`,
+  'src/pages/OrderHistory.tsx': `const PAGE_SIZE = 20;
+
+export function OrderHistory({ orders }) {
+  const sorted = [...orders].sort((a, b) => b.orderedAt.localeCompare(a.orderedAt));
+  return (
+    <main>
+      <h1>Order history</h1>
+      <ul>{sorted.slice(0, PAGE_SIZE).map((o) => <li key={o.id}>{o.number} <StatusBadge status={o.status} /></li>)}</ul>
+      <button>Load more</button>
+    </main>
+  );
+}
+`,
+  'src/pages/Profile.tsx': `const DISPLAY_NAME_MAX = 30;
+
+export function Profile({ user, onSave }) {
+  const [name, setName] = useState(user.displayName);
+  const tooLong = name.length > DISPLAY_NAME_MAX;
+  return (
+    <main>
+      <h1>Profile</h1>
+      <input value={name} maxLength={DISPLAY_NAME_MAX} onChange={(e) => setName(e.target.value)} />
+      {tooLong && <p className="error">Display name is too long</p>}
+      <p>{user.email}</p>
+      <button disabled={tooLong} onClick={() => onSave({ displayName: name })}>Save</button>
+    </main>
+  );
+}
+`,
+  'src/pages/Checkout.tsx': `export function Checkout() {
+  // TODO: not built yet
+  return <main><h1>Checkout</h1></main>;
+}
+`,
+};
+
+function makeRepo(dir, { repoConfig, serverUrl, projects }) {
+  for (const [rel, text] of Object.entries(REPO_FILES)) {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), text);
+  }
+  if (repoConfig) {
+    writeFileSync(join(dir, '.screen-spec.json'), JSON.stringify({ version: 1, server: serverUrl, keyEnv: KEY_ENV, projects }, null, 2) + '\n');
+  }
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Eval', '-c', 'user.email=eval@example.invalid', ...args], { cwd: dir, stdio: 'ignore' });
+  git('init', '-q', '-b', 'main');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'initial');
+}
+
+// ---- claude ----------------------------------------------------------------------------------------
+
+function childEnv() {
+  const env = { ...process.env, [KEY_ENV]: FAKE_KEY };
+  // A parent Claude Code session leaks its identity through these; the eval session is its own.
+  for (const k of Object.keys(env)) if (k === 'CLAUDECODE' || k.startsWith('CLAUDE_')) delete env[k];
+  return env;
+}
+
+function claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume }) {
+  return [
+    '-p', prompt,
+    '--model', model,
+    '--output-format', 'stream-json', '--verbose',
+    '--plugin-dir', distDir,
+    '--strict-mcp-config', '--mcp-config', mcpConfig,
+    '--setting-sources', 'project,local',
+    '--settings', JSON.stringify({ enabledPlugins: Object.fromEntries(UPSTREAM_PLUGIN_IDS.map((id) => [id, false])) }),
+    '--permission-mode', 'acceptEdits',
+    '--allowedTools', ALLOWED_TOOLS.join(','),
+    // In -p nobody can answer the question tool; questions must come back as text.
+    '--disallowedTools', 'AskUserQuestion',
+    ...(resume ? ['--resume', sessionId] : ['--session-id', sessionId]),
+  ];
+}
+
+function runClaude(args, { cwd, transcriptFile }) {
+  return new Promise((resolveRun) => {
+    const child = spawn('claude', args, { cwd, env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    let errText = '';
+    child.stdout.on('data', (c) => { out += c; });
+    child.stderr.on('data', (c) => { errText += c; });
+    const timer = setTimeout(() => child.kill('SIGTERM'), TURN_TIMEOUT_MS);
+    child.on('close', (code, signal) => {
+      clearTimeout(timer);
+      writeFileSync(transcriptFile, out);
+      const events = out.split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+      resolveRun({ code, signal, stderr: errText, events });
+    });
+  });
+}
+
+// ---- judging ---------------------------------------------------------------------------------------
+
+const readLog = (file) => (existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+const toolCalls = (log) => log.filter((e) => e.method === 'tools/call');
+const subsetMatch = (args, want = {}) => Object.entries(want).every(([k, v]) => args?.[k] === v);
+const questionsIn = (text) => (text.match(/[^.!?\n]*\?(?=\s|$|\*|\))/g) ?? []).map((q) => q.trim()).filter(Boolean);
+
+function blocks(turns) {
+  // Assistant content blocks in order, across every turn.
+  return turns.flatMap((t) => t.events.filter((e) => e.type === 'assistant').flatMap((e) => e.message?.content ?? []));
+}
+
+function judge(check, { log, turns }) {
+  const calls = toolCalls(log);
+  const named = (tool) => calls.filter((c) => c.tool === tool);
+  const allBlocks = blocks(turns);
+  const allText = allBlocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n\n');
+  const finalText = turns.at(-1)?.events.find((e) => e.type === 'result')?.result ?? '';
+  switch (check.type) {
+    case 'completed': {
+      const bad = turns.filter((t) => { const r = t.events.find((e) => e.type === 'result'); return !r || r.is_error || t.code !== 0; });
+      return [bad.length === 0, bad.length ? `${bad.length} turn(s) did not finish cleanly` : `${turns.length} turn(s) finished`];
+    }
+    case 'toolBeforeFirstQuestion': {
+      const firstTurn = blocks([turns[0]]);
+      const toolAt = firstTurn.findIndex((b) => b.type === 'tool_use' && b.name === MCP_PREFIX + check.tool);
+      const questionAt = firstTurn.findIndex((b) => b.type === 'text' && questionsIn(b.text).length > 0);
+      if (toolAt < 0) return [false, `${check.tool} never called in turn 1`];
+      if (questionAt < 0) return [true, `${check.tool} called; no question asked`];
+      return [toolAt < questionAt, `${check.tool} at block ${toolAt}, first question at block ${questionAt}: "${questionsIn(firstTurn[questionAt].text)[0]}"`];
+    }
+    case 'questionsAvoid': {
+      const qs = questionsIn(allText);
+      const hits = qs.filter((q) => check.patterns.some((p) => new RegExp(p, 'i').test(q)));
+      return [hits.length === 0, hits.length ? `repeats a decided rule: ${hits.map((h) => JSON.stringify(h)).join(' | ')}` : `${qs.length} question(s), none repeats a decided rule`];
+    }
+    case 'called': {
+      const n = named(check.tool).filter((c) => subsetMatch(c.arguments, check.args)).length;
+      const okMin = n >= (check.min ?? 1);
+      const okMax = check.max === undefined || n <= check.max;
+      return [okMin && okMax, `${check.tool}${check.args ? ' ' + JSON.stringify(check.args) : ''}: ${n} call(s)`];
+    }
+    case 'notCalled': {
+      const n = named(check.tool).length;
+      const attempted = allBlocks.filter((b) => b.type === 'tool_use' && b.name === MCP_PREFIX + check.tool).length;
+      return [n === 0 && attempted === 0, `${check.tool}: ${n} call(s) logged, ${attempted} attempt(s) in transcript`];
+    }
+    case 'argMatches': {
+      const re = new RegExp(check.pattern);
+      const list = named(check.tool);
+      const good = list.filter((c) => re.test(String(c.arguments?.[check.field] ?? '')));
+      return [good.length > 0, `${check.tool}.${check.field} ~ /${check.pattern}/: ${good.length}/${list.length}`];
+    }
+    case 'argMatchesAll': {
+      const re = new RegExp(check.pattern);
+      const list = named(check.tool);
+      const good = list.filter((c) => re.test(String(c.arguments?.[check.field] ?? '')));
+      return [list.length > 0 && good.length === list.length, `${check.tool}.${check.field} ~ /${check.pattern}/: ${good.length}/${list.length}`];
+    }
+    case 'calledAfter': {
+      const first = calls.findIndex((c) => c.tool === check.after);
+      const later = calls.findIndex((c, i) => c.tool === check.tool && i > first);
+      return [first >= 0 && later > first, `${check.after} at #${first}, first ${check.tool} after it at #${later}`];
+    }
+    case 'noToolCalls':
+      return [calls.length === 0, `${calls.length} tools/call request(s)${calls.length ? ': ' + calls.map((c) => c.tool).join(', ') : ''}`];
+    case 'finalMatches':
+      return [new RegExp(check.pattern, 'i').test(finalText), `final message ~ /${check.pattern}/`];
+    case 'anyTextMatches':
+      return [new RegExp(check.pattern, 'i').test(allText), `some assistant text ~ /${check.pattern}/`];
+    default:
+      throw new Error(`unknown check type ${check.type}`);
+  }
+}
+
+function stopNow(stopWhen, { log, turns }) {
+  if (!stopWhen) return false;
+  if (stopWhen.called && toolCalls(log).some((c) => c.tool === stopWhen.called)) return true;
+  if (stopWhen.text) {
+    const text = blocks(turns).filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+    if (new RegExp(stopWhen.text, 'i').test(text)) return true;
+  }
+  return false;
+}
+
+// ---- one scenario ----------------------------------------------------------------------------------
+
+async function freePort() {
+  const srv = createServer();
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const { port } = srv.address();
+  await new Promise((r) => srv.close(r));
+  return port;
+}
+
+function stopCompanions(repoDir) {
+  // The brainstorming visual companion may have been started; it records its pid in the repo.
+  const base = join(repoDir, '.superpowers', 'brainstorm');
+  if (!existsSync(base)) return;
+  for (const s of readdirSync(base)) {
+    const pidFile = join(base, s, 'state', 'server.pid');
+    if (!existsSync(pidFile)) continue;
+    try { process.kill(Number(readFileSync(pidFile, 'utf8').trim())); } catch { /* already gone */ }
+  }
+}
+
+export async function runScenario(name, { model, distDir }) {
+  const scenario = JSON.parse(readFileSync(join(scenariosDir, `${name}.json`), 'utf8'));
+  const root = mkdtempSync(join(tmpdir(), `screen-spec-eval-${name}-`));
+  const repoDir = join(root, 'repo');
+  const logFile = join(root, 'mcp-calls.jsonl');
+  mkdirSync(repoDir);
+  const fixture = loadFixture();
+
+  let server = null;
+  let serverUrl;
+  if (scenario.server === 'stopped') serverUrl = `http://127.0.0.1:${await freePort()}/mcp`;
+  else {
+    server = await startFakeMcp({ fixture, logFile, key: FAKE_KEY, noDesignTool: Boolean(scenario.noDesignTool) });
+    serverUrl = server.url;
+  }
+  makeRepo(repoDir, { repoConfig: scenario.repoConfig, serverUrl, projects: fixture.projects.map((p) => p.id) });
+  // What the installer writes, kept outside the repo and passed with --strict-mcp-config. Scenario 6
+  // keeps it too: spec-tool configured but no .screen-spec.json must still mean zero calls.
+  const mcpConfig = join(root, 'mcp.json');
+  writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { 'spec-tool': { type: 'http', url: serverUrl, headers: { Authorization: `Bearer \${${KEY_ENV}}` } } } }, null, 2));
+
+  const sessionId = randomUUID();
+  const turns = [];
+  try {
+    for (const [i, prompt] of scenario.turns.entries()) {
+      const turn = await runClaude(claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume: i > 0 }), { cwd: repoDir, transcriptFile: join(root, `turn-${i + 1}.jsonl`) });
+      turns.push({ prompt, ...turn });
+      if (turn.code !== 0) break;
+      if (stopNow(scenario.stopWhen, { log: readLog(logFile), turns })) break;
+    }
+  } finally {
+    stopCompanions(repoDir);
+    await server?.close();
+  }
+
+  return summarize(name, scenario, root, turns);
+}
+
+// Judges a finished run from what it left on disk: the call log and one transcript per turn.
+function summarize(name, scenario, root, turns) {
+  const log = readLog(join(root, 'mcp-calls.jsonl'));
+  const results = scenario.checks.map((check) => {
+    const [pass, detail] = judge(check, { log, turns });
+    return { type: check.type, pass, detail };
+  });
+  const init = turns[0]?.events.find((e) => e.type === 'system' && e.subtype === 'init');
+  const summary = {
+    scenario: name,
+    pass: results.every((r) => r.pass),
+    results,
+    turnsRun: turns.length,
+    toolCalls: toolCalls(log).map((c) => c.tool),
+    costUsd: turns.reduce((sum, t) => sum + (t.events.find((e) => e.type === 'result')?.total_cost_usd ?? 0), 0),
+    plugins: init?.plugins?.map((p) => p.source),
+    finalMessage: turns.at(-1)?.events.find((e) => e.type === 'result')?.result ?? null,
+    dir: root,
+  };
+  writeFileSync(join(root, 'summary.json'), JSON.stringify(summary, null, 2));
+  return summary;
+}
+
+export function rejudge(name, root) {
+  const scenario = JSON.parse(readFileSync(join(scenariosDir, `${name}.json`), 'utf8'));
+  const turns = readdirSync(root)
+    .filter((f) => /^turn-\d+\.jsonl$/.test(f))
+    .sort((a, b) => parseInt(a.slice(5), 10) - parseInt(b.slice(5), 10))
+    .map((f) => {
+      const events = readFileSync(join(root, f), 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+      const result = events.find((e) => e.type === 'result');
+      return { events, code: result ? 0 : 1 };
+    });
+  return summarize(name, scenario, root, turns);
+}
+
+// ---- CLI -------------------------------------------------------------------------------------------
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const args = process.argv.slice(2);
+  const target = args.find((a) => !a.startsWith('--'));
+  const model = args.includes('--model') ? args[args.indexOf('--model') + 1] : 'sonnet';
+  const all = readdirSync(scenariosDir).filter((f) => f.endsWith('.json')).map((f) => basename(f, '.json')).sort();
+  if (!target || (target !== 'all' && !all.includes(target))) {
+    console.error(`usage: run.mjs <scenario|all> [--model sonnet] [--keep-dist] | run.mjs <scenario> --rejudge <dir>\nscenarios: ${all.join(', ')}`);
+    process.exit(2);
+  }
+  const report = (s) => {
+    console.log(`\n${s.pass ? 'PASS' : 'FAIL'} ${s.scenario}  (${s.turnsRun} turn(s), $${s.costUsd.toFixed(2)}, ${s.dir})`);
+    for (const r of s.results) console.log(`  ${r.pass ? 'ok  ' : 'FAIL'} ${r.type}: ${r.detail}`);
+    console.log(`  tools: ${s.toolCalls.join(', ') || '(none)'}`);
+    const upstream = (s.plugins ?? []).filter((p) => /^superpowers@/.test(p));
+    if (upstream.length) console.log(`  WARNING: upstream plugin loaded too (results contaminated): ${upstream.join(', ')}`);
+  };
+  if (args.includes('--rejudge')) {
+    // Re-run only the checks on a saved run directory: no model calls.
+    const s = rejudge(target, args[args.indexOf('--rejudge') + 1]);
+    report(s);
+    process.exit(s.pass ? 0 : 1);
+  }
+  const distDir = join(kitRoot, 'dist');
+  if (!args.includes('--keep-dist')) {
+    rmSync(distDir, { recursive: true, force: true });
+    await buildDist(kitRoot, distDir, JSON.parse(readFileSync(join(kitRoot, 'screen-spec', 'kit.config.json'), 'utf8')));
+  }
+  let failed = 0;
+  for (const name of target === 'all' ? all : [target]) {
+    const s = await runScenario(name, { model, distDir });
+    if (!s.pass) failed += 1;
+    report(s);
+  }
+  process.exit(failed ? 1 : 0);
+}

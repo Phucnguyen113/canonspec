@@ -4,7 +4,7 @@ import { cp, mkdir, readFile, writeFile, readdir, stat } from 'node:fs/promises'
 import { join, relative, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const SKIP = new Set(['.git', 'dist', 'node_modules', join('screen-spec', 'tests')]);
+const SKIP = new Set(['.git', 'dist', 'node_modules', join('screen-spec', 'tests'), join('screen-spec', 'evals')]);
 const REWRITE_DIRS = ['skills', 'hooks', '.opencode'];
 const REWRITE_EXT = new Set(['.md', '.js', '.json', '']);
 const SKILL_PREFIX = /\bsuperpowers:(?=[a-z])/g;

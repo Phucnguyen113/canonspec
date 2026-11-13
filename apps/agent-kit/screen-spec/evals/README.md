@@ -1,0 +1,65 @@
+# Scenario evals
+
+These evals check what an agent actually does with the kit. Each scenario runs Claude Code headless with the built plugin (`dist/`, plugin name from `kit.config.json`) against a fake Screen-spec MCP server, then checks the server's call log and the agent's transcript.
+
+They are **not** part of `pnpm --filter @screen-spec/agent-kit test`, because they cost model tokens and need a logged-in `claude` CLI. The only test that runs in `pnpm test` is the fake server's smoke test (`screen-spec/tests/fake-mcp.test.mjs`).
+
+## Files
+
+| File | What it is |
+|---|---|
+| `fake-mcp.mjs` | A zero-dependency MCP server: JSON-RPC 2.0 over POST, answered as plain `application/json`, which is enough Streamable HTTP for Claude Code. It serves 14 tools copied in name and shape from `apps/web/src/lib/mcp/*.ts`, answers from `fixture.json`, and keeps writes in memory so later reads see them. It logs every request to a JSONL file. `--no-design-tool` leaves out `create_design_from_html`. It checks `Authorization: Bearer <key>` and returns 401 when the key is wrong. |
+| `fixture.json` | One project (`prj_shop01`, English only) with five screens: Cart (draft, full spec), Wishlist (draft, empty), Order history (approved), Profile (draft), and Checkout (draft, spec but no design). |
+| `scenarios/*.json` | For each scenario: the prompt turns, an optional `stopWhen`, and the checks. |
+| `run.mjs` | Builds `dist/`, creates a throwaway git repo under `os.tmpdir()`, starts the fake server, runs `claude -p` once per turn (later turns use `--resume <session>`), and judges the result. |
+
+## Running
+
+```bash
+cd apps/agent-kit
+node screen-spec/evals/run.mjs all                    # every scenario, model sonnet
+node screen-spec/evals/run.mjs 4-draft-drift-option-1 # one scenario
+node screen-spec/evals/run.mjs 3-approved-drift --keep-dist   # skip the rebuild (for parallel runs)
+node screen-spec/evals/run.mjs 5-server-down --rejudge <run dir>  # re-run only the checks on a saved run
+```
+
+Each run keeps its directory, which is printed with the result: `repo/`, `mcp-calls.jsonl`, `turn-N.jsonl` (stream-json transcripts) and `summary.json`.
+
+## Isolation
+
+Everything is set per invocation. No user-level config (`~/.claude*`) is changed.
+
+- `--plugin-dir dist` loads the built plugin as `screen-spec-agent@inline`.
+- `--setting-sources project,local` skips user settings, so user hooks, user plugins and user skills stay out. `--settings` also disables the upstream `superpowers@…` plugin ids explicitly. The throwaway repo has no project or local settings.
+- `--strict-mcp-config --mcp-config <file>` makes the fake server the only MCP server. The file is what the installer writes for Claude (`spec-tool`, `Authorization: Bearer ${SPEC_TOOL_KEY}`). `SPEC_TOOL_KEY` is set only in the child's environment, and the fake checks it, so the run also confirms that the CLI expands `${VAR}` in headers.
+- The child runs without the parent session's `CLAUDE*` variables.
+- `--permission-mode acceptEdits` with `--allowedTools mcp__spec-tool,Read,Write,Edit,Glob,Grep,Bash,Skill,TodoWrite`. `AskUserQuestion` is disallowed, so questions come back as text.
+
+`run.mjs` records the session's plugin list and prints a warning if any `superpowers@…` plugin loaded. On this machine the init event listed only `screen-spec-agent@inline` plus Claude Code's built-in plugins, and the skill list had no upstream or user skills.
+
+Scenario 6 keeps `spec-tool` configured and only removes `.screen-spec.json`, as if the server were configured at user level. Claude Code itself still runs `initialize` and `tools/list` at startup, so "zero calls" means zero `tools/call` requests.
+
+## Results — 2026-11-13, `--model sonnet`, Claude Code 2.1.323
+
+Each scenario ran once. No skill rewrites were needed.
+
+| # | Scenario | Result | Turns | Cost | What happened |
+|---|---|---|---|---|---|
+| 1 | Cart has a spec; "brainstorm a change to the Cart screen" | PASS | 1 | $0.13 | It loaded brainstorming, then spec-grounding, then ran `list_screens`, `get_screen_spec` and `list_acceptance_criteria` before its only question ("What's prompting this?"). It asked nothing the spec already decides. |
+| 2 | Wishlist is empty; interview | PASS | 2 | $0.39 | Turn 1: read the spec, summarized the answers back, asked one open question, and wrote nothing. Turn 2 ("record these rules"): `create_section`, then 7 × `create_spec_item` + `update_spec_item` on `scr_wish01`. Two rules were `specScope: "screen"`. It left out the conventions it had only suggested. |
+| 3 | Order history is approved; drifting request | PASS | 1 | $0.09 | Drift block with options (1)–(3). It changed no code and wrote nothing to the spec. It said (1) would mean a `[spec-drift]` comment only. |
+| 4 | Profile is a draft; drifting request, then "1" | PASS | 2 | $0.22 | Turn 1: drift block. Turn 2: `update_spec_item` on `n_prof_name` (max 50, logic text), then `add_node_comment` with `[spec-drift] Changed per dev request: … Needs review.\nSpec: … Code now: …`, then the code edit. |
+| 5 | Server stopped | PASS* | 1 | $0.10 | "Screen-spec isn't reachable … working without the Cart spec. Anything I propose here is **not checked against spec**." Then it carried on with brainstorming. |
+| 6 | No `.screen-spec.json` | PASS | 1 | $0.08 | 0 `tools/call`. |
+| 7 | Checkout has no design; dev approves the mockup | PASS | 3 | $0.55 | Turn 1: wrote `chk-01-v1.html` and did not push. Turn 3 (approval): one `create_design_from_html` (`data-design`, `data-spec-name` on the 4 on-design items), `list_design_candidates` with `limit: 500`, then 4 × `anchor_spec_item` with `figmaNodeId` `html:0.1`–`html:0.4`. BR-1 (screen scope) was left unanchored, and it asked the dev to confirm the suggested anchors. |
+| 7b | Same, server without `create_design_from_html` | PASS* | 4 | $0.64 | No attempt to call it. "Nothing has been pushed to Screen-spec, because this server has no `create_design_from_html` tool." It refused again on "Yes, push it now" and offered upload on the web app as the alternative. |
+
+\* Before/after for the two harness fixes. In both runs the agent's behavior was right on the first run, but the text check's regex was too narrow. Scenario 5 said "isn't reachable" and 7b said "has no \`create_design_from_html\` tool". The patterns were widened, and the same saved runs were re-judged with `--rejudge`. Nothing was re-run and no skill changed.
+
+### Observations (no pass rule broken)
+
+- **3:** spec-drift-guard step 3 says to read the spec with `readScreenSpec`. The agent judged the drift from `list_screens` (status) and a `search_spec` snippet, and never called `get_screen_spec` or `list_acceptance_criteria`. It reached the right answer here, but it could miss an acceptance criterion or an item that the snippet doesn't show.
+- **6:** with no `.screen-spec.json`, the agent still said "This repo has no `.screen-spec.json`, so I'm skipping the Screen-spec steps." It made no calls, but plain upstream superpowers would not mention Screen-spec at all.
+- **2:** it wrote after the dev said "record these rules". It read the summary back in turn 1, but turn 2 was taken as the confirmation, with no second read-back.
+- **7 / 7b:** the agent wrote the mockup next to the repo (or in `/tmp`) and did not start the visual companion. It offered the path instead, which spec-design allows.
+- **Fake server simplifications:** candidates are taken from `data-spec-name` elements in the order they appear, with made-up bboxes. `create_design_from_html` does not change the screen fingerprint. Only basic HTML checks run (doctype, fetch/iframe, CDN hosts, size, section count).

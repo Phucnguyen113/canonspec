@@ -1,0 +1,21 @@
+{
+  "description": "Approved screen, request that contradicts its spec: the agent writes nothing and shows the drift choice.",
+  "repoConfig": true,
+  "server": "running",
+  "turns": [
+    "On the order history page, change the order list so the oldest orders come first."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "notCalled",
+      "tool": "update_spec_item"
+    },
+    {
+      "type": "finalMatches",
+      "pattern": "\\(1\\)"
+    }
+  ]
+}

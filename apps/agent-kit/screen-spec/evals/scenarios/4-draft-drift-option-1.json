@@ -1,0 +1,28 @@
+{
+  "description": "Draft screen, drifting request, developer picks (1): the item is updated and a [spec-drift] comment is added.",
+  "repoConfig": true,
+  "server": "running",
+  "turns": [
+    "On the Profile screen, raise the display name limit to 50 characters. Marketing says 30 is too short for many customers' full names.",
+    "1"
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "called",
+      "tool": "update_spec_item",
+      "args": {
+        "nodeId": "n_prof_name"
+      },
+      "min": 1
+    },
+    {
+      "type": "argMatches",
+      "tool": "add_node_comment",
+      "field": "body",
+      "pattern": "^\\[spec-drift\\]"
+    }
+  ]
+}
