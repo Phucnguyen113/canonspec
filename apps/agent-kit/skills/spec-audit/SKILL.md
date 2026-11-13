@@ -35,8 +35,8 @@ Follow the approach of the server's `audit_spec` prompt in its codebase mode, ad
 
 - **Read-only.** No spec writes and no code edits during the comparison. Changes happen only in step 6, after the developer chooses.
 - `readScreenSpec` live, and `screenState`. Compare against **all** of the screen's spec content, as spec-drift-guard step 3 says: every item and acceptance criterion, draft items, and items whose anchor is `suggested` or `stale`.
-- Read the flows the screen belongs to, so you judge the screen in its journey, not on its own.
-- Check the shared specs its items link to. A shared rule implemented differently here than the spec says is a finding.
+- `readFlows` for the flows the screen belongs to, so you judge the screen in its journey, not on its own.
+- `readSharedSpec` for the shared specs its items link to. A shared rule implemented differently here than the spec says is a finding.
 - Read the implementing files, not only the diff: the question is what the screen does now.
 - Pair each spec item with the code that implements it and label the pairing `certain`, `probable` or `could not pair`. Never present a probable pairing as a fact.
 

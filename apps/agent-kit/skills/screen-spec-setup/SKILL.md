@@ -13,14 +13,14 @@ Connect this repository to a Screen-spec server: write `.screen-spec.json` and t
 
 ## Bootstrap order
 
-The `spec-tool` MCP server is not connected until the config exists **and** the harness was restarted with the environment variable set. So `list_projects` cannot help pick projects on a first setup; it is the check at the end:
+The `spec-tool` MCP server is not connected until the config exists **and** the harness was restarted with the environment variable set. So spec-driver's `listProjects` (`list_projects`) cannot help pick projects on a first setup; it is the check at the end:
 
 1. Collect server, key env var name, project ids and harnesses (steps 1–4).
 2. Write the config (steps 5–6).
 3. Developer sets the env var and restarts or reconnects the harness (step 7).
-4. Verify with `list_projects` (step 8), usually in the new session.
+4. Verify with `listProjects` (step 8), usually in the new session.
 
-Already have `.screen-spec.json` → show it and ask what the developer wants: verify it (go to step 8), or change server or projects (start at step 1; the script overwrites `.screen-spec.json` and replaces only the `spec-tool` entry in the MCP configs). If `spec-tool` is already connected in this session, you may call `list_projects` in step 3 so they can pick from the list.
+Already have `.screen-spec.json` → show it and ask what the developer wants: verify it (go to step 8), or change server or projects (start at step 1). The script overwrites `.screen-spec.json` with exactly what you pass and replaces only the `spec-tool` entry in the MCP configs, so on a reconfigure pass every project id to keep, existing ones included, and every harness whose config should be updated. If `spec-tool` is already connected in this session, you may use `listProjects` in step 3 so they can pick from the list.
 
 ## 1. Server URL
 
@@ -42,14 +42,14 @@ Ask for the project id(s). The id is in the web app's URL when a project is open
 
 ## 4. Harnesses
 
-Ask which harnesses the team uses in this repo: `claude` (`.mcp.json`), `codex` (`.codex/config.toml`), `opencode` (`opencode.json`). Default: the one you are running in.
+Ask which harnesses the team uses in this repo: `claude` (`.mcp.json`), `codex` (`.codex/config.toml`), `opencode` (`opencode.json`). Suggest the one you are running in. Always pass the choice with `--harness`: without it the script configures `claude` only.
 
 ## 5. Write the config
 
 From the repository root (the script writes into the current directory), run the script that ships in this skill's own directory:
 
 ```bash
-node <this skill's directory>/scripts/config.mjs init --server <url> --project <id> [--project <id> ...] [--key-env <NAME>] [--harness claude,codex,opencode]
+node <this skill's directory>/scripts/config.mjs init --server <url> --project <id> [--project <id> ...] [--key-env <NAME>] --harness <claude,codex,opencode>
 ```
 
 The script checks every input before writing anything. An error (bad URL, bad env var name, no project, unknown harness) → show the message, fix the input with the developer, run it again.
@@ -58,7 +58,7 @@ The script checks every input before writing anything. An error (bad URL, bad en
 
 Show the developer the script's output:
 
-- `written: <file>` lines: the files created or updated.
+- `written: <file>` lines: the files created or updated. A chosen `codex` harness with no line for `.codex/config.toml` means that file was already up to date.
 - `skipped: <file> (<reason>)` lines: the script left that file untouched (not plain JSON, unexpected shape, or a `spec-tool` entry in a form it does not rewrite). Show the snippet it printed and ask the developer to add it by hand. Do not edit the skipped file yourself.
 - The final `export <NAME>=<paste key from Settings → API Keys>` line: the developer runs it themselves with their key in place of the placeholder (adding it to their shell profile is their choice). Never run it for them.
 
@@ -70,7 +70,7 @@ Tell the developer to set the env var in the shell that starts the harness, then
 
 ## 8. Verify
 
-Call `list_projects`. Every id in `.screen-spec.json` must be in the result.
+Run `listProjects`. Every id in `.screen-spec.json` must be in the result.
 
 | Result | Likely cause | Fix |
 |---|---|---|
@@ -86,7 +86,8 @@ All ids present → tell the developer setup is done: grounding, the drift gate 
 | Thought | Reality |
 |---|---|
 | "I'll ask for the key so I can put it in the config" | Never ask for it, never write the key. Configs name the env var only. |
+| "No `--harness` needed, the default is fine" | The default is `claude` only. Always pass every harness the repo uses. |
 | "I'll add the export line to their ~/.zshrc for them" | The developer sets the env var. No file gets the key, shell profiles included. |
-| "I'll call `list_projects` so they can pick" | Not connected before setup. Ask for the ids; verify with it after the restart. |
+| "I'll call `listProjects` so they can pick" | On a first setup it is not connected yet. Ask for the ids; verify with it after the restart. |
 | "The script skipped `.mcp.json`, I'll rewrite it" | Skipped files stay untouched. Give the developer the snippet. |
-| "Script printed `written`, setup is done" | Done only after `list_projects` returns every configured id. |
+| "Script printed `written`, setup is done" | Done only after `listProjects` returns every configured id. |

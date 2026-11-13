@@ -60,6 +60,9 @@ test('spec-driver defines every operation and the drift marker', () => {
     'createDesign',
     'listDesignCandidates',
     'anchorItem',
+    'listProjects',
+    'readFlows',
+    'readSharedSpec',
   ]) {
     assert.ok(text.includes(op), `spec-driver does not define ${op}`);
   }
@@ -142,6 +145,8 @@ test('spec-audit is advisory, skips accepted drift, routes findings through spec
     'spec-driver',
     'spec-grounding',
     'listDriftNotes',
+    'readFlows',
+    'readSharedSpec',
     'audit_spec',
   ]) {
     assert.ok(text.includes(phrase), `spec-audit is missing "${phrase}"`);
@@ -156,6 +161,8 @@ test('screen-spec-setup runs the config script, verifies with list_projects, nev
   for (const phrase of [
     'scripts/config.mjs',
     'list_projects',
+    'listProjects',
+    '--harness',
     'never write the key',
     'docker compose up',
     'Settings → API Keys',
