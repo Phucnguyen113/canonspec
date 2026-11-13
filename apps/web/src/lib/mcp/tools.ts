@@ -236,7 +236,7 @@ const getScreenSpecInputSchema = z.object({
   items: z
     .array(z.union([z.number().int(), z.string()]))
     .optional()
-    .describe('Only these items (badge number or node id). Unioned with `sections`.'),
+    .describe('Only these items (badge number, rule code like `BR-3`, or node id). Unioned with `sections`.'),
   locale: localeSchema
     .optional()
     .describe(
@@ -327,7 +327,8 @@ const getScreenSpecOutputSchema = z.object({
   designs: z.array(agentSpecDesignSchema),
   sections: z.array(agentSpecJsonSectionSchema),
   items: z.array(agentSpecJsonItemSchema),
-  // Optional so a client validating against an older schema is unaffected; always sent.
+  // Always sent. Optional in the schema, but the output schema forbids unknown fields, so a client
+  // holding the older tool list must reconnect / refetch it before calling this tool.
   view: z
     .object({ partial: z.boolean(), outline: z.boolean(), shownItems: z.number(), totalItems: z.number() })
     .optional(),

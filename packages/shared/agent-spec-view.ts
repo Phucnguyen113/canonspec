@@ -1,6 +1,7 @@
 // Partial / outline views of an agent spec (2026-11-13-mcp-lookup-partial-diff, task 2). Pure,
 // same posture as render-agent-spec.ts. The view only narrows WHAT is shown; counts, header and
 // fingerprint always describe the whole screen.
+import { parseRuleCodeQuery } from './item-code';
 import { resolveLoc, type AgentSpecInput, type AgentSpecJsonItem, type AnchorState } from './render-agent-spec';
 
 export interface AgentSpecViewRequest {
@@ -66,6 +67,10 @@ export function resolveAgentSpecView(
       const byId = input.items.find((i) => i.id === wanted);
       if (byId) matched = [byId.id];
     }
+    if (matched.length === 0 && typeof wanted === 'string') {
+      const rule = parseRuleCodeQuery(wanted);
+      if (rule !== null) matched = input.items.filter((i) => i.specScope === 'screen' && i.ruleNumber === rule).map((i) => i.id);
+    }
     if (matched.length === 0) {
       const badge = typeof wanted === 'number' ? wanted : /^\d+$/.test(wanted) ? Number(wanted) : null;
       if (badge !== null) matched = input.items.filter((i) => i.badge === badge).map((i) => i.id);
@@ -73,7 +78,7 @@ export function resolveAgentSpecView(
     if (matched.length === 0) {
       return {
         ok: false,
-        error: `Unknown item "${wanted}". Pass a node id or a badge number; call again with outline: true to list the items on this screen.`,
+        error: `Unknown item "${wanted}". Pass a node id, a badge number or a rule code like BR-3; call again with outline: true to list the items on this screen.`,
       };
     }
     for (const id of matched) itemIds.add(id);

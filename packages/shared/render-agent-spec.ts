@@ -14,10 +14,10 @@
 // no `include` field on purpose -- every item passed in is rendered. Phase 3's builder maps
 // only `include=true` rows before calling in here.
 //
-// Token bloat on large screens (100+ items) is a known, deferred trade-off: the markdown
-// header reports total/per-anchor-state counts so an agent can judge scope before reading
-// further, but per-section filtering is explicitly out of scope until real usage shows it's
-// needed (YAGNI) -- do not add a filter parameter speculatively.
+// Token bloat on large screens (100+ items): the markdown header reports total/per-anchor-state
+// counts so an agent can judge scope before reading further, and the optional `view` option
+// (agent-spec-view.ts) narrows what is rendered to an outline and/or a subset of items/sections.
+// A view only narrows WHAT is shown; counts, header and fingerprint describe the whole screen.
 import type { LocMap } from './loc-access';
 import type { BBoxPercent, Loc, SpecDetail, SpecSection } from './specbundle.schema';
 import { itemCodeLabel } from './item-code';

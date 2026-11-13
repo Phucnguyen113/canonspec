@@ -62,6 +62,20 @@ describe('resolveAgentSpecView', () => {
     expect(ids(resolveAgentSpecView(input, { items: ['12'] }, 'en'))).toEqual(['b12']);
   });
 
+  it('rule code BR-n selects the screen-scope item with that ruleNumber', () => {
+    const withRules: AgentSpecInput = {
+      ...input,
+      items: [
+        ...input.items,
+        item({ id: 'r3', badge: 9, specScope: 'screen', ruleNumber: 3 }),
+        item({ id: 'r5', badge: 3, specScope: 'screen', ruleNumber: 5 }),
+      ],
+    };
+    expect(ids(resolveAgentSpecView(withRules, { items: ['BR-3'] }, 'en'))).toEqual(['r3']);
+    expect(ids(resolveAgentSpecView(withRules, { items: ['br 5', 'a1'] }, 'en'))).toEqual(['a1', 'r5']);
+    expect(resolveAgentSpecView(withRules, { items: ['BR-99'] }, 'en').ok).toBe(false);
+  });
+
   it('tied badges select every item with that badge', () => {
     expect(ids(resolveAgentSpecView(input, { items: [4] }, 'en'))).toEqual(['t4a', 't4b']);
   });
