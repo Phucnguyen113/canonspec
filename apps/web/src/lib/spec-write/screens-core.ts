@@ -11,7 +11,8 @@ import 'server-only';
 import { prisma } from '@/lib/prisma';
 import { Prisma } from '@/generated/prisma/client';
 import type { SessionUser } from '@/lib/auth-guard';
-import { screenFingerprint } from '@/lib/agent-spec/build-input';
+import { buildAgentSpecInput } from '@/lib/agent-spec/build-input';
+import { recordScreenSnapshot } from '@/lib/agent-spec/snapshots';
 import { publishScreenEvent, viaOf } from '@/lib/realtime/publish';
 import { assertScreenEditable } from '@/lib/screen-editable';
 import type { ActionResult } from './action-result';
@@ -68,7 +69,17 @@ export async function createScreenCore(
       return created;
     });
 
-    const newFingerprint = (await screenFingerprint(screen.id, prisma, { record: true })) ?? undefined;
+    // The screen is already committed: a snapshot-recording failure must not turn a created
+    // screen into `success: false`, and must not lose the fingerprint.
+    const specInput = await buildAgentSpecInput(screen.id, prisma);
+    const newFingerprint = specInput?.contentFingerprint;
+    if (specInput) {
+      try {
+        await recordScreenSnapshot(prisma, specInput);
+      } catch (err) {
+        console.error('createScreenCore: recording the screen snapshot failed', err);
+      }
+    }
     return { success: true, data: { screenDbId: screen.id, newFingerprint } };
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {

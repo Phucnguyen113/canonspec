@@ -123,7 +123,7 @@ test('unknown baseline', async () => {
   const r = await diff({ sinceFingerprint: 'deadbeefdeadbeef' });
   expect(r.isError).toBe(true);
   expect(textOf(r)).toContain('sinceApproved');
-  expect(textOf(r)).toContain('has never been approved');
+  expect(textOf(r)).toContain('No approval is recorded');
 });
 
 test('fingerprint of another screen', async () => {
@@ -133,13 +133,13 @@ test('fingerprint of another screen', async () => {
   const r = await diff({ sinceFingerprint: otherFp });
   expect(r.isError).toBe(true);
   expect(textOf(r)).toContain('sinceApproved');
-  expect(textOf(r)).toContain('has never been approved');
+  expect(textOf(r)).toContain('No approval is recorded');
 });
 
 test('sinceApproved without approval', async () => {
   const r = await diff({ sinceApproved: true });
   expect(r.isError).toBe(true);
-  expect(textOf(r)).toContain('never been approved');
+  expect(textOf(r)).toContain('no approval recorded');
 });
 
 test('exactly one baseline', async () => {
@@ -171,4 +171,26 @@ test('sinceApproved', async () => {
   expect(unknown.isError).toBe(true);
   expect(textOf(unknown)).toContain('sinceApproved');
   expect(textOf(unknown)).toContain('has an approved baseline');
+});
+
+test('baseline equal to the current fingerprint without a snapshot row', async () => {
+  const read = await call('get_screen_spec', { screenCode: CODE, format: 'json' });
+  const fp = (read.structuredContent as { contentFingerprint: string }).contentFingerprint;
+  await withDb((db) => db.query(`DELETE FROM "ScreenSnapshot" WHERE "screenId" = $1`, [SCREEN.main]));
+  const r = await diff({ sinceFingerprint: fp });
+  expect(r.isError).toBeFalsy();
+  const out = diffOf(r);
+  expect(out.unchanged).toBe(true);
+  expect(out.baseline.fingerprint).toBe(fp);
+  expect(out.currentFingerprint).toBe(fp);
+});
+
+test('sinceApproved on a screen approved before snapshots existed', async () => {
+  await withDb((db) => db.query(`UPDATE "Screen" SET status = 'approved' WHERE id = $1`, [SCREEN.other]));
+  await withDb((db) => db.query(`DELETE FROM "ScreenSnapshot" WHERE "screenId" = $1`, [SCREEN.other]));
+  const r = await call('diff_screen_spec', { screenDbId: SCREEN.other, format: 'json', sinceApproved: true });
+  expect(r.isError).toBeFalsy();
+  const out = diffOf(r);
+  expect(out.unchanged).toBe(true);
+  expect(out.baseline.pinned).toBe(true);
 });

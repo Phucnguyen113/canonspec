@@ -23,11 +23,14 @@ export async function recordScreenSnapshot(
   const fingerprint = input.contentFingerprint;
   const data = snapshotContentOf(input) as object;
 
-  if (opts.pinned) {
+  // An approved screen is write-locked, so its current content IS the approved version: pin it
+  // even when the caller did not ask (lazy backfill for screens approved before snapshots existed).
+  if (opts.pinned || input.screen.status === 'approved') {
+    // Re-pinning bumps createdAt so latestPinned returns the most recent approval.
     await client.screenSnapshot.upsert({
       where: { screenId_fingerprint: { screenId, fingerprint } },
       create: { screenId, fingerprint, data, pinned: true },
-      update: { pinned: true },
+      update: { pinned: true, createdAt: new Date() },
     });
     return;
   }

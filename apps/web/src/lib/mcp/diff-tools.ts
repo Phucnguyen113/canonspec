@@ -14,7 +14,7 @@ import {
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { buildAgentSpecInput } from '@/lib/agent-spec/build-input';
-import { findScreenSnapshot, recordScreenSnapshot, snapshotContentOf } from '@/lib/agent-spec/snapshots';
+import { findScreenSnapshot, recordScreenSnapshot, snapshotContentOf, type StoredSnapshot } from '@/lib/agent-spec/snapshots';
 import { appUrlBase } from '@/lib/app-url';
 import type { SessionUser } from '@/lib/auth-guard';
 import { routing } from '@/i18n/routing';
@@ -104,19 +104,30 @@ export function registerDiffTools(server: McpServer, guard: ToolGuard, actor: Se
         if (!language.ok) return businessError(language.error);
         const locale = language.language;
 
-        const baseline = await findScreenSnapshot(
-          prisma,
-          screenDbId,
-          input.sinceFingerprint !== undefined ? { fingerprint: input.sinceFingerprint } : { latestPinned: true },
-        );
+        let baseline: StoredSnapshot | null = null;
+        if (input.sinceFingerprint === current.contentFingerprint) {
+          // The agent already holds the current version: nothing changed, whether or not a
+          // snapshot row exists (pre-release fingerprint, or a lost fire-and-forget read record).
+          await recordScreenSnapshot(prisma, current);
+          baseline = await findScreenSnapshot(prisma, screenDbId, { fingerprint: current.contentFingerprint });
+        } else if (input.sinceFingerprint !== undefined) {
+          baseline = await findScreenSnapshot(prisma, screenDbId, { fingerprint: input.sinceFingerprint });
+        } else {
+          baseline = await findScreenSnapshot(prisma, screenDbId, { latestPinned: true });
+          if (!baseline && current.screen.status === 'approved') {
+            // Approved before snapshots existed: the current content is the approved version.
+            await recordScreenSnapshot(prisma, current);
+            baseline = await findScreenSnapshot(prisma, screenDbId, { latestPinned: true });
+          }
+        }
         if (!baseline) {
-          if (input.sinceApproved) return businessError('this screen has never been approved, so there is no approved baseline -- pass sinceFingerprint instead');
-          const approved = await findScreenSnapshot(prisma, screenDbId, { latestPinned: true });
+          if (input.sinceApproved) return businessError('no approval recorded for this screen, so there is no approved baseline -- pass sinceFingerprint instead');
+          const hasApproval = current.screen.status === 'approved' || (await findScreenSnapshot(prisma, screenDbId, { latestPinned: true })) !== null;
           return businessError(
             `no snapshot of this screen with fingerprint ${input.sinceFingerprint} (it was pruned, never recorded, or belongs to another screen). ` +
-              (approved
+              (hasApproval
                 ? 'This screen has an approved baseline: call again with sinceApproved: true.'
-                : 'This screen has never been approved, so sinceApproved: true will not work either -- read the whole screen with get_screen_spec.'),
+                : 'No approval is recorded for this screen, so sinceApproved: true will not work either -- read the whole screen with get_screen_spec.'),
           );
         }
 

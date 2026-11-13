@@ -50,6 +50,29 @@ describe('screen snapshots', () => {
     expect(rows[0].pinned).toBe(true);
   });
 
+  it('recording an approved-status input pins it', async () => {
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id, { status: 'approved' });
+    await createTestNode(screen.id, { badgeNumber: 1 });
+    const input = await inputFor(screen.id);
+    await recordScreenSnapshot(prisma, input);
+    const rows = await prisma.screenSnapshot.findMany({ where: { screenId: screen.id } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].pinned).toBe(true);
+  });
+
+  it('re-pinning an older fingerprint makes it the latest pinned', async () => {
+    const screen = await screenWithItem('f1');
+    const f1 = await inputFor(screen.id);
+    await recordScreenSnapshot(prisma, f1, { pinned: true });
+    await prisma.screen.update({ where: { id: screen.id }, data: { name: 'f2' } });
+    const f2 = await inputFor(screen.id);
+    await recordScreenSnapshot(prisma, f2, { pinned: true });
+    expect((await findScreenSnapshot(prisma, screen.id, { latestPinned: true }))?.fingerprint).toBe(f2.contentFingerprint);
+    await recordScreenSnapshot(prisma, f1, { pinned: true });
+    expect((await findScreenSnapshot(prisma, screen.id, { latestPinned: true }))?.fingerprint).toBe(f1.contentFingerprint);
+  });
+
   it('prunes unpinned beyond 30, keeps pinned', async () => {
     const screen = await screenWithItem('pinned');
     await recordScreenSnapshot(prisma, await inputFor(screen.id), { pinned: true });

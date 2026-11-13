@@ -163,8 +163,14 @@ export async function buildAgentSpecInput(screenId: string, client: PrismaClient
  * as `buildAgentSpecInput` -- write-tools plan's fingerprint gate calls this twice inside one
  * locked transaction: once against the caller's `expectedFingerprint` before mutating, once
  * again (tx client, so it sees its own writes) to return `newFingerprint`, both before commit.
- * Never call this after the transaction commits -- the lock is released by then and a
- * concurrent writer could make the result describe state the caller never actually read.
+ * Don't call it after a commit when the result must describe what the caller read -- the lock
+ * is released by then and a concurrent writer could change the state. (createScreenCore builds
+ * its own input after commit for that reason only because a brand-new screen has no other
+ * writers yet, and records the snapshot itself, best-effort.)
+ *
+ * `opts.record` also stores a snapshot of the returned fingerprint's content, through `client`:
+ * inside a transaction a recording failure rolls the transaction back. Only the gate's
+ * post-mutate call passes it.
  */
 export async function screenFingerprint(
   screenId: string,
