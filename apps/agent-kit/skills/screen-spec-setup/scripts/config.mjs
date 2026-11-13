@@ -113,9 +113,11 @@ const PLAIN_HEADER = new RegExp(`^\\[mcp_servers\\.${SERVER_NAME}\\][ \\t]*(#.*)
 // line (quoted header, subtable, inline/dotted key), makes the file ours-to-leave-alone.
 const SPEC_TOOL_TOKEN = new RegExp(`(^|[."'\\s\\[{])${SERVER_NAME}($|[."'\\s\\]=])`);
 function hasUnsupportedToml(text) {
-  return text.split("\n").some((line) => {
+  const lines = text.split("\n");
+  if (lines.filter((l) => PLAIN_HEADER.test(l)).length > 1) return true;
+  return lines.some((line) => {
     if (/^\s*#/.test(line) || PLAIN_HEADER.test(line)) return false;
-    return /^\s*mcp_servers\s*=/.test(line) || SPEC_TOOL_TOKEN.test(line);
+    return /^\s*["']?mcp_servers["']?\s*(=|\.)/.test(line) || SPEC_TOOL_TOKEN.test(line);
   });
 }
 

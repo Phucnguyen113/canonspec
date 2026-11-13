@@ -156,6 +156,10 @@ for (const [name, body] of [
   ["root inline quoted", 'mcp_servers = { "spec-tool" = { url = "http://old" } }\n'],
   ["root inline bare", 'mcp_servers = { spec-tool = { url = "http://old" } }\n'],
   ["single-quoted header", "[mcp_servers.'spec-tool']\nurl = \"http://old\"\n"],
+  ["double-quoted root key", '"mcp_servers" = { other = { url = "http://o" } }\n'],
+  ["single-quoted root key", "'mcp_servers' = { other = { url = \"http://o\" } }\n"],
+  ["quoted dotted root key", '"mcp_servers".x = 1\n'],
+  ["duplicate plain headers", '[mcp_servers.spec-tool]\nurl = "a"\n\n[mcp_servers.spec-tool]\nurl = "b"\n'],
   ["subtable", '[mcp_servers.spec-tool]\nurl = "http://old"\n\n[mcp_servers.spec-tool.env]\nA = "b"\n'],
 ]) {
   test(`codex: ${name} is left untouched and reported as skipped`, async () => {
