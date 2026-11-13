@@ -22,8 +22,9 @@
 //   whose install did not return it is never collected or captured.
 //
 // It locks the APIs that can act without any request reaching the route (window.open,
-// WebSocket, EventSource, RTCPeerConnection, serviceWorker.register) and adds the in-page
-// source of CSP violations.
+// WebSocket, WebSocketStream, WebTransport, EventSource, RTCPeerConnection,
+// serviceWorker.register) and adds the in-page source of CSP violations. The WebSocket family
+// thus has two detectors of its own: this lock and CSP connect-src 'none'.
 
 export const TRIPWIRE_INSTALLED = 'installed';
 
@@ -49,7 +50,9 @@ export const TRIPWIRE_INIT_SOURCE = String.raw`function (binding, secret) {
     defineProperty(target, name, { value: blocked(what), writable: false, configurable: false });
   };
   lock(window, 'open', 'window.open');
-  var names = ['WebSocket', 'EventSource', 'RTCPeerConnection', 'webkitRTCPeerConnection'];
+  // Locked whether or not this page has them (WebTransport needs a secure context, which
+  // about:blank is not): an attempt is then a trip instead of a silent ReferenceError.
+  var names = ['WebSocket', 'WebSocketStream', 'WebTransport', 'EventSource', 'RTCPeerConnection', 'webkitRTCPeerConnection'];
   for (var i = 0; i < names.length; i++) lock(window, names[i], names[i]);
   if (window.ServiceWorkerContainer) {
     lock(window.ServiceWorkerContainer.prototype, 'register', 'navigator.serviceWorker.register');

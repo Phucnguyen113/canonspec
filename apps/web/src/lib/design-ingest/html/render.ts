@@ -9,8 +9,8 @@
 //   layer 3  route (anything not data:/blob:/allowlist, any non-GET, any navigation), CSP
 //            violations (CDP Log, browser side, so page JS cannot hide them; plus the DOM event as
 //            a second source), popups, downloads, any main-frame navigation, any child frame, and
-//            an in-page script that turns window.open, WebSocket, EventSource, RTCPeerConnection
-//            and serviceWorker.register into trips (they can act without a request reaching the
+//            an in-page script that turns window.open, WebSocket, WebSocketStream, WebTransport,
+//            EventSource, RTCPeerConnection and serviceWorker.register into trips (they can act without a request reaching the
 //            route). It reports over a raw CDP binding under a random name with a per-page
 //            secret, which page code can neither reach nor replace (tripwire-script.ts).
 //

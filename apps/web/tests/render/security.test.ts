@@ -62,7 +62,10 @@ const EXPECTATIONS: Expectation[] = [
   { file: 'fetch.html', full: { by: 'scan', rules: ['forbidden_script_api', 'forbidden_url'] }, direct: { code: 'html_rejected', reason: csp('connect-src') } },
   { file: 'fetch-obfuscated.html', full: { by: 'scan', rules: ['forbidden_script_api', 'forbidden_url'] }, direct: { code: 'html_rejected', reason: csp('connect-src') } },
   { file: 'websocket.html', full: { by: 'scan', rules: ['forbidden_script_api', 'forbidden_url'] }, direct: { code: 'html_rejected', reason: /the page used WebSocket/ } },
-  { file: 'websocket-stream.html', full: { by: 'scan', rules: ['forbidden_script_api', 'forbidden_url'] }, direct: { code: 'html_rejected', reason: csp('connect-src') } },
+  // The WebSocket family has two detectors of its own: the tripwire's constructor lock (which
+  // throws first, so it is the one reported) and CSP connect-src 'none'. None reaches the route.
+  { file: 'websocket-stream.html', full: { by: 'scan', rules: ['forbidden_script_api', 'forbidden_url'] }, direct: { code: 'html_rejected', reason: /the page used WebSocketStream/ } },
+  { file: 'webtransport.html', full: { by: 'scan', rules: ['forbidden_url'] }, direct: { code: 'html_rejected', reason: /the page used WebTransport/ } },
   { file: 'iframe-file.html', full: { by: 'scan', rules: ['forbidden_tag', 'forbidden_url'] }, direct: { code: 'html_rejected', reason: /created a frame/ } },
   { file: 'meta-refresh.html', full: { by: 'scan', rules: ['forbidden_tag'] }, direct: { code: 'html_rejected', reason: /navigat/ } },
   { file: 'base-href.html', full: { by: 'scan', rules: ['forbidden_tag', 'forbidden_url'] }, direct: { code: 'html_rejected', reason: csp('base-uri') } },

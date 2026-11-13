@@ -186,6 +186,7 @@ describe('renderHtmlSections: fail-closed', () => {
     ['RTCPeerConnection', 'new RTCPeerConnection()', /RTCPeerConnection/],
     ['window.open', 'window.open("https://unpkg.com/")', /window\.open/],
     ['WebSocket', 'new WebSocket("wss://unpkg.com/")', /WebSocket/],
+    ['WebSocketStream', 'new WebSocketStream("wss://unpkg.com/")', /the page used WebSocketStream/],
   ])('still rejects %s when the page first tries to silence the tripwire', async (_what, call, reason) => {
     // The reviewer's silence.html: replace Playwright's binding controller (the old channel), and
     // call every underscore-named global function to jam whatever channel there is now.
