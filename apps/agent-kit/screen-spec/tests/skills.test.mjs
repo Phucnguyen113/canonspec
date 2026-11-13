@@ -99,3 +99,30 @@ test('spec-grounding uses spec-driver and encodes the grounding rules', () => {
     assert.ok(text.includes(phrase), `spec-grounding is missing "${phrase}"`);
   }
 });
+
+test('spec-drift-guard stops before code, asks with the three options, marks drift', () => {
+  const path = 'skills/spec-drift-guard/SKILL.md';
+  assert.ok(existsSync(new URL(path, kitRoot)), 'spec-drift-guard skill missing');
+  const text = read(path);
+  assert.match(text, /^---\nname: spec-drift-guard\ndescription: Use when/);
+  assert.ok(text.includes('spec-driver'), 'spec-drift-guard must defer to spec-driver');
+  assert.ok(text.includes('spec-grounding'), 'spec-drift-guard must reuse spec-grounding screen resolution');
+  for (const line of [
+    '⚠ This request drifts from the spec of <SCREEN_CODE> (<screen name>):',
+    '→ (1) Do the request and update the spec',
+    '  (2) Follow the spec, drop the request',
+    '  (3) Stop and ask BrSE/PM first',
+  ]) {
+    assert.ok(text.includes(line), `spec-drift-guard is missing the prompt line "${line}"`);
+  }
+  for (const phrase of [
+    '[spec-drift] Changed per dev request: <reason>. Needs review.',
+    'before editing code',
+    'writeSpecItem',
+    'noteDrift',
+    '`suggested`',
+    '`stale`',
+  ]) {
+    assert.ok(text.includes(phrase), `spec-drift-guard is missing "${phrase}"`);
+  }
+});
