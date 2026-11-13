@@ -108,15 +108,14 @@ function mergeJson(file, key, entry) {
 
 const PLAIN_HEADER = new RegExp(`^\\[mcp_servers\\.${SERVER_NAME}\\][ \\t]*(#.*)?\\r?$`, "m");
 
-// Any other spelling of our server (quoted/spaced header, subtable, inline or dotted key).
+// Structural guard: rewrite only when the file defines spec-tool solely through the plain
+// header. A root-level `mcp_servers = ...` key, or the whole-key token spec-tool on any other
+// line (quoted header, subtable, inline/dotted key), makes the file ours-to-leave-alone.
+const SPEC_TOOL_TOKEN = new RegExp(`(^|[."'\\s\\[{])${SERVER_NAME}($|[."'\\s\\]=])`);
 function hasUnsupportedToml(text) {
   return text.split("\n").some((line) => {
     if (/^\s*#/.test(line) || PLAIN_HEADER.test(line)) return false;
-    return (
-      /^\s*\[.*spec-tool/.test(line) ||
-      /^\s*["']?spec-tool["']?\s*=/.test(line) ||
-      /^\s*mcp_servers\s*\.\s*["']?spec-tool/.test(line)
-    );
+    return /^\s*mcp_servers\s*=/.test(line) || SPEC_TOOL_TOKEN.test(line);
   });
 }
 
@@ -181,6 +180,14 @@ export function writeMcpConfigs(repoDir, { server, keyEnv = DEFAULT_KEY_ENV, har
   return { written, skipped };
 }
 
+function isMain() {
+  try {
+    return fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1]);
+  } catch {
+    return false;
+  }
+}
+
 function parseArgs(argv) {
   const out = { projects: [], harness: "claude" };
   for (let i = 0; i < argv.length; i++) {
@@ -224,7 +231,7 @@ function main(argv) {
   console.log(`export ${keyEnv}=<paste key from Settings → API Keys>`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
+if (isMain()) {
   try {
     main(process.argv.slice(2));
   } catch (e) {

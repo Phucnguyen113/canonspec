@@ -153,6 +153,9 @@ for (const [name, body] of [
   ["quoted header", '[mcp_servers."spec-tool"]\nurl = "http://old"\n'],
   ["inline table", '[mcp_servers]\nspec-tool = { url = "http://old" }\n'],
   ["dotted key", 'mcp_servers.spec-tool.url = "http://old"\n'],
+  ["root inline quoted", 'mcp_servers = { "spec-tool" = { url = "http://old" } }\n'],
+  ["root inline bare", 'mcp_servers = { spec-tool = { url = "http://old" } }\n'],
+  ["single-quoted header", "[mcp_servers.'spec-tool']\nurl = \"http://old\"\n"],
   ["subtable", '[mcp_servers.spec-tool]\nurl = "http://old"\n\n[mcp_servers.spec-tool.env]\nA = "b"\n'],
 ]) {
   test(`codex: ${name} is left untouched and reported as skipped`, async () => {
@@ -194,4 +197,19 @@ test("CLI works when invoked through a symlink", async () => {
   assert.match(out, /export SPEC_TOOL_KEY=/);
   assert.equal(readRepoConfig(repo).projects[0], "p1");
   assert.equal(await exists(repo, ".mcp.json"), true);
+});
+
+test("codex: other-spec-tool is a different key and does not block", async () => {
+  const dir = await tmp();
+  await fs.mkdir(path.join(dir, ".codex"));
+  await fs.writeFile(path.join(dir, ".codex/config.toml"), '[mcp_servers.other-spec-tool]\nurl = "http://o"\n');
+  const r = writeMcpConfigs(dir, { server: SERVER, keyEnv: "SPEC_TOOL_KEY", harnesses: ["codex"] });
+  assert.deepEqual(r.written, [".codex/config.toml"]);
+  const t = await read(dir, ".codex/config.toml");
+  assert.ok(t.includes("[mcp_servers.other-spec-tool]") && t.includes("[mcp_servers.spec-tool]\n"));
+});
+
+test("importing the module with a nonexistent argv[1] does not throw", () => {
+  const script = fileURLToPath(new URL("../../skills/screen-spec-setup/scripts/config.mjs", import.meta.url));
+  execFileSync(process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(script)})`, "/nonexistent/x"]);
 });
