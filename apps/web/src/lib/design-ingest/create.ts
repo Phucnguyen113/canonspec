@@ -7,14 +7,10 @@ import path from 'node:path';
 import type { FrameHashes } from '@screen-spec/shared';
 import { Prisma } from '@/generated/prisma/client';
 import { prisma } from '@/lib/prisma';
-import { assertScreenEditable, ScreenLockedError } from '@/lib/screen-editable';
 import { uploadsRoot } from '@/lib/uploads';
 import { IngestError } from './errors';
-import { candidateRows, type PreparedFrame } from './prepare';
-
-export type CreateDesignTarget =
-  | { kind: 'existing'; screenId: string }
-  | { kind: 'new'; projectId: string; code: string; name: string };
+import { CODE_TAKEN, insertDesignWithPool, nextDesignOrder, prepareScreenInTx, resolveTarget, type CreateDesignTarget } from './persist';
+import type { PreparedFrame } from './prepare';
 
 export interface CreateDesignInput {
   target: CreateDesignTarget;
@@ -34,33 +30,18 @@ export interface CreateDesignResult {
 }
 
 const DUPLICATE = 'This frame is already a design of this screen.';
-const CODE_TAKEN = 'That screen code is already used in this project.';
 
 export async function createDesignFromFrame(input: CreateDesignInput): Promise<CreateDesignResult> {
   const { target, fileKey, prepared, image, hashes } = input;
   const { frame } = prepared;
 
-  // Cheap refusals before the PNG write. They are not the guarantee -- assertScreenEditable inside
-  // the transaction and the unique indexes still decide when two requests race -- they only keep
-  // the common case from leaving an orphan file behind.
-  let screenId: string;
+  const { screenId } = await resolveTarget(target);
   if (target.kind === 'existing') {
-    const screen = await prisma.screen.findUniqueOrThrow({ where: { id: target.screenId }, select: { id: true, status: true } });
-    if (screen.status === 'approved') throw new ScreenLockedError();
     const duplicate = await prisma.design.findFirst({
-      where: { screenId: screen.id, figmaFileKey: fileKey, figmaNodeId: frame.id },
+      where: { screenId, figmaFileKey: fileKey, figmaNodeId: frame.id },
       select: { id: true },
     });
     if (duplicate) throw new IngestError('duplicate', DUPLICATE);
-    screenId = screen.id;
-  } else {
-    const taken = await prisma.screen.findUnique({
-      where: { projectId_screenId: { projectId: target.projectId, screenId: target.code } },
-      select: { id: true },
-    });
-    if (taken) throw new IngestError('screen_code_taken', CODE_TAKEN);
-    // Generated up front, like the design id: the PNG's directory is named after the screen.
-    screenId = randomUUID();
   }
 
   // Design id is generated up front (instead of letting Prisma assign one on insert) so the image
@@ -74,42 +55,18 @@ export async function createDesignFromFrame(input: CreateDesignInput): Promise<C
 
   try {
     await prisma.$transaction(async (tx) => {
-      if (target.kind === 'existing') {
-        await assertScreenEditable(tx, screenId);
-      } else {
-        await tx.screen.create({ data: { id: screenId, projectId: target.projectId, screenId: target.code, name: target.name } });
-      }
-
-      // Computed inside the transaction so two concurrent imports on the same screen see each
-      // other's committed row -- worst case under a true race is a duplicate order value (a
-      // sort-key tie), never two designs overwriting each other's position.
-      const maxOrder = await tx.design.aggregate({ where: { screenId }, _max: { order: true } });
-      const order = (maxOrder._max.order ?? -1) + 1;
-
-      await tx.design.create({
-        data: {
-          id: designId,
-          screenId,
-          label: input.label || frame.name,
-          order,
-          figmaFileKey: fileKey,
-          figmaNodeId: frame.id,
-          backgroundImage: `/api/screens/${screenId}/designs/${designId}/background`,
-          width: prepared.width,
-          height: prepared.height,
-        },
-      });
-      const snapshot = await tx.figmaSnapshot.create({
-        data: {
-          designId,
-          fileKey,
-          frameNodeId: frame.id,
-          structureHash: hashes?.structure ?? null,
-          visualHash: hashes?.visual ?? null,
-        },
-      });
-      await tx.figmaCandidate.createMany({
-        data: candidateRows(prepared.candidates).map((row) => ({ ...row, snapshotId: snapshot.id })),
+      await prepareScreenInTx(tx, target, screenId);
+      await insertDesignWithPool(tx, {
+        designId,
+        screenId,
+        label: input.label || frame.name,
+        order: await nextDesignOrder(tx, screenId),
+        source: 'figma',
+        sourceHash: null,
+        figma: { fileKey, frameNodeId: frame.id, hashes },
+        width: prepared.width,
+        height: prepared.height,
+        candidates: prepared.candidates,
       });
     }, { timeout: 20_000 });
   } catch (err) {

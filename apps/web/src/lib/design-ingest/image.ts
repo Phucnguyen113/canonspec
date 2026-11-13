@@ -1,0 +1,73 @@
+// Plain PNG/JPEG upload as a design. Always re-encoded to PNG (EXIF rotation applied) so the
+// stored file and the recorded width/height agree with what the background route serves.
+import 'server-only';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import sharp from 'sharp';
+import { Prisma } from '@/generated/prisma/client';
+import { prisma } from '@/lib/prisma';
+import { uploadsRoot } from '@/lib/uploads';
+import { IngestError } from './errors';
+import { IMAGE_MAX_BYTES, IMAGE_MAX_EDGE } from './html/limits';
+import { CODE_TAKEN, insertDesignWithPool, nextDesignOrder, prepareScreenInTx, resolveTarget, type CreateDesignTarget } from './persist';
+
+export interface CreateImageInput {
+  target: CreateDesignTarget;
+  image: Buffer;
+  label: string;
+}
+
+const TOO_LARGE = `Image must be at most ${IMAGE_MAX_BYTES / 1024 / 1024}MB and ${IMAGE_MAX_EDGE}px on its longest side.`;
+
+async function toPng(image: Buffer): Promise<{ png: Buffer; width: number; height: number }> {
+  if (image.length > IMAGE_MAX_BYTES) throw new IngestError('image_too_large', TOO_LARGE);
+  try {
+    const meta = await sharp(image).metadata();
+    if ((meta.format !== 'png' && meta.format !== 'jpeg') || !meta.width || !meta.height) throw new Error('unsupported');
+    if (Math.max(meta.width, meta.height) > IMAGE_MAX_EDGE) throw new IngestError('image_too_large', TOO_LARGE);
+    const { data, info } = await sharp(image).rotate().png().toBuffer({ resolveWithObject: true });
+    return { png: data, width: info.width, height: info.height };
+  } catch (err) {
+    if (err instanceof IngestError) throw err;
+    throw new IngestError('image_invalid', 'The file is not a valid PNG or JPEG image.');
+  }
+}
+
+export async function createDesignFromImage(input: CreateImageInput): Promise<{ designId: string; screenId: string; width: number; height: number }> {
+  const { target } = input;
+  const { png, width, height } = await toPng(input.image);
+  const { screenId } = await resolveTarget(target);
+
+  // File first, row second -- same ordering rule as createDesignFromFrame.
+  const designId = randomUUID();
+  const filePath = path.join(uploadsRoot(), screenId, `${designId}.png`);
+  await mkdir(path.dirname(filePath), { recursive: true });
+  await writeFile(filePath, png);
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      await prepareScreenInTx(tx, target, screenId);
+      await insertDesignWithPool(tx, {
+        designId,
+        screenId,
+        label: input.label.trim() || 'Image',
+        order: await nextDesignOrder(tx, screenId),
+        source: 'image',
+        sourceHash: createHash('sha256').update(input.image).digest('hex'),
+        figma: null,
+        width,
+        height,
+        candidates: null,
+      });
+    }, { timeout: 20_000 });
+  } catch (err) {
+    await unlink(filePath).catch(() => {});
+    // An image design has no uniqueness constraint of its own, so a P2002 is the new screen's code.
+    if (target.kind === 'new' && err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      throw new IngestError('screen_code_taken', CODE_TAKEN);
+    }
+    throw err;
+  }
+  return { designId, screenId, width, height };
+}

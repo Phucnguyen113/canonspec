@@ -50,6 +50,16 @@ const FROM_INGEST: Record<IngestErrorCode, PluginErrorCode> = {
   not_found: 'not_found',
   // Indistinguishable from a missing design: the plugin only ever lists Figma designs.
   not_figma: 'not_found',
+  // The plugin API never creates image/HTML designs; these exist for the web UI's own routes.
+  image_invalid: 'invalid_request',
+  image_too_large: 'image_too_large',
+  html_rejected: 'invalid_request',
+  renderer_unavailable: 'internal',
+  renderer_busy: 'busy',
+  render_timeout: 'internal',
+  section_empty: 'invalid_request',
+  section_too_tall: 'invalid_request',
+  rate_limited: 'rate_limited',
 };
 
 // The plugin UI runs in an iframe whose origin is "null", so no origin list could match it. `*`

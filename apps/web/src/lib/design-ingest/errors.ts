@@ -10,10 +10,19 @@ export type IngestErrorCode =
   | 'pool_changed'
   | 'image_swap_failed'
   | 'not_found'
-  | 'not_figma';
+  | 'not_figma'
+  | 'image_invalid'
+  | 'image_too_large'
+  | 'html_rejected'
+  | 'renderer_unavailable'
+  | 'renderer_busy'
+  | 'render_timeout'
+  | 'section_empty'
+  | 'section_too_tall'
+  | 'rate_limited';
 
 export class IngestError extends Error {
-  constructor(readonly code: IngestErrorCode, message: string) {
+  constructor(readonly code: IngestErrorCode, message: string, readonly details?: string[]) {
     super(message);
     this.name = 'IngestError';
   }
