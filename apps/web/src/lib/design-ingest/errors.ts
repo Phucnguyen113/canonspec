@@ -9,7 +9,8 @@ export type IngestErrorCode =
   | 'busy'
   | 'pool_changed'
   | 'image_swap_failed'
-  | 'not_found';
+  | 'not_found'
+  | 'not_figma';
 
 export class IngestError extends Error {
   constructor(readonly code: IngestErrorCode, message: string) {

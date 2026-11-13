@@ -120,10 +120,11 @@ export async function createTestNode(
   });
 }
 
-export async function createTestDesign(screenId: string, overrides: { label?: string; width?: number; height?: number } = {}) {
+export async function createTestDesign(screenId: string, overrides: { label?: string; width?: number; height?: number; source?: 'figma' | 'html' | 'image' } = {}) {
   return prisma.design.create({
     data: {
       screenId,
+      ...(overrides.source ? { source: overrides.source } : {}),
       label: overrides.label ?? 'Design',
       order: 0,
       backgroundImage: '/api/test/background.png',
@@ -133,12 +134,12 @@ export async function createTestDesign(screenId: string, overrides: { label?: st
   });
 }
 
-export async function createTestFigmaSnapshot(designId: string, overrides: { poolVersion?: Date } = {}) {
+export async function createTestFigmaSnapshot(designId: string, overrides: { poolVersion?: Date; withoutFigmaRef?: boolean } = {}) {
   return prisma.figmaSnapshot.create({
     data: {
       designId,
-      fileKey: 'test-file-key',
-      frameNodeId: 'test-frame-node',
+      fileKey: overrides.withoutFigmaRef ? null : 'test-file-key',
+      frameNodeId: overrides.withoutFigmaRef ? null : 'test-frame-node',
       poolVersion: overrides.poolVersion ?? new Date('2026-01-01T00:00:00.000Z'),
     },
   });

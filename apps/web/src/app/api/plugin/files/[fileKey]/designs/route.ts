@@ -13,7 +13,7 @@ export const GET = pluginRoute<{ fileKey: string }>('plugin_file_designs', async
   await authorizeFor(user, { projectId }, ['editor']);
 
   const designs = await prisma.design.findMany({
-    where: { figmaFileKey: params.fileKey, screen: { projectId } },
+    where: { source: 'figma', figmaFileKey: params.fileKey, screen: { projectId } },
     orderBy: [{ screen: { screenId: 'asc' } }, { order: 'asc' }],
     include: {
       screen: { select: { id: true, screenId: true, name: true, status: true } },
@@ -23,7 +23,7 @@ export const GET = pluginRoute<{ fileKey: string }>('plugin_file_designs', async
 
   return {
     designs: designs.flatMap((d) =>
-      d.figmaSnapshot
+      d.figmaSnapshot?.frameNodeId
         ? [{
             designId: d.id,
             label: d.label,

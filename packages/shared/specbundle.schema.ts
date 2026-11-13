@@ -70,6 +70,12 @@ export type SpecScope = 'node' | 'screen';
 // re-validation of itemType).
 export const SPEC_SCOPES: SpecScope[] = ['node', 'screen'];
 
+// Where a Design's image came from. Only 'figma' designs have a Figma frame behind them, so every
+// Figma-only path (drift check, resync, plugin sync) must gate on it. Runtime list for the same
+// reason as ITEM_TYPES: re-validation at the server-action trust boundary.
+export type DesignSource = 'figma' | 'html' | 'image';
+export const DESIGN_SOURCES: DesignSource[] = ['figma', 'html', 'image'];
+
 export interface BBoxPercent {
   // Fractions of the screen frame's own width/height, nominally [0,1]; NOT clamped --
   // extract.ts computes raw fractions, so out-of-frame nodes go negative or >1. Computed as

@@ -36,7 +36,7 @@ export const resyncDesign = withUsage('resyncDesign', async (designId: string): 
       where: { id: designId },
       include: { figmaSnapshot: true },
     });
-    if (!design.figmaFileKey || !design.figmaSnapshot) {
+    if (design.source !== 'figma' || !design.figmaFileKey || !design.figmaSnapshot?.frameNodeId) {
       return { status: 'error', message: 'This design was not imported from Figma -- nothing to resync.' };
     }
 

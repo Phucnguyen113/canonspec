@@ -16,7 +16,7 @@ export const POST = pluginRoute('plugin_preview', async ({ request, user }): Pro
   const input = body.parse(await request.json());
   await authorizeFor(user, { designId: input.designId }, ['editor']);
   const design = await prisma.design.findUniqueOrThrow({ where: { id: input.designId }, include: { figmaSnapshot: true } });
-  if (!design.figmaSnapshot) throw new PluginApiError('not_found', 'This design was not imported from Figma.');
+  if (design.source !== 'figma' || !design.figmaSnapshot?.frameNodeId) throw new PluginApiError('not_found', 'This design was not imported from Figma.');
   const tree = parsePluginTree(input.tree, design.figmaSnapshot.frameNodeId);
 
   const { summary, poolVersion } = await previewResync(design.id, tree);

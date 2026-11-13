@@ -34,6 +34,7 @@ export async function previewResync(designId: string, frame: FigmaNode): Promise
     where: { id: designId },
     include: { figmaSnapshot: { include: { candidates: true } } },
   });
+  if (design.source !== 'figma') throw new IngestError('not_figma', 'This design was not imported from Figma -- nothing to check.');
   const snapshot = design.figmaSnapshot;
   if (!snapshot) throw new IngestError('not_found', 'This design has no saved Figma snapshot -- nothing to check.');
   const frameBBox = frame.absoluteBoundingBox;

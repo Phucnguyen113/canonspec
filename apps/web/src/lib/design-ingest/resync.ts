@@ -51,6 +51,7 @@ export async function resyncDesignFromFrame(input: ResyncDesignInput): Promise<R
   const { frame, candidates } = prepared;
 
   const design = await prisma.design.findUniqueOrThrow({ where: { id: designId }, include: { figmaSnapshot: true } });
+  if (design.source !== 'figma') throw new IngestError('not_figma', 'This design was not imported from Figma -- nothing to resync.');
   const snapshot = design.figmaSnapshot;
   if (!snapshot) throw new IngestError('not_found', 'This design was not imported from Figma -- nothing to resync.');
 

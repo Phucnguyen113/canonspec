@@ -17,7 +17,7 @@ export const POST = pluginRoute<{ designId: string }>('plugin_sync_design', asyn
   const upload = await readPluginUpload(request);
   const input = meta.parse(upload.meta);
   const design = await prisma.design.findUniqueOrThrow({ where: { id: params.designId }, include: { figmaSnapshot: true } });
-  if (!design.figmaSnapshot) throw new PluginApiError('not_found', 'This design was not imported from Figma.');
+  if (design.source !== 'figma' || !design.figmaSnapshot?.frameNodeId) throw new PluginApiError('not_found', 'This design was not imported from Figma.');
   const tree = parsePluginTree(upload.tree, design.figmaSnapshot.frameNodeId);
 
   const prepared = prepareFrame(tree);

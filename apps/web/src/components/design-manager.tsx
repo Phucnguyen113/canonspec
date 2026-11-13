@@ -21,7 +21,7 @@ export interface DesignRow {
   backgroundImage: string;
   candidateCount: number;
   anchoredCount: number;
-  // False for a future manual-upload design (no figmaSnapshot to diff against).
+  // False unless the design came from Figma (source figma) and has a snapshot to diff against; also hides "Update from Figma".
   canCheckDrift: boolean;
   lastCheckedAt: string | null;
   driftSummary: DriftSummary | null;

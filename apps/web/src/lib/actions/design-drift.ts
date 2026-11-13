@@ -30,10 +30,10 @@ export const checkDesignDrift = withUsage('checkDesignDrift', async (designId: s
       include: { figmaSnapshot: true },
     });
 
-    if (!design.figmaFileKey || !design.figmaNodeId) {
+    if (design.source !== 'figma' || !design.figmaFileKey || !design.figmaNodeId) {
       return { status: 'error', message: 'This design was not imported from Figma -- nothing to check.' };
     }
-    if (!design.figmaSnapshot) {
+    if (!design.figmaSnapshot?.frameNodeId) {
       return { status: 'error', message: 'This design has no saved Figma snapshot -- nothing to check.' };
     }
 

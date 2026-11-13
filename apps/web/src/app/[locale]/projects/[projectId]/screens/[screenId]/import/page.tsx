@@ -55,7 +55,7 @@ export default async function ImportScreenPage({ params }: Props) {
     anchoredCount: design._count.nodes,
     // Only a Figma-imported design (figmaSnapshot present) can ever be checked -- a future
     // manual-upload design has neither and the "Check for updates" button stays hidden.
-    canCheckDrift: !!design.figmaSnapshot,
+    canCheckDrift: design.source === 'figma' && !!design.figmaSnapshot,
     lastCheckedAt: design.figmaSnapshot?.lastCheckedAt?.toISOString() ?? null,
     driftSummary: (design.figmaSnapshot?.driftSummary as unknown as DriftSummary | null) ?? null,
   }));

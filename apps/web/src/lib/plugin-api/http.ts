@@ -48,6 +48,8 @@ const FROM_INGEST: Record<IngestErrorCode, PluginErrorCode> = {
   pool_changed: 'pool_changed',
   image_swap_failed: 'internal',
   not_found: 'not_found',
+  // Indistinguishable from a missing design: the plugin only ever lists Figma designs.
+  not_figma: 'not_found',
 };
 
 // The plugin UI runs in an iframe whose origin is "null", so no origin list could match it. `*`

@@ -228,6 +228,11 @@ model Design {
   order           Int
   figmaFileKey    String?
   figmaNodeId     String?
+  // Where the image came from: 'figma' (frame import / plugin), 'html' (rendered HTML file) or
+  // 'image' (plain upload). Every Figma-only path (drift, resync, plugin sync) gates on 'figma'.
+  source          String         @default("figma")
+  // sha256 of the uploaded HTML/image bytes (null for figma designs).
+  sourceHash      String?
   backgroundImage String // "/api/screens/{screenId}/designs/{id}/background"
   // Pixel dimensions of `backgroundImage`, required alongside it to satisfy
   // SpecBundle.designs[] (packages/shared/specbundle.schema.ts) -- bbox% math and the
@@ -253,8 +258,9 @@ model Design {
 model FigmaSnapshot {
   id            String           @id @default(cuid())
   designId      String           @unique
-  fileKey       String
-  frameNodeId   String
+  // Null for html/image designs: their snapshot only holds the candidate pool.
+  fileKey       String?
+  frameNodeId   String?
   importedAt    DateTime         @default(now())
   // Drift check metadata (Phase 7 slice: detect-only, see 2026-08-12-figma-design-drift).
   // null lastCheckedAt = never checked. driftSummary is DriftSummary counts (packages/shared

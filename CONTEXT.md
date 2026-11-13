@@ -46,9 +46,9 @@ _Avoid_: trang, page
 _Code_: `Screen`
 
 **Thiết kế**:
-Một khung Figma thuộc về một màn. Một màn có nhiều thiết kế: màn con, popup, tooltip, ca lỗi.
+Ảnh một trạng thái của màn, đến từ khung Figma, file HTML hoặc ảnh upload. Một màn có nhiều thiết kế: màn con, popup, tooltip, ca lỗi. Chỉ thiết kế từ Figma mới kiểm tra lệch và cập nhật lại từ Figma.
 _Avoid_: ảnh, hình nền
-_Code_: `Design`
+_Code_: `Design`, `Design.source`
 
 **Mục spec**:
 Một dòng nội dung spec. Hoặc gắn vào một vùng trên thiết kế, hoặc thuộc về cả màn khi
