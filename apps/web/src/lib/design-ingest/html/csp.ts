@@ -5,7 +5,7 @@
 // never looser than this one.
 
 // One DNS name, nothing that could end the directive or add a source (`;`, spaces, `*`, quotes).
-const HOST = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/i;
+export const HOST = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/i;
 
 export function buildCsp(allowedHosts: readonly string[]): string {
   const sources = allowedHosts.map((host) => {

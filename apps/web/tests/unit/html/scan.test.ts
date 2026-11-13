@@ -460,6 +460,29 @@ describe('htmlDesignConfig', () => {
     expect(htmlDesignConfig()).toEqual({ allowedHosts: ['cdn.example.com', 'fonts.googleapis.com'], rendererWsUrl: 'ws://renderer:3100', timeoutMs: 15_000 });
   });
 
+  it('drops invalid host entries (wildcard, scheme, port, path, space), logging each once; buildCsp then never throws', async () => {
+    const { buildCsp } = await import('@/lib/design-ingest/html/csp');
+    process.env.HTML_DESIGN_ALLOWED_HOSTS = '*.example.com, https://cdn.example.com, cdn.example.com:443, cdn.example.com/x, two words.com, ok.example.com';
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const config = htmlDesignConfig();
+    expect(config.allowedHosts).toEqual(['ok.example.com']);
+    expect(() => buildCsp(config.allowedHosts)).not.toThrow();
+    expect(warn).toHaveBeenCalledTimes(5);
+    for (const bad of ['*.example.com', 'https://cdn.example.com', 'cdn.example.com:443', 'cdn.example.com/x', 'two words.com']) {
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(`"${bad}"`));
+    }
+    htmlDesignConfig();
+    expect(warn).toHaveBeenCalledTimes(5); // once per entry, not on every render
+    warn.mockRestore();
+  });
+
+  it('a list with only invalid entries allows no host (it does not fall back to the defaults)', () => {
+    process.env.HTML_DESIGN_ALLOWED_HOSTS = 'https://only-bad.example.com';
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(htmlDesignConfig().allowedHosts).toEqual([]);
+    warn.mockRestore();
+  });
+
   it('blank hosts fall back to the default list; a bad timeout falls back to the default', () => {
     process.env.HTML_DESIGN_ALLOWED_HOSTS = '  ';
     process.env.HTML_DESIGN_RENDER_TIMEOUT_MS = 'soon';
