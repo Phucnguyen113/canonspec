@@ -156,7 +156,7 @@ test('README install line is built from distRepo', () => {
 test('placeholder distRepo is refused before anything is written', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'agent-kit-dist-'));
   try {
-    await assert.rejects(buildDist(srcDir, join(dir, 'out'), realConfig), /distRepo/);
+    await assert.rejects(buildDist(srcDir, join(dir, 'out'), { ...realConfig, distRepo: 'https://github.com/<org>/screen-spec-agent' }), /distRepo/);
     assert.equal(existsSync(join(dir, 'out')), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
