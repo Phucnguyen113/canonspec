@@ -63,3 +63,15 @@ If your harness appears here, read its reference file for special instructions:
 ## User Instructions
 
 User instructions (CLAUDE.md, AGENTS.md, GEMINI.md, etc, direct requests) take precedence over skills, which in turn override default behavior. Only skip skill workflows or instructions when your human partner has explicitly told you to.
+
+<!-- screen-spec:begin -->
+## Screen-spec
+
+If the repository has no .screen-spec.json, ignore this block entirely.
+
+If it has one, specs live in Screen-spec:
+- Before brainstorming or planning work on a screen → superpowers:spec-grounding.
+- Before changing how a screen behaves → superpowers:spec-drift-guard.
+- Before declaring work done → superpowers:spec-audit.
+- Screen decisions go to Screen-spec, not to design docs.
+<!-- screen-spec:end -->

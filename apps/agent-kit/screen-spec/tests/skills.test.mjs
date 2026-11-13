@@ -1,0 +1,90 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+
+const kitRoot = new URL('../../', import.meta.url);
+const repoRoot = new URL('../../../../', import.meta.url);
+const read = (p) => readFileSync(new URL(p, kitRoot), 'utf8');
+
+function registryNames() {
+  const mcpDir = new URL('apps/web/src/lib/mcp/', repoRoot);
+  const names = new Set();
+  for (const file of readdirSync(mcpDir).filter((f) => f.endsWith('.ts'))) {
+    const src = readFileSync(new URL(file, mcpDir), 'utf8');
+    for (const m of src.matchAll(/register(?:Tool|Prompt)\(\s*['"]([a-z_]+)['"]/g)) {
+      names.add(m[1]);
+    }
+  }
+  return names;
+}
+
+function ourSkillFiles() {
+  const skillsDir = new URL('skills/', kitRoot);
+  const dirs = readdirSync(skillsDir).filter(
+    (d) => d.startsWith('spec-') || d === 'screen-spec-setup',
+  );
+  return dirs
+    .map((d) => `skills/${d}/SKILL.md`)
+    .filter((p) => existsSync(new URL(p, kitRoot)));
+}
+
+test('registry scan finds known MCP tools and prompts', () => {
+  const names = registryNames();
+  for (const n of ['list_screens', 'get_screen_spec', 'add_node_comment', 'audit_spec']) {
+    assert.ok(names.has(n), `registry is missing ${n}`);
+  }
+});
+
+test('every backticked MCP name in our skills exists in the server registry', () => {
+  const names = registryNames();
+  const files = ourSkillFiles();
+  assert.ok(files.includes('skills/spec-driver/SKILL.md'), 'spec-driver skill missing');
+  for (const file of files) {
+    for (const [, token] of read(file).matchAll(/`([^`\n]+)`/g)) {
+      if (!/^[a-z]+(_[a-z]+)+$/.test(token)) continue;
+      assert.ok(names.has(token), `${file} names unknown MCP tool \`${token}\``);
+    }
+  }
+});
+
+test('spec-driver defines every operation and the drift marker', () => {
+  const text = read('skills/spec-driver/SKILL.md');
+  assert.match(text, /^---\nname: spec-driver\ndescription: Use when a screen-spec skill needs to read or write spec data/);
+  for (const op of [
+    'listScreens',
+    'readScreenSpec',
+    'screenState',
+    'writeSpecItem',
+    'noteDrift',
+    'listDriftNotes',
+    'createDesign',
+    'listDesignCandidates',
+    'anchorItem',
+  ]) {
+    assert.ok(text.includes(op), `spec-driver does not define ${op}`);
+  }
+  assert.ok(text.includes('[spec-drift]'), 'spec-driver does not state the [spec-drift] marker');
+});
+
+test('spec-driver mentions submit_screen_for_review only to forbid it', () => {
+  const lines = read('skills/spec-driver/SKILL.md')
+    .split('\n')
+    .filter((l) => l.includes('submit_screen_for_review'));
+  assert.ok(lines.length > 0, 'spec-driver should forbid submit_screen_for_review');
+  for (const line of lines) assert.match(line, /never/i, `not a "never call" line: ${line}`);
+});
+
+test('using-superpowers has exactly one conditional screen-spec block', () => {
+  const text = read('skills/using-superpowers/SKILL.md');
+  assert.equal(text.split('<!-- screen-spec:begin -->').length - 1, 1);
+  assert.equal(text.split('<!-- screen-spec:end -->').length - 1, 1);
+  const block = text.slice(
+    text.indexOf('<!-- screen-spec:begin -->'),
+    text.indexOf('<!-- screen-spec:end -->'),
+  );
+  assert.ok(block.length > 0, 'end marker precedes begin marker');
+  assert.ok(block.includes('.screen-spec.json'));
+  assert.ok(
+    block.includes('If the repository has no .screen-spec.json, ignore this block entirely.'),
+  );
+});
