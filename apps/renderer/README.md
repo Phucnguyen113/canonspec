@@ -26,10 +26,32 @@ Chromium on its own host: it only has `playwright-core` and connects here with
   NOTFOUND, and IP literals go to a dead proxy (`127.0.0.1:9`, loopback
   included). The app fulfils allowlisted CDN resources through Playwright
   routes.
+- A handshake carrying an `Origin` header is refused with 403. Browsers always
+  send one on a WebSocket handshake and the app's Playwright client never does,
+  so a web page (a site the operator visits, DNS rebinding) cannot drive the
+  renderer whatever Playwright's own server would accept.
 - Container: user `pwuser`, `cap_drop: ALL`, `no-new-privileges`, read-only
   root, `/tmp` tmpfs, port published on `127.0.0.1` only, nothing of the app
   mounted. Chromium's own sandbox is off (`chromiumSandbox: false`); the
   container is the isolation layer.
+
+## Security: never expose the port
+
+The endpoint is **unauthenticated** and **network-capable**. The no-network
+flags above only bind Chromium: a connected Playwright client can also use
+`APIRequestContext` (`page.request`, `context.request`), which runs in this
+container's Node process, not in Chromium, and ignores those flags. It was
+verified to reach the Internet and ports on the container host. So:
+
+- The port must never be reachable beyond loopback or an internal network that
+  only the app can reach (compose publishes it on `127.0.0.1` only).
+- Only egress blocking on the container (spec §4 layer 7, the dockerize work)
+  makes the container itself network-less.
+- The app must never pass a `proxy` option to `browser.newContext()`: a
+  context-level proxy overrides the dead-proxy flag and would give the page a
+  network.
+- A shared secret (`RENDERER_TOKEN`, checked on the handshake) is planned with
+  the dockerize work; until then the network boundary is the only gate.
 
 `playwright-core` here and in `apps/web` must be the same exact version as the
 image tag in `Dockerfile` (`v1.62.1`). Update all three together, and rebuild

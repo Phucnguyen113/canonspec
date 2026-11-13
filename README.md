@@ -89,6 +89,16 @@ App environment (`apps/web/.env`):
 | `HTML_DESIGN_ALLOWED_HOSTS` | `cdn.tailwindcss.com,fonts.googleapis.com,fonts.gstatic.com,cdn.jsdelivr.net,unpkg.com` | Hosts (HTTPS only) the app fetches for the page |
 | `HTML_DESIGN_RENDER_TIMEOUT_MS` | `20000` | Time limit for one render |
 
+**Security: keep the renderer port private.** Its WebSocket endpoint is
+unauthenticated and network-capable: any Playwright client that connects can
+use `APIRequestContext`, which runs in the renderer's Node process and ignores
+Chromium's no-network flags (it reaches the Internet and the container host's
+ports). Never publish it beyond loopback or an internal network the app alone
+can reach. Handshakes carrying an `Origin` header (web browsers) are refused.
+Only egress blocking on the container (planned with the dockerize work, spec §4
+layer 7) makes the container itself network-less; a shared secret
+(`RENDERER_TOKEN`) is planned with the same work.
+
 If the renderer is not running, HTML designs fail with a clear error; the rest
 of the app is unaffected. See `apps/renderer/README.md` for details and a
 manual verification recipe.

@@ -284,6 +284,32 @@ test('only the root path is served', async (t) => {
   assert.equal(launched.length, 0);
 });
 
+// A browser always sends Origin on a WebSocket handshake; the app's Playwright
+// client never does. A web page must not be able to drive the renderer.
+test('a handshake carrying an Origin header is refused with 403 and launches nothing', async (t) => {
+  const { launch, launched } = fakeLauncher();
+  const { renderer, url } = await startServer({ launch });
+  t.after(() => renderer.close());
+
+  for (const origin of ['https://evil.example', 'null', 'http://127.0.0.1:3000']) {
+    const ws = new WebSocket(url, { origin });
+    ws.on('error', () => {});
+    const status = await new Promise((resolve) => {
+      ws.once('unexpected-response', (_req, res) => resolve(res.statusCode));
+      ws.once('open', () => resolve('opened'));
+    });
+    ws.terminate();
+    assert.equal(status, 403, `Origin ${origin}`);
+  }
+  assert.equal(launched.length, 0);
+
+  // A client without Origin is still served.
+  const ok = connect(url);
+  await once(ok, 'open');
+  ok.close();
+  await closed(ok);
+});
+
 // Playwright's server runs in this process and JSON.parses a page's binding
 // payloads outside any try: a page could otherwise exit the whole renderer.
 test('an uncaught error or rejection ends only the current session; the server keeps serving', async (t) => {

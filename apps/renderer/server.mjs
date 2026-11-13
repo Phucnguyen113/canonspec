@@ -6,7 +6,13 @@
 // browser's own launchServer endpoint, so whatever the client sends (headers,
 // query string), launch options stay server-only. One connection at a time;
 // a second concurrent one is closed with 1013. A connection is cut after the
-// session limit (60s by default), and its browser is closed with it.
+// session limit (60s by default), and its browser is closed with it. A
+// handshake carrying an Origin header (a browser) is refused with 403.
+//
+// The endpoint is UNAUTHENTICATED and network-capable: a connected client can
+// use Playwright's APIRequestContext, which runs in this Node process and
+// ignores Chromium's no-network flags. Never expose the port beyond loopback
+// or an internal network; see README.md.
 import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -125,6 +131,14 @@ export function createRendererServer({
     const target = req.url ?? '';
     if (!URL.canParse(target, 'http://renderer')) return rejectUpgrade(socket, 400, 'Bad request\n');
     if (new URL(target, 'http://renderer').pathname !== '/') return rejectUpgrade(socket, 404, 'Not found\n');
+    // Browsers always send Origin on a WebSocket handshake; the app's
+    // Playwright client never does. Refusing it keeps a web page (DNS
+    // rebinding, a page on the same network) from driving this endpoint,
+    // whatever Playwright's own server would accept.
+    if (req.headers.origin !== undefined) {
+      log('origin-refused');
+      return rejectUpgrade(socket, 403, 'Forbidden\n');
+    }
 
     // A Playwright client's browser.close() can resolve before its close
     // reaches us, so the next render's connect may arrive first: give the
