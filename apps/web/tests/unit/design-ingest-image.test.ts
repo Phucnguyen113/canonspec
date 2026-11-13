@@ -45,6 +45,14 @@ describe('createDesignFromImage', () => {
     expect(await filesIn(screen.id)).toEqual([`${result.designId}.png`]);
   });
 
+  it('caps the label at 200 characters', async () => {
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id);
+    const image = await blank(10, 10).png().toBuffer();
+    const result = await createDesignFromImage({ actor, target: { kind: 'existing', screenId: screen.id }, image, label: 'x'.repeat(300) });
+    expect((await prisma.design.findUniqueOrThrow({ where: { id: result.designId } })).label).toBe('x'.repeat(200));
+  });
+
   it('re-encodes a JPEG as PNG', async () => {
     const project = await createTestProject();
     const screen = await createTestScreen(project.id);

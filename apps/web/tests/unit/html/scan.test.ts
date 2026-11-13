@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { analyzeHtml, designSectionCount, type HtmlAnalysis, type HtmlViolation } from '@/lib/design-ingest/html/scan';
 import { htmlDesignConfig } from '@/lib/design-ingest/html/config';
-import { HTML_MAX_BYTES, HTML_MAX_DEPTH, HTML_MAX_VIOLATIONS, HTML_MAX_WARNINGS } from '@/lib/design-ingest/html/limits';
+import { HTML_LABEL_MAX, HTML_MAX_BYTES, HTML_MAX_DEPTH, HTML_MAX_VIOLATIONS, HTML_MAX_WARNINGS } from '@/lib/design-ingest/html/limits';
 
 const ALLOWED = ['cdn.tailwindcss.com', 'fonts.googleapis.com', 'fonts.gstatic.com', 'cdn.jsdelivr.net', 'unpkg.com'];
 const FIXTURES = path.resolve(__dirname, '../../fixtures/html');
@@ -370,6 +370,29 @@ describe('analyzeHtml: sections', () => {
   it('a blank data-design label falls back to "Design n"', () => {
     const result = ok(analyze(page('<div data-design="A">x</div><div data-design="  ">y</div>')));
     expect(result.sections.map((s) => s.label)).toEqual(['A', 'Design 2']);
+  });
+
+  it(`labels are capped at ${HTML_LABEL_MAX} characters; the exact label is kept for the renderer's check`, () => {
+    const long = 'L'.repeat(HTML_LABEL_MAX + 50);
+    const result = ok(analyze(page(`<div data-design="${long}" data-width="bad">x</div><div data-design="${long}">y</div>`)));
+    expect(result.sections.map((s) => s.label)).toEqual(['L'.repeat(HTML_LABEL_MAX), 'L'.repeat(HTML_LABEL_MAX)]);
+    expect(result.renderLabels).toEqual([long, long]);
+    // Warnings name the capped label too.
+    expect(result.warnings.length).toBeGreaterThan(0);
+    for (const w of result.warnings) expect(w).not.toContain(long);
+  });
+
+  it('a capped label never ends in half a surrogate pair', () => {
+    const long = 'a'.repeat(HTML_LABEL_MAX - 1) + '😀😀';
+    const [section] = ok(analyze(page(`<div data-design="${long}">x</div>`))).sections;
+    expect(section.label).toBe('a'.repeat(HTML_LABEL_MAX - 1));
+  });
+
+  it('a long <title> is capped too', () => {
+    const title = 'T'.repeat(HTML_LABEL_MAX + 10);
+    const result = ok(analyze(`<!doctype html><html><head><title>${title}</title></head><body><p>x</p></body></html>`));
+    expect(result.title).toBe('T'.repeat(HTML_LABEL_MAX));
+    expect(result.sections[0].label).toBe('T'.repeat(HTML_LABEL_MAX));
   });
 
   it('duplicate labels are allowed with a warning', () => {

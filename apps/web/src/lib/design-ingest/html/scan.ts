@@ -8,6 +8,7 @@
 // it to repair their HTML. Pure: no I/O, no config reads (the caller passes the allowlist).
 import { defaultTreeAdapter, parse, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes as T } from 'parse5';
 import {
+  capLabel,
   HTML_MAX_BYTES,
   HTML_MAX_DEPTH,
   HTML_MAX_ELEMENTS,
@@ -34,7 +35,18 @@ export type HtmlViolationRule =
 export type HtmlViolation = { rule: HtmlViolationRule; line: number | null; detail: string };
 export type HtmlSectionInfo = { index: number; label: string; width: number | null };
 export type HtmlAnalysis =
-  | { ok: true; html: string; sections: HtmlSectionInfo[]; wholePage: boolean; title: string | null; warnings: string[] }
+  | {
+      ok: true;
+      html: string;
+      /** Labels capped at HTML_LABEL_MAX: what is stored, shown and matched by the MCP tool. */
+      sections: HtmlSectionInfo[];
+      /** The exact label of each section (same order), for the renderer's check that page scripts
+       * did not relabel it. Never sent to a client. */
+      renderLabels: string[];
+      wholePage: boolean;
+      title: string | null;
+      warnings: string[];
+    }
   | { ok: false; violations: HtmlViolation[] };
 
 export function analyzeHtml(bytes: Buffer, opts: { allowedHosts: readonly string[] }): HtmlAnalysis {
@@ -64,11 +76,13 @@ export function analyzeHtml(bytes: Buffer, opts: { allowedHosts: readonly string
   }
   if (scan.violations.length > 0) return { ok: false, violations: scan.violations };
 
-  const title = documentTitle(parsed.document);
+  const fullTitle = documentTitle(parsed.document);
+  const title = fullTitle === null ? null : capLabel(fullTitle);
   const wholePage = scan.sections.length === 0;
   const sections = wholePage ? [{ index: 0, label: title ?? '', width: null }] : scan.sections;
+  const renderLabels = wholePage ? [fullTitle ?? ''] : scan.renderLabels;
   const warnings = [...duplicateLabelWarnings(sections, wholePage), ...scan.warnings, ...scan.relativeUrlWarnings()];
-  return { ok: true, html, sections, wholePage, title, warnings: warnings.slice(0, HTML_MAX_WARNINGS) };
+  return { ok: true, html, sections, renderLabels, wholePage, title, warnings: warnings.slice(0, HTML_MAX_WARNINGS) };
 }
 
 function fail(violation: HtmlViolation): HtmlAnalysis {
@@ -176,6 +190,8 @@ class Scanner {
   readonly violations: HtmlViolation[] = [];
   readonly warnings: string[] = [];
   readonly sections: HtmlSectionInfo[] = [];
+  /** Exact labels, parallel to `sections`. */
+  readonly renderLabels: string[] = [];
   /** Relative URL -> where it was first seen; one warning per distinct URL. */
   private readonly relativeUrls = new Map<string, { where: string; line: number | null }>();
   private readonly allowed: Set<string>;
@@ -233,7 +249,8 @@ class Scanner {
     const design = attrValue(el, 'data-design');
     if (design === null || frame.inTemplate) return frame;
     const index = this.sectionCount++;
-    const label = design.trim() || `Design ${index + 1}`;
+    const exact = design.trim() || `Design ${index + 1}`;
+    const label = capLabel(exact);
     if (frame.section) {
       this.violation({
         rule: 'nested_design',
@@ -249,6 +266,7 @@ class Scanner {
       });
     }
     this.sections.push({ index, label, width: this.sectionWidth(el, label) });
+    this.renderLabels.push(exact);
     return { ...frame, section: { label, line } };
   }
 

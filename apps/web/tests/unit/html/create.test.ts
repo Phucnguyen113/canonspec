@@ -19,7 +19,7 @@ vi.mock('@/lib/auth-guard', async (importOriginal) => ({
 
 const { prisma } = await import('@/lib/prisma');
 const { createDesignsFromHtml, logHtmlRejection, IngestError } = await import('@/lib/design-ingest');
-const { HTML_DEVICE_SCALE } = await import('@/lib/design-ingest/html/limits');
+const { HTML_DEVICE_SCALE, HTML_LABEL_MAX } = await import('@/lib/design-ingest/html/limits');
 const { ScreenLockedError } = await import('@/lib/screen-editable');
 const { deleteDesign } = await import('@/lib/actions/designs');
 const { actorFor, createTestProject, createTestScreen, createTestUser } = await import('../support/fixtures');
@@ -237,6 +237,30 @@ describe('createDesignsFromHtml', () => {
       expect(named.designs[0].label).toBe('checkout-v2');
       expect(unnamed.designs[0].label).toBe('HTML design');
     });
+  });
+
+  it(`stores and returns the label capped at ${HTML_LABEL_MAX} characters, and renders with the exact one`, async () => {
+    const { screen, target } = await setup();
+    const { render, calls } = fakeRender({ elements: () => [] });
+    const long = 'Checkout '.repeat(40).trim();
+    const html = Buffer.from(`<!doctype html><body><section data-design="${long}"><p>a</p></section></body>`);
+
+    const result = await createDesignsFromHtml({ actor: ui(), target, html, fileName: null, width: 390, sectionIndexes: null }, { render });
+
+    const capped = long.slice(0, HTML_LABEL_MAX);
+    expect(calls[0].requests[0].label).toBe(long);
+    expect(result.designs[0].label).toBe(capped);
+    expect((await prisma.design.findFirstOrThrow({ where: { screenId: screen.id } })).label).toBe(capped);
+    for (const w of result.warnings) expect(w).not.toContain(long);
+  });
+
+  it('caps a whole-page label taken from a long file name', async () => {
+    const { target } = await setup();
+    const result = await createDesignsFromHtml(
+      { actor: ui(), target, html: NO_SECTIONS, fileName: `${'n'.repeat(HTML_LABEL_MAX + 20)}.html`, width: 390, sectionIndexes: null },
+      fakeRender(),
+    );
+    expect(result.designs[0].label).toBe('n'.repeat(HTML_LABEL_MAX));
   });
 
   it('creates a design with an empty snapshot when nothing is suggested, with a warning', async () => {

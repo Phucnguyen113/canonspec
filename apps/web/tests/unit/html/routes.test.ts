@@ -140,6 +140,16 @@ describe('analyze', () => {
     expect(warn.mock.calls[0][1]).toContain('"via":"web"');
   });
 
+  it('returns capped labels and never the exact ones', async () => {
+    const { params } = await seed();
+    const long = 'Q'.repeat(400);
+    const res = await analyze(formRequest({ file: htmlFile(`<!doctype html><html><body><section data-design="${long}"><p>x</p></section></body></html>`) }), params);
+    const text = await res.text();
+    expect(res.status).toBe(200);
+    expect(JSON.parse(text).sections[0].label).toBe('Q'.repeat(200));
+    expect(text).not.toContain(long);
+  });
+
   it('a .txt file -> 422', async () => {
     const { params } = await seed();
     const res = await analyze(formRequest({ file: htmlFile(GOOD_HTML, 'page.txt') }), params);

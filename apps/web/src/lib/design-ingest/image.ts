@@ -8,7 +8,7 @@ import { publishScreenEvent } from '@/lib/realtime/publish';
 import type { ActorRef } from '@/lib/realtime/protocol';
 import { designImagePath } from '@/lib/uploads';
 import { IngestError } from './errors';
-import { IMAGE_MAX_BYTES, IMAGE_MAX_EDGE } from './html/limits';
+import { capLabel, IMAGE_MAX_BYTES, IMAGE_MAX_EDGE } from './html/limits';
 import {
   CODE_TAKEN,
   insertDesignWithPool,
@@ -56,7 +56,7 @@ export async function createDesignFromImage(input: CreateImageInput): Promise<{ 
       await insertDesignWithPool(tx, {
         designId,
         screenId,
-        label: input.label.trim() || 'Image',
+        label: capLabel(input.label.trim()) || 'Image',
         order: await nextDesignOrder(tx, screenId),
         source: 'image',
         sourceHash: null,

@@ -26,7 +26,7 @@ import {
   type CreateDesignTarget,
 } from '../persist';
 import { htmlDesignConfig } from './config';
-import { HTML_DEVICE_SCALE, HTML_MAX_WARNINGS, HTML_WIDTH_MAX, HTML_WIDTH_MIN } from './limits';
+import { capLabel, HTML_DEVICE_SCALE, HTML_MAX_WARNINGS, HTML_WIDTH_MAX, HTML_WIDTH_MIN } from './limits';
 import { renderHtmlSections, type RenderedSection, type RenderSectionRequest } from './render';
 import { analyzeHtml, type HtmlAnalysis, type HtmlViolation } from './scan';
 
@@ -104,7 +104,8 @@ export async function createDesignsFromHtml(
   const designs: PreparedDesign[] = [];
   // One at a time: each decode holds a full-size bitmap.
   for (const [at, section] of rendered.entries()) {
-    const prepared = await prepareSection(section, requests[at].label);
+    // The renderer checked the exact label; what is stored and shown is capped.
+    const prepared = await prepareSection(section, capLabel(requests[at].label));
     designs.push(prepared);
     warnings.push(...prepared.warnings);
   }
@@ -152,8 +153,9 @@ export async function createDesignsFromHtml(
   };
 }
 
-/** The sections to render, in file order. A blank data-design label is already `Design n` (n =
- * the section's position in the file, as analyzeHtml and the renderer's live check both name it). */
+/** The sections to render, in file order, with their exact labels (the renderer's live check
+ * compares them to the page). A blank data-design label is already `Design n` (n = the section's
+ * position in the file, as analyzeHtml and the renderer's live check both name it). */
 function sectionRequests(analysis: Extract<HtmlAnalysis, { ok: true }>, input: CreateHtmlDesignsInput): RenderSectionRequest[] {
   const { sections } = analysis;
   let chosen = sections;
@@ -169,7 +171,7 @@ function sectionRequests(analysis: Extract<HtmlAnalysis, { ok: true }>, input: C
   }
   return chosen.map((s) => ({
     index: analysis.wholePage ? null : s.index,
-    label: analysis.wholePage ? wholePageLabel(analysis.title, input.fileName) : s.label,
+    label: analysis.wholePage ? wholePageLabel(analysis.title, input.fileName) : analysis.renderLabels[sections.indexOf(s)],
     width: s.width ?? input.width,
   }));
 }
@@ -178,7 +180,7 @@ function sectionRequests(analysis: Extract<HtmlAnalysis, { ok: true }>, input: C
 function wholePageLabel(title: string | null, fileName: string | null): string {
   const base = (fileName ?? '').split(/[\\/]/).pop() ?? '';
   const stem = base.replace(/\.[^.]*$/, '').trim();
-  return title?.trim() || stem || HTML_DESIGN_FALLBACK_LABEL;
+  return capLabel(title?.trim() || stem || HTML_DESIGN_FALLBACK_LABEL);
 }
 
 interface PreparedDesign {

@@ -15,6 +15,17 @@ export const HTML_MAX_VIOLATIONS = 50;
 /** Same idea for warnings (e.g. one per relative URL). */
 export const HTML_MAX_WARNINGS = 50;
 
+/** Design labels (data-design, <title>, file name, image label) as stored and shown. */
+export const HTML_LABEL_MAX = 200;
+
+/** `label` cut to HTML_LABEL_MAX UTF-16 units, never leaving half a surrogate pair. */
+export function capLabel(label: string): string {
+  if (label.length <= HTML_LABEL_MAX) return label;
+  const cut = label.slice(0, HTML_LABEL_MAX);
+  const last = cut.charCodeAt(cut.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
+}
+
 // Rendering.
 export const HTML_MAX_SECTION_CSS_HEIGHT = 8000;
 export const HTML_WIDTH_MIN = 320;

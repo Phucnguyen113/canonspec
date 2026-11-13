@@ -43,6 +43,7 @@ import { buildCsp, injectCsp } from './csp';
 import { FetchRefused, fetchAllowed } from './fetch-allowed';
 import { FetchBudget } from './fetch-budget';
 import {
+  capLabel,
   HTML_DEVICE_SCALE,
   HTML_MAX_DEPTH,
   HTML_MAX_RENDER_CHARS,
@@ -368,27 +369,27 @@ class RenderPass {
     };
     const raw = await evaluateIn(open, `(${COLLECTOR_SOURCE})(${JSON.stringify(input)})`);
     this.assertClean();
-    const { rect, elements } = this.validateCollected(raw, request.label);
+    const { rect, elements } = this.validateCollected(raw, capLabel(request.label));
     if (rect.w < 1 || rect.h < 1) {
       throw new IngestError(
         'section_empty',
-        `Section "${request.label}" renders to nothing (zero width or height). Make sure it is visible (not display:none) and has content.`,
-        [request.label],
+        `Section "${capLabel(request.label)}" renders to nothing (zero width or height). Make sure it is visible (not display:none) and has content.`,
+        [capLabel(request.label)],
       );
     }
     if (rect.h > HTML_MAX_SECTION_CSS_HEIGHT) {
       throw new IngestError(
         'section_too_tall',
-        `Section "${request.label}" is ${Math.ceil(rect.h)} CSS px tall; the limit is ${HTML_MAX_SECTION_CSS_HEIGHT}. Split it into several [data-design] sections.`,
-        [request.label],
+        `Section "${capLabel(request.label)}" is ${Math.ceil(rect.h)} CSS px tall; the limit is ${HTML_MAX_SECTION_CSS_HEIGHT}. Split it into several [data-design] sections.`,
+        [capLabel(request.label)],
       );
     }
     if (rect.w > HTML_WIDTH_MAX) {
       // Same code as height: the limit protects the same thing (screenshot size).
       throw new IngestError(
         'section_too_tall',
-        `Section "${request.label}" is ${Math.ceil(rect.w)} CSS px wide; the limit is ${HTML_WIDTH_MAX}. Keep it within the page width.`,
-        [request.label],
+        `Section "${capLabel(request.label)}" is ${Math.ceil(rect.w)} CSS px wide; the limit is ${HTML_WIDTH_MAX}. Keep it within the page width.`,
+        [capLabel(request.label)],
       );
     }
     this.screenshots.chargePixels(rect);
