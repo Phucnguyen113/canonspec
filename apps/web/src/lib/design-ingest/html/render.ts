@@ -16,9 +16,9 @@
 //            timeout the connection is dropped so the renderer kills the browser; section size.
 //   layer 5  the collector runs in an isolated world, refuses a page whose scripts added, removed,
 //            relabelled or nested [data-design] sections, and its output is validated with zod;
-//            one element/character budget covers the whole render, so the page cannot make the
-//            app hold more than that; screenshots are clipped to the validated rect, so the page
-//            cannot grow them later.
+//            one element/character budget and one screenshot budget (device pixels, PNG bytes)
+//            cover the whole render, so the page cannot make the app hold more than that;
+//            screenshots are clipped to the validated rect, so the page cannot grow them later.
 //
 // The two scripts that run in the page (collect.ts, tripwire-script.ts) are strings, not
 // serialized functions, so no build tool can break them; the tripwire reports when it is fully
@@ -44,6 +44,7 @@ import {
 import { RAW_NAME_MAX, RAW_TEXT_MAX, collectedSectionSchema } from './raw-schema';
 import { runRenderExclusive } from './render-queue';
 import { designSectionCount } from './scan';
+import { ScreenshotBudget } from './screenshot-budget';
 import { TRIPWIRE_INIT_SOURCE, TRIPWIRE_READY } from './tripwire-script';
 
 export interface RenderSectionRequest {
@@ -142,6 +143,7 @@ class RenderPass {
   /** What the remaining sections may still hand back (HTML_MAX_RENDER_*). */
   private elementBudget = HTML_MAX_RENDER_ELEMENTS;
   private charBudget = HTML_MAX_RENDER_CHARS;
+  private readonly screenshots = new ScreenshotBudget();
 
   constructor(private readonly options: RenderOptions) {
     this.tripped = new Promise<never>((_, reject) => {
@@ -346,12 +348,14 @@ class RenderPass {
         [request.label],
       );
     }
+    this.screenshots.chargePixels(rect);
     const png = await open.page.screenshot({
       type: 'png',
       fullPage: true,
       clip: { x: rect.x, y: rect.y, width: rect.w, height: rect.h },
       timeout: 0,
     });
+    this.screenshots.chargeBytes(png.length);
     this.assertClean();
     return { index: request.index, label: request.label, png, rect, elements };
   }

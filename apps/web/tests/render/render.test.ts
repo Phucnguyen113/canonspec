@@ -10,12 +10,15 @@ import { IngestError } from '@/lib/design-ingest/errors';
 import {
   HTML_DEVICE_SCALE,
   HTML_MAX_RENDER_CHARS,
+  HTML_MAX_RENDER_DEVICE_PIXELS,
   HTML_MAX_RENDER_ELEMENTS,
+  HTML_MAX_RENDER_PNG_BYTES,
   HTML_MAX_SECTION_CSS_HEIGHT,
   HTML_WIDTH_DEFAULT,
 } from '@/lib/design-ingest/html/limits';
 import { renderHtmlSections, type RenderSectionRequest } from '@/lib/design-ingest/html/render';
 import { analyzeHtml } from '@/lib/design-ingest/html/scan';
+import { SCREENSHOT_BUDGET_DETAIL } from '@/lib/design-ingest/html/screenshot-budget';
 import { DEFAULT_ALLOWED_HOSTS } from '@/lib/design-ingest/html/config';
 
 const fixture = (name: string) => readFileSync(path.join(__dirname, '..', 'fixtures', 'html', name), 'utf8');
@@ -216,6 +219,31 @@ describe('renderHtmlSections: fail-closed', () => {
     const error = await rejection(renderHtmlSections(filled(3, 400, 2000), allOf(3)));
     expect(error.code).toBe('html_rejected');
     expect(error.details?.join('\n')).toMatch(/characters/);
+  });
+
+  it(`rejects, before capturing it, a section that would take the screenshots past ${HTML_MAX_RENDER_DEVICE_PIXELS} device px`, async () => {
+    // 2560 × 8000 CSS px at 2x = 81.9M device px each: the first fits, the second would not.
+    const html = '<style>body{margin:0} div{height:8000px}</style><div data-design="A"></div><div data-design="B"></div>';
+    const error = await rejection(
+      renderHtmlSections(html, [
+        { index: 0, label: 'A', width: 2560 },
+        { index: 1, label: 'B', width: 2560 },
+      ]),
+    );
+    expect(error.code).toBe('html_rejected');
+    expect(error.details).toEqual([SCREENSHOT_BUDGET_DETAIL]);
+  });
+
+  it(`rejects once the screenshots pass ${HTML_MAX_RENDER_PNG_BYTES} bytes of PNG`, async () => {
+    // One 1440 × 4000 section (23M device px, well within the pixel budget) painted with noise,
+    // which PNG cannot compress: the capture alone is over the byte budget.
+    const html =
+      '<style>body{margin:0} canvas{display:block}</style><div data-design="Noise"><canvas id="c" width="2880" height="8000" style="width:1440px;height:4000px"></canvas></div>' +
+      '<script>const c = document.getElementById("c").getContext("2d"); const img = c.createImageData(2880, 8000); const d = img.data;' +
+      ' let x = 12345; for (let i = 0; i < d.length; i++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; d[i] = (i & 3) === 3 ? 255 : x & 255; } c.putImageData(img, 0, 0);</script>';
+    const error = await rejection(renderHtmlSections(html, [{ index: 0, label: 'Noise', width: 1440 }]));
+    expect(error.code).toBe('html_rejected');
+    expect(error.details).toEqual([SCREENSHOT_BUDGET_DETAIL]);
   });
 
   it('settles with render_timeout on a page that never yields, and the next render still works', async () => {

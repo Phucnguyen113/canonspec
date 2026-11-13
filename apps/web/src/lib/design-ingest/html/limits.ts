@@ -27,6 +27,11 @@ export const HTML_RENDER_TIMEOUT_MS = 20_000;
  * characters in their strings (text, attributes, paths). Bounds the app's memory per render. */
 export const HTML_MAX_RENDER_ELEMENTS = HTML_MAX_ELEMENTS;
 export const HTML_MAX_RENDER_CHARS = 2_000_000;
+/** Screenshots of one render, all sections together: device pixels (checked before each capture,
+ * from the clipped rect × HTML_DEVICE_SCALE²) and PNG bytes (checked after each). Bounds what a
+ * page painting noise can make the app hold. */
+export const HTML_MAX_RENDER_DEVICE_PIXELS = 160_000_000;
+export const HTML_MAX_RENDER_PNG_BYTES = 64 * 1024 * 1024;
 /** Renders waiting behind the one that is running; a full queue refuses with "busy". */
 export const RENDER_QUEUE_MAX_WAITING = 3;
 
