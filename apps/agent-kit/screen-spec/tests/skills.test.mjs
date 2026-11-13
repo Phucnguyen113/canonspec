@@ -172,3 +172,46 @@ test('screen-spec-setup runs the config script, verifies with list_projects, nev
     assert.ok(text.includes(phrase), `screen-spec-setup is missing "${phrase}"`);
   }
 });
+
+test('spec-design writes annotated HTML, pushes only after approval to draft, anchors stay suggested', () => {
+  const path = 'skills/spec-design/SKILL.md';
+  assert.ok(existsSync(new URL(path, kitRoot)), 'spec-design skill missing');
+  const text = read(path);
+  assert.match(text, /^---\nname: spec-design\ndescription: Use when/);
+  for (const phrase of [
+    'spec-driver',
+    'data-design',
+    'data-spec-name',
+    'data-spec-type',
+    'data-spec-ignore',
+    'only after the dev',
+    '`draft`',
+    '`suggested`',
+    'create_design_from_html',
+    'list_design_candidates',
+    'anchor_spec_item',
+    'createDesign',
+    'listDesignCandidates',
+    'anchorItem',
+    'figmaName',
+    'references/html-design-rules.md',
+  ]) {
+    assert.ok(text.includes(phrase), `spec-design is missing "${phrase}"`);
+  }
+  assert.ok(!/cdnjs|jsdelivr|unpkg/i.test(text), 'spec-design must read the CDN allowlist at runtime, not hard-code it');
+});
+
+test('spec-design html-design-rules reference holds the server limits and item types', () => {
+  const path = 'skills/spec-design/references/html-design-rules.md';
+  assert.ok(existsSync(new URL(path, kitRoot)), 'html-design-rules reference missing');
+  const text = read(path);
+  for (const phrase of ['5MB', '20', '8,000', '500', '320', '2560', 'data-width', 'data-spec-ignore']) {
+    assert.ok(text.includes(phrase), `html-design-rules is missing "${phrase}"`);
+  }
+  const shared = readFileSync(new URL('packages/shared/specbundle.schema.ts', repoRoot), 'utf8');
+  const list = shared.slice(shared.indexOf('export const ITEM_TYPES'));
+  const types = [...list.slice(0, list.indexOf('];')).matchAll(/'([A-Za-z]+)'/g)].map((m) => m[1]);
+  assert.ok(types.length > 0, 'could not read ITEM_TYPES');
+  for (const t of types) assert.ok(text.includes(`\`${t}\``), `html-design-rules is missing item type ${t}`);
+  assert.ok(!/cdnjs|jsdelivr|unpkg/i.test(text), 'html-design-rules must not hard-code the CDN allowlist');
+});
