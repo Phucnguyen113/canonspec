@@ -89,6 +89,41 @@ describe('checkLimits', () => {
   });
 });
 
+describe('checkLimits with alwaysEnforce (html_render)', () => {
+  it('allows 10 renders per 600 s and refuses the 11th', () => {
+    for (let i = 0; i < 10; i++) expect(checkLimits('u1', ['html_render'], { alwaysEnforce: true })).toEqual({ allowed: true });
+    expect(checkLimits('u1', ['html_render'], { alwaysEnforce: true })).toEqual({ allowed: false, retryAfterSec: 60 });
+    expect(checkLimits('u2', ['html_render'], { alwaysEnforce: true })).toEqual({ allowed: true });
+  });
+
+  it('refuses even in log mode, without the "would refuse" warning', () => {
+    vi.stubEnv('RATE_LIMIT_MODE', 'log');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (let i = 0; i < 10; i++) expect(checkLimits('u1', ['html_render'], { alwaysEnforce: true }).allowed).toBe(true);
+    expect(checkLimits('u1', ['html_render'], { alwaysEnforce: true }).allowed).toBe(false);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('refuses even when rate limiting is off', () => {
+    vi.stubEnv('RATE_LIMIT_MODE', 'off');
+    for (let i = 0; i < 10; i++) expect(checkLimits('u1', ['html_render'], { alwaysEnforce: true }).allowed).toBe(true);
+    expect(checkLimits('u1', ['html_render'], { alwaysEnforce: true }).allowed).toBe(false);
+  });
+
+  it('refills over the 600 s window', () => {
+    vi.stubEnv('RATE_LIMIT_MODE', 'off');
+    for (let i = 0; i < 10; i++) checkLimits('u1', ['html_render'], { alwaysEnforce: true });
+    advance(60);
+    expect(checkLimits('u1', ['html_render'], { alwaysEnforce: true }).allowed).toBe(true);
+    expect(checkLimits('u1', ['html_render'], { alwaysEnforce: true }).allowed).toBe(false);
+  });
+
+  it('leaves the mode in charge without the option', () => {
+    vi.stubEnv('RATE_LIMIT_MODE', 'off');
+    for (let i = 0; i < 20; i++) expect(checkLimits('u1', ['html_render']).allowed).toBe(true);
+  });
+});
+
 describe('acquireSlot', () => {
   it('admits up to the cap at once and frees a slot on release', () => {
     const a = acquireSlot('u1', 'plugin_upload', 2);

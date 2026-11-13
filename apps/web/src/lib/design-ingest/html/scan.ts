@@ -378,7 +378,8 @@ class Scanner {
 
 type UrlVerdict = { kind: 'allowed' } | { kind: 'relative' } | { kind: 'forbidden'; reason: string };
 
-function judgeUrl(raw: string, allowed: ReadonlySet<string>): UrlVerdict {
+/** Judges a URL as written in the page. Also used by fetch-allowed.ts on absolute URLs. */
+export function judgeUrl(raw: string, allowed: ReadonlySet<string>): UrlVerdict {
   // What a browser does to an attribute URL before parsing it.
   const value = trimControl(raw.replace(/[\t\n\r]/g, ''));
   if (value === '' || value.startsWith('#')) return { kind: 'allowed' };

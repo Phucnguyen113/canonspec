@@ -7,7 +7,8 @@
 // limits per user (not per key: five keys must not buy five budgets).
 //
 // RATE_LIMIT_MODE: 'enforce' refuses, 'log' (the default) only warns "would refuse" so the limits
-// can be checked against real traffic first, 'off' skips everything. Each limit can be overridden
+// can be checked against real traffic first, 'off' skips everything -- except checkLimits calls
+// made with alwaysEnforce (html_render), which refuse in every mode. Each limit can be overridden
 // without a rebuild: RATE_LIMIT_<NAME>="limit/windowSec[/burst]", e.g. RATE_LIMIT_PLUGIN_UPLOAD="20/60".
 import 'server-only';
 
@@ -24,6 +25,9 @@ const DEFAULT_LIMITS = {
   plugin: { limit: 90, windowSec: 60, burst: 40 },
   plugin_upload: { limit: 20, windowSec: 60 },
   auth_fail: { limit: 20, windowSec: 300 },
+  // Each one drives a whole Chromium render (HTML designs). A DoS guard, so callers check it with
+  // alwaysEnforce: it refuses whatever RATE_LIMIT_MODE says.
+  html_render: { limit: 10, windowSec: 600 },
 } satisfies Record<string, LimitSpec>;
 
 export type LimitName = keyof typeof DEFAULT_LIMITS;
@@ -103,9 +107,11 @@ function warnThrottled(key: string, message: string): void {
 
 export type LimitDecision = { allowed: true } | { allowed: false; retryAfterSec: number };
 
-/** Charges one call to every named limit of `subject`, all or nothing. */
-export function checkLimits(subject: string, names: LimitName[]): LimitDecision {
-  const m = mode();
+/** Charges one call to every named limit of `subject`, all or nothing. `alwaysEnforce` refuses
+ * past the limit even when RATE_LIMIT_MODE is 'off' or 'log' (for limits that guard the server
+ * itself rather than being tuned against traffic). */
+export function checkLimits(subject: string, names: LimitName[], opts?: { alwaysEnforce?: boolean }): LimitDecision {
+  const m = opts?.alwaysEnforce ? 'enforce' : mode();
   if (m === 'off') return { allowed: true };
   const now = Date.now();
   const charged = names.map((name) => {
