@@ -2,7 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDist } from '../release/build-dist.mjs';
 
@@ -63,9 +63,44 @@ test('branding fields in plugin manifests and marketplace entries', () => {
       assert.deepEqual(e.author, { name: 'Screen-spec' }, file);
       assert.equal(e.homepage, config.distRepo, file);
       assert.equal(e.repository, config.distRepo, file);
-      assert.ok(e.description.endsWith(SUFFIX), file);
-      assert.equal(e.description.split(SUFFIX).length, 2, file);
+      assert.ok(e.description.endsWith(SUFFIX.trim()), file);
+      assert.equal(e.description.split(SUFFIX.trim()).length, 2, file);
     }
+  }
+});
+
+test('no upstream identity in dist manifest names or authorship', () => {
+  const files = [...manifests.map(([f]) => f), 'package.json'];
+  const all = files.map((f) => [f, json(f)]);
+  for (const [f, j] of all) {
+    for (const v of [j.name, j.interface?.displayName]) {
+      if (v !== undefined) assert.doesNotMatch(v, /uperpowers/i, f);
+    }
+    for (const v of [j.author?.name, j.owner?.name, j.interface?.developerName]) {
+      if (v !== undefined) assert.notEqual(v, 'Jesse Vincent', f);
+    }
+    for (const e of j.plugins ?? []) assert.notEqual(e.author?.name, 'Jesse Vincent', f);
+  }
+  assert.equal(json('.claude-plugin/marketplace.json').name, config.name);
+  assert.deepEqual(json('.claude-plugin/marketplace.json').owner, { name: 'Screen-spec' });
+  assert.equal(json('.agents/plugins/marketplace.json').name, config.name);
+  assert.equal(json('.agents/plugins/marketplace.json').interface.displayName, config.displayName);
+  const i = json('.codex-plugin/plugin.json').interface;
+  assert.equal(i.displayName, config.displayName);
+  assert.equal(i.developerName, 'Screen-spec');
+  assert.equal(i.websiteURL, config.distRepo);
+  assert.doesNotMatch(i.shortDescription + i.longDescription, /Superpowers/);
+  assert.ok(i.longDescription.endsWith(SUFFIX.trim()));
+});
+
+test('outDir inside srcDir is not copied into itself', async () => {
+  const inside = join(srcDir, `.tmp-build-${process.pid}`);
+  try {
+    await buildDist(srcDir, inside, config);
+    assert.equal(existsSync(join(inside, basename(inside))), false);
+    assert.ok(existsSync(join(inside, 'skills')));
+  } finally {
+    rmSync(inside, { recursive: true, force: true });
   }
 });
 

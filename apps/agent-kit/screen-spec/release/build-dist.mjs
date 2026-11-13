@@ -29,11 +29,12 @@ export async function buildDist(srcDir, outDir, config) {
   const src = resolve(srcDir);
   const out = resolve(outDir);
   // Manual walk: outDir may live inside srcDir (default dist/), which fs.cp rejects.
+  const outRel = relative(src, out);
   const copyTree = async (dir) => {
     for (const e of await readdir(dir, { withFileTypes: true })) {
       const p = join(dir, e.name);
       const rel = relative(src, p);
-      if (SKIP.has(rel)) continue;
+      if (SKIP.has(rel) || rel === outRel) continue;
       if (e.isDirectory()) {
         await mkdir(join(out, rel), { recursive: true });
         await copyTree(p);
@@ -64,19 +65,34 @@ export async function buildDist(srcDir, outDir, config) {
     o.author = { ...AUTHOR };
     o.homepage = config.distRepo;
     o.repository = config.distRepo;
-    if (typeof o.description === 'string' && !o.description.endsWith(DESCRIPTION_SUFFIX)) {
-      o.description += DESCRIPTION_SUFFIX;
-    }
+    appendCredit(o, 'description');
   };
+  const appendCredit = (o, key) => {
+    if (typeof o[key] !== 'string' || o[key].endsWith(DESCRIPTION_SUFFIX.trim())) return;
+    o[key] = o[key] ? o[key] + DESCRIPTION_SUFFIX : DESCRIPTION_SUFFIX.trim();
+  };
+  const product = (text) => text.replace(/\bSuperpowers\b/g, config.displayName);
   const rename = (o) => {
     o.name = config.name;
     brand(o);
   };
 
   await patchJson(join(out, '.claude-plugin/plugin.json'), rename);
-  await patchJson(join(out, '.codex-plugin/plugin.json'), rename);
+  await patchJson(join(out, '.codex-plugin/plugin.json'), (j) => {
+    rename(j);
+    const i = j.interface ?? (j.interface = {});
+    i.displayName = config.displayName;
+    i.developerName = AUTHOR.name;
+    i.websiteURL = config.distRepo;
+    if (i.shortDescription) i.shortDescription = product(i.shortDescription);
+    if (i.longDescription) i.longDescription = product(i.longDescription);
+    appendCredit(i, 'longDescription');
+  });
   for (const m of ['.claude-plugin/marketplace.json', '.agents/plugins/marketplace.json']) {
     await patchJson(join(out, m), (j) => {
+      j.name = config.name;
+      if (m.startsWith('.claude-plugin')) j.owner = { ...AUTHOR };
+      else (j.interface ??= {}).displayName = config.displayName;
       for (const p of j.plugins) {
         p.description ??= '';
         rename(p);
