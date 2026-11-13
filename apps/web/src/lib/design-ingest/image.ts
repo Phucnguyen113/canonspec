@@ -2,15 +2,20 @@
 // stored file and the recorded width/height agree with what the background route serves.
 import 'server-only';
 import { randomUUID } from 'node:crypto';
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
-import path from 'node:path';
 import sharp from 'sharp';
 import { Prisma } from '@/generated/prisma/client';
-import { prisma } from '@/lib/prisma';
-import { uploadsRoot } from '@/lib/uploads';
+import { designImagePath } from '@/lib/uploads';
 import { IngestError } from './errors';
 import { IMAGE_MAX_BYTES, IMAGE_MAX_EDGE } from './html/limits';
-import { CODE_TAKEN, insertDesignWithPool, nextDesignOrder, prepareScreenInTx, resolveTarget, type CreateDesignTarget } from './persist';
+import {
+  CODE_TAKEN,
+  insertDesignWithPool,
+  nextDesignOrder,
+  prepareScreenInTx,
+  resolveTarget,
+  writeFilesThenTransact,
+  type CreateDesignTarget,
+} from './persist';
 
 export interface CreateImageInput {
   target: CreateDesignTarget;
@@ -41,12 +46,8 @@ export async function createDesignFromImage(input: CreateImageInput): Promise<{ 
 
   // File first, row second -- same ordering rule as createDesignFromFrame.
   const designId = randomUUID();
-  const filePath = path.join(uploadsRoot(), screenId, `${designId}.png`);
-  await mkdir(path.dirname(filePath), { recursive: true });
-  await writeFile(filePath, png);
-
   try {
-    await prisma.$transaction(async (tx) => {
+    await writeFilesThenTransact([{ path: designImagePath(screenId, designId), data: png }], async (tx) => {
       await prepareScreenInTx(tx, target, screenId);
       await insertDesignWithPool(tx, {
         designId,
@@ -60,9 +61,8 @@ export async function createDesignFromImage(input: CreateImageInput): Promise<{ 
         height,
         candidates: null,
       });
-    }, { timeout: 20_000 });
+    });
   } catch (err) {
-    await unlink(filePath).catch(() => {});
     // An image design has no uniqueness constraint of its own, so a P2002 is the new screen's code.
     if (target.kind === 'new' && err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
       throw new IngestError('screen_code_taken', CODE_TAKEN);

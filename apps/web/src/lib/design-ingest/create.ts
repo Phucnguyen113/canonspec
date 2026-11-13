@@ -2,14 +2,20 @@
 // lib/actions/figma-import.ts; the comments on ordering are the ones that lived there.
 import 'server-only';
 import { randomUUID } from 'node:crypto';
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
-import path from 'node:path';
 import type { FrameHashes } from '@screen-spec/shared';
 import { Prisma } from '@/generated/prisma/client';
 import { prisma } from '@/lib/prisma';
-import { uploadsRoot } from '@/lib/uploads';
+import { designImagePath } from '@/lib/uploads';
 import { IngestError } from './errors';
-import { CODE_TAKEN, insertDesignWithPool, nextDesignOrder, prepareScreenInTx, resolveTarget, type CreateDesignTarget } from './persist';
+import {
+  CODE_TAKEN,
+  insertDesignWithPool,
+  nextDesignOrder,
+  prepareScreenInTx,
+  resolveTarget,
+  writeFilesThenTransact,
+  type CreateDesignTarget,
+} from './persist';
 import type { PreparedFrame } from './prepare';
 
 export interface CreateDesignInput {
@@ -49,12 +55,8 @@ export async function createDesignFromFrame(input: CreateDesignInput): Promise<C
   // never claim a backgroundImage that doesn't exist on disk yet (a Design row committed with a
   // missing file can't be retried -- the duplicate guard would block the fixing re-attempt).
   const designId = randomUUID();
-  const filePath = path.join(uploadsRoot(), screenId, `${designId}.png`);
-  await mkdir(path.dirname(filePath), { recursive: true });
-  await writeFile(filePath, image);
-
   try {
-    await prisma.$transaction(async (tx) => {
+    await writeFilesThenTransact([{ path: designImagePath(screenId, designId), data: image }], async (tx) => {
       await prepareScreenInTx(tx, target, screenId);
       await insertDesignWithPool(tx, {
         designId,
@@ -68,10 +70,8 @@ export async function createDesignFromFrame(input: CreateDesignInput): Promise<C
         height: prepared.height,
         candidates: prepared.candidates,
       });
-    }, { timeout: 20_000 });
+    });
   } catch (err) {
-    // Nothing references the file once the transaction rolled back.
-    await unlink(filePath).catch(() => {});
     // Design @@unique([screenId, figmaFileKey, figmaNodeId]) / Screen @@unique([projectId, screenId])
     // -- the race the pre-checks above cannot close. A new screen cannot already hold the design,
     // so for that target a P2002 can only be the screen code.

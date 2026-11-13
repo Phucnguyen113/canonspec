@@ -5,3 +5,4 @@ export * from './drift';
 export * from './resync';
 export * from './persist';
 export * from './image';
+export * from './html';

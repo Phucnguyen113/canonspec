@@ -2,16 +2,14 @@
 
 import { revalidatePath } from 'next/cache';
 import { unlink } from 'node:fs/promises';
-import path from 'node:path';
 import { Prisma } from '@/generated/prisma/client';
 import { authorize } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';
 import { assertScreenEditable } from '@/lib/screen-editable';
+import { designHtmlPath, designImagePath } from '@/lib/uploads';
 import { withUsage } from '@/lib/usage/with-usage';
 
 type ActionResult<T> = { success: true; data: T } | { success: false; error: string };
-
-const UPLOADS_ROOT = path.join(process.cwd(), 'uploads');
 
 // Deleting the last design is allowed (validation session 1, plan.md) -- the screen just
 // goes back to "not imported yet" (curate points at /import again, buildBundle refuses).
@@ -36,9 +34,20 @@ export const deleteDesign = withUsage('deleteDesign', async (designId: string): 
 
     // Best-effort: a leftover file is a harmless orphan (DB is the source of truth for
     // what's "real"), unlike a missing file for a row that still claims to have one.
-    await unlink(path.join(UPLOADS_ROOT, design.screenId, `${designId}.png`)).catch((err) => {
+    await unlink(designImagePath(design.screenId, designId)).catch((err) => {
       console.error(`[deleteDesign] failed to unlink background image for ${designId}:`, err);
     });
+    // The HTML file behind an html design is shared by every design made from the same upload
+    // on this screen (uploads/<screenId>/html/<sha256>.html): it goes with the last of them.
+    if (design.source === 'html' && design.sourceHash) {
+      const sourceHash = design.sourceHash;
+      const stillUsed = await prisma.design.count({ where: { screenId: design.screenId, sourceHash } });
+      if (stillUsed === 0) {
+        await unlink(designHtmlPath(design.screenId, sourceHash)).catch((err) => {
+          console.error(`[deleteDesign] failed to unlink HTML source ${sourceHash} of screen ${design.screenId}:`, err);
+        });
+      }
+    }
 
     revalidatePath('/', 'layout');
     return { success: true, data: { id: designId, unanchoredCount } };

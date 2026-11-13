@@ -12,3 +12,10 @@ export function uploadsRoot(): string {
 export function designImagePath(screenId: string, designId: string): string {
   return path.join(uploadsRoot(), screenId, `${designId}.png`);
 }
+
+/** The original file behind HTML designs, stored once per content (`sha256` hex of its bytes)
+ * and per screen. No route serves it. */
+export function designHtmlPath(screenId: string, sha256: string): string {
+  if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error(`not a sha256 hex digest: ${sha256.slice(0, 80)}`);
+  return path.join(uploadsRoot(), screenId, 'html', `${sha256}.html`);
+}

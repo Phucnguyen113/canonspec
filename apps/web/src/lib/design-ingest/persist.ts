@@ -1,9 +1,11 @@
 // Persistence shared by every way of creating a design (Figma frame, uploaded image, HTML file).
 // insertDesignWithPool runs inside a transaction owned by the caller so several designs can be
-// created atomically; the caller is also responsible for writing the PNG BEFORE the transaction
-// and deleting it if the transaction rolls back.
+// created atomically. writeFilesThenTransact is the ordering every creator follows: files on disk
+// BEFORE the transaction, removed again if it rolls back.
 import 'server-only';
 import { randomUUID } from 'node:crypto';
+import { link, mkdir, unlink, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import type { DesignSource, ExtractedNode, FrameHashes } from '@screen-spec/shared';
 import { prisma, type PrismaTx } from '@/lib/prisma';
 import { assertScreenEditable, ScreenLockedError } from '@/lib/screen-editable';
@@ -92,5 +94,51 @@ export async function prepareScreenInTx(tx: PrismaTx, target: CreateDesignTarget
     await assertScreenEditable(tx, screenId);
   } else {
     await tx.screen.create({ data: { id: screenId, projectId: target.projectId, screenId: target.code, name: target.name } });
+  }
+}
+
+export interface StagedFile {
+  path: string;
+  data: Buffer;
+  /** Content-addressed (its name is a hash of `data`): an existing file already holds these bytes,
+   * so it is kept as is and never removed by this call. Written whole or not at all. */
+  shared?: boolean;
+}
+
+/** Writes `files`, then runs `work` in one transaction. If a write or the transaction fails, every
+ * file this call created is removed before the error is rethrown: the DB never claims a file that
+ * is not on disk, and a failed attempt leaves no new file behind. */
+export async function writeFilesThenTransact<T>(files: readonly StagedFile[], work: (tx: PrismaTx) => Promise<T>): Promise<T> {
+  const created: string[] = [];
+  try {
+    for (const file of files) {
+      await mkdir(path.dirname(file.path), { recursive: true });
+      if (file.shared) {
+        if (await writeIfAbsent(file.path, file.data)) created.push(file.path);
+      } else {
+        created.push(file.path); // a failed write can still leave a partial file
+        await writeFile(file.path, file.data);
+      }
+    }
+    return await prisma.$transaction(work, { timeout: 20_000 });
+  } catch (err) {
+    await Promise.all(created.map((filePath) => unlink(filePath).catch(() => {})));
+    throw err;
+  }
+}
+
+/** Writes to a temp file and hard-links it into place, so the final name never holds a partial
+ * file and an existing one is never overwritten. False = it already existed. */
+async function writeIfAbsent(filePath: string, data: Buffer): Promise<boolean> {
+  const tmp = `${filePath}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(tmp, data);
+    await link(tmp, filePath);
+    return true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    throw err;
+  } finally {
+    await unlink(tmp).catch(() => {});
   }
 }
