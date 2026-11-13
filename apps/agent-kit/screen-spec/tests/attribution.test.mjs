@@ -20,6 +20,7 @@ test('kit.config.json declares name and upstream', () => {
   assert.deepEqual(cfg, {
     name: 'screen-spec-agent',
     displayName: 'Screen-spec Agent',
+    distRepo: 'https://github.com/<org>/screen-spec-agent',
     upstream: { repo: 'https://github.com/obra/superpowers', tag: 'v7.0.2' },
   });
 });
