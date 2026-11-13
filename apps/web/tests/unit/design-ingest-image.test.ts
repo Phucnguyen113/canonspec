@@ -39,7 +39,7 @@ describe('createDesignFromImage', () => {
     expect(result).toMatchObject({ screenId: screen.id, width: 800, height: 600 });
     const design = await prisma.design.findUniqueOrThrow({ where: { id: result.designId }, include: { figmaSnapshot: true } });
     expect(design).toMatchObject({ source: 'image', label: 'Home', width: 800, height: 600, figmaFileKey: null, figmaNodeId: null });
-    expect(design.sourceHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(design.sourceHash).toBeNull();
     expect(design.figmaSnapshot).toBeNull();
     expect(await filesIn(screen.id)).toEqual([`${result.designId}.png`]);
   });

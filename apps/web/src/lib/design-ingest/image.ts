@@ -1,7 +1,7 @@
 // Plain PNG/JPEG upload as a design. Always re-encoded to PNG (EXIF rotation applied) so the
 // stored file and the recorded width/height agree with what the background route serves.
 import 'server-only';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -54,7 +54,7 @@ export async function createDesignFromImage(input: CreateImageInput): Promise<{ 
         label: input.label.trim() || 'Image',
         order: await nextDesignOrder(tx, screenId),
         source: 'image',
-        sourceHash: createHash('sha256').update(input.image).digest('hex'),
+        sourceHash: null,
         figma: null,
         width,
         height,
