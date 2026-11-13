@@ -272,17 +272,24 @@ Lists all screens in a project.
 ```
 
 **Notes:**
-- `screenCode` is the human-readable display code (e.g., used in filenames), never a lookup key.
-- `id` (not `screenCode`) is the database ID used for subsequent API calls.
+- `screenCode` is the human-readable display code. `get_screen_spec` and `diff_screen_spec` accept it as a lookup key; every other tool takes `id`.
+- `id` is the database ID used for subsequent API calls.
 
-### `get_screen_spec(screenDbId, locale?, format?)`
+### `get_screen_spec(screenDbId | screenCode, projectId?, outline?, sections?, items?, locale?, format?)`
 
 Gets the full spec for a screen, including all items, sections, and design references.
 
 **Parameters:**
-- `screenDbId` (string, required): From `list_screens().screens[].id`
+- `screenDbId` (string): From `list_screens().screens[].id`. Pass this **or** `screenCode`, exactly one.
+- `screenCode` (string): A screen code such as one from a ticket, matched exactly and only within projects you can access. Errors: `unknown screen code "X" -- call list_screens for valid codes`; if the code exists in several projects, the error lists them and you call again with `projectId`.
+- `projectId` (string, optional): With `screenCode`, only look in this project.
+- `outline` (boolean, optional): `true` = every item without spec, `bbox` or references, plus `hasSpec`. Use it first on a screen with many items.
+- `sections` (string[], optional): Only the items of these sections (section id or code). Unioned with `items`.
+- `items` (array, optional): Only these items (badge number or node id). Unioned with `sections`. Combine with `outline` to outline just a part.
 - `locale` (string, optional): `"vi"` (default), `"en"`, or `"ja"`
 - `format` (string, optional): `"markdown"` (default, human-readable) or `"json"` (structured `AgentSpecJson`)
+
+`contentFingerprint` and `counts` always describe the whole screen. The output's `view` (`partial`, `outline`, `shownItems`, `totalItems`) says how much of it you got.
 
 **Response (markdown format):**
 ```markdown
@@ -331,7 +338,28 @@ Includes a `structuredContent` object (the parsed spec as JSON) plus a `content`
 2. **`itemType`'s fixed vocabulary is now advertised as a JSON-schema `enum`** on `create_spec_item`, visible in the tool's schema while you're composing a call, instead of being discoverable only by trying a value and reading the rejection. This was already schema validation before the change too (a zod `.refine`, not a business-error rejection) — what changed is only where the vocabulary is surfaced, not the kind of failure an invalid value gets; the vocabulary itself hasn't changed.
 3. **An unknown or deleted id now returns a curated not-found business error**, not the generic `"internal error"` — see "No internal errors leak" below. Any code path that matched on the literal string `"internal error"` to detect a stale/bad id will no longer match; match on the not-found message instead, or treat any non-`"internal error"` failure as a business error the way you already should.
 
+**Upgrade note (screen code lookup, partial views, `diff_screen_spec`, released 2026-11-13):** the usual two-step — **reconnect or refetch the tool list**. A session holding the old list gets a schema-validation error on `get_screen_spec` (its `outputSchema` is strict and now includes `view` and `items[].hasSpec`) and won't see `diff_screen_spec` until it does. **`contentFingerprint` does NOT change** for this release, so no snapshot refresh is needed. What's new: `get_screen_spec` also takes `screenCode` (+ `projectId`), `outline`, `sections` and `items`; and the new `diff_screen_spec` tool returns only what changed since a fingerprint you hold. See below.
+
 **Upgrade note (`search_spec` tool / `items[].url` field, released 2026-09-28):** the usual two-step — **reconnect or refetch the tool list**. A session holding the pre-release tool list gets a schema-validation error on `get_screen_spec` (its `outputSchema` is strict and now includes `items[].url`), and won't see the new `search_spec` tool at all until it does. Unlike the upgrade notes above, **`contentFingerprint` does NOT change** for this release: `url` is deployment config, not spec content, so it was deliberately left out of the hash.
+
+### `diff_screen_spec(screenDbId | screenCode, sinceFingerprint | sinceApproved, projectId?, locale?, format?)`
+
+Returns only what changed on a screen since a baseline, instead of the whole screen. Use it when updating code for a screen whose spec has changed.
+
+**Parameters:**
+- `screenDbId` / `screenCode` / `projectId`: same as `get_screen_spec`.
+- `sinceFingerprint` (string): the `contentFingerprint` you implemented against (from `get_screen_spec`, a write tool's `newFingerprint`, or a previous diff's `currentFingerprint`). Pass this **or** `sinceApproved`, exactly one.
+- `sinceApproved` (`true`): compare with the last approved version of the screen.
+- `locale`, `format`: as `get_screen_spec` (`format: "json"` returns the structured result as text).
+
+**Response:** `baseline` (`fingerprint`, `createdAt`, `pinned`), `currentFingerprint`, `unchanged`, optional `note`, then `screen` (field changes), `sections` (`added` / `removed` / `changed`), `designs` (`added` / `removed`), `items` (`added` in full, as in `get_screen_spec`; `removed`; `changed` as per-field `before`/`after`, each with `url`) and `counts`. **Keep `currentFingerprint` as your next baseline**: the current state is recorded on every call, so it is always a valid `sinceFingerprint` later.
+
+**Errors:**
+- `pass exactly one of sinceFingerprint or sinceApproved`
+- `this screen has never been approved, so there is no approved baseline -- pass sinceFingerprint instead`
+- `no snapshot of this screen with fingerprint ... (it was pruned, never recorded, or belongs to another screen)`, followed by whether `sinceApproved: true` will work. Only the **30 most recent unpinned snapshots per screen** are kept, so a very old fingerprint can be gone; approved versions are never pruned.
+
+**`note`:** text is compared in one `locale`. An edit made only in another language, or in a field this view does not show, gives `unchanged: false`, zero counts and a `note`. Read `get_screen_spec` with the other locale if needed.
 
 ### `get_design_image(designDbId)`
 
@@ -557,7 +585,7 @@ list_projects()
         → link_shared_spec / update_shared_spec
 ```
 
-**Key point:** `screenCode` (e.g., `"SCREEN_001"`) is for display and filenames. Use `id` (the opaque database ID) for every API call.
+**Key point:** `screenCode` (e.g., `"SCREEN_001"`) is for display and filenames; `get_screen_spec` and `diff_screen_spec` also accept it as input. Use `id` (the opaque database ID) for every other API call.
 
 ## Write Tools
 
@@ -581,6 +609,7 @@ An agent whose API key belongs to a user holding the **`editor` role on a projec
 | `create_shared_spec` | Create a project-level SharedSpec (a business rule reusable across items) | project `editor` | n/a (nothing to hash yet) |
 | `link_shared_spec` | Point an item's `logic` at a SharedSpec, copying its current text onto the item | project `editor` | n/a (single-item write, not `logic`-content-shaped) |
 | `update_shared_spec` | Patch a SharedSpec's `name`/`logic`, fanning out to every item linked to it | project `editor` | n/a — uses `expectedSharedSpecVersion` instead, see below |
+| `diff_screen_spec` | Read-only: what changed on a screen since a fingerprint or the last approval (see its entry in Tools Reference) | any role on the project (viewer is enough) | n/a (takes `sinceFingerprint`, writes nothing) |
 
 There is no `confirm_anchor` tool, no approve/reject/reopen tool, and no `delete_shared_spec` tool (deleting one stays a UI-only, human action) — see "Safety model" below.
 
@@ -769,6 +798,8 @@ specs/
 ```
 
 The path is pre-computed to avoid issues with special characters in project/screen names (never construct it from raw names, which may contain `/`, `..`, or other problematic characters).
+
+**Minimum to store:** only the `contentFingerprint` you implemented against. With it, `diff_screen_spec({ screenCode, sinceFingerprint })` returns what changed, so keeping the markdown file is optional. The server keeps the content behind each fingerprint it handed out (recorded on `get_screen_spec` reads, after fingerprint-gated writes, on screen creation and on approval) — the 30 most recent unpinned per screen, plus approval snapshots, which are pinned and never pruned. If your fingerprint was pruned, use `sinceApproved: true` or re-read the screen.
 
 **Staleness detection:** Compare the `contentFingerprint` from consecutive `get_screen_spec` calls:
 - **Same fingerprint** → content unchanged (even if `generatedAt` differs)
