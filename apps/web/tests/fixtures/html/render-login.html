@@ -1,0 +1,22 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { margin: 0; font-family: sans-serif; }
+    .login { position: relative; width: 400px; height: 300px; }
+    .login * { position: absolute; box-sizing: border-box; margin: 0; }
+  </style>
+</head>
+<body>
+  <section data-design="Login" class="login">
+    <h1 style="left:20px; top:0; font-size:20px">Sign in</h1>
+    <form>
+      <input type="email" aria-label="Email" style="left:20px; top:60px; width:200px; height:40px">
+      <input type="password" data-spec-name="Password field" style="left:20px; top:110px; width:200px; height:40px">
+      <button type="submit" data-spec-type="Button" style="left:20px; top:170px; width:120px; height:36px">Sign in</button>
+    </form>
+    <div data-spec-ignore style="left:300px; top:0"><button style="width:50px; height:20px">Help</button></div>
+  </section>
+</body>
+</html>

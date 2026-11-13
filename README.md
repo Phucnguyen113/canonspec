@@ -93,6 +93,8 @@ If the renderer is not running, HTML designs fail with a clear error; the rest
 of the app is unaffected. See `apps/renderer/README.md` for details and a
 manual verification recipe.
 
+Render tests: `pnpm test:render` (needs the renderer running and Internet access, since some tests load Tailwind and Google Fonts from their CDNs).
+
 ## Deployment
 
 Self-hosted. Requires:

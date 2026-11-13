@@ -13,8 +13,14 @@
 import { FETCH_MAX_BYTES, FETCH_MAX_REDIRECTS, FETCH_TIMEOUT_MS } from './limits';
 import { judgeUrl } from './scan';
 
+/** `policy`: the URL (or a redirect) is one the page may never load -- scheme, host, port,
+ * userinfo, a redirect off the allowlist. The renderer treats it as an attack and rejects the
+ * whole render. `transient`: an allowed resource could not be fetched this time (timeout, size,
+ * network, a CDN redirecting too often) -- only that request fails. */
+export type FetchRefusalKind = 'policy' | 'transient';
+
 export class FetchRefused extends Error {
-  constructor(readonly reason: string, options?: { cause?: unknown }) {
+  constructor(readonly reason: string, readonly kind: FetchRefusalKind, options?: { cause?: unknown }) {
     super(`Refused to fetch: ${reason}`, options);
     this.name = 'FetchRefused';
   }
@@ -65,7 +71,7 @@ export async function fetchAllowed(
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       controller.abort();
-      reject(new FetchRefused(`timed out after ${FETCH_TIMEOUT_MS}ms`));
+      reject(new FetchRefused(`timed out after ${FETCH_TIMEOUT_MS}ms`, 'transient'));
     }, FETCH_TIMEOUT_MS);
   });
   try {
@@ -87,14 +93,14 @@ async function follow(
     try {
       response = await fetchImpl(current, { method: 'GET', redirect: 'manual', credentials: 'omit', cache: 'no-store', signal });
     } catch (error) {
-      throw new FetchRefused(`network error fetching ${current}`, { cause: error });
+      throw new FetchRefused(`network error fetching ${current}`, 'transient', { cause: error });
     }
     const location = response.headers.get('location');
     if (!REDIRECT_STATUSES.has(response.status) || location === null) {
       return { status: response.status, headers: passedHeaders(response.headers), body: await readCapped(response, signal) };
     }
     await response.body?.cancel().catch(() => {});
-    if (redirects >= FETCH_MAX_REDIRECTS) throw new FetchRefused(`more than ${FETCH_MAX_REDIRECTS} redirects from ${url}`);
+    if (redirects >= FETCH_MAX_REDIRECTS) throw new FetchRefused(`more than ${FETCH_MAX_REDIRECTS} redirects from ${url}`, 'transient');
     current = judge(resolve(location, current), allowed, current);
   }
 }
@@ -106,14 +112,14 @@ function judge(raw: string, allowed: ReadonlySet<string>, redirectedFrom?: strin
   try {
     parsed = new URL(raw);
   } catch {
-    throw new FetchRefused(`"${raw.slice(0, 200)}" is not an absolute URL${via}`);
+    throw new FetchRefused(`"${raw.slice(0, 200)}" is not an absolute URL${via}`, 'policy');
   }
   // judgeUrl lets data: and #fragments through for the page; here only https may be fetched.
-  if (parsed.protocol !== 'https:') throw new FetchRefused(`${parsed.protocol} URLs are not fetched: ${parsed.href.slice(0, 200)}${via}`);
+  if (parsed.protocol !== 'https:') throw new FetchRefused(`${parsed.protocol} URLs are not fetched: ${parsed.href.slice(0, 200)}${via}`, 'policy');
   const verdict = judgeUrl(parsed.href, allowed);
   if (verdict.kind !== 'allowed') {
     const why = verdict.kind === 'forbidden' ? verdict.reason : 'not an absolute URL';
-    throw new FetchRefused(`${parsed.href.slice(0, 200)}: ${why}${via}`);
+    throw new FetchRefused(`${parsed.href.slice(0, 200)}: ${why}${via}`, 'policy');
   }
   return parsed.href;
 }
@@ -122,13 +128,14 @@ function resolve(location: string, base: string): string {
   try {
     return new URL(location, base).href;
   } catch {
-    throw new FetchRefused(`unparseable redirect "${location.slice(0, 200)}" from ${base}`);
+    // Where it would go can't be judged, so it is not trusted to stay on the allowlist.
+    throw new FetchRefused(`unparseable redirect "${location.slice(0, 200)}" from ${base}`, 'policy');
   }
 }
 
 /** Reads the body, giving up the moment it passes FETCH_MAX_BYTES (never buffering the rest). */
 async function readCapped(response: Response, signal: AbortSignal): Promise<Buffer> {
-  const tooLarge = () => new FetchRefused(`response from ${response.url || 'the CDN'} is larger than ${MAX_MB}MB`);
+  const tooLarge = () => new FetchRefused(`response from ${response.url || 'the CDN'} is larger than ${MAX_MB}MB`, 'transient');
   const declared = Number(response.headers.get('content-length'));
   if (declared > FETCH_MAX_BYTES) {
     await response.body?.cancel().catch(() => {});
@@ -155,7 +162,7 @@ async function readCapped(response: Response, signal: AbortSignal): Promise<Buff
     signal.removeEventListener('abort', stop);
   }
   // A cancel on abort ends the read loop as if the body were complete; never return that.
-  if (signal.aborted) throw new FetchRefused(`timed out after ${FETCH_TIMEOUT_MS}ms`);
+  if (signal.aborted) throw new FetchRefused(`timed out after ${FETCH_TIMEOUT_MS}ms`, 'transient');
   return Buffer.concat(chunks, total);
 }
 

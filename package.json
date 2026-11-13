@@ -13,6 +13,7 @@
     "test": "pnpm run typecheck && pnpm --filter @screen-spec/shared test && pnpm --filter @screen-spec/figma-plugin test && pnpm --filter @screen-spec/viewer build && pnpm --filter @screen-spec/viewer test && pnpm --filter web test",
     "test:mcp": "pnpm --filter web test:mcp",
     "test:unit": "pnpm --filter web test:unit",
+    "test:render": "pnpm --filter web test:render",
     "prisma": "pnpm --filter web exec prisma",
     "instance:export": "pnpm --filter web instance:export",
     "instance:import": "pnpm --filter web instance:import"

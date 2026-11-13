@@ -1,0 +1,192 @@
+// renderHtmlSections against the real renderer container: screenshots and DOM element data per
+// [data-design] section, with the page's CDN resources fetched by the app (Tailwind, Google Fonts:
+// these tests need the Internet).
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import sharp from 'sharp';
+import { describe, expect, it } from 'vitest';
+import type { HtmlRawElement } from '@screen-spec/shared';
+import { IngestError } from '@/lib/design-ingest/errors';
+import { HTML_DEVICE_SCALE, HTML_MAX_SECTION_CSS_HEIGHT, HTML_WIDTH_DEFAULT } from '@/lib/design-ingest/html/limits';
+import { renderHtmlSections, type RenderSectionRequest } from '@/lib/design-ingest/html/render';
+import { analyzeHtml } from '@/lib/design-ingest/html/scan';
+import { DEFAULT_ALLOWED_HOSTS } from '@/lib/design-ingest/html/config';
+
+const fixture = (name: string) => readFileSync(path.join(__dirname, '..', 'fixtures', 'html', name), 'utf8');
+
+/** The sections the upload flow would ask for: every [data-design] section the scan finds. */
+function requestsFor(html: string): RenderSectionRequest[] {
+  const analysis = analyzeHtml(Buffer.from(html), { allowedHosts: DEFAULT_ALLOWED_HOSTS });
+  if (!analysis.ok) throw new Error(`fixture rejected by the scan: ${JSON.stringify(analysis.violations)}`);
+  return analysis.sections.map((s) => ({ index: s.index, label: s.label, width: s.width ?? HTML_WIDTH_DEFAULT }));
+}
+
+async function rejection(promise: Promise<unknown>): Promise<IngestError> {
+  try {
+    await promise;
+  } catch (error) {
+    expect(error).toBeInstanceOf(IngestError);
+    return error as IngestError;
+  }
+  throw new Error('expected an IngestError');
+}
+
+async function pixelAt(png: Buffer, x: number, y: number): Promise<[number, number, number]> {
+  const { data, info } = await sharp(png).raw().toBuffer({ resolveWithObject: true });
+  const at = (Math.round(y) * info.width + Math.round(x)) * info.channels;
+  return [data[at], data[at + 1], data[at + 2]];
+}
+
+const byTag = (elements: HtmlRawElement[], tag: string) => elements.filter((el) => el.tag === tag);
+
+describe('renderHtmlSections', () => {
+  it('fetches the Tailwind CDN for the page: the bg-red-600 button is red at 2x', async () => {
+    const html = fixture('render-tailwind.html');
+    const [section] = await renderHtmlSections(html, requestsFor(html));
+    const meta = await sharp(section.png).metadata();
+    expect(meta.width).toBe(HTML_DEVICE_SCALE * 1440);
+    expect(meta.height).toBe(Math.round(section.rect.h * HTML_DEVICE_SCALE));
+
+    const [button] = byTag(section.elements, 'button');
+    const cx = (button.rect.x - section.rect.x + button.rect.w / 2) * HTML_DEVICE_SCALE;
+    const cy = (button.rect.y - section.rect.y + button.rect.h / 2) * HTML_DEVICE_SCALE;
+    const [r, g, b] = await pixelAt(section.png, cx, cy);
+    // #dc2626
+    expect(Math.abs(r - 0xdc)).toBeLessThanOrEqual(10);
+    expect(Math.abs(g - 0x26)).toBeLessThanOrEqual(10);
+    expect(Math.abs(b - 0x26)).toBeLessThanOrEqual(10);
+  });
+
+  it('renders each section at its own width, in request order', async () => {
+    const html = fixture('render-widths.html');
+    const requests = requestsFor(html);
+    expect(requests.map((r) => r.width)).toEqual([1440, 1440, 390]);
+    const sections = await renderHtmlSections(html, requests);
+    expect(sections.map((s) => s.label)).toEqual(['Home', 'Product', 'Mobile cart']);
+    expect(sections.map((s) => s.index)).toEqual([0, 1, 2]);
+    const widths = await Promise.all(sections.map(async (s) => (await sharp(s.png).metadata()).width));
+    expect(widths).toEqual([2880, 2880, 780]);
+  });
+
+  it('waits for Google Fonts: Inter has loaded before the section is captured', async () => {
+    const html = fixture('render-fonts.html');
+    const [section] = await renderHtmlSections(html, requestsFor(html));
+    const status = section.elements.find((el) => el.directText.startsWith('inter:'));
+    expect(status?.directText).toBe('inter:loaded');
+  });
+
+  it('refuses a section that renders to nothing, naming it', async () => {
+    const html = fixture('render-hidden.html');
+    const error = await rejection(renderHtmlSections(html, requestsFor(html)));
+    expect(error.code).toBe('section_empty');
+    expect(error.message).toContain('Hidden panel');
+  });
+
+  it(`refuses a section taller than ${HTML_MAX_SECTION_CSS_HEIGHT} CSS px`, async () => {
+    const html = fixture('render-tall.html');
+    const error = await rejection(renderHtmlSections(html, requestsFor(html)));
+    expect(error.code).toBe('section_too_tall');
+    expect(error.message).toContain('Endless feed');
+    expect(error.message).toContain('8001');
+  });
+
+  it('collects the form controls with their page rects, names and ignore flags', async () => {
+    const html = fixture('render-login.html');
+    const [section] = await renderHtmlSections(html, requestsFor(html));
+    expect(section.rect).toEqual({ x: 0, y: 0, w: 400, h: 300 });
+    const near = (actual: { x: number; y: number; w: number; h: number }, expected: typeof actual) => {
+      for (const key of ['x', 'y', 'w', 'h'] as const) expect(Math.abs(actual[key] - expected[key]), key).toBeLessThanOrEqual(1);
+    };
+
+    const [email, password] = byTag(section.elements, 'input');
+    expect(email).toMatchObject({ inputType: 'email', ariaLabel: 'Email', visible: true, ignored: false });
+    near(email.rect, { x: 20, y: 60, w: 200, h: 40 });
+    expect(password).toMatchObject({ inputType: 'password', specName: 'Password field' });
+    near(password.rect, { x: 20, y: 110, w: 200, h: 40 });
+
+    const [signIn, help] = byTag(section.elements, 'button');
+    expect(signIn).toMatchObject({ directText: 'Sign in', specType: 'Button', ignored: false });
+    near(signIn.rect, { x: 20, y: 170, w: 120, h: 36 });
+    expect(help).toMatchObject({ directText: 'Help', ignored: true });
+
+    // DOM index paths from the section: h1 is child 0, form child 1, its inputs 1.0 / 1.1.
+    expect(byTag(section.elements, 'h1')[0].path).toBe('0');
+    expect([email.path, password.path, signIn.path]).toEqual(['1.0', '1.1', '1.2']);
+    const orders = section.elements.map((el) => el.docOrder);
+    expect(orders).toEqual([...orders].sort((a, b) => a - b));
+  });
+
+  it('renders the whole page when asked for no section', async () => {
+    const html = fixture('render-login.html');
+    const [page] = await renderHtmlSections(html, [{ index: null, label: 'Whole page', width: 800 }]);
+    expect(page.index).toBeNull();
+    expect(page.rect).toEqual({ x: 0, y: 0, w: 800, h: 900 });
+    const meta = await sharp(page.png).metadata();
+    expect([meta.width, meta.height]).toEqual([1600, 1800]);
+    expect(byTag(page.elements, 'input')).toHaveLength(2);
+  });
+});
+
+describe('renderHtmlSections: fail-closed', () => {
+  it('rejects the whole render when the page tries to open a window', async () => {
+    const html = '<section data-design="A"><p>x</p></section><script>window.open("https://unpkg.com/")</script>';
+    const error = await rejection(renderHtmlSections(html, [{ index: 0, label: 'A', width: 800 }]));
+    expect(error.code).toBe('html_rejected');
+    expect(error.details?.join('\n')).toMatch(/window\.open/);
+  });
+
+  it('rejects the whole render on a CSP violation, listing the blocked URL', async () => {
+    const html = '<section data-design="A"><img src="http://127.0.0.1:8080/x.png" alt=""></section>';
+    const error = await rejection(renderHtmlSections(html, [{ index: 0, label: 'A', width: 800 }]));
+    expect(error.code).toBe('html_rejected');
+    expect(error.details?.join('\n')).toContain('http://127.0.0.1:8080/x.png');
+  });
+
+  it('rejects a navigation the CSP lets through, even to an allowlisted host', async () => {
+    const html = '<meta http-equiv="refresh" content="0;url=https://cdn.tailwindcss.com/"><section data-design="A"><p>x</p></section>';
+    const error = await rejection(renderHtmlSections(html, [{ index: 0, label: 'A', width: 800 }]));
+    expect(error.code).toBe('html_rejected');
+    expect(error.details?.join('\n')).toContain('https://cdn.tailwindcss.com/');
+  });
+
+  it.each([
+    ['a file: URL (refused before CSP)', '<img src="file:///etc/passwd" alt="">', /local resource: file:\/\/\/etc\/passwd/],
+    ['a service worker (no API on the page)', '<script>navigator.serviceWorker.register("/sw.js")</script>', /serviceWorker\.register/],
+    ['WebRTC', '<script>new RTCPeerConnection({ iceServers: [{ urls: "stun:1.2.3.4" }] })</script>', /RTCPeerConnection/],
+    ['a WebSocket', '<script>new WebSocket("ws://127.0.0.1:3000")</script>', /WebSocket/],
+    ['an iframe', '<iframe src="http://169.254.169.254/latest/meta-data/"></iframe>', /frame/],
+  ])('rejects %s', async (_what, body, reason) => {
+    const html = `<section data-design="A">${body}<p>x</p></section>`;
+    const error = await rejection(renderHtmlSections(html, [{ index: 0, label: 'A', width: 800 }]));
+    expect(error.code).toBe('html_rejected');
+    expect(error.details?.join('\n')).toMatch(reason);
+  });
+
+  it('goes on without an allowlisted resource that cannot be fetched, with a warning', async () => {
+    const host = 'no-such-host.screen-spec.invalid';
+    const warnings: string[] = [];
+    const html = `<section data-design="A"><img src="https://${host}/logo.png" alt="" width="10" height="10"><p>x</p></section>`;
+    const [section] = await renderHtmlSections(html, [{ index: 0, label: 'A', width: 800 }], {
+      allowedHosts: [...DEFAULT_ALLOWED_HOSTS, host],
+      onWarning: (message) => warnings.push(message),
+    });
+    expect(section.label).toBe('A');
+    expect(warnings).toEqual([expect.stringContaining(`https://${host}/logo.png`)]);
+  });
+
+  it('settles with render_timeout on a page that never yields, and the next render still works', async () => {
+    const html = '<section data-design="A"><p>x</p></section><script>setTimeout(() => { for (;;) {} }, 0)</script>';
+    const started = Date.now();
+    const error = await rejection(renderHtmlSections(html, [{ index: 0, label: 'A', width: 800 }], { timeoutMs: 3000 }));
+    expect(error.code).toBe('render_timeout');
+    expect(Date.now() - started).toBeLessThan(3000 + 1500);
+
+    const [ok] = await renderHtmlSections('<section data-design="B"><p>fine</p></section>', [{ index: 0, label: 'B', width: 800 }]);
+    expect(ok.label).toBe('B');
+  });
+
+  it('reports renderer_unavailable when nothing listens at the renderer URL', async () => {
+    const error = await rejection(renderHtmlSections('<p>x</p>', [{ index: null, label: 'A', width: 800 }], { wsUrl: 'ws://127.0.0.1:9' }));
+    expect(error.code).toBe('renderer_unavailable');
+  });
+});

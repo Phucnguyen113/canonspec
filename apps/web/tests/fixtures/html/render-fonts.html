@@ -1,0 +1,40 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    body { margin: 0; font-family: sans-serif; }
+    .inter { font-family: 'Inter', sans-serif; }
+  </style>
+</head>
+<body>
+  <section data-design="Typography">
+    <p id="status">inter:pending</p>
+  </section>
+  <script>
+    // Writes whether an Inter face has actually loaded, every time font loading settles, so the
+    // collected text says what the page looked like right before the screenshot.
+    const status = document.getElementById('status');
+    const paint = () => {
+      const loaded = Array.from(document.fonts).some((face) => face.family.replace(/["']/g, '') === 'Inter' && face.status === 'loaded');
+      status.textContent = 'inter:' + (loaded && document.fonts.check('16px Inter') ? 'loaded' : 'missing');
+    };
+    document.fonts.addEventListener('loadingdone', paint);
+    // Nothing uses Inter until just after load (as when a mock builds its UI in script), so the
+    // font is still loading when the load event fires: only the renderer's fonts/settle wait
+    // gets it on screen.
+    addEventListener('load', () => {
+      paint();
+      setTimeout(() => {
+        const line = document.createElement('p');
+        line.className = 'inter';
+        line.textContent = 'Inter text';
+        status.before(line);
+      }, 50);
+    });
+  </script>
+</body>
+</html>

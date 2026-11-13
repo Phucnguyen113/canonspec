@@ -75,7 +75,7 @@ describe('fetchAllowed: the URL itself', () => {
     ['file:', 'file:///etc/passwd'],
   ])('refuses %s without making any request', async (_what, url) => {
     const { impl, calls } = fakeFetch(() => new Response('should not happen'));
-    await refusal(fetchAllowed(url, ALLOWED, impl));
+    expect((await refusal(fetchAllowed(url, ALLOWED, impl))).kind).toBe('policy');
     expect(calls).toEqual([]);
   });
 
@@ -93,6 +93,7 @@ describe('fetchAllowed: redirects', () => {
     );
     const error = await refusal(fetchAllowed('https://cdn.jsdelivr.net/x.js', ALLOWED, impl));
     expect(error.reason).toMatch(/evil\.com/);
+    expect(error.kind).toBe('policy');
     expect(calls.map((c) => c.url)).toEqual(['https://cdn.jsdelivr.net/x.js']);
   });
 
@@ -105,7 +106,7 @@ describe('fetchAllowed: redirects', () => {
   it('refuses a redirect to a private address or another scheme', async () => {
     for (const location of ['https://169.254.169.254/latest/meta-data', 'https://localhost/', 'file:///etc/passwd', 'data:text/plain,x']) {
       const { impl, calls } = fakeFetch(() => redirect(location, 307));
-      await refusal(fetchAllowed('https://unpkg.com/x.js', ALLOWED, impl));
+      expect((await refusal(fetchAllowed('https://unpkg.com/x.js', ALLOWED, impl))).kind, location).toBe('policy');
       expect(calls, location).toHaveLength(1);
     }
   });
@@ -133,6 +134,7 @@ describe('fetchAllowed: redirects', () => {
     const { impl, calls } = fakeFetch(() => redirect(`https://unpkg.com/hop${++n}`));
     const error = await refusal(fetchAllowed('https://unpkg.com/start', ALLOWED, impl));
     expect(error.reason).toMatch(/redirect/);
+    expect(error.kind).toBe('transient');
     expect(calls).toHaveLength(FETCH_MAX_REDIRECTS + 1);
   });
 
@@ -173,6 +175,7 @@ describe('fetchAllowed: size and time', () => {
     const { impl } = fakeFetch(() => new Response(stream));
     const error = await refusal(fetchAllowed('https://unpkg.com/big', ALLOWED, impl));
     expect(error.reason).toMatch(/5 ?MB|bytes/);
+    expect(error.kind).toBe('transient');
   });
 
   it('stops reading as soon as the cap is passed instead of buffering the rest', async () => {
@@ -201,6 +204,7 @@ describe('fetchAllowed: size and time', () => {
     await vi.advanceTimersByTimeAsync(FETCH_TIMEOUT_MS);
     const error = await pending;
     expect(error.reason).toMatch(/time/);
+    expect(error.kind).toBe('transient');
     expect(signal?.aborted).toBe(true);
   });
 
@@ -221,7 +225,7 @@ describe('fetchAllowed: size and time', () => {
     const { impl } = fakeFetch(() => {
       throw new TypeError('fetch failed');
     });
-    await refusal(fetchAllowed('https://unpkg.com/down', ALLOWED, impl));
+    expect((await refusal(fetchAllowed('https://unpkg.com/down', ALLOWED, impl))).kind).toBe('transient');
   });
 });
 

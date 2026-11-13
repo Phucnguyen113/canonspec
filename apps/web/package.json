@@ -11,6 +11,7 @@
     "test": "playwright test",
     "test:mcp": "playwright test --config playwright.mcp.config.ts",
     "test:unit": "vitest run",
+    "test:render": "vitest run --config vitest.render.config.ts",
     "instance:export": "tsx scripts/instance-export.ts",
     "instance:import": "tsx scripts/instance-import.ts",
     "postinstall": "prisma generate"
@@ -41,6 +42,7 @@
     "next-auth": "4.24.14",
     "next-intl": "^4.13.1",
     "parse5": "8.0.1",
+    "playwright-core": "1.62.1",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "server-only": "^0.0.1",
