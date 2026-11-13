@@ -68,6 +68,14 @@ describe('analyzeHtml: forbidden tags', () => {
     ok(analyze(page('<form><input></form>', '<meta charset="utf-8"><link rel="icon" href="data:,"><link rel="preconnect" href="https://fonts.gstatic.com">')));
   });
 
+  it.each(['shortcut icon', 'apple-touch-icon', 'SHORTCUT ICON'])('allows <link rel="%s"> (fetched like an icon)', (rel) => {
+    ok(analyze(page('<p>x</p>', `<link rel="${rel}" href="data:,">`)));
+  });
+
+  it('an icon link still has its href checked', () => {
+    expect(only('', '<link rel="shortcut icon" href="https://evil.example/f.ico">')).toMatchObject({ rule: 'forbidden_url' });
+  });
+
   it('the detail says what to remove', () => {
     expect(only('<iframe></iframe>').detail).toMatch(/iframe.*remove/i);
   });

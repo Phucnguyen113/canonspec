@@ -175,7 +175,9 @@ const tooManyElements = (line: number | null): HtmlViolation => ({
 // The walk: one pass over every element, template contents included (a script can clone them).
 
 const FORBIDDEN_TAGS = new Set(['iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'portal', 'fencedframe', 'base']);
-const ALLOWED_LINK_RELS = new Set(['stylesheet', 'preconnect', 'icon']);
+// "shortcut icon" (the legacy spelling; rel tokens are checked one by one) and apple-touch-icon
+// fetch their href exactly like "icon", which the URL check already covers.
+const ALLOWED_LINK_RELS = new Set(['stylesheet', 'preconnect', 'icon', 'shortcut', 'apple-touch-icon']);
 // Attributes whose whole value is a URL (srcset-like and ping hold several).
 const URL_ATTRS = new Set(['src', 'href', 'xlink:href', 'poster', 'action', 'formaction', 'data', 'background', 'manifest', 'lowsrc', 'dynsrc']);
 const SRCSET_ATTRS = new Set(['srcset', 'imagesrcset']);
@@ -299,7 +301,7 @@ class Scanner {
         this.violation({
           rule: 'forbidden_tag',
           line,
-          detail: `<link rel="${rels.join(' ')}"> is not allowed: only rel="stylesheet", "preconnect" or "icon" may be used. Remove the <link>${bad.length ? ` or the "${bad.join('", "')}" rel` : ''}.`,
+          detail: `<link rel="${rels.join(' ')}"> is not allowed: only rel="stylesheet", "preconnect", "icon" (or "shortcut icon") or "apple-touch-icon" may be used. Remove the <link>${bad.length ? ` or the "${bad.join('", "')}" rel` : ''}.`,
         });
       }
     }
