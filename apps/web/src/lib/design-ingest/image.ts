@@ -4,6 +4,8 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { Prisma } from '@/generated/prisma/client';
+import { publishScreenEvent } from '@/lib/realtime/publish';
+import type { ActorRef } from '@/lib/realtime/protocol';
 import { designImagePath } from '@/lib/uploads';
 import { IngestError } from './errors';
 import { IMAGE_MAX_BYTES, IMAGE_MAX_EDGE } from './html/limits';
@@ -18,6 +20,8 @@ import {
 } from './persist';
 
 export interface CreateImageInput {
+  /** Who is uploading; attributed on the realtime events. */
+  actor: ActorRef;
   target: CreateDesignTarget;
   image: Buffer;
   label: string;
@@ -48,7 +52,7 @@ export async function createDesignFromImage(input: CreateImageInput): Promise<{ 
   const designId = randomUUID();
   try {
     await writeFilesThenTransact([{ path: designImagePath(screenId, designId), data: png }], async (tx) => {
-      await prepareScreenInTx(tx, target, screenId);
+      const { projectId } = await prepareScreenInTx(tx, target, screenId, input.actor);
       await insertDesignWithPool(tx, {
         designId,
         screenId,
@@ -61,6 +65,7 @@ export async function createDesignFromImage(input: CreateImageInput): Promise<{ 
         height,
         candidates: null,
       });
+      await publishScreenEvent(tx, { projectId, screenId, kind: 'design.changed', actor: input.actor });
     });
   } catch (err) {
     // An image design has no uniqueness constraint of its own, so a P2002 is the new screen's code.

@@ -15,6 +15,7 @@ export const MCP_TOOL_NAMES = [
   'list_projects',
   'list_screens',
   'get_screen_spec',
+  'diff_screen_spec',
   'get_design_image',
   'get_design_image_annotated',
   'list_node_comments',

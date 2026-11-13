@@ -14,6 +14,8 @@ import { primaryLanguageFor } from '@/lib/spec-write/project-language';
 import type { ActionResult } from './action-result';
 import { StaleSharedSpecVersionError } from '@/lib/mcp/write-guards';
 import { assertNodeIncluded, BusinessError, SharedSpecLockedError, classifySpecWriteError } from './errors';
+import { publishScreenChange } from '@/lib/realtime/publish-screen';
+import { viaOf } from '@/lib/realtime/publish';
 
 export interface SharedSpecDTO {
   id: string;
@@ -128,6 +130,8 @@ export interface LinkSpecToSharedCoreOptions {
    * node's CURRENT `include` state inside the transaction, not the pre-tx read, so a node
    * excluded by a concurrent curation edit between request and commit is still caught. */
   requireIncluded?: boolean;
+  /** MCP passes 'agent' so realtime events attribute the write correctly (see viaOf). */
+  via?: 'ui' | 'agent';
 }
 
 export async function linkSpecToSharedCore(
@@ -199,6 +203,9 @@ export async function linkSpecToSharedCore(
         }),
       );
 
+      // Linking replaces the node's logic with the shared text -- a content write.
+      const bumpedNode = await tx.node.update({ where: { id: nodeId }, data: { contentVersion: { increment: 1 } } });
+
       const revisionSnapshot: SpecRevisionSnapshot = {
         itemName: currentNode.itemName as unknown as Loc,
         itemType: currentNode.itemType,
@@ -218,8 +225,10 @@ export async function linkSpecToSharedCore(
         data: { nodeId, actorId: actor.id, data: revisionSnapshot as unknown as Prisma.InputJsonValue },
       });
 
+      await publishScreenChange(tx, existingNode.screenId, 'node.updated', { userId: actor.id, via: viaOf(options) }, [nodeId]);
+
       return {
-        node: toNodeDTO(currentNode),
+        node: toNodeDTO(bumpedNode),
         spec: toSpecDetailDTO({ ...updatedSpec, sharedSpec: { id: sharedSpecId, code: lockedSharedSpec.code, name: lockedSharedSpec.name } }),
       };
     });
@@ -238,7 +247,6 @@ export interface UnlinkSpecCoreData {
 }
 
 export async function unlinkSpecCore(actor: SessionUser, nodeId: string): Promise<ActionResult<UnlinkSpecCoreData>> {
-  void actor; // content doesn't change -- no SpecRevision to attribute
   try {
     const existingNode = await prisma.node.findUniqueOrThrow({ where: { id: nodeId }, select: { screenId: true } });
 
@@ -251,6 +259,7 @@ export async function unlinkSpecCore(actor: SessionUser, nodeId: string): Promis
       }
 
       const updatedSpec = await tx.spec.update({ where: { nodeId }, data: { sharedSpecId: null } });
+      await publishScreenChange(tx, existingNode.screenId, 'node.updated', { userId: actor.id, via: 'ui' }, [nodeId]);
       return { node: toNodeDTO(currentNode), spec: toSpecDetailDTO(updatedSpec) };
     });
 
@@ -323,6 +332,8 @@ export interface UpdateSharedSpecCoreOptions {
    * `SharedSpec.updatedAt` (ISO string, same value `SharedSpecDTO.updatedAt` already carries).
    */
   expectedSharedSpecVersion?: string;
+  /** MCP passes 'agent' so realtime events attribute the write correctly (see viaOf). */
+  via?: 'ui' | 'agent';
 }
 
 /**
@@ -471,6 +482,7 @@ export async function updateSharedSpecCore(
           // updateMany() doesn't return rows, and the repo convention (spec-items-core.ts's
           // setSpecScopeCore) is to snapshot the POST-update row -- a pre-update snapshot here
           // would be byte-identical to the PREVIOUS revision and render as "no changes".
+          await tx.node.updateMany({ where: { id: { in: nodeIds } }, data: { contentVersion: { increment: 1 } } });
           const updatedNodes = await tx.node.findMany({ where: { id: { in: nodeIds } } });
           const updatedSpecs = await tx.spec.findMany({ where: { nodeId: { in: nodeIds } } });
           const specByNodeId = new Map(updatedSpecs.map((sp) => [sp.nodeId, sp]));
@@ -496,6 +508,17 @@ export async function updateSharedSpecCore(
               return { nodeId: node.id, actorId: actor.id, data: snapshot as unknown as Prisma.InputJsonValue };
             }),
           });
+
+          // One event per consuming screen, carrying only that screen's nodes.
+          const nodeIdsByScreen = new Map<string, string[]>();
+          for (const c of consumers) {
+            const list = nodeIdsByScreen.get(c.node.screenId) ?? [];
+            list.push(c.nodeId);
+            nodeIdsByScreen.set(c.node.screenId, list);
+          }
+          for (const [screenId, ids] of nodeIdsByScreen) {
+            await publishScreenChange(tx, screenId, 'node.updated', { userId: actor.id, via: viaOf(options) }, ids);
+          }
         }
 
         return { sharedSpec: updatedSharedSpec, updatedNodeIds: consumers.map((c) => c.nodeId) };
@@ -782,6 +805,8 @@ async function bulkLinkNodesCore(
             }),
           );
 
+          await tx.node.update({ where: { id: node.id }, data: { contentVersion: { increment: 1 } } });
+
           const revisionSnapshot: SpecRevisionSnapshot = {
             itemName: node.itemName as unknown as Loc,
             itemType: node.itemType,
@@ -801,6 +826,16 @@ async function bulkLinkNodesCore(
             data: { nodeId: node.id, actorId: actor.id, data: revisionSnapshot as unknown as Prisma.InputJsonValue },
           });
           linkedNodeIds.push(node.id);
+        }
+
+        const nodeIdsByScreen = new Map<string, string[]>();
+        for (const n of nodes) {
+          const list = nodeIdsByScreen.get(n.screenId) ?? [];
+          list.push(n.id);
+          nodeIdsByScreen.set(n.screenId, list);
+        }
+        for (const [screenId, ids] of nodeIdsByScreen) {
+          await publishScreenChange(tx, screenId, 'node.updated', { userId: actor.id, via: 'ui' }, ids);
         }
 
         return { sharedSpec: target, linkedNodeIds };

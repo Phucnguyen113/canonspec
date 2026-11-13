@@ -52,6 +52,7 @@ const THREE_SECTIONS = Buffer.from(`<!doctype html>
 </body></html>
 `);
 const NO_SECTIONS = Buffer.from('<!doctype html><html><head><meta charset="utf-8"></head><body><p>Hello</p></body></html>');
+const ui = () => ({ userId: actorRef.current!.id, via: 'ui' as const });
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
 function element(pathText: string, tag: string, rect: HtmlRect, directText = ''): HtmlRawElement {
@@ -150,7 +151,7 @@ describe('createDesignsFromHtml', () => {
     const { screen, target } = await setup();
     const { render, calls } = fakeRender({ warnings: ['Could not load https://cdn.jsdelivr.net/x.css: timeout'] });
 
-    const result = await createDesignsFromHtml({ target, html: THREE_SECTIONS, fileName: 'shop.html', width: 390, sectionIndexes: [2, 0] }, { render });
+    const result = await createDesignsFromHtml({ actor: ui(), target, html: THREE_SECTIONS, fileName: 'shop.html', width: 390, sectionIndexes: [2, 0] }, { render });
 
     // The renderer gets the decoded file as analyzeHtml saw it, and the chosen sections in file order.
     expect(calls).toHaveLength(1);
@@ -189,9 +190,9 @@ describe('createDesignsFromHtml', () => {
   it('creates every section when none are chosen, after the screen’s existing designs', async () => {
     const { screen, target } = await setup();
     const { render } = fakeRender();
-    await createDesignsFromHtml({ target, html: NO_SECTIONS, fileName: null, width: 390, sectionIndexes: null }, { render });
+    await createDesignsFromHtml({ actor: ui(), target, html: NO_SECTIONS, fileName: null, width: 390, sectionIndexes: null }, { render });
 
-    const result = await createDesignsFromHtml({ target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: null }, { render });
+    const result = await createDesignsFromHtml({ actor: ui(), target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: null }, { render });
 
     expect(result.designs.map((d) => d.label)).toEqual(['Home', 'Cart', 'Design 3']);
     const orders = await prisma.design.findMany({ where: { screenId: screen.id }, orderBy: { order: 'asc' }, select: { label: true, order: true } });
@@ -208,7 +209,7 @@ describe('createDesignsFromHtml', () => {
     const { render, calls } = fakeRender();
     const html = Buffer.from('<!doctype html><body><section data-design="Phone" data-width="390"><p>a</p></section><section data-design="Desk"><p>b</p></section></body>');
 
-    const result = await createDesignsFromHtml({ target, html, fileName: null, width: 1024, sectionIndexes: null }, { render });
+    const result = await createDesignsFromHtml({ actor: ui(), target, html, fileName: null, width: 1024, sectionIndexes: null }, { render });
 
     expect(calls[0].requests.map((r) => r.width)).toEqual([390, 1024]);
     expect(result.designs.map((d) => d.width)).toEqual([780, 2048]);
@@ -220,7 +221,7 @@ describe('createDesignsFromHtml', () => {
       const { render, calls } = fakeRender();
       const html = Buffer.from('<!doctype html><html><head><title> Landing page </title></head><body><p>Hi</p></body></html>');
 
-      const result = await createDesignsFromHtml({ target, html, fileName: 'x.html', width: 390, sectionIndexes: [0] }, { render });
+      const result = await createDesignsFromHtml({ actor: ui(), target, html, fileName: 'x.html', width: 390, sectionIndexes: [0] }, { render });
 
       expect(calls[0].requests).toEqual([{ index: null, label: 'Landing page', width: 390 }]);
       expect(result.designs.map((d) => d.label)).toEqual(['Landing page']);
@@ -230,8 +231,8 @@ describe('createDesignsFromHtml', () => {
       const { target } = await setup();
       const { render } = fakeRender();
 
-      const named = await createDesignsFromHtml({ target, html: NO_SECTIONS, fileName: 'checkout-v2.html', width: 390, sectionIndexes: null }, { render });
-      const unnamed = await createDesignsFromHtml({ target, html: NO_SECTIONS, fileName: '  ', width: 390, sectionIndexes: null }, { render });
+      const named = await createDesignsFromHtml({ actor: ui(), target, html: NO_SECTIONS, fileName: 'checkout-v2.html', width: 390, sectionIndexes: null }, { render });
+      const unnamed = await createDesignsFromHtml({ actor: ui(), target, html: NO_SECTIONS, fileName: '  ', width: 390, sectionIndexes: null }, { render });
 
       expect(named.designs[0].label).toBe('checkout-v2');
       expect(unnamed.designs[0].label).toBe('HTML design');
@@ -242,7 +243,7 @@ describe('createDesignsFromHtml', () => {
     const { screen, target } = await setup();
     const { render } = fakeRender({ elements: () => [] });
 
-    const result = await createDesignsFromHtml({ target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: [1] }, { render });
+    const result = await createDesignsFromHtml({ actor: ui(), target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: [1] }, { render });
 
     expect(result.designs).toMatchObject([{ label: 'Cart', candidateCount: 0 }]);
     expect(result.warnings.some((w) => w.includes('Cart') && w.includes('anchor by dragging a box'))).toBe(true);
@@ -258,7 +259,7 @@ describe('createDesignsFromHtml', () => {
     });
     const html = Buffer.from('<!doctype html><body><section data-design="A"><p>a</p></section><section data-design="A"><p>b</p></section></body>');
 
-    const result = await createDesignsFromHtml({ target, html, fileName: null, width: 390, sectionIndexes: [0] }, { render });
+    const result = await createDesignsFromHtml({ actor: ui(), target, html, fileName: null, width: 390, sectionIndexes: [0] }, { render });
 
     expect(result.warnings.some((w) => w.includes('2 sections share the label "A"'))).toBe(true);
     expect(result.warnings.some((w) => w.includes('"Widget"'))).toBe(true);
@@ -270,7 +271,7 @@ describe('createDesignsFromHtml', () => {
       const { render, calls } = fakeRender();
       const html = Buffer.from('<!doctype html><body><section data-design="A"><script src="https://evil.example/x.js"></script><p>a</p></section></body>');
 
-      const error = await rejection(createDesignsFromHtml({ target, html, fileName: null, width: 390, sectionIndexes: null }, { render }));
+      const error = await rejection(createDesignsFromHtml({ actor: ui(), target, html, fileName: null, width: 390, sectionIndexes: null }, { render }));
 
       expect(error).toBeInstanceOf(IngestError);
       expect(error).toMatchObject({ code: 'html_rejected' });
@@ -283,7 +284,7 @@ describe('createDesignsFromHtml', () => {
       const { screen, target } = await setup('approved');
       const { render, calls } = fakeRender();
 
-      const error = await rejection(createDesignsFromHtml({ target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: null }, { render }));
+      const error = await rejection(createDesignsFromHtml({ actor: ui(), target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: null }, { render }));
 
       expect(error).toBeInstanceOf(ScreenLockedError);
       expect(calls).toHaveLength(0);
@@ -298,7 +299,7 @@ describe('createDesignsFromHtml', () => {
       const { screen, target } = await setup();
       const { render, calls } = fakeRender();
 
-      const error = await rejection(createDesignsFromHtml({ target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes }, { render }));
+      const error = await rejection(createDesignsFromHtml({ actor: ui(), target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes }, { render }));
 
       expect(error).toMatchObject({ code: 'html_rejected' });
       expect(calls).toHaveLength(0);
@@ -309,7 +310,7 @@ describe('createDesignsFromHtml', () => {
       const { screen, target } = await setup();
       const { render, calls } = fakeRender();
 
-      const error = await rejection(createDesignsFromHtml({ target, html: THREE_SECTIONS, fileName: null, width, sectionIndexes: null }, { render }));
+      const error = await rejection(createDesignsFromHtml({ actor: ui(), target, html: THREE_SECTIONS, fileName: null, width, sectionIndexes: null }, { render }));
 
       expect(error).toMatchObject({ code: 'html_rejected' });
       expect(calls).toHaveLength(0);
@@ -324,7 +325,7 @@ describe('createDesignsFromHtml', () => {
         throws: (requests) => new IngestError('section_empty', `Section "${requests[1].label}" renders to nothing.`, [requests[1].label]),
       });
 
-      const error = await rejection(createDesignsFromHtml({ target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: null }, { render }));
+      const error = await rejection(createDesignsFromHtml({ actor: ui(), target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: null }, { render }));
 
       expect(error).toMatchObject({ code: 'section_empty', details: ['Cart'] });
       expect(calls).toHaveLength(1);
@@ -335,7 +336,7 @@ describe('createDesignsFromHtml', () => {
       const { screen, target } = await setup();
       const { render } = fakeRender({ pngSkew: 3 });
 
-      const error = await rejection(createDesignsFromHtml({ target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: null }, { render }));
+      const error = await rejection(createDesignsFromHtml({ actor: ui(), target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: null }, { render }));
 
       expect(error).toMatchObject({ code: 'html_rejected' });
       await expectNothingCreated(screen.id);
@@ -345,7 +346,7 @@ describe('createDesignsFromHtml', () => {
       const { target } = await setup();
       const { render } = fakeRender({ pngSkew: 2 });
 
-      const result = await createDesignsFromHtml({ target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: [0] }, { render });
+      const result = await createDesignsFromHtml({ actor: ui(), target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: [0] }, { render });
 
       expect(result.designs[0].width).toBe(782);
     });
@@ -355,7 +356,7 @@ describe('createDesignsFromHtml', () => {
       // The screen gets approved while the render runs: the pre-check passed, the in-transaction one refuses.
       const { render } = fakeRender({ before: () => prisma.screen.update({ where: { id: screen.id }, data: { status: 'approved' } }).then(() => {}) });
 
-      const error = await rejection(createDesignsFromHtml({ target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: null }, { render }));
+      const error = await rejection(createDesignsFromHtml({ actor: ui(), target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: null }, { render }));
 
       expect(error).toBeInstanceOf(ScreenLockedError);
       await expectNothingCreated(screen.id);
@@ -363,10 +364,10 @@ describe('createDesignsFromHtml', () => {
 
     it('a transaction failure keeps an HTML file that other designs already use', async () => {
       const { screen, target } = await setup();
-      const first = await createDesignsFromHtml({ target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: [0] }, fakeRender());
+      const first = await createDesignsFromHtml({ actor: ui(), target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: [0] }, fakeRender());
       const { render } = fakeRender({ before: () => prisma.screen.update({ where: { id: screen.id }, data: { status: 'approved' } }).then(() => {}) });
 
-      await rejection(createDesignsFromHtml({ target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: null }, { render }));
+      await rejection(createDesignsFromHtml({ actor: ui(), target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: null }, { render }));
 
       expect(await filesIn(screen.id)).toEqual([`${first.designs[0].id}.png`, `html/${sha256(THREE_SECTIONS)}.html`].sort());
     });
@@ -377,7 +378,7 @@ describe('createDesignsFromHtml', () => {
     const { render } = fakeRender();
 
     const result = await createDesignsFromHtml(
-      { target: { kind: 'new', projectId: project.id, code: 'NEW-1', name: 'New' }, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: [1] },
+      { actor: ui(), target: { kind: 'new', projectId: project.id, code: 'NEW-1', name: 'New' }, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: [1] },
       { render },
     );
 
@@ -390,7 +391,7 @@ describe('createDesignsFromHtml', () => {
 describe('the stored HTML source', () => {
   it('is stored once per content and removed with the last design that points at it', async () => {
     const { screen, target } = await setup();
-    const input = { target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: [0, 1] };
+    const input = { actor: ui(), target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: [0, 1] };
     const htmlFile = `html/${sha256(THREE_SECTIONS)}.html`;
     const htmlFiles = async () => (await filesIn(screen.id)).filter((f) => f.startsWith('html/'));
 
@@ -412,8 +413,8 @@ describe('the stored HTML source', () => {
   it('counts only the designs of the same screen', async () => {
     const a = await setup();
     const b = await setup();
-    const one = await createDesignsFromHtml({ target: a.target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: [0] }, fakeRender());
-    await createDesignsFromHtml({ target: b.target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: [0] }, fakeRender());
+    const one = await createDesignsFromHtml({ actor: ui(), target: a.target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: [0] }, fakeRender());
+    await createDesignsFromHtml({ actor: ui(), target: b.target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: [0] }, fakeRender());
 
     expect(await deleteDesign(one.designs[0].id)).toMatchObject({ success: true });
 

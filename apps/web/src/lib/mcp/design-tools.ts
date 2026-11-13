@@ -93,6 +93,7 @@ export async function createDesignFromHtmlTool(actor: SessionUser, input: Create
 
   try {
     const result = await createDesignsFromHtml({
+      actor: { userId: actor.id, via: 'agent' },
       target: { kind: 'existing', screenId: input.screenId },
       html: bytes,
       fileName: null,

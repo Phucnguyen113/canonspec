@@ -55,7 +55,7 @@ export const resyncDesign = withUsage('resyncDesign', async (designId: string): 
     const prepared = prepareFrame(frame);
     const image = await getImage(design.figmaFileKey, frame.id, token, IMAGE_SCALE);
 
-    const result = await resyncDesignFromFrame({ designId, prepared, image, hashes: null });
+    const result = await resyncDesignFromFrame({ actor: { userId, via: 'ui' }, designId, prepared, image, hashes: null });
 
     revalidatePath('/', 'layout');
     return {

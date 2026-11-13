@@ -13,12 +13,16 @@ import {
 } from '@screen-spec/shared';
 import { Prisma } from '@/generated/prisma/client';
 import { prisma } from '@/lib/prisma';
+import { publishScreenEvent } from '@/lib/realtime/publish';
+import type { ActorRef } from '@/lib/realtime/protocol';
 import { assertScreenEditable } from '@/lib/screen-editable';
 import { uploadsRoot } from '@/lib/uploads';
 import { IngestError } from './errors';
 import { candidateRows, type PreparedFrame } from './prepare';
 
 export interface ResyncDesignInput {
+  /** Who is resyncing; attributed on the realtime events. */
+  actor: ActorRef;
   designId: string;
   prepared: PreparedFrame;
   image: Buffer;
@@ -47,7 +51,7 @@ function advisoryLockKeys(designId: string): [number, number] {
 }
 
 export async function resyncDesignFromFrame(input: ResyncDesignInput): Promise<ResyncDesignResult> {
-  const { designId, prepared, image, hashes, expectedPoolVersion } = input;
+  const { designId, prepared, image, hashes, expectedPoolVersion, actor } = input;
   const { frame, candidates } = prepared;
 
   const design = await prisma.design.findUniqueOrThrow({ where: { id: designId }, include: { figmaSnapshot: true } });
@@ -153,7 +157,17 @@ export async function resyncDesignFromFrame(input: ResyncDesignInput): Promise<R
           visualHash: hashes?.visual ?? null,
         },
       });
-      await tx.design.update({ where: { id: designId }, data: { width: prepared.width, height: prepared.height } });
+      const { screen } = await tx.design.update({
+        where: { id: designId },
+        data: { width: prepared.width, height: prepared.height },
+        select: { screen: { select: { projectId: true } } },
+      });
+      await publishScreenEvent(tx, { projectId: screen.projectId, screenId: design.screenId, kind: 'design.changed', actor });
+      // Anchors move on a resync (bbox rewrite, rematch, stale): the board must refetch them, and
+      // there can be hundreds, so no node list -- just the bulk signal.
+      if (bboxUpdated + rematchedToSuggested + staleIds.length > 0) {
+        await publishScreenEvent(tx, { projectId: screen.projectId, screenId: design.screenId, kind: 'nodes.bulk', actor });
+      }
 
       return { bboxUpdated, rematchedToSuggested, stale: staleIds.length, checkedAt };
     }, { timeout: 20_000 });

@@ -30,8 +30,11 @@ import { registerNarrativeReadTools, registerNarrativeWriteTools, renderScreenFl
 import { makeToolGuard, type ToolGuard } from '@/lib/mcp/tool-guard';
 import { businessError } from '@/lib/mcp/write-guards';
 import { mcpAuthorize } from '@/lib/mcp/authorize';
+import { resolveScreenRef, screenRefInputShape } from '@/lib/mcp/screen-ref';
+import { recordScreenSnapshot } from '@/lib/agent-spec/snapshots';
 import { accessibleProjectIds, projectWhere } from '@/lib/project-access';
 import { registerWriteTools } from '@/lib/mcp/write-tools';
+import { registerDiffTools } from '@/lib/mcp/diff-tools';
 import { registerAcTools } from '@/lib/mcp/ac-tools';
 import { registerDesignTools } from '@/lib/mcp/design-tools';
 import { acSummaryForScreen } from '@/lib/ac/ac-read-core';
@@ -42,6 +45,8 @@ import {
   buildDesignOverlaySvg,
   buildItemUrl,
   renderAgentSpecMarkdown,
+  resolveAgentSpecView,
+  toOutlineItem,
   collapseToPreview,
   itemLinkTarget,
   locTextOrAny,
@@ -147,8 +152,8 @@ function registerListScreens(server: McpServer, guard: ToolGuard, actor: Session
       title: 'List screens in a project',
       description:
         'Lists every screen in a project. `id` is the opaque database id -- pass it as ' +
-        '`screenDbId` to get_screen_spec (NOT `screenCode`, which is only a display code, ' +
-        "unique within the project, never a lookup key). This tool does not return design ids.",
+        '`screenDbId` to get_screen_spec, or pass `screenCode` there instead (unique within the project). ' +
+        "This tool does not return design ids.",
       inputSchema: listScreensInputSchema,
       outputSchema: listScreensOutputSchema,
     },
@@ -220,7 +225,19 @@ const localeSchema = z.string();
 const formatSchema = z.enum(['markdown', 'json']);
 
 const getScreenSpecInputSchema = z.object({
-  screenDbId: idSchema.describe('A screen id from list_screens[].id.'),
+  ...screenRefInputShape,
+  outline: z
+    .boolean()
+    .optional()
+    .describe('true = only the outline: every item without spec/bbox/references, plus `hasSpec`. Combine with sections/items to outline a part.'),
+  sections: z
+    .array(z.string())
+    .optional()
+    .describe('Only the items of these sections (section id or code). Unioned with `items`.'),
+  items: z
+    .array(z.union([z.number().int(), z.string()]))
+    .optional()
+    .describe('Only these items (badge number, rule code like `BR-3`, or node id). Unioned with `sections`.'),
   locale: localeSchema
     .optional()
     .describe(
@@ -252,7 +269,7 @@ const agentSpecJsonSpecSchema = z.object({
 // anchor into a whole-screen tool failure under the server's + client's strict structuredContent
 // validation. bbox is emitted only alongside designId (one-directional: bbox ⇒ designId).
 const agentSpecBboxSchema = z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() });
-const agentSpecJsonItemSchema = z.object({
+export const agentSpecJsonItemSchema = z.object({
   id: z.string(),
   badge: z.number(),
   ruleCode: z.string().optional(),
@@ -270,6 +287,8 @@ const agentSpecJsonItemSchema = z.object({
   spec: agentSpecJsonSpecSchema.optional(),
   bbox: agentSpecBboxSchema.optional(),
   url: z.string().optional(),
+  // Outline view only: whether the item has a spec body (the body itself is omitted there).
+  hasSpec: z.boolean().optional(),
   references: z
     .array(z.object({ key: z.string(), label: z.string(), broken: z.boolean().optional(), viaShared: z.string().optional() }))
     .optional(),
@@ -309,6 +328,11 @@ const getScreenSpecOutputSchema = z.object({
   designs: z.array(agentSpecDesignSchema),
   sections: z.array(agentSpecJsonSectionSchema),
   items: z.array(agentSpecJsonItemSchema),
+  // Always sent. Optional in the schema, but the output schema forbids unknown fields, so a client
+  // holding the older tool list must reconnect / refetch it before calling this tool.
+  view: z
+    .object({ partial: z.boolean(), outline: z.boolean(), shownItems: z.number(), totalItems: z.number() })
+    .optional(),
   counts: z.object({
     total: z.number(),
     confirmed: z.number(),
@@ -334,13 +358,16 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
     {
       title: 'Get a screen\'s spec',
       description:
-        'Returns the full spec for one screen (plus an `acceptanceCriteria` summary: `total`, `suggested`, `uncoveredRules`; list the criteria with list_acceptance_criteria): every `include=true` item regardless of anchor ' +
+        'Returns the spec for one screen -- pass `screenDbId` (from list_screens[].id) OR `screenCode` (the screen code, e.g. from a ticket; add `projectId` if the code exists in several projects). ' +
+        'For a screen with many items, call with `outline: true` first, then fetch what you need with `sections` / `items` (badge or node id). ' +
+        '`contentFingerprint` and `counts` always describe the whole screen, and `view` says how much of it you got. ' +
+        'Without those options it returns the full spec (plus an `acceptanceCriteria` summary: `total`, `suggested`, `uncoveredRules`; list the criteria with list_acceptance_criteria): every `include=true` item regardless of anchor ' +
         "state (unanchored, auto-matched, stale, or confirmed), with a confidence label instead " +
         'of exclusion. Items marked `specScope: "screen"` are business logic: they belong to the ' +
         'whole screen, have no place on the design, and are NOT unfinished work -- do not try to ' +
         'anchor one. `screen.status` and `screen.writable` tell you upfront whether this screen ' +
         'accepts writes -- `writable: false` once `status` is `"approved"` -- so a write is never ' +
-        'the first place you learn a screen is locked. `screenDbId` comes from list_screens[].id. `format: "markdown"` (default) ' +
+        'the first place you learn a screen is locked. `format: "markdown"` (default) ' +
         'returns human-readable prose; `format: "json"` returns the same content structured. ' +
         'The response always carries `designs[].id` -- pass one to get_design_image to see the ' +
         'design background. Anchored items (those with a `designId`) also carry `bbox` -- ' +
@@ -366,10 +393,13 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
     },
     async (input) =>
       guard('get_screen_spec', input, async () => {
-        const gate = await mcpAuthorize(actor, { screenId: input.screenDbId }, [], 'unknown screen id');
+        const ref = await resolveScreenRef(actor, input);
+        if (!ref.ok) return ref.result;
+        const screenDbId = ref.screenDbId;
+        const gate = await mcpAuthorize(actor, { screenId: screenDbId }, [], 'unknown screen id');
         if (!gate.ok) return gate.result;
 
-        const { screenDbId, locale, format } = input;
+        const { locale, format } = input;
         // Named `agentInput`, not `input` -- this scope's `input` is now the tool's own
         // arguments (captured above for `guard`); shadowing it with a same-named `const` would
         // put every read of the outer `input` above this line into the temporal dead zone.
@@ -380,6 +410,11 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
         if (!language.ok) return businessError(language.error);
         const resolvedLocale = language.language;
         const resolvedFormat = format ?? 'markdown';
+        const viewResult = resolveAgentSpecView(agentInput, { outline: input.outline, sections: input.sections, items: input.items }, resolvedLocale);
+        if (!viewResult.ok) return businessError(viewResult.error);
+        const view = viewResult.view;
+        // Fire-and-forget: remember what the agent was shown so diff_screen_spec can compare later.
+        void recordScreenSnapshot(prisma, agentInput).catch((e) => console.error('[get_screen_spec] snapshot', e));
         const json = buildAgentSpecJson(agentInput, resolvedLocale);
 
         // Added after buildAgentSpecJson on purpose: the fingerprint is already computed from
@@ -415,17 +450,20 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
             name: locTextOrAny(r.name, agentInput.project.primaryLanguage),
           })),
         };
+        const fullItems = json.items.map((item) => {
+          const refs = itemRefs[item.id];
+          return {
+            ...item,
+            url: itemUrls[item.id],
+            ...(refs?.references.length ? { references: refs.references } : {}),
+            ...(refs?.referencedBy.length ? { referencedBy: refs.referencedBy } : {}),
+          };
+        });
+        const shown = view.itemIds ? fullItems.filter((item) => view.itemIds!.has(item.id)) : fullItems;
         const structuredContent = {
           ...json,
-          items: json.items.map((item) => {
-            const refs = itemRefs[item.id];
-            return {
-              ...item,
-              url: itemUrls[item.id],
-              ...(refs?.references.length ? { references: refs.references } : {}),
-              ...(refs?.referencedBy.length ? { referencedBy: refs.referencedBy } : {}),
-            };
-          }),
+          items: view.outline ? shown.map(toOutlineItem) : shown,
+          view: { partial: view.itemIds !== null, outline: view.outline, shownItems: shown.length, totalItems: fullItems.length },
           flows,
           acceptanceCriteria,
         };
@@ -434,7 +472,7 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
         const text =
           resolvedFormat === 'json'
             ? JSON.stringify(structuredContent)
-            : renderAgentSpecMarkdown(agentInput, resolvedLocale, { itemUrls, itemRefs }) + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + `\n\nTiêu chí nghiệm thu: ${acceptanceCriteria.total} (${acceptanceCriteria.suggested} chờ xác nhận) — dùng \`list_acceptance_criteria\``;
+            : renderAgentSpecMarkdown(agentInput, resolvedLocale, { itemUrls, itemRefs, view }) + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + `\n\nTiêu chí nghiệm thu: ${acceptanceCriteria.total} (${acceptanceCriteria.suggested} chờ xác nhận) — dùng \`list_acceptance_criteria\``;
 
         return {
           content: [{ type: 'text', text }],
@@ -1193,6 +1231,7 @@ export function registerMcpTools(server: McpServer, actor: SessionUser): void {
   registerListProjects(server, guard, actor);
   registerListScreens(server, guard, actor);
   registerGetScreenSpec(server, guard, actor);
+  registerDiffTools(server, guard, actor);
   registerGetDesignImage(server, guard, actor);
   registerGetDesignImageAnnotated(server, guard, actor);
   registerListNodeComments(server, guard, actor);

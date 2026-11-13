@@ -34,6 +34,7 @@ describe('createDesignsFromHtml (real renderer)', () => {
     const screen = await createTestScreen(project.id);
 
     const result = await createDesignsFromHtml({
+      actor: { userId: 'render-test-user', via: 'ui' },
       target: { kind: 'existing', screenId: screen.id },
       html,
       fileName: 'render-tailwind.html',

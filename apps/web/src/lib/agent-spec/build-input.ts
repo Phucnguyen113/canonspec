@@ -7,6 +7,7 @@
 // here, not an error.
 import 'server-only';
 import { createHash } from 'node:crypto';
+import { recordScreenSnapshot } from './snapshots';
 import { prisma, type PrismaClientExtended, type PrismaTx } from '@/lib/prisma';
 import {
   canonicalizeAgentSpecInput,
@@ -19,7 +20,7 @@ import {
 // Accepts either the app's default singleton or a `$transaction` callback's tx client --
 // write tools (write-tools plan, phase 1) need to compute the fingerprint INSIDE the same
 // locked transaction that later mutates the row, so the tx client must see its own writes.
-type PrismaClientOrTx = PrismaTx | PrismaClientExtended;
+export type PrismaClientOrTx = PrismaTx | PrismaClientExtended;
 
 /**
  * Builds the full agent-facing spec input for one screen, or `null` if the screen id does not
@@ -162,11 +163,24 @@ export async function buildAgentSpecInput(screenId: string, client: PrismaClient
  * as `buildAgentSpecInput` -- write-tools plan's fingerprint gate calls this twice inside one
  * locked transaction: once against the caller's `expectedFingerprint` before mutating, once
  * again (tx client, so it sees its own writes) to return `newFingerprint`, both before commit.
- * Never call this after the transaction commits -- the lock is released by then and a
- * concurrent writer could make the result describe state the caller never actually read.
+ * Don't call it after a commit when the result must describe what the caller read -- the lock
+ * is released by then and a concurrent writer could change the state. (createScreenCore builds
+ * its own input after commit for that reason only because a brand-new screen has no other
+ * writers yet, and records the snapshot itself, best-effort.)
+ *
+ * `opts.record` also stores a snapshot of the returned fingerprint's content, through `client`:
+ * inside a transaction a recording failure rolls the transaction back. Only the gate's
+ * post-mutate call passes it.
  */
-export async function screenFingerprint(screenId: string, client: PrismaClientOrTx = prisma): Promise<string | null> {
+export async function screenFingerprint(
+  screenId: string,
+  client: PrismaClientOrTx = prisma,
+  opts: { record?: boolean } = {},
+): Promise<string | null> {
   const input = await buildAgentSpecInput(screenId, client);
+  // Every fingerprint handed to an agent gets a stored snapshot to diff from later; recorded
+  // from the SAME input whose fingerprint is returned, so the two can never disagree.
+  if (input && opts.record) await recordScreenSnapshot(client, input);
   return input?.contentFingerprint ?? null;
 }
 

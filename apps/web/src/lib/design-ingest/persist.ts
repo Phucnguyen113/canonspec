@@ -8,6 +8,8 @@ import { link, mkdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { DesignSource, ExtractedNode, FrameHashes } from '@screen-spec/shared';
 import { prisma, type PrismaTx } from '@/lib/prisma';
+import { publishScreenEvent } from '@/lib/realtime/publish';
+import type { ActorRef } from '@/lib/realtime/protocol';
 import { assertScreenEditable, ScreenLockedError } from '@/lib/screen-editable';
 import { IngestError } from './errors';
 import { candidateRows } from './prepare';
@@ -88,13 +90,17 @@ export async function resolveTarget(target: CreateDesignTarget): Promise<{ scree
   return { screenId: randomUUID(), isNew: true };
 }
 
-/** In-transaction half of resolveTarget: lock check for an existing screen, create for a new one. */
-export async function prepareScreenInTx(tx: PrismaTx, target: CreateDesignTarget, screenId: string): Promise<void> {
+/** In-transaction half of resolveTarget: lock check for an existing screen, create (and announce)
+ * a new one. Returns the screen's project for the caller's own realtime events. */
+export async function prepareScreenInTx(tx: PrismaTx, target: CreateDesignTarget, screenId: string, actor: ActorRef): Promise<{ projectId: string }> {
   if (target.kind === 'existing') {
     await assertScreenEditable(tx, screenId);
-  } else {
-    await tx.screen.create({ data: { id: screenId, projectId: target.projectId, screenId: target.code, name: target.name } });
+    const { projectId } = await tx.screen.findUniqueOrThrow({ where: { id: screenId }, select: { projectId: true } });
+    return { projectId };
   }
+  await tx.screen.create({ data: { id: screenId, projectId: target.projectId, screenId: target.code, name: target.name } });
+  await publishScreenEvent(tx, { projectId: target.projectId, screenId, kind: 'screen.changed', actor });
+  return { projectId: target.projectId };
 }
 
 export interface StagedFile {

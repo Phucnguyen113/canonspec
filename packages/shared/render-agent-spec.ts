@@ -14,15 +14,16 @@
 // no `include` field on purpose -- every item passed in is rendered. Phase 3's builder maps
 // only `include=true` rows before calling in here.
 //
-// Token bloat on large screens (100+ items) is a known, deferred trade-off: the markdown
-// header reports total/per-anchor-state counts so an agent can judge scope before reading
-// further, but per-section filtering is explicitly out of scope until real usage shows it's
-// needed (YAGNI) -- do not add a filter parameter speculatively.
+// Token bloat on large screens (100+ items): the markdown header reports total/per-anchor-state
+// counts so an agent can judge scope before reading further, and the optional `view` option
+// (agent-spec-view.ts) narrows what is rendered to an outline and/or a subset of items/sections.
+// A view only narrows WHAT is shown; counts, header and fingerprint describe the whole screen.
 import type { LocMap } from './loc-access';
 import type { BBoxPercent, Loc, SpecDetail, SpecSection } from './specbundle.schema';
 import { itemCodeLabel } from './item-code';
 import { backlinksOf, referencesOf, type SpecGraph } from './spec-graph';
 import { refKey } from './spec-ref';
+import type { AgentSpecView } from './agent-spec-view';
 
 // Tham chiếu spec, as an agent reads them (2026-09-30-spec-references). Added by the MCP layer
 // AFTER the fingerprint -- `referencedBy` depends on OTHER screens' content, and letting it into
@@ -426,19 +427,29 @@ function renderItemMarkdown(
   return lines;
 }
 
+function renderOutlineLine(item: AgentSpecItem, locale: string, fallbackOrder: readonly string[], url: string | undefined): string {
+  const code = itemCodeLabel({ specScope: item.specScope ?? 'node', badge: item.badge, ruleNumber: item.ruleNumber });
+  const name = annotate(resolveLoc(item.name, locale, '(untitled)', fallbackOrder));
+  return `- ${code} ${item.itemType} — ${name} · anchor ${item.anchorStatus} · status ${item.status} · spec ${item.spec ? 'yes' : 'no'}${url ? ` · ${url}` : ''}`;
+}
+
 export function renderAgentSpecMarkdown(
   input: AgentSpecInput,
   locale: string,
-  options: { itemUrls?: Record<string, string>; itemRefs?: Record<string, AgentItemRefs> } = {},
+  options: { itemUrls?: Record<string, string>; itemRefs?: Record<string, AgentItemRefs>; view?: AgentSpecView } = {},
 ): string {
   const canon = canonicalizeAgentSpecInput(input);
+  const view = options.view;
+  // Counts and header always describe the whole screen; only the rendered items are narrowed.
+  const filterIds = view?.itemIds ?? null;
+  const shownItems = filterIds ? canon.items.filter((i) => filterIds.has(i.id)) : canon.items;
   const designsById = new Map(canon.designs.map((d) => [d.id, d]));
   const counts = countByAnchorState(canon.items);
   const suggestedSnapshotPath = suggestedSnapshotPathFor(canon);
 
   const bySection = new Map<string, AgentSpecItem[]>();
   const sectionless: AgentSpecItem[] = [];
-  for (const item of canon.items) {
+  for (const item of shownItems) {
     if (item.sectionId) {
       const bucket = bySection.get(item.sectionId);
       if (bucket) bucket.push(item);
@@ -449,6 +460,16 @@ export function renderAgentSpecMarkdown(
   }
 
   const lines: string[] = [];
+  const renderItems = (items: AgentSpecItem[]) => {
+    for (const item of items) {
+      if (view?.outline) {
+        lines.push(renderOutlineLine(item, locale, input.project.languages, options.itemUrls?.[item.id]));
+        continue;
+      }
+      lines.push(...renderItemMarkdown(item, locale, designsById, input.project.languages, options.itemUrls?.[item.id], options.itemRefs?.[item.id]));
+    }
+    if (view?.outline) lines.push('');
+  };
   lines.push(`# ${canon.screen.name} (\`${canon.screen.screenCode}\`)`);
   lines.push('');
   lines.push(`- Project: ${canon.project.name} (\`${canon.project.id}\`)`);
@@ -466,6 +487,8 @@ export function renderAgentSpecMarkdown(
   lines.push(
     `- Items: ${counts.total} total — ${counts.confirmed} confirmed, ${counts.suggested} suggested, ${counts.stale} stale, ${counts.none} unanchored, ${counts.unspecified} unspecified`,
   );
+  if (view?.outline) lines.push(`- View: outline — ${shownItems.length} of ${counts.total} items`);
+  else if (filterIds) lines.push(`- View: partial — showing ${shownItems.length} of ${counts.total} items`);
   lines.push('');
 
   if (canon.designs.length > 0) {
@@ -483,20 +506,18 @@ export function renderAgentSpecMarkdown(
   lines.push('');
 
   for (const section of canon.sections) {
+    const sectionItems = bySection.get(section.id) ?? [];
+    if (filterIds && sectionItems.length === 0) continue;
     const sectionName = annotate(resolveLoc(section.name, locale, '(untitled section)', input.project.languages));
     lines.push(`## ${sectionName}`);
     lines.push('');
-    for (const item of bySection.get(section.id) ?? []) {
-      lines.push(...renderItemMarkdown(item, locale, designsById, input.project.languages, options.itemUrls?.[item.id], options.itemRefs?.[item.id]));
-    }
+    renderItems(sectionItems);
   }
 
   if (sectionless.length > 0) {
     lines.push('## (No section)');
     lines.push('');
-    for (const item of sectionless) {
-      lines.push(...renderItemMarkdown(item, locale, designsById, input.project.languages, options.itemUrls?.[item.id], options.itemRefs?.[item.id]));
-    }
+    renderItems(sectionless);
   }
 
   // Trailing newline convention for text files; trim any accumulated double-blank at the end

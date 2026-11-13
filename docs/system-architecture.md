@@ -463,7 +463,7 @@ interface SpecBundle {
 - Project ids: `list_projects().projects[].id`
 - Screen ids: `list_screens({projectId}).screens[].id`
 - Design ids: `get_screen_spec({screenDbId}).designs[].id`
-- `screenCode` (e.g., `"SCREEN_001"`) is **display/filename-only**, never a lookup key anywhere.
+- `screenCode` (e.g., `"SCREEN_001"`) is a display/filename value, not an id. `get_screen_spec` and `diff_screen_spec` accept it (with `projectId`) as a convenience lookup; every other tool still takes opaque ids.
 
 **Error handling:** All business failures (unknown id, missing image) return a tool result with `isError: true` and a short clean message — never a stack trace, database error, or file path.
 

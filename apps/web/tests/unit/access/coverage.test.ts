@@ -108,9 +108,9 @@ function scan(): { actions: number; tools: number; unguarded: string[] } {
     }
   }
 
-  // MCP tools: each `server.registerTool('name'` chunk across the seven registrar files.
+  // MCP tools: each `server.registerTool('name'` chunk across the eight registrar files.
   // create_design_from_html's body (createDesignFromHtmlTool) lives beside its registration and runs mcpAuthorize first.
-  const mcp = ['lib/mcp/tools.ts', 'lib/mcp/write-tools.ts', 'lib/mcp/search-tools.ts', 'lib/mcp/related-tools.ts', 'lib/mcp/narrative-tools.ts', 'lib/mcp/ac-tools.ts', 'lib/mcp/design-tools.ts'].map(read).join('\n');
+  const mcp = ['lib/mcp/tools.ts', 'lib/mcp/write-tools.ts', 'lib/mcp/search-tools.ts', 'lib/mcp/related-tools.ts', 'lib/mcp/narrative-tools.ts', 'lib/mcp/ac-tools.ts', 'lib/mcp/diff-tools.ts', 'lib/mcp/design-tools.ts'].map(read).join('\n');
   for (const chunk of mcp.split(/(?=server\.registerTool\()/).slice(1)) {
     const name = /server\.registerTool\(\s*'([a-z0-9_]+)'/.exec(chunk)![1];
     const body = toolChunkEnd(chunk);
@@ -179,8 +179,8 @@ describe('per-project access coverage', () => {
     expect(multi).toEqual([]);
   });
 
-  it('MCP tools are registered only in the seven scanned registrar files', () => {
-    const registrars = ['tools.ts', 'write-tools.ts', 'search-tools.ts', 'related-tools.ts', 'narrative-tools.ts', 'ac-tools.ts', 'design-tools.ts'];
+  it('MCP tools are registered only in the eight scanned registrar files', () => {
+    const registrars = ['tools.ts', 'write-tools.ts', 'search-tools.ts', 'related-tools.ts', 'narrative-tools.ts', 'ac-tools.ts', 'diff-tools.ts', 'design-tools.ts'];
     const stray = allFiles(path.join(SRC, 'lib/mcp')).filter(
       (f) => !registrars.includes(f) && readFileSync(path.join(SRC, 'lib/mcp', f), 'utf8').includes('server.registerTool('),
     );

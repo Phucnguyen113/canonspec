@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto';
 import type { FrameHashes } from '@screen-spec/shared';
 import { Prisma } from '@/generated/prisma/client';
 import { prisma } from '@/lib/prisma';
+import { publishScreenEvent } from '@/lib/realtime/publish';
+import type { ActorRef } from '@/lib/realtime/protocol';
 import { designImagePath } from '@/lib/uploads';
 import { IngestError } from './errors';
 import {
@@ -19,6 +21,8 @@ import {
 import type { PreparedFrame } from './prepare';
 
 export interface CreateDesignInput {
+  /** Who is importing; attributed on the realtime events. */
+  actor: ActorRef;
   target: CreateDesignTarget;
   fileKey: string;
   prepared: PreparedFrame;
@@ -57,7 +61,7 @@ export async function createDesignFromFrame(input: CreateDesignInput): Promise<C
   const designId = randomUUID();
   try {
     await writeFilesThenTransact([{ path: designImagePath(screenId, designId), data: image }], async (tx) => {
-      await prepareScreenInTx(tx, target, screenId);
+      const { projectId } = await prepareScreenInTx(tx, target, screenId, input.actor);
       await insertDesignWithPool(tx, {
         designId,
         screenId,
@@ -70,6 +74,7 @@ export async function createDesignFromFrame(input: CreateDesignInput): Promise<C
         height: prepared.height,
         candidates: prepared.candidates,
       });
+      await publishScreenEvent(tx, { projectId, screenId, kind: 'design.changed', actor: input.actor });
     });
   } catch (err) {
     // Design @@unique([screenId, figmaFileKey, figmaNodeId]) / Screen @@unique([projectId, screenId])

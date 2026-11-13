@@ -14,8 +14,10 @@ import { NODE_STATUSES, toNodeDTO, toSpecDetailDTO, type NodeDTO, type NodeStatu
 import { ITEM_TYPES, findPlainRuleCodes, locHasText, mergeLoc, specLanguageLabel, type ItemType, type Loc, type SpecRevisionSnapshot, type LocMap, type PlainRuleCodeHit } from '@screen-spec/shared';
 import { primaryLanguageFor } from '@/lib/spec-write/project-language';
 import type { ActionResult } from './action-result';
-import { assertMayPublishScope, assertNodeIncluded, BusinessError, classifySpecWriteError, SharedSpecEditBlockedError } from './errors';
+import { assertMayPublishScope, assertNodeIncluded, BusinessError, classifySpecWriteError, SharedSpecEditBlockedError, SpecConflictError } from './errors';
 import { runFingerprintGatedMutation } from './fingerprint-gate';
+import { publishScreenChange } from '@/lib/realtime/publish-screen';
+import { viaOf } from '@/lib/realtime/publish';
 
 export interface SaveSpecDetailSpecPatch {
   required?: boolean;
@@ -51,6 +53,13 @@ export interface SaveSpecDetailCoreOptions {
   /** True for the agent API. Blocks a machine from publishing a business-logic item by writing
    * its `status` -- see assertMayPublishScope in errors.ts for why that is a gate at all. */
   machineWrite?: boolean;
+  /** `Node.contentVersion` the caller last saw (the UI form). Checked inside the tx after the
+   * screen lock; a mismatch throws SpecConflictError (`SPEC_CONFLICT`) before anything is
+   * written. `undefined` (MCP, restore, link-codes) skips the check. */
+  expectedContentVersion?: number;
+  /** Overrides how realtime events attribute this write (see viaOf). linkPlainRuleCodesCore
+   * passes `'ui'` although it sets `expectedFingerprint` internally. */
+  via?: 'ui' | 'agent';
   /** 2026-08-29-shared-spec-reuse, phase 3: a patch with `spec.logic` on a node linked to a
    * SharedSpec is rejected (SharedSpecEditBlockedError) unless this is `true` -- in which case
    * the link is cleared in the SAME upsert that writes the new logic, atomically. Only
@@ -108,6 +117,10 @@ function isNoOpPatch(patch: SaveSpecDetailPatch): boolean {
   return Object.keys(patch.spec).length === 0;
 }
 
+function isContentPatch(patch: SaveSpecDetailPatch): boolean {
+  return patch.itemName !== undefined || patch.itemType !== undefined || patch.sectionId !== undefined || (patch.spec !== undefined && Object.keys(patch.spec).length > 0);
+}
+
 export async function saveSpecDetailCore(
   actor: SessionUser,
   nodeId: string,
@@ -144,6 +157,9 @@ export async function saveSpecDetailCore(
 
       const currentNode = await tx.node.findUniqueOrThrow({ where: { id: nodeId } });
       assertNodeIncluded(currentNode, options.requireIncluded);
+      if (options.expectedContentVersion !== undefined && options.expectedContentVersion !== currentNode.contentVersion) {
+        throw new SpecConflictError();
+      }
 
       return runFingerprintGatedMutation(tx, currentNode.screenId, options.expectedFingerprint, async () => {
         // Cross-screen sectionId guard -- the DB FK doesn't enforce that a Node's Section
@@ -167,7 +183,8 @@ export async function saveSpecDetailCore(
 
         const updatedNode = await tx.node.update({
           where: { id: nodeId },
-          data: { itemName, itemType, sectionId, status },
+          // Content = name/type/section/spec; a status-only patch is not a content write.
+          data: { itemName, itemType, sectionId, status, ...(isContentPatch(patch) ? { contentVersion: { increment: 1 } } : {}) },
         });
 
         const currentSpec = await tx.spec.findUnique({ where: { nodeId }, include: { sharedSpec: true } });
@@ -252,6 +269,8 @@ export async function saveSpecDetailCore(
             data: { nodeId, actorId: actor.id, data: revisionSnapshot as unknown as Prisma.InputJsonValue },
           });
         }
+
+        await publishScreenChange(tx, currentNode.screenId, 'node.updated', { userId: actor.id, via: viaOf(options) }, [nodeId]);
 
         return { node: toNodeDTO(updatedNode), spec: updatedSpecRow ? toSpecDetailDTO(updatedSpecRow) : (currentSpec ? toSpecDetailDTO(currentSpec) : null) };
       });

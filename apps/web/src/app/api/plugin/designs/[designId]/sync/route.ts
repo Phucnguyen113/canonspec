@@ -24,6 +24,7 @@ export const POST = pluginRoute<{ designId: string }>('plugin_sync_design', asyn
   assertImageMatchesFrame(upload.image, prepared);
 
   const result = await resyncDesignFromFrame({
+    actor: { userId: user.id, via: 'ui' },
     designId: design.id,
     prepared,
     image: upload.image,

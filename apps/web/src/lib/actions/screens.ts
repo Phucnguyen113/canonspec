@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from '@/i18n/navigation';
+import { publishScreenEvent } from '@/lib/realtime/publish';
 import { authorize, tryAuthorize } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';
 import { SCREEN_LOCKED_MESSAGE } from '@/lib/screen-editable';
@@ -14,7 +15,7 @@ import {
 import { withUsage } from '@/lib/usage/with-usage';
 
 export const createScreen = withUsage('createScreen', async (projectId: string, locale: string, formData: FormData) => {
-  await authorize({ projectId }, ['editor']);
+  const { user } = await authorize({ projectId }, ['editor']);
 
   const screenId = String(formData.get('screenId') ?? '').trim();
   const name = String(formData.get('name') ?? '').trim();
@@ -24,8 +25,11 @@ export const createScreen = withUsage('createScreen', async (projectId: string, 
     throw new Error('Screen ID and name are required');
   }
 
-  await prisma.screen.create({
-    data: { projectId, screenId, name, designUrl },
+  // The UI form stays deliberately separate from createScreenCore (see that file's header), so
+  // it publishes for itself.
+  await prisma.$transaction(async (tx) => {
+    const screen = await tx.screen.create({ data: { projectId, screenId, name, designUrl } });
+    await publishScreenEvent(tx, { projectId, screenId: screen.id, kind: 'screen.changed', actor: { userId: user.id, via: 'ui' } });
   });
 
   revalidatePath('/', 'layout');

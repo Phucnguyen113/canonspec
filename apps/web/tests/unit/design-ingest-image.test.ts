@@ -11,6 +11,7 @@ const { ScreenLockedError } = await import('@/lib/screen-editable');
 const { createTestProject, createTestScreen } = await import('./support/fixtures');
 const { resetUnitTestDb } = await import('./support/reset-db');
 
+const actor = { userId: 'image-test-user', via: 'ui' as const };
 let uploads: string;
 
 beforeAll(async () => {
@@ -34,7 +35,7 @@ describe('createDesignFromImage', () => {
     const screen = await createTestScreen(project.id);
     const image = await blank(800, 600).png().toBuffer();
 
-    const result = await createDesignFromImage({ target: { kind: 'existing', screenId: screen.id }, image, label: ' Home ' });
+    const result = await createDesignFromImage({ actor, target: { kind: 'existing', screenId: screen.id }, image, label: ' Home ' });
 
     expect(result).toMatchObject({ screenId: screen.id, width: 800, height: 600 });
     const design = await prisma.design.findUniqueOrThrow({ where: { id: result.designId }, include: { figmaSnapshot: true } });
@@ -49,7 +50,7 @@ describe('createDesignFromImage', () => {
     const screen = await createTestScreen(project.id);
     const image = await blank(300, 200).jpeg().toBuffer();
 
-    const result = await createDesignFromImage({ target: { kind: 'existing', screenId: screen.id }, image, label: '' });
+    const result = await createDesignFromImage({ actor, target: { kind: 'existing', screenId: screen.id }, image, label: '' });
 
     const stored = await readFile(path.join(uploads, screen.id, `${result.designId}.png`));
     expect((await sharp(stored).metadata()).format).toBe('png');
@@ -59,7 +60,7 @@ describe('createDesignFromImage', () => {
   it('rejects garbage bytes without writing a file', async () => {
     const project = await createTestProject();
     const screen = await createTestScreen(project.id);
-    await expect(createDesignFromImage({ target: { kind: 'existing', screenId: screen.id }, image: Buffer.from('nope'), label: 'x' }))
+    await expect(createDesignFromImage({ actor, target: { kind: 'existing', screenId: screen.id }, image: Buffer.from('nope'), label: 'x' }))
       .rejects.toMatchObject({ code: 'image_invalid' });
     expect(await filesIn(screen.id)).toEqual([]);
   });
@@ -68,10 +69,10 @@ describe('createDesignFromImage', () => {
     const project = await createTestProject();
     const screen = await createTestScreen(project.id);
     const target = { kind: 'existing' as const, screenId: screen.id };
-    await expect(createDesignFromImage({ target, image: Buffer.alloc(11 * 1024 * 1024), label: 'x' }))
+    await expect(createDesignFromImage({ actor, target, image: Buffer.alloc(11 * 1024 * 1024), label: 'x' }))
       .rejects.toMatchObject({ code: 'image_too_large' });
     const wide = await blank(20000, 10).png().toBuffer();
-    await expect(createDesignFromImage({ target, image: wide, label: 'x' })).rejects.toMatchObject({ code: 'image_too_large' });
+    await expect(createDesignFromImage({ actor, target, image: wide, label: 'x' })).rejects.toMatchObject({ code: 'image_too_large' });
     expect(await filesIn(screen.id)).toEqual([]);
   });
 
@@ -79,7 +80,7 @@ describe('createDesignFromImage', () => {
     const project = await createTestProject();
     const screen = await createTestScreen(project.id, { status: 'approved' });
     const image = await blank(10, 10).png().toBuffer();
-    await expect(createDesignFromImage({ target: { kind: 'existing', screenId: screen.id }, image, label: 'x' }))
+    await expect(createDesignFromImage({ actor, target: { kind: 'existing', screenId: screen.id }, image, label: 'x' }))
       .rejects.toBeInstanceOf(ScreenLockedError);
     expect(await filesIn(screen.id)).toEqual([]);
   });

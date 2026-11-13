@@ -6,7 +6,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "pnpm --filter @screen-spec/viewer build && pnpm --filter web dev",
+    "dev": "pnpm --filter @screen-spec/viewer build && pnpm --filter web --parallel run \"/^dev(:realtime)?$/\"",
     "build": "pnpm --filter @screen-spec/viewer build && pnpm --filter web build",
     "lint": "pnpm --filter web lint",
     "typecheck": "pnpm --filter @screen-spec/shared typecheck && pnpm --filter @screen-spec/viewer typecheck && pnpm --filter @screen-spec/figma-plugin typecheck",

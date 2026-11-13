@@ -30,6 +30,7 @@ export const POST = designUploadRoute('createHtmlDesigns', HTML_MAX_BYTES, async
 
   try {
     const result = await createDesignsFromHtml({
+      actor: { userId: user.id, via: 'ui' },
       target: { kind: 'existing', screenId },
       html: Buffer.from(await file.arrayBuffer()),
       fileName: file.name,

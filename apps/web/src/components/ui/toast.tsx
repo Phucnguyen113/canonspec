@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 
-type Tone = 'success' | 'error';
+type Tone = 'success' | 'error' | 'info';
 type Toast = { id: number; message: string; tone: Tone; action?: { label: string; onClick: () => void } };
 type Show = (message: string, options?: { tone?: Tone; action?: Toast['action'] }) => void;
 
@@ -28,7 +28,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       // Newest last, at most three: a burst of saves should not stack into a column.
       setToasts((prev) => [...prev.slice(-2), toast]);
       // Errors and undo offers stay longer: they ask the reader to read or act.
-      setTimeout(() => dismiss(id), toast.tone === 'error' || toast.action ? 7000 : 3000);
+      setTimeout(() => dismiss(id), toast.tone === 'error' || toast.action ? 7000 : toast.tone === 'info' ? 4000 : 3000);
     },
     [dismiss],
   );
@@ -43,7 +43,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             role={toast.tone === 'error' ? 'alert' : 'status'}
             className="animate-rise pointer-events-auto flex items-center gap-3 rounded-lg border border-line bg-surface px-3.5 py-2.5 text-sm shadow-pop"
           >
-            <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${toast.tone === 'error' ? 'bg-danger-text' : 'bg-positive-text'}`} />
+            <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${toast.tone === 'error' ? 'bg-danger-text' : toast.tone === 'info' ? 'bg-accent-text' : 'bg-positive-text'}`} />
             <span className="min-w-0 flex-1">{toast.message}</span>
             {toast.action && (
               <button

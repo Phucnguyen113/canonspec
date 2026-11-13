@@ -195,6 +195,7 @@ describe('afterwards', () => {
 
 function createFromHtml(html: string, fileName: string) {
   return createDesignsFromHtml({
+    actor: { userId: 'render-test-user', via: 'ui' },
     target: { kind: 'existing', screenId },
     html: Buffer.from(html),
     fileName,

@@ -195,6 +195,7 @@ model Screen {
   flowSteps    FlowStep[]
   acceptanceCriteria AcceptanceCriterion[]
   fixture      ScreenFixture?
+  snapshots    ScreenSnapshot[]
 
   @@unique([projectId, screenId])
 }
@@ -361,6 +362,10 @@ model Node {
   // `status` is off 'draft', which is their publish gate in place of the confirmed anchor a
   // design item needs.
   specScope      String   @default("node")
+  // Bumped in the same transaction as every write to the item's spec content (name, spec fields,
+  // logic, shared-spec fan-out). The UI form sends the value it opened with; a mismatch is
+  // SPEC_CONFLICT. Not bumped by status/scope/anchor-only changes.
+  contentVersion Int      @default(0)
   // Per-screen business-rule number shown as BR-n. Allocated max+1 over every node of the
   // screen that still holds a number (see spec-write/rule-number.ts). Kept when a rule is
   // converted back to an on-image item, so converting there and back restores the same BR-n.
@@ -725,4 +730,21 @@ model ScreenFixture {               // dữ liệu test dùng chung của màn
   body      String   // markdown, ngôn ngữ chính
   updatedAt DateTime @updatedAt
   screen    Screen   @relation(fields: [screenId], references: [id], onDelete: Cascade)
+}
+
+// Canonical AgentSpecInput (all locales, minus generatedAt/contentFingerprint) per
+// (screen, contentFingerprint), so diff_screen_spec can compare "the version the agent saw"
+// against current. Unpinned rows are pruned to the newest 30 per screen; pinned = captured
+// at approve and never pruned.
+model ScreenSnapshot {
+  id          String   @id @default(cuid())
+  screenId    String
+  fingerprint String
+  data        Json
+  pinned      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  screen      Screen   @relation(fields: [screenId], references: [id], onDelete: Cascade)
+
+  @@unique([screenId, fingerprint])
+  @@index([screenId, pinned, createdAt])
 }

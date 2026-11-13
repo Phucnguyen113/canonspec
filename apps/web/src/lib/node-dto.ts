@@ -54,6 +54,9 @@ export interface NodeDTO {
   // anchorStatus, which is 'none' for a screen-scoped item by construction and always will
   // be -- tagging off anchorStatus alone marks finished business rules as outstanding work.
   specScope: string;
+  // Optimistic-concurrency token for spec content: bumped on every content write, echoed back by
+  // the editor as `expectedContentVersion` (SPEC_CONFLICT on mismatch).
+  contentVersion: number;
 }
 
 export interface SectionDTO {
@@ -102,6 +105,7 @@ export function toNodeDTO(node: {
   figmaNodeId: string | null;
   anchorStatus: string;
   specScope: string;
+  contentVersion: number;
 }): NodeDTO {
   return {
     id: node.id,
@@ -123,6 +127,7 @@ export function toNodeDTO(node: {
     figmaNodeId: node.figmaNodeId,
     anchorStatus: node.anchorStatus,
     specScope: node.specScope,
+    contentVersion: node.contentVersion,
   };
 }
 

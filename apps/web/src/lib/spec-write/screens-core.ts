@@ -11,7 +11,9 @@ import 'server-only';
 import { prisma } from '@/lib/prisma';
 import { Prisma } from '@/generated/prisma/client';
 import type { SessionUser } from '@/lib/auth-guard';
-import { screenFingerprint } from '@/lib/agent-spec/build-input';
+import { buildAgentSpecInput } from '@/lib/agent-spec/build-input';
+import { recordScreenSnapshot } from '@/lib/agent-spec/snapshots';
+import { publishScreenEvent, viaOf } from '@/lib/realtime/publish';
 import { assertScreenEditable } from '@/lib/screen-editable';
 import type { ActionResult } from './action-result';
 import { BusinessError, classifySpecWriteError } from './errors';
@@ -49,16 +51,35 @@ export interface CreateScreenCoreData {
   newFingerprint?: string;
 }
 
-export async function createScreenCore(actor: SessionUser, input: CreateScreenInput): Promise<ActionResult<CreateScreenCoreData>> {
-  void actor; // new-contract core, no revision history or role check inside (callers gate)
+export async function createScreenCore(
+  actor: SessionUser,
+  input: CreateScreenInput,
+  options: { via?: 'ui' | 'agent' } = {},
+): Promise<ActionResult<CreateScreenCoreData>> {
   try {
     const { screenCode, name } = readScreenIdentity(input.screenCode, input.name);
 
-    const screen = await prisma.screen.create({
-      data: { projectId: input.projectId, screenId: screenCode, name, designUrl: input.designUrl?.trim() || null },
+    // One transaction so the event never outlives a failed create. The server also forwards a
+    // screen.changed to the project room (the screen list lives there).
+    const screen = await prisma.$transaction(async (tx) => {
+      const created = await tx.screen.create({
+        data: { projectId: input.projectId, screenId: screenCode, name, designUrl: input.designUrl?.trim() || null },
+      });
+      await publishScreenEvent(tx, { projectId: created.projectId, screenId: created.id, kind: 'screen.changed', actor: { userId: actor.id, via: viaOf(options) } });
+      return created;
     });
 
-    const newFingerprint = (await screenFingerprint(screen.id)) ?? undefined;
+    // The screen is already committed: a snapshot-recording failure must not turn a created
+    // screen into `success: false`, and must not lose the fingerprint.
+    const specInput = await buildAgentSpecInput(screen.id, prisma);
+    const newFingerprint = specInput?.contentFingerprint;
+    if (specInput) {
+      try {
+        await recordScreenSnapshot(prisma, specInput);
+      } catch (err) {
+        console.error('createScreenCore: recording the screen snapshot failed', err);
+      }
+    }
     return { success: true, data: { screenDbId: screen.id, newFingerprint } };
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
@@ -92,8 +113,11 @@ export interface UpdateScreenInput {
  * the value they are replacing. An MCP `update_screen` tool would add one here, the way
  * sections-core does.
  */
-export async function updateScreenCore(actor: SessionUser, input: UpdateScreenInput): Promise<ActionResult<{ screenDbId: string }>> {
-  void actor; // new-contract core, no revision history or role check inside (callers gate)
+export async function updateScreenCore(
+  actor: SessionUser,
+  input: UpdateScreenInput,
+  options: { via?: 'ui' | 'agent' } = {},
+): Promise<ActionResult<{ screenDbId: string }>> {
   try {
     const { screenCode, name } = readScreenIdentity(input.screenCode, input.name);
 
@@ -106,7 +130,8 @@ export async function updateScreenCore(actor: SessionUser, input: UpdateScreenIn
 
     await prisma.$transaction(async (tx) => {
       await assertScreenEditable(tx, input.screenDbId);
-      await tx.screen.update({ where: { id: input.screenDbId }, data: { screenId: screenCode, name } });
+      const updated = await tx.screen.update({ where: { id: input.screenDbId }, data: { screenId: screenCode, name } });
+      await publishScreenEvent(tx, { projectId: updated.projectId, screenId: updated.id, kind: 'screen.changed', actor: { userId: actor.id, via: viaOf(options) } });
     });
 
     return { success: true, data: { screenDbId: input.screenDbId } };

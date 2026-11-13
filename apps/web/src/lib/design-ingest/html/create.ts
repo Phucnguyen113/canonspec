@@ -12,6 +12,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import sharp, { type OutputInfo } from 'sharp';
 import { extractHtmlCandidates, HTML_MAX_CANDIDATES, type ExtractedNode } from '@screen-spec/shared';
 import { Prisma } from '@/generated/prisma/client';
+import { publishScreenEvent } from '@/lib/realtime/publish';
+import type { ActorRef } from '@/lib/realtime/protocol';
 import { designHtmlPath, designImagePath } from '@/lib/uploads';
 import { IngestError } from '../errors';
 import {
@@ -29,6 +31,8 @@ import { renderHtmlSections, type RenderedSection, type RenderSectionRequest } f
 import { analyzeHtml, type HtmlAnalysis, type HtmlViolation } from './scan';
 
 export interface CreateHtmlDesignsInput {
+  /** Who is uploading; attributed on the realtime events. */
+  actor: ActorRef;
   target: CreateDesignTarget;
   /** The uploaded file, as uploaded: its sha256 names the stored copy. */
   html: Buffer;
@@ -108,7 +112,7 @@ export async function createDesignsFromHtml(
         ...designs.map((d) => ({ path: designImagePath(screenId, d.id), data: d.png })),
       ],
       async (tx) => {
-        await prepareScreenInTx(tx, target, screenId);
+        const { projectId } = await prepareScreenInTx(tx, target, screenId, input.actor);
         const first = await nextDesignOrder(tx, screenId);
         for (const [at, d] of designs.entries()) {
           await insertDesignWithPool(tx, {
@@ -124,6 +128,8 @@ export async function createDesignsFromHtml(
             candidates: d.candidates,
           });
         }
+        // Last in the transaction: listeners hear of the designs only if they commit.
+        await publishScreenEvent(tx, { projectId, screenId, kind: 'design.changed', actor: input.actor });
       },
     );
   } catch (err) {
