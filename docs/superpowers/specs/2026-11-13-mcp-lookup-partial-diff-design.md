@@ -68,7 +68,9 @@ Input thêm:
 Ngữ nghĩa:
 
 - `sections` và `items` lấy **hợp**: item thuộc một section được chọn hoặc nằm trong `items`.
-  Phần tử không khớp → business error liệt kê section (`code`, tên) hoặc badge hợp lệ.
+  Phần tử không khớp → business error nêu phần tử sai; với `sections` liệt kê section hợp lệ
+  (`code`, tên), với `items` gợi ý gọi `outline: true` (danh sách badge có thể rất dài).
+  Chuỗi toàn chữ số trong `items` không khớp id nào thì được hiểu là badge.
 - `outline: true` có thể đi cùng bộ lọc. Mỗi item chỉ còn `id`, `badge`, `ruleCode`,
   `itemType`, `name`, `sectionId`, `anchorStatus`, `status`, `specScope`, `url`, cộng
   `hasSpec: boolean`; bỏ `spec`, `bbox`, `designId`, `figmaNodeId`, `references`, `referencedBy`.
