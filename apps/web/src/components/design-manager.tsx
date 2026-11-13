@@ -13,6 +13,7 @@ import { resyncDesign } from '@/lib/actions/design-resync';
 import { formatMessage } from '@/lib/format-message';
 import { withBasePath } from '@/lib/base-path';
 import { formatDateTime } from '@/lib/format-date';
+import { mergeDesignRows } from '@/lib/design-row';
 
 export interface DesignRow {
   id: string;
@@ -87,6 +88,14 @@ export function DesignManager({
   const refsT = useTranslations('SpecRefs');
   const locale = useLocale() as UiLocale;
   const [designs, setDesigns] = useState(initialDesigns);
+  // Adjust-state-on-prop-change: after an upload the page refreshes and passes new rows; merge
+  // them in without resetting the local state (open drift reports, renames in progress) of rows
+  // already shown.
+  const [seenProp, setSeenProp] = useState(initialDesigns);
+  if (seenProp !== initialDesigns) {
+    setSeenProp(initialDesigns);
+    setDesigns((current) => mergeDesignRows(current, initialDesigns));
+  }
   const [editingId, setEditingId] = useState<string | null>(null);
   const [labelDraft, setLabelDraft] = useState('');
   // A Set, not a single scalar -- checkDesignDrift is a slow, network-bound action (hits the

@@ -124,6 +124,7 @@ export function HtmlDesignForm({ screenId, curateHref, labels }: { screenId: str
         <input
           type="file"
           accept=".html,.htm,text/html"
+          disabled={busy}
           className="input"
           onChange={(e) => {
             setFile(e.target.files?.[0] ?? null);
@@ -143,7 +144,7 @@ export function HtmlDesignForm({ screenId, curateHref, labels }: { screenId: str
           ] as const
         ).map(([value, text]) => (
           <label key={value} className="flex items-center gap-1 text-sm">
-            <input type="radio" name={`html-width-${screenId}`} checked={preset === value} onChange={() => setPreset(value)} />
+            <input type="radio" name={`html-width-${screenId}`} checked={preset === value} disabled={busy} onChange={() => setPreset(value)} />
             {text}
           </label>
         ))}
@@ -156,6 +157,7 @@ export function HtmlDesignForm({ screenId, curateHref, labels }: { screenId: str
               max={WIDTH_MAX}
               value={custom}
               onChange={(e) => setCustom(e.target.value)}
+              disabled={busy}
               aria-label={labels.widthCustomLabel}
               aria-invalid={!widthValid}
               className="input input-sm w-28"

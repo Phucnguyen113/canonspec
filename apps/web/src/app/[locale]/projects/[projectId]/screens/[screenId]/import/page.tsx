@@ -118,9 +118,6 @@ export default async function ImportScreenPage({ params }: Props) {
 
       <div className="mb-8">
         <DesignManager
-          // The manager keeps its rows in state seeded from props, so a refresh after an upload
-          // only shows up if the component remounts.
-          key={designRows.map((d) => d.id).join(',')}
           designs={designRows}
           canMutate={canMutate}
           labels={{

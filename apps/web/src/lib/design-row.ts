@@ -29,3 +29,16 @@ export function toDesignRow(design: DesignWithCounts): DesignRow {
     driftSummary: (design.figmaSnapshot?.driftSummary as DriftSummary | null) ?? null,
   };
 }
+
+/** Reconciles the manager's local rows with a refreshed `incoming` list: rows that are gone are
+ * dropped, new ones appended in incoming order, and every surviving row is kept as is (it may
+ * hold a pending rename, reorder or drift result the server data does not know about). Returns
+ * `current` itself when nothing changed. */
+export function mergeDesignRows(current: DesignRow[], incoming: DesignRow[]): DesignRow[] {
+  const incomingIds = new Set(incoming.map((d) => d.id));
+  const currentIds = new Set(current.map((d) => d.id));
+  const kept = current.filter((d) => incomingIds.has(d.id));
+  const added = incoming.filter((d) => !currentIds.has(d.id));
+  if (kept.length === current.length && added.length === 0) return current;
+  return [...kept, ...added];
+}

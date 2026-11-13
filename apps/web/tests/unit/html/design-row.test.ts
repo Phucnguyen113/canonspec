@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toDesignRow, type DesignWithCounts } from '@/lib/design-row';
+import { mergeDesignRows, toDesignRow, type DesignWithCounts } from '@/lib/design-row';
 
 const base = (over: Partial<DesignWithCounts>): DesignWithCounts => ({
   id: 'd1',
@@ -35,5 +35,22 @@ describe('toDesignRow', () => {
 
   it('figma without a snapshot cannot check drift', () => {
     expect(toDesignRow(base({})).canCheckDrift).toBe(false);
+  });
+});
+
+describe('mergeDesignRows', () => {
+  const row = (id: string, label = id, order = 0) => ({ id, label, order }) as import('@/components/design-manager').DesignRow;
+
+  it('appends new ids in prop order, drops removed ones, keeps local state of the rest', () => {
+    const current = [row('a', 'renamed', 5), row('b'), row('c')];
+    const incoming = [row('a', 'server', 0), row('c'), row('d'), row('e')];
+    const merged = mergeDesignRows(current, incoming);
+    expect(merged.map((r) => r.id)).toEqual(['a', 'c', 'd', 'e']);
+    expect(merged[0]).toBe(current[0]);
+  });
+
+  it('returns the same array when nothing was added or removed', () => {
+    const current = [row('a'), row('b')];
+    expect(mergeDesignRows(current, [row('b'), row('a')])).toBe(current);
   });
 });
