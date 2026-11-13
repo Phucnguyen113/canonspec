@@ -13,7 +13,7 @@ Operation names and write rules come from **superpowers:spec-driver**. Screen re
 
 ## When to use
 
-Use it for every request that changes the behavior of a screen with a spec: plan tasks (executing-plans, subagent-driven-development), bug fixes (systematic-debugging), and plain chat requests ("make this button disabled"). spec-audit also sends each finding here.
+Use it for every request that changes the behavior of a screen with a spec: plan tasks (executing-plans, subagent-driven-development), bug fixes (systematic-debugging), and plain chat requests ("make this button disabled"), including backend, API or validation changes whose effect shows on a screen. spec-audit also sends each finding here.
 
 Skip it for changes that leave screen behavior the same, such as a refactor, renames, tests only, or build config.
 
@@ -50,7 +50,7 @@ Stop **before editing code**. Do not make a partial change first. Show the devel
   (3) Stop and ask BrSE/PM first
 ```
 
-For a spec-audit finding, `Request` is what the code currently does.
+For a spec-audit finding, `Request` is what the code currently does; (1) keeps the code and updates the spec, (2) changes the code to match the spec.
 
 Then wait. Do not pick an option, assume a default, or carry on with other edits to the same behavior while waiting. If you cannot ask the developer (for example, you are a subagent), stop and hand the block, unanswered, to whoever dispatched you.
 
@@ -58,11 +58,18 @@ Then wait. Do not pick an option, assume a default, or carry on with other edits
 
 **(1) Do the request and update the spec**
 
-The comment body is `[spec-drift] Changed per dev request: <reason>. Needs review.`, with `<reason>` taken from what the developer said (ask in one line if they gave none) and written as spec-driver's language rule says.
+Every `noteDrift` comment has two lines:
 
-- Screen in `draft` → `writeSpecItem` to change the item (or add one for new behavior) **and** `noteDrift` on that item. Both, every time: the comment is what puts the change in front of a reviewer.
-- Screen in `review` or `approved`, item linked to a shared spec, or key without write access → `noteDrift` only; do not edit the spec.
-- On a locked screen, new behavior may have no item to attach to → comment on the screen's closest related item, say in the comment that the new behavior has no item of its own, and tell the developer which item you used.
+```
+[spec-drift] Changed per dev request: <reason>. Needs review.
+Spec: <what the spec says>. Code now: <new behavior>.
+```
+
+`<reason>` comes from what the developer said (ask in one line if they gave none). Write the text as spec-driver's language rule says. On a locked screen the comment is the only record of the change, so the second line is never optional.
+
+- Screen in `review` or `approved`, item linked to a shared spec, or key with only the `viewer` role → `noteDrift` only; do not edit the spec.
+- Otherwise (screen in `draft`, item not shared, key can write) → `writeSpecItem` to change the item (or add one for new behavior) **and** `noteDrift` on that item. Both, every time: the comment is what puts the change in front of a reviewer.
+- On a locked screen, new behavior may have no item to attach to → comment on the screen's closest related item, add to the second line that the new behavior has no item of its own, and tell the developer which item you used.
 
 Then make the code change. Afterwards, tell the developer what you wrote to Screen-spec and where.
 

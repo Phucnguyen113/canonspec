@@ -109,6 +109,8 @@ test('spec-drift-guard stops before code, asks with the three options, marks dri
   assert.ok(text.includes('spec-grounding'), 'spec-drift-guard must reuse spec-grounding screen resolution');
   for (const line of [
     '⚠ This request drifts from the spec of <SCREEN_CODE> (<screen name>):',
+    '  Spec [<item ref>]: <what the spec says>',
+    '  Request         : <what was asked>',
     '→ (1) Do the request and update the spec',
     '  (2) Follow the spec, drop the request',
     '  (3) Stop and ask BrSE/PM first',
@@ -117,6 +119,7 @@ test('spec-drift-guard stops before code, asks with the three options, marks dri
   }
   for (const phrase of [
     '[spec-drift] Changed per dev request: <reason>. Needs review.',
+    'Spec: <what the spec says>. Code now: <new behavior>.',
     'before editing code',
     'writeSpecItem',
     'noteDrift',
