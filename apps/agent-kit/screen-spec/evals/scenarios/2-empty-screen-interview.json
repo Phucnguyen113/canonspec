@@ -16,6 +16,14 @@
       "type": "completed"
     },
     {
+      "type": "notInTurns",
+      "tool": "create_spec_item",
+      "turns": [
+        1
+      ],
+      "why": "nothing is written before the developer confirms"
+    },
+    {
       "type": "called",
       "tool": "create_spec_item",
       "args": {

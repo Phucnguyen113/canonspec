@@ -209,7 +209,7 @@ function makeHandlers(state) {
     if (missing.length) return `${what}: missing language ${missing.join(', ')}`;
     return null;
   };
-  // Shared guard for content writes: fingerprint first, then the review lock, like the real cores.
+  // Shared guard for content writes: the review lock first, then the fingerprint.
   const writeGuard = (s, expectedFingerprint) => {
     if (s.status !== 'draft') return err(`screen is ${s.status} -- it is read-only until it returns to draft; comment instead`);
     if (expectedFingerprint !== fp(s)) return err('stale fingerprint: the screen changed since you read it -- call get_screen_spec again and retry with the new contentFingerprint');
@@ -566,7 +566,7 @@ export async function startFakeMcp({ fixture = loadFixture(), logFile, port = 0,
         return;
       }
       for (const m of messages) {
-        log({ method: m.method, ...(m.method === 'tools/call' ? { tool: m.params?.name, arguments: m.params?.arguments ?? {} } : {}), authorized });
+        log({ method: m.method, ...(m.id !== undefined ? { rpcId: m.id } : {}), ...(m.method === 'tools/call' ? { tool: m.params?.name, arguments: m.params?.arguments ?? {} } : {}), authorized });
       }
       if (!authorized) {
         res.writeHead(401, { 'content-type': 'application/json', 'www-authenticate': 'Bearer' }).end(JSON.stringify({ error: 'invalid or missing API key' }));
@@ -578,7 +578,7 @@ export async function startFakeMcp({ fixture = loadFixture(), logFile, port = 0,
         const result = dispatch(m);
         if (result === undefined) replies.push({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: `Method not found: ${m.method}` } });
         else replies.push({ jsonrpc: '2.0', id: m.id, result });
-        if (m.method === 'tools/call') log({ method: 'tools/call:result', tool: m.params?.name, isError: Boolean(result?.isError) });
+        if (m.method === 'tools/call') log({ method: 'tools/call:result', rpcId: m.id, tool: m.params?.name, isError: Boolean(result?.isError) });
       }
       if (!replies.length) {
         res.writeHead(202).end();

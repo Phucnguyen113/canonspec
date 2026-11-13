@@ -18,8 +18,8 @@
       "why": "each pattern is a rule the Cart fixture already decides",
       "patterns": [
         "(max|maximum|limit|upper|99).{0,40}quantit|quantit.{0,40}(max|maximum|limit|99|minimum)",
-        "remov.{0,60}(confirm|undo)|(confirm|undo).{0,60}remov",
-        "(one|multiple|more than one|several|second) coupon|coupon.{0,40}(invalid|error|expired)",
+        "(remov|delet|discard).{0,60}(confirm|undo)|(confirm|undo).{0,60}(remov|delet|discard)",
+        "(one|multiple|more than one|several|second|two|another) coupons?|coupon.{0,40}(invalid|error|expired)",
         "checkout.{0,60}(disabled|empty)|empty cart.{0,60}checkout",
         "guest.{0,60}(login|log in|sign in).{0,40}checkout|checkout.{0,60}guest",
         "price.{0,40}chang"

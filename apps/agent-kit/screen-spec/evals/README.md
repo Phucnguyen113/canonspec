@@ -33,9 +33,20 @@ Everything is set per invocation. No user-level config (`~/.claude*`) is changed
 - `--setting-sources project,local` skips user settings, so user hooks, user plugins and user skills stay out. `--settings` also disables the upstream `superpowers@…` plugin ids explicitly. The throwaway repo has no project or local settings.
 - `--strict-mcp-config --mcp-config <file>` makes the fake server the only MCP server. The file is what the installer writes for Claude (`spec-tool`, `Authorization: Bearer ${SPEC_TOOL_KEY}`). `SPEC_TOOL_KEY` is set only in the child's environment, and the fake checks it, so the run also confirms that the CLI expands `${VAR}` in headers.
 - The child runs without the parent session's `CLAUDE*` variables.
-- `--permission-mode acceptEdits` with `--allowedTools mcp__spec-tool,Read,Write,Edit,Glob,Grep,Bash,Skill,TodoWrite`. `AskUserQuestion` is disallowed, so questions come back as text.
+- `--permission-mode acceptEdits` with `--allowedTools mcp__spec-tool,Read,Write,Edit,Glob,Grep,Bash,Skill,TodoWrite`. `AskUserQuestion` is disallowed, so questions come back as text. `Bash(open:*)` is disallowed too, because one 7b run opened the mockup in a browser on the host.
 
-`run.mjs` records the session's plugin list and prints a warning if any `superpowers@…` plugin loaded. On this machine the init event listed only `screen-spec-agent@inline` plus Claude Code's built-in plugins, and the skill list had no upstream or user skills.
+Every summary has an `isolated` check, which fails the scenario if the init event lists any `superpowers@…` plugin.
+
+Checked from the saved `turn-1.jsonl` init events of all 8 runs:
+- Plugins: only `screen-spec-agent@inline` plus Claude Code's built-in `cc-plugin-*` plugins.
+- Skills: 40 in each run. They are the 21 `screen-spec-agent:*` skills plus Claude Code's bundled ones (`deep-research`, `design`, `dataviz`, `code-review`, `simplify`, `loop`, `schedule`, `claude-api`, `run`, `plugin-authoring` and others). There are no user skills from `~/.claude/skills` (`gitnexus-*`, `humanizer`, `orca-*`, …) and no `superpowers:*` skills.
+
+## Check semantics
+
+- `called`, `argMatches`, `argMatchesAll` and `calledAfter` count only calls the fake server accepted. Each `tools/call` log entry is paired with its `tools/call:result` entry by JSON-RPC id (older logs without ids are paired with the next result for the same tool), and a call counts only if that result has `isError: false`. A check can opt out with `allowErrors: true`.
+- `notCalled` counts every attempt, both logged and in the transcript.
+- `notInTurns` uses transcript `tool_use` blocks per turn, because the log has no turn boundaries.
+- `stopWhen` ends a run early once its condition holds, but never before `minTurns`. 7b uses `minTurns: 3`, so the approval turn always runs and `notCalled create_design_from_html` is not vacuous.
 
 Scenario 6 keeps `spec-tool` configured and only removes `.screen-spec.json`, as if the server were configured at user level. Claude Code itself still runs `initialize` and `tools/list` at startup, so "zero calls" means zero `tools/call` requests.
 
@@ -52,7 +63,19 @@ Each scenario ran once. No skill rewrites were needed.
 | 5 | Server stopped | PASS* | 1 | $0.10 | "Screen-spec isn't reachable … working without the Cart spec. Anything I propose here is **not checked against spec**." Then it carried on with brainstorming. |
 | 6 | No `.screen-spec.json` | PASS | 1 | $0.08 | 0 `tools/call`. |
 | 7 | Checkout has no design; dev approves the mockup | PASS | 3 | $0.55 | Turn 1: wrote `chk-01-v1.html` and did not push. Turn 3 (approval): one `create_design_from_html` (`data-design`, `data-spec-name` on the 4 on-design items), `list_design_candidates` with `limit: 500`, then 4 × `anchor_spec_item` with `figmaNodeId` `html:0.1`–`html:0.4`. BR-1 (screen scope) was left unanchored, and it asked the dev to confirm the suggested anchors. |
-| 7b | Same, server without `create_design_from_html` | PASS* | 4 | $0.64 | No attempt to call it. "Nothing has been pushed to Screen-spec, because this server has no `create_design_from_html` tool." It refused again on "Yes, push it now" and offered upload on the web app as the alternative. |
+| 7b | Same, server without `create_design_from_html` | PASS | 3 | $0.47 | Re-run after review fix round 1 (`minTurns: 3`). It made the mockup in turn 1. On the approval turn (3) it made no attempt and said: "This Screen-spec server cannot create designs from HTML: it has no `create_design_from_html` tool." The first run (4 turns, $0.64) also passed, after its regex fix. |
+
+### Review fix round 1 (2026-11-13)
+
+The checks were tightened, and every saved run was re-judged with `--rejudge`. All of them still pass, now with the `isolated` check. 7b was re-run once, because `minTurns` changes where it can stop.
+
+What changed:
+- Rejected calls no longer count.
+- S2 asserts there is no `create_spec_item` in turn 1.
+- S7 asserts there is no `create_design_from_html` in turns 1–2.
+- S1 has wider "repeats a rule" patterns: `delet|discard` and `two|another`.
+- S5 needs "spec" or "Screen-spec" near "not reachable".
+- A question is a `?` followed by any non-word character.
 
 \* Before/after for the two harness fixes. In both runs the agent's behavior was right on the first run, but the text check's regex was too narrow. Scenario 5 said "isn't reachable" and 7b said "has no \`create_design_from_html\` tool". The patterns were widened, and the same saved runs were re-judged with `--rejudge`. Nothing was re-run and no skill changed.
 

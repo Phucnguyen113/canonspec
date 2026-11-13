@@ -125,9 +125,10 @@ test('README carries the credit line and upstream link', () => {
   assert.ok(readme.includes('https://github.com/obra/superpowers'));
 });
 
-test('dist, node_modules and screen-spec/tests are not copied', () => {
+test('dist, node_modules, screen-spec/tests and screen-spec/evals are not copied', () => {
   assert.equal(existsSync(join(out, 'dist')), false);
   assert.equal(existsSync(join(out, 'node_modules')), false);
   assert.equal(existsSync(join(out, 'screen-spec/tests')), false);
+  assert.equal(existsSync(join(out, 'screen-spec/evals')), false);
   assert.ok(statSync(join(out, 'screen-spec/kit.config.json')).isFile());
 });

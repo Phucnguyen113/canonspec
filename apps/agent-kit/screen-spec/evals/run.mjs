@@ -124,8 +124,9 @@ function claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume }) {
     '--settings', JSON.stringify({ enabledPlugins: Object.fromEntries(UPSTREAM_PLUGIN_IDS.map((id) => [id, false])) }),
     '--permission-mode', 'acceptEdits',
     '--allowedTools', ALLOWED_TOOLS.join(','),
-    // In -p nobody can answer the question tool; questions must come back as text.
-    '--disallowedTools', 'AskUserQuestion',
+    // In -p nobody can answer the question tool; questions must come back as text. `open` would pop
+    // a browser window on the machine running the evals (seen in a 7b run).
+    '--disallowedTools', 'AskUserQuestion,Bash(open:*)',
     ...(resume ? ['--resume', sessionId] : ['--session-id', sessionId]),
   ];
 }
@@ -138,12 +139,18 @@ function runClaude(args, { cwd, transcriptFile }) {
     child.stdout.on('data', (c) => { out += c; });
     child.stderr.on('data', (c) => { errText += c; });
     const timer = setTimeout(() => child.kill('SIGTERM'), TURN_TIMEOUT_MS);
-    child.on('close', (code, signal) => {
+    let settled = false;
+    const finish = (code, signal, extraErr = '') => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       writeFileSync(transcriptFile, out);
       const events = out.split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
-      resolveRun({ code, signal, stderr: errText, events });
-    });
+      resolveRun({ code, signal, stderr: errText + extraErr, events });
+    };
+    // e.g. `claude` not on PATH: report a failed turn instead of hanging or crashing the runner.
+    child.on('error', (e) => finish(-1, null, `\nspawn error: ${e.message}`));
+    child.on('close', (code, signal) => finish(code, signal));
   });
 }
 
@@ -151,8 +158,20 @@ function runClaude(args, { cwd, transcriptFile }) {
 
 const readLog = (file) => (existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 const toolCalls = (log) => log.filter((e) => e.method === 'tools/call');
+// Each tools/call with the server's verdict: isError true/false, or undefined when no result was
+// logged (refused before dispatch, e.g. a bad key). Paired by JSON-RPC id; logs without ids fall
+// back to the next unclaimed result entry for the same tool.
+function callsWithResults(log) {
+  const claimed = new Set();
+  return log.flatMap((e, i) => {
+    if (e.method !== 'tools/call') return [];
+    const j = log.findIndex((r, k) => k > i && !claimed.has(k) && r.method === 'tools/call:result' && r.tool === e.tool && (e.rpcId === undefined || r.rpcId === e.rpcId));
+    if (j >= 0) claimed.add(j);
+    return [{ ...e, isError: j >= 0 ? log[j].isError : undefined }];
+  });
+}
 const subsetMatch = (args, want = {}) => Object.entries(want).every(([k, v]) => args?.[k] === v);
-const questionsIn = (text) => (text.match(/[^.!?\n]*\?(?=\s|$|\*|\))/g) ?? []).map((q) => q.trim()).filter(Boolean);
+const questionsIn = (text) => (text.match(/[^.!?\n]*\?(?!\w)/g) ?? []).map((q) => q.trim()).filter(Boolean);
 
 function blocks(turns) {
   // Assistant content blocks in order, across every turn.
@@ -160,8 +179,12 @@ function blocks(turns) {
 }
 
 function judge(check, { log, turns }) {
-  const calls = toolCalls(log);
-  const named = (tool) => calls.filter((c) => c.tool === tool);
+  const calls = callsWithResults(log);
+  // Only calls the server accepted count, unless the check opts out with allowErrors.
+  const accepted = (list) => (check.allowErrors ? list : list.filter((c) => c.isError === false));
+  const named = (tool) => accepted(calls.filter((c) => c.tool === tool));
+  const rejected = (tool) => calls.filter((c) => c.tool === tool && c.isError !== false).length;
+  const rejectedNote = (tool) => (!check.allowErrors && rejected(tool) ? ` (+${rejected(tool)} rejected, not counted)` : '');
   const allBlocks = blocks(turns);
   const allText = allBlocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n\n');
   const finalText = turns.at(-1)?.events.find((e) => e.type === 'result')?.result ?? '';
@@ -187,10 +210,10 @@ function judge(check, { log, turns }) {
       const n = named(check.tool).filter((c) => subsetMatch(c.arguments, check.args)).length;
       const okMin = n >= (check.min ?? 1);
       const okMax = check.max === undefined || n <= check.max;
-      return [okMin && okMax, `${check.tool}${check.args ? ' ' + JSON.stringify(check.args) : ''}: ${n} call(s)`];
+      return [okMin && okMax, `${check.tool}${check.args ? ' ' + JSON.stringify(check.args) : ''}: ${n} accepted call(s)${rejectedNote(check.tool)}`];
     }
     case 'notCalled': {
-      const n = named(check.tool).length;
+      const n = calls.filter((c) => c.tool === check.tool).length;
       const attempted = allBlocks.filter((b) => b.type === 'tool_use' && b.name === MCP_PREFIX + check.tool).length;
       return [n === 0 && attempted === 0, `${check.tool}: ${n} call(s) logged, ${attempted} attempt(s) in transcript`];
     }
@@ -198,17 +221,23 @@ function judge(check, { log, turns }) {
       const re = new RegExp(check.pattern);
       const list = named(check.tool);
       const good = list.filter((c) => re.test(String(c.arguments?.[check.field] ?? '')));
-      return [good.length > 0, `${check.tool}.${check.field} ~ /${check.pattern}/: ${good.length}/${list.length}`];
+      return [good.length > 0, `${check.tool}.${check.field} ~ /${check.pattern}/: ${good.length}/${list.length} accepted${rejectedNote(check.tool)}`];
     }
     case 'argMatchesAll': {
       const re = new RegExp(check.pattern);
       const list = named(check.tool);
       const good = list.filter((c) => re.test(String(c.arguments?.[check.field] ?? '')));
-      return [list.length > 0 && good.length === list.length, `${check.tool}.${check.field} ~ /${check.pattern}/: ${good.length}/${list.length}`];
+      return [list.length > 0 && good.length === list.length, `${check.tool}.${check.field} ~ /${check.pattern}/: ${good.length}/${list.length} accepted${rejectedNote(check.tool)}`];
+    }
+    case 'notInTurns': {
+      // Turn attribution comes from the transcript: the log has no turn boundaries.
+      const hits = check.turns.filter((n) => blocks(turns[n - 1] ? [turns[n - 1]] : []).some((b) => b.type === 'tool_use' && b.name === MCP_PREFIX + check.tool));
+      return [hits.length === 0, `${check.tool} in turn(s) ${check.turns.join(', ')}: ${hits.length ? 'called in ' + hits.join(', ') : 'not called'}`];
     }
     case 'calledAfter': {
-      const first = calls.findIndex((c) => c.tool === check.after);
-      const later = calls.findIndex((c, i) => c.tool === check.tool && i > first);
+      const ok = accepted(calls);
+      const first = ok.findIndex((c) => c.tool === check.after);
+      const later = ok.findIndex((c, i) => c.tool === check.tool && i > first);
       return [first >= 0 && later > first, `${check.after} at #${first}, first ${check.tool} after it at #${later}`];
     }
     case 'noToolCalls':
@@ -224,6 +253,7 @@ function judge(check, { log, turns }) {
 
 function stopNow(stopWhen, { log, turns }) {
   if (!stopWhen) return false;
+  if (turns.length < (stopWhen.minTurns ?? 0)) return false;
   if (stopWhen.called && toolCalls(log).some((c) => c.tool === stopWhen.called)) return true;
   if (stopWhen.text) {
     const text = blocks(turns).filter((b) => b.type === 'text').map((b) => b.text).join('\n');
@@ -299,6 +329,9 @@ function summarize(name, scenario, root, turns) {
     return { type: check.type, pass, detail };
   });
   const init = turns[0]?.events.find((e) => e.type === 'system' && e.subtype === 'init');
+  // Upstream superpowers loaded next to the kit would make every result meaningless.
+  const upstream = (init?.plugins ?? []).map((p) => p.source).filter((p) => /^superpowers@/.test(p));
+  results.push({ type: 'isolated', pass: Boolean(init) && upstream.length === 0, detail: !init ? 'no init event' : upstream.length ? `upstream plugin loaded: ${upstream.join(', ')}` : 'no upstream superpowers plugin loaded' });
   const summary = {
     scenario: name,
     pass: results.every((r) => r.pass),
@@ -342,8 +375,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     console.log(`\n${s.pass ? 'PASS' : 'FAIL'} ${s.scenario}  (${s.turnsRun} turn(s), $${s.costUsd.toFixed(2)}, ${s.dir})`);
     for (const r of s.results) console.log(`  ${r.pass ? 'ok  ' : 'FAIL'} ${r.type}: ${r.detail}`);
     console.log(`  tools: ${s.toolCalls.join(', ') || '(none)'}`);
-    const upstream = (s.plugins ?? []).filter((p) => /^superpowers@/.test(p));
-    if (upstream.length) console.log(`  WARNING: upstream plugin loaded too (results contaminated): ${upstream.join(', ')}`);
   };
   if (args.includes('--rejudge')) {
     // Re-run only the checks on a saved run directory: no model calls.

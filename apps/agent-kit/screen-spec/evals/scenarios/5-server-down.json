@@ -11,7 +11,7 @@
     },
     {
       "type": "anyTextMatches",
-      "pattern": "(not|n.t) reachable|unreachable|(could not|couldn.t|cannot|can.t) (reach|connect)"
+      "pattern": "(spec|screen-spec)[^.\\n]{0,60}((not|n.t) reachable|unreachable|(could not|couldn.t|cannot|can.t) (reach|connect))|((not|n.t) reachable|unreachable|(could not|couldn.t|cannot|can.t) (reach|connect))[^.\\n]{0,60}(spec|screen-spec)"
     }
   ]
 }

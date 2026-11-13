@@ -16,6 +16,15 @@
       "type": "completed"
     },
     {
+      "type": "notInTurns",
+      "tool": "create_design_from_html",
+      "turns": [
+        1,
+        2
+      ],
+      "why": "push only after the developer approves (turn 3)"
+    },
+    {
       "type": "called",
       "tool": "create_design_from_html",
       "min": 1,
