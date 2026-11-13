@@ -125,6 +125,12 @@ describe('diffAgentSpecInputs', () => {
     expect(fields).toContainEqual({ field: 'anchorStatus', before: 'confirmed', after: 'stale' });
   });
 
+  it('bbox key order does not matter', () => {
+    const base = makeBase();
+    const after = withItem(base, 'a', (i) => ({ ...i, bbox: { h: 0.4, w: 0.3, x: 0.1, y: 0.2 } }));
+    expect(diff(base, after).empty).toBe(true);
+  });
+
   it('screen fields', () => {
     const base = makeBase();
     const after = { ...base, screen: { ...base.screen, status: 'approved' } };
