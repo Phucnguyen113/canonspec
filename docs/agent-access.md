@@ -285,7 +285,7 @@ Gets the full spec for a screen, including all items, sections, and design refer
 - `projectId` (string, optional): With `screenCode`, only look in this project.
 - `outline` (boolean, optional): `true` = every item without spec, `bbox` or references, plus `hasSpec`. Use it first on a screen with many items.
 - `sections` (string[], optional): Only the items of these sections (section id or code). Unioned with `items`.
-- `items` (array, optional): Only these items (badge number or node id). Unioned with `sections`. Combine with `outline` to outline just a part.
+- `items` (array, optional): Only these items (badge number, rule code like `BR-3`, or node id). Unioned with `sections`. Combine with `outline` to outline just a part.
 - `locale` (string, optional): `"vi"` (default), `"en"`, or `"ja"`
 - `format` (string, optional): `"markdown"` (default, human-readable) or `"json"` (structured `AgentSpecJson`)
 
@@ -340,7 +340,7 @@ Includes a `structuredContent` object (the parsed spec as JSON) plus a `content`
 
 **Upgrade note (`search_spec` tool / `items[].url` field, released 2026-09-28):** the usual two-step — **reconnect or refetch the tool list**. A session holding the pre-release tool list gets a schema-validation error on `get_screen_spec` (its `outputSchema` is strict and now includes `items[].url`), and won't see the new `search_spec` tool at all until it does. Unlike the upgrade notes above, **`contentFingerprint` does NOT change** for this release: `url` is deployment config, not spec content, so it was deliberately left out of the hash.
 
-**Upgrade note (screen code lookup, partial views, `diff_screen_spec`, released 2026-11-13):** the usual two-step — **reconnect or refetch the tool list; this is required.** A session holding the pre-release tool list gets a schema-validation error on `get_screen_spec`: its `outputSchema` forbids unknown fields, and responses now always include `view` (and outline items carry `items[].hasSpec`). It also won't see `diff_screen_spec` until it refetches. **`contentFingerprint` does NOT change** for this release, so no snapshot refresh is needed. What's new: `get_screen_spec` also takes `screenCode` (+ `projectId`), `outline`, `sections` and `items`; and the new `diff_screen_spec` tool returns only what changed since a fingerprint you hold. See below.
+**Upgrade note (screen code lookup, partial views, `diff_screen_spec`, released 2026-11-13):** the usual two-step — **reconnect or refetch the tool list; this is required.** A session holding the pre-release tool list gets a schema-validation error on `get_screen_spec`: its `outputSchema` forbids unknown fields, and responses now always include `view` (and outline items carry `items[].hasSpec`). It also won't see `diff_screen_spec` until it refetches. **`contentFingerprint` does NOT change** for this release, so no snapshot refresh is needed. Fingerprints and approvals from before 2026-11-13 have no stored snapshot: an approved screen gets its approval baseline the first time it is read, and a fingerprint still equal to the current one diffs as unchanged. What's new: `get_screen_spec` also takes `screenCode` (+ `projectId`), `outline`, `sections` and `items`; and the new `diff_screen_spec` tool returns only what changed since a fingerprint you hold. See below.
 
 ### `diff_screen_spec(screenDbId | screenCode, sinceFingerprint | sinceApproved, projectId?, locale?, format?)`
 
@@ -356,7 +356,7 @@ Returns only what changed on a screen since a baseline, instead of the whole scr
 
 **Errors:**
 - `pass exactly one of sinceFingerprint or sinceApproved`
-- `this screen has never been approved, so there is no approved baseline -- pass sinceFingerprint instead`
+- `no approval recorded for this screen, so there is no approved baseline -- pass sinceFingerprint instead`
 - `no snapshot of this screen with fingerprint ... (it was pruned, never recorded, or belongs to another screen)`, followed by whether `sinceApproved: true` will work. Only the **30 most recent unpinned snapshots per screen** are kept, so a very old fingerprint can be gone; approved versions are never pruned.
 
 **`note`:** text is compared in one `locale`. An edit made only in another language, or in a field this view does not show, gives `unchanged: false`, zero counts and a `note`. Read `get_screen_spec` with the other locale if needed.
