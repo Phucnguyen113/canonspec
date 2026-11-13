@@ -8,8 +8,9 @@
 //
 // RATE_LIMIT_MODE: 'enforce' refuses, 'log' (the default) only warns "would refuse" so the limits
 // can be checked against real traffic first, 'off' skips everything -- except checkLimits calls
-// made with alwaysEnforce (html_render), which refuse in every mode. Each limit can be overridden
-// without a rebuild: RATE_LIMIT_<NAME>="limit/windowSec[/burst]", e.g. RATE_LIMIT_PLUGIN_UPLOAD="20/60".
+// made with alwaysEnforce (html_render), which refuse in every mode. Each limit except html_render
+// can be overridden without a rebuild: RATE_LIMIT_<NAME>="limit/windowSec[/burst]", e.g.
+// RATE_LIMIT_PLUGIN_UPLOAD="20/60".
 import 'server-only';
 
 type LimitSpec = { limit: number; windowSec: number; burst?: number };
@@ -26,7 +27,7 @@ const DEFAULT_LIMITS = {
   plugin_upload: { limit: 20, windowSec: 60 },
   auth_fail: { limit: 20, windowSec: 300 },
   // Each one drives a whole Chromium render (HTML designs). A DoS guard, so callers check it with
-  // alwaysEnforce: it refuses whatever RATE_LIMIT_MODE says.
+  // alwaysEnforce (it refuses whatever RATE_LIMIT_MODE says), and no env override applies.
   html_render: { limit: 10, windowSec: 600 },
 } satisfies Record<string, LimitSpec>;
 
@@ -43,7 +44,12 @@ function mode(): Mode {
   return raw === 'off' || raw === 'enforce' ? raw : 'log';
 }
 
+// Not tunable from the environment: a DoS guard must not depend on configuration (HTML design
+// spec §4 layer 0).
+const FIXED_LIMITS: ReadonlySet<LimitName> = new Set(['html_render']);
+
 function spec(name: LimitName): LimitSpec {
+  if (FIXED_LIMITS.has(name)) return DEFAULT_LIMITS[name];
   const envName = `RATE_LIMIT_${name.toUpperCase()}`;
   const raw = process.env[envName];
   if (!raw) return DEFAULT_LIMITS[name];

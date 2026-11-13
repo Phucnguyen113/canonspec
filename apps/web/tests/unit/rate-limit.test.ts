@@ -118,6 +118,12 @@ describe('checkLimits with alwaysEnforce (html_render)', () => {
     expect(checkLimits('u1', ['html_render'], { alwaysEnforce: true }).allowed).toBe(false);
   });
 
+  it('ignores an env override: the DoS limit does not depend on configuration', () => {
+    vi.stubEnv('RATE_LIMIT_HTML_RENDER', '100000/1');
+    for (let i = 0; i < 10; i++) expect(checkLimits('u1', ['html_render'], { alwaysEnforce: true }).allowed).toBe(true);
+    expect(checkLimits('u1', ['html_render'], { alwaysEnforce: true })).toEqual({ allowed: false, retryAfterSec: 60 });
+  });
+
   it('leaves the mode in charge without the option', () => {
     vi.stubEnv('RATE_LIMIT_MODE', 'off');
     for (let i = 0; i < 20; i++) expect(checkLimits('u1', ['html_render']).allowed).toBe(true);

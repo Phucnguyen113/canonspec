@@ -27,28 +27,21 @@ export function buildCsp(allowedHosts: readonly string[]): string {
   ].join('; ');
 }
 
-/** Puts the CSP <meta> right after the doctype (so the page keeps its standards mode), or at the
- * very start when there is none. Either way it precedes every element that could load something;
- * the parser moves it into <head>. */
+/** Puts the CSP <meta> right after a doctype that opens the page (behind only a BOM and
+ * whitespace), so the page keeps its standards mode; otherwise at the very start. Either way it
+ * precedes every element that could load something, and the parser places it in <head>.
+ * Nothing else is skipped: the tokenizer ends comments in ways a simple scan gets wrong (`<!-->`,
+ * `<!--->`, `--!>`), and a scan that misjudges one would put the meta after attacker content. A
+ * page that puts a comment before its doctype only loses standards mode. */
 export function injectCsp(html: string, csp: string): string {
   const meta = `<meta http-equiv="Content-Security-Policy" content="${escapeAttribute(csp)}">`;
   const at = afterDoctype(html);
   return html.slice(0, at) + meta + html.slice(at);
 }
 
-/** Index just past a leading `<!doctype …>` (behind an optional BOM, whitespace and comments), or
- * 0. A linear scan: a regex over repeated comments can backtrack on hostile input. */
+/** Index just past a `<!doctype …>` behind an optional BOM and whitespace, or 0. */
 function afterDoctype(html: string): number {
-  let i = html.charCodeAt(0) === 0xfeff ? 1 : 0;
-  for (;;) {
-    while (i < html.length && /\s/.test(html[i])) i++;
-    if (!html.startsWith('<!--', i)) break;
-    const end = html.indexOf('-->', i + 4);
-    if (end === -1) return 0;
-    i = end + 3;
-  }
-  const doctype = /<!doctype\b[^>]*>/iy;
-  doctype.lastIndex = i;
+  const doctype = /\uFEFF?[\t\n\f\r ]*<!doctype\b[^>]*>/iy;
   return doctype.test(html) ? doctype.lastIndex : 0;
 }
 
