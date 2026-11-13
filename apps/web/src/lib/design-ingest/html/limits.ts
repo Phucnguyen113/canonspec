@@ -1,3 +1,32 @@
-// Size limits for uploaded designs. The HTML limits are added here alongside the image ones.
+// Size limits for uploaded designs (image and HTML). The one place these numbers live: the scan,
+// the renderer and the forms all import them from here.
+
+// Uploaded image (PNG/JPEG).
 export const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 export const IMAGE_MAX_EDGE = 16384;
+
+// Uploaded HTML file: static scan (html/scan.ts).
+export const HTML_MAX_BYTES = 5 * 1024 * 1024;
+export const HTML_MAX_SECTIONS = 20;
+export const HTML_MAX_ELEMENTS = 20_000;
+export const HTML_MAX_DEPTH = 256;
+/** How many violations one scan reports; the rest are dropped so a hostile file can't produce a huge error. */
+export const HTML_MAX_VIOLATIONS = 50;
+/** Same idea for warnings (e.g. one per relative URL). */
+export const HTML_MAX_WARNINGS = 50;
+
+// Rendering.
+export const HTML_MAX_SECTION_CSS_HEIGHT = 8000;
+export const HTML_WIDTH_MIN = 320;
+export const HTML_WIDTH_MAX = 2560;
+export const HTML_WIDTH_DEFAULT = 1440;
+export const HTML_DEVICE_SCALE = 2;
+/** Default for HTML_DESIGN_RENDER_TIMEOUT_MS: one whole render pass. */
+export const HTML_RENDER_TIMEOUT_MS = 20_000;
+/** Renders waiting behind the one that is running; a full queue refuses with "busy". */
+export const RENDER_QUEUE_MAX_WAITING = 3;
+
+// The app fetching allowlisted CDN resources on the page's behalf.
+export const FETCH_MAX_BYTES = 5 * 1024 * 1024;
+export const FETCH_TIMEOUT_MS = 5000;
+export const FETCH_MAX_REDIRECTS = 3;
