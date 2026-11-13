@@ -1,0 +1,8 @@
+{
+  "name": "screen-spec-agent",
+  "displayName": "Screen-spec Agent",
+  "upstream": {
+    "repo": "https://github.com/obra/superpowers",
+    "tag": "v7.0.2"
+  }
+}

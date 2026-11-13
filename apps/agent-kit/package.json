@@ -1,5 +1,6 @@
 {
-  "name": "superpowers",
+  "name": "@screen-spec/agent-kit",
+  "private": true,
   "version": "7.0.2",
   "description": "Superpowers skills and runtime bootstrap for coding agents",
   "type": "module",
@@ -19,5 +20,8 @@
     "skills": [
       "./skills"
     ]
+  },
+  "scripts": {
+    "test": "node --test \"screen-spec/tests/**/*.test.mjs\""
   }
 }
