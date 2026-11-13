@@ -35,6 +35,7 @@ beforeEach(async () => {
 
 async function seedDesign(screenId: string, hashes: { structure: string; visual: string } | null = null) {
   return createDesignFromFrame({
+    actor: { userId: 'test-user', via: 'ui' },
     target: { kind: 'existing', screenId }, fileKey: FIGMA_FILE_KEY, prepared: prepareFrame(loginFrame()),
     image: Buffer.from('png'), label: '', hashes,
   });

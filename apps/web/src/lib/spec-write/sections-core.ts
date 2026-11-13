@@ -8,6 +8,8 @@
 import 'server-only';
 import { prisma } from '@/lib/prisma';
 import type { SessionUser } from '@/lib/auth-guard';
+import { viaOf } from '@/lib/realtime/publish';
+import { publishScreenChange } from '@/lib/realtime/publish-screen';
 import { assertScreenEditable } from '@/lib/screen-editable';
 import { toSectionDTO, type SectionDTO } from '@/lib/node-dto';
 import { locHasText, specLanguageLabel, type LocMap } from '@screen-spec/shared';
@@ -30,9 +32,8 @@ export async function createSectionCore(
   actor: SessionUser,
   screenId: string,
   input: CreateSectionInput,
-  options: { expectedFingerprint?: string } = {},
+  options: { expectedFingerprint?: string; via?: 'ui' | 'agent' } = {},
 ): Promise<ActionResult<CreateSectionCoreData>> {
-  void actor; // uniform (actor, ...) core signature; sections carry no revision history
   try {
     const code = input.code.trim();
     if (!code) {
@@ -51,7 +52,7 @@ export async function createSectionCore(
     const { data, newFingerprint } = await prisma.$transaction(async (tx) => {
       await assertScreenEditable(tx, screenId);
 
-      return runFingerprintGatedMutation(tx, screenId, options.expectedFingerprint, async () => {
+      const gated = await runFingerprintGatedMutation(tx, screenId, options.expectedFingerprint, async () => {
         const duplicate = await tx.section.findFirst({ where: { screenId, code } });
         if (duplicate) {
           throw new BusinessError('a section with this code already exists on this screen');
@@ -63,6 +64,8 @@ export async function createSectionCore(
         });
         return toSectionDTO(section);
       });
+      await publishScreenChange(tx, screenId, 'section.changed', { userId: actor.id, via: viaOf(options) });
+      return gated;
     });
 
     return { success: true, data: { section: data, newFingerprint } };

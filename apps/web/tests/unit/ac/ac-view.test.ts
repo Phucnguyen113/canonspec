@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { acErrorMessage, expectedStamp, latestFixture, targetOptions, acPermissions, applyAcFilter, groupAcBySection, insertRefAt, parseAcFilter } from '@/lib/ac/ac-view';
+import { acErrorMessage, expectedStamp, latestFixture, targetOptions, acPermissions, applyAcFilter, groupAcBySection, insertRefAt, parseAcFilter, pinEditingRow } from '@/lib/ac/ac-view';
 
 const item = (id: string, over: Partial<{ sectionId: string | null; status: string; verify: string; targetIds: string[] }> = {}) => ({
   id,
@@ -136,5 +136,33 @@ describe('latestFixture', () => {
     expect(latestFixture(null, newer)).toEqual(newer);
     expect(latestFixture(older, null)).toEqual(older);
     expect(latestFixture(null, null)).toBeNull();
+  });
+});
+
+describe('pinEditingRow', () => {
+  it('leaves the list alone when nothing is being edited', () => {
+    const items = [item('a'), item('b')];
+    expect(pinEditingRow(items, null)).toBe(items);
+  });
+
+  it('keeps the edited row in the group it was opened in after a refresh moved it', () => {
+    const rows = pinEditingRow([item('a', { sectionId: 's1' }), item('b', { sectionId: 's2' })], { row: item('b', { sectionId: 's1' }), sectionId: 's1' });
+    expect(rows.map((r) => [r.id, r.sectionId])).toEqual([
+      ['a', 's1'],
+      ['b', 's1'],
+    ]);
+  });
+
+  it('keeps the live copy of the row (newer stamp) in its place', () => {
+    const live = { ...item('b', { sectionId: 's1' }), status: 'suggested' };
+    const rows = pinEditingRow([item('a'), live], { row: item('b', { sectionId: 's1' }), sectionId: 's1' });
+    expect(rows[1]).toEqual({ ...live, sectionId: 's1' });
+  });
+
+  it('keeps a row that left the filter or was deleted, from the snapshot, at the end', () => {
+    const snapshot = item('gone', { sectionId: 's1' });
+    const rows = pinEditingRow([item('a')], { row: snapshot, sectionId: 's1' });
+    expect(rows.map((r) => r.id)).toEqual(['a', 'gone']);
+    expect(rows[1]).toEqual(snapshot);
   });
 });

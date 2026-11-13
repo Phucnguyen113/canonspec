@@ -41,6 +41,7 @@ export const POST = pluginRoute('plugin_create_design', async ({ request, user }
   assertImageMatchesFrame(upload.image, prepared);
 
   const result = await createDesignFromFrame({
+    actor: { userId: user.id, via: 'ui' },
     target,
     fileKey: input.fileKey,
     prepared,

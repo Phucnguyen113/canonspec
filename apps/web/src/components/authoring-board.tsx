@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { useRouter } from 'next/navigation';
 import { RowMenu } from '@/components/ui/row-menu';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -55,6 +56,19 @@ import { withBasePath } from '@/lib/base-path';
 import { toExportInclusionInput } from '@/lib/export/export-inclusion-input';
 import { getIncomingRefs } from '@/lib/actions/spec-refs';
 import { formatIncomingRefsWarning } from '@/lib/spec-ref-warning';
+import { useRealtime } from '@/components/realtime/realtime-provider';
+import { PresenceDots, presenceOutline } from '@/components/realtime/presence-dots';
+import { editingNodeIdFor, presenceOnNode } from '@/lib/realtime/client-logic';
+
+import { SPEC_CONFLICT } from '@/lib/spec-write/spec-errors';
+
+/**
+ * What the open spec form was loaded from. Frozen: a refresh never touches it. `item.contentVersion`
+ * is the baseline sent as expectedContentVersion. `load` re-keys the whole form and only changes when
+ * the author opens the item, asks for the latest or restores a revision; `logicLoad` re-keys only the
+ * logic editor, for the author's own writes that replace the logic text (link, fan-out, rule codes).
+ */
+export type OpenedSpec = { item: NodeDTO; spec: SpecDetailDTO | null; load: number; logicLoad: number };
 
 export type Labels = Record<
   | 'clickHint'
@@ -279,6 +293,9 @@ export function AuthoringBoard({
   const specRefs = useSpecRefs();
   const refsT = useTranslations('SpecRefs');
   const boardT = useTranslations('AuthoringBoard');
+  const realtimeT = useTranslations('Realtime');
+  const router = useRouter();
+  const realtime = useRealtime();
   const [comments, setComments] = useState(initialComments);
   const [picker, setPicker] = useState<PickerState | null>(null);
   const [drawMode, setDrawMode] = useState(false);
@@ -288,6 +305,10 @@ export function AuthoringBoard({
   const [createError, setCreateError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(initialSelectedItemId ?? null);
+  const selectedItemIdRef = useRef(selectedItemId);
+  useEffect(() => {
+    selectedItemIdRef.current = selectedItemId;
+  });
   // Set while the board is waiting for the next image click/draw to become this item's
   // anchor -- covers both "Anchor" (item.anchorStatus 'none') and "Re-anchor" ('suggested'
   // being corrected). While set, handleImageClick/the draw-rect handler target this item
@@ -296,6 +317,28 @@ export function AuthoringBoard({
   // Bulk reclassification. Kept in its own state and cleared on any anchoring action so it
   // can never entangle with the click-to-anchor chain above.
   const [selectedForScope, setSelectedForScope] = useState<Set<string>>(new Set());
+  // A refresh (realtime event, or an action's revalidatePath) brings new server props; adopt them,
+  // during render like the selection reset below. The open spec form is not affected: it renders
+  // from `opened`, so a draft survives fresh data (even the item's deletion, see `openItem`).
+  const [syncedProps, setSyncedProps] = useState({ initialItems, initialSections, initialSpecs, initialComments });
+  if (
+    syncedProps.initialItems !== initialItems ||
+    syncedProps.initialSections !== initialSections ||
+    syncedProps.initialSpecs !== initialSpecs ||
+    syncedProps.initialComments !== initialComments
+  ) {
+    setSyncedProps({ initialItems, initialSections, initialSpecs, initialComments });
+    if (syncedProps.initialItems !== initialItems) {
+      setItems(initialItems);
+      // Ids someone else deleted must not linger in the bulk selection or the anchoring target.
+      const live = new Set(initialItems.map((it) => it.id));
+      if ([...selectedForScope].some((id) => !live.has(id))) setSelectedForScope(new Set([...selectedForScope].filter((id) => live.has(id))));
+      if (anchoringItemId && !live.has(anchoringItemId)) setAnchoringItemId(null);
+    }
+    if (syncedProps.initialSections !== initialSections) setSections(initialSections);
+    if (syncedProps.initialSpecs !== initialSpecs) setSpecs(initialSpecs);
+    if (syncedProps.initialComments !== initialComments) setComments(initialComments);
+  }
   const [pendingScopeChange, setPendingScopeChange] = useState<'node' | 'screen' | null>(null);
   const [scopeBusy, setScopeBusy] = useState(false);
   // Target of the bulk status control. Defaults to 'review' rather than 'draft': the control
@@ -315,6 +358,7 @@ export function AuthoringBoard({
   // `items` update, which would clobber this while the user is mid-edit).
   const [formItemType, setFormItemType] = useState<ItemType | null>(null);
   const [formItemTypeFor, setFormItemTypeFor] = useState<string | null>(null);
+  const [opened, setOpened] = useState<OpenedSpec | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const boardRef = useRef<HTMLDivElement>(null);
   const [rightWidth, setRightWidth] = useState(RIGHT_PANE_DEFAULT_WIDTH);
@@ -386,6 +430,16 @@ export function AuthoringBoard({
     if (search === window.location.search) return;
     window.history.replaceState(window.history.state, '', `${window.location.pathname}${search}`);
   }, [selectedItemId]);
+  // Where this author is, for everyone else's presence bar and outlines. The provider debounces it
+  // and replays the last state after a reconnect; with realtime off it goes nowhere.
+  const { sendPresence, members, selfUserId } = realtime;
+  const editingNodeId = editingNodeIdFor('board', selectedItemId, canMutate);
+  useEffect(() => {
+    sendPresence({ tab: 'board', selectedNodeId: selectedItemId, editingNodeId });
+  }, [sendPresence, selectedItemId, editingNodeId]);
+  const presenceFor = (nodeId: string) => presenceOnNode(members, nodeId, selfUserId);
+  const editingTag = (names: string[]) => realtimeT('editingTag', { name: names.join(', ') });
+  const nameOf = (m: { name: string }) => m.name || realtimeT('someone');
   const anchoringItem = useMemo(() => items.find((it) => it.id === anchoringItemId) ?? null, [items, anchoringItemId]);
   const readyItems = useMemo(
     () => sortedItems.filter((it) => it.specScope !== 'screen' && it.anchorStatus === 'confirmed'),
@@ -444,6 +498,7 @@ export function AuthoringBoard({
   if (selectedItemId !== formItemTypeFor) {
     setFormItemTypeFor(selectedItemId);
     setFormItemType((selectedItem?.itemType as ItemType) ?? null);
+    setOpened((prev) => (selectedItem ? { item: selectedItem, spec: specs[selectedItem.id] ?? null, load: (prev?.load ?? 0) + 1, logicLoad: 0 } : null));
     setDetailError(null);
     setSectionError(null);
     setNewSectionOpen(false);
@@ -1064,6 +1119,38 @@ export function AuthoringBoard({
     return result.data;
   }
 
+  // The author's own write on the open item that replaced its logic (link, unlink, rule codes): the
+  // logic editor reloads, every other field keeps what the author is typing. The version baseline
+  // follows only when nobody else wrote in between (the version moved by exactly this write);
+  // otherwise it stays, so the form stays stale and a save still conflicts instead of overwriting.
+  function adoptOwnLogicWrite(node: NodeDTO, spec: SpecDetailDTO, bumped: boolean) {
+    setOpened((prev) => {
+      if (!prev || prev.item.id !== node.id) return prev;
+      const consecutive = node.contentVersion === prev.item.contentVersion + (bumped ? 1 : 0);
+      return {
+        ...prev,
+        item: consecutive ? { ...prev.item, contentVersion: node.contentVersion } : prev.item,
+        spec: prev.spec ? { ...prev.spec, logic: spec.logic, sharedSpec: spec.sharedSpec } : spec,
+        logicLoad: prev.logicLoad + 1,
+      };
+    });
+  }
+
+  // A fresh load of the open form from `node`: the fields remount on it. The caller copies the draft out first.
+  // Ignored when the author has since opened another item (a restore that finished late). Reads
+  // the selection through a ref: async callers hold this function from an older render.
+  function reloadForm(node: NodeDTO, spec: SpecDetailDTO | null) {
+    if (node.id !== selectedItemIdRef.current) return;
+    setOpened((prev) => ({ item: node, spec, load: (prev?.load ?? 0) + 1, logicLoad: 0 }));
+    setFormItemType(node.itemType as ItemType);
+    setDetailError(null);
+  }
+
+  // "Load latest".
+  function handleShowLatest() {
+    if (selectedItem) reloadForm(selectedItem, specs[selectedItem.id] ?? null);
+  }
+
   async function handleSaveDetail(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!selectedItem) return;
@@ -1090,14 +1177,23 @@ export function AuthoringBoard({
         // changes name/status/required without touching, or being blocked over, logic.
         ...(formData.has(`logic_${primaryLanguage}`) ? { logic: locFromForm(formData, 'logic', specLanguages) } : {}),
       },
-    });
+    }, { expectedContentVersion: (opened?.item.id === selectedItem.id ? opened.item : selectedItem).contentVersion });
     setSavingDetail(false);
     if (!result.success) {
+      if (result.error === SPEC_CONFLICT) {
+        // Nothing was written and the form stays open with the draft. Pull the newer version so
+        // the panel can offer "Load latest" -- with realtime off nothing else would fetch it.
+        setDetailError(realtimeT('conflict'));
+        router.refresh();
+        return;
+      }
       setDetailError(result.error);
       return;
     }
     setItems((prev) => prev.map((it) => (it.id === result.data.node.id ? result.data.node : it)));
     setSpecs((prev) => ({ ...prev, [result.data.node.id]: result.data.spec }));
+    // The saved values are what the fields already show: new baseline, no remount.
+    setOpened((prev) => (prev && prev.item.id === result.data.node.id ? { ...prev, item: result.data.node, spec: result.data.spec } : prev));
     // Hand-typed rule codes: keep the editor open only when something is actionable (a code that
     // matches a rule); unmatched-only codes close as before.
     if (result.data.plainRuleCodes.some((h) => h.match)) {
@@ -1115,6 +1211,7 @@ export function AuthoringBoard({
     if (!result.success) return result.error;
     setItems((prev) => prev.map((it) => (it.id === result.data.node.id ? result.data.node : it)));
     setSpecs((prev) => ({ ...prev, [result.data.node.id]: result.data.spec }));
+    adoptOwnLogicWrite(result.data.node, result.data.spec, true);
     setPlainCodes({ nodeId: result.data.node.id, hits: result.data.plainRuleCodes });
     return null;
   }
@@ -1124,6 +1221,8 @@ export function AuthoringBoard({
   function handleRevisionRestored(result: { node: NodeDTO; spec: SpecDetailDTO }) {
     setItems((prev) => prev.map((it) => (it.id === result.node.id ? result.node : it)));
     setSpecs((prev) => ({ ...prev, [result.node.id]: result.spec }));
+    // A restore rewrites every field: the form reloads on it (spec-form-modal copied the draft out).
+    reloadForm(result.node, result.spec);
   }
 
   // link/unlink both touch exactly the ONE node the editor has open -- same merge shape as
@@ -1131,6 +1230,8 @@ export function AuthoringBoard({
   function handleSharedSpecLinkChanged(result: { node: NodeDTO; spec: SpecDetailDTO }) {
     setItems((prev) => prev.map((it) => (it.id === result.node.id ? result.node : it)));
     setSpecs((prev) => ({ ...prev, [result.node.id]: result.spec }));
+    // Linking replaces the logic and bumps the version; unlinking keeps both.
+    adoptOwnLogicWrite(result.node, result.spec, result.spec.sharedSpec != null);
   }
 
   // A SharedSpec edit fans out to every consumer, which can include nodes on OTHER screens
@@ -1145,19 +1246,34 @@ export function AuthoringBoard({
   // until a reload, on the rename path specifically.
   function handleSharedSpecUpdated(result: { sharedSpec: SharedSpecDTO; updatedNodeIds: string[] }) {
     const rewritten = new Set(result.updatedNodeIds);
+    const patch = (nodeId: string, existing: SpecDetailDTO): SpecDetailDTO | null => {
+      const isRewritten = rewritten.has(nodeId);
+      if (!isRewritten && existing.sharedSpec?.id !== result.sharedSpec.id) return null;
+      return {
+        ...existing,
+        ...(isRewritten ? { logic: result.sharedSpec.logic } : {}),
+        sharedSpec: { id: result.sharedSpec.id, code: result.sharedSpec.code, name: result.sharedSpec.name },
+      };
+    };
     setSpecs((prev) => {
       const next = { ...prev };
       for (const [nodeId, existing] of Object.entries(prev)) {
         if (!existing) continue;
-        const isRewritten = rewritten.has(nodeId);
-        if (!isRewritten && existing.sharedSpec?.id !== result.sharedSpec.id) continue;
-        next[nodeId] = {
-          ...existing,
-          ...(isRewritten ? { logic: result.sharedSpec.logic } : {}),
-          sharedSpec: { id: result.sharedSpec.id, code: result.sharedSpec.code, name: result.sharedSpec.name },
-        };
+        const patched = patch(nodeId, existing);
+        if (patched) next[nodeId] = patched;
       }
       return next;
+    });
+    // The fan-out bumped each rewritten node's contentVersion by one (shared-spec-core.ts). The
+    // open form's baseline follows, or the author's next save would conflict with their own edit;
+    // `items` gets the real number from the refresh that comes with the action. Only the (read-only,
+    // linked) logic editor reloads.
+    setOpened((prev) => {
+      if (!prev?.spec) return prev;
+      const patched = patch(prev.item.id, prev.spec);
+      if (!patched) return prev;
+      if (!rewritten.has(prev.item.id)) return { ...prev, spec: patched };
+      return { ...prev, item: { ...prev.item, contentVersion: prev.item.contentVersion + 1 }, spec: patched, logicLoad: prev.logicLoad + 1 };
     });
   }
 
@@ -1173,6 +1289,7 @@ export function AuthoringBoard({
       }
       return next;
     });
+    setOpened((prev) => (prev?.spec && unlinkedNodeIds.includes(prev.item.id) ? { ...prev, spec: { ...prev.spec, sharedSpec: null } } : prev));
   }
 
   function handleCommentChanged(comment: NodeCommentDTO) {
@@ -1200,6 +1317,8 @@ export function AuthoringBoard({
     // construction, so falling through to the anchor chain would tag finished business rules
     // with the same amber "not anchored yet" chip as genuinely outstanding work -- the exact
     // conflation this whole change exists to remove.
+    const presence = presenceFor(it.id);
+    const outline = presenceOutline(presence);
     const statusTag =
       it.specScope === 'screen'
         ? { cls: 'tag-neutral', text: labels.scopeLogicTag }
@@ -1217,6 +1336,8 @@ export function AuthoringBoard({
         className={`flex items-center gap-2 px-2 py-1.5 transition-colors duration-150 ${
           it.id === selectedItemId || it.id === anchoringItemId ? 'bg-accent-soft' : ''
         }`}
+        // Someone else on this row: a hairline in their colour when selected, thicker while editing.
+        style={outline ? { outline: `${outline.thick ? 2 : 1}px solid ${outline.color}`, outlineOffset: -1 } : undefined}
       >
         {options.selectable && canMutate && (
           <input
@@ -1261,6 +1382,8 @@ export function AuthoringBoard({
             <span className="tag tag-accent shrink-0">{formatMessage(commentLabels.badgeTag, { count: unresolvedCount })}</span>
           )}
           {brokenRefCount > 0 && <span className="tag tag-danger shrink-0">{refsT('brokenTag', { count: brokenRefCount })}</span>}
+          {presence.editing.length > 0 && <span className="tag tag-warning shrink-0">{editingTag(presence.editing.map(nameOf))}</span>}
+          <PresenceDots presence={presence} tone="list" someone={realtimeT('someone')} />
         </button>
         {it.bbox && it.designId && it.designId !== activeDesignId && (
           <Link
@@ -1289,6 +1412,16 @@ export function AuthoringBoard({
       </li>
     );
   }
+
+  // The form renders from `opened`. When a refresh removed the open item (someone deleted it), the
+  // panel stays on that snapshot, read-only, so the author can still copy the draft.
+  const openItem = selectedItem ?? (selectedItemId && opened?.item.id === selectedItemId ? opened.item : null);
+  const itemDeleted = !selectedItem && openItem != null;
+  const formSource: OpenedSpec | null = openItem
+    ? opened?.item.id === openItem.id
+      ? opened
+      : { item: openItem, spec: specs[openItem.id] ?? null, load: 0, logicLoad: 0 }
+    : null;
 
   const focusedTarget = picker ? targetFromKey(picker.focusKey) : null;
   const focusedCandidate = focusedTarget?.kind === 'candidate' ? candidatesById.get(focusedTarget.figmaNodeId) : undefined;
@@ -1391,7 +1524,10 @@ export function AuthoringBoard({
 
             {sortedItems
               .filter((it) => it.bbox && it.designId === activeDesignId)
-              .map((it) => (
+              .map((it) => {
+                const presence = presenceFor(it.id);
+                const outline = presenceOutline(presence);
+                return (
                 <div
                   key={it.id}
                   className={`absolute flex items-start justify-start border text-xs font-semibold ${
@@ -1412,6 +1548,18 @@ export function AuthoringBoard({
                     borderWidth: Math.max(1, 2 / transform.scale),
                   }}
                 >
+                  {/* Someone else's outline, outside the box's own border: thin while they have it
+                      selected, thick while they edit it. Before the chip so the chip stays on top. */}
+                  {outline && (
+                    <span
+                      aria-hidden
+                      className="pointer-events-none absolute"
+                      style={{
+                        inset: -Math.max(1, 2 / transform.scale) * 2,
+                        border: `${(outline.thick ? 3 : 1.5) / transform.scale}px solid ${outline.color}`,
+                      }}
+                    />
+                  )}
                   {/* Transform reads right-to-left: centre the chip on the box's corner,
                       undo the canvas zoom so it keeps a constant screen size, then apply the
                       de-collision offset. The offsets are divided by the scale because they
@@ -1425,7 +1573,7 @@ export function AuthoringBoard({
                       page instead of the thing it labels — and turn invisible the moment
                       the design underneath happens to match it. */}
                   <span
-                    className="rounded-full bg-black/70 px-1.5 font-mono text-white"
+                    className="relative rounded-full bg-black/70 px-1.5 font-mono text-white"
                     style={{
                       transform: `translate(${(badgeById.get(it.id)?.dx ?? 0) / transform.scale}px, ${
                         (badgeById.get(it.id)?.dy ?? 0) / transform.scale
@@ -1434,9 +1582,19 @@ export function AuthoringBoard({
                     }}
                   >
                     {it.badgeNumber}
+                    {/* Hung off the chip's corner, outside the badge layout's footprint. */}
+                    {outline && (
+                      <span className="pointer-events-none absolute top-0 left-full ml-0.5 flex items-center gap-1 font-sans whitespace-nowrap">
+                        <PresenceDots presence={presence} tone="canvas" someone={realtimeT('someone')} />
+                        {presence.editing.length > 0 && (
+                          <span className="rounded-full bg-black/70 px-1.5 font-normal text-white">{editingTag(presence.editing.map(nameOf))}</span>
+                        )}
+                      </span>
+                    )}
                   </span>
                 </div>
-              ))}
+                );
+              })}
 
             {focusedCandidate && (
               <div
@@ -1860,7 +2018,10 @@ export function AuthoringBoard({
         locPreviewLabels={locPreviewLabels}
         canMutate={canMutate}
         pending={pending}
-        selectedItem={selectedItem}
+        selectedItem={openItem}
+        itemDeleted={itemDeleted}
+        formSource={formSource}
+        onShowLatest={handleShowLatest}
         selectedItemLinkPath={selectedItemLinkPath}
         sections={sections}
         specs={specs}

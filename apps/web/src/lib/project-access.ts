@@ -10,6 +10,7 @@ import { cache } from 'react';
 import { notFound } from 'next/navigation';
 import { hasProjectRole, resolveProjectRoles, type ProjectRole } from '@screen-spec/shared';
 import { ForbiddenError, requirePageSession, requireSession, type SessionUser } from '@/lib/auth-guard';
+import { loadProjectAccessFor, type ProjectAccess } from '@/lib/project-access-core';
 import { prisma } from '@/lib/prisma';
 import { BusinessError, NOT_FOUND_ERROR } from '@/lib/spec-write/errors';
 
@@ -30,10 +31,7 @@ type Only<K extends TargetKey> = { [P in K]: string } & { [P in Exclude<TargetKe
 
 export type AccessTarget = { [K in TargetKey]: Only<K> }[TargetKey];
 
-export interface ProjectAccess {
-  projectId: string;
-  roles: ReadonlySet<ProjectRole>;
-}
+export type { ProjectAccess };
 
 const viaScreen = { select: { screen: { select: { projectId: true } } } } as const;
 
@@ -78,19 +76,7 @@ export async function projectIdOf(target: AccessTarget): Promise<string | null> 
 
 // Keyed on primitives so React's per-request cache() actually hits: a page and the actions it
 // renders, or a withUsage wrapper and its body, ask for the same pair more than once.
-const loadProjectAccess = cache(async (userId: string, globalRole: string, projectId: string): Promise<ProjectAccess | null> => {
-  if (globalRole === 'admin') {
-    const roles = resolveProjectRoles({ globalRole, directGrant: null });
-    return roles ? { projectId, roles } : null;
-  }
-  // Direct grant + the grants of every team the user is in, in two indexed reads.
-  const [direct, teamGrants] = await Promise.all([
-    prisma.projectMemberGrant.findUnique({ where: { projectId_userId: { projectId, userId } }, select: { roles: true } }),
-    prisma.projectTeamGrant.findMany({ where: { projectId, team: { members: { some: { userId } } } }, select: { roles: true } }),
-  ]);
-  const roles = resolveProjectRoles({ globalRole, directGrant: direct?.roles ?? null, teamGrants: teamGrants.map((g) => g.roles) });
-  return roles ? { projectId, roles } : null;
-});
+const loadProjectAccess = cache((userId: string, globalRole: string, projectId: string) => loadProjectAccessFor(prisma, userId, globalRole, projectId));
 
 /** The user's roles on a project they are known to reach, or null. Does NOT check the project
  * exists -- for admin it answers every role for any string. Go through authorizeFor when the id

@@ -17,6 +17,7 @@ Internet ──HTTPS (443)──▶ nginx (existing, shared)
                              │
                              ├─ /                → other app (unchanged)
                              ├─ /screen-spec      → 301 → /screen-spec/vi
+                             ├─ /screen-spec/realtime → 127.0.0.1:<REALTIME_PORT> (WebSocket, systemd)
                              └─ /screen-spec/...  → 127.0.0.1:<PORT> (this app, systemd)
                                                        │
                                                        ▼
@@ -222,6 +223,55 @@ If it doesn't come up, `sudo journalctl -u screen-spec -n 50 --no-pager` shows t
 error — `status=217/USER` means the `User=` value is wrong/unresolvable, `status=203/EXEC`
 means the `ExecStart` binary path (or its own runtime dependency, like `node`) can't be found.
 
+### Realtime service (presence and live refresh)
+
+A second, small process (`apps/web/realtime/server.ts`, run through `tsx`, which is a
+dependency) serves WebSockets and listens to Postgres `NOTIFY screen_events`. It holds
+presence in memory only. Pick a free internal port (e.g. 3401), add to `apps/web/.env`:
+
+```
+REALTIME_PORT=3401
+NEXT_PUBLIC_REALTIME_URL="wss://<domain>"
+```
+
+`NEXT_PUBLIC_REALTIME_URL` is the WebSocket origin only, no path (the browser appends
+`/screen-spec/realtime`), and it is baked in at build time, so set it **before** `pnpm build`
+(or rebuild after adding it). Leave it empty to run without realtime. The process reads the same
+`.env` plus `NEXTAUTH_URL`, `NEXT_PUBLIC_BASE_PATH` and `DATABASE_URL`, and accepts only
+connections whose `Origin` matches `NEXTAUTH_URL`.
+
+Create `/etc/systemd/system/screen-spec-realtime.service` (same user, paths and `PATH` as the
+app service above):
+
+```ini
+[Unit]
+Description=Screen-Spec realtime (presence)
+After=network.target docker.service screen-spec.service
+
+[Service]
+Type=simple
+User=deploy
+WorkingDirectory=/home/deploy/<checkout-path>/apps/web
+EnvironmentFile=/home/deploy/<checkout-path>/apps/web/.env
+Environment=PATH=/home/deploy/.local/share/pnpm/bin:/home/deploy/.nvm/versions/node/vXX.X.X/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/home/deploy/.local/share/pnpm/bin/pnpm --filter web realtime
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now screen-spec-realtime.service
+systemctl status screen-spec-realtime   # must show "active (running)"
+curl -s -i http://127.0.0.1:3401/screen-spec/realtime/healthz | head -1   # 200 when listening to Postgres, 503 when not
+```
+
+Stopping the service (`systemctl stop`) closes sockets with code 1001; browsers reconnect with
+backoff, and the app itself keeps working without realtime meanwhile.
+
 ## 3. nginx
 
 Locate the existing config for the domain and **back it up before touching it**:
@@ -231,7 +281,7 @@ sudo nginx -T | grep -B2 -A2 "server_name <domain>"
 sudo cp <file> <file>.bak-$(date +%s)
 ```
 
-Insert these two blocks inside the domain's existing `server { listen 443 ssl; ... }` block,
+Insert these blocks inside the domain's existing `server { listen 443 ssl; ... }` block,
 **above** any catch-all `location /`:
 
 ```nginx
@@ -240,6 +290,19 @@ Insert these two blocks inside the domain's existing `server { listen 443 ssl; .
 # a trailing-slash form (see the warning below for why that specific alternative loops).
 location = /screen-spec {
     return 301 /screen-spec/vi;
+}
+
+# WebSocket for realtime presence -- must come BEFORE `location /screen-spec/`.
+location /screen-spec/realtime {
+    proxy_pass http://127.0.0.1:3401;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_read_timeout 3600s;
 }
 
 location /screen-spec/ {
@@ -251,6 +314,11 @@ location /screen-spec/ {
     proxy_set_header X-Real-IP $remote_addr;
 }
 ```
+
+> **Why `proxy_read_timeout 3600s`:** nginx closes a proxied connection after 60 s without data
+> by default. Clients ping every ~15 s, but a long timeout keeps idle tabs connected instead of
+> reconnecting every minute. The `Upgrade`/`Connection` headers are what let the WebSocket
+> handshake through; without them the browser gets a 400 and realtime stays off.
 
 > **Do NOT write `location = /screen-spec { return 301 /screen-spec/; }`** (redirecting the
 > bare path to the same path with a trailing slash added). This causes an infinite redirect
@@ -312,6 +380,7 @@ Test **through nginx**, not the `curl 127.0.0.1:3001` shortcut above:
 curl -I https://<domain>/                 # other app: must be unaffected
 curl -I https://<domain>/screen-spec      # must 301 -> /screen-spec/vi
 curl -I https://<domain>/screen-spec/vi   # must load the app
+curl -i https://<domain>/screen-spec/realtime/healthz   # must be 200 (503 = realtime lost its Postgres LISTEN)
 ```
 
 Once this confirms nginx correctly sets `X-Forwarded-Proto` (the app receives HTTPS-scoped
@@ -369,7 +438,11 @@ cached redirect from earlier testing):
    `MCP_TRUST_PROXY_HTTPS_HEADER=1`; `"Unauthorized"` → the API key itself is wrong/revoked.
    **Both of the first two env vars need `sudo systemctl restart screen-spec` to take
    effect** — editing `.env` alone does nothing until the process restarts.
-5. Re-check `https://<domain>/` — the other app must be exactly as it was before any of this.
+5. Open the same screen in two browsers as different users: each should see the other's avatar,
+   and a change saved in one should refresh in the other. Nothing appears? Check devtools
+   → Network → WS for `/screen-spec/realtime` (101 = fine; 400 = nginx `Upgrade` headers;
+   403/1008 = `Origin` does not match `NEXTAUTH_URL`) and that `NEXT_PUBLIC_REALTIME_URL` was set at build.
+6. Re-check `https://<domain>/` — the other app must be exactly as it was before any of this.
 
 ## Updating an existing deployment
 
@@ -417,6 +490,8 @@ sudo systemctl start screen-spec
 ```
 
 If `ALLOWED_GITHUB_LOGINS` is still set when the new build starts, the app logs a warning once (it no longer reads the variable).
+
+Restart the realtime service together with the app (`sudo systemctl restart screen-spec screen-spec-realtime`): it runs the checked-out code directly, so it needs no build but does need a restart after `git pull`. Upgrading from a release without realtime: do the "Realtime service" part of section 2 and the `/screen-spec/realtime` nginx block first.
 
 nginx config doesn't need touching for an app-only update. Only redo the nginx section if the
 subpath itself changes.

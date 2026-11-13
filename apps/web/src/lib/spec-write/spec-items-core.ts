@@ -1,15 +1,15 @@
 // Extracted from lib/actions/spec-items.ts (2026-08-27-mcp-write-tools, phase 2) --
 // createSpecItem/deleteSpecItem/reAnchorSpecItem/unanchorSpecItem. `confirmAnchor` stays in
-// the action file untouched: MCP never calls it (no confirm_anchor tool -- agent anchors
-// always land 'suggested', plan Decision 5), so there is nothing to extract it FOR.
+// the action file's concern for MCP (no confirm_anchor tool -- agent anchors always land
+// 'suggested', plan Decision 5); its UI-only core lives at the bottom of this file.
 import 'server-only';
-import { prisma } from '@/lib/prisma';
+import { prisma, type PrismaTx } from '@/lib/prisma';
 import { Prisma } from '@/generated/prisma/client';
 import type { SessionUser } from '@/lib/auth-guard';
 import { assertScreenEditable } from '@/lib/screen-editable';
 import { primaryLanguageFor } from '@/lib/spec-write/project-language';
 import { nextRuleNumber } from '@/lib/spec-write/rule-number';
-import { toNodeDTO, type NodeDTO } from '@/lib/node-dto';
+import { NODE_STATUSES, toNodeDTO, type NodeDTO, type NodeStatus } from '@/lib/node-dto';
 import { ITEM_TYPES, SPEC_SCOPES, locHasText, specLanguageLabel, type BBoxPercent, type ItemType, type Loc, type SpecRevisionSnapshot, type SpecScope, type LocMap } from '@screen-spec/shared';
 import type { ActionResult } from './action-result';
 import {
@@ -20,6 +20,8 @@ import {
   classifySpecWriteError,
 } from './errors';
 import { runFingerprintGatedMutation } from './fingerprint-gate';
+import { publishScreenChange } from '@/lib/realtime/publish-screen';
+import { viaOf } from '@/lib/realtime/publish';
 
 // No Spec row exists yet at create time (this file never creates one -- that's
 // saveSpecDetailCore's job) -- the mốc-0 revision snapshots the empty defaults a fresh item's
@@ -43,6 +45,8 @@ export const MAX_SCOPE_BATCH = 200;
 interface CoreOptions {
   expectedFingerprint?: string;
   requireIncluded?: boolean;
+  /** Overrides how realtime events attribute the write (see viaOf in realtime/publish.ts). */
+  via?: 'ui' | 'agent';
   /** MCP-only opt-in, read by reAnchorSpecItemCore alone -- see assertFigmaLinkNotDroppedSilently. */
   requireExplicitFigmaLink?: boolean;
 }
@@ -181,6 +185,8 @@ export async function createSpecItemCore(
           data: { nodeId: created.id, actorId: actor.id, data: baseline as unknown as Prisma.InputJsonValue },
         });
 
+        await publishScreenChange(tx, screen.id, 'node.created', { userId: actor.id, via: viaOf(options) }, [created.id]);
+
         return toNodeDTO(created);
       });
     });
@@ -217,7 +223,6 @@ export async function deleteSpecItemCore(
   nodeId: string,
   options: CoreOptions = {},
 ): Promise<ActionResult<DeleteSpecItemCoreData>> {
-  void actor; // uniform (actor, ...) core signature; delete writes no SpecRevision
   try {
     const existingNode = await prisma.node.findUniqueOrThrow({ where: { id: nodeId }, select: { screenId: true } });
 
@@ -228,6 +233,7 @@ export async function deleteSpecItemCore(
 
       return runFingerprintGatedMutation(tx, currentNode.screenId, options.expectedFingerprint, async () => {
         await tx.node.delete({ where: { id: nodeId } });
+        await publishScreenChange(tx, currentNode.screenId, 'node.deleted', { userId: actor.id, via: viaOf(options) }, [nodeId]);
         return { id: nodeId };
       });
     });
@@ -264,7 +270,6 @@ export async function reAnchorSpecItemCore(
   source: ReAnchorSource,
   options: CoreOptions = {},
 ): Promise<ActionResult<ReAnchorSpecItemCoreData>> {
-  void actor; // uniform (actor, ...) core signature; re-anchor writes no SpecRevision
   try {
     const { bbox, designId, figmaNodeId, poolVersion } = input;
     const existingNode = await prisma.node.findUniqueOrThrow({ where: { id: nodeId } });
@@ -322,6 +327,7 @@ export async function reAnchorSpecItemCore(
             anchorStatus: source === 'agent' ? 'suggested' : 'confirmed',
           },
         });
+        await publishScreenChange(tx, currentNode.screenId, 'node.updated', { userId: actor.id, via: viaOf(options) }, [nodeId]);
         return toNodeDTO(updated);
       });
     });
@@ -347,7 +353,6 @@ export async function unanchorSpecItemCore(
   nodeId: string,
   options: CoreOptions = {},
 ): Promise<ActionResult<UnanchorSpecItemCoreData>> {
-  void actor; // uniform (actor, ...) core signature; unanchor writes no SpecRevision
   try {
     const existingNode = await prisma.node.findUniqueOrThrow({ where: { id: nodeId }, select: { screenId: true } });
 
@@ -368,6 +373,7 @@ export async function unanchorSpecItemCore(
           where: { id: nodeId },
           data: { bbox: Prisma.DbNull, designId: null, figmaNodeId: null, anchorStatus: 'none' },
         });
+        await publishScreenChange(tx, currentNode.screenId, 'node.updated', { userId: actor.id, via: viaOf(options) }, [nodeId]);
         return toNodeDTO(updated);
       });
     });
@@ -514,6 +520,8 @@ export async function setSpecScopeCore(
           }),
         });
 
+        await publishScreenChange(tx, screenId, 'node.updated', { userId: actor.id, via: viaOf(options) }, uniqueIds);
+
         return updatedRows.map(toNodeDTO);
       });
     });
@@ -521,5 +529,174 @@ export async function setSpecScopeCore(
     return { success: true, data: { nodes: data, newFingerprint } };
   } catch (err) {
     return { success: false, error: classifySpecWriteError(err, 'setSpecScopeCore') };
+  }
+}
+
+
+// ---- board controls that only the UI calls (confirm / bulk confirm / bulk status) -----------
+// Extracted from lib/actions/spec-items.ts so the realtime event is published inside the same
+// transaction and tests can call them without a session. MCP still has no confirm_anchor tool
+// (agent anchors always land 'suggested', plan Decision 5); these are UI-only, hence via 'ui'.
+
+/** Promotes one 'suggested' anchor to 'confirmed' after a human spot-checks it. */
+export async function confirmAnchorCore(actor: SessionUser, nodeId: string): Promise<ActionResult<NodeDTO>> {
+  try {
+    const node = await prisma.node.findUniqueOrThrow({ where: { id: nodeId } });
+    if (node.anchorStatus !== 'suggested') {
+      return { success: false, error: 'Only a suggested anchor can be confirmed.' };
+    }
+    if (node.bbox == null || node.designId == null) {
+      return { success: false, error: 'This item has no anchor to confirm.' };
+    }
+    const updated = await prisma.$transaction(async (tx) => {
+      await assertScreenEditable(tx, node.screenId);
+      // Re-read INSIDE the lock and apply the shared guard rather than a second copy of the
+      // rule: checking the pre-transaction read would leave a window where a concurrent
+      // setSpecScope lands anchorStatus 'confirmed' on a now-screen-scoped node.
+      const current = await tx.node.findUniqueOrThrow({ where: { id: nodeId } });
+      assertNodeAnchorable(current);
+      const row = await tx.node.update({ where: { id: nodeId }, data: { anchorStatus: 'confirmed' } });
+      await publishScreenChange(tx, node.screenId, 'node.updated', { userId: actor.id, via: 'ui' }, [nodeId]);
+      return row;
+    });
+    return { success: true, data: toNodeDTO(updated) };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : 'Failed to confirm anchor' };
+  }
+}
+
+// Bounded for the reason setSpecScopeCore states: the batch runs inside one interactive
+// transaction holding the Screen row lock, and past Prisma's 5s default the failure surfaces as a
+// generic P2028 "write conflict" that says nothing about the real problem.
+function dedupeBulkSelection(nodeIds: string[]): string[] {
+  if (nodeIds.length === 0) throw new BusinessError('Select at least one item to change.');
+  const uniqueIds = [...new Set(nodeIds)];
+  if (uniqueIds.length > MAX_SCOPE_BATCH) {
+    throw new BusinessError(`Too many items at once -- change at most ${MAX_SCOPE_BATCH} in one go.`);
+  }
+  return uniqueIds;
+}
+
+// Reads the batch INSIDE the caller's transaction, after the Screen lock -- the same discipline
+// `confirmAnchorCore` follows for one row. Checking rows read before the transaction would leave
+// a window for a concurrent `setSpecScope` to commit in between.
+async function loadBulkTargets(tx: PrismaTx, screenId: string, uniqueIds: string[]) {
+  await assertScreenEditable(tx, screenId);
+  const rows = await tx.node.findMany({ where: { id: { in: uniqueIds }, screenId } });
+  if (rows.length !== uniqueIds.length) {
+    // Reject the batch rather than acting on the ids that did resolve -- a partial success on a
+    // bulk control is indistinguishable from a full one in the UI.
+    throw new BusinessError('Some of those items are not on this screen. Reload the page and try again.');
+  }
+  return rows;
+}
+
+/**
+ * Promotes many 'suggested' anchors to 'confirmed' in one pass.
+ *
+ * Two different treatments on purpose. A screen-scoped item in the batch REJECTS the whole batch:
+ * it has nothing on the design to point at, so its presence means the selection contains something
+ * that should not have been selectable. A row that is merely already 'confirmed' (or unanchored,
+ * or 'stale') is SKIPPED: a selection carrying rows that need no work is ordinary, not an error.
+ */
+export async function bulkConfirmAnchorsCore(actor: SessionUser, screenId: string, nodeIds: string[]): Promise<ActionResult<NodeDTO[]>> {
+  try {
+    const uniqueIds = dedupeBulkSelection(nodeIds);
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const rows = await loadBulkTargets(tx, screenId, uniqueIds);
+      for (const row of rows) assertNodeAnchorable(row);
+
+      const toPromote = rows.filter((row) => row.anchorStatus === 'suggested' && row.bbox != null && row.designId != null);
+      if (toPromote.length === 0) return [];
+
+      const promotedIds = toPromote.map((row) => row.id);
+      await tx.node.updateMany({ where: { id: { in: promotedIds } }, data: { anchorStatus: 'confirmed' } });
+      // No SpecRevision: confirming an anchor changes how far anchoring has got, not the item's
+      // spec content, and the single-row confirm writes none either.
+      const promoted = await tx.node.findMany({ where: { id: { in: promotedIds } } });
+      await publishScreenChange(tx, screenId, 'node.updated', { userId: actor.id, via: 'ui' }, promotedIds);
+      return promoted;
+    });
+
+    return { success: true, data: updated.map(toNodeDTO) };
+  } catch (err) {
+    return { success: false, error: classifySpecWriteError(err, 'bulkConfirmAnchors') };
+  }
+}
+
+/**
+ * Sets `status` across a selection in one pass -- the bulk counterpart to the status field on the
+ * spec detail form.
+ *
+ * What this gate means differs by scope. For a design item `status` is workflow metadata:
+ * buildBundle decides what a customer sees from `anchorStatus` alone. For a business-logic item
+ * there is no anchor to confirm, so `status` off 'draft' IS the publish gate -- which is why
+ * `assertMayPublishScope` refuses to let a machine move one. That guard reads `machineWrite`, and
+ * this is a person: it stays deliberately inert here.
+ *
+ * Rows already at the target status are skipped rather than rewritten, so a press does not stamp a
+ * SpecRevision on every already-correct row.
+ */
+export async function bulkSetSpecItemStatusCore(
+  actor: SessionUser,
+  screenId: string,
+  nodeIds: string[],
+  status: NodeStatus,
+): Promise<ActionResult<NodeDTO[]>> {
+  try {
+    // Re-validated at runtime rather than trusted from the parameter type: a Server Action's
+    // TypeScript signature is not an enforcement boundary (same posture as specScope's).
+    if (!NODE_STATUSES.includes(status)) {
+      return { success: false, error: `Invalid status: "${status}"` };
+    }
+    const uniqueIds = dedupeBulkSelection(nodeIds);
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const rows = await loadBulkTargets(tx, screenId, uniqueIds);
+
+      const toUpdate = rows.filter((row) => row.status !== status);
+      if (toUpdate.length === 0) return [];
+
+      const changedIds = toUpdate.map((row) => row.id);
+      await tx.node.updateMany({ where: { id: { in: changedIds } }, data: { status } });
+
+      const updatedRows = await tx.node.findMany({ where: { id: { in: changedIds } } });
+      const specs = await tx.spec.findMany({ where: { nodeId: { in: changedIds } } });
+      const specByNodeId = new Map(specs.map((spec) => [spec.nodeId, spec]));
+
+      // One revision per changed node, snapshotting the POST-update row -- the convention
+      // setSpecScopeCore states ("what this save produced").
+      await tx.specRevision.createMany({
+        data: updatedRows.map((row) => {
+          const spec = specByNodeId.get(row.id);
+          const snapshot: SpecRevisionSnapshot = {
+            itemName: row.itemName as unknown as Loc,
+            itemType: row.itemType,
+            sectionId: row.sectionId,
+            status: row.status,
+            specScope: row.specScope,
+            spec: spec
+              ? {
+                  required: spec.required,
+                  min: spec.min,
+                  max: spec.max,
+                  default: spec.default,
+                  formatPlaceholder: spec.formatPlaceholder,
+                  logic: spec.logic as unknown as Loc,
+                }
+              : EMPTY_SPEC_SNAPSHOT,
+          };
+          return { nodeId: row.id, actorId: actor.id, data: snapshot as unknown as Prisma.InputJsonValue };
+        }),
+      });
+
+      await publishScreenChange(tx, screenId, 'node.updated', { userId: actor.id, via: 'ui' }, changedIds);
+      return updatedRows;
+    });
+
+    return { success: true, data: updated.map(toNodeDTO) };
+  } catch (err) {
+    return { success: false, error: classifySpecWriteError(err, 'bulkSetSpecItemStatus') };
   }
 }

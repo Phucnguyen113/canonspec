@@ -9,13 +9,15 @@ import {
   moveAcceptanceCriterion,
 } from '@/lib/actions/acceptance-criteria';
 import { AC_CONFLICT } from '@/lib/ac/ac-errors';
-import { acErrorMessage, acErrorMsgs, groupAcBySection, NO_SECTION_FILTER, type AcFilter, type AcNodeOption } from '@/lib/ac/ac-view';
+import { acErrorMessage, acErrorMsgs, groupAcBySection, NO_SECTION_FILTER, pinEditingRow, type AcFilter, type AcNodeOption } from '@/lib/ac/ac-view';
 import { AcEditForm, type AcTargetChoice } from './ac-edit-form';
 import { AcFilters } from './ac-filters';
 import { AcFixture } from './ac-fixture';
 import { AcRow } from './ac-row';
 import { AcRuleChip } from './ac-rule-chip';
 import type { AcLabels, AcRowData, AcRuleRef } from './ac-types';
+import { useRealtime } from '@/components/realtime/realtime-provider';
+import { editingNodeIdFor } from '@/lib/realtime/client-logic';
 
 const COPIED_MS = 2000;
 
@@ -30,6 +32,7 @@ export function AcPanel({
   filter,
   items,
   totalCount,
+  existingIds,
   fixture,
   uncoveredRules,
   allRules,
@@ -49,6 +52,8 @@ export function AcPanel({
   /** Already filtered, server order. */
   items: AcRowData[];
   totalCount: number;
+  /** Ids of every AC on the screen (unfiltered): tells "deleted" from "filtered out". */
+  existingIds: string[];
   fixture: { body: string; updatedAt: string } | null;
   uncoveredRules: AcRuleRef[];
   allRules: AcRuleRef[];
@@ -66,10 +71,21 @@ export function AcPanel({
   const [tsv, setTsv] = useState('');
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const router = useRouter();
-  const [editingId, setEditingId] = useState<string | null>(null);
+  // The row being edited, with the section group it was opened in: a refresh that moves, filters
+  // out or deletes it must not remount its form (pinEditingRow).
+  const [pinned, setPinned] = useState<{ row: AcRowData; sectionId: string | null } | null>(null);
+  const editingId = pinned?.row.id ?? null;
   const [newForm, setNewForm] = useState<{ sectionId: string | null; targets: AcTargetChoice[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<{ message: string; conflict: boolean } | null>(null);
+  const { sendPresence } = useRealtime();
+
+  // On the AC tab: the rule being filtered on counts as selected; nobody is "editing" an item
+  // here (AC rows have their own conflict guard).
+  const selectedNodeId = filter.nodeId ?? null;
+  useEffect(() => {
+    sendPresence({ tab: 'ac', selectedNodeId, editingNodeId: editingNodeIdFor('ac', selectedNodeId, canEdit) });
+  }, [sendPresence, selectedNodeId, canEdit]);
 
   useEffect(() => {
     if (copy !== 'copied') return;
@@ -116,7 +132,7 @@ export function AcPanel({
   const filteredNode = filter.nodeId ? nodes.find((n) => n.id === filter.nodeId) : undefined;
   function openNewForm() {
     const node = filteredNode;
-    setEditingId(null);
+    setPinned(null);
     setNewForm({
       sectionId: filter.sectionId && filter.sectionId !== NO_SECTION_FILTER ? filter.sectionId : null,
       targets: node ? [{ id: node.id, label: `${node.name} ${node.code}`.trim() }] : [],
@@ -126,14 +142,8 @@ export function AcPanel({
   // Swaps act on the whole section, so with any filter active the visible neighbours are not the real ones.
   const reorderDisabled = Object.keys(filter).length > 0;
   const suggested = items.filter((i) => i.status === 'suggested');
-  const newFormEl = newForm && (
-    <li key="new-ac">
-      <AcEditForm screenId={screenId} row={null} defaults={newForm} sections={sections} nodes={nodes} lang={lang} labels={labels} onClose={() => setNewForm(null)} />
-    </li>
-  );
-  const groups = groupAcBySection(items, sections, labels.noSection);
-  // The new form sits at the end of the group it will land in; with no such group it gets its own.
-  const newFormInGroup = newForm ? groups.some((g) => g.sectionId === newForm.sectionId) : false;
+  const groups = groupAcBySection(pinEditingRow(items, pinned), sections, labels.noSection);
+  const pinnedDeleted = pinned != null && !existingIds.includes(pinned.row.id);
   const filterHref = (nodeId: string) => `${baseHref}${baseHref.includes('?') ? '&' : '?'}nodeId=${encodeURIComponent(nodeId)}`;
 
   return (
@@ -220,7 +230,7 @@ export function AcPanel({
         </p>
       )}
 
-      {items.length === 0 && (
+      {items.length === 0 && !pinned && (
         <div className="flex flex-col items-start gap-2">
           <p className="empty-state">{totalCount === 0 ? labels.empty : labels.noMatch}</p>
           {canEdit && filter.nodeId && !newForm && (
@@ -229,6 +239,15 @@ export function AcPanel({
             </button>
           )}
         </div>
+      )}
+      {/* One fixed place for the new-AC form: rendered inside its section's list, it moved to
+          another parent (and lost the draft) when a refresh created or emptied that group. */}
+      {newForm && (
+        <ul className="card divide-y divide-line">
+          <li>
+            <AcEditForm screenId={screenId} row={null} defaults={newForm} sections={sections} nodes={nodes} lang={lang} labels={labels} onClose={() => setNewForm(null)} />
+          </li>
+        </ul>
       )}
       {groups.map((g) => (
         <section key={g.sectionId ?? 'none'}>
@@ -249,14 +268,15 @@ export function AcPanel({
                         nodes,
                         reorderDisabled,
                         editing: editingId === row.id,
+                        deleted: editingId === row.id && pinnedDeleted,
                         busy,
                         isFirst: index === 0,
                         isLast: index === g.items.length - 1,
                         onEdit: () => {
                           setNewForm(null);
-                          setEditingId(row.id);
+                          setPinned({ row, sectionId: row.sectionId });
                         },
-                        onClose: () => setEditingId(null),
+                        onClose: () => setPinned(null),
                         onConfirm: () => run(() => confirmAcceptanceCriteria(screenId, [{ id: row.id, expectedUpdatedAt: row.updatedAt }])),
                         onMove: (direction) => run(() => moveAcceptanceCriterion(row.id, { direction }, row.updatedAt)),
                         onDelete: () => {
@@ -267,11 +287,9 @@ export function AcPanel({
                 }
               />
             ))}
-            {newFormInGroup && newForm?.sectionId === g.sectionId && newFormEl}
           </ul>
         </section>
       ))}
-      {newForm && !newFormInGroup && <ul className="card divide-y divide-line">{newFormEl}</ul>}
     </div>
   );
 }

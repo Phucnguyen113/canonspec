@@ -7,6 +7,8 @@ import path from 'node:path';
 import type { FrameHashes } from '@screen-spec/shared';
 import { Prisma } from '@/generated/prisma/client';
 import { prisma } from '@/lib/prisma';
+import { publishScreenEvent } from '@/lib/realtime/publish';
+import type { ActorRef } from '@/lib/realtime/protocol';
 import { assertScreenEditable, ScreenLockedError } from '@/lib/screen-editable';
 import { uploadsRoot } from '@/lib/uploads';
 import { IngestError } from './errors';
@@ -17,6 +19,8 @@ export type CreateDesignTarget =
   | { kind: 'new'; projectId: string; code: string; name: string };
 
 export interface CreateDesignInput {
+  /** Who is importing; attributed on the realtime events. */
+  actor: ActorRef;
   target: CreateDesignTarget;
   fileKey: string;
   prepared: PreparedFrame;
@@ -74,10 +78,14 @@ export async function createDesignFromFrame(input: CreateDesignInput): Promise<C
 
   try {
     await prisma.$transaction(async (tx) => {
+      let projectId: string;
       if (target.kind === 'existing') {
         await assertScreenEditable(tx, screenId);
+        projectId = (await tx.screen.findUniqueOrThrow({ where: { id: screenId }, select: { projectId: true } })).projectId;
       } else {
         await tx.screen.create({ data: { id: screenId, projectId: target.projectId, screenId: target.code, name: target.name } });
+        projectId = target.projectId;
+        await publishScreenEvent(tx, { projectId, screenId, kind: 'screen.changed', actor: input.actor });
       }
 
       // Computed inside the transaction so two concurrent imports on the same screen see each
@@ -111,6 +119,7 @@ export async function createDesignFromFrame(input: CreateDesignInput): Promise<C
       await tx.figmaCandidate.createMany({
         data: candidateRows(prepared.candidates).map((row) => ({ ...row, snapshotId: snapshot.id })),
       });
+      await publishScreenEvent(tx, { projectId, screenId, kind: 'design.changed', actor: input.actor });
     }, { timeout: 20_000 });
   } catch (err) {
     // Nothing references the file once the transaction rolled back.

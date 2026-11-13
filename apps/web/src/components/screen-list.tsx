@@ -19,6 +19,7 @@ import {
 import { Popover } from '@/components/ui/popover';
 import { RowMenu } from '@/components/ui/row-menu';
 import { StatusBadge } from '@/components/ui/status-badge';
+import { ScreenPresence } from '@/components/realtime/screen-presence';
 
 // scaleX rather than `width`: animating width relayouts the row every frame. The rounding
 // and clipping stay on the parent, so scaling the child cannot distort the corners. Must
@@ -255,6 +256,7 @@ export function ScreenList({ projectId, rows, canEdit }: { projectId: string; ro
                     ))}
                   </div>
                 </div>
+                <ScreenPresence screenId={row.id} />
                 <StatusBadge status={row.status} />
                 <div className="relative z-10">
                   <RowMenu

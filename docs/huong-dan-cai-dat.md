@@ -210,6 +210,8 @@ NEXTAUTH_SECRET="dán-chuỗi-vừa-copy-vào-đây"
 | `NEXTAUTH_URL` | **Để nguyên** (`http://localhost:3000`) |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Để trống — chỉ cần khi bạn muốn đăng nhập GitHub thật |
 | `ADMIN_GITHUB_LOGINS` | Để trống — cùng lý do trên |
+| `REALTIME_PORT` | **Để nguyên** (`3401`) — cổng của tiến trình "ai đang xem màn nào", `pnpm dev` tự chạy kèm |
+| `NEXT_PUBLIC_REALTIME_URL` | Để trống thì tắt tính năng này (app chạy như bình thường). Muốn bật khi chạy trên máy bạn: điền `ws://localhost:3401` |
 | `FIGMA_TOKEN_ENCRYPTION_KEY` | Để trống — chỉ cần khi dùng tính năng nhập thiết kế từ Figma (xem mục 8) |
 
 Nhớ **lưu file** lại.
@@ -269,7 +271,7 @@ docker compose up -d
 pnpm dev
 ```
 
-Cửa sổ dòng lệnh chạy `pnpm dev` phải **để mở** suốt thời gian bạn dùng app.
+Cửa sổ dòng lệnh chạy `pnpm dev` phải **để mở** suốt thời gian bạn dùng app. Lệnh này chạy hai tiến trình cùng lúc (app và tiến trình realtime), nên thấy thêm log của cổng 3401 là bình thường.
 
 ---
 

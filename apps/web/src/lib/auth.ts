@@ -5,6 +5,7 @@ import { isGithubLoginAllowed } from '@screen-spec/shared';
 import { prisma } from '@/lib/prisma';
 import { withBasePath } from '@/lib/base-path';
 import { mayUserSignIn, warnIfRetiredAllowlistSet, withPreAddedClaim } from '@/lib/org-sign-in';
+import { cookiePrefixFor, secureCookiesFor, sessionCookieName } from '@/lib/auth-cookie';
 
 // The one deliberate mention of the retired variable in src: warn (once) if a deployment still
 // sets it, because that usually means the phase-3 import has not been run.
@@ -23,8 +24,9 @@ warnIfRetiredAllowlistSet(process.env.ALLOWED_GITHUB_LOGINS);
 // session credential, so leaving it unscoped doesn't reopen the leak this override exists to
 // close.
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH;
-const useSecureCookies = (process.env.NEXTAUTH_URL ?? '').startsWith('https://');
-const cookiePrefix = useSecureCookies ? '__Secure-' : '';
+// Naming lives in auth-cookie.ts so the realtime process reads the very same session cookie.
+const useSecureCookies = secureCookiesFor(process.env.NEXTAUTH_URL);
+const cookiePrefix = cookiePrefixFor(process.env.NEXTAUTH_URL);
 const shortLivedCookieOptions = {
   httpOnly: true,
   sameSite: 'lax' as const,
@@ -55,7 +57,7 @@ export const authOptions: AuthOptions = {
   cookies: basePath
     ? {
         sessionToken: {
-          name: `${cookiePrefix}next-auth.session-token`,
+          name: sessionCookieName(process.env.NEXTAUTH_URL ?? '', basePath),
           options: { httpOnly: true, sameSite: 'lax', secure: useSecureCookies, path: basePath },
         },
         callbackUrl: {
