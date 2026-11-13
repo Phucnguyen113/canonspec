@@ -14,20 +14,28 @@
 //            without a request reaching the route).
 //   layer 4  one render at a time (runRenderExclusive); the whole pass races `timeoutMs`, and on
 //            timeout the connection is dropped so the renderer kills the browser; section size.
-//   layer 5  the collector runs in an isolated world and its output is validated with zod;
-//            screenshots are clipped to the validated rect, so the page cannot grow them later.
+//   layer 5  the collector runs in an isolated world, refuses a page whose scripts added, removed,
+//            relabelled or nested [data-design] sections, and its output is validated with zod;
+//            one element/character budget covers the whole render, so the page cannot make the
+//            app hold more than that; screenshots are clipped to the validated rect, so the page
+//            cannot grow them later.
+//
+// The two scripts that run in the page (collect.ts, tripwire-script.ts) are strings, not
+// serialized functions, so no build tool can break them; the tripwire reports when it is fully
+// installed, and a page without that report is never collected or captured.
 import 'server-only';
 import { chromium, type Browser, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
 import type { HtmlRawElement, HtmlRect } from '@screen-spec/shared';
 import { IngestError } from '../errors';
-import { collectElements, type CollectCaps } from './collect';
+import { COLLECTOR_SOURCE, type CollectInput } from './collect';
 import { htmlDesignConfig } from './config';
 import { buildCsp, injectCsp } from './csp';
 import { FetchRefused, fetchAllowed } from './fetch-allowed';
 import {
   HTML_DEVICE_SCALE,
   HTML_MAX_DEPTH,
-  HTML_MAX_ELEMENTS,
+  HTML_MAX_RENDER_CHARS,
+  HTML_MAX_RENDER_ELEMENTS,
   HTML_MAX_SECTION_CSS_HEIGHT,
   HTML_MAX_VIOLATIONS,
   HTML_WIDTH_DEFAULT,
@@ -35,6 +43,8 @@ import {
 } from './limits';
 import { RAW_NAME_MAX, RAW_TEXT_MAX, collectedSectionSchema } from './raw-schema';
 import { runRenderExclusive } from './render-queue';
+import { designSectionCount } from './scan';
+import { TRIPWIRE_INIT_SOURCE, TRIPWIRE_READY } from './tripwire-script';
 
 export interface RenderSectionRequest {
   /** Position among the [data-design] elements; null = the whole page. */
@@ -72,13 +82,7 @@ const CLOSE_GRACE_MS = 1000;
 const REASON_MAX = 300;
 const TRIP_BINDING = '__screenSpecTripwire';
 const LOCAL_RESOURCE_REFUSED = 'Not allowed to load local resource';
-const COLLECT_CAPS: CollectCaps = {
-  maxElements: HTML_MAX_ELEMENTS,
-  maxDepth: HTML_MAX_DEPTH,
-  textMax: RAW_TEXT_MAX,
-  nameMax: RAW_NAME_MAX,
-  tagMax: 64,
-};
+const TAG_MAX = 64;
 
 /** Renders `sections` of `html` (in request order). Throws IngestError: html_rejected (a tripwire
  * fired; details = reasons), renderer_unavailable, renderer_busy, render_timeout, section_empty,
@@ -131,6 +135,13 @@ class RenderPass {
   private onTrip!: () => void;
   private browser: Browser | undefined;
   private closed = false;
+  /** Pages whose main frame reported the tripwire installed. */
+  private readonly installed = new WeakSet<Page>();
+  /** [data-design] elements in the file as parsed (set by run()). */
+  private sectionCount = 0;
+  /** What the remaining sections may still hand back (HTML_MAX_RENDER_*). */
+  private elementBudget = HTML_MAX_RENDER_ELEMENTS;
+  private charBudget = HTML_MAX_RENDER_CHARS;
 
   constructor(private readonly options: RenderOptions) {
     this.tripped = new Promise<never>((_, reject) => {
@@ -158,6 +169,13 @@ class RenderPass {
   }
 
   async run(html: string, sections: readonly RenderSectionRequest[]): Promise<RenderedSection[]> {
+    const sectionCount = designSectionCount(html);
+    if (sectionCount === null) {
+      throw new IngestError('html_rejected', 'The file is too large or too deeply nested to render.', [
+        'the file is past the element or nesting limits',
+      ]);
+    }
+    this.sectionCount = sectionCount;
     const browser = await this.connect();
     const context = await browser.newContext({
       deviceScaleFactor: HTML_DEVICE_SCALE,
@@ -237,8 +255,11 @@ class RenderPass {
     });
     // Bindings are installed before init scripts run; the script keeps its own reference and
     // removes the global, so page code can neither replace nor reach it.
-    await context.exposeBinding(TRIP_BINDING, (_source, what: unknown) => this.trip(`the page used ${String(what).slice(0, 200)}`));
-    await context.addInitScript(tripwireInitScript, TRIP_BINDING);
+    await context.exposeBinding(TRIP_BINDING, ({ page, frame }, kind: unknown, what: unknown) => {
+      if (kind !== TRIPWIRE_READY) this.trip(`the page used ${String(what).slice(0, 200)}`);
+      else if (page && frame === page.mainFrame()) this.installed.add(page);
+    });
+    await context.addInitScript({ content: `(${TRIPWIRE_INIT_SOURCE})(${JSON.stringify(TRIP_BINDING)});` });
   }
 
   private async openPage(context: BrowserContext, width: number, content: string): Promise<OpenPage> {
@@ -274,13 +295,35 @@ class RenderPass {
     await sleep(SETTLE_MS);
     await evaluateIn(open, 'document.fonts.ready.then(() => true)');
     this.assertClean();
+    this.assertInstalled(page);
     return open;
   }
 
+  /** Fail-closed: without the tripwire's report, the page may be running with it half installed. */
+  private assertInstalled(page: Page): void {
+    if (!this.installed.has(page)) {
+      throw new IngestError('renderer_unavailable', 'The design renderer could not start its safety checks, so nothing was rendered. Try again later.', [
+        'the tripwire init script did not report itself installed',
+      ]);
+    }
+  }
+
   private async capture(open: OpenPage, request: RenderSectionRequest): Promise<RenderedSection> {
-    const raw = await evaluateIn(open, `(${collectElements.toString()})(${JSON.stringify(request.index)}, ${JSON.stringify(COLLECT_CAPS)})`);
+    this.assertInstalled(open.page);
+    const input: CollectInput = {
+      index: request.index,
+      label: request.label,
+      sectionCount: this.sectionCount,
+      maxElements: this.elementBudget,
+      maxChars: this.charBudget,
+      maxDepth: HTML_MAX_DEPTH,
+      textMax: RAW_TEXT_MAX,
+      nameMax: RAW_NAME_MAX,
+      tagMax: TAG_MAX,
+    };
+    const raw = await evaluateIn(open, `(${COLLECTOR_SOURCE})(${JSON.stringify(input)})`);
     this.assertClean();
-    const { rect, elements } = validateCollected(raw, request.label);
+    const { rect, elements } = this.validateCollected(raw, request.label);
     if (rect.w < 1 || rect.h < 1) {
       throw new IngestError(
         'section_empty',
@@ -312,6 +355,30 @@ class RenderPass {
     this.assertClean();
     return { index: request.index, label: request.label, png, rect, elements };
   }
+
+  /** Validates the collector's output and charges it to the render's budget. */
+  private validateCollected(raw: unknown, label: string): { rect: HtmlRect; elements: HtmlRawElement[] } {
+    const parsed = collectedSectionSchema.safeParse(raw);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      throw new IngestError('html_rejected', `Section "${label}" returned element data that is not valid.`, [
+        `invalid element data in section "${label}" at ${issue?.path.join('.') ?? '?'}: ${issue?.message ?? 'unknown'}`,
+      ]);
+    }
+    const { rect, elements, problem } = parsed.data;
+    if (problem !== null) {
+      throw new IngestError('html_rejected', 'The page scripts changed its [data-design] sections (see details). Sections must be in the file as written.', [problem]);
+    }
+    const chars = collectedChars(elements);
+    if (elements.length > this.elementBudget || chars > this.charBudget) {
+      throw new IngestError('html_rejected', 'The rendered page is too large: simplify it or render fewer sections at once.', [
+        `the rendered sections hold more than ${HTML_MAX_RENDER_ELEMENTS} elements or ${HTML_MAX_RENDER_CHARS} characters of text in all`,
+      ]);
+    }
+    this.elementBudget -= elements.length;
+    this.charBudget -= chars;
+    return { rect, elements };
+  }
 }
 
 interface OpenPage {
@@ -320,21 +387,14 @@ interface OpenPage {
   world: number;
 }
 
-function validateCollected(raw: unknown, label: string): { rect: HtmlRect; elements: HtmlRawElement[] } {
-  const count = (raw as { elements?: unknown } | null)?.elements;
-  if (Array.isArray(count) && count.length > HTML_MAX_ELEMENTS) {
-    throw new IngestError('html_rejected', `Section "${label}" has more than ${HTML_MAX_ELEMENTS} elements once rendered.`, [
-      `section "${label}" has more than ${HTML_MAX_ELEMENTS} elements`,
-    ]);
+function collectedChars(elements: readonly HtmlRawElement[]): number {
+  let chars = 0;
+  for (const el of elements) {
+    for (const value of [el.path, el.tag, el.role, el.inputType, el.directText, el.ariaLabel, el.specName, el.specType]) {
+      chars += value?.length ?? 0;
+    }
   }
-  const parsed = collectedSectionSchema.safeParse(raw);
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    throw new IngestError('html_rejected', `Section "${label}" returned element data that is not valid.`, [
-      `invalid element data in section "${label}" at ${issue?.path.join('.') ?? '?'}: ${issue?.message ?? 'unknown'}`,
-    ]);
-  }
-  return parsed.data;
+  return chars;
 }
 
 /** Runs `expression` in the isolated world, returning its (awaited) value as JSON. */
@@ -358,52 +418,6 @@ function groupByWidth(sections: readonly RenderSectionRequest[]): Map<number, { 
     groups.set(request.width, group);
   });
   return groups;
-}
-
-/** Runs in every frame before the page's own scripts (serialized: self-contained). */
-function tripwireInitScript(binding: string): void {
-  const w = window as unknown as Record<string, unknown>;
-  const report = w[binding] as (what: string) => unknown;
-  try {
-    delete w[binding];
-  } catch {}
-  const send = (what: string) => {
-    try {
-      void report(what);
-    } catch {}
-  };
-  const blocked = (what: string) =>
-    function () {
-      send(what);
-      throw new Error(`${what} is not available to designs`);
-    };
-  const lock = (target: object | undefined, name: string, what: string) => {
-    if (!target) return;
-    try {
-      Object.defineProperty(target, name, { value: blocked(what), writable: false, configurable: false });
-    } catch {}
-  };
-  lock(window, 'open', 'window.open');
-  for (const name of ['WebSocket', 'EventSource', 'RTCPeerConnection', 'webkitRTCPeerConnection']) lock(window, name, name);
-  // On the about:blank page (opaque origin, not a secure context) the API does not even exist;
-  // a stand-in makes an attempt to register one visible instead of a silent TypeError.
-  const container = (w.ServiceWorkerContainer as { prototype?: object } | undefined)?.prototype;
-  if (container) lock(container, 'register', 'navigator.serviceWorker.register');
-  else if (!('serviceWorker' in navigator)) {
-    const stub = Object.freeze({ register: blocked('navigator.serviceWorker.register') });
-    try {
-      Object.defineProperty(Navigator.prototype, 'serviceWorker', { get: () => stub, configurable: false });
-    } catch {}
-  }
-  // Second source for CSP violations (the first is the browser's own log). setContent goes
-  // through document.open(), which erases every listener on the document; a MutationObserver
-  // survives it and sees the new content arrive, so it puts the listener back (adding the same
-  // function again is a no-op). Violation events are queued as tasks, after the observer's
-  // microtask, so none is missed.
-  const onViolation = (event: SecurityPolicyViolationEvent) => send(`a CSP-blocked ${event.effectiveDirective} (${event.blockedURI})`);
-  const listen = () => document.addEventListener('securitypolicyviolation', onViolation, true);
-  listen();
-  new MutationObserver(listen).observe(document, { childList: true, subtree: true });
 }
 
 function firstLine(error: unknown): string {

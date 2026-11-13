@@ -23,6 +23,10 @@ export const HTML_WIDTH_DEFAULT = 1440;
 export const HTML_DEVICE_SCALE = 2;
 /** Default for HTML_DESIGN_RENDER_TIMEOUT_MS: one whole render pass. */
 export const HTML_RENDER_TIMEOUT_MS = 20_000;
+/** What one render may hand back from the page, across all its sections together: elements, and
+ * characters in their strings (text, attributes, paths). Bounds the app's memory per render. */
+export const HTML_MAX_RENDER_ELEMENTS = HTML_MAX_ELEMENTS;
+export const HTML_MAX_RENDER_CHARS = 2_000_000;
 /** Renders waiting behind the one that is running; a full queue refuses with "busy". */
 export const RENDER_QUEUE_MAX_WAITING = 3;
 

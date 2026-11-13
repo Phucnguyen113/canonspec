@@ -127,6 +127,24 @@ function parseGuarded(html: string): { document: T.Document } | { violation: Htm
   }
 }
 
+/** How many [data-design] elements the browser finds in `html` before any script runs (template
+ * contents excluded, as for querySelectorAll), or null when the file is past the parse guard.
+ * The renderer checks the live page against it: scripts may not add, remove or move sections. */
+export function designSectionCount(html: string): number | null {
+  const parsed = parseGuarded(html);
+  if ('violation' in parsed) return null;
+  let count = 0;
+  const stack: T.ParentNode[] = [parsed.document];
+  while (stack.length > 0) {
+    for (const child of stack.pop()!.childNodes) {
+      if (!defaultTreeAdapter.isElementNode(child)) continue;
+      if (attrValue(child, 'data-design') !== null) count++;
+      stack.push(child);
+    }
+  }
+  return count;
+}
+
 const tooDeep = (line: number | null): HtmlViolation => ({
   rule: 'too_deep',
   line,

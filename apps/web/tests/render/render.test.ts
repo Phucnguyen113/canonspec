@@ -7,7 +7,13 @@ import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import type { HtmlRawElement } from '@screen-spec/shared';
 import { IngestError } from '@/lib/design-ingest/errors';
-import { HTML_DEVICE_SCALE, HTML_MAX_SECTION_CSS_HEIGHT, HTML_WIDTH_DEFAULT } from '@/lib/design-ingest/html/limits';
+import {
+  HTML_DEVICE_SCALE,
+  HTML_MAX_RENDER_CHARS,
+  HTML_MAX_RENDER_ELEMENTS,
+  HTML_MAX_SECTION_CSS_HEIGHT,
+  HTML_WIDTH_DEFAULT,
+} from '@/lib/design-ingest/html/limits';
 import { renderHtmlSections, type RenderSectionRequest } from '@/lib/design-ingest/html/render';
 import { analyzeHtml } from '@/lib/design-ingest/html/scan';
 import { DEFAULT_ALLOWED_HOSTS } from '@/lib/design-ingest/html/config';
@@ -172,6 +178,44 @@ describe('renderHtmlSections: fail-closed', () => {
     });
     expect(section.label).toBe('A');
     expect(warnings).toEqual([expect.stringContaining(`https://${host}/logo.png`)]);
+  });
+
+  it('rejects sections that page scripts nest into each other (the file passes the static scan)', async () => {
+    // 10 sibling sections in the file; a script nests them and fills the innermost with 19,990
+    // elements of 2,000 characters. Per section that was under the old per-section caps.
+    const html = fixture('render-runtime-nesting.html');
+    const error = await rejection(renderHtmlSections(html, requestsFor(html)));
+    expect(error.code).toBe('html_rejected');
+    expect(error.details?.join('\n')).toMatch(/nested/);
+  });
+
+  it.each([
+    ['adds a section', '<script>const d = document.createElement("div"); d.setAttribute("data-design", "Extra"); document.body.append(d)</script>', /2 \[data-design\] sections.*the file has 1/],
+    ['relabels a section', '<script>document.querySelector("[data-design]").dataset.design = "Other"</script>', /"Other"/],
+  ])('rejects a page whose script %s', async (_what, script, reason) => {
+    const html = `<section data-design="A"><p>x</p></section>${script}`;
+    const error = await rejection(renderHtmlSections(html, [{ index: 0, label: 'A', width: 800 }]));
+    expect(error.code).toBe('html_rejected');
+    expect(error.details?.join('\n')).toMatch(reason);
+  });
+
+  /** `sections` sibling sections, each filled at runtime with `perSection` <p>s of `chars` characters. */
+  const filled = (sections: number, perSection: number, chars: number) =>
+    Array.from({ length: sections }, (_, i) => `<div data-design="S${i}" class="s"></div>`).join('') +
+    `<style>body{margin:0} .s{position:relative;height:20px} p{position:absolute;top:0;left:0;width:4px;height:4px;overflow:hidden;margin:0}</style>` +
+    `<script>const t = 'x'.repeat(${chars}); for (const s of document.querySelectorAll('.s')) for (let i = 0; i < ${perSection}; i++) { const p = document.createElement('p'); p.textContent = t; s.appendChild(p); }</script>`;
+  const allOf = (count: number) => Array.from({ length: count }, (_, i) => ({ index: i, label: `S${i}`, width: 800 }));
+
+  it(`rejects a render whose sections together pass ${HTML_MAX_RENDER_ELEMENTS} elements`, async () => {
+    const error = await rejection(renderHtmlSections(filled(5, 4100, 1), allOf(5)));
+    expect(error.code).toBe('html_rejected');
+    expect(error.details?.join('\n')).toMatch(/more than/);
+  });
+
+  it(`rejects a render whose sections together pass ${HTML_MAX_RENDER_CHARS} characters`, async () => {
+    const error = await rejection(renderHtmlSections(filled(3, 400, 2000), allOf(3)));
+    expect(error.code).toBe('html_rejected');
+    expect(error.details?.join('\n')).toMatch(/characters/);
   });
 
   it('settles with render_timeout on a page that never yields, and the next render still works', async () => {

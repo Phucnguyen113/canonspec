@@ -3,9 +3,9 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { analyzeHtml, type HtmlAnalysis, type HtmlViolation } from '@/lib/design-ingest/html/scan';
+import { analyzeHtml, designSectionCount, type HtmlAnalysis, type HtmlViolation } from '@/lib/design-ingest/html/scan';
 import { htmlDesignConfig } from '@/lib/design-ingest/html/config';
-import { HTML_MAX_BYTES, HTML_MAX_VIOLATIONS, HTML_MAX_WARNINGS } from '@/lib/design-ingest/html/limits';
+import { HTML_MAX_BYTES, HTML_MAX_DEPTH, HTML_MAX_VIOLATIONS, HTML_MAX_WARNINGS } from '@/lib/design-ingest/html/limits';
 
 const ALLOWED = ['cdn.tailwindcss.com', 'fonts.googleapis.com', 'fonts.gstatic.com', 'cdn.jsdelivr.net', 'unpkg.com'];
 const FIXTURES = path.resolve(__dirname, '../../fixtures/html');
@@ -485,5 +485,19 @@ describe('analyzeHtml: worst-case inputs stay fast', () => {
     const started = performance.now();
     analyze(page(build()));
     expect(performance.now() - started).toBeLessThan(3000);
+  });
+});
+
+describe('designSectionCount', () => {
+  it('counts [data-design] elements as the browser finds them before scripts run', () => {
+    expect(designSectionCount('<p>none</p>')).toBe(0);
+    // Nested ones count too; template contents do not (querySelectorAll does not see them).
+    expect(
+      designSectionCount('<div data-design="A"><div data-design>B</div></div><template><div data-design="T"></div></template><svg data-design="C"></svg>'),
+    ).toBe(3);
+  });
+
+  it('gives up (null) on a file past the parse guard', () => {
+    expect(designSectionCount('<div>'.repeat(HTML_MAX_DEPTH * 2 + 10))).toBeNull();
   });
 });

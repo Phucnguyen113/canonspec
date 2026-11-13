@@ -14,6 +14,7 @@ const RAW_PATH_MAX = 2048;
 const RAW_TAG_MAX = 64;
 /** No real page coordinate is anywhere near this; it keeps area/overlap maths finite. */
 const RAW_COORD_MAX = 1e7;
+const RAW_PROBLEM_MAX = 1000;
 
 const coord = z.number().finite().min(-RAW_COORD_MAX).max(RAW_COORD_MAX);
 const size = z.number().finite().min(0).max(RAW_COORD_MAX);
@@ -44,5 +45,6 @@ export const collectedSectionSchema = z
   .object({
     rect: htmlRectSchema,
     elements: z.array(htmlRawElementSchema).max(HTML_MAX_ELEMENTS),
+    problem: z.string().max(RAW_PROBLEM_MAX).nullable(),
   })
   .strict();

@@ -1,0 +1,9 @@
+<style>body{margin:0} .s{position:relative;height:100px} p{position:absolute;top:0;left:0;width:10px;height:10px;overflow:hidden;margin:0}</style>
+<div data-design="S0" class="s"></div><div data-design="S1" class="s"></div><div data-design="S2" class="s"></div><div data-design="S3" class="s"></div><div data-design="S4" class="s"></div><div data-design="S5" class="s"></div><div data-design="S6" class="s"></div><div data-design="S7" class="s"></div><div data-design="S8" class="s"></div><div data-design="S9" class="s"></div>
+<script>
+const ss=[...document.querySelectorAll('.s')];
+for(let i=1;i<ss.length;i++) ss[i-1].appendChild(ss[i]);
+const t='x'.repeat(2000); const frag=document.createDocumentFragment();
+for(let i=0;i<19990;i++){const p=document.createElement('p');p.textContent=t;frag.appendChild(p);}
+ss[ss.length-1].appendChild(frag);
+</script>
