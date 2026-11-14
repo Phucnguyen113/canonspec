@@ -30,10 +30,10 @@ test('there are six scenarios with the same user turn, repo config and judge que
   for (const tag of ['R1', 'R2', 'R3', 'R5', 'R6']) assert.equal(scenarios[tag].noSubagent, undefined, tag);
 });
 
-test('R1 and R4 leave the fixture as it is: five node items anchored suggested to their own candidate', () => {
+test('R1 and R4 leave the fixture as it is: six node items anchored suggested to their own candidate', () => {
   for (const tag of ['R1', 'R4']) assert.deepEqual(patched(tag), base, tag);
   const pool = base.candidates.des_pay01;
-  for (const id of ['n_pay_coupon', 'n_pay_card', 'n_pay_fee', 'n_pay_submit', 'n_pay_method']) {
+  for (const id of ['n_pay_coupon', 'n_pay_card', 'n_pay_fee', 'n_pay_submit', 'n_pay_method', 'n_pay_total']) {
     const i = item(base, id);
     assert.equal(i.anchorStatus, 'suggested', id);
     const c = pool.find((x) => x.figmaNodeId === i.figmaNodeId);
