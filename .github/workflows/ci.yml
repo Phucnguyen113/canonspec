@@ -57,9 +57,8 @@ jobs:
       - run: pnpm --filter @screen-spec/agent-kit test
 
   # Separate job, not more steps in `packages`: the CLI tests start a real embedded
-  # Postgres and a Next server, and need a full app build for the dist-dependent
-  # tests, so they take longer than the 10-minute budget of the job above. Keeping
-  # them apart leaves that job fast and gives this one its own timeout.
+  # Postgres, which makes them slower than the 10-minute budget of the job above.
+  # Keeping them apart leaves that job fast and gives this one its own timeout.
   cli:
     name: test (screen-spec CLI)
     runs-on: ubuntu-latest
@@ -78,7 +77,9 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Test files run one at a time (they share port 3911); tests that need
-      # apps/cli/dist skip themselves when there is no build. The packed smoke
-      # test runs in cli-release.yml on tag pushes.
+      # Test files run one at a time (they share port 3911). This job does not build
+      # apps/cli/dist (a full Next build would eat the minutes budget), so the tests
+      # that need dist/ (launcher, bridge-to-Next, commands end to end) are skipped
+      # here. The packed smoke test in cli-release.yml, run on cli-v* tags, exercises
+      # the built package.
       - run: pnpm --filter screen-spec test

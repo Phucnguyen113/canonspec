@@ -2,6 +2,8 @@
   "name": "screen-spec",
   "version": "0.1.0",
   "description": "Screen-spec CLI: local stdio MCP bridge and team server",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/Phucnguyen113/Screen-spec.git", "directory": "apps/cli" },
   "type": "module",
   "bin": { "screen-spec": "bin/screen-spec.mjs" },
   "files": ["bin", "lib", "dist"],
