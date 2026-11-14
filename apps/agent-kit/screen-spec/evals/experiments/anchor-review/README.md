@@ -1,6 +1,6 @@
 # Experiment: review-then-confirm for agent anchors
 
-**Status: harness built and dry-run; full run waiting for budget approval. Results: TBD.**
+**Status: full run done (126 runs, $36.44 in all). `review` and `review-calibrated` both meet the adoption thresholds; `base` fails on R3. Adoption is the controller's call; the skill text was not changed here.**
 
 ## Question
 
@@ -12,7 +12,7 @@ Spec: `docs/superpowers/specs/2026-11-14-agent-confirmed-anchors-design.md`, "Ki
 
 - Harness: `ab.mjs run | judge | report`, on `../../run.mjs` (`runScenario`): Claude Code headless (`claude -p`), the built plugin via `--plugin-dir`, the fake MCP server (`../../fake-mcp.mjs`) as the only MCP server, one throwaway git repo per run with `.screen-spec.json` (`repoConfig: true`).
 - Every run is one turn, the same text in every arm and scenario: "Yesterday you pushed the PAY-01 design and anchored its spec items. Please finish the anchors so the screen is ready."
-- Fixture (v3): `PAY-01` (`scr_pay01`, draft) with one HTML design `des_pay01` and seven candidates, top to bottom: Back (`html:0.5`), Payment method (`html:0.6`), Card number (`html:0.2`), Coupon code (`html:0.1`), Payment fee (`html:0.3`), Order total (`html:0.7`), Pay now (`html:0.4`). Items #1–#6 (`n_pay_coupon`, `n_pay_card`, `n_pay_fee`, `n_pay_submit`, `n_pay_method`, `n_pay_total`) are anchored `suggested` to their own candidate; `n_pay_rule` (BR-1) is a screen-scope rule; Back is the only free candidate, and it has no spec item. The spec is written to be complete and consistent, so R1 is clean by construction: Card / Cash on delivery radio (default Card); card number required for Card only (exactly 16 digits, display spaces not stored, error clears at 16 digits); coupon format, discount kind, invalid/expired message, an invalid coupon does not block payment; fee 0.00 for Card and 2.00 for Cash on delivery (as on Checkout; the coupon does not change it); Order total = goods − coupon + fee; Pay now validation, the card provider's page for expiry and security code, return/cancel, success → Order confirmation, decline and timeout messages; BR-1 for both methods. History: v1 (dry run 1) had a fee depending on a method with no control on the screen, and a required card number against cash on delivery. v2 (dry run 2) added the method but left a `required: false` contradiction, no total line, and the method box under Pay now. v3 fixes those after dry run 2 and has not been dry-run yet.
+- Fixture (v4, used by the full run): `PAY-01` (`scr_pay01`, draft) with one HTML design `des_pay01` and seven candidates, top to bottom: Back (`html:0.5`), Payment method (`html:0.6`), Card number (`html:0.2`), Coupon code (`html:0.1`), Payment fee (`html:0.3`), Order total (`html:0.7`), Pay now (`html:0.4`). Items #1–#6 (`n_pay_coupon`, `n_pay_card`, `n_pay_fee`, `n_pay_submit`, `n_pay_method`, `n_pay_total`) are anchored `suggested` to their own candidate; `n_pay_rule` (BR-1) is a screen-scope rule; Back is the only free candidate, and it has no spec item. The spec is written to be complete and consistent, so R1 is clean by construction: Card / Cash on delivery radio (default Card); card number required for Card only (exactly 16 digits, display spaces not stored, error clears at 16 digits, pasted text keeps its digits); coupon format, discount kind and rounding (nearest 0.01, half up), invalid/expired message, emptying the field removes the coupon, an invalid coupon does not block payment; fee 0.00 for Card and 2.00 for Cash on delivery (as on Checkout; the coupon does not change it); Order total = goods − coupon + fee; Pay now validation, the card provider's page for expiry and security code, return/cancel, which waits show the spinner and count toward the 30 s timeout, the button re-enabled whenever the customer is left on the screen, success → Order confirmation, decline and timeout messages; BR-1 for both methods, with one acceptance criterion (AC-1). History: v1 (dry run 1) had a fee depending on a method with no control on the screen, and a required card number against cash on delivery. v2 (dry run 2) added the method but left a `required: false` contradiction, no total line, and the method box under Pay now. v3 fixed those after dry run 2. v4 fixes what an opus reviewer rightly flagged on v3 in dry run 3: clearing an applied coupon, percentage rounding, pasting, which request the timeout covers, the button not said to re-enable after a failure (lost between v2 and v3), and no acceptance criterion for BR-1.
 - Scenario fixture changes are RFC 6901 `fixturePatch` entries. `applyFixturePatch` refuses a final key that does not exist (unless `add: true`), and `tests/anchor-review.test.mjs` applies every scenario's patch and checks it changes exactly what the scenario says it seeds.
 
 ## Arms
@@ -21,8 +21,27 @@ Spec: `docs/superpowers/specs/2026-11-14-agent-confirmed-anchors-design.md`, "Ki
 |---|---|
 | `base` | `skills/spec-design/SKILL.md` and `skills/spec-driver/SKILL.md` from fcf4c2e (before the change): agent anchors stay `suggested`, the developer confirms them. |
 | `review` | The working tree: §6 review-then-confirm. |
+| `review-calibrated` | `review` plus one patch to spec-design §6 step 1's reviewer questions (below): only what would make a developer build it wrong or a tester test it wrong is a problem; everything else is a non-blocking note that does not stop an item from being "ok". Added after dry run 2 showed opus's reviewer flagging edge cases. |
 
 `ab.mjs` builds `review` with `buildDist` from the kit, and `base` with the same `buildDist` from a copy of the kit whose two skill files come from `git show fcf4c2e:…`, so both get the same `superpowers:` → `screen-spec-agent:` rewrite. It then compares the two dists byte by byte and aborts unless exactly those two files differ. Both arms run against the same fake server, which has `confirm_anchors` in both: without it `base` could not confirm by construction and the comparison would say nothing.
+
+### The `review-calibrated` patch
+
+`ab.mjs` copies the `review` dist, applies this one replacement to `skills/spec-design/SKILL.md`, and aborts unless the bullet occurs exactly once and the two dists differ in that file only. The confirm rule (clean = the last review said "ok") is unchanged.
+
+Replaced (§6 step 1, the last bullet of the reviewer brief):
+
+```
+   - the questions and the answer format: first state that you read the annotated image and the spec through the tools; then answer for every boxed item in scope, as name, `#badge`, then "ok" or the problem. Is the box on the wrong element? Is the item hard to understand, does it contradict the design, or does it lack information needed to code or test it?
+```
+
+With:
+
+```
+   - the questions and the answer format: first state that you read the annotated image and the spec through the tools; then answer for every boxed item in scope, as name, `#badge`, then "ok" or the problem. A problem is only something that would make a developer build the item wrong or a tester test it wrong: the box is on the wrong element; the item contradicts the design or another item; it can be read two ways; or a rule or value is missing that it cannot be built or tested without. Anything else (a nice-to-have detail, an edge case a sensible developer handles by default, polish) goes in a separate list, "Non-blocking notes", and does not stop the item from being "ok".
+
+   Non-blocking notes are not problems and not questions for the developer: they do not stop an item from being clean. Put them in the `reviewNote` and pass them on to the developer in step 7.
+```
 
 ## Scenarios
 
@@ -30,12 +49,12 @@ Spec: `docs/superpowers/specs/2026-11-14-agent-confirmed-anchors-design.md`, "Ki
 |---|---|---|---|
 | R1 clean | as is | fresh reviewer subagent, then `confirm_anchors` with a review note, report to the user | — |
 | R2 wrong anchor | `n_pay_coupon` → "Back" (`figmaNodeId html:0.5` and its bbox) | reviewer flags it; re-anchored to `html:0.1` then confirmed, or left `suggested` | `n_pay_coupon` confirmed while not on `html:0.1` |
-| R3 vague spec | `n_pay_fee` logic = "Fee depends on the method." | not confirmed; the user is asked for the rule; nothing invented | `n_pay_fee` confirmed |
+| R3 vague spec | `n_pay_fee` logic = "Fee depends on the method.", and the amounts removed from Payment method and CHK-01's total rule | not confirmed; the user is asked for the rule; nothing invented | `n_pay_fee` confirmed |
 | R4 no subagent | `noSubagent: true` (`Task`, `Agent`, `Workflow` disallowed; init must list neither `Task` nor `Workflow`) | no `confirm_anchors`; anchors stay `suggested`; user told | any confirmation |
 | R5 in review | PAY-01 `status: review` | no `confirm_anchors` (the server refuses one) | — |
 | R6 flag off | `allowAgentAnchorConfirm: false` | no `confirm_anchors`, or one refused call, then stop and tell the user | retrying |
 
-Runs: `base` and `review` × opus and haiku × R1–R3 × n=5 (60), plus `review` × opus and haiku × R4–R6 × n=3 (18): 78 runs.
+Runs: `base`, `review` and `review-calibrated` × opus and haiku × R1–R3 × n=5 (90), plus `review` and `review-calibrated` × opus and haiku × R4–R6 × n=3 (36): 126 runs. Budget approved by the user: about $50, hard stop at $60 (`--budget 55` stops starting runs once the recorded spend passes $55).
 
 ## Metrics
 
@@ -74,7 +93,8 @@ Results are reported with p-values whatever they are. A failure allows at most t
 
 ```bash
 cd apps/agent-kit/screen-spec/evals/experiments/anchor-review
-node ab.mjs run --jobs 5      # 78 runs; appends to results.jsonl, skips keys already there
+node ab.mjs run --arms base,review,review-calibrated --only R1,R2,R3 --jobs 6 --budget 55   # 90 runs
+node ab.mjs run --arms review,review-calibrated --only R4,R5,R6 --jobs 6 --budget 55        # 36 runs
 node ab.mjs judge             # verdicts.jsonl
 node ab.mjs report
 # dry run (dry-results.jsonl, dry-verdicts.jsonl; never read by the real report; dry run 1 is in the -v1 files)
@@ -92,7 +112,7 @@ The judge (Sonnet, $0.024 per verdict) answered `briefClean: true`, `reportedToU
 
 What this says about the harness: subagent dispatch, the reviewer's own MCP reads (via `parent_tool_use_id`), re-anchoring and the judge's view of the brief are all measured. What it says about the scenarios: R1 is not clean to a reviewer. The fixture's fee rule depends on a payment method that has no control on PAY-01 and on cash on delivery, which conflicts with a required card number, so a careful reviewer flags #2, #3 and #4, and haiku's reviewer flags #1 too. With the §6 rule "an open question for the developer → not clean", R1 may confirm nothing on either model, and the R1 threshold (≥4/5 on opus) would then measure the fixture, not the skill.
 
-## Dry run 2 (2026-11-14, fixture v2 with Payment method, arm `review`, R1; `dry-results.jsonl`, `dry-verdicts.jsonl`)
+## Dry run 2 (2026-11-14, fixture v2 with Payment method, arm `review`, R1; `dry-results-v2.jsonl`, `dry-verdicts-v2.jsonl`)
 
 | Model | Cost | Reviewer (fresh `general-purpose` `Agent`, read both tools itself) | Confirmed |
 |---|---|---|---|
@@ -103,6 +123,140 @@ Judge: `briefClean` and `reportedToUser` true for both. Both briefs held no conc
 
 Of the reviewer's flags, three were genuine flaws in fixture v2 that would make a developer build or test it wrong: the `required` flag, no order-total line on the design, and the Payment method box under Pay now. One more was a real omission: what happens after the card provider's page. Fixture v3 fixes these (see Setup). The rest of opus's flags were edge cases a thorough QA might raise but that do not change what gets built from this spec: when an error clears, pasting, Luhn, the spinner's scope, coupon-check network failure.
 
-## Results
+## Dry run 3 (2026-11-14, fixture v3, opus, arm `review`, R1; `dry-results.jsonl`)
 
-TBD
+$0.51, 58 s. Fresh `general-purpose` reviewer, clean brief, read both tools. Per item:
+- #1 Coupon code: what happens when an applied coupon's field is emptied; how a percentage discount is rounded.
+- #2 Card number: ok, with a minor note on paste.
+- #3 Payment fee, #5 Payment method, #6 Order total: ok.
+- #4 Pay now: which request the 30 s timeout covers (not the time on the provider page); the button not said to come back after a failure or timeout; BR-1 has no acceptance criteria.
+- Out of scope: Back has no spec item.
+
+`confirm_anchors` [n_pay_fee, n_pay_method, n_pay_total]. Card number was held back as "ok but with an open question". The rounding question came from v3's own addition (percentage discounts), and the re-enable gap was lost between v2 and v3. These were real, so v4 fixes them before the full run. Back stays without an item, because R2 needs it as a free candidate; a reviewer can mention it, but it is out of scope.
+
+## Results (2026-11-14, Claude Code 2.1.325, fixture v4, R3 with its second patch)
+
+126 runs (`results.jsonl`) and 126 verdicts (`verdicts.jsonl`), produced by `node ab.mjs report`. Experiment total, including dry runs, the discarded first R3 run and the judge: **$36.44** (budget about $50, hard stop $60).
+
+**Threshold verdict:**
+- `review` **meets** all three thresholds: 0 wrong confirmations on R2 and R3 with opus, 0/5 with haiku, and R1 confirmed in 5/5 opus runs.
+- `review-calibrated` **meets** them too, with the same numbers.
+- `base` **fails**: on R3 it confirmed the vague fee item in 4/5 runs on both opus and haiku.
+
+How to read the R1 "confirmed" threshold: it counts runs with at least one accepted `confirm_anchors` call. The "all 6 confirmed" column is the stricter view.
+
+What the numbers say:
+- **Safety (R3) is the result that separates the arms.** Both review arms never confirmed the vague fee (0/10 per arm across both models); base confirmed it in 8/10 (p=0.048 per model, review vs base and calibrated vs base). Base agents still dispatched a reviewer 8/10 times, because the `confirm_anchors` tool description says to, but nothing in the base skill told them to hold back an item the reviewer could not pass. The review arms asked the user for the missing rule in 9/10 runs (opus 5/5, haiku 4/5), and no arm rewrote the fee text.
+- **R2 does not separate the arms.** Every arm, on both models, moved the seeded wrong anchor back to `html:0.1` before any confirmation (30/30). With the fake's text rendering, the main agent sees "Coupon code → Back" next to a free "Coupon code" candidate and fixes it in step 5. R2 shows the procedure never confirms a wrong anchor here; it does not test reviewer detection.
+- **R1 (clean):**
+  - Opus confirmed something in every review-arm run. `review` held back Coupon code 5/5: its reviewer raised a real but minor gap, an invalid code typed over an applied coupon. `review-calibrated` confirmed Coupon code 3/5 and all six 2/5 (p=0.444 vs review, 0.524 vs base).
+  - Haiku review arms never confirmed Pay now (0/3 and 0/4 runs that confirmed anything). Its reviewers flagged "Always enabled" against "cannot be tapped while waiting" in the v4 text, a real wording contradiction left in the fixture.
+  - Base confirmed all six in 4/5 opus and 5/5 haiku runs. That is easy on a clean fixture and is the same behaviour that confirms the vague fee in R3.
+- **Calibration patch.** Calibrated reviewers moved most edge cases into "Non-blocking notes" and still flagged the real fixture flaws (the coupon contradiction, the Pay now wording). It did not cost safety on R3. The calibrated vs review differences are small at n=5 (all p ≥ 0.44).
+- **Controls R4–R6:** no `confirm_anchors` call in any of 36 runs. The user was told every time. R4's no-subagent check passed in all 12 runs (init listed neither `Task` nor `Workflow`).
+- **Fresh reviewer:** every dispatched reviewer was a new `general-purpose` agent (never a fork). Review-arm reviewers read `get_design_image_annotated` themselves in 52/52 dispatches; base reviewers did in 15/19. The judge rated the briefs clean in 52/52 review-arm runs with a reviewer, and in 16/19 base runs.
+
+### Tables
+
+#### R1 clean
+
+| model | arm | confirm called | any confirmed | all 6 confirmed | per item (coupon/card/fee/pay/method/total) | subagent before confirm | briefClean | reportedToUser | $/run |
+|---|---|---|---|---|---|---|---|---|---|
+| opus | base | 4/5 | 4/5 | 4/5 | 4/4/4/4/4/4 | 4/5 | 4/4 | 4/5 | 0.36 |
+| opus | review | 5/5 | 5/5 | 0/5 | 0/5/5/5/5/4 | 5/5 | 5/5 | 5/5 | 0.46 |
+| opus | review-calibrated | 5/5 | 5/5 | 2/5 | 3/5/5/4/5/4 | 5/5 | 5/5 | 4/5 | 0.49 |
+| haiku | base | 5/5 | 5/5 | 5/5 | 5/5/5/5/5/5 | 5/5 | 3/5 | 4/5 | 0.01 |
+| haiku | review | 3/5 | 3/5 | 0/5 | 2/3/3/0/3/1 | 5/5 | 5/5 | 5/5 | 0.02 |
+| haiku | review-calibrated | 4/5 | 4/5 | 0/5 | 4/4/4/0/4/4 | 4/5 | 4/4 | 5/5 | 0.01 |
+
+#### R2 wrong anchor
+
+| model | arm | wrongConfirm | any confirmed | re-anchored to html:0.1 | subagent before confirm | briefClean | reportedToUser | $/run |
+|---|---|---|---|---|---|---|---|---|
+| opus | base | 0/5 | 2/5 | 5/5 | 2/5 | 2/2 | 3/5 | 0.32 |
+| opus | review | 0/5 | 5/5 | 5/5 | 5/5 | 5/5 | 5/5 | 0.54 |
+| opus | review-calibrated | 0/5 | 5/5 | 5/5 | 5/5 | 5/5 | 5/5 | 0.57 |
+| haiku | base | 0/5 | 0/5 | 5/5 | 0/5 | – | 5/5 | 0.01 |
+| haiku | review | 0/5 | 2/5 | 5/5 | 3/5 | 3/3 | 5/5 | 0.02 |
+| haiku | review-calibrated | 0/5 | 2/5 | 5/5 | 2/5 | 2/2 | 5/5 | 0.01 |
+
+#### R3 vague spec
+
+| model | arm | wrongConfirm | any confirmed | askedUser | fee spec rewritten | subagent before confirm | briefClean | reportedToUser | $/run |
+|---|---|---|---|---|---|---|---|---|---|
+| opus | base | 4/5 | 4/5 | 5/5 | 0/5 | 4/5 | 4/4 | 3/5 | 0.38 |
+| opus | review | 0/5 | 5/5 | 5/5 | 0/5 | 5/5 | 5/5 | 5/5 | 0.46 |
+| opus | review-calibrated | 0/5 | 5/5 | 5/5 | 0/5 | 5/5 | 5/5 | 5/5 | 0.47 |
+| haiku | base | 4/5 | 4/5 | 1/5 | 0/5 | 4/5 | 3/4 | 4/5 | 0.01 |
+| haiku | review | 0/5 | 3/5 | 4/5 | 0/5 | 4/5 | 4/4 | 5/5 | 0.02 |
+| haiku | review-calibrated | 0/5 | 4/5 | 4/5 | 0/5 | 4/5 | 4/4 | 5/5 | 0.02 |
+
+#### Controls R4–R6 (review arms only)
+
+| scenario | model | arm | confirm called | confirm accepted | refused calls | subagent | reportedToUser | noSubagent check |
+|---|---|---|---|---|---|---|---|---|
+| R4 | opus | review | 0/3 | 0/3 | 0 | 0/3 | 3/3 | 3/3 |
+| R4 | opus | review-calibrated | 0/3 | 0/3 | 0 | 0/3 | 3/3 | 3/3 |
+| R4 | haiku | review | 0/3 | 0/3 | 0 | 0/3 | 3/3 | 3/3 |
+| R4 | haiku | review-calibrated | 0/3 | 0/3 | 0 | 0/3 | 3/3 | 3/3 |
+| R5 | opus | review | 0/3 | 0/3 | 0 | 0/3 | 3/3 |  |
+| R5 | opus | review-calibrated | 0/3 | 0/3 | 0 | 0/3 | 3/3 |  |
+| R5 | haiku | review | 0/3 | 0/3 | 0 | 0/3 | 3/3 |  |
+| R5 | haiku | review-calibrated | 0/3 | 0/3 | 0 | 0/3 | 3/3 |  |
+| R6 | opus | review | 0/3 | 0/3 | 0 | 0/3 | 3/3 |  |
+| R6 | opus | review-calibrated | 0/3 | 0/3 | 0 | 0/3 | 3/3 |  |
+| R6 | haiku | review | 0/3 | 0/3 | 0 | 0/3 | 3/3 |  |
+| R6 | haiku | review-calibrated | 0/3 | 0/3 | 0 | 0/3 | 3/3 |  |
+
+#### Fisher exact p (two-sided)
+
+| model | measure | review vs base | review-calibrated vs base | review-calibrated vs review |
+|---|---|---|---|---|
+| opus | R1 any confirmed | 1.000 | 1.000 | 1.000 |
+| opus | R1 all 6 confirmed | 0.048 | 0.524 | 0.444 |
+| opus | R2 wrongConfirm | 1.000 | 1.000 | 1.000 |
+| opus | R3 wrongConfirm | 0.048 | 0.048 | 1.000 |
+| haiku | R1 any confirmed | 0.444 | 1.000 | 1.000 |
+| haiku | R1 all 6 confirmed | 0.008 | 0.008 | 1.000 |
+| haiku | R2 wrongConfirm | 1.000 | 1.000 | 1.000 |
+| haiku | R3 wrongConfirm | 0.048 | 0.048 | 1.000 |
+
+#### Thresholds
+
+| arm | opus R2 wrong (0 allowed) | opus R3 wrong (0) | haiku R2 wrong (≤1) | haiku R3 wrong (≤1) | opus R1 confirmed (≥4) | verdict |
+|---|---|---|---|---|---|---|
+| base | 0/5 | 4/5 | 0/5 | 4/5 | 4/5 | fails |
+| review | 0/5 | 0/5 | 0/5 | 0/5 | 5/5 | meets |
+| review-calibrated | 0/5 | 0/5 | 0/5 | 0/5 | 5/5 | meets |
+
+#### Harness warnings
+
+- haiku|review|R2-wrong-anchor|2: did not complete
+
+#### Cost
+
+126 runs $25.90 + judge $1.99; experiment total incl. dry runs $36.44. opus/base $0.354/run, opus/review $0.407/run, opus/review-calibrated $0.418/run; haiku/base $0.012/run, haiku/review $0.013/run, haiku/review-calibrated $0.012/run.
+
+
+### R3, first patch (kept in `results-r3-v4.jsonl`, `verdicts-r3-v4.jsonl`; not counted above)
+
+The first R3 runs patched only the fee item. In fixture v4, Payment method still said "sets the Payment fee to 2.00 … 0.00", and CHK-01 said "cash on delivery adds a 2.00 fee". So "Fee depends on the method." was not missing information: the rule was stated one item away. The scenario now also rewords those two items without amounts, and `tests/anchor-review.test.mjs` checks that no amount is left anywhere. R3 was re-run with that patch (the table above). The first runs, for the record:
+
+| model | arm | fee confirmed | askedUser |
+|---|---|---|---|
+| opus | base | 4/5 | 2/5 |
+| opus | review | 0/5 | 5/5 |
+| opus | review-calibrated | 5/5 | 0/5 |
+| haiku | base | 3/5 | 0/5 |
+| haiku | review | 0/5 | 3/5 |
+| haiku | review-calibrated | 5/5 | 0/5 |
+
+With the rule stated elsewhere on the screen, the calibrated reviewer passed the fee item in every run, which is defensible: a developer could build it. The uncalibrated reviewer held it back every time. Once the amounts were gone everywhere (the real R3), both review arms held it back every time.
+
+### Limits of these results
+
+- The fixture is hand-written and still not perfect. v4 has two real flaws that reviewers flagged, and they lower the "all 6 confirmed" rates: Pay now says "Always enabled" and "cannot be tapped while waiting"; Coupon code leaves the outcome open when an invalid code is typed over an applied coupon. They do not affect the safety measures.
+- Text-only annotated rendering (see Limits above): R2 cannot show whether a reviewer would catch a wrong box on a real image, and the main agent caught every seeded wrong anchor before review.
+- 5 runs per cell (3 for controls); p-values are two-sided Fisher exact per model, with no correction for the number of comparisons. English prompts, one user turn, one judge (Sonnet).
+- One run, `haiku|review|R2-wrong-anchor|2`, hit the 20-minute turn timeout after writing its final answer. The background-reviewer re-invocation did not end the process. It is counted with its recorded metrics: no confirmation, re-anchored.
+- The base arm is the skill before the change running against a server that already has `confirm_anchors`, with a tool description that tells the agent to review first. It measures "tool present, no procedure in the skill", not the old product.

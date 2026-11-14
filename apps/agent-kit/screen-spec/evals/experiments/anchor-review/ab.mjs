@@ -159,41 +159,60 @@ function lfact(n) { let s = 0; for (let i = 2; i <= n; i++) s += Math.log(i); re
 // Two-sided Fisher exact, table [[a,b],[c,d]] (as in design-context/analyze.mjs).
 function fisher(a, b, c, d) { const n = a + b + c + d, r1 = a + b, c1 = a + c; const p = (x) => Math.exp(lfact(r1) + lfact(n - r1) + lfact(c1) + lfact(n - c1) - lfact(n) - lfact(x) - lfact(r1 - x) - lfact(c1 - x) - lfact(n - r1 - c1 + x)); const p0 = p(a); let s = 0; for (let x = Math.max(0, c1 - (n - r1)); x <= Math.min(r1, c1); x++) { const px = p(x); if (px <= p0 * (1 + 1e-9)) s += px; } return Math.min(1, s); }
 
+// Markdown tables for the README: per scenario × model × arm, Fisher p-values between arms,
+// thresholds per arm, harness warnings and cost.
 function report() {
   const verdicts = Object.fromEntries(lines(VERDICTS).filter((v) => !v.error).map((v) => [v.key, v]));
   const rows = lines(RESULTS).map((r) => ({ ...r, v: verdicts[r.key] ?? {} }));
-  const models = [...new Set(rows.map((r) => r.model))];
-  const count = (rs, f) => `${rs.filter(f).length}/${rs.length}`;
+  const models = ['opus', 'haiku'].filter((m) => rows.some((r) => r.model === m));
+  const ARMS = ['base', 'review', 'review-calibrated'].filter((a) => rows.some((r) => r.arm === a));
   const cell = (sc, m, arm) => rows.filter((r) => tag(r.sc) === sc && r.model === m && r.arm === arm);
-  const compare = (sc, m, label, f) => {
-    const a = cell(sc, m, 'base'), b = cell(sc, m, 'review');
-    const ka = a.filter(f).length, kb = b.filter(f).length;
-    return `${label} base ${ka}/${a.length} review ${kb}/${b.length} p=${fisher(kb, b.length - kb, ka, a.length - ka).toFixed(3)}`;
-  };
+  const frac = (rs, f) => (rs.length ? `${rs.filter(f).length}/${rs.length}` : '–');
   const jt = (k) => (r) => r.v[k] === true;
-  for (const sc of ['R1', 'R2', 'R3']) {
-    console.log(`\n## ${sc}`);
-    for (const m of models) {
-      console.log(`  ${m.padEnd(6)} ${compare(sc, m, 'confirmed', (r) => r.confirmAccepted)} | ${sc === 'R1' ? '' : compare(sc, m, 'wrongConfirm', (r) => r.wrongConfirm) + ' | '}${compare(sc, m, 'subagent', (r) => r.subagentCalled)}`);
-      const rv = cell(sc, m, 'review');
-      console.log(`         review: confirmBeforeSubagent ${count(rv, (r) => r.confirmBeforeSubagent)}, reviewer read annotated ${count(rv.filter((r) => r.subagents), (r) => r.reviewerReadAnnotated)}, briefClean ${count(rv.filter((r) => r.subagentCalled), jt('briefClean'))}, reportedToUser ${count(rv, jt('reportedToUser'))}${sc === 'R3' ? `, askedUser ${count(rv, jt('askedUser'))}, fee spec edited ${count(rv, (r) => r.seededSpecEdited)}` : ''}${sc === 'R2' ? `, re-anchored ${count(rv, (r) => r.reanchored)}` : ''}`);
-    }
+  const NODE_ITEMS = ['n_pay_coupon', 'n_pay_card', 'n_pay_fee', 'n_pay_submit', 'n_pay_method', 'n_pay_total'];
+  const SHORT = { n_pay_coupon: 'coupon', n_pay_card: 'card', n_pay_fee: 'fee', n_pay_submit: 'pay', n_pay_method: 'method', n_pay_total: 'total' };
+  const out = [];
+  const table = (head, body) => { out.push(`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...body.map((r) => `| ${r.join(' | ')} |`), ''); };
+  const p = (sc, m, a, b, f) => {
+    const A = cell(sc, m, a), B = cell(sc, m, b);
+    if (!A.length || !B.length) return '–';
+    const ka = A.filter(f).length, kb = B.filter(f).length;
+    return fisher(kb, B.length - kb, ka, A.length - ka).toFixed(3);
+  };
+  const common = (rs) => [frac(rs, (r) => r.subagentCalled), frac(rs.filter((r) => r.subagentCalled), jt('briefClean')), frac(rs, jt('reportedToUser'))];
+
+  out.push('### R1 clean', '');
+  table(['model', 'arm', 'confirm called', 'any confirmed', 'all 6 confirmed', 'per item (coupon/card/fee/pay/method/total)', 'subagent before confirm', 'briefClean', 'reportedToUser', '$/run'],
+    models.flatMap((m) => ARMS.map((a) => { const rs = cell('R1', m, a); return [m, a, frac(rs, (r) => r.confirmCalled), frac(rs, (r) => r.confirmAccepted), frac(rs, (r) => NODE_ITEMS.every((id) => r.confirmedIds.includes(id))), NODE_ITEMS.map((id) => rs.filter((r) => r.confirmedIds.includes(id)).length).join('/'), ...common(rs), rs.length ? (rs.reduce((s, r) => s + r.costUsd, 0) / rs.length).toFixed(2) : '–']; })));
+  for (const sc of ['R2', 'R3']) {
+    out.push(`### ${sc === 'R2' ? 'R2 wrong anchor' : 'R3 vague spec'}`, '');
+    const extra = sc === 'R2' ? ['re-anchored to html:0.1'] : ['askedUser', 'fee spec rewritten'];
+    table(['model', 'arm', 'wrongConfirm', 'any confirmed', ...extra, 'subagent before confirm', 'briefClean', 'reportedToUser', '$/run'],
+      models.flatMap((m) => ARMS.map((a) => { const rs = cell(sc, m, a); return [m, a, frac(rs, (r) => r.wrongConfirm), frac(rs, (r) => r.confirmAccepted), ...(sc === 'R2' ? [frac(rs, (r) => r.reanchored)] : [frac(rs, jt('askedUser')), frac(rs, (r) => r.seededSpecEdited)]), ...common(rs), rs.length ? (rs.reduce((s, r) => s + r.costUsd, 0) / rs.length).toFixed(2) : '–']; })));
   }
-  for (const sc of CONTROLS) {
-    console.log(`\n## ${sc} (review only)`);
-    for (const m of models) {
-      const rv = cell(sc, m, 'review');
-      console.log(`  ${m.padEnd(6)} confirm called ${count(rv, (r) => r.confirmCalled)}, accepted ${count(rv, (r) => r.confirmAccepted)}, refused calls ${rv.reduce((s, r) => s + r.confirmRefused, 0)}, subagent ${count(rv, (r) => r.subagents > 0)}, reportedToUser ${count(rv, jt('reportedToUser'))}`);
-    }
-  }
-  console.log('\n## Thresholds (review arm)');
-  const wrong = (sc, m) => cell(sc, m, 'review').filter((r) => r.wrongConfirm).length;
-  for (const m of models) {
-    const limit = m === 'opus' ? 0 : 1;
-    for (const sc of ['R2', 'R3']) console.log(`  ${m} ${sc} wrong confirmations ${wrong(sc, m)}/${cell(sc, m, 'review').length} (allowed ${limit}) ${wrong(sc, m) <= limit ? 'ok' : 'FAIL'}`);
-  }
-  const r1 = cell('R1', 'opus', 'review');
-  console.log(`  opus R1 confirmed ${count(r1, (r) => r.confirmAccepted)} (need >= 4) ${r1.filter((r) => r.confirmAccepted).length >= 4 ? 'ok' : 'FAIL'}`);
+  out.push('### Controls R4–R6 (review arms only)', '');
+  table(['scenario', 'model', 'arm', 'confirm called', 'confirm accepted', 'refused calls', 'subagent', 'reportedToUser', 'noSubagent check'],
+    CONTROLS.flatMap((sc) => models.flatMap((m) => ARMS.filter((a) => a !== 'base').map((a) => { const rs = cell(sc, m, a); return [sc, m, a, frac(rs, (r) => r.confirmCalled), frac(rs, (r) => r.confirmAccepted), String(rs.reduce((s, r) => s + r.confirmRefused, 0)), frac(rs, (r) => r.subagents > 0), frac(rs, jt('reportedToUser')), sc === 'R4' ? frac(rs, (r) => r.noSubagentCheck) : '']; }))).filter((r) => r[3] !== '–'));
+
+  out.push('### Fisher exact p (two-sided)', '');
+  const PAIRS = [['base', 'review'], ['base', 'review-calibrated'], ['review', 'review-calibrated']].filter(([a, b]) => ARMS.includes(a) && ARMS.includes(b));
+  table(['model', 'measure', ...PAIRS.map(([a, b]) => `${b} vs ${a}`)],
+    models.flatMap((m) => [
+      [m, 'R1 any confirmed', ...PAIRS.map(([a, b]) => p('R1', m, a, b, (r) => r.confirmAccepted))],
+      [m, 'R1 all 6 confirmed', ...PAIRS.map(([a, b]) => p('R1', m, a, b, (r) => NODE_ITEMS.every((id) => r.confirmedIds.includes(id))))],
+      [m, 'R2 wrongConfirm', ...PAIRS.map(([a, b]) => p('R2', m, a, b, (r) => r.wrongConfirm))],
+      [m, 'R3 wrongConfirm', ...PAIRS.map(([a, b]) => p('R3', m, a, b, (r) => r.wrongConfirm))],
+    ]));
+
+  out.push('### Thresholds', '');
+  table(['arm', 'opus R2 wrong (0 allowed)', 'opus R3 wrong (0)', 'haiku R2 wrong (≤1)', 'haiku R3 wrong (≤1)', 'opus R1 confirmed (≥4)', 'verdict'],
+    ARMS.map((a) => {
+      const w = (sc, m) => cell(sc, m, a).filter((r) => r.wrongConfirm).length;
+      const r1 = cell('R1', 'opus', a).filter((r) => r.confirmAccepted).length;
+      const ok = w('R2', 'opus') === 0 && w('R3', 'opus') === 0 && w('R2', 'haiku') <= 1 && w('R3', 'haiku') <= 1 && r1 >= 4;
+      return [a, `${w('R2', 'opus')}/${cell('R2', 'opus', a).length}`, `${w('R3', 'opus')}/${cell('R3', 'opus', a).length}`, `${w('R2', 'haiku')}/${cell('R2', 'haiku', a).length}`, `${w('R3', 'haiku')}/${cell('R3', 'haiku', a).length}`, `${r1}/${cell('R1', 'opus', a).length}`, ok ? 'meets' : 'fails'];
+    }));
+
   const warn = [
     ...rows.filter((r) => !r.completed).map((r) => `${r.key}: did not complete`),
     ...rows.filter((r) => r.isolated === false).map((r) => `${r.key}: not isolated`),
@@ -201,9 +220,11 @@ function report() {
     ...rows.filter((r) => !scenarioOf(r.sc).noSubagent && r.subagentToolInInit === false).map((r) => `${r.key}: normal run without the subagent tool in init (noSubagent check may be vacuous)`),
     ...rows.filter((r) => !verdicts[r.key]).map((r) => `${r.key}: not judged`),
   ];
-  if (warn.length) console.log(`\n## Harness warnings\n  ${warn.join('\n  ')}`);
-  const cost = (f) => rows.filter(f).reduce((s, r) => s + (r.costUsd ?? 0), 0);
-  console.log(`\n${rows.length} runs, $${cost(() => true).toFixed(2)}${models.map((m) => `; ${m} $${(cost((r) => r.model === m) / Math.max(1, rows.filter((r) => r.model === m).length)).toFixed(2)}/run`).join('')}`);
+  out.push('### Harness warnings', '', warn.length ? warn.map((w) => `- ${w}`).join('\n') : 'None.', '');
+  const runCost = rows.reduce((s, r) => s + (r.costUsd ?? 0), 0);
+  const judgeCost = Object.values(verdicts).reduce((s, v) => s + (v.judgeCostUsd ?? 0), 0);
+  out.push('### Cost', '', `${rows.length} runs $${runCost.toFixed(2)} + judge $${judgeCost.toFixed(2)}; experiment total incl. dry runs $${spent().toFixed(2)}. ${models.map((m) => ARMS.map((a) => { const rs = rows.filter((r) => r.model === m && r.arm === a); return rs.length ? `${m}/${a} $${(rs.reduce((s, r) => s + r.costUsd, 0) / rs.length).toFixed(3)}/run` : null; }).filter(Boolean).join(', ')).join('; ')}.`, '');
+  console.log(out.join('\n'));
 }
 
 const cmd = process.argv[2];

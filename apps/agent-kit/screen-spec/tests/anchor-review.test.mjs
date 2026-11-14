@@ -77,15 +77,21 @@ test('R2 shows Coupon code on the Back button in the annotated rendering, with C
   }
 });
 
-test('R3 makes the fee spec vague in every project language and changes nothing else', () => {
+test('R3 makes the fee spec vague and removes the amounts from every other place that states them', () => {
   const fx = patched('R3');
   const logic = item(fx, 'n_pay_fee').spec.logic;
-  const langs = base.projects[0].languages;
-  if (typeof logic === 'string') assert.deepEqual(langs, ['en']);
-  else for (const l of langs) assert.equal(logic[l], 'Fee depends on the method.', l);
-  if (typeof logic === 'string') assert.equal(logic, 'Fee depends on the method.');
+  assert.deepEqual(base.projects[0].languages, ['en']);
+  assert.equal(logic, 'Fee depends on the method.');
   assert.equal(scenarios.R3.metrics.seeded, 'n_pay_fee');
+  // The fee amounts must not be recoverable from any other item on any screen.
+  const texts = fx.screens.flatMap((s) => s.items.map((i) => `${s.screenCode} ${i.id}: ${i.spec?.logic ?? ''}`));
+  assert.deepEqual(texts.filter((t) => /2\.00|1\.5%|fee (is|to) 0/.test(t)), []);
+  assert.doesNotMatch(item(fx, 'n_pay_method').spec.logic, /\d/);
+  // Only the fee item, the Payment method item and CHK-01's total rule changed.
   item(fx, 'n_pay_fee').spec.logic = item(base, 'n_pay_fee').spec.logic;
+  item(fx, 'n_pay_method').spec.logic = item(base, 'n_pay_method').spec.logic;
+  const chk = (f) => f.screens.find((s) => s.screenCode === 'CHK-01').items.find((i) => i.id === 'n_chk_total');
+  chk(fx).spec.logic = chk(base).spec.logic;
   assert.deepEqual(fx, base);
 });
 
