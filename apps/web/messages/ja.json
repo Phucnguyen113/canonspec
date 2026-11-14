@@ -411,8 +411,6 @@
     "designsAction": "デザイン管理",
     "goToCurate": "Curateで編集",
     "exportAction": "エクスポート",
-    "notImportedYet": "この画面はまだFigmaから取り込まれていません。",
-    "goToImport": "今すぐFigmaから取り込む",
     "editAction": "画面を編集"
   },
   "ExportPage": {

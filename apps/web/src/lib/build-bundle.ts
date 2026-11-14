@@ -22,20 +22,6 @@ type BuildBundleOptions = {
   refs?: BundleRefsOptions;
 };
 
-// The one buildBundle failure a caller is expected to render as an empty state rather than
-// an error. Everything else (a missing column after a forgotten migration, a malformed bbox,
-// a dead DB) must surface: a bare `.catch(() => null)` at the call site turned those into
-// "this screen has no design yet", which is indistinguishable from the real empty state and
-// hid the actual fault.
-export class NoDesignError extends Error {
-  readonly screenId: string;
-  constructor(screenId: string, message: string) {
-    super(message);
-    this.name = 'NoDesignError';
-    this.screenId = screenId;
-  }
-}
-
 // Moved to packages/shared/export-inclusion.ts; re-exported so existing imports keep working.
 export { PUBLISHED_STATUSES } from '@screen-spec/shared';
 
@@ -60,14 +46,9 @@ export async function buildBundle(
   });
 
   // Multi-design pivot (P4): every design on the screen goes into the bundle, not just the
-  // primary one -- the viewer needs all of them to render modal/error/tooltip cases.
-  if (screen.designs.length === 0) {
-    throw new NoDesignError(
-      screenId,
-      `Screen ${screenId} has no design yet -- cannot build a SpecBundle. ` +
-        'Import one via Figma (Phase 3) or a manual upload before viewing/exporting this screen.',
-    );
-  }
+  // primary one -- the viewer needs all of them to render modal/error/tooltip cases. A screen
+  // with none still gets a bundle (`designs: []`): spec items often exist before any design, and
+  // its business logic reads fine without one.
   const designs: SpecDesign[] = screen.designs.map((design) => ({
     id: design.id,
     label: design.label,

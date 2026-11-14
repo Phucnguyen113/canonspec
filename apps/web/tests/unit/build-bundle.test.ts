@@ -5,7 +5,7 @@
 // true when it was written; this one exists now, so the filters are pinned here.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/lib/prisma';
-import { buildBundle, NoDesignError } from '@/lib/build-bundle';
+import { buildBundle } from '@/lib/build-bundle';
 import { createSpecItemCore, reAnchorSpecItemCore } from '@/lib/spec-write/spec-items-core';
 import { saveSpecDetailCore } from '@/lib/spec-write/spec-detail-core';
 import { createAcCore, setFixtureCore } from '@/lib/ac/ac-write-core';
@@ -82,10 +82,29 @@ describe('buildBundle: design items (pre-existing behaviour, pinned)', () => {
     expect(bundle.specs[node.id]).toBeUndefined();
   });
 
-  it('throws NoDesignError -- not a generic Error -- when the screen has no design', async () => {
+  // A screen gets spec items (often from an agent, over MCP) before it gets a design. Its business
+  // logic needs no design to be read, so the bundle must not refuse to exist without one.
+  it('builds a bundle for a screen with no design, carrying its published business logic', async () => {
     const project = await createTestProject();
     const screen = await createTestScreen(project.id);
-    await expect(buildBundle(screen.id, { lang: 'vi' })).rejects.toBeInstanceOf(NoDesignError);
+    const logic = await createTestNode(screen.id, { specScope: 'screen', status: 'review', itemName: loc('Múi giờ') });
+    await withSpec(logic.id, loc('all times are JST'));
+    const unanchored = await createTestNode(screen.id, { anchorStatus: 'none' });
+    await withSpec(unanchored.id);
+
+    const bundle = await buildBundle(screen.id, { lang: 'vi' });
+    expect(bundle.designs).toEqual([]);
+    expect(bundle.nodes).toEqual([]);
+    expect(bundle.specs[unanchored.id]).toBeUndefined();
+    expect(bundle.logic?.map((l) => l.id)).toEqual([logic.id]);
+  });
+
+  it('builds an empty bundle for a screen with no design and nothing published', async () => {
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id);
+    const bundle = await buildBundle(screen.id, { lang: 'vi' });
+    expect(bundle.designs).toEqual([]);
+    expect('logic' in bundle).toBe(false);
   });
 });
 

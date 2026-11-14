@@ -411,8 +411,6 @@
     "designsAction": "Quản lý design",
     "goToCurate": "Sửa ở Curate",
     "exportAction": "Xuất file",
-    "notImportedYet": "Màn hình này chưa được nhập từ Figma.",
-    "goToImport": "Nhập từ Figma ngay",
     "editAction": "Sửa màn hình"
   },
   "ExportPage": {

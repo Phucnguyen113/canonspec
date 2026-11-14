@@ -411,8 +411,6 @@
     "designsAction": "Manage designs",
     "goToCurate": "Edit in Curate",
     "exportAction": "Export",
-    "notImportedYet": "This screen hasn't been imported from Figma yet.",
-    "goToImport": "Import from Figma now",
     "editAction": "Edit screen"
   },
   "ExportPage": {
