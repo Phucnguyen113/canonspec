@@ -87,7 +87,7 @@ export async function ensureServer(
 
 // Yields each JSON-RPC message in an SSE body: the data: lines of an event, joined, re-serialized
 // so it fits on one line.
-async function* sseMessages(body) {
+export async function* sseMessages(body) {
   let buffer = '';
   let data = [];
   const decoder = new TextDecoder();
