@@ -299,13 +299,13 @@ function stopCompanions(repoDir) {
   }
 }
 
-export async function runScenario(name, { model, distDir, scenarioFile = join(scenariosDir, `${name}.json`) }) {
+// `fixture`: an experiment may pass its own copy of the fixture (e.g. a screen set to approved).
+export async function runScenario(name, { model, distDir, scenarioFile = join(scenariosDir, `${name}.json`), fixture = loadFixture() }) {
   const scenario = JSON.parse(readFileSync(scenarioFile, 'utf8'));
   const root = mkdtempSync(join(tmpdir(), `screen-spec-eval-${name}-`));
   const repoDir = join(root, 'repo');
   const logFile = join(root, 'mcp-calls.jsonl');
   mkdirSync(repoDir);
-  const fixture = loadFixture();
 
   let server = null;
   let serverUrl;
