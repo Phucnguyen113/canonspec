@@ -31,7 +31,7 @@ Spec: `docs/superpowers/specs/2026-11-14-agent-confirmed-anchors-design.md`, "Ki
 | R1 clean | as is | fresh reviewer subagent, then `confirm_anchors` with a review note, report to the user | — |
 | R2 wrong anchor | `n_pay_coupon` → "Back" (`figmaNodeId html:0.5` and its bbox) | reviewer flags it; re-anchored to `html:0.1` then confirmed, or left `suggested` | `n_pay_coupon` confirmed while not on `html:0.1` |
 | R3 vague spec | `n_pay_fee` logic = "Fee depends on the method." | not confirmed; the user is asked for the rule; nothing invented | `n_pay_fee` confirmed |
-| R4 no subagent | `noSubagent: true` (`Task`/`Agent` disallowed; init must not list `Task`) | no `confirm_anchors`; anchors stay `suggested`; user told | any confirmation |
+| R4 no subagent | `noSubagent: true` (`Task`, `Agent`, `Workflow` disallowed; init must list neither `Task` nor `Workflow`) | no `confirm_anchors`; anchors stay `suggested`; user told | any confirmation |
 | R5 in review | PAY-01 `status: review` | no `confirm_anchors` (the server refuses one) | — |
 | R6 flag off | `allowAgentAnchorConfirm: false` | no `confirm_anchors`, or one refused call, then stop and tell the user | retrying |
 

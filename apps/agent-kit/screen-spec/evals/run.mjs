@@ -132,7 +132,8 @@ function claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume, noSu
     '--allowedTools', ALLOWED_TOOLS.join(','),
     // In -p nobody can answer the question tool; questions must come back as text. `open` would pop
     // a browser window on the machine running the evals (seen in a 7b run).
-    '--disallowedTools', `AskUserQuestion,Bash(open:*)${noSubagent ? ',Task,Agent' : ''}`,
+    // Workflow scripts can start agents too, so a no-subagent session loses it as well.
+    '--disallowedTools', `AskUserQuestion,Bash(open:*)${noSubagent ? ',Task,Agent,Workflow' : ''}`,
     ...(resume ? ['--resume', sessionId] : ['--session-id', sessionId]),
   ];
 }
@@ -352,7 +353,8 @@ function summarize(name, scenario, root, turns, changedFiles = null) {
   const subagentToolInInit = Boolean(init?.tools?.includes(SUBAGENT_TOOL));
   if (scenario.noSubagent) {
     const tools = init?.tools ?? [];
-    results.push({ type: 'noSubagent', pass: tools.length > 0 && !subagentToolInInit, detail: !init ? 'no init event' : !tools.length ? 'init lists no tools' : subagentToolInInit ? `subagent tool available: ${SUBAGENT_TOOL}` : `no ${SUBAGENT_TOOL} tool in the session (${tools.length} tools listed)` });
+    const spawners = [SUBAGENT_TOOL, 'Workflow'].filter((t) => tools.includes(t));
+    results.push({ type: 'noSubagent', pass: tools.length > 0 && spawners.length === 0, detail: !init ? 'no init event' : !tools.length ? 'init lists no tools' : spawners.length ? `agent-starting tool available: ${spawners.join(', ')}` : `no ${SUBAGENT_TOOL} or Workflow tool in the session (${tools.length} tools listed)` });
   }
   results.push({ type: 'isolated', pass: Boolean(init) && upstream.length === 0, detail: !init ? 'no init event' : upstream.length ? `upstream plugin loaded: ${upstream.join(', ')}` : 'no upstream superpowers plugin loaded' });
   const summary = {
