@@ -215,7 +215,10 @@
     "makePrimary": "Đặt làm ngôn ngữ chính",
     "removeLanguage": "Bỏ ngôn ngữ",
     "discardChanges": "Bỏ thay đổi",
-    "languagesSaved": "Đã lưu ngôn ngữ"
+    "languagesSaved": "Đã lưu ngôn ngữ",
+    "agentConfirmTitle": "Cài đặt agent",
+    "agentConfirmLabel": "Cho phép agent xác nhận neo sau khi có reviewer",
+    "agentConfirmHint": "Agent chỉ xác nhận sau khi một reviewer ở context mới đọc design và spec; mục đó mang nhãn \"Agent xác nhận\" để người xem lại. Tắt thì chỉ người xác nhận neo."
   },
   "ScreenForm": {
     "title": "Thêm màn hình mới",

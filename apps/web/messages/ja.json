@@ -215,7 +215,10 @@
     "makePrimary": "主言語にする",
     "removeLanguage": "言語を削除",
     "discardChanges": "変更を破棄",
-    "languagesSaved": "言語を保存しました"
+    "languagesSaved": "言語を保存しました",
+    "agentConfirmTitle": "エージェント設定",
+    "agentConfirmLabel": "レビュー後にエージェントがアンカーを確定できるようにする",
+    "agentConfirmHint": "エージェントは、新しいコンテキストのレビュアーがデザインと仕様を読んだ後にのみ確定します。該当項目には「エージェント確定」ラベルが付きます。オフの場合は人だけが確定します。"
   },
   "ScreenForm": {
     "title": "新規画面",

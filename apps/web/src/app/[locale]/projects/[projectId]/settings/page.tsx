@@ -7,6 +7,7 @@ import { normalizeGrantRoles, normalizeTeamGrantRoles } from '@screen-spec/share
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
 import { ProjectMembers } from '@/components/project-members';
 import { ProjectLanguageSettings } from '@/components/project-language-settings';
+import { ProjectAgentSettings } from '@/components/project-agent-settings';
 import { recordPageView } from '@/lib/usage/record';
 
 type Props = {
@@ -50,7 +51,7 @@ export default async function ProjectSettingsPage({ params, searchParams }: Prop
 
   const project = await prisma.project.findUnique({
     where: { id: projectId },
-    select: { id: true, name: true, languages: true, primaryLanguage: true },
+    select: { id: true, name: true, languages: true, primaryLanguage: true, allowAgentAnchorConfirm: true },
   });
   if (!project) {
     notFound();
@@ -133,6 +134,9 @@ export default async function ProjectSettingsPage({ params, searchParams }: Prop
             <>
               <p className="mb-8 max-w-2xl text-sm text-ink-muted">{t('languagesIntro')}</p>
               <ProjectLanguageSettings projectId={project.id} initial={{ languages: project.languages, primaryLanguage: project.primaryLanguage }} />
+              <div className="mt-10">
+                <ProjectAgentSettings projectId={project.id} initial={project.allowAgentAnchorConfirm} />
+              </div>
             </>
           )}
         </div>

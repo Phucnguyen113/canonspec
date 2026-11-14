@@ -110,6 +110,7 @@ export const ACTION_NAMES = [
   'importFigmaFrame',
   'saveFigmaToken',
   'updateProjectLanguages',
+  'updateAgentAnchorConfirm',
   'previewPrimaryLanguageChange',
   'createProject',
   'transitionScreenStatus',

@@ -147,3 +147,24 @@ export const previewPrimaryLanguageChange = withUsage('previewPrimaryLanguageCha
     },
   };
 });
+
+/**
+ * Turns agent confirmation of anchors on or off for the whole project. Off means only people
+ * confirm anchors; the MCP tool refuses while it is off. A single boolean write, so there is
+ * no read-modify-write race to guard against.
+ */
+export const updateAgentAnchorConfirm = withUsage('updateAgentAnchorConfirm', async (
+  projectId: string,
+  allow: boolean,
+): Promise<ActionResult<{ allowAgentAnchorConfirm: boolean }>> => {
+  const auth = await tryAuthorize({ projectId }, ['maintainer']);
+  if (!auth.ok) return { success: false, error: auth.error };
+  // A Server Action is a plain HTTP endpoint: do not trust the TypeScript signature.
+  if (typeof allow !== 'boolean') return { success: false, error: 'Invalid value.' };
+
+  const { count } = await prisma.project.updateMany({ where: { id: projectId }, data: { allowAgentAnchorConfirm: allow } });
+  if (count === 0) return { success: false, code: 'not-found', error: 'Project not found.' };
+
+  revalidatePath('/', 'layout');
+  return { success: true, data: { allowAgentAnchorConfirm: allow } };
+});

@@ -21,8 +21,8 @@ vi.mock('@/lib/auth-guard', async (importOriginal) => ({
 }));
 
 const { prisma } = await import('@/lib/prisma');
-const { previewPrimaryLanguageChange, updateProjectLanguages } = await import('@/lib/actions/project-settings');
-const { actorFor, createTestNode, createTestProject, createTestScreen, createTestUser } = await import('../support/fixtures');
+const { previewPrimaryLanguageChange, updateAgentAnchorConfirm, updateProjectLanguages } = await import('@/lib/actions/project-settings');
+const { actorFor, createTestNode, grantProject, createTestProject, createTestScreen, createTestUser } = await import('../support/fixtures');
 const { resetUnitTestDb } = await import('../support/reset-db');
 
 const DEFAULTS = { languages: ['vi', 'en', 'ja'], primaryLanguage: 'vi' };
@@ -171,5 +171,37 @@ describe('previewPrimaryLanguageChange', () => {
     const project = await createTestProject();
     const result = await previewPrimaryLanguageChange(project.id, 'ko');
     expect(result.success).toBe(false);
+  });
+});
+
+describe('agent anchor confirmation switch', () => {
+  beforeEach(async () => {
+    await resetUnitTestDb();
+  });
+
+  it('maintainer can turn agent confirmation off and on', async () => {
+    actorRef.current = actorFor(await createTestUser({ role: 'admin' }));
+    const project = await createTestProject();
+    expect(project.allowAgentAnchorConfirm).toBe(true);
+
+    const off = await updateAgentAnchorConfirm(project.id, false);
+    expect(off).toEqual({ success: true, data: { allowAgentAnchorConfirm: false } });
+    expect((await prisma.project.findUniqueOrThrow({ where: { id: project.id } })).allowAgentAnchorConfirm).toBe(false);
+
+    const on = await updateAgentAnchorConfirm(project.id, true);
+    expect(on).toEqual({ success: true, data: { allowAgentAnchorConfirm: true } });
+    expect((await prisma.project.findUniqueOrThrow({ where: { id: project.id } })).allowAgentAnchorConfirm).toBe(true);
+  });
+
+  it('editor cannot change it', async () => {
+    const editor = await createTestUser({ role: 'editor' });
+    actorRef.current = actorFor(editor);
+    const project = await createTestProject();
+    await grantProject(editor.id, project.id, ['editor']);
+
+    const result = await updateAgentAnchorConfirm(project.id, false);
+
+    expect(result.success).toBe(false);
+    expect((await prisma.project.findUniqueOrThrow({ where: { id: project.id } })).allowAgentAnchorConfirm).toBe(true);
   });
 });
