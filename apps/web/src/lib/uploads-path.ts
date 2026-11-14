@@ -14,7 +14,8 @@ export function designImagePath(screenId: string, designId: string): string {
 }
 
 /** The original file behind HTML designs, stored once per content (`sha256` hex of its bytes)
- * and per screen. No route serves it. */
+ * and per screen. Read back through get_design_html (and the web download of it); the raw path is
+ * never served. */
 export function designHtmlPath(screenId: string, sha256: string): string {
   if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error(`not a sha256 hex digest: ${sha256.slice(0, 80)}`);
   return path.join(uploadsRoot(), screenId, 'html', `${sha256}.html`);

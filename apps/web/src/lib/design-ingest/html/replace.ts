@@ -162,7 +162,7 @@ export async function replaceDesignsFromHtml(input: ReplaceHtmlDesignsInput, dep
 export async function previewCreateFromHtml(
   input: Omit<CreateHtmlDesignsInput, 'target'> & { screenId: string },
   deps: Deps = {},
-): Promise<{ rendered: RenderedPreview[]; anchoring: AutoAnchorResult; warnings: string[] }> {
+): Promise<{ rendered: RenderedPreview[]; anchoring: { anchored: { nodeId: string; designId: string; designLabel: string }[]; skipped: AutoAnchorResult['skipped'] }; warnings: string[] }> {
   assertHtmlWidth(input.width);
   const { screenId } = await resolveTarget({ kind: 'existing', screenId: input.screenId });
   const { designs, warnings } = await renderHtmlForScreen({ ...input, screenId }, deps);
@@ -174,7 +174,11 @@ export async function previewCreateFromHtml(
   });
   return {
     rendered: designs.map((d) => ({ label: d.label, png: d.png, width: d.width, height: d.height, candidateCount: d.candidates.length })),
-    anchoring: { anchored: plan.anchor.map(({ nodeId, designId }) => ({ nodeId, designId })), skipped: plan.skipped },
+    // Every design here is new: its id is a throwaway, so the label is how a caller names it.
+    anchoring: {
+      anchored: plan.anchor.map(({ nodeId, designId }) => ({ nodeId, designId, designLabel: designs.find((d) => d.id === designId)!.label })),
+      skipped: plan.skipped,
+    },
     warnings,
   };
 }

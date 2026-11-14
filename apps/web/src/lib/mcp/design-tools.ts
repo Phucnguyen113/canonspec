@@ -14,6 +14,7 @@ import { IngestError } from '@/lib/design-ingest/errors';
 import { logHtmlRejection } from '@/lib/design-ingest/html/audit';
 import { htmlDesignConfig } from '@/lib/design-ingest/html/config';
 import { createDesignsFromHtml } from '@/lib/design-ingest/html/create';
+import { previewCreateFromHtml, replaceDesignsFromHtml, type RenderedPreview, type ReplaceHtmlDesignsResult } from '@/lib/design-ingest/html/replace';
 import { readDesignHtml } from '@/lib/design-ingest/html/read-source';
 import { ingestErrorMessage } from '@/lib/design-ingest/html/ingest-messages';
 import {
@@ -29,6 +30,7 @@ import { analyzeHtml, type HtmlViolation } from '@/lib/design-ingest/html/scan';
 import { prisma } from '@/lib/prisma';
 import { checkLimits } from '@/lib/rate-limit';
 import { SCREEN_LOCKED_MESSAGE, ScreenLockedError } from '@/lib/screen-editable';
+import { buildDimensionText, encodeImageForAgent } from '@/lib/mcp/tools';
 import { mcpAuthorize } from '@/lib/mcp/authorize';
 import { makeToolGuard, type ToolGuard } from '@/lib/mcp/tool-guard';
 import { businessError } from '@/lib/mcp/write-guards';
@@ -43,36 +45,41 @@ export interface CreateDesignFromHtmlInput {
 
 const violationText = (v: HtmlViolation) => `${v.rule}${v.line === null ? '' : ` (line ${v.line})`}: ${v.detail}`;
 
-/** The tool's body, separate from registration so a test can call it against the real renderer. */
-export async function createDesignFromHtmlTool(actor: SessionUser, input: CreateDesignFromHtmlInput): Promise<CallToolResult> {
+type Refuse = (message: string, reasons?: string[]) => CallToolResult;
+type Gated = { ok: true; bytes: Buffer; width: number; sectionIndexes: number[] | null; refuse: Refuse } | { ok: false; result: CallToolResult };
+
+/** Role -> approved screen -> size -> width -> static scan -> section labels: every refusal that
+ * must come before a render is charged. Shared by the three tools that render HTML. */
+async function gateHtmlInput(actor: SessionUser, input: CreateDesignFromHtmlInput): Promise<Gated> {
   const gate = await mcpAuthorize(actor, { screenId: input.screenId }, ['editor'], 'unknown screen id');
-  if (!gate.ok) return gate.result;
+  if (!gate.ok) return { ok: false, result: gate.result };
   const { projectId } = gate.access;
 
-  const refuse = (message: string, reasons: string[] = [message]): CallToolResult => {
+  const refuse: Refuse = (message, reasons = [message]) => {
     logHtmlRejection({ userId: actor.id, projectId, screenId: input.screenId, via: 'mcp', reasons });
     return businessError(message);
   };
+  const stop = (message: string, reasons?: string[]): Gated => ({ ok: false, result: refuse(message, reasons) });
 
   // Before the body is looked at and before a render is charged. The core checks again in its
   // transaction, which stays the guarantee.
   const screen = await prisma.screen.findUnique({ where: { id: input.screenId }, select: { status: true } });
-  if (screen?.status === 'approved') return refuse(SCREEN_LOCKED_MESSAGE);
+  if (screen?.status === 'approved') return stop(SCREEN_LOCKED_MESSAGE);
 
   const bytes = Buffer.from(input.html, 'utf8');
   if (bytes.length > HTML_MAX_BYTES) {
-    return refuse(`The HTML is ${(bytes.length / 1024 / 1024).toFixed(1)} MB; the limit is ${HTML_MAX_BYTES / 1024 / 1024} MB. Shrink inline data: images or split the designs into several calls.`);
+    return stop(`The HTML is ${(bytes.length / 1024 / 1024).toFixed(1)} MB; the limit is ${HTML_MAX_BYTES / 1024 / 1024} MB. Shrink inline data: images or split the designs into several calls.`);
   }
 
   const width = input.width ?? HTML_WIDTH_DEFAULT;
   if (!Number.isInteger(width) || width < HTML_WIDTH_MIN || width > HTML_WIDTH_MAX) {
-    return refuse(`width must be a whole number of CSS px between ${HTML_WIDTH_MIN} and ${HTML_WIDTH_MAX}.`);
+    return stop(`width must be a whole number of CSS px between ${HTML_WIDTH_MIN} and ${HTML_WIDTH_MAX}.`);
   }
 
   const analysis = analyzeHtml(bytes, { allowedHosts: htmlDesignConfig().allowedHosts });
   if (!analysis.ok) {
     const lines = analysis.violations.map(violationText);
-    return refuse(`The HTML was rejected. Fix these and call again:\n${lines.map((l) => `- ${l}`).join('\n')}`, lines);
+    return stop(`The HTML was rejected. Fix these and call again:\n${lines.map((l) => `- ${l}`).join('\n')}`, lines);
   }
 
   let sectionIndexes: number[] | null = null;
@@ -84,11 +91,60 @@ export async function createDesignFromHtmlTool(actor: SessionUser, input: Create
       const available = analysis.wholePage
         ? 'The file has no data-design sections (it renders as one whole-page design)'
         : `Available labels: ${[...known].map((l) => JSON.stringify(l)).join(', ')}`;
-      return refuse(`Unknown section label(s): ${unknown.map((l) => JSON.stringify(l)).join(', ')}. ${available}.`);
+      return stop(`Unknown section label(s): ${unknown.map((l) => JSON.stringify(l)).join(', ')}. ${available}.`);
     }
     // A label shared by several sections selects all of them.
     sectionIndexes = analysis.sections.filter((s) => wanted.includes(s.label)).map((s) => s.index);
   }
+  return { ok: true, bytes, width, sectionIndexes, refuse };
+}
+
+/** The sentence an agent can act on for a typed refusal from the core. */
+async function ingestRefusal(error: IngestError, screenId: string): Promise<{ message: string; reasons: string[] }> {
+  const message = ingestErrorMessage(error);
+  if (error.code === 'replace_no_match') {
+    const existing = await prisma.design.findMany({ where: { screenId, source: 'html' }, select: { id: true, label: true }, orderBy: [{ order: 'asc' }, { id: 'asc' }] });
+    const have = existing.length === 0
+      ? 'This screen has no HTML designs yet, so there is nothing to replace: call create_design_from_html to add them.'
+      : `HTML designs on this screen: ${existing.map((d) => `${JSON.stringify(d.label)} (${d.id})`).join(', ')}. ` +
+        'Give the sections these labels (data-design), pass `map` ({ "<section label>": "<design id>" }) to choose which design each replaces, or call create_design_from_html to add new designs.';
+    const full = `${message} ${have}`;
+    return { message: full, reasons: [full] };
+  }
+  if (error.code === 'replace_duplicate_label' || error.code === 'source_changed' || error.code === 'busy') {
+    return { message, reasons: [message] };
+  }
+  if (error.code === 'image_swap_failed') {
+    const full = `${message} Read the screen again with get_screen_spec and get_design_html before retrying; the new HTML is already saved.`;
+    return { message: full, reasons: [full] };
+  }
+  const details = message === error.message ? (error.details ?? []) : [];
+  return { message: details.length > 0 ? `${message}\n${details.map((d) => `- ${d}`).join('\n')}` : message, reasons: [message, ...details] };
+}
+
+/** Charges the render rate limit from inside the core, once the file is known to match and just
+ * before it renders. Throws a typed refusal the tool turns into the usual sentence. */
+function chargeRender(actor: SessionUser): () => void {
+  return () => {
+    const decision = checkLimits(actor.id, ['html_render'], { alwaysEnforce: true });
+    if (!decision.allowed) throw new IngestError('rate_limited', `rate limited -- too many HTML renders, retry in ${decision.retryAfterSec}s`);
+  };
+}
+
+async function refusalOf(error: unknown, screenId: string, refuse: Refuse): Promise<CallToolResult> {
+  if (error instanceof ScreenLockedError) return refuse(SCREEN_LOCKED_MESSAGE);
+  if (error instanceof IngestError) {
+    const { message, reasons } = await ingestRefusal(error, screenId);
+    return refuse(message, reasons);
+  }
+  throw error;
+}
+
+/** The tool's body, separate from registration so a test can call it against the real renderer. */
+export async function createDesignFromHtmlTool(actor: SessionUser, input: CreateDesignFromHtmlInput): Promise<CallToolResult> {
+  const gated = await gateHtmlInput(actor, input);
+  if (!gated.ok) return gated.result;
+  const { bytes, width, sectionIndexes, refuse } = gated;
 
   const decision = checkLimits(actor.id, ['html_render'], { alwaysEnforce: true });
   if (!decision.allowed) return refuse(`rate limited -- too many HTML renders, retry in ${decision.retryAfterSec}s`);
@@ -102,20 +158,140 @@ export async function createDesignFromHtmlTool(actor: SessionUser, input: Create
       width,
       sectionIndexes,
     });
-    const out = { designs: result.designs, warnings: result.warnings };
+    const out = { designs: result.designs, warnings: result.warnings, anchoring: result.anchoring, newFingerprint: result.newFingerprint };
     return { content: [{ type: 'text', text: JSON.stringify(out) }], structuredContent: out };
   } catch (error) {
-    if (error instanceof ScreenLockedError) return refuse(SCREEN_LOCKED_MESSAGE);
-    if (error instanceof IngestError) {
-      const message = ingestErrorMessage(error);
-      const details = message === error.message ? (error.details ?? []) : [];
-      return refuse(details.length > 0 ? `${message}\n${details.map((d) => `- ${d}`).join('\n')}` : message, [message, ...details]);
-    }
-    throw error;
+    return refusalOf(error, input.screenId, refuse);
   }
 }
 
+export interface ReplaceDesignHtmlInput extends CreateDesignFromHtmlInput {
+  expectedSourceHash?: string;
+  map?: Record<string, string>;
+}
+
+type ReplaceOutput = Omit<ReplaceHtmlDesignsResult, 'rendered' | 'designs' | 'anchoring'> & {
+  designs: { id?: string; label: string; action: 'replaced' | 'created'; width: number; height: number; candidateCount: number }[];
+  anchoring: { anchored: { nodeId: string; designId?: string; designLabel?: string }[]; skipped: ReplaceHtmlDesignsResult['anchoring']['skipped'] };
+};
+
+/** A design this call would create has no real id yet: name it by label and drop the throwaway. */
+function publicReplaceOutput(result: ReplaceHtmlDesignsResult, dryRun: boolean): ReplaceOutput {
+  const { rendered: _rendered, designs, anchoring, ...rest } = result;
+  if (!dryRun) return { ...rest, designs, anchoring };
+  const newLabels = new Map(designs.filter((d) => d.action === 'created').map((d) => [d.id, d.label]));
+  return {
+    ...rest,
+    designs: designs.map(({ id, ...d }) => (d.action === 'created' ? d : { id, ...d })),
+    anchoring: {
+      anchored: anchoring.anchored.map((a) => (newLabels.has(a.designId) ? { nodeId: a.nodeId, designLabel: newLabels.get(a.designId)! } : a)),
+      skipped: anchoring.skipped,
+    },
+  };
+}
+
+export async function replaceDesignHtmlTool(actor: SessionUser, input: ReplaceDesignHtmlInput): Promise<CallToolResult> {
+  const gated = await gateHtmlInput(actor, input);
+  if (!gated.ok) return gated.result;
+  const { bytes, width, sectionIndexes, refuse } = gated;
+  try {
+    const result = await replaceDesignsFromHtml({
+      actor: { userId: actor.id, via: 'agent' },
+      screenId: input.screenId,
+      html: bytes,
+      fileName: null,
+      width,
+      sectionIndexes,
+      expectedSourceHash: input.expectedSourceHash,
+      map: input.map,
+      beforeRender: chargeRender(actor),
+    });
+    const out = publicReplaceOutput(result, false);
+    return { content: [{ type: 'text', text: JSON.stringify(out) }], structuredContent: out };
+  } catch (error) {
+    return refusalOf(error, input.screenId, refuse);
+  }
+}
+
+/** Total size of the images one preview returns (base64 characters, what travels). */
+export const PREVIEW_IMAGE_BUDGET = 4 * 1024 * 1024;
+
+export interface PreviewDesignHtmlInput extends ReplaceDesignHtmlInput {
+  mode?: 'create' | 'replace';
+}
+
+export async function previewDesignHtmlTool(actor: SessionUser, input: PreviewDesignHtmlInput, opts: { imageBudget?: number } = {}): Promise<CallToolResult> {
+  const budget = opts.imageBudget ?? PREVIEW_IMAGE_BUDGET;
+  const gated = await gateHtmlInput(actor, input);
+  if (!gated.ok) return gated.result;
+  const { bytes, width, sectionIndexes, refuse } = gated;
+  const replacing = input.mode === 'replace';
+  if (!replacing && (input.expectedSourceHash !== undefined || input.map !== undefined)) {
+    return refuse('expectedSourceHash and map only apply with mode "replace".');
+  }
+
+  let rendered: RenderedPreview[];
+  let summary: Record<string, unknown>;
+  try {
+    const base = { actor: { userId: actor.id, via: 'agent' as const }, html: bytes, fileName: null, width, sectionIndexes, beforeRender: chargeRender(actor) };
+    if (replacing) {
+      const result = await replaceDesignsFromHtml({ ...base, screenId: input.screenId, expectedSourceHash: input.expectedSourceHash, map: input.map, dryRun: true });
+      rendered = result.rendered ?? [];
+      const out = publicReplaceOutput(result, true);
+      summary = { mode: 'replace', designs: out.designs.map(({ id, ...d }) => ({ ...(id ? { id } : {}), ...d })), untouched: out.untouched, reconcile: out.reconcile, anchoring: out.anchoring, warnings: out.warnings };
+    } else {
+      const result = await previewCreateFromHtml({ ...base, screenId: input.screenId });
+      rendered = result.rendered;
+      const anchored = result.anchoring.anchored.map(({ nodeId, designLabel }) => ({ nodeId, designLabel }));
+      summary = {
+        mode: 'create',
+        designs: rendered.map((r) => ({ label: r.label, action: 'created', width: r.width, height: r.height, candidateCount: r.candidateCount })),
+        anchoring: { anchored, skipped: result.anchoring.skipped },
+        warnings: result.warnings,
+      };
+    }
+  } catch (error) {
+    return refusalOf(error, input.screenId, refuse);
+  }
+
+  // Images for the first sections that fit the budget; the rest are named, not dropped silently.
+  const images: CallToolResult['content'] = [];
+  const imagesOmitted: string[] = [];
+  let used = 0;
+  for (const r of rendered) {
+    if (imagesOmitted.length > 0) {
+      imagesOmitted.push(r.label);
+      continue;
+    }
+    const encoded = await encodeImageForAgent(r.png);
+    const size = Buffer.byteLength(encoded.base64, 'utf8');
+    if (used + size > budget) {
+      imagesOmitted.push(r.label);
+      continue;
+    }
+    used += size;
+    images.push({ type: 'image', data: encoded.base64, mimeType: 'image/png' });
+    images.push({ type: 'text', text: `Section ${JSON.stringify(r.label)}. ${await buildDimensionText(r.png, encoded)}` });
+  }
+  const out = { ...summary, imagesOmitted };
+  return { content: [{ type: 'text', text: JSON.stringify(out) }, ...images], structuredContent: out };
+}
+
 const designOutput = z.object({ id: z.string(), label: z.string(), width: z.number(), height: z.number(), candidateCount: z.number() });
+const skippedOutput = z.object({ nodeId: z.string(), reason: z.string() });
+const anchoredOutput = z.object({ nodeId: z.string(), designId: z.string().optional(), designLabel: z.string().optional() });
+const anchoringOutput = z.object({ anchored: z.array(anchoredOutput), skipped: z.array(skippedOutput) });
+const itemFacts = z.object({ text: z.string().nullable(), itemType: z.string() });
+const reconcileOutput = z.object({
+  designId: z.string(),
+  kept: z.array(z.string()),
+  demoted: z.array(z.object({ nodeId: z.string(), before: itemFacts, after: itemFacts })),
+  stale: z.array(z.string()),
+  rematched: z.array(z.string()),
+  upgraded: z.array(z.string()),
+});
+const sectionResult = z.object({ id: z.string().optional(), label: z.string(), action: z.enum(['replaced', 'created']), width: z.number(), height: z.number(), candidateCount: z.number() });
+const untouchedOutput = z.array(z.object({ id: z.string(), label: z.string() }));
 
 function describeTool(): string {
   const hosts = htmlDesignConfig().allowedHosts.join(', ');
@@ -131,7 +307,7 @@ function describeTool(): string {
     'All or nothing: a rejected file creates nothing, and the error lists each problem with its line so you can fix the HTML. ' +
     'Refused on an approved screen. Needs the editor role. Renders are rate limited. ' +
     'If the transport fails after this call, the designs may already exist -- re-read with get_screen_spec before retrying, never retry blindly. ' +
-    'Returns the new designs (id, label, width, height, candidateCount) and warnings.'
+    'Returns the new designs (id, label, width, height, candidateCount), `anchoring` (which items were anchored from data-spec-id, which were skipped and why), `newFingerprint` for your next write, and warnings.'
   );
 }
 
@@ -148,7 +324,7 @@ function registerCreateDesignFromHtml(server: McpServer, actor: SessionUser, gua
         width: z.number().int().min(HTML_WIDTH_MIN).max(HTML_WIDTH_MAX).optional().describe(`Viewport width in CSS px for designs without data-width. Default ${HTML_WIDTH_DEFAULT}.`),
         sections: z.array(z.string().min(1).max(HTML_LABEL_MAX)).min(1).max(HTML_MAX_SECTIONS).optional().describe('Labels of the data-design sections to create (at least one). Omit for all.'),
       }),
-      outputSchema: z.object({ designs: z.array(designOutput), warnings: z.array(z.string()) }),
+      outputSchema: z.object({ designs: z.array(designOutput), warnings: z.array(z.string()), anchoring: anchoringOutput, newFingerprint: z.string().nullable() }),
     },
     async (input) => guard('create_design_from_html', input, () => createDesignFromHtmlTool(actor, input)),
   );
@@ -182,7 +358,82 @@ function registerGetDesignHtml(server: McpServer, actor: SessionUser, guard: Too
   );
 }
 
+const REPLACE_INPUT = {
+  screenId: idSchema.describe('A screen id from list_screens[].id.'),
+  html: z.string().min(1).max(HTML_MAX_BYTES).describe('The complete new HTML document (UTF-8, at most 5MB).'),
+  width: z.number().int().min(HTML_WIDTH_MIN).max(HTML_WIDTH_MAX).optional().describe(`Viewport width in CSS px for designs without data-width. Default ${HTML_WIDTH_DEFAULT}.`),
+  sections: z.array(z.string().min(1).max(HTML_LABEL_MAX)).min(1).max(HTML_MAX_SECTIONS).optional().describe('Labels of the data-design sections to use (at least one). Omit for all.'),
+  expectedSourceHash: z.string().regex(/^[0-9a-f]{64}$/).optional().describe('The sourceHash get_design_html returned for the version you edited. If a design to replace no longer has it, the call is refused so you do not overwrite someone else\'s change.'),
+  map: z.record(z.string().min(1).max(HTML_LABEL_MAX), idSchema).refine((m) => Object.keys(m).length <= HTML_MAX_SECTIONS, 'too many entries').optional().describe('{ "<section label>": "<design id>" }: which HTML design each section replaces. Wins over label matching; use it when labels changed.'),
+};
+
+const REPLACE_HOW =
+  'Sections replace the HTML design of this screen with the same label (or the one `map` names) in place: the design keeps its id, label and position; its image, size, source and anchor candidates are new. ' +
+  'Items already anchored to it are kept, moved with their element, downgraded to suggested, or marked stale, and reported in `reconcile` (a downgrade lists the old text -> new text so you can check it). ' +
+  'Elements with `data-spec-id="<spec item id>"` that nothing anchors yet are anchored (suggested). A section matching no design becomes a new design; HTML designs the file does not mention are left alone and listed in `untouched`. ' +
+  'If nothing matches, or two designs share a label, the call is refused and says which labels exist. ' +
+  'Same static-HTML rules, limits and `data-design` / `data-width` / `data-spec-name` / `data-spec-type` / `data-spec-ignore` hints as create_design_from_html; a rejected file changes nothing and the error lists each problem with its line. ' +
+  'Pass `expectedSourceHash` (from get_design_html) so a design someone else replaced meanwhile is not overwritten. ';
+
+function registerReplaceDesignHtml(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'replace_design_html',
+    {
+      title: 'Replace HTML designs with a new version',
+      description:
+        'Replaces existing HTML designs on a screen with a new version of their file, keeping the spec items anchored to them where it can. ' +
+        REPLACE_HOW +
+        'Use it only after the developer approved the new version (try preview_design_html first); never delete and re-create a design instead. ' +
+        'Refused on an approved screen. Needs the editor role. Renders are rate limited. ' +
+        'If the transport fails after this call, the designs may already be replaced -- read the screen again with get_screen_spec and get_design_html before calling again, never retry blindly. ' +
+        'Returns `designs` (id, label, action replaced|created, width, height, candidateCount), `untouched`, `reconcile` per replaced design (kept, demoted with before -> after, stale, rematched, upgraded, by node id), `anchoring`, `newFingerprint` for your next write, and warnings.',
+      inputSchema: z.object(REPLACE_INPUT),
+      outputSchema: z.object({
+        designs: z.array(sectionResult),
+        untouched: untouchedOutput,
+        reconcile: z.array(reconcileOutput),
+        anchoring: anchoringOutput,
+        newFingerprint: z.string().nullable(),
+        warnings: z.array(z.string()),
+      }),
+    },
+    async (input) => guard('replace_design_html', input, () => replaceDesignHtmlTool(actor, input)),
+  );
+}
+
+function registerPreviewDesignHtml(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'preview_design_html',
+    {
+      title: 'Preview HTML designs without saving',
+      description:
+        'Renders HTML exactly as create_design_from_html (mode "create", default) or replace_design_html (mode "replace") would, and writes nothing: no design, candidate, anchor or file changes. ' +
+        'Use it to check your own HTML before pushing it: render errors, elements that did not become candidates, and which `data-spec-id` items would be anchored. ' +
+        'Returns one JSON part (per section: label, width, height, candidateCount, plus `anchoring`; in replace mode also `reconcile`, `untouched` and each section\'s action -- a section that would become a new design is named by label, it has no id yet), ' +
+        'then one image per section (downscaled to at most 1568px on the long edge) each followed by a text part with its pixel size. Total image size is capped at ' + PREVIEW_IMAGE_BUDGET / 1024 / 1024 + 'MB: sections past it are listed in `imagesOmitted`, so preview fewer sections with `sections`. ' +
+        'In replace mode the matching rules are: ' + REPLACE_HOW +
+        'Needs the editor role and renders count against the same rate limit as create_design_from_html. Refused on an approved screen.',
+      inputSchema: z.object({
+        ...REPLACE_INPUT,
+        mode: z.enum(['create', 'replace']).optional().describe('"create" (default): what create_design_from_html would do. "replace": what replace_design_html would do; expectedSourceHash and map apply only here.'),
+      }),
+      outputSchema: z.object({
+        mode: z.enum(['create', 'replace']),
+        designs: z.array(sectionResult),
+        untouched: untouchedOutput.optional(),
+        reconcile: z.array(reconcileOutput).optional(),
+        anchoring: anchoringOutput,
+        warnings: z.array(z.string()),
+        imagesOmitted: z.array(z.string()),
+      }),
+    },
+    async (input) => guard('preview_design_html', input, () => previewDesignHtmlTool(actor, input)),
+  );
+}
+
 export function registerDesignTools(server: McpServer, actor: SessionUser): void {
   registerCreateDesignFromHtml(server, actor, makeToolGuard(actor, 'write'));
   registerGetDesignHtml(server, actor, makeToolGuard(actor, 'read'));
+  registerReplaceDesignHtml(server, actor, makeToolGuard(actor, 'write'));
+  registerPreviewDesignHtml(server, actor, makeToolGuard(actor, 'read'));
 }

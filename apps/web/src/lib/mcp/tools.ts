@@ -502,9 +502,9 @@ const MAX_ENCODE_ATTEMPTS = 6;
  */
 type OverlayBuilder = (width: number, height: number) => string;
 
-type EncodedImage = { base64: string; width: number; height: number };
+export type EncodedImage = { base64: string; width: number; height: number };
 
-async function encodeImageForAgent(buffer: Buffer, buildOverlay?: OverlayBuilder): Promise<EncodedImage> {
+export async function encodeImageForAgent(buffer: Buffer, buildOverlay?: OverlayBuilder): Promise<EncodedImage> {
   let scale = 1;
   let quality = 90;
   // Dimensions travel WITH the base64, not just the bytes -- an agent is told these numbers to
@@ -559,7 +559,7 @@ async function encodeImageForAgent(buffer: Buffer, buildOverlay?: OverlayBuilder
 // column is `Math.round(frameBBox.width * IMAGE_SCALE)` while Figma ceils the scaled render, a
 // documented ≤1px disagreement with what's actually on disk (figma/client.ts). One shared
 // implementation is what makes it impossible for the two tools' numbers to drift apart.
-async function buildDimensionText(raw: Buffer, encoded: EncodedImage): Promise<string> {
+export async function buildDimensionText(raw: Buffer, encoded: EncodedImage): Promise<string> {
   const source = await sharp(raw).metadata();
   const sourceWidth = source.width ?? encoded.width;
   const sourceHeight = source.height ?? encoded.height;

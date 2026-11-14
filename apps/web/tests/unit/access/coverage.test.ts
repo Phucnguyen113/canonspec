@@ -109,7 +109,7 @@ function scan(): { actions: number; tools: number; unguarded: string[] } {
   }
 
   // MCP tools: each `server.registerTool('name'` chunk across the eight registrar files.
-  // create_design_from_html's body (createDesignFromHtmlTool) lives beside its registration and runs mcpAuthorize first.
+  // The html tools' bodies (createDesignFromHtmlTool, replaceDesignHtmlTool, previewDesignHtmlTool) live beside its registration and runs mcpAuthorize first.
   const mcp = ['lib/mcp/tools.ts', 'lib/mcp/write-tools.ts', 'lib/mcp/search-tools.ts', 'lib/mcp/related-tools.ts', 'lib/mcp/narrative-tools.ts', 'lib/mcp/ac-tools.ts', 'lib/mcp/diff-tools.ts', 'lib/mcp/design-tools.ts'].map(read).join('\n');
   for (const chunk of mcp.split(/(?=server\.registerTool\()/).slice(1)) {
     const name = /server\.registerTool\(\s*'([a-z0-9_]+)'/.exec(chunk)![1];
@@ -117,7 +117,7 @@ function scan(): { actions: number; tools: number; unguarded: string[] } {
     const id = `mcp:${name}`;
     tools += 1;
     if (NOT_PROJECT_SCOPED.has(id)) continue;
-    if (!guardedBefore(body, /\b(mcpAuthorize|accessibleProjectIds|createDesignFromHtmlTool)\(/, DB_TOUCHES)) out.push(id);
+    if (!guardedBefore(body, /\b(mcpAuthorize|accessibleProjectIds|createDesignFromHtmlTool|replaceDesignHtmlTool|previewDesignHtmlTool)\(/, DB_TOUCHES)) out.push(id);
   }
 
   // Route handlers.
