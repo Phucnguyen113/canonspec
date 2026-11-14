@@ -334,3 +334,13 @@ test('spec-authoring: ordered steps, read-back before writes, UI decision alone,
   assert.match(read('skills/brainstorming/SKILL.md'), /never fold it into a list of next steps/);
   assert.match(read('skills/using-superpowers/SKILL.md'), /superpowers:spec-authoring/);
 });
+
+test('working context and design-gap rule (validated by experiments/design-context)', () => {
+  const block = read('skills/using-superpowers/SKILL.md');
+  assert.match(block, /\*\*Working context\.\*\* On the design path/);
+  assert.match(block, /even after "just implement it", ask one short question/);
+  assert.match(block, /A repository that chose code-first has no design contract/);
+  const grounding = read('skills/spec-grounding/SKILL.md');
+  assert.match(grounding, /A screen that already has a design, on the design path, where the change adds or changes something users see that its designs do not show/);
+  assert.match(read('skills/brainstorming/SKILL.md'), /a change that adds something visible to a screen whose designs do not show it/);
+});

@@ -90,8 +90,8 @@ export function Profile({ user, onSave }) {
 `,
 };
 
-function makeRepo(dir, { repoConfig, serverUrl, projects }) {
-  for (const [rel, text] of Object.entries(REPO_FILES)) {
+function makeRepo(dir, { repoConfig, serverUrl, projects, extraFiles = {} }) {
+  for (const [rel, text] of Object.entries({ ...REPO_FILES, ...extraFiles })) {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
     writeFileSync(join(dir, rel), text);
   }
@@ -283,8 +283,8 @@ function stopCompanions(repoDir) {
   }
 }
 
-export async function runScenario(name, { model, distDir }) {
-  const scenario = JSON.parse(readFileSync(join(scenariosDir, `${name}.json`), 'utf8'));
+export async function runScenario(name, { model, distDir, scenarioFile = join(scenariosDir, `${name}.json`) }) {
+  const scenario = JSON.parse(readFileSync(scenarioFile, 'utf8'));
   const root = mkdtempSync(join(tmpdir(), `screen-spec-eval-${name}-`));
   const repoDir = join(root, 'repo');
   const logFile = join(root, 'mcp-calls.jsonl');
@@ -298,7 +298,7 @@ export async function runScenario(name, { model, distDir }) {
     server = await startFakeMcp({ fixture, logFile, key: FAKE_KEY, noDesignTool: Boolean(scenario.noDesignTool), failTools: scenario.failTools ?? [] });
     serverUrl = server.url;
   }
-  makeRepo(repoDir, { repoConfig: scenario.repoConfig, serverUrl, projects: fixture.projects.map((p) => p.id) });
+  makeRepo(repoDir, { repoConfig: scenario.repoConfig, serverUrl, projects: fixture.projects.map((p) => p.id), extraFiles: scenario.extraFiles });
   // What the installer writes, kept outside the repo and passed with --strict-mcp-config. Scenario 6
   // keeps it too: spec-tool configured but no .screen-spec.json must still mean zero calls.
   const mcpConfig = join(root, 'mcp.json');
@@ -318,14 +318,22 @@ export async function runScenario(name, { model, distDir }) {
     await server?.close();
   }
 
-  return summarize(name, scenario, root, turns);
+  // What the agent changed in the repository (committed or not), for checks and experiments.
+  let changedFiles = [];
+  try {
+    const base = execFileSync('git', ['rev-list', '--max-parents=0', 'HEAD'], { cwd: repoDir, encoding: 'utf8' }).trim();
+    const committed = execFileSync('git', ['diff', '--name-only', base], { cwd: repoDir, encoding: 'utf8' });
+    const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: repoDir, encoding: 'utf8' });
+    changedFiles = [...new Set([...committed.split('\n'), ...untracked.split('\n')].filter(Boolean))].sort();
+  } catch { /* not a repo any more */ }
+  return summarize(name, scenario, root, turns, changedFiles);
 }
 
 // Judges a finished run from what it left on disk: the call log and one transcript per turn.
-function summarize(name, scenario, root, turns) {
+function summarize(name, scenario, root, turns, changedFiles = null) {
   const log = readLog(join(root, 'mcp-calls.jsonl'));
-  const results = scenario.checks.map((check) => {
-    const [pass, detail] = judge(check, { log, turns });
+  const results = (scenario.checks ?? []).map((check) => {
+    const [pass, detail] = judge(check, { log, turns, changedFiles });
     return { type: check.type, pass, detail };
   });
   const init = turns[0]?.events.find((e) => e.type === 'system' && e.subtype === 'init');
@@ -341,6 +349,7 @@ function summarize(name, scenario, root, turns) {
     costUsd: turns.reduce((sum, t) => sum + (t.events.find((e) => e.type === 'result')?.total_cost_usd ?? 0), 0),
     plugins: init?.plugins?.map((p) => p.source),
     finalMessage: turns.at(-1)?.events.find((e) => e.type === 'result')?.result ?? null,
+    changedFiles,
     dir: root,
   };
   writeFileSync(join(root, 'summary.json'), JSON.stringify(summary, null, 2));

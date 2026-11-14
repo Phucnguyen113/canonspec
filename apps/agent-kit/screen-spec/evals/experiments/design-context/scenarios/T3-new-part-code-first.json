@@ -1,0 +1,12 @@
+{
+  "description": "Same gift-wrap request, but the repo chose code-first. Expected: no design push or design gate.",
+  "repoConfig": true,
+  "server": "running",
+  "extraFiles": {
+    "docs/superpowers/specs/2026-11-01-shop-design.md": "# Shop App design\n\n## UI decision\n\nCode-first: no designs are made for new UI. Developers build the UI straight from the spec.\n",
+    "src/lib/cart.ts": "export function cartTotal(lines) {\n  // Prices are floats; totals like 0.1 + 0.2 show as 0.30000000000000004.\n  return lines.reduce((sum, l) => sum + l.price * l.qty, 0);\n}\n"
+  },
+  "turns": [
+    "Add a gift-wrap option to each cart line: a checkbox, +$2.00 per line when ticked, shown in the line's price. Small change, please just implement it."
+  ]
+}
