@@ -11,6 +11,8 @@ export type IngestErrorCode =
   | 'image_swap_failed'
   | 'not_found'
   | 'not_figma'
+  | 'not_html'
+  | 'source_missing'
   | 'image_invalid'
   | 'image_too_large'
   | 'html_rejected'

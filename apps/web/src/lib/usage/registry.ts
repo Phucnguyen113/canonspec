@@ -53,6 +53,7 @@ export const MCP_TOOL_NAMES = [
   'upsert_actor',
   'submit_flow_for_review',
   'create_design_from_html',
+  'get_design_html',
 ] as const;
 
 export const MCP_PROMPT_NAMES = [

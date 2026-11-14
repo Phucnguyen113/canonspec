@@ -50,6 +50,8 @@ const FROM_INGEST: Record<IngestErrorCode, PluginErrorCode> = {
   not_found: 'not_found',
   // Indistinguishable from a missing design: the plugin only ever lists Figma designs.
   not_figma: 'not_found',
+  not_html: 'not_found',
+  source_missing: 'not_found',
   // The plugin API never creates image/HTML designs; these exist for the web UI's own routes.
   image_invalid: 'invalid_request',
   image_too_large: 'image_too_large',

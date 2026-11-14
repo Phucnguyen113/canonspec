@@ -1,6 +1,7 @@
 // The three web upload routes: auth, permission, size caps, rate limit, error mapping, audit.
 // The renderer is stubbed; the real one is covered in tests/render.
-import { mkdtemp, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -41,8 +42,10 @@ const { HTML_MAX_BYTES } = await import('@/lib/design-ingest/html/limits');
 const { resetRateLimits } = await import('@/lib/rate-limit');
 const { POST: analyze } = await import('@/app/api/screens/[screenId]/designs/html/analyze/route');
 const { POST: createHtml } = await import('@/app/api/screens/[screenId]/designs/html/route');
+const { GET: download } = await import('@/app/api/screens/[screenId]/designs/[designId]/html/route');
 const { POST: uploadImage } = await import('@/app/api/screens/[screenId]/designs/image/route');
-const { actorFor, createTestProject, createTestScreen, createTestUser, grantProject } = await import('../support/fixtures');
+const { actorFor, createTestDesign, createTestProject, createTestScreen, createTestUser, grantProject } = await import('../support/fixtures');
+const { designHtmlPath } = await import('@/lib/uploads-path');
 const { resetUnitTestDb } = await import('../support/reset-db');
 
 let uploads: string;
@@ -407,5 +410,62 @@ describe('image upload', () => {
     const res = await uploadImage(formRequest({ file: new File(['not a png'], 'a.png') }), params);
     expect(res.status).toBe(422);
     expect((await res.json()).code).toBe('image_invalid');
+  });
+});
+
+describe('GET designs/[designId]/html (download)', () => {
+  const ctx = (screenId: string, designId: string) => ({ params: Promise.resolve({ screenId, designId }) });
+
+  async function seedHtmlDesign() {
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id, { screenId: 'Ad CL/001' });
+    const html = '<html><body>hi</body></html>';
+    const sourceHash = createHash('sha256').update(html).digest('hex');
+    await mkdir(path.join(uploads, screen.id, 'html'), { recursive: true });
+    await writeFile(designHtmlPath(screen.id, sourceHash), html);
+    const design = await createTestDesign(screen.id, { source: 'html' });
+    await prisma.design.update({ where: { id: design.id }, data: { sourceHash } });
+    return { project, screen, design, html };
+  }
+
+  it('attachment headers, screen code as the file name, exact body', async () => {
+    const { screen, design, html } = await seedHtmlDesign();
+    const res = await download(new Request('http://localhost/x'), ctx(screen.id, design.id));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(res.headers.get('content-disposition')).toBe('attachment; filename="Ad_CL_001.html"');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(await res.text()).toBe(html);
+  });
+
+  it('a reviewer may download', async () => {
+    const { project, screen, design } = await seedHtmlDesign();
+    const reviewer = await createTestUser({ role: 'reviewer', grantExisting: false });
+    await grantProject(reviewer.id, project.id, ['reviewer']);
+    session.current = actorFor(reviewer);
+    expect((await download(new Request('http://localhost/x'), ctx(screen.id, design.id))).status).toBe(200);
+  });
+
+  it('no session -> 401; no project access -> 404', async () => {
+    const { screen, design } = await seedHtmlDesign();
+    session.current = null;
+    expect((await download(new Request('http://localhost/x'), ctx(screen.id, design.id))).status).toBe(401);
+    const stranger = await createTestUser({ role: 'editor', grantExisting: false });
+    session.current = actorFor(stranger);
+    expect((await download(new Request('http://localhost/x'), ctx(screen.id, design.id))).status).toBe(404);
+  });
+
+  it("another screen's design -> 404", async () => {
+    const { project, design } = await seedHtmlDesign();
+    const other = await createTestScreen(project.id, { screenId: 'Other_001' });
+    expect((await download(new Request('http://localhost/x'), ctx(other.id, design.id))).status).toBe(404);
+  });
+
+  it('a design that is not html, or whose file is gone -> 404', async () => {
+    const { screen, design } = await seedHtmlDesign();
+    const figma = await createTestDesign(screen.id, { source: 'figma' });
+    expect((await download(new Request('http://localhost/x'), ctx(screen.id, figma.id))).status).toBe(404);
+    await rm(path.join(uploads, screen.id, 'html'), { recursive: true, force: true });
+    expect((await download(new Request('http://localhost/x'), ctx(screen.id, design.id))).status).toBe(404);
   });
 });

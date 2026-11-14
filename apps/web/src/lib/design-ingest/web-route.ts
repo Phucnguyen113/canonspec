@@ -40,6 +40,8 @@ const STATUS: Record<IngestErrorCode, number> = {
   image_swap_failed: 500,
   not_found: 404,
   not_figma: 404,
+  not_html: 404,
+  source_missing: 404,
   image_invalid: 422,
   image_too_large: 413,
   html_rejected: 422,

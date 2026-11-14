@@ -14,6 +14,7 @@ import { IngestError } from '@/lib/design-ingest/errors';
 import { logHtmlRejection } from '@/lib/design-ingest/html/audit';
 import { htmlDesignConfig } from '@/lib/design-ingest/html/config';
 import { createDesignsFromHtml } from '@/lib/design-ingest/html/create';
+import { readDesignHtml } from '@/lib/design-ingest/html/read-source';
 import { ingestErrorMessage } from '@/lib/design-ingest/html/ingest-messages';
 import {
   HTML_LABEL_MAX,
@@ -153,6 +154,35 @@ function registerCreateDesignFromHtml(server: McpServer, actor: SessionUser, gua
   );
 }
 
+function registerGetDesignHtml(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'get_design_html',
+    {
+      title: 'Get the HTML behind a design',
+      description:
+        'Returns the exact HTML the design was rendered from (the file that was uploaded or pushed, byte for byte), ' +
+        'plus `sourceHash` to pass as `expectedSourceHash` to `replace_design_html`. ' +
+        'One file can back several designs: `designs` lists every design on the screen made from the same file (id, label), in order. ' +
+        'Only for designs made from HTML; Figma and image designs have no HTML to read. Any role with access to the project may read it.',
+      inputSchema: z.object({ designId: idSchema.describe('A design id from get_screen_spec designs[].id.') }),
+      outputSchema: z.object({ html: z.string(), sourceHash: z.string(), designs: z.array(z.object({ id: z.string(), label: z.string() })) }),
+    },
+    async (input) =>
+      guard('get_design_html', input, async () => {
+        const gate = await mcpAuthorize(actor, { designId: input.designId }, [], 'unknown design id');
+        if (!gate.ok) return gate.result;
+        try {
+          const out = await readDesignHtml(input.designId);
+          return { content: [{ type: 'text', text: JSON.stringify(out) }], structuredContent: out };
+        } catch (error) {
+          if (error instanceof IngestError && (error.code === 'not_html' || error.code === 'source_missing' || error.code === 'not_found')) return businessError(error.message);
+          throw error;
+        }
+      }),
+  );
+}
+
 export function registerDesignTools(server: McpServer, actor: SessionUser): void {
   registerCreateDesignFromHtml(server, actor, makeToolGuard(actor, 'write'));
+  registerGetDesignHtml(server, actor, makeToolGuard(actor, 'read'));
 }

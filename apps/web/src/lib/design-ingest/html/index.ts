@@ -5,3 +5,4 @@ export { htmlDesignConfig } from './config';
 export * from './create';
 export * from './replace';
 export * from './audit';
+export * from './read-source';
