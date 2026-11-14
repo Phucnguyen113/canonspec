@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { captureLinks, MANIFEST } from '../lib/externals.mjs';
+import { assertNoActionKey, assertNoSecrets, gitIgnoredPaths, stripActionKey } from './dist-guard.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = join(CLI, '../..');
@@ -28,9 +29,11 @@ const EXTERNAL_PACKAGES = ['sharp', 'playwright-core'];
 // Traced packages removed from app/node_modules/.pnpm: the externals above, their platform
 // binaries, and fsevents (macOS-only, never loaded in production).
 const NATIVE_PNPM_DIRS = /^(sharp@|playwright-core@|@img\+|fsevents@)/;
-// Copied into the standalone because Turbopack traces apps/web broadly; never shipped. .env holds
-// the developer's secrets, uploads/ their data.
-const WEB_DEV_ONLY = ['.env', 'uploads', 'tests', 'tsconfig.tsbuildinfo'];
+// Turbopack traces the whole of apps/web into the standalone (its "unexpected file in NFT list"
+// warning), so everything git ignores there is removed from the copy (.env, uploads/, *.pem, ...)
+// except the server's own build output and dependency links. tests/ is tracked but dead weight.
+const WEB_IGNORED_KEPT = ['.next/', 'node_modules/'];
+const WEB_DEV_ONLY = ['tests'];
 
 function run(command, args, { cwd, env = {} }) {
   execFileSync(command, args, { cwd, stdio: 'inherit', env: { ...process.env, ...env } });
@@ -53,9 +56,8 @@ function copyApp() {
 }
 
 function pruneApp() {
-  for (const name of readdirSync(APP_WEB)) {
-    if (WEB_DEV_ONLY.includes(name) || name.startsWith('.env.')) rmSync(join(APP_WEB, name), { recursive: true });
-  }
+  const ignored = gitIgnoredPaths(REPO, 'apps/web').filter((path) => !WEB_IGNORED_KEPT.includes(path));
+  for (const path of [...ignored, ...WEB_DEV_ONLY]) rmSync(join(APP_WEB, path), { recursive: true, force: true });
   const pnpm = join(APP, 'node_modules/.pnpm');
   for (const name of readdirSync(pnpm)) {
     if (NATIVE_PNPM_DIRS.test(name)) rmSync(join(pnpm, name), { recursive: true });
@@ -69,6 +71,20 @@ function writeExternals() {
   }
   writeFileSync(join(APP, MANIFEST), `${JSON.stringify({ links, externals }, null, 2)}\n`);
   console.log(`app: ${links.length} links, ${externals.length} externals, ${dropped.length} dropped (${dropped.join(', ')})`);
+}
+
+const APP_SERVER = join(APP_WEB, '.next/server');
+
+// Next's per-build Server Actions key must not be shared by every npm install: the launcher
+// supplies NEXT_SERVER_ACTIONS_ENCRYPTION_KEY instead. Returns the removed key for checkDist.
+function removeActionKey() {
+  return stripActionKey(APP_SERVER);
+}
+
+// Fails the build when anything secret is left in dist/.
+function checkDist(actionKey) {
+  assertNoActionKey(APP_SERVER, DIST, actionKey);
+  assertNoSecrets(DIST);
 }
 
 async function buildRealtime() {
@@ -123,10 +139,12 @@ mkdirSync(DIST, { recursive: true });
 buildWeb();
 copyApp();
 pruneApp();
+const actionKey = removeActionKey();
 writeExternals();
 await buildRealtime();
 copyMigrations();
 copyRenderer();
 buildFigmaPlugin();
 writeBuildInfo();
+checkDist(actionKey);
 console.log(`built ${DIST}`);
