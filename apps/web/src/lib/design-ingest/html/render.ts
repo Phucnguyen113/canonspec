@@ -38,7 +38,7 @@ import { chromium, type Browser, type BrowserContext, type CDPSession, type Page
 import type { HtmlRawElement, HtmlRect } from '@screen-spec/shared';
 import { IngestError } from '../errors';
 import { COLLECTOR_SOURCE, type CollectInput } from './collect';
-import { htmlDesignConfig } from './config';
+import { htmlDesignConfig, readRendererStatus } from './config';
 import { buildCsp, injectCsp } from './csp';
 import { FetchRefused, fetchAllowed } from './fetch-allowed';
 import { FetchBudget } from './fetch-budget';
@@ -58,6 +58,17 @@ import { runRenderExclusive } from './render-queue';
 import { designSectionCount } from './scan';
 import { ScreenshotBudget } from './screenshot-budget';
 import { TRIPWIRE_INIT_SOURCE, TRIPWIRE_INSTALLED } from './tripwire-script';
+
+function rendererUnavailableMessage(): string {
+  switch (readRendererStatus()) {
+    case 'downloading':
+      return 'The design renderer is still downloading (first run). Try again in a few minutes.';
+    case 'failed':
+      return 'The design renderer could not be downloaded. Run "screen-spec logs" to see why; it retries on the next start.';
+    default:
+      return 'The design renderer is not available. Try again later.';
+  }
+}
 
 export interface RenderSectionRequest {
   /** Position among the [data-design] elements; null = the whole page. */
@@ -232,7 +243,7 @@ class RenderPass {
     try {
       browser = await chromium.connect(this.options.wsUrl, { timeout: CONNECT_TIMEOUT_MS });
     } catch (error) {
-      throw new IngestError('renderer_unavailable', 'The design renderer is not available. Try again later.', [firstLine(error)]);
+      throw new IngestError('renderer_unavailable', rendererUnavailableMessage(), [firstLine(error)]);
     }
     if (this.closed) {
       void browser.close().catch(() => {});

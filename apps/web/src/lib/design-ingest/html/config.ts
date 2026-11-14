@@ -3,6 +3,8 @@
 //   HTML_DESIGN_ALLOWED_HOSTS      comma-separated hosts a design may load over https (exact match)
 //   RENDERER_WS_URL                Playwright server in the renderer container
 //   HTML_DESIGN_RENDER_TIMEOUT_MS  budget for one whole render pass
+//   RENDERER_STATUS_FILE           packaged CLI only: file holding downloading | ready | failed
+import { readFileSync } from 'node:fs';
 import { HOST } from './csp';
 import { HTML_RENDER_TIMEOUT_MS } from './limits';
 
@@ -58,4 +60,18 @@ function timeoutMs(raw: string | undefined): number {
   if (Number.isInteger(value) && value > 0) return value;
   console.warn(`[html-design] ignoring HTML_DESIGN_RENDER_TIMEOUT_MS="${raw}": expected a positive integer`);
   return HTML_RENDER_TIMEOUT_MS;
+}
+
+export type RendererStatus = 'downloading' | 'ready' | 'failed';
+
+/** The packaged CLI's renderer download state (first word of the status file); null when the env
+ * is unset, the file is unreadable or holds anything else. */
+export function readRendererStatus(file: string | undefined = process.env.RENDERER_STATUS_FILE): RendererStatus | null {
+  if (!file?.trim()) return null;
+  try {
+    const word = readFileSync(file, 'utf8').trim().split(/\s+/)[0];
+    return word === 'downloading' || word === 'ready' || word === 'failed' ? word : null;
+  } catch {
+    return null;
+  }
 }
