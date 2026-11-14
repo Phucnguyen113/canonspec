@@ -9,6 +9,8 @@ import {
   readRepoConfig,
   writeRepoConfig,
   writeMcpConfigs,
+  writeLocalRepoConfig,
+  writeLocalMcpConfigs,
 } from "../../skills/screen-spec-setup/scripts/config.mjs";
 
 const SERVER = "https://spec.example.com";
@@ -291,4 +293,126 @@ test("writeRepoConfig refuses to rewrite over an invalid designDir instead of dr
   await fs.writeFile(path.join(dir, ".screen-spec.json"), before);
   assert.throws(() => writeRepoConfig(dir, { server: SERVER, projects: ["p1"] }), /designDir/);
   assert.equal(await read(dir, ".screen-spec.json"), before);
+});
+
+// ---- local mode ----
+const CLI = "/home/u/.screen-spec/runtime/node_modules/.bin/screen-spec";
+const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
+async function gitRepo() {
+  const dir = await tmp();
+  git(dir, "init", "-q");
+  return dir;
+}
+const excludeFile = (dir) => path.resolve(dir, git(dir, "rev-parse", "--git-path", "info/exclude").trim());
+
+test("local config is written and excluded from git, not .gitignore", async () => {
+  const dir = await gitRepo();
+  const cfg = writeLocalRepoConfig(dir, { projects: ["p1"] });
+  assert.deepEqual(cfg, { version: 1, mode: "local", projects: ["p1"] });
+  assert.deepEqual(JSON.parse(await read(dir, ".screen-spec.json")), cfg);
+  writeLocalRepoConfig(dir, { projects: ["p1"] });
+  const lines = (await fs.readFile(excludeFile(dir), "utf8")).split("\n").filter((l) => l === ".screen-spec.json");
+  assert.equal(lines.length, 1);
+  assert.equal(await exists(dir, ".gitignore"), false);
+  assert.equal(git(dir, "status", "--porcelain"), "");
+});
+
+test("local config carries over a valid designDir and works in a worktree", async () => {
+  const dir = await gitRepo();
+  git(dir, "-c", "user.email=a@b.c", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "i");
+  const wt = path.join(await tmp(), "wt");
+  git(dir, "worktree", "add", "-q", wt);
+  await fs.writeFile(path.join(wt, ".screen-spec.json"), JSON.stringify({ version: 1, mode: "local", projects: ["a"], designDir: "design" }));
+  const cfg = writeLocalRepoConfig(wt, { projects: ["p1"] });
+  assert.equal(cfg.designDir, "design");
+  assert.match(await fs.readFile(excludeFile(wt), "utf8"), /^\.screen-spec\.json$/m);
+});
+
+test("local config refuses when .screen-spec.json is committed", async () => {
+  const dir = await gitRepo();
+  await fs.writeFile(path.join(dir, ".screen-spec.json"), "{}");
+  git(dir, "add", ".screen-spec.json");
+  git(dir, "-c", "user.email=a@b.c", "-c", "user.name=t", "commit", "-q", "-m", "x");
+  assert.throws(
+    () => writeLocalRepoConfig(dir, { projects: ["p1"] }),
+    /this repository already commits \.screen-spec\.json \(team setup\); local mode is not available here/,
+  );
+  assert.equal(await read(dir, ".screen-spec.json"), "{}");
+});
+
+test("local config validates projects before writing", async () => {
+  const dir = await gitRepo();
+  assert.throws(() => writeLocalRepoConfig(dir, { projects: [] }), /projects/);
+  assert.equal(await exists(dir, ".screen-spec.json"), false);
+});
+
+test("claude gets a local-scope stdio entry via claude mcp add-json", async () => {
+  const dir = await tmp();
+  const home = await tmp();
+  const calls = [];
+  const run = (cmd, args, opts) => calls.push({ cmd, args, cwd: opts?.cwd });
+  const r = writeLocalMcpConfigs({ cliPath: CLI, harnesses: ["claude"], repoDir: dir, home, run });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].cmd, "claude");
+  assert.deepEqual(calls[0].args, [
+    "mcp", "add-json", "spec-tool",
+    JSON.stringify({ type: "stdio", command: CLI, args: ["mcp"] }),
+    "--scope", "local",
+  ]);
+  assert.equal(calls[0].cwd, dir);
+  assert.equal(r.ran.length, 1);
+  assert.deepEqual(r.written, []);
+});
+
+test("codex and opencode get user-scope stdio entries", async () => {
+  const dir = await tmp();
+  const home = await tmp();
+  const calls = [];
+  const r = writeLocalMcpConfigs({ cliPath: CLI, harnesses: ["codex", "opencode"], repoDir: dir, home, run: (...a) => calls.push(a) });
+  assert.equal(calls.length, 0);
+  assert.equal(
+    await read(home, ".codex/config.toml"),
+    `[mcp_servers.spec-tool]\ncommand = ${JSON.stringify(CLI)}\nargs = ["mcp"]\n`,
+  );
+  assert.deepEqual(JSON.parse(await read(home, ".config/opencode/opencode.json")), {
+    mcp: { "spec-tool": { type: "local", command: [CLI, "mcp"], enabled: true } },
+  });
+  assert.equal(r.written.length, 2);
+  assert.deepEqual(r.skipped, []);
+});
+
+test("local MCP config reports a skipped file and validates harnesses first", async () => {
+  const dir = await tmp();
+  const home = await tmp();
+  await fs.mkdir(path.join(home, ".config/opencode"), { recursive: true });
+  await fs.writeFile(path.join(home, ".config/opencode/opencode.json"), "{ // c\n}");
+  const r = writeLocalMcpConfigs({ cliPath: CLI, harnesses: ["opencode"], repoDir: dir, home, run: () => {} });
+  assert.equal(r.skipped.length, 1);
+  assert.equal(await read(home, ".config/opencode/opencode.json"), "{ // c\n}");
+  assert.throws(() => writeLocalMcpConfigs({ cliPath: CLI, harnesses: ["claude", "bogus"], repoDir: dir, home, run: () => assert.fail("ran") }), /harnesses/);
+  assert.throws(() => writeLocalMcpConfigs({ cliPath: "", harnesses: ["claude"], repoDir: dir, home, run: () => {} }), /cliPath/);
+});
+
+test("readRepoConfig accepts the local shape and rejects mode local with no projects", async () => {
+  const dir = await tmp();
+  const file = path.join(dir, ".screen-spec.json");
+  const local = { version: 1, mode: "local", projects: ["p1"], designDir: "design" };
+  await fs.writeFile(file, JSON.stringify(local));
+  assert.deepEqual(readRepoConfig(dir), local);
+  await fs.writeFile(file, JSON.stringify({ version: 1, mode: "local", projects: [] }));
+  assert.throws(() => readRepoConfig(dir), /projects/);
+  await fs.writeFile(file, JSON.stringify({ ...local, designDir: "/abs" }));
+  assert.throws(() => readRepoConfig(dir), /designDir/);
+});
+
+test("init-local writes config and MCP entries from the command line", async () => {
+  const dir = await gitRepo();
+  const home = await tmp();
+  const script = fileURLToPath(new URL("../../skills/screen-spec-setup/scripts/config.mjs", import.meta.url));
+  const out = execFileSync(process.execPath, [script, "init-local", "--cli", CLI, "--project", "p1", "--project", "p2", "--harness", "codex"], {
+    cwd: dir, encoding: "utf8", env: { ...process.env, HOME: home },
+  });
+  assert.match(out, /written: \.screen-spec\.json/);
+  assert.deepEqual(readRepoConfig(dir).projects, ["p1", "p2"]);
+  assert.match(await read(home, ".codex/config.toml"), /command = /);
 });

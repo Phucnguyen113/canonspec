@@ -2,6 +2,8 @@
 // Writes .screen-spec.json and per-harness project-level MCP config.
 // Zero dependencies. Never writes an API key value, only the env var name.
 import fs from "node:fs";
+import os from "node:os";
+import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -52,13 +54,16 @@ export function readRepoConfig(repoDir) {
   }
   const cfg = JSON.parse(text);
   if (!cfg || cfg.version !== 1) throw new Error("unsupported .screen-spec.json version");
-  if (typeof cfg.keyEnv !== "string" || !KEY_ENV_RE.test(cfg.keyEnv)) {
-    throw new Error(`invalid .screen-spec.json: keyEnv must match ${KEY_ENV_RE}`);
-  }
-  try {
-    normalizeServer(cfg.server);
-  } catch {
-    throw new Error("invalid .screen-spec.json: server must be an http(s):// URL");
+  if (cfg.mode !== undefined && cfg.mode !== "local") throw new Error('invalid .screen-spec.json: mode must be "local" when present');
+  if (cfg.mode !== "local") {
+    if (typeof cfg.keyEnv !== "string" || !KEY_ENV_RE.test(cfg.keyEnv)) {
+      throw new Error(`invalid .screen-spec.json: keyEnv must match ${KEY_ENV_RE}`);
+    }
+    try {
+      normalizeServer(cfg.server);
+    } catch {
+      throw new Error("invalid .screen-spec.json: server must be an http(s):// URL");
+    }
   }
   if (!Array.isArray(cfg.projects) || cfg.projects.length === 0 || cfg.projects.some((p) => typeof p !== "string" || !p.trim())) {
     throw new Error("invalid .screen-spec.json: projects must be a non-empty list of project ids");
@@ -88,13 +93,95 @@ function existingDesignDir(repoDir) {
 export function writeRepoConfig(repoDir, { server, keyEnv = DEFAULT_KEY_ENV, projects }) {
   const url = normalizeServer(server);
   checkKeyEnv(keyEnv);
-  if (!Array.isArray(projects) || projects.length === 0 || projects.some((p) => typeof p !== "string" || !p.trim())) {
-    throw new Error("projects must be a non-empty list of project ids");
-  }
+  checkProjects(projects);
   const designDir = existingDesignDir(repoDir);
   const cfg = { version: 1, server: url, keyEnv, projects, ...(designDir !== undefined ? { designDir } : {}) };
   fs.writeFileSync(path.join(repoDir, CONFIG_FILE), JSON.stringify(cfg, null, 2) + "\n");
   return cfg;
+}
+
+function checkProjects(projects) {
+  if (!Array.isArray(projects) || projects.length === 0 || projects.some((p) => typeof p !== "string" || !p.trim())) {
+    throw new Error("projects must be a non-empty list of project ids");
+  }
+}
+
+function checkHarnesses(harnesses) {
+  if (!Array.isArray(harnesses) || harnesses.some((h) => !HARNESSES.includes(h))) {
+    throw new Error(`harnesses must be a list of: ${HARNESSES.join(", ")}`);
+  }
+}
+
+function gitOut(repoDir, args) {
+  return execFileSync("git", args, { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+}
+
+function isTracked(repoDir) {
+  try {
+    execFileSync("git", ["ls-files", "--error-unmatch", CONFIG_FILE], { cwd: repoDir, stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Local mode: the file stays on this machine, listed in the repository's info/exclude (never .gitignore).
+export function writeLocalRepoConfig(repoDir, { projects }) {
+  checkProjects(projects);
+  if (isTracked(repoDir)) {
+    throw new Error(`this repository already commits ${CONFIG_FILE} (team setup); local mode is not available here`);
+  }
+  const designDir = existingDesignDir(repoDir);
+  let exclude;
+  try {
+    exclude = path.resolve(repoDir, gitOut(repoDir, ["rev-parse", "--git-path", "info/exclude"]));
+  } catch {
+    throw new Error("local mode needs a git repository; run this inside one");
+  }
+  const cfg = { version: 1, mode: "local", projects, ...(designDir !== undefined ? { designDir } : {}) };
+  fs.writeFileSync(path.join(repoDir, CONFIG_FILE), JSON.stringify(cfg, null, 2) + "\n");
+  let text = "";
+  try {
+    text = fs.readFileSync(exclude, "utf8");
+  } catch (e) {
+    if (e.code !== "ENOENT") throw e;
+  }
+  if (!text.split(/\r?\n/).includes(CONFIG_FILE)) {
+    fs.mkdirSync(path.dirname(exclude), { recursive: true });
+    fs.writeFileSync(exclude, (text === "" || text.endsWith("\n") ? text : text + "\n") + CONFIG_FILE + "\n");
+  }
+  return cfg;
+}
+
+// Local mode MCP: every harness runs the CLI over stdio. Claude's entry is local-scope (per repo, in
+// ~/.claude.json) through the claude CLI; codex and opencode have only user-scope files.
+export function writeLocalMcpConfigs({ cliPath, harnesses, repoDir, home = os.homedir(), run = execFileSync }) {
+  if (typeof cliPath !== "string" || !cliPath.trim()) throw new Error("cliPath must be the path of the screen-spec command");
+  checkHarnesses(harnesses);
+  const written = [];
+  const skipped = [];
+  const ran = [];
+  for (const h of harnesses) {
+    if (h === "claude") {
+      const json = JSON.stringify({ type: "stdio", command: cliPath, args: ["mcp"] });
+      const args = ["mcp", "add-json", SERVER_NAME, json, "--scope", "local"];
+      run("claude", args, { cwd: repoDir, stdio: "ignore" });
+      ran.push(`claude ${args.slice(0, 3).join(" ")} ... --scope local`);
+    } else if (h === "codex") {
+      const file = path.join(home, ".codex", "config.toml");
+      const block = `[mcp_servers.${SERVER_NAME}]\ncommand = ${JSON.stringify(cliPath)}\nargs = ["mcp"]\n`;
+      const r = mergeToml(file, block);
+      if (r.skip) skipped.push({ file, reason: r.skip, snippet: block });
+      else if (r.changed) written.push(file);
+    } else {
+      const file = path.join(home, ".config", "opencode", "opencode.json");
+      const entry = { type: "local", command: [cliPath, "mcp"], enabled: true };
+      const r = mergeJson(file, "mcp", entry);
+      if (r.skip) skipped.push({ file, reason: r.skip, snippet: JSON.stringify({ mcp: { [SERVER_NAME]: entry } }, null, 2) });
+      else written.push(file);
+    }
+  }
+  return { written, skipped, ran };
 }
 
 function entries(mcpUrl, keyEnv) {
@@ -191,9 +278,7 @@ function mergeToml(file, block) {
 export function writeMcpConfigs(repoDir, { server, keyEnv = DEFAULT_KEY_ENV, harnesses }) {
   const mcpUrl = normalizeServer(server) + "/api/mcp";
   checkKeyEnv(keyEnv);
-  if (!Array.isArray(harnesses) || harnesses.some((h) => !HARNESSES.includes(h))) {
-    throw new Error(`harnesses must be a list of: ${HARNESSES.join(", ")}`);
-  }
+  checkHarnesses(harnesses);
   const e = entries(mcpUrl, keyEnv);
   const written = [];
   const skipped = [];
@@ -240,17 +325,39 @@ function parseArgs(argv) {
     else if (a === "--project") out.projects.push(val());
     else if (a === "--key-env") out.keyEnv = val();
     else if (a === "--harness") out.harness = val();
+    else if (a === "--cli") out.cli = val();
     else throw new Error(`unknown argument: ${a}`);
   }
   return out;
 }
 
+function mainLocal(a) {
+  const harnesses = a.harness.split(",").map((s) => s.trim()).filter(Boolean);
+  // Validate everything before writing anything.
+  if (!a.cli) throw new Error("--cli <path of the screen-spec command> is required");
+  checkProjects(a.projects);
+  checkHarnesses(harnesses);
+  const repoDir = process.cwd();
+  writeLocalRepoConfig(repoDir, { projects: a.projects });
+  console.log(`written: ${CONFIG_FILE} (local, listed in .git/info/exclude)`);
+  const r = writeLocalMcpConfigs({ cliPath: a.cli, harnesses, repoDir });
+  for (const f of r.written) console.log(`written: ${f}`);
+  for (const c of r.ran) console.log(`ran: ${c}`);
+  for (const s of r.skipped) {
+    console.log(`skipped: ${s.file} (${s.reason}). Add this yourself:\n${s.snippet}`);
+  }
+}
+
 function main(argv) {
   const [cmd, ...rest] = argv;
-  if (cmd !== "init") {
-    throw new Error("usage: config.mjs init --server <url> --project <id> [--project <id>...] [--key-env NAME] [--harness claude,codex,opencode]");
+  if (cmd !== "init" && cmd !== "init-local") {
+    throw new Error(
+      "usage: config.mjs init --server <url> --project <id> [--project <id>...] [--key-env NAME] [--harness claude,codex,opencode]\n" +
+        "       config.mjs init-local --cli <path> --project <id> [--project <id>...] [--harness claude,codex,opencode]",
+    );
   }
   const a = parseArgs(rest);
+  if (cmd === "init-local") return mainLocal(a);
   const keyEnv = a.keyEnv ?? DEFAULT_KEY_ENV;
   const harnesses = a.harness.split(",").map((s) => s.trim()).filter(Boolean);
   // Validate everything before writing anything.
