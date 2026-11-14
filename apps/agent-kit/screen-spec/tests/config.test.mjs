@@ -352,14 +352,16 @@ test("claude gets a local-scope stdio entry via claude mcp add-json", async () =
   const calls = [];
   const run = (cmd, args, opts) => calls.push({ cmd, args, cwd: opts?.cwd });
   const r = writeLocalMcpConfigs({ cliPath: CLI, harnesses: ["claude"], repoDir: dir, home, run });
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0].args, ["mcp", "remove", "spec-tool", "--scope", "local"]);
   assert.equal(calls[0].cmd, "claude");
-  assert.deepEqual(calls[0].args, [
+  assert.deepEqual(calls[1].args, [
     "mcp", "add-json", "spec-tool",
     JSON.stringify({ type: "stdio", command: CLI, args: ["mcp"] }),
     "--scope", "local",
   ]);
   assert.equal(calls[0].cwd, dir);
+  assert.equal(calls[1].cwd, dir);
   assert.equal(r.ran.length, 1);
   assert.deepEqual(r.written, []);
 });
@@ -415,4 +417,36 @@ test("init-local writes config and MCP entries from the command line", async () 
   assert.match(out, /written: \.screen-spec\.json/);
   assert.deepEqual(readRepoConfig(dir).projects, ["p1", "p2"]);
   assert.match(await read(home, ".codex/config.toml"), /command = /);
+});
+
+test("claude entry is replaced on a re-run: remove failing (none yet) is ignored", async () => {
+  const calls = [];
+  const run = (cmd, args) => {
+    calls.push(args[1]);
+    if (args[1] === "remove") throw Object.assign(new Error("x"), { stderr: "No MCP server named" });
+  };
+  const r = writeLocalMcpConfigs({ cliPath: CLI, harnesses: ["claude"], repoDir: await tmp(), home: await tmp(), run });
+  assert.deepEqual(calls, ["remove", "add-json"]);
+  assert.equal(r.ran.length, 1);
+  assert.deepEqual(r.skipped, []);
+});
+
+test("a failing claude add surfaces stderr and the manual command in skipped", async () => {
+  const run = (cmd, args) => {
+    if (args[1] === "add-json") throw Object.assign(new Error("Command failed"), { stderr: "boom from claude\n" });
+  };
+  const r = writeLocalMcpConfigs({ cliPath: CLI, harnesses: ["claude"], repoDir: await tmp(), home: await tmp(), run });
+  assert.equal(r.ran.length, 0);
+  assert.equal(r.skipped.length, 1);
+  assert.equal(r.skipped[0].reason, "boom from claude");
+  assert.match(r.skipped[0].snippet, /claude mcp add-json spec-tool '\{"type":"stdio".*\}' --scope local/);
+});
+
+test("a missing claude binary is skipped with the manual command", async () => {
+  const run = () => { throw Object.assign(new Error("spawn claude ENOENT"), { code: "ENOENT" }); };
+  const r = writeLocalMcpConfigs({ cliPath: CLI, harnesses: ["claude", "codex"], repoDir: await tmp(), home: await tmp(), run });
+  assert.equal(r.skipped.length, 1);
+  assert.match(r.skipped[0].reason, /not found/);
+  assert.match(r.skipped[0].snippet, /--scope local/);
+  assert.equal(r.written.length, 1);
 });

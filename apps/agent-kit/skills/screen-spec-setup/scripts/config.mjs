@@ -164,9 +164,23 @@ export function writeLocalMcpConfigs({ cliPath, harnesses, repoDir, home = os.ho
   for (const h of harnesses) {
     if (h === "claude") {
       const json = JSON.stringify({ type: "stdio", command: cliPath, args: ["mcp"] });
-      const args = ["mcp", "add-json", SERVER_NAME, json, "--scope", "local"];
-      run("claude", args, { cwd: repoDir, stdio: "ignore" });
-      ran.push(`claude ${args.slice(0, 3).join(" ")} ... --scope local`);
+      const add = ["mcp", "add-json", SERVER_NAME, json, "--scope", "local"];
+      const opts = { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] };
+      // add-json fails when the entry exists, so replace it. remove fails when there is none: fine.
+      try {
+        run("claude", ["mcp", "remove", SERVER_NAME, "--scope", "local"], opts);
+      } catch {}
+      try {
+        run("claude", add, opts);
+        ran.push(`claude mcp add-json ${SERVER_NAME} ... --scope local`);
+      } catch (e) {
+        const why = e.code === "ENOENT" ? "the claude command was not found" : String(e.stderr || e.message).trim();
+        skipped.push({
+          file: "claude local-scope MCP entry",
+          reason: why,
+          snippet: `claude mcp remove ${SERVER_NAME} --scope local\nclaude mcp add-json ${SERVER_NAME} '${json}' --scope local`,
+        });
+      }
     } else if (h === "codex") {
       const file = path.join(home, ".codex", "config.toml");
       const block = `[mcp_servers.${SERVER_NAME}]\ncommand = ${JSON.stringify(cliPath)}\nargs = ["mcp"]\n`;
