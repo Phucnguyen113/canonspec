@@ -398,8 +398,6 @@
   "CuratePage": {
     "title": "Curate spec",
     "backToScreens": "Back to screens",
-    "notImportedYet": "This screen hasn't been imported from Figma yet.",
-    "goToImport": "Import from Figma now",
     "designTabsLabel": "Designs",
     "designsButton": "Manage designs",
     "importExcelButton": "Import from Excel",
@@ -491,6 +489,8 @@
   "AuthoringBoard": {
     "clickHint": "Click a spot on the image to create a spec item, or draw one by hand.",
     "canvasTooNarrow": "Anchoring needs a wider screen. Open this page on a desktop to draw regions on the design; the spec item list below still works here.",
+    "noDesignTitle": "This screen has no design yet.",
+    "addDesignLink": "Add a design",
     "noCandidateHint": "No candidate found there -- try \"Draw by hand\" instead.",
     "drawByHandLabel": "Draw by hand",
     "addWithoutAnchorButton": "Add item without a visual anchor",

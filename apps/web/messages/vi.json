@@ -398,8 +398,6 @@
   "CuratePage": {
     "title": "Curate spec",
     "backToScreens": "Quay lại danh sách màn hình",
-    "notImportedYet": "Màn hình này chưa được nhập từ Figma.",
-    "goToImport": "Nhập từ Figma ngay",
     "designTabsLabel": "Design",
     "designsButton": "Quản lý design",
     "importExcelButton": "Nhập từ Excel",
@@ -491,6 +489,8 @@
   "AuthoringBoard": {
     "clickHint": "Click vào ảnh để tạo spec item, hoặc vẽ tay 1 vùng.",
     "canvasTooNarrow": "Việc gắn neo cần màn hình rộng hơn. Mở trang này trên máy tính để vẽ vùng trên thiết kế; ở đây bạn vẫn xem được danh sách mục spec bên dưới.",
+    "noDesignTitle": "Màn này chưa có thiết kế.",
+    "addDesignLink": "Thêm thiết kế",
     "noCandidateHint": "Không tìm thấy candidate ở đó -- thử \"Vẽ tay\".",
     "drawByHandLabel": "Vẽ tay",
     "addWithoutAnchorButton": "Thêm item không có vị trí trên ảnh",

@@ -398,8 +398,6 @@
   "CuratePage": {
     "title": "仕様のキュレート",
     "backToScreens": "画面一覧に戻る",
-    "notImportedYet": "この画面はまだFigmaから取り込まれていません。",
-    "goToImport": "今すぐFigmaから取り込む",
     "designTabsLabel": "デザイン",
     "designsButton": "デザイン管理",
     "importExcelButton": "Excelから取り込む",
@@ -491,6 +489,8 @@
   "AuthoringBoard": {
     "clickHint": "画像をクリックしてスペック項目を作成するか、手動で範囲を描いてください。",
     "canvasTooNarrow": "アンカー設定にはより広い画面が必要です。デザイン上で領域を描くにはデスクトップでこのページを開いてください。下のスペック項目一覧はこのままご利用いただけます。",
+    "noDesignTitle": "この画面にはまだデザインがありません。",
+    "addDesignLink": "デザインを追加",
     "noCandidateHint": "候補が見つかりません -- 「手動で描く」をお試しください。",
     "drawByHandLabel": "手動で描く",
     "addWithoutAnchorButton": "位置指定なしで項目を追加",
