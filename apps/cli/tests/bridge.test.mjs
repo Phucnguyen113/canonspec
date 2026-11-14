@@ -1,0 +1,265 @@
+import { test, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import { fileURLToPath } from 'node:url';
+import { homePaths } from '../lib/paths.mjs';
+import { readState, writeState } from '../lib/state.mjs';
+import { serverStatus } from '../lib/launcher.mjs';
+import { ensureServer, runBridge } from '../lib/bridge.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const fakeLauncher = join(here, 'fixtures', 'fake-launcher.mjs');
+const VERSION = '0.0.0-bridge-test';
+const DEAD_PID = 999999;
+
+const tmpPaths = () => homePaths(mkdtempSync(join(tmpdir(), 'ss-bridge-')));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---- Fake launchers ----------------------------------------------------------------------------
+
+const children = [];
+
+function startFake(paths, version = VERSION, env = {}) {
+  const child = spawn(process.execPath, [fakeLauncher], {
+    env: { PATH: process.env.PATH, SCREEN_SPEC_HOME: paths.home, FAKE_VERSION: version, ...env },
+    stdio: ['ignore', 'inherit', 'inherit'],
+  });
+  child.exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve(code ?? signal)));
+  children.push(child);
+  return child;
+}
+
+// A spawnLauncher for runBridge that records each call and starts a fake launcher.
+function fakeSpawner(version = VERSION) {
+  const calls = [];
+  const spawnLauncher = (paths) => {
+    calls.push(paths.home);
+    return startFake(paths, version);
+  };
+  return { spawnLauncher, calls };
+}
+
+const refuseSpawn = () => assert.fail('spawnLauncher must not be called');
+
+async function waitRunning(paths, version = VERSION) {
+  for (let i = 0; i < 200; i++) {
+    const status = await serverStatus(paths);
+    if (status.running && status.version === version) return status;
+    await sleep(50);
+  }
+  throw new Error('fake launcher did not come up');
+}
+
+function launches(paths) {
+  const file = join(paths.home, 'launches');
+  return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
+}
+
+afterEach(async () => {
+  for (const child of children.splice(0)) {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+    await child.exited;
+  }
+});
+
+// ---- Bridge harness ----------------------------------------------------------------------------
+
+// Runs a bridge over in-memory stdio. Returns the raw stdout text, its parsed lines and stderr.
+function startBridge(paths, options = {}) {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const stderr = new PassThrough();
+  let out = '';
+  let err = '';
+  output.on('data', (c) => (out += c));
+  stderr.on('data', (c) => (err += c));
+  const done = runBridge({ paths, version: VERSION, input, output, stderr, ...options });
+  return {
+    send: (...messages) => {
+      for (const m of messages) input.write(`${typeof m === 'string' ? m : JSON.stringify(m)}\n`);
+    },
+    end: () => input.end(),
+    done,
+    raw: () => out,
+    lines: () => out.split('\n').filter(Boolean).map((l) => JSON.parse(l)),
+    stderr: () => err,
+  };
+}
+
+async function runToEnd(paths, messages, options) {
+  const bridge = startBridge(paths, options);
+  bridge.send(...messages);
+  bridge.end();
+  await bridge.done;
+  return bridge;
+}
+
+const request = (id, method) => ({ jsonrpc: '2.0', id, method, params: {} });
+const notification = (method) => ({ jsonrpc: '2.0', method });
+
+async function waitForLines(bridge, count) {
+  for (let i = 0; i < 400 && bridge.lines().length < count; i++) await sleep(25);
+  return bridge.lines();
+}
+
+// ---- Tests -------------------------------------------------------------------------------------
+
+test('relays JSON and SSE responses line by line, nothing else on stdout', async () => {
+  const paths = tmpPaths();
+  const server = startFake(paths);
+  await waitRunning(paths);
+  const { key } = readState(paths);
+
+  // Pipelined in one write: the slow answer must still come out before the later ones.
+  const bridge = await runToEnd(
+    paths,
+    [
+      request(1, 'initialize'),
+      notification('notifications/initialized'),
+      request(2, 'slow'),
+      '',
+      request(3, 'stream'),
+      request('four', 'tools/list'),
+      'this is not json',
+    ],
+    { spawnLauncher: refuseSpawn },
+  );
+
+  assert.ok(bridge.raw().endsWith('\n'));
+  const lines = bridge.lines();
+  assert.deepEqual(
+    lines.map((m) => m.id ?? m.method ?? null),
+    [1, 2, 'notifications/progress', 3, 'four', null],
+  );
+  assert.ok(lines.every((m) => m.jsonrpc === '2.0'));
+  const [init, slow, , stream, list, parseError] = lines;
+  assert.equal(init.result.session, null);
+  assert.equal(init.result.accept, 'application/json, text/event-stream');
+  assert.equal(init.result.contentType, 'application/json');
+  // The session id from initialize rides on every later request.
+  for (const m of [slow, stream, list]) assert.equal(m.result.session, `session-${server.pid}`);
+  assert.equal(stream.result.method, 'stream');
+  assert.equal(parseError.error.code, -32700);
+  assert.equal(launches(paths).length, 1);
+  assert.equal(key, readState(paths).key);
+});
+
+test('starts the server when health fails, then relays', async () => {
+  const paths = tmpPaths();
+  // A stale server.json: its port answers health with our version, but its launcher is gone.
+  const impostor = http.createServer((req, res) => res.end(JSON.stringify({ version: VERSION })));
+  await new Promise((r) => impostor.listen(0, '127.0.0.1', r));
+  writeState(paths, { pid: DEAD_PID, port: impostor.address().port, version: VERSION, key: 'xfs_kept' });
+  writeFileSync(paths.lockFile, String(DEAD_PID));
+
+  const { spawnLauncher, calls } = fakeSpawner();
+  try {
+    const bridge = await runToEnd(paths, [request(1, 'initialize'), request(2, 'tools/list')], { spawnLauncher });
+    assert.deepEqual(calls, [paths.home]);
+    const [first, second] = bridge.lines();
+    assert.equal(first.result.version, VERSION);
+    assert.equal(second.result.pid, Number(launches(paths)[0]));
+    assert.equal(readState(paths).key, 'xfs_kept');
+  } finally {
+    impostor.close();
+  }
+});
+
+test('restarts a server running another version', async () => {
+  const paths = tmpPaths();
+  const old = startFake(paths, '0.0.0-old');
+  await waitRunning(paths, '0.0.0-old');
+
+  const { spawnLauncher, calls } = fakeSpawner();
+  const bridge = await runToEnd(paths, [request(1, 'initialize')], { spawnLauncher });
+  assert.equal(await old.exited, 0);
+  assert.equal(calls.length, 1);
+  const [answer] = bridge.lines();
+  assert.equal(answer.result.version, VERSION);
+  assert.notEqual(answer.result.pid, old.pid);
+});
+
+test('two bridges starting together share one launcher', async () => {
+  const paths = tmpPaths();
+  // Left by a launcher killed with SIGKILL: both fake launchers race to take it over.
+  writeFileSync(paths.lockFile, String(DEAD_PID));
+  const { spawnLauncher, calls } = fakeSpawner();
+
+  const [a, b] = await Promise.all([
+    runToEnd(paths, [request(1, 'initialize')], { spawnLauncher }),
+    runToEnd(paths, [request(1, 'initialize')], { spawnLauncher }),
+  ]);
+  // Neither saw a live launcher, so both spawned one; the lock lets exactly one of them run.
+  assert.equal(calls.length, 2);
+  assert.equal(launches(paths).length, 1, `launchers that took the lock: ${launches(paths)}`);
+  assert.equal(a.lines()[0].result.pid, b.lines()[0].result.pid);
+  assert.equal(a.lines()[0].result.pid, Number(launches(paths)[0]));
+});
+
+test('answers a JSON-RPC error when the server never comes up', async () => {
+  const paths = tmpPaths();
+  let calls = 0;
+  const bridge = await runToEnd(
+    paths,
+    [request(1, 'initialize'), notification('notifications/initialized'), request(2, 'tools/list')],
+    { spawnLauncher: () => { calls++; }, timeoutMs: 1000 },
+  );
+  const lines = bridge.lines();
+  assert.deepEqual(lines.map((m) => m.id), [1, 2]);
+  for (const m of lines) {
+    assert.equal(m.error.code, -32000);
+    assert.match(m.error.message, /^Screen-spec could not start: .+\. Run "screen-spec logs"\.$/);
+  }
+  // Both requests were waiting on the same start, so they share its failure: one spawn.
+  assert.equal(calls, 1);
+  assert.match(bridge.stderr(), /could not start/);
+});
+
+test('a launcher that exits with an error fails the request without waiting out the timeout', async () => {
+  const paths = tmpPaths();
+  const started = Date.now();
+  const bridge = await runToEnd(paths, [request(7, 'initialize')], {
+    spawnLauncher: () => spawn(process.execPath, ['-e', 'process.exit(3)'], { stdio: 'ignore' }),
+  });
+  assert.ok(Date.now() - started < 10_000);
+  const [answer] = bridge.lines();
+  assert.equal(answer.id, 7);
+  assert.match(answer.error.message, /could not start: .*exited with code 3/);
+});
+
+test('starts the server again when it stopped between messages', async () => {
+  const paths = tmpPaths();
+  const { spawnLauncher, calls } = fakeSpawner();
+  const bridge = startBridge(paths, { spawnLauncher });
+  bridge.send(request(1, 'initialize'));
+  const [first] = await waitForLines(bridge, 1);
+
+  // The idle shutdown: the launcher stops and clears its port.
+  const firstServer = children.find((c) => c.pid === first.result.pid);
+  firstServer.kill('SIGTERM');
+  await firstServer.exited;
+
+  bridge.send(request(2, 'tools/list'));
+  bridge.end();
+  await bridge.done;
+  const [, second] = bridge.lines();
+  assert.equal(second.id, 2);
+  assert.equal(second.result.version, VERSION);
+  assert.notEqual(second.result.pid, first.result.pid);
+  assert.equal(calls.length, 2);
+});
+
+test('ensureServer returns the port and key of a running server of the same version', async () => {
+  const paths = tmpPaths();
+  startFake(paths);
+  const status = await waitRunning(paths);
+  assert.deepEqual(await ensureServer(paths, { version: VERSION, spawnLauncher: refuseSpawn }), {
+    port: status.port,
+    key: readState(paths).key,
+  });
+});
