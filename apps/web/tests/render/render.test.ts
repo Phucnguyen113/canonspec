@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import type { HtmlRawElement } from '@screen-spec/shared';
+import { extractHtmlCandidates, type HtmlRawElement } from '@screen-spec/shared';
 import { IngestError } from '@/lib/design-ingest/errors';
 import {
   FETCH_MAX_BYTES,
@@ -138,6 +138,22 @@ describe('renderHtmlSections', () => {
     expect([email.path, password.path, signIn.path]).toEqual(['1.0', '1.1', '1.2']);
     const orders = section.elements.map((el) => el.docOrder);
     expect(orders).toEqual([...orders].sort((a, b) => a - b));
+  });
+
+  it('collects data-spec-id, full text, placeholder and value', async () => {
+    const html = `<!doctype html><html><body><div data-design="Form" style="width:400px">
+      <button data-spec-id="n1"><span>Lưu</span></button>
+      <input data-spec-id="n2" placeholder="Email" value="a@b.c">
+    </div></body></html>`;
+    const [section] = await renderHtmlSections(html, requestsFor(html));
+    const [button] = byTag(section.elements, 'button');
+    const [input] = byTag(section.elements, 'input');
+    expect(button).toMatchObject({ specId: 'n1', fullText: 'Lưu', placeholder: null, value: null });
+    expect(input).toMatchObject({ specId: 'n2', placeholder: 'Email', value: 'a@b.c' });
+    const { candidates } = extractHtmlCandidates(section.elements, section.rect);
+    const ids = candidates.map((c) => c.figmaNodeId);
+    expect(ids).toContain('html:node:n1');
+    expect(ids).toContain('html:node:n2');
   });
 
   it('renders the whole page when asked for no section', async () => {

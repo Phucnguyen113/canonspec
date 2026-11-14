@@ -48,5 +48,6 @@ export function candidateRows(candidates: ExtractedNode[]) {
     nestedInFigmaId: c.nestedInFigmaId,
     collapsed: c.collapsed ?? false,
     collapsedIntoFigmaId: c.collapsedIntoFigmaId,
+    contentSig: c.contentSig ?? null,
   }));
 }

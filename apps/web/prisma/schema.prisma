@@ -304,6 +304,7 @@ model FigmaCandidate {
   nestedInFigmaId      String?
   collapsed            Boolean       @default(false)
   collapsedIntoFigmaId String?
+  contentSig           String? // HTML designs: signature of the element's visible content (data-spec-id candidates)
   snapshot             FigmaSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
 
   @@unique([snapshotId, figmaNodeId])

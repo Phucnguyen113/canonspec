@@ -13,6 +13,8 @@ const { createTestProject, createTestScreen } = await import('./support/fixtures
 const { resetUnitTestDb } = await import('./support/reset-db');
 const { FIGMA_FILE_KEY, loginFrame } = await import('./support/figma-fixtures');
 
+const { candidateRows } = await import('@/lib/design-ingest/prepare');
+
 const HASHES = { structure: 'v1:structure', visual: 'v1:visual' };
 let uploads: string;
 
@@ -37,6 +39,16 @@ async function filesIn(screenId: string): Promise<string[]> {
 function createInput(target: Parameters<typeof createDesignFromFrame>[0]['target']) {
   return { actor: { userId: 'test-user', via: 'ui' as const }, target, fileKey: FIGMA_FILE_KEY, prepared: prepareFrame(loginFrame()), image: Buffer.from('png'), label: '', hashes: HASHES };
 }
+
+describe('candidateRows', () => {
+  const node = { figmaNodeId: 'html:node:n1', figmaName: 'Save', bbox: { x: 0, y: 0, w: 1, h: 1 }, zOrder: 0, badge: 1, itemType: 'Button' as const };
+  it('keeps contentSig', () => {
+    expect(candidateRows([{ ...node, contentSig: 'v1:abc' }])[0].contentSig).toBe('v1:abc');
+  });
+  it('defaults contentSig to null', () => {
+    expect(candidateRows([node])[0].contentSig).toBeNull();
+  });
+});
 
 describe('createDesignFromFrame', () => {
   it('creates the screen and the design together for a new-screen target, storing the hashes', async () => {

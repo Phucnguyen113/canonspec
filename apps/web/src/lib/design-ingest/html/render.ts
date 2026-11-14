@@ -448,7 +448,7 @@ function parseReport(payload: string): { secret: string; what: string } | null {
 function collectedChars(elements: readonly HtmlRawElement[]): number {
   let chars = 0;
   for (const el of elements) {
-    for (const value of [el.path, el.tag, el.role, el.inputType, el.directText, el.ariaLabel, el.specName, el.specType]) {
+    for (const value of [el.path, el.tag, el.role, el.inputType, el.directText, el.fullText, el.placeholder, el.value, el.specId, el.ariaLabel, el.specName, el.specType]) {
       chars += value?.length ?? 0;
     }
   }

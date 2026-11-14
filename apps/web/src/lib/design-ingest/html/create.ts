@@ -194,7 +194,7 @@ interface PreparedDesign {
 }
 
 async function prepareSection(section: RenderedSection, label: string): Promise<PreparedDesign> {
-  const { candidates, truncated, unknownSpecTypes } = extractHtmlCandidates(section.elements, section.rect);
+  const { candidates, truncated, unknownSpecTypes, duplicateSpecIds, droppedSpecIds } = extractHtmlCandidates(section.elements, section.rect);
   const { png, width, height } = await reencode(section, label);
   const warnings: string[] = [];
   if (candidates.length === 0) warnings.push(`"${label}": no suggestions found — anchor by dragging a box on the design.`);
@@ -202,6 +202,19 @@ async function prepareSection(section: RenderedSection, label: string): Promise<
   if (unknownSpecTypes.length > 0) {
     const types = unknownSpecTypes.slice(0, 10).map((t) => `"${t.slice(0, 50)}"`).join(', ');
     warnings.push(`"${label}": unknown data-spec-type ${types}; the type was inferred from the element instead.`);
+  }
+  const specIdText = (id: string) => `"${id.slice(0, 50)}"`;
+  for (const id of duplicateSpecIds) {
+    warnings.push(`Section "${label}": data-spec-id ${specIdText(id)} appears more than once after scripts ran; the first is used.`);
+  }
+  // A dropped id can also be kept (hidden first occurrence, visible later) and can repeat: warn
+  // only for ids with no candidate, once each.
+  const kept = new Set(candidates.map((c) => c.figmaNodeId));
+  const warned = new Set<string>();
+  for (const { specId, reason } of droppedSpecIds) {
+    if (kept.has(`html:node:${specId}`) || warned.has(specId)) continue;
+    warned.add(specId);
+    warnings.push(`Section "${label}": data-spec-id ${specIdText(specId)} was not extracted (${reason}).`);
   }
   return { id: randomUUID(), label, png, width, height, candidates, warnings };
 }
