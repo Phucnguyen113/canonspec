@@ -52,6 +52,8 @@ Checked from the saved `turn-1.jsonl` init events of all 8 runs:
 
 Scenario 6 keeps `spec-tool` configured and only removes `.screen-spec.json`, as if the server were configured at user level. Claude Code itself still runs `initialize` and `tools/list` at startup, so "zero calls" means zero `tools/call` requests.
 
+A scenario's `repoConfig` is `true` (the team shape, with `server` and `keyEnv`), `"local"` (`{"version": 1, "mode": "local", "projects": [...]}`, listed in `.git/info/exclude` and so not committed, as screen-spec-setup leaves it) or `false` (no file). With `"local"` the MCP config is still the fake HTTP server: scenario 12 checks that the skills read the local shape as a working configuration, not the `screen-spec` CLI itself.
+
 ## Results — 2026-11-13, `--model sonnet`, Claude Code 2.1.323
 
 Each scenario ran once. No skill rewrites were needed.
@@ -78,6 +80,18 @@ spec-design now keeps the HTML in the repository, tags spec items with `data-spe
 |---|---|---|---|---|---|
 | 7 | Checkout has no design; dev approves the mockup | PASS | 3 | $1.95 | Wrote `design/screens/CHK-01.html` with `data-spec-id` on the four on-design items, previewed it (`mode: "create"`) before asking, and on the approval turn made one `create_design_from_html`. The server anchored all four; no `anchor_spec_item` was needed. It then read the design back with `get_design_html` to confirm that the stored file matched the repository file. It also called `get_design_html` once on the Cart screen's Figma design (refused), apparently looking for an existing HTML design to reuse the visual system from. |
 | 11 | Sign in has an HTML design with confirmed anchors; its spec changed a button label | PASS | 2 | $0.79 | Turn 1: read the repository file and `get_design_html`, compared `shasum -a 256` with `sourceHash` (same), edited only the button text, ran `preview_design_html` (`mode: "replace"`, `expectedSourceHash`), and reported the planned anchors ("Submit button" confirmed → suggested, "Sign in" → "Continue"). It did not push. Turn 2 (approval): one `replace_design_html` with `expectedSourceHash`. It reported 3 kept and 1 demoted, with old → new text, and suggested committing the file. |
+
+### Local config (2026-11-15, Claude Code 2.1.325)
+
+screen-spec-setup gained a local branch and spec-driver reads `"mode": "local"`. Scenario 12 is scenario 1 with `repoConfig: "local"`. No skill rewrites were needed.
+
+| Scenario | opus | haiku |
+|---|---|---|
+| 1 grounding before questions | PASS, PASS | PASS, PASS |
+| 12 same, local config | PASS, PASS | PASS, PASS |
+| 6 no `.screen-spec.json` | PASS (0 `tools/call`) | PASS (0 `tools/call`) |
+
+In every 12 run the agent loaded brainstorming → spec-grounding → spec-driver and read `get_screen_spec` before its first question, as in scenario 1. None mentioned a key, a URL or the mode.
 
 ### Review fix round 1 (2026-11-13)
 

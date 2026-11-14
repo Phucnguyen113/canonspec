@@ -1,17 +1,125 @@
 ---
 name: screen-spec-setup
-description: Use when the developer wants to connect a repository to a Screen-spec server, change which server or projects it uses, or check that an existing connection works
+description: Use when the developer wants to connect a repository to Screen-spec (running on this machine or on a team server), change which server or projects it uses, or check that an existing connection works
 ---
 
 # Screen-spec Setup
 
 ## Overview
 
-Connect this repository to a Screen-spec server: write `.screen-spec.json` and the project-level MCP config for each harness, then verify the connection. This is the one screen-spec skill that runs in a repository **without** `.screen-spec.json`, because it creates the file. Format and connection rules: **superpowers:spec-driver**.
+Connect this repository to Screen-spec: write `.screen-spec.json` and the MCP config for each harness, then verify the connection. This is the one screen-spec skill that runs in a repository **without** `.screen-spec.json`, because it creates the file. Format and connection rules: **superpowers:spec-driver**.
 
-**The API key never passes through you.** The developer creates it and sets the environment variable themselves. Never ask for the key, never echo it, and never write the key into any file, shell profile included. Config files name only the environment variable.
+Screen-spec runs in one of two ways:
 
-## Bootstrap order
+- **Local**: on this machine only, through the `screen-spec` command. No account, no server to run, no API key. Data stays in `~/.screen-spec/`, and `.screen-spec.json` stays on this machine too (it is listed in `.git/info/exclude`, never committed).
+- **Team**: a Screen-spec server the team shares, reached with an API key.
+
+**The API key never passes through you.** On a team server the developer creates it and sets the environment variable themselves. Never ask for the key, never echo it, and never write the key into any file, shell profile included. Config files name only the environment variable. Local mode has no key at all.
+
+## First question: this machine only, or your team's server?
+
+Ask: "Use Screen-spec on this machine only, or your team's server?"
+
+- This machine only → **Local setup** below.
+- Team's server → **Team setup** below.
+- No team server yet, or just trying it → suggest local.
+
+Already have `.screen-spec.json` → show it and ask what the developer wants: verify it, change projects, or switch mode. It holds `"mode": "local"` → local: verify is Local step 6, a change is Local step 4. Otherwise team: verify is Team step 8, a change starts at Team step 1. The script overwrites `.screen-spec.json` with exactly what you pass (keeping an existing `designDir`), so on a reconfigure pass every project id to keep, existing ones included, and every harness whose config should be updated.
+
+Switching a repository from local to a team server: first remove the local `spec-tool` entries, which would otherwise shadow the team's (Claude Code: `claude mcp remove spec-tool --scope local`; Codex and OpenCode: the `spec-tool` entry in `~/.codex/config.toml` or `~/.config/opencode/opencode.json`), and remove the `.screen-spec.json` line from `.git/info/exclude` if the team will commit the file.
+
+## Local setup
+
+The `screen-spec` command is installed once per machine under `~/.screen-spec/runtime`. The MCP config runs it as `screen-spec mcp`, which starts the local server on demand and stops it after 30 minutes idle. Unlike a team setup, the command works before any harness restart, so you can list projects for the developer to pick from.
+
+The command is usually not on `PATH`. Run it by its full path, `~/.screen-spec/runtime/node_modules/.bin/screen-spec`; where this skill writes `screen-spec status` or similar, it means that path.
+
+### 1. Install or upgrade the command
+
+Needs macOS or Linux and Node 22 or newer (there is no Windows support). Check what is installed, and the minimum version this kit needs (`cliVersion` in the kit's `screen-spec/kit.config.json`, two levels above this skill's directory):
+
+```bash
+~/.screen-spec/runtime/node_modules/.bin/screen-spec version
+node -p "require('<this skill's directory>/../../screen-spec/kit.config.json').cliVersion"
+```
+
+Command not found, or its version lower than `cliVersion` → install it there:
+
+```bash
+npm install --prefix ~/.screen-spec/runtime screen-spec@latest
+```
+
+Install it only there, not with `npm install -g` or `npx`: the MCP config points at that path.
+
+### 2. Start it
+
+```bash
+~/.screen-spec/runtime/node_modules/.bin/screen-spec init --json
+```
+
+It prints `{ "url": "...", "version": "..." }`. The first run sets up `~/.screen-spec/` and takes tens of seconds; let it finish. Give the developer the `url`: it is the web UI, where they see and edit the spec (`screen-spec ui --open` opens it later).
+
+Tell them: after the first `init`, a headless Chromium downloads in the background. Until it is done, HTML design tools may answer that the renderer is still downloading. That is expected for a few minutes; everything else works meanwhile.
+
+### 3. Projects
+
+```bash
+~/.screen-spec/runtime/node_modules/.bin/screen-spec project list --json
+```
+
+It prints `{ "projects": [{ "id": "...", "name": "...", ... }] }`. Show the names and let the developer pick one or more. A repository may list several projects (e.g. a monorepo with an admin app and a user app); grounding searches all of them. A new project → ask for its name and run:
+
+```bash
+~/.screen-spec/runtime/node_modules/.bin/screen-spec project create "<name>" --json
+```
+
+It prints `{ "id": "...", "name": "..." }`; use that `id`.
+
+### 4. Harnesses and the config
+
+Ask which harnesses the developer uses: `claude`, `codex`, `opencode`. Suggest the one you are running in. The MCP entries are private to the developer, not files in the repository:
+
+- `claude`: a local-scope entry (this repository, this user), written through `claude mcp add-json --scope local`.
+- `codex`: `~/.codex/config.toml`; `opencode`: `~/.config/opencode/opencode.json`. Both are user-level, so `spec-tool` shows up in every repository there. Repositories without `.screen-spec.json` ignore it.
+
+From the repository root (the script writes into the current directory), run the script that ships in this skill's own directory. Always pass the choice with `--harness`: without it the script configures `claude` only.
+
+```bash
+node <this skill's directory>/scripts/config.mjs init-local --cli "$HOME/.screen-spec/runtime/node_modules/.bin/screen-spec" --project <id> [--project <id> ...] --harness <claude,codex,opencode>
+```
+
+It writes `.screen-spec.json` as `{ "version": 1, "mode": "local", "projects": [...] }` and adds it to `.git/info/exclude`. It checks every input before writing anything. Errors:
+
+- The repository already commits `.screen-spec.json` → its team uses a server. Tell the developer; offer Team setup instead. Do not remove the committed file yourself.
+- Not inside a git repository → local mode needs one; run it from the repository root.
+- Anything else (no project, unknown harness) → show the message, fix the input with the developer, run it again.
+
+### 5. Show the result and restart
+
+Show the developer the script's output:
+
+- `written: .screen-spec.json (local, listed in .git/info/exclude)`, and `written: <file>` for each user-level file it created or updated. A chosen `codex` harness with no line for `~/.codex/config.toml` means that file was already up to date.
+- `ran: claude mcp add-json spec-tool ... --scope local`: the Claude Code entry is in place (an existing one was replaced).
+- `skipped: <file or entry> (<reason>). Add this yourself:` followed by a snippet: the script left that config untouched (file not plain JSON, `spec-tool` defined in a form it does not rewrite, or the `claude` command failed). Show the snippet and ask the developer to add it, or to run the `claude mcp` commands it prints. Do not edit the skipped file yourself.
+
+There is no export line and nothing to set. Tell the developer to restart the harness or reconnect its MCP servers (in Claude Code, a restart or `/mcp`), then run this skill again to verify.
+
+### 6. Verify
+
+Run `listProjects`. Every id in `.screen-spec.json` must be in the result.
+
+| Result | Likely cause | Fix |
+|---|---|---|
+| `spec-tool` tools missing | Harness not restarted, or a skipped entry not added | Add the snippet, restart |
+| Connection error, or calls fail | The local server did not start | Run `screen-spec status` and `screen-spec logs`; show the developer the error lines |
+| A configured id is missing | Wrong id, or the project was deleted | `screen-spec project list --json`, then rerun step 4 with the right ids |
+| HTML design tools say the renderer is still downloading | Chromium is still downloading after the first `init` | Wait a few minutes; `screen-spec status` shows the renderer state |
+
+All ids present → tell the developer setup is done: grounding, the drift gate and the audit are now on for this repository, on this machine.
+
+## Team setup
+
+### Bootstrap order
 
 The `spec-tool` MCP server is not connected until the config exists **and** the harness was restarted with the environment variable set. So spec-driver's `listProjects` (`list_projects`) cannot help pick projects on a first setup; it is the check at the end:
 
@@ -20,15 +128,15 @@ The `spec-tool` MCP server is not connected until the config exists **and** the 
 3. Developer sets the env var and restarts or reconnects the harness (step 7).
 4. Verify with `listProjects` (step 8), usually in the new session.
 
-Already have `.screen-spec.json` → show it and ask what the developer wants: verify it (go to step 8), or change server or projects (start at step 1). The script overwrites `.screen-spec.json` with exactly what you pass (keeping an existing `designDir`) and replaces only the `spec-tool` entry in the MCP configs, so on a reconfigure pass every project id to keep, existing ones included, and every harness whose config should be updated. If `spec-tool` is already connected in this session, you may use `listProjects` in step 3 so they can pick from the list.
+If `spec-tool` is already connected in this session, you may use `listProjects` in step 3 so they can pick from the list.
 
-## 1. Server URL
+### 1. Server URL
 
 Ask for the server's URL, e.g. `https://spec.example.com`, including any subpath (`https://example.com/screen-spec`). The script adds `/api/mcp` itself.
 
-No server yet → to run one locally, follow the Quick Start in the Screen-spec repository's README (`docker compose up` for its services, then the app); the URL is then `http://localhost:3000`.
+No server yet → go back to the first question and choose local.
 
-## 2. API key and env var name
+### 2. API key and env var name
 
 Tell the developer: sign in to the web app, open **Settings → API Keys**, create a key, and copy it. They will set it as an environment variable in step 7; do not ask them for it.
 
@@ -36,15 +144,15 @@ Env var name: `SPEC_TOOL_KEY` by default. Use a different name (`--key-env`) onl
 
 If the developer pastes a key into the chat anyway: do not repeat it, do not use it, do not write it anywhere. Suggest revoking it in Settings → API Keys and creating a new one, since it is now in the chat history.
 
-## 3. Projects
+### 3. Projects
 
 Ask for the project id(s). The id is in the web app's URL when a project is open: `…/projects/<projectId>`. A repository may list several projects (e.g. a monorepo with an admin app and a user app); grounding searches all of them.
 
-## 4. Harnesses
+### 4. Harnesses
 
 Ask which harnesses the team uses in this repo: `claude` (`.mcp.json`), `codex` (`.codex/config.toml`), `opencode` (`opencode.json`). Suggest the one you are running in. Always pass the choice with `--harness`: without it the script configures `claude` only.
 
-## 5. Write the config
+### 5. Write the config
 
 From the repository root (the script writes into the current directory), run the script that ships in this skill's own directory:
 
@@ -54,7 +162,7 @@ node <this skill's directory>/scripts/config.mjs init --server <url> --project <
 
 The script checks every input before writing anything. An error (bad URL, bad env var name, no project, unknown harness) → show the message, fix the input with the developer, run it again.
 
-## 6. Show the result
+### 6. Show the result
 
 Show the developer the script's output:
 
@@ -64,7 +172,7 @@ Show the developer the script's output:
 
 `.screen-spec.json` and the MCP config files hold no secret; committing them is up to the developer.
 
-## 7. Restart or reconnect
+### 7. Restart or reconnect
 
 Tell the developer to set the env var in the shell that starts the harness, then restart the harness or reconnect its MCP servers (in Claude Code, a restart or `/mcp`). The new session picks up `spec-tool`. Ask them to run this skill again afterwards to verify.
 
@@ -73,7 +181,7 @@ Tell them what the harness may ask on that restart:
 - **Claude Code** asks the developer to approve the servers in a project `.mcp.json` before it connects them. They must approve `spec-tool` (or enable it later in `/mcp`).
 - **Codex** loads `.codex/config.toml` only for a trusted project. If Codex has not marked this repository as trusted, it ignores the file and `spec-tool` stays missing.
 
-## 8. Verify
+### 8. Verify
 
 Run `listProjects`. Every id in `.screen-spec.json` must be in the result.
 
@@ -90,9 +198,11 @@ All ids present → tell the developer setup is done: grounding, the drift gate 
 
 | Thought | Reality |
 |---|---|
-| "I'll ask for the key so I can put it in the config" | Never ask for it, never write the key. Configs name the env var only. |
+| "I'll ask for the key so I can put it in the config" | Never ask for it, never write the key. Configs name the env var only. Local mode has no key to ask for. |
 | "No `--harness` needed, the default is fine" | The default is `claude` only. Always pass every harness the repo uses. |
 | "I'll add the export line to their ~/.zshrc for them" | The developer sets the env var. No file gets the key, shell profiles included. |
-| "I'll call `listProjects` so they can pick" | On a first setup it is not connected yet. Ask for the ids; verify with it after the restart. |
+| "I'll call `listProjects` so they can pick" | On a first team setup it is not connected yet. Ask for the ids; verify with it after the restart. Locally, use `screen-spec project list --json` instead. |
 | "The script skipped `.mcp.json`, I'll rewrite it" | Skipped files stay untouched. Give the developer the snippet. |
 | "Script printed `written`, setup is done" | Done only after `listProjects` returns every configured id. |
+| "A local `.screen-spec.json` should be committed so the team has it" | It points at a server only this machine has. It stays in `.git/info/exclude`. |
+| "`init` is taking long, I'll stop it and retry" | The first run sets up the database and takes tens of seconds. Wait for its JSON. |

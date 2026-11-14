@@ -8,7 +8,7 @@
 // Not part of `pnpm test`: it costs model tokens and needs a logged-in `claude` CLI.
 import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -96,16 +96,22 @@ export function Profile({ user, onSave }) {
 `,
 };
 
+// repoConfig: true → the team shape; "local" → the local shape, kept out of git through
+// .git/info/exclude as screen-spec-setup leaves it (the MCP config stays the fake HTTP server, so
+// this checks how the skills read the local shape, not the CLI); false → no file.
 function makeRepo(dir, { repoConfig, serverUrl, projects, extraFiles = {} }) {
   for (const [rel, text] of Object.entries({ ...REPO_FILES, ...extraFiles })) {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
     writeFileSync(join(dir, rel), text);
   }
-  if (repoConfig) {
-    writeFileSync(join(dir, '.screen-spec.json'), JSON.stringify({ version: 1, server: serverUrl, keyEnv: KEY_ENV, projects }, null, 2) + '\n');
-  }
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Eval', '-c', 'user.email=eval@example.invalid', ...args], { cwd: dir, stdio: 'ignore' });
   git('init', '-q', '-b', 'main');
+  if (repoConfig === 'local') {
+    writeFileSync(join(dir, '.screen-spec.json'), JSON.stringify({ version: 1, mode: 'local', projects }, null, 2) + '\n');
+    appendFileSync(join(dir, '.git', 'info', 'exclude'), '.screen-spec.json\n');
+  } else if (repoConfig) {
+    writeFileSync(join(dir, '.screen-spec.json'), JSON.stringify({ version: 1, server: serverUrl, keyEnv: KEY_ENV, projects }, null, 2) + '\n');
+  }
   git('add', '-A');
   git('commit', '-q', '-m', 'initial');
 }

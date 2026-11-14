@@ -13,17 +13,27 @@ Screen-spec skills (spec-grounding, spec-authoring, spec-drift-guard, spec-audit
 { "version": 1, "server": "<url>", "keyEnv": "SPEC_TOOL_KEY", "projects": ["<id>", "..."] }
 ```
 
+On a developer's own machine (local mode) the file reads:
+
+```json
+{ "version": 1, "mode": "local", "projects": ["<id>", "..."] }
+```
+
+`"mode": "local"` means `spec-tool` is the `screen-spec` command on this machine (`screen-spec mcp`, over stdio), which starts the local Screen-spec server on demand. There is no server URL, no key and no key env var. The file is not committed; it is listed in `.git/info/exclude`.
+
 An optional `designDir` (a path relative to the repository root) is where spec-design keeps the screens' HTML designs; without it, `design/screens`.
 
 No `.screen-spec.json` → no automatic spec steps: no grounding, drift gate or audit; work exactly as plain superpowers. If the user asks directly to use the spec tools anyway (and `spec-tool` is connected), do what they ask under the write rules below.
 
 ## Connection check (once per session)
 
-Connected = `.screen-spec.json` is readable **and** the `spec-tool` tools are present **and** the first MCP call succeeds. That is enough; you do not need to look at the env var.
+Connected = `.screen-spec.json` is readable **and** the `spec-tool` tools are present **and** the first MCP call succeeds. That is enough; you do not need to look at the env var. In local mode there is none, and the first call may take a few seconds while the server starts.
 
 If you do check the env var named by `keyEnv`, check only whether it is set, never its value: `[ -n "${SPEC_TOOL_KEY:-}" ] && echo set || echo unset` (with the configured name). Never echo, print or log the key, and never dump the environment (`env`, `printenv`, `set`, `export -p`) where it would show.
 
 Otherwise warn once per session — "screen-spec not reachable — working without spec; plans will note 'not checked against spec'" — then skip every spec operation for the rest of the session (no retries). Never block work on the spec server. Never write a key value into any file.
+
+In local mode, the fix to suggest is `screen-spec status` and `screen-spec logs` (full path `~/.screen-spec/runtime/node_modules/.bin/screen-spec`), which show whether the server runs and why it did not start. Do not suggest checking a URL or a key; local mode has neither.
 
 Exception: content the developer already confirmed is waiting to be written (they approved a read-back, in this session or an earlier one) → do not just skip it. Say the server is not reachable and what is waiting, then follow "Failures mid-session" steps 3 and 4.
 

@@ -153,7 +153,7 @@ test('spec-audit is advisory, skips accepted drift, routes findings through spec
   }
 });
 
-test('screen-spec-setup runs the config script, verifies with list_projects, never handles the key', () => {
+test('screen-spec-setup runs the config script, has a local branch, verifies with list_projects, never handles the key', () => {
   const path = 'skills/screen-spec-setup/SKILL.md';
   assert.ok(existsSync(new URL(path, kitRoot)), 'screen-spec-setup skill missing');
   const text = read(path);
@@ -164,12 +164,21 @@ test('screen-spec-setup runs the config script, verifies with list_projects, nev
     'listProjects',
     '--harness',
     'never write the key',
-    'docker compose up',
     'Settings → API Keys',
     'written',
     'skipped',
+    'init-local',
+    'screen-spec init --json',
+    'mode": "local"',
   ]) {
     assert.ok(text.includes(phrase), `screen-spec-setup is missing "${phrase}"`);
+  }
+});
+
+test('spec-driver understands the local config and points local failures at the CLI', () => {
+  const text = read('skills/spec-driver/SKILL.md');
+  for (const phrase of ['"mode": "local"', 'screen-spec status', 'screen-spec logs']) {
+    assert.ok(text.includes(phrase), `spec-driver is missing "${phrase}"`);
   }
 });
 
