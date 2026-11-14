@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { connect } from 'node:net';
 import { homePaths } from '../lib/paths.mjs';
 import { startPostgres } from '../lib/postgres.mjs';
 
@@ -33,12 +34,28 @@ test('recovers from a stale postmaster.pid', async () => {
   let second;
   try {
     process.kill(pid, 'SIGKILL');
-    await new Promise((r) => setTimeout(r, 300));
     assert.ok(existsSync(join(paths.pgData, 'postmaster.pid')));
     second = await startPostgres(paths);
     assert.ok(second.port);
   } finally {
     if (second) await second.stop();
     else await first.stop().catch(() => {});
+  }
+});
+
+test('listens on 127.0.0.1 only: ::1 is refused and there is no unix socket', async () => {
+  const paths = homePaths(tmpHome());
+  const server = await startPostgres(paths);
+  try {
+    const code = await new Promise((resolve) => {
+      const sock = connect({ host: '::1', port: server.port });
+      sock.once('connect', () => { sock.destroy(); resolve('connected'); });
+      sock.once('error', (e) => resolve(e.code));
+    });
+    assert.ok(['ECONNREFUSED', 'EADDRNOTAVAIL'].includes(code), `::1 gave ${code}`);
+    const { readdirSync } = await import('node:fs');
+    assert.deepEqual(readdirSync('/tmp').filter((n) => n === `.s.PGSQL.${server.port}`), []);
+  } finally {
+    await server.stop();
   }
 });

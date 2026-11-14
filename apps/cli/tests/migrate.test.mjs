@@ -26,6 +26,7 @@ test('applies every repo migration and prisma agrees it is up to date', async ()
   assert.equal(applied.length, count);
   const out = execFileSync('pnpm', ['--filter', 'web', 'exec', 'prisma', 'migrate', 'status'], {
     env: { ...process.env, DATABASE_URL: server.databaseUrl },
+    stdio: ['ignore', 'pipe', 'pipe'],
   }).toString();
   assert.match(out, /Database schema is up to date/);
 });

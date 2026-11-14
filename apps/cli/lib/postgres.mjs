@@ -55,19 +55,36 @@ export async function startPostgres(paths, { port } = {}) {
   const log = (m) => appendFileSync(logFile, String(m).endsWith('\n') ? String(m) : `${m}\n`);
   const usePort = port ?? (await freePort());
 
-  const server = new EmbeddedPostgres({
-    databaseDir: paths.pgData,
-    user: DB_USER,
-    password: DB_PASSWORD,
-    port: usePort,
-    persistent: true,
-    onLog: log,
-    onError: log,
-  });
+  const create = () =>
+    new EmbeddedPostgres({
+      databaseDir: paths.pgData,
+      user: DB_USER,
+      password: DB_PASSWORD,
+      port: usePort,
+      persistent: true,
+      // Loopback TCP only: no ::1 listener, no unix socket.
+      postgresFlags: ['-c', 'listen_addresses=127.0.0.1', '-c', 'unix_socket_directories='],
+      onLog: log,
+      onError: log,
+    });
 
+  let server = create();
   if (!existsSync(join(paths.pgData, 'PG_VERSION'))) await server.initialise();
-  removeStalePidFile(paths.pgData);
-  await server.start();
+
+  // After a SIGKILL the orphaned backends can still hold the shared memory
+  // block for a moment, so retry the start with a short backoff (~5 s max).
+  const deadline = Date.now() + 5000;
+  for (let delay = 100; ; delay = Math.min(delay * 2, 1000)) {
+    removeStalePidFile(paths.pgData);
+    try {
+      await server.start();
+      break;
+    } catch (e) {
+      if (Date.now() + delay > deadline) throw e;
+      await new Promise((r) => setTimeout(r, delay));
+      server = create();
+    }
+  }
   try {
     await ensureDatabase(usePort);
   } catch (e) {
