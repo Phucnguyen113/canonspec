@@ -254,3 +254,41 @@ test("server URL with userinfo, query or hash is rejected", async () => {
   }
   assert.deepEqual(await fs.readdir(dir), []);
 });
+
+test("designDir: a relative path is kept and read back", async () => {
+  const dir = await tmp();
+  const cfg = { version: 1, server: SERVER, keyEnv: "SPEC_TOOL_KEY", projects: ["a"], designDir: "docs/design" };
+  await fs.writeFile(path.join(dir, ".screen-spec.json"), JSON.stringify(cfg));
+  assert.equal(readRepoConfig(dir).designDir, "docs/design");
+});
+
+test("designDir: a '..' segment, an absolute path or an empty value is refused", async () => {
+  const good = { version: 1, server: SERVER, keyEnv: "SPEC_TOOL_KEY", projects: ["a"] };
+  for (const designDir of ["../design", "design/../../x", "a\\..\\b", "..", "/abs/design", "C:\\design", "\\\\host\\share", "", "  ", 3]) {
+    const dir = await tmp();
+    await fs.writeFile(path.join(dir, ".screen-spec.json"), JSON.stringify({ ...good, designDir }));
+    assert.throws(() => readRepoConfig(dir), /designDir/, JSON.stringify(designDir));
+  }
+  const dir = await tmp();
+  await fs.writeFile(path.join(dir, ".screen-spec.json"), JSON.stringify({ ...good, designDir: "design..v2/screens" }));
+  assert.equal(readRepoConfig(dir).designDir, "design..v2/screens");
+});
+
+test("writeRepoConfig keeps an existing designDir when it rewrites the file", async () => {
+  const dir = await tmp();
+  await fs.writeFile(
+    path.join(dir, ".screen-spec.json"),
+    JSON.stringify({ version: 1, server: "https://old.example.com", keyEnv: "OLD_KEY", projects: ["old"], designDir: "ui/designs" }),
+  );
+  const cfg = writeRepoConfig(dir, { server: SERVER, projects: ["p1"] });
+  assert.deepEqual(cfg, { version: 1, server: SERVER, keyEnv: "SPEC_TOOL_KEY", projects: ["p1"], designDir: "ui/designs" });
+  assert.deepEqual(readRepoConfig(dir), cfg);
+});
+
+test("writeRepoConfig refuses to rewrite over an invalid designDir instead of dropping it", async () => {
+  const dir = await tmp();
+  const before = JSON.stringify({ version: 1, server: SERVER, keyEnv: "SPEC_TOOL_KEY", projects: ["a"], designDir: "../outside" });
+  await fs.writeFile(path.join(dir, ".screen-spec.json"), before);
+  assert.throws(() => writeRepoConfig(dir, { server: SERVER, projects: ["p1"] }), /designDir/);
+  assert.equal(await read(dir, ".screen-spec.json"), before);
+});

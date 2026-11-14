@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startFakeMcp, loadFixture, TOOL_NAMES } from '../evals/fake-mcp.mjs';
@@ -33,20 +34,21 @@ async function withServer(opts, fn) {
   }
 }
 
-test('tools/list returns the 14 tools', async () => {
+test('tools/list returns the 17 tools', async () => {
   await withServer({}, async ({ url }) => {
     const init = await rpc(url, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } });
     assert.ok(init.capabilities.tools);
     const { tools } = await rpc(url, 'tools/list', {});
     assert.deepEqual(tools.map((t) => t.name).sort(), [...TOOL_NAMES].sort());
-    assert.equal(tools.length, 14);
+    assert.equal(tools.length, 17);
+    for (const name of ['get_design_html', 'preview_design_html', 'replace_design_html']) assert.ok(TOOL_NAMES.includes(name), name);
   });
 });
 
 test('no-design-tool flag drops create_design_from_html', async () => {
   await withServer({ noDesignTool: true }, async ({ url }) => {
     const { tools } = await rpc(url, 'tools/list', {});
-    assert.equal(tools.length, 13);
+    assert.equal(tools.length, 16);
     assert.ok(!tools.some((t) => t.name === 'create_design_from_html'));
   });
 });
@@ -72,4 +74,129 @@ test('a request without the key is refused with 401', async () => {
     });
     assert.equal(res.status, 401);
   });
+});
+
+const call = (url, name, args, id = 1) => rpc(url, 'tools/call', { name, arguments: args }, id);
+const sha256 = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
+const signIn = (state) => state.screens.find((s) => s.id === 'scr_sign01');
+const item = (state, id) => signIn(state).items.find((i) => i.id === id);
+
+test('get_design_html returns the stored html, its sha256 and the designs made from it', async () => {
+  await withServer({}, async ({ url }) => {
+    const r = await call(url, 'get_design_html', { designId: 'des_sign01' });
+    assert.equal(r.isError, undefined);
+    const { html, sourceHash, designs } = r.structuredContent;
+    assert.match(html, /^<!DOCTYPE html>/);
+    assert.equal(sourceHash, sha256(html));
+    assert.deepEqual(designs, [{ id: 'des_sign01', label: 'Sign in main' }]);
+    const figma = await call(url, 'get_design_html', { designId: 'des_cart01' }, 2);
+    assert.equal(figma.isError, true);
+  });
+});
+
+test('replace keeps a confirmed anchor whose element is unchanged and demotes a changed one', async () => {
+  await withServer({}, async ({ url, state }) => {
+    const { html, sourceHash } = (await call(url, 'get_design_html', { designId: 'des_sign01' })).structuredContent;
+    const spec = (await call(url, 'get_screen_spec', { screenDbId: 'scr_sign01' }, 2)).structuredContent;
+    const edited = html.replace('>Sign in</button>', '>Continue</button>');
+    assert.notEqual(edited, html);
+    const r = await call(url, 'replace_design_html', { screenId: 'scr_sign01', html: edited, expectedSourceHash: sourceHash }, 3);
+    assert.equal(r.isError, undefined, r.content?.[0]?.text);
+    const out = r.structuredContent;
+    assert.deepEqual(out.designs.map((d) => [d.id, d.label, d.action]), [['des_sign01', 'Sign in main', 'replaced']]);
+    assert.deepEqual(out.untouched, []);
+    const [rec] = out.reconcile;
+    assert.equal(rec.designId, 'des_sign01');
+    assert.deepEqual(rec.kept.sort(), ['n_sign_email', 'n_sign_forgot', 'n_sign_password']);
+    assert.deepEqual(rec.demoted, [{ nodeId: 'n_sign_submit', before: { text: 'Sign in', itemType: 'Button' }, after: { text: 'Continue', itemType: 'Button' } }]);
+    assert.deepEqual([rec.stale, rec.rematched, rec.upgraded], [[], [], []]);
+    assert.deepEqual(out.anchoring, { anchored: [], skipped: [] });
+    assert.notEqual(out.newFingerprint, spec.contentFingerprint);
+    assert.equal(item(state, 'n_sign_email').anchorStatus, 'confirmed');
+    assert.equal(item(state, 'n_sign_submit').anchorStatus, 'suggested');
+    const after = (await call(url, 'get_design_html', { designId: 'des_sign01' }, 4)).structuredContent;
+    assert.equal(after.html, edited);
+    assert.equal(after.sourceHash, sha256(edited));
+  });
+});
+
+test('replace marks an anchor stale when its element is gone, and refuses a stale expectedSourceHash', async () => {
+  await withServer({}, async ({ url, state }) => {
+    const { html } = (await call(url, 'get_design_html', { designId: 'des_sign01' })).structuredContent;
+    const refused = await call(url, 'replace_design_html', { screenId: 'scr_sign01', html, expectedSourceHash: '0'.repeat(64) }, 2);
+    assert.equal(refused.isError, true);
+    assert.match(refused.content[0].text, /get_design_html/);
+    const withoutLink = html.replace(/<a [^>]*data-spec-id="n_sign_forgot"[^>]*>[^<]*<\/a>/, '');
+    const r = await call(url, 'replace_design_html', { screenId: 'scr_sign01', html: withoutLink }, 3);
+    assert.deepEqual(r.structuredContent.reconcile[0].stale, ['n_sign_forgot']);
+    assert.equal(item(state, 'n_sign_forgot').anchorStatus, 'stale');
+  });
+});
+
+test('replace with no matching html design is refused and names the designs', async () => {
+  await withServer({}, async ({ url }) => {
+    const { html } = (await call(url, 'get_design_html', { designId: 'des_sign01' })).structuredContent;
+    const twoSections = html.replace('data-design="Sign in main"', 'data-design="Other"').replace('</main>', '</main><section data-design="Another"><p>x</p></section>');
+    const r = await call(url, 'replace_design_html', { screenId: 'scr_sign01', html: twoSections }, 2);
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /Sign in main/);
+    const none = await call(url, 'replace_design_html', { screenId: 'scr_chk01', html }, 3);
+    assert.equal(none.isError, true);
+    assert.match(none.content[0].text, /create_design_from_html/);
+  });
+});
+
+test('create anchors data-spec-id items itself and reports the ones it skipped', async () => {
+  await withServer({}, async ({ url, state }) => {
+    const spec = (await call(url, 'get_screen_spec', { screenDbId: 'scr_chk01' })).structuredContent;
+    const html = '<!DOCTYPE html><html><body><main data-design="Checkout main" data-width="390">' +
+      '<input data-spec-id="n_chk_name" data-spec-name="Full name" data-spec-type="Textbox">' +
+      '<button data-spec-id="n_chk_place" data-spec-name="Place order" data-spec-type="Button">Place order</button>' +
+      '<p data-spec-id="n_chk_total">Total</p><p data-spec-id="n_nope">?</p>' +
+      '<input data-spec-name="Shipping address" data-spec-type="Textbox"></main></body></html>';
+    const r = await call(url, 'create_design_from_html', { screenId: 'scr_chk01', html }, 2);
+    assert.equal(r.isError, undefined, r.content?.[0]?.text);
+    const { designs, anchoring, newFingerprint } = r.structuredContent;
+    assert.equal(designs.length, 1);
+    assert.deepEqual(anchoring.anchored, [{ nodeId: 'n_chk_name', designId: designs[0].id }, { nodeId: 'n_chk_place', designId: designs[0].id }]);
+    assert.deepEqual(anchoring.skipped, [{ nodeId: 'n_chk_total', reason: 'screen_scope' }, { nodeId: 'n_nope', reason: 'not_on_screen' }]);
+    assert.notEqual(newFingerprint, spec.contentFingerprint);
+    const chk = state.screens.find((s) => s.id === 'scr_chk01');
+    const name = chk.items.find((i) => i.id === 'n_chk_name');
+    assert.deepEqual([name.designId, name.figmaNodeId, name.anchorStatus], [designs[0].id, 'html:node:n_chk_name', 'suggested']);
+    const pool = (await call(url, 'list_design_candidates', { designDbId: designs[0].id, limit: 500 }, 3)).structuredContent.candidates;
+    const address = pool.find((c) => c.figmaName === 'Shipping address');
+    assert.match(address.figmaNodeId, /^html:\d+\.\d+$/);
+    assert.equal(address.anchoredByNodeId, undefined);
+  });
+});
+
+test('preview returns an image part per section and writes nothing', async () => {
+  await withServer({}, async ({ url, state }) => {
+    const { html, sourceHash } = (await call(url, 'get_design_html', { designId: 'des_sign01' })).structuredContent;
+    const before = JSON.stringify(state);
+    const edited = html.replace('>Sign in</button>', '>Continue</button>');
+    const r = await call(url, 'preview_design_html', { screenId: 'scr_sign01', html: edited, mode: 'replace', expectedSourceHash: sourceHash }, 2);
+    assert.equal(r.isError, undefined, r.content?.[0]?.text);
+    const image = r.content.find((c) => c.type === 'image');
+    assert.equal(image?.mimeType, 'image/png');
+    assert.ok(image.data.length > 0);
+    assert.equal(r.structuredContent.mode, 'replace');
+    assert.deepEqual(r.structuredContent.imagesOmitted, []);
+    assert.deepEqual(r.structuredContent.reconcile[0].demoted.map((d) => d.nodeId), ['n_sign_submit']);
+    assert.equal(JSON.stringify(state), before);
+    const created = await call(url, 'preview_design_html', { screenId: 'scr_chk01', html }, 3);
+    assert.equal(created.structuredContent.mode, 'create');
+    assert.equal(created.structuredContent.designs[0].id, undefined);
+    assert.equal(created.structuredContent.designs[0].action, 'created');
+    assert.equal(JSON.stringify(state), before);
+    const mixed = await call(url, 'preview_design_html', { screenId: 'scr_chk01', html, expectedSourceHash: sourceHash }, 4);
+    assert.equal(mixed.isError, true);
+  });
+});
+
+test('scenario 11 starts from a repo file identical to the design the server holds', () => {
+  const scenario = JSON.parse(readFileSync(new URL('../evals/scenarios/11-design-edit.json', import.meta.url), 'utf8'));
+  const design = loadFixture().screens.find((s) => s.id === 'scr_sign01').designs[0];
+  assert.equal(scenario.extraFiles['design/screens/SIGN-01.html'], design.html);
 });

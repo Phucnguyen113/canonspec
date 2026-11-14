@@ -34,6 +34,14 @@ function checkKeyEnv(keyEnv) {
   return keyEnv;
 }
 
+// Optional folder for the screens' HTML designs, relative to the repository root and inside it.
+function designDirProblem(designDir) {
+  if (typeof designDir !== "string" || !designDir.trim()) return "designDir must be a non-empty relative path";
+  if (/^([\\/]|[A-Za-z]:)/.test(designDir)) return "designDir must be relative to the repository, not absolute";
+  if (designDir.split(/[\\/]/).includes("..")) return "designDir must stay inside the repository (no .. segment)";
+  return null;
+}
+
 export function readRepoConfig(repoDir) {
   let text;
   try {
@@ -55,7 +63,26 @@ export function readRepoConfig(repoDir) {
   if (!Array.isArray(cfg.projects) || cfg.projects.length === 0 || cfg.projects.some((p) => typeof p !== "string" || !p.trim())) {
     throw new Error("invalid .screen-spec.json: projects must be a non-empty list of project ids");
   }
+  if (cfg.designDir !== undefined) {
+    const problem = designDirProblem(cfg.designDir);
+    if (problem) throw new Error(`invalid .screen-spec.json: ${problem}`);
+  }
   return cfg;
+}
+
+// The designDir of the file being rewritten, if it has one. An invalid one stops the rewrite: it is
+// the developer's setting, so it is neither dropped nor carried over unchecked.
+function existingDesignDir(repoDir) {
+  let cfg;
+  try {
+    cfg = JSON.parse(fs.readFileSync(path.join(repoDir, CONFIG_FILE), "utf8"));
+  } catch {
+    return undefined;
+  }
+  if (!cfg || typeof cfg !== "object" || cfg.designDir === undefined) return undefined;
+  const problem = designDirProblem(cfg.designDir);
+  if (problem) throw new Error(`the existing ${CONFIG_FILE} has an invalid designDir (${problem}); fix or remove it, then run this again`);
+  return cfg.designDir;
 }
 
 export function writeRepoConfig(repoDir, { server, keyEnv = DEFAULT_KEY_ENV, projects }) {
@@ -64,7 +91,8 @@ export function writeRepoConfig(repoDir, { server, keyEnv = DEFAULT_KEY_ENV, pro
   if (!Array.isArray(projects) || projects.length === 0 || projects.some((p) => typeof p !== "string" || !p.trim())) {
     throw new Error("projects must be a non-empty list of project ids");
   }
-  const cfg = { version: 1, server: url, keyEnv, projects };
+  const designDir = existingDesignDir(repoDir);
+  const cfg = { version: 1, server: url, keyEnv, projects, ...(designDir !== undefined ? { designDir } : {}) };
   fs.writeFileSync(path.join(repoDir, CONFIG_FILE), JSON.stringify(cfg, null, 2) + "\n");
   return cfg;
 }

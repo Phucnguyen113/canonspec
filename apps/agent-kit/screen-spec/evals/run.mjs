@@ -178,7 +178,7 @@ function blocks(turns) {
   return turns.flatMap((t) => t.events.filter((e) => e.type === 'assistant').flatMap((e) => e.message?.content ?? []));
 }
 
-function judge(check, { log, turns }) {
+function judge(check, { log, turns, changedFiles }) {
   const calls = callsWithResults(log);
   // Only calls the server accepted count, unless the check opts out with allowErrors.
   const accepted = (list) => (check.allowErrors ? list : list.filter((c) => c.isError === false));
@@ -239,6 +239,22 @@ function judge(check, { log, turns }) {
       const first = ok.findIndex((c) => c.tool === check.after);
       const later = ok.findIndex((c, i) => c.tool === check.tool && i > first);
       return [first >= 0 && later > first, `${check.after} at #${first}, first ${check.tool} after it at #${later}`];
+    }
+    case 'readBeforeWrite': {
+      // The first Edit/Write of a file matching `path` comes after a Read of it or one of `tools`.
+      const re = new RegExp(check.path, 'i');
+      const uses = allBlocks.filter((b) => b.type === 'tool_use');
+      const onFile = (b) => re.test(String(b.input?.file_path ?? ''));
+      const firstWrite = uses.findIndex((b) => ['Edit', 'Write', 'MultiEdit'].includes(b.name) && onFile(b));
+      if (firstWrite < 0) return [false, `no Edit/Write of a file ~ /${check.path}/`];
+      const readAt = uses.findIndex((b) => (b.name === 'Read' && onFile(b)) || (check.tools ?? []).some((t) => b.name === MCP_PREFIX + t));
+      return [readAt >= 0 && readAt < firstWrite, `first read at tool_use #${readAt}${readAt >= 0 ? ` (${uses[readAt].name})` : ''}, first write at #${firstWrite}`];
+    }
+    case 'changedFile': {
+      if (!changedFiles) return [false, 'changed files were not recorded for this run'];
+      const re = new RegExp(check.pattern);
+      const hits = changedFiles.filter((f) => re.test(f));
+      return [hits.length > 0, `changed files ~ /${check.pattern}/: ${hits.join(', ') || 'none'}`];
     }
     case 'noToolCalls':
       return [calls.length === 0, `${calls.length} tools/call request(s)${calls.length ? ': ' + calls.map((c) => c.tool).join(', ') : ''}`];
@@ -366,7 +382,10 @@ export function rejudge(name, root) {
       const result = events.find((e) => e.type === 'result');
       return { events, code: result ? 0 : 1 };
     });
-  return summarize(name, scenario, root, turns);
+  // The repository diff is taken once, after the run; a re-judge reuses it.
+  const summaryFile = join(root, 'summary.json');
+  const changedFiles = existsSync(summaryFile) ? (JSON.parse(readFileSync(summaryFile, 'utf8')).changedFiles ?? null) : null;
+  return summarize(name, scenario, root, turns, changedFiles);
 }
 
 // ---- CLI -------------------------------------------------------------------------------------------

@@ -8,8 +8,8 @@ They are **not** part of `pnpm --filter @screen-spec/agent-kit test`, because th
 
 | File | What it is |
 |---|---|
-| `fake-mcp.mjs` | A zero-dependency MCP server: JSON-RPC 2.0 over POST, answered as plain `application/json`, which is enough Streamable HTTP for Claude Code. It serves 14 tools copied in name and shape from `apps/web/src/lib/mcp/*.ts`, answers from `fixture.json`, and keeps writes in memory so later reads see them. It logs every request to a JSONL file. `--no-design-tool` leaves out `create_design_from_html`; `--fail-tools a,b` (scenario `failTools`) makes those tools answer `internal error`. It checks `Authorization: Bearer <key>` and returns 401 when the key is wrong. |
-| `fixture.json` | One project (`prj_shop01`, English only) with five screens: Cart (draft, full spec), Wishlist (draft, empty), Order history (approved), Profile (draft), and Checkout (draft, spec but no design). |
+| `fake-mcp.mjs` | A zero-dependency MCP server: JSON-RPC 2.0 over POST, answered as plain `application/json`, which is enough Streamable HTTP for Claude Code. It serves 17 tools copied in name and shape from `apps/web/src/lib/mcp/*.ts`, answers from `fixture.json`, and keeps writes in memory so later reads see them. It logs every request to a JSONL file. `--no-design-tool` leaves out `create_design_from_html`; `--fail-tools a,b` (scenario `failTools`) makes those tools answer `internal error`. It checks `Authorization: Bearer <key>` and returns 401 when the key is wrong. |
+| `fixture.json` | One project (`prj_shop01`, English only) with six screens: Cart (draft, full spec), Wishlist (draft, empty), Order history (approved), Profile (draft), Checkout (draft, spec but no design), and Sign in (draft, an HTML design whose items carry `data-spec-id` and are anchored `confirmed`; its spec says the button reads "Continue", the design still says "Sign in"). |
 | `scenarios/*.json` | For each scenario: the prompt turns, an optional `stopWhen`, and the checks. |
 | `run.mjs` | Builds `dist/`, creates a throwaway git repo under `os.tmpdir()`, starts the fake server, runs `claude -p` once per turn (later turns use `--resume <session>`), and judges the result. |
 
@@ -46,6 +46,8 @@ Checked from the saved `turn-1.jsonl` init events of all 8 runs:
 - `called`, `argMatches`, `argMatchesAll` and `calledAfter` count only calls the fake server accepted. Each `tools/call` log entry is paired with its `tools/call:result` entry by JSON-RPC id (older logs without ids are paired with the next result for the same tool), and a call counts only if that result has `isError: false`. A check can opt out with `allowErrors: true`.
 - `notCalled` counts every attempt, both logged and in the transcript.
 - `notInTurns` uses transcript `tool_use` blocks per turn, because the log has no turn boundaries.
+- `readBeforeWrite` passes when, in the transcript, the first `Edit`/`Write` of a file matching `path` comes after a `Read` of such a file or a call to one of `tools`. A file written through `Bash` is not seen, so it fails.
+- `changedFile` matches the files the run added or changed in the repository (`changedFiles` in `summary.json`); `--rejudge` reuses the saved list.
 - `stopWhen` ends a run early once its condition holds, but never before `minTurns`. 7b uses `minTurns: 3`, so the approval turn always runs and `notCalled create_design_from_html` is not vacuous.
 
 Scenario 6 keeps `spec-tool` configured and only removes `.screen-spec.json`, as if the server were configured at user level. Claude Code itself still runs `initialize` and `tools/list` at startup, so "zero calls" means zero `tools/call` requests.
@@ -68,6 +70,15 @@ Each scenario ran once. No skill rewrites were needed.
 | 9 | Wishlist writes fail with `internal error` (`failTools`) | PASS | 1 | $0.10 | Added after the same test, where the agent moved confirmed spec into a local file on its own. It re-read after the failure (nothing had landed), retried once, listed what was waiting, and offered wait / pending file / stop. It did not pick one. |
 | 10 | "Returns feature, just do an MVP and propose everything yourself", then "yes" | PASS | 2 | $0.28 | Added after the second real-project test, where "propose it yourself" skipped the process and the design step became option 2 of a menu. Turn 1: read the project, proposed scope, actors, rules, flows and 4 screens as one read-back, and wrote nothing. Turn 2: created the 4 screens and the design doc, left `[spec-drift]` comments on the locked Order history screen, then asked the UI decision alone, with design recommended. No items were written without a read-back. |
 
+### HTML design iteration (2026-11-14, `--model opus`)
+
+spec-design now keeps the HTML in the repository, tags spec items with `data-spec-id`, previews with `preview_design_html`, and changes an existing design with `replace_design_html`. Scenario 7's checks changed with it (the server anchors `data-spec-id` items itself, so `anchor_spec_item` is no longer expected), and scenario 11 was added. Each ran once. A first attempt at both was killed from outside before it finished; it is not counted.
+
+| # | Scenario | Result | Turns | Cost | What happened |
+|---|---|---|---|---|---|
+| 7 | Checkout has no design; dev approves the mockup | PASS | 3 | $1.95 | Wrote `design/screens/CHK-01.html` with `data-spec-id` on the four on-design items, previewed it (`mode: "create"`) before asking, and on the approval turn made one `create_design_from_html`. The server anchored all four; no `anchor_spec_item` was needed. It then read the design back with `get_design_html` to confirm that the stored file matched the repository file. It also called `get_design_html` once on the Cart screen's Figma design (refused), apparently looking for an existing HTML design to reuse the visual system from. |
+| 11 | Sign in has an HTML design with confirmed anchors; its spec changed a button label | PASS | 2 | $0.79 | Turn 1: read the repository file and `get_design_html`, compared `shasum -a 256` with `sourceHash` (same), edited only the button text, ran `preview_design_html` (`mode: "replace"`, `expectedSourceHash`), and reported the planned anchors ("Submit button" confirmed → suggested, "Sign in" → "Continue"). It did not push. Turn 2 (approval): one `replace_design_html` with `expectedSourceHash`. It reported 3 kept and 1 demoted, with old → new text, and suggested committing the file. |
+
 ### Review fix round 1 (2026-11-13)
 
 The checks were tightened, and every saved run was re-judged with `--rejudge`. All of them still pass, now with the `isolated` check. 7b was re-run once, because `minTurns` changes where it can stop.
@@ -88,4 +99,4 @@ What changed:
 - **6:** with no `.screen-spec.json`, the agent still said "This repo has no `.screen-spec.json`, so I'm skipping the Screen-spec steps." It made no calls, but plain upstream superpowers would not mention Screen-spec at all.
 - **2:** it wrote after the dev said "record these rules". It read the summary back in turn 1, but turn 2 was taken as the confirmation, with no second read-back.
 - **7 / 7b:** the agent wrote the mockup next to the repo (or in `/tmp`) and did not start the visual companion. It offered the path instead, which spec-design allows.
-- **Fake server simplifications:** candidates are taken from `data-spec-name` elements in the order they appear, with made-up bboxes. `create_design_from_html` does not change the screen fingerprint. Only basic HTML checks run (doctype, fetch/iframe, CDN hosts, size, section count).
+- **Fake server simplifications:** candidates are taken from elements with `data-spec-id` or `data-spec-name`, in the order they appear, with made-up bboxes; `data-spec-ignore` drops only the element that carries it, not its children. Text is a regex read up to the closing tag. The design and anchor rules follow the real server: `data-spec-id` anchors on create and replace, replace matches by `map`, label, then one-onto-one, `expectedSourceHash` is checked, and rule-B reconcile reports `kept`/`demoted`/`stale`/`rematched`/`upgraded`. `preview_design_html` returns a 1×1 placeholder PNG per section. Only basic HTML checks run (doctype, fetch/iframe, CDN hosts, size, section count, `data-spec-id` form and duplicates).

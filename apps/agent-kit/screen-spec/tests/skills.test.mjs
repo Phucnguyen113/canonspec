@@ -352,3 +352,37 @@ test('trial fixes (validated by experiments/trial-fixes)', () => {
   assert.match(driver, /labelled \(a\), \(b\), \(c\) exactly as here/);
   assert.match(read('skills/spec-drift-guard/SKILL.md'), /acceptance criteria that test the old value or behavior, and designs that show it/);
 });
+
+test('spec-design iterates on an html design in place: repo file, preview, replace after approval', () => {
+  const driver = read('skills/spec-driver/SKILL.md');
+  for (const [op, tool] of [['readDesignHtml', 'get_design_html'], ['previewDesign', 'preview_design_html'], ['replaceDesign', 'replace_design_html']]) {
+    assert.match(driver, new RegExp(`\\| \`${op}\` \\| \`${tool}\` \\|`), `spec-driver does not map ${op} to ${tool}`);
+  }
+  assert.match(driver, /`replaceDesign`[^\n]*only after the developer approves this exact version[^\n]*`expectedSourceHash`/i);
+
+  const design = read('skills/spec-design/SKILL.md');
+  for (const phrase of [
+    'data-spec-id',
+    '`designDir`',
+    'design/screens/<screen code>.html',
+    'readDesignHtml',
+    'previewDesign',
+    'replaceDesign',
+    'expectedSourceHash',
+    '`sourceHash`',
+    'sha256',
+    '`anchoring`',
+    '`reconcile`',
+    'replace_design_html',
+    'preview_design_html',
+    'get_design_html',
+  ]) {
+    assert.ok(design.includes(phrase), `spec-design is missing "${phrase}"`);
+  }
+  assert.ok(!design.includes('/tmp/'), 'spec-design must keep the HTML in the repository');
+
+  const rules = read('skills/spec-design/references/html-design-rules.md');
+  for (const phrase of ['data-spec-id', 'html:node:', '64', 'expectedSourceHash', 'demoted', 'stale']) {
+    assert.ok(rules.includes(phrase), `html-design-rules is missing "${phrase}"`);
+  }
+});

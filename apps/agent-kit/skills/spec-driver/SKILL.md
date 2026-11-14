@@ -13,6 +13,8 @@ Screen-spec skills (spec-grounding, spec-authoring, spec-drift-guard, spec-audit
 { "version": 1, "server": "<url>", "keyEnv": "SPEC_TOOL_KEY", "projects": ["<id>", "..."] }
 ```
 
+An optional `designDir` (a path relative to the repository root) is where spec-design keeps the screens' HTML designs; without it, `design/screens`.
+
 No `.screen-spec.json` → no automatic spec steps: no grounding, drift gate or audit; work exactly as plain superpowers. If the user asks directly to use the spec tools anyway (and `spec-tool` is connected), do what they ask under the write rules below.
 
 ## Connection check (once per session)
@@ -36,7 +38,7 @@ The connection check passed but a later call fails (internal error, timeout, tra
 
 ## Feature detection (once per session)
 
-Read the server's tool list once. A missing tool disables only the operation that needs it (no `create_design_from_html` → no `createDesign`, so no design creation); everything else runs. Do not check the server version.
+Read the server's tool list once. A missing tool disables only the operation that needs it (no `create_design_from_html` → no `createDesign`, so no design creation; no `replace_design_html` → no `replaceDesign`); everything else runs. Do not check the server version.
 
 ## Operations
 
@@ -56,6 +58,9 @@ Read the server's tool list once. A missing tool disables only the operation tha
 | `noteDrift` | `add_node_comment` | Body starts with `[spec-drift]`. Comments attach to an item, not a screen: pick the item the drift is about. No such item (e.g. a new rule on a locked screen) → comment on the closest related item and state the new behavior in the comment. The screen has no item at all → no comment is possible: tell the developer what drifted and record it as a risk in the plan or handoff. |
 | `listDriftNotes` | `list_node_comments` | Keep comments that are unresolved (`resolvedAt` null) and whose body starts with `[spec-drift]`. |
 | `createDesign` | `create_design_from_html` | Only after the developer approves the HTML, only on a `draft` screen. |
+| `readDesignHtml` | `get_design_html` | The HTML an `html` design was made from, its `sourceHash`, and the other designs made from the same file. Other designs are refused. |
+| `previewDesign` | `preview_design_html` | Renders as `createDesign` (`mode: "create"`) or `replaceDesign` (`mode: "replace"`) would, returns images and the planned anchors, and writes nothing. |
+| `replaceDesign` | `replace_design_html` | Only after the developer approves this exact version, only on a `draft` screen; pass `expectedSourceHash`. Replaces in place, keeps the anchors it can, and reports them in `reconcile`. |
 | `listDesignCandidates` | `list_design_candidates` | Gives each element's `bbox` and `figmaNodeId`. |
 | `anchorItem` | `anchor_spec_item` | Pass `designDbId`, the candidate's `bbox` and `figmaNodeId` (e.g. `html:0.3.1`), and the `poolVersion` returned by `list_design_candidates`. Agent anchors stay suggested until a person confirms. |
 

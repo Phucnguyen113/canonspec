@@ -3,6 +3,7 @@
 // Streamable HTTP, minimal: JSON-RPC 2.0 over POST, answered as plain application/json.
 // Tool names, input shapes and result shapes imitate apps/web/src/lib/mcp/*.ts.
 // Every request is appended to a JSONL log; the evals judge the agent by that log.
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -25,6 +26,25 @@ const loc = (description) => ({ type: 'object', additionalProperties: { type: 's
 const bbox = { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } }, required: ['x', 'y', 'w', 'h'] };
 const obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const fingerprint = id("The screen's contentFingerprint from get_screen_spec, or a prior write's newFingerprint.");
+
+const HTML_INPUT = {
+  screenId: id('A screen id from list_screens[].id.'),
+  html: { type: 'string', minLength: 1, description: 'The complete HTML document (UTF-8, at most 5MB).' },
+  width: { type: 'integer', minimum: 320, maximum: 2560, description: 'Viewport width in CSS px for designs without data-width. Default 1440.' },
+  sections: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, maxItems: 20, description: 'Labels of the data-design sections to use (at least one). Omit for all.' },
+};
+const REPLACE_INPUT = {
+  ...HTML_INPUT,
+  expectedSourceHash: { type: 'string', pattern: '^[0-9a-f]{64}$', description: "The sourceHash get_design_html returned for the version you edited. If a design to replace no longer has it, the call is refused so you do not overwrite someone else's change." },
+  map: { type: 'object', additionalProperties: { type: 'string', minLength: 1 }, description: '{ "<section label>": "<design id>" }: which HTML design each section replaces. Wins over label matching; use it when labels changed.' },
+};
+const REPLACE_HOW =
+  'Sections replace the HTML design of this screen with the same label (or the one `map` names) in place: the design keeps its id, label and position; its image, size, source and anchor candidates are new. ' +
+  'Items already anchored to it are kept, moved with their element, downgraded to suggested, or marked stale, and reported in `reconcile` (a downgrade lists the old text -> new text so you can check it). ' +
+  'Elements with `data-spec-id="<spec item id>"` that nothing anchors yet are anchored (suggested). A section matching no design becomes a new design; HTML designs the file does not mention are left alone and listed in `untouched`. ' +
+  'If nothing matches, or two designs share a label, the call is refused and says which labels exist. ' +
+  'Same static-HTML rules, limits and `data-design` / `data-width` / `data-spec-name` / `data-spec-type` / `data-spec-ignore` hints as create_design_from_html; a rejected file changes nothing and the error lists each problem with its line. ' +
+  'Pass `expectedSourceHash` (from get_design_html) so a design someone else replaced meanwhile is not overwritten. ';
 
 const TOOLS = [
   {
@@ -137,17 +157,49 @@ const TOOLS = [
       'Creates designs on a screen from an HTML file you generated: the app renders it and extracts its elements as anchor candidates, like an uploaded design. ' +
       'One file can give many designs: mark each with `data-design="Label"` (optional `data-width="1024"` for that design\'s viewport width); with none, the whole page becomes one design. ' +
       'Pass `sections` (labels, matched exactly) to create only some of them; omit it for all. ' +
-      `Hints on elements: \`data-spec-name="Name"\` names the candidate, \`data-spec-type="<type>"\` sets its type (${ITEM_TYPES.join(', ')}), \`data-spec-ignore\` leaves it and its children out. ` +
+      `Hints on elements: \`data-spec-id="<spec item id>"\` anchors that spec item to the element (suggested, for a human to confirm) -- put it on every element that is a spec item; \`data-spec-name="Name"\` names the candidate, \`data-spec-type="<type>"\` sets its type (${ITEM_TYPES.join(', ')}), \`data-spec-ignore\` leaves it and its children out. ` +
       'Static HTML only: no fetch/XHR/WebSocket/iframe/form action/eval or other script APIs (inline scripts that only shape the page are fine). ' +
+      "Don't call history.pushState or change location.hash: any navigation aborts the render. " +
       `External resources (scripts, styles, fonts, images) only over https from: ${ALLOWED_HOSTS.join(', ')}; inline data: images are fine. ` +
       'Limits: HTML up to 5MB, 20 designs per file, each design at most 8000 CSS px tall, width 320-2560 (default 1440). ' +
-      'All or nothing: a rejected file creates nothing, and the error lists each problem so you can fix the HTML. ' +
-      'Refused on an approved screen. Needs the editor role. Returns the new designs (id, label, width, height, candidateCount) and warnings.',
+      'All or nothing: a rejected file creates nothing, and the error lists each problem with its line so you can fix the HTML. ' +
+      'Refused on an approved screen. Needs the editor role. Renders are rate limited. ' +
+      'If the transport fails after this call, the designs may already exist -- re-read with get_screen_spec before retrying, never retry blindly. ' +
+      'Returns the new designs (id, label, width, height, candidateCount), `anchoring` (which items were anchored from data-spec-id, which were skipped and why), `newFingerprint` for your next write, and warnings.',
+    inputSchema: obj(HTML_INPUT, ['screenId', 'html']),
+  },
+  {
+    name: 'get_design_html',
+    description:
+      'Returns the exact HTML the design was rendered from (the file that was uploaded or pushed, byte for byte), ' +
+      'plus `sourceHash` to pass as `expectedSourceHash` to `replace_design_html`. ' +
+      'One file can back several designs: `designs` lists every design on the screen made from the same file (id, label), in order. ' +
+      'Only for designs made from HTML; Figma and image designs have no HTML to read. Any role with access to the project may read it.',
+    inputSchema: obj({ designId: id('A design id from get_screen_spec designs[].id.') }, ['designId']),
+  },
+  {
+    name: 'replace_design_html',
+    description:
+      'Replaces existing HTML designs on a screen with a new version of their file, keeping the spec items anchored to them where it can. ' +
+      REPLACE_HOW +
+      'Use it only after the developer approved the new version (try preview_design_html first); never delete and re-create a design instead. ' +
+      'Refused on an approved screen. Needs the editor role. Renders are rate limited. ' +
+      'If the transport fails after this call, the designs may already be replaced -- read the screen again with get_screen_spec and get_design_html before calling again, never retry blindly. ' +
+      'Returns `designs` (id, label, action replaced|created, width, height, candidateCount), `untouched`, `reconcile` per replaced design (kept, demoted with before -> after, stale, rematched, upgraded, by node id), `anchoring`, `newFingerprint` for your next write, and warnings.',
+    inputSchema: obj(REPLACE_INPUT, ['screenId', 'html']),
+  },
+  {
+    name: 'preview_design_html',
+    description:
+      'Renders HTML exactly as create_design_from_html (mode "create", default) or replace_design_html (mode "replace") would, and writes nothing: no design, candidate, anchor or file changes. ' +
+      'Use it to check your own HTML before pushing it: render errors, elements that did not become candidates, and which `data-spec-id` items would be anchored. ' +
+      'Returns one JSON part (per section: label, width, height, candidateCount, plus `anchoring`; in replace mode also `reconcile`, `untouched` and each section\'s action -- a section that would become a new design is named by label, it has no id yet), ' +
+      'then one image per section (downscaled to at most 1568px on the long edge) each followed by a text part with its pixel size. Total image size is capped at 4MB: sections past it are listed in `imagesOmitted`, so preview fewer sections with `sections`. ' +
+      'In replace mode the matching rules are: ' + REPLACE_HOW +
+      'Needs the editor role and renders count against the same rate limit as create_design_from_html. Refused on an approved screen.',
     inputSchema: obj({
-      screenId: id('A screen id from list_screens[].id.'),
-      html: { type: 'string', minLength: 1, description: 'The complete HTML document (UTF-8, at most 5MB).' },
-      width: { type: 'integer', minimum: 320, maximum: 2560 },
-      sections: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 20 },
+      ...REPLACE_INPUT,
+      mode: { type: 'string', enum: ['create', 'replace'], description: '"create" (default): what create_design_from_html would do. "replace": what replace_design_html would do; expectedSourceHash and map apply only here.' },
     }, ['screenId', 'html']),
   },
   {
@@ -171,6 +223,234 @@ const TOOLS = [
 
 export const TOOL_NAMES = TOOLS.map((t) => t.name);
 
+// ---- HTML designs ---------------------------------------------------------------------------------
+// A regex stand-in for the real render + extraction: elements with data-spec-id or data-spec-name
+// become candidates in source order, with made-up bboxes. data-spec-id gives the stable id
+// html:node:<id> and a content signature (inner text, placeholder, value, aria-label) that the
+// replace reconcile compares, as the real server does (packages/shared/reconcile-html.ts).
+
+const sha256 = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
+const SPEC_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const STABLE = 'html:node:';
+const VOID_TAGS = new Set(['input', 'img', 'br', 'hr', 'meta', 'link', 'source', 'area', 'col', 'embed', 'wbr']);
+// A 1x1 PNG: the fake does not render.
+const PNG_1X1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const SOURCE_CHANGED = 'This design was replaced by someone else while you were editing it. Read it again with get_design_html.';
+
+const attr = (tag, name) => new RegExp(`\\s${name}\\s*=\\s*"([^"]*)"`, 'i').exec(tag)?.[1];
+const hasAttr = (tag, name) => new RegExp(`\\s${name}(?=[\\s=/>])`, 'i').test(tag);
+const squash = (text) => text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+
+function inferType(tagName, tag, text) {
+  if (tagName === 'button') return 'Button';
+  if (tagName === 'a') return 'Link';
+  if (tagName === 'input') {
+    const type = (attr(tag, 'type') ?? 'text').toLowerCase();
+    return type === 'checkbox' ? 'Checkbox' : type === 'radio' ? 'Radio' : /^date/.test(type) ? 'Datepicker' : 'Textbox';
+  }
+  if (tagName === 'textarea') return 'Textbox';
+  if (tagName === 'select') return 'Dropdown';
+  if (tagName === 'img') return 'Image';
+  if (tagName === 'svg') return 'Icon';
+  return text ? 'Text' : 'Other';
+}
+
+export function parseHtmlDesigns(html) {
+  const marks = [...html.matchAll(/<[a-z][^>]*\sdata-design\s*=\s*"([^"]*)"[^>]*>/gi)].map((m) => ({ label: m[1].trim(), at: m.index, tag: m[0] }));
+  const sections = marks.length ? marks : [{ label: /<title>([^<]*)<\/title>/i.exec(html)?.[1].trim() || 'HTML design', at: 0, tag: '' }];
+  return sections.map((sec, index) => {
+    const end = sections[index + 1]?.at ?? html.length;
+    const chunk = html.slice(sec.at, end);
+    const width = Number(/data-width\s*=\s*"(\d+)"/.exec(sec.tag)?.[1] ?? 0) || null;
+    const elements = [];
+    for (const m of chunk.matchAll(/<([a-z][a-z0-9]*)\b[^>]*>/gi)) {
+      const tag = m[0];
+      const tagName = m[1].toLowerCase();
+      const rawId = attr(tag, 'data-spec-id');
+      const specId = rawId !== undefined && SPEC_ID_RE.test(rawId) ? rawId : null;
+      const name = attr(tag, 'data-spec-name');
+      if ((!specId && name === undefined) || hasAttr(tag, 'data-spec-ignore')) continue;
+      const close = VOID_TAGS.has(tagName) ? -1 : chunk.toLowerCase().indexOf(`</${tagName}`, m.index + tag.length);
+      const text = close < 0 ? '' : squash(chunk.slice(m.index + tag.length, close));
+      const declared = attr(tag, 'data-spec-type');
+      elements.push({
+        specId,
+        rawId,
+        name: name ?? attr(tag, 'aria-label') ?? (text.slice(0, 200) || tagName),
+        type: ITEM_TYPES.includes(declared) ? declared : inferType(tagName, tag, text),
+        text: text || null,
+        sig: specId ? [text, attr(tag, 'placeholder') ?? '', attr(tag, 'value') ?? '', attr(tag, 'aria-label') ?? ''].join('|') : null,
+      });
+    }
+    return { index, label: sec.label, width, elements };
+  });
+}
+
+function htmlProblems(html, parsed) {
+  const problems = [];
+  if (typeof html !== 'string' || !/^\s*<!doctype html/i.test(html)) problems.push('line 1: the file must be a complete HTML document starting with <!DOCTYPE html>');
+  if (/\bfetch\s*\(|XMLHttpRequest|WebSocket|<iframe/i.test(html ?? '')) problems.push('fetch/XHR/WebSocket/iframe are not allowed');
+  for (const m of (html ?? '').matchAll(/(?:src|href)\s*=\s*"(https?:)?\/\/([^/"]+)/gi)) {
+    if (!ALLOWED_HOSTS.includes(m[2])) problems.push(`external resource from ${m[2]} is not allowed (allowed: ${ALLOWED_HOSTS.join(', ')})`);
+  }
+  if (Buffer.byteLength(html ?? '', 'utf8') > 5 * 1024 * 1024) problems.push('the HTML is over 5 MB');
+  if (parsed.length > 20) problems.push(`${parsed.length} data-design sections; the limit is 20`);
+  for (const sec of parsed) {
+    for (const el of sec.elements) {
+      if (el.rawId !== undefined && !el.specId) problems.push(`data-spec-id="${el.rawId}" is not a valid id: use 1 to 64 letters, digits, "_" or "-" (the id of a spec item). Fix or remove the attribute.`);
+    }
+    const ids = sec.elements.map((e) => e.specId).filter(Boolean);
+    for (const dup of new Set(ids.filter((x, i) => ids.indexOf(x) !== i))) {
+      problems.push(`data-spec-id="${dup}" is used twice in the same [data-design] section "${sec.label}". Each spec item id may appear once per section.`);
+    }
+  }
+  return problems;
+}
+
+function buildPool(sec) {
+  return sec.elements.map((el, n) => ({
+    figmaNodeId: el.specId ? STABLE + el.specId : `html:${sec.index}.${n + 1}`,
+    figmaName: el.name,
+    itemType: el.type,
+    textContent: el.text,
+    contentSig: el.sig,
+    bbox: { x: 0.05, y: Number((0.05 + n * 0.08).toFixed(2)), w: 0.9, h: 0.06 },
+    badge: n + 1,
+  }));
+}
+
+const sameContent = (a, b) => a.itemType === b.itemType && (a.contentSig !== null ? a.contentSig === b.contentSig : (a.textContent ?? '') === (b.textContent ?? ''));
+
+// Rule B on one replaced design. Mutates the anchored items; returns the per-design report.
+function reconcileHtml(designId, anchored, oldPool, newPool) {
+  const report = { designId, kept: [], demoted: [], stale: [], rematched: [], upgraded: [] };
+  const oldById = new Map(oldPool.map((c) => [c.figmaNodeId, c]));
+  const newById = new Map(newPool.map((c) => [c.figmaNodeId, c]));
+  const move = (item, c, anchorStatus) => Object.assign(item, { figmaNodeId: c.figmaNodeId, bbox: c.bbox, anchorStatus });
+  for (const item of anchored) {
+    if (!item.figmaNodeId) continue; // hand-drawn: same frame size in the fake, so left as it is
+    const stable = newById.get(STABLE + item.id);
+    if (stable && item.figmaNodeId !== STABLE + item.id) {
+      const oldC = oldById.get(item.figmaNodeId);
+      move(item, stable, item.anchorStatus === 'confirmed' && oldC && sameContent(oldC, stable) ? 'confirmed' : 'suggested');
+      report.upgraded.push(item.id);
+      continue;
+    }
+    const current = item.figmaNodeId.startsWith(STABLE) ? newById.get(item.figmaNodeId) : undefined;
+    if (!current) {
+      if (item.anchorStatus !== 'stale') {
+        item.anchorStatus = 'stale';
+        report.stale.push(item.id);
+      }
+      continue;
+    }
+    if (item.anchorStatus === 'stale') {
+      move(item, current, 'suggested');
+      report.rematched.push(item.id);
+      continue;
+    }
+    const oldC = oldById.get(item.figmaNodeId);
+    if (item.anchorStatus === 'confirmed' && !(oldC && sameContent(oldC, current))) {
+      report.demoted.push({ nodeId: item.id, before: { text: oldC?.textContent ?? null, itemType: oldC?.itemType ?? '' }, after: { text: current.textContent, itemType: current.itemType } });
+      move(item, current, 'suggested');
+      continue;
+    }
+    move(item, current, item.anchorStatus);
+    report.kept.push(item.id);
+  }
+  return report;
+}
+
+// Which existing html design each section replaces: map, then label, then one section onto the
+// screen's only html design (apps/web/src/lib/design-ingest/html/replace-match.ts).
+function matchSections(parsed, designs, map = {}) {
+  const htmlDesigns = designs.filter((d) => d.source === 'html');
+  const labels = parsed.map((p) => p.label);
+  const repeated = labels.filter((l, i) => labels.indexOf(l) !== i);
+  if (repeated.length) return { error: `More than one section is labelled ${repeated.map((l) => `"${l}"`).join(', ')}; give each section its own label.` };
+  const targets = labels.map(() => null);
+  for (const [label, designId] of Object.entries(map)) {
+    const at = labels.indexOf(label);
+    const design = htmlDesigns.find((d) => d.id === designId);
+    if (at < 0 || !design) return { error: `map sends "${label}" to ${designId}, but the file has no such section or the screen has no such HTML design.` };
+    targets[at] = design;
+  }
+  for (const [at, label] of labels.entries()) {
+    if (targets[at]) continue;
+    const same = htmlDesigns.filter((d) => d.label === label && !targets.includes(d));
+    if (same.length > 1) return { error: `${same.length} HTML designs on this screen are labelled "${label}"; rename them so each label is unique, or use map.` };
+    if (same.length === 1) targets[at] = same[0];
+  }
+  if (labels.length === 1 && htmlDesigns.length === 1 && !targets[0]) targets[0] = htmlDesigns[0];
+  if (targets.every((t) => !t)) {
+    const have = htmlDesigns.length === 0
+      ? 'This screen has no HTML designs yet, so there is nothing to replace: call create_design_from_html to add them.'
+      : `HTML designs on this screen: ${htmlDesigns.map((d) => `${JSON.stringify(d.label)} (${d.id})`).join(', ')}. Give the sections these labels (data-design), pass \`map\` ({ "<section label>": "<design id>" }) to choose which design each replaces, or call create_design_from_html to add new designs.`;
+    return { error: `No section of the file matches an HTML design of this screen. ${have}` };
+  }
+  return { targets, untouched: htmlDesigns.filter((d) => !targets.includes(d)).map(({ id: did, label }) => ({ id: did, label })) };
+}
+
+// Create (every section a new design) or replace, then anchor data-spec-id items nothing anchors.
+// Mutates `screen` and `pools`; preview passes copies.
+function applyHtml(screen, pools, input, mode, newId) {
+  let parsed = parseHtmlDesigns(input.html ?? '');
+  const problems = htmlProblems(input.html, parsed);
+  if (problems.length) return { error: `The HTML was rejected. Fix these and call again:\n${problems.map((p) => `- ${p}`).join('\n')}` };
+  if (input.sections) {
+    const unknown = input.sections.filter((l) => !parsed.some((p) => p.label === l));
+    if (unknown.length) return { error: `Unknown section label(s): ${unknown.map((l) => JSON.stringify(l)).join(', ')}. Available labels: ${parsed.map((p) => JSON.stringify(p.label)).join(', ')}.` };
+    parsed = parsed.filter((p) => input.sections.includes(p.label));
+  }
+  let targets = parsed.map(() => null);
+  let untouched = [];
+  if (mode === 'replace') {
+    const match = matchSections(parsed, screen.designs, input.map);
+    if (match.error) return match;
+    ({ targets, untouched } = match);
+    if (input.expectedSourceHash && targets.some((t) => t && t.sourceHash !== input.expectedSourceHash)) return { error: SOURCE_CHANGED };
+  }
+  const sourceHash = sha256(input.html);
+  const poolVersion = new Date().toISOString();
+  const handled = new Set();
+  const designs = [];
+  const reconcile = [];
+  const placed = [];
+  for (const [k, sec] of parsed.entries()) {
+    const pool = buildPool(sec);
+    const width = sec.width ?? input.width ?? 1440;
+    let design = targets[k];
+    if (design) {
+      const anchored = screen.items.filter((i) => i.designId === design.id);
+      for (const i of anchored) handled.add(i.id);
+      reconcile.push(reconcileHtml(design.id, anchored, pools[design.id] ?? [], pool));
+      Object.assign(design, { width, height: 900, poolVersion, html: input.html, sourceHash });
+    } else {
+      design = { id: newId('des'), label: sec.label, width, height: 900, order: screen.designs.length, source: 'html', poolVersion, html: input.html, sourceHash };
+      screen.designs.push(design);
+    }
+    pools[design.id] = pool;
+    placed.push({ design, pool });
+    designs.push({ id: design.id, label: design.label, ...(mode === 'replace' ? { action: targets[k] ? 'replaced' : 'created' } : {}), width, height: 900, candidateCount: pool.length });
+  }
+  const anchoring = { anchored: [], skipped: [] };
+  for (const nodeId of new Set(parsed.flatMap((sec) => sec.elements.map((e) => e.specId).filter(Boolean)))) {
+    if (handled.has(nodeId)) continue;
+    const item = screen.items.find((i) => i.id === nodeId);
+    const reason = !item ? 'not_on_screen' : item.specScope === 'screen' ? 'screen_scope' : item.designId ? 'already_anchored' : null;
+    const hit = reason ? null : placed.find((p) => p.pool.some((c) => c.figmaNodeId === STABLE + nodeId));
+    if (!hit) {
+      anchoring.skipped.push({ nodeId, reason: reason ?? 'not_extracted' });
+      continue;
+    }
+    const c = hit.pool.find((x) => x.figmaNodeId === STABLE + nodeId);
+    Object.assign(item, { designId: hit.design.id, figmaNodeId: c.figmaNodeId, bbox: c.bbox, anchorStatus: 'suggested' });
+    anchoring.anchored.push({ nodeId, designId: hit.design.id });
+  }
+  const anchorsChanged = anchoring.anchored.length > 0 || reconcile.some((r) => r.demoted.length + r.stale.length + r.rematched.length + r.upgraded.length > 0);
+  return { designs, untouched, reconcile, anchoring, anchorsChanged };
+}
+
 // ---- state ----------------------------------------------------------------------------------------
 
 function createState(fixture) {
@@ -179,10 +459,20 @@ function createState(fixture) {
   state.acceptanceCriteria ??= {};
   state.candidates = {};
   state.seq = 0;
-  for (const s of state.screens) s.version = 1;
+  for (const s of state.screens) {
+    s.version = 1;
+    // A fixture html design carries its file; its pool is extracted from it, and sourceHash is the
+    // sha256 of the file, as on the real server.
+    for (const d of s.designs.filter((x) => x.source === 'html' && x.html)) {
+      d.sourceHash = sha256(d.html);
+      const sec = parseHtmlDesigns(d.html).find((p) => p.label === d.label);
+      state.candidates[d.id] = sec ? buildPool(sec) : [];
+    }
+  }
   return state;
 }
 
+const LOCKED = 'This screen is approved, so it is locked: designs cannot be added or changed. Ask a reviewer to reopen it.';
 const fp = (screen) => `fp_${screen.id}_v${screen.version}`;
 const ok = (sc) => ({ content: [{ type: 'text', text: JSON.stringify(sc) }], structuredContent: sc });
 const err = (text) => ({ content: [{ type: 'text', text }], isError: true });
@@ -232,7 +522,7 @@ function makeHandlers(state) {
       generatedAt: new Date().toISOString(),
       contentFingerprint: fp(s),
       suggestedSnapshotPath: `.screen-spec/${s.screenCode}.md`,
-      designs: s.designs.map(({ source, ...d }) => d),
+      designs: s.designs.map(({ source, html, sourceHash, ...d }) => d),
       sections: s.sections,
       items: s.items.map((i) => ({ ...i, url: itemUrl(s, i) })),
       view: { partial: false, outline: false, shownItems: s.items.length, totalItems: s.items.length },
@@ -279,21 +569,6 @@ function makeHandlers(state) {
     if (!json.items.length) lines.push('', '_This screen has no spec items yet._');
     lines.push('', `Tiêu chí nghiệm thu: ${json.acceptanceCriteria.total} (${json.acceptanceCriteria.suggested} chờ xác nhận) — dùng \`list_acceptance_criteria\``);
     return lines.join('\n');
-  }
-
-  function parseHtmlDesigns(html) {
-    const marks = [...html.matchAll(/<[a-z][^>]*\sdata-design\s*=\s*"([^"]*)"[^>]*>/gi)].map((m) => ({ label: m[1], at: m.index, tag: m[0] }));
-    const sections = marks.length ? marks : [{ label: 'Page', at: 0, tag: '' }];
-    return sections.map((sec, index) => {
-      const end = sections[index + 1]?.at ?? html.length;
-      const chunk = html.slice(sec.at, end);
-      const width = Number(/data-width\s*=\s*"(\d+)"/.exec(sec.tag)?.[1] ?? 0) || null;
-      const elements = [...chunk.matchAll(/<[a-z][^>]*\sdata-spec-name\s*=\s*"([^"]*)"[^>]*>/gi)].map((m) => ({
-        name: m[1],
-        type: /data-spec-type\s*=\s*"([^"]*)"/.exec(m[0])?.[1],
-      }));
-      return { index, label: sec.label, width, elements };
-    });
   }
 
   return {
@@ -444,39 +719,59 @@ function makeHandlers(state) {
       });
     },
 
-    create_design_from_html: ({ screenId, html, width, sections }) => {
-      const s = screenById(screenId);
+    create_design_from_html: (input) => {
+      const s = screenById(input.screenId);
       if (!s) return err('unknown screen id');
-      if (s.status === 'approved') return err('This screen is approved, so it is locked: designs cannot be added. Ask a reviewer to reopen it.');
-      const problems = [];
-      if (typeof html !== 'string' || !/^\s*<!doctype html/i.test(html)) problems.push('line 1: the file must be a complete HTML document starting with <!DOCTYPE html>');
-      if (/\bfetch\s*\(|XMLHttpRequest|WebSocket|<iframe/i.test(html ?? '')) problems.push('fetch/XHR/WebSocket/iframe are not allowed');
-      for (const m of (html ?? '').matchAll(/(?:src|href)\s*=\s*"(https?:)?\/\/([^/"]+)/gi)) {
-        if (!ALLOWED_HOSTS.includes(m[2])) problems.push(`external resource from ${m[2]} is not allowed (allowed: ${ALLOWED_HOSTS.join(', ')})`);
-      }
-      if (Buffer.byteLength(html ?? '', 'utf8') > 5 * 1024 * 1024) problems.push('the HTML is over 5 MB');
-      let parsed = parseHtmlDesigns(html ?? '');
-      if (parsed.length > 20) problems.push(`${parsed.length} data-design sections; the limit is 20`);
-      if (problems.length) return err(`The HTML was rejected. Fix these and call again:\n${problems.map((p) => `- ${p}`).join('\n')}`);
-      if (sections) {
-        const unknown = sections.filter((l) => !parsed.some((p) => p.label === l));
-        if (unknown.length) return err(`Unknown section label(s): ${unknown.map((l) => JSON.stringify(l)).join(', ')}. Available labels: ${parsed.map((p) => JSON.stringify(p.label)).join(', ')}.`);
-        parsed = parsed.filter((p) => sections.includes(p.label));
-      }
-      const poolVersion = new Date().toISOString();
-      const designs = parsed.map((sec) => {
-        const design = { id: nextId('des'), label: sec.label, width: sec.width ?? width ?? 1440, height: 900, order: s.designs.length, source: 'html', poolVersion };
-        s.designs.push(design);
-        state.candidates[design.id] = sec.elements.map((el, n) => ({
-          figmaNodeId: `html:${sec.index}.${n + 1}`,
-          figmaName: el.name,
-          itemType: ITEM_TYPES.includes(el.type) ? el.type : 'Other',
-          bbox: { x: 0.05, y: Number((0.05 + n * 0.08).toFixed(2)), w: 0.9, h: 0.06 },
-          badge: n + 1,
-        }));
-        return { id: design.id, label: design.label, width: design.width, height: design.height, candidateCount: sec.elements.length };
-      });
-      return ok({ designs, warnings: [] });
+      if (s.status === 'approved') return err(LOCKED);
+      const r = applyHtml(s, state.candidates, input, 'create', nextId);
+      if (r.error) return err(r.error);
+      return ok({ designs: r.designs, warnings: [], anchoring: r.anchoring, newFingerprint: r.anchorsChanged ? bump(s) : fp(s) });
+    },
+
+    get_design_html: ({ designId }) => {
+      const s = state.screens.find((x) => x.designs.some((d) => d.id === designId));
+      if (!s) return err('unknown design id');
+      const design = s.designs.find((d) => d.id === designId);
+      if (design.source !== 'html') return err(`This design was not made from HTML (it is a ${design.source} design), so there is no HTML to read.`);
+      return ok({ html: design.html, sourceHash: design.sourceHash, designs: s.designs.filter((d) => d.sourceHash === design.sourceHash).map((d) => ({ id: d.id, label: d.label })) });
+    },
+
+    replace_design_html: (input) => {
+      const s = screenById(input.screenId);
+      if (!s) return err('unknown screen id');
+      if (s.status === 'approved') return err(LOCKED);
+      const r = applyHtml(s, state.candidates, input, 'replace', nextId);
+      if (r.error) return err(r.error);
+      return ok({ designs: r.designs, untouched: r.untouched, reconcile: r.reconcile, anchoring: r.anchoring, newFingerprint: r.anchorsChanged ? bump(s) : fp(s), warnings: [] });
+    },
+
+    preview_design_html: (input) => {
+      const s = screenById(input.screenId);
+      if (!s) return err('unknown screen id');
+      if (s.status === 'approved') return err(LOCKED);
+      const mode = input.mode ?? 'create';
+      if (mode === 'create' && (input.expectedSourceHash !== undefined || input.map !== undefined)) return err('expectedSourceHash and map only apply with mode "replace".');
+      // Writes nothing: the plan runs on copies, with throwaway ids.
+      let n = 0;
+      const r = applyHtml(structuredClone(s), structuredClone(state.candidates), input, mode, (prefix) => `${prefix}_preview${++n}`);
+      if (r.error) return err(r.error);
+      const existing = new Set(s.designs.map((d) => d.id));
+      const labelOf = new Map(r.designs.map((d) => [d.id, d.label]));
+      const designs = r.designs.map(({ id: did, ...d }) => ({ ...(existing.has(did) ? { id: did } : {}), ...d, action: existing.has(did) ? 'replaced' : 'created' }));
+      const anchored = r.anchoring.anchored.map((a) => (existing.has(a.designId) ? a : { nodeId: a.nodeId, designLabel: labelOf.get(a.designId) }));
+      const out = {
+        mode,
+        designs,
+        ...(mode === 'replace' ? { untouched: r.untouched, reconcile: r.reconcile } : {}),
+        anchoring: { anchored, skipped: r.anchoring.skipped },
+        warnings: [],
+        imagesOmitted: [],
+      };
+      const images = r.designs.flatMap((d) => [
+        { type: 'image', data: PNG_1X1, mimeType: 'image/png' },
+        { type: 'text', text: `Section ${JSON.stringify(d.label)}. Image 1x1 px: a placeholder, this test server does not render.` },
+      ]);
+      return { content: [{ type: 'text', text: JSON.stringify(out) }, ...images], structuredContent: out };
     },
 
     list_design_candidates: ({ designDbId, limit = 200 }) => {
@@ -486,7 +781,7 @@ function makeHandlers(state) {
       const pool = state.candidates[designDbId];
       if (!pool) return err('this design has no candidate pool -- it was uploaded manually, so anchors on it are hand-drawn (measure on get_design_image and omit figmaNodeId)');
       const taken = new Map(s.items.filter((i) => i.designId === designDbId && i.figmaNodeId).map((i) => [i.figmaNodeId, i.id]));
-      const candidates = pool.slice(0, limit).map((c) => (taken.has(c.figmaNodeId) ? { ...c, anchoredByNodeId: taken.get(c.figmaNodeId) } : c));
+      const candidates = pool.slice(0, limit).map(({ contentSig, ...c }) => (taken.has(c.figmaNodeId) ? { ...c, anchoredByNodeId: taken.get(c.figmaNodeId) } : c));
       return ok({ designDbId, poolVersion: design.poolVersion, totalCount: pool.length, truncated: pool.length > limit, candidates });
     },
 
