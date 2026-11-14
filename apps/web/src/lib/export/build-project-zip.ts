@@ -150,6 +150,7 @@ export async function preflightProjectExport(projectId: string): Promise<Project
               bbox: true,
               designId: true,
               anchorStatus: true,
+              anchorConfirmedVia: true,
               specScope: true,
               status: true,
               itemName: true,

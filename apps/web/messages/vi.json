@@ -426,6 +426,7 @@
     "coverageExportedDraft": "{count} mục còn ở trạng thái Nháp vẫn SẼ có trong file.",
     "coverageExportedUnwritten": "{count} mục chưa viết nội dung sẽ xuất ra dưới dạng trống.",
     "coverageExcludedDraftLogic": "{count} quy tắc nghiệp vụ đã viết nhưng còn ở trạng thái Nháp sẽ KHÔNG có trong file.",
+    "coverageAgentConfirmed": "{count} mục có neo do agent xác nhận, chưa có người xem.",
     "coverageFixLink": "Xử lý ở Curate",
     "attentionTitle": "Cần lưu ý trước khi gửi"
   },
@@ -455,6 +456,7 @@
     "errorSubmitBlocked": "Màn này chưa có nội dung nào để duyệt.",
     "errorSubmitNeedsAck": "Màn này chưa hoàn thành — hãy xác nhận trước khi gửi.",
     "brokenRefsWarning": "Màn này có {count} tham chiếu gãy (đích đã bị xoá). Vẫn gửi duyệt được, nhưng nên sửa trước.",
+    "agentConfirmedNote": "{count} neo do agent xác nhận — nên soi kỹ khi duyệt.",
     "flowNeedsAck": "Luồng này có {broken} bước gãy và {unapproved} màn chưa duyệt. Vẫn gửi duyệt?",
     "flowNeedsAckBrokenList": "Bước gãy",
     "flowNeedsAckUnapprovedList": "Màn chưa duyệt",

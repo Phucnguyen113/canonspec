@@ -20,6 +20,7 @@ export async function loadSubmitReadiness(
           itemName: true,
           sectionId: true,
           anchorStatus: true,
+          anchorConfirmedVia: true,
           specScope: true,
           spec: { select: { logic: true } },
         },
@@ -40,5 +41,10 @@ export async function loadSubmitReadiness(
     })),
     screen.project.primaryLanguage,
   );
-  return assessSubmitReadiness(counts);
+  // Informational only: counted from the same nodes, kept out of screenCompleteness so its
+  // semantics stay as they were.
+  const agentConfirmed = screen.nodes.filter(
+    (n) => n.anchorStatus === 'confirmed' && n.anchorConfirmedVia === 'agent',
+  ).length;
+  return assessSubmitReadiness(counts, agentConfirmed);
 }

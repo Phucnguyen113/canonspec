@@ -426,6 +426,7 @@
     "coverageExportedDraft": "{count} items still marked Draft WILL be in the file.",
     "coverageExportedUnwritten": "{count} items with no content will be exported empty.",
     "coverageExcludedDraftLogic": "{count} written business rules still marked Draft will NOT be in the file.",
+    "coverageAgentConfirmed": "{count} items have anchors confirmed by an agent that no person has checked yet.",
     "coverageFixLink": "Fix in Curate",
     "attentionTitle": "Check before sending"
   },
@@ -455,6 +456,7 @@
     "errorSubmitBlocked": "There is nothing on this screen to review yet.",
     "errorSubmitNeedsAck": "This screen is incomplete — confirm before submitting.",
     "brokenRefsWarning": "This screen has {count} broken reference(s) (their targets were deleted). You can still submit, but consider fixing them first.",
+    "agentConfirmedNote": "{count} anchors were confirmed by an agent — worth a closer look when reviewing.",
     "flowNeedsAck": "This flow has {broken} broken step(s) and {unapproved} unapproved screen(s). Submit anyway?",
     "flowNeedsAckBrokenList": "Broken steps",
     "flowNeedsAckUnapprovedList": "Unapproved screens",

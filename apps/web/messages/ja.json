@@ -426,6 +426,7 @@
     "coverageExportedDraft": "ドラフトのままの {count} 件がファイルに含まれます。",
     "coverageExportedUnwritten": "未記入の {count} 件が空のまま出力されます。",
     "coverageExcludedDraftLogic": "ドラフトのままの記入済み業務ルール {count} 件はファイルに含まれません。",
+    "coverageAgentConfirmed": "{count} 件はエージェントが確定したアンカーで、まだ人が確認していません。",
     "coverageFixLink": "キュレーションで対応",
     "attentionTitle": "送付前の確認"
   },
@@ -455,6 +456,7 @@
     "errorSubmitBlocked": "レビューできる内容がまだありません。",
     "errorSubmitNeedsAck": "この画面は未完成です。提出前に確認してください。",
     "brokenRefsWarning": "この画面には壊れた参照が {count} 件あります（参照先が削除済み）。提出はできますが、先に修正することをおすすめします。",
+    "agentConfirmedNote": "{count} 件のアンカーはエージェントが確定しました。レビュー時に確認してください。",
     "flowNeedsAck": "このフローには壊れたステップが{broken}件、未承認の画面が{unapproved}件あります。それでも提出しますか？",
     "flowNeedsAckBrokenList": "壊れたステップ",
     "flowNeedsAckUnapprovedList": "未承認の画面",

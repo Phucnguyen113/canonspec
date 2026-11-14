@@ -13,19 +13,22 @@ export interface SubmitReadiness {
   notWritten: number;
   notAnchorConfirmed: number;
   unassignedSection: number;
+  // Informational: anchors an agent confirmed that no person has checked. Never affects verdict.
+  agentConfirmedAnchors: number;
 }
 
 // Error tokens, same shape as 'stale_fingerprint': the core returns them, each surface maps them.
 export const SUBMIT_BLOCKED_ERROR = 'submit_blocked';
 export const SUBMIT_NEEDS_ACK_ERROR = 'submit_needs_ack';
 
-export function assessSubmitReadiness(counts: ScreenCompletenessCounts): SubmitReadiness {
+export function assessSubmitReadiness(counts: ScreenCompletenessCounts, agentConfirmedAnchors = 0): SubmitReadiness {
   const base = {
     totalItems: counts.totalItems,
     completeItems: counts.completeItems,
     notWritten: counts.notWritten,
     notAnchorConfirmed: counts.notAnchorConfirmed,
     unassignedSection: counts.unassignedSection,
+    agentConfirmedAnchors,
   };
   // Nothing to review: a reviewer approving this would lock an empty screen.
   if (counts.totalItems === 0 || counts.notWritten === counts.totalItems) return { verdict: 'blocked', ...base };

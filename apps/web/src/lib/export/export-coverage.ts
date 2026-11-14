@@ -15,6 +15,7 @@ export async function loadExportCoverage(screenId: string): Promise<ExportCovera
           include: true,
           specScope: true,
           anchorStatus: true,
+          anchorConfirmedVia: true,
           status: true,
           bbox: true,
           designId: true,
