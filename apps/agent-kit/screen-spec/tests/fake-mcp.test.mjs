@@ -161,9 +161,16 @@ test('get_project_overview reports the agent-confirm flag', async () => {
 
 test('applyFixturePatch applies RFC 6901 pointers to a clone', () => {
   const base = loadFixture();
-  const patched = applyFixturePatch(base, [{ path: '/screens/5/items/1/spec/logic', value: 'vague' }, { path: '/a~1b', value: 1 }]);
+  const patched = applyFixturePatch(base, [{ path: '/screens/5/items/1/spec/logic', value: 'vague' }, { path: '/a~1b', value: 1, add: true }]);
   assert.equal(patched.screens[5].items[1].spec.logic, 'vague');
   assert.equal(patched['a/b'], 1);
   assert.notEqual(base.screens[5].items[1].spec.logic, 'vague');
   assert.throws(() => applyFixturePatch(base, [{ path: '/screens/99/items/0/x', value: 1 }]));
+});
+
+test('applyFixturePatch refuses a final key that does not exist unless add is set', () => {
+  const base = loadFixture();
+  assert.throws(() => applyFixturePatch(base, [{ path: '/screens/5/items/0/figmaNodeID', value: 'html:0.5' }]), /figmaNodeID.*does not exist/);
+  assert.throws(() => applyFixturePatch(base, [{ path: '/screens/5/items/9', value: {} }]), /does not exist/);
+  assert.equal(applyFixturePatch(base, [{ path: '/screens/5/items/0/extra', value: 1, add: true }]).screens[5].items[0].extra, 1);
 });

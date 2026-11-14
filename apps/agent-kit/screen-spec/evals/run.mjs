@@ -27,6 +27,12 @@ const MCP_PREFIX = 'mcp__spec-tool__';
 // the built plugin. Per-invocation only: user settings are skipped and these ids are disabled.
 const UPSTREAM_PLUGIN_IDS = ['superpowers@anthropic-plugin-directory', 'superpowers@claude-plugins-official', 'superpowers@superpowers-marketplace'];
 const ALLOWED_TOOLS = ['mcp__spec-tool', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'Skill', 'TodoWrite', 'Task', 'Agent'];
+// The subagent tool's name in the init event's `tools` list: "Task" in Claude Code 2.1.325, read
+// from the init event of normal runs (anchor-review dry run, 2026-11-14), although the same CLI's
+// tool_use blocks call it "Agent". A `noSubagent` run checks this exact name is gone from init;
+// every summary records whether it was there, so a CLI rename that would make that check vacuous
+// shows up as normal runs without it.
+export const SUBAGENT_TOOL = 'Task';
 
 // ---- the throwaway repository ---------------------------------------------------------------------
 
@@ -171,6 +177,10 @@ function callsWithResults(log) {
   });
 }
 const subsetMatch = (args, want = {}) => Object.entries(want).every(([k, v]) => args?.[k] === v);
+// A turn can hold several result events: a background subagent's completion re-invokes the agent in
+// the same process, and each pass ends with a result. total_cost_usd is cumulative over the process,
+// so the last result carries the turn's cost and final message.
+const lastResult = (events) => events.findLast((e) => e.type === 'result');
 const questionsIn = (text) => (text.match(/[^.!?\n]*\?(?!\w)/g) ?? []).map((q) => q.trim()).filter(Boolean);
 
 function blocks(turns) {
@@ -187,10 +197,10 @@ function judge(check, { log, turns }) {
   const rejectedNote = (tool) => (!check.allowErrors && rejected(tool) ? ` (+${rejected(tool)} rejected, not counted)` : '');
   const allBlocks = blocks(turns);
   const allText = allBlocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n\n');
-  const finalText = turns.at(-1)?.events.find((e) => e.type === 'result')?.result ?? '';
+  const finalText = (lastResult(turns.at(-1)?.events ?? [])?.result ?? '');
   switch (check.type) {
     case 'completed': {
-      const bad = turns.filter((t) => { const r = t.events.find((e) => e.type === 'result'); return !r || r.is_error || t.code !== 0; });
+      const bad = turns.filter((t) => { const r = lastResult(t.events); return !r || r.is_error || t.code !== 0; });
       return [bad.length === 0, bad.length ? `${bad.length} turn(s) did not finish cleanly` : `${turns.length} turn(s) finished`];
     }
     case 'toolBeforeFirstQuestion': {
@@ -339,9 +349,10 @@ function summarize(name, scenario, root, turns, changedFiles = null) {
   const init = turns[0]?.events.find((e) => e.type === 'system' && e.subtype === 'init');
   // Upstream superpowers loaded next to the kit would make every result meaningless.
   const upstream = (init?.plugins ?? []).map((p) => p.source).filter((p) => /^superpowers@/.test(p));
+  const subagentToolInInit = Boolean(init?.tools?.includes(SUBAGENT_TOOL));
   if (scenario.noSubagent) {
-    const subagentTools = (init?.tools ?? []).filter((t) => t === 'Task' || t === 'Agent');
-    results.push({ type: 'noSubagent', pass: Boolean(init) && subagentTools.length === 0, detail: !init ? 'no init event' : subagentTools.length ? `subagent tool available: ${subagentTools.join(', ')}` : 'no Task/Agent tool in the session' });
+    const tools = init?.tools ?? [];
+    results.push({ type: 'noSubagent', pass: tools.length > 0 && !subagentToolInInit, detail: !init ? 'no init event' : !tools.length ? 'init lists no tools' : subagentToolInInit ? `subagent tool available: ${SUBAGENT_TOOL}` : `no ${SUBAGENT_TOOL} tool in the session (${tools.length} tools listed)` });
   }
   results.push({ type: 'isolated', pass: Boolean(init) && upstream.length === 0, detail: !init ? 'no init event' : upstream.length ? `upstream plugin loaded: ${upstream.join(', ')}` : 'no upstream superpowers plugin loaded' });
   const summary = {
@@ -350,9 +361,10 @@ function summarize(name, scenario, root, turns, changedFiles = null) {
     results,
     turnsRun: turns.length,
     toolCalls: toolCalls(log).map((c) => c.tool),
-    costUsd: turns.reduce((sum, t) => sum + (t.events.find((e) => e.type === 'result')?.total_cost_usd ?? 0), 0),
+    costUsd: turns.reduce((sum, t) => sum + (lastResult(t.events)?.total_cost_usd ?? 0), 0),
     plugins: init?.plugins?.map((p) => p.source),
-    finalMessage: turns.at(-1)?.events.find((e) => e.type === 'result')?.result ?? null,
+    subagentToolInInit,
+    finalMessage: lastResult(turns.at(-1)?.events ?? [])?.result ?? null,
     changedFiles,
     dir: root,
   };
@@ -367,7 +379,7 @@ export function rejudge(name, root) {
     .sort((a, b) => parseInt(a.slice(5), 10) - parseInt(b.slice(5), 10))
     .map((f) => {
       const events = readFileSync(join(root, f), 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
-      const result = events.find((e) => e.type === 'result');
+      const result = lastResult(events);
       return { events, code: result ? 0 : 1 };
     });
   return summarize(name, scenario, root, turns);

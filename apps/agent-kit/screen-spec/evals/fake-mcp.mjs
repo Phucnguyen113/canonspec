@@ -14,10 +14,12 @@ const ITEM_TYPES = ['Icon', 'Text', 'Dropdown', 'Textbox', 'Button', 'Checkbox',
 const RETRY_RULE = 'If the transport fails after this call, the write may have already committed -- re-read with get_screen_spec before retrying, never retry blindly.';
 const LANG_NOTE = 'Every language this project writes in, all non-empty -- see list_projects for which those are.';
 
-// Applies RFC 6901 JSON-pointer patches ({ path, value }) to a clone; a path that does not resolve throws.
+// Applies RFC 6901 JSON-pointer patches ({ path, value }) to a clone; a path that does not resolve
+// throws. The final key must already exist too, so a typo cannot silently add a new property; pass
+// `add: true` on a patch that is meant to add one.
 export function applyFixturePatch(fixture, patches = []) {
   const out = structuredClone(fixture);
-  for (const { path, value } of patches) {
+  for (const { path, value, add = false } of patches) {
     if (typeof path !== 'string' || !path.startsWith('/')) throw new Error(`fixturePatch: path must be a JSON pointer starting with "/": ${path}`);
     const keys = path.slice(1).split('/').map((k) => k.replace(/~1/g, '/').replace(/~0/g, '~'));
     let node = out;
@@ -26,6 +28,7 @@ export function applyFixturePatch(fixture, patches = []) {
       node = node[k];
     }
     if (node === null || typeof node !== 'object') throw new Error(`fixturePatch: ${path} does not resolve`);
+    if (!add && !Object.hasOwn(node, keys.at(-1))) throw new Error(`fixturePatch: ${path} sets "${keys.at(-1)}", which does not exist (pass add: true to add it)`);
     node[keys.at(-1)] = value;
   }
   return out;
