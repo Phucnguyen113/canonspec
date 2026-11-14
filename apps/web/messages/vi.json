@@ -528,6 +528,7 @@
     "clearSelectionLabel": "Bỏ chọn",
     "bulkConfirmAnchorsButton": "Duyệt vị trí ({count})",
     "agentConfirmedTag": "Agent xác nhận",
+    "reviewNoteTag": "Ghi chú review",
     "agentReviewNoteTitle": "Ghi chú của reviewer",
     "acknowledgeButton": "Đã xem",
     "bulkAcknowledgeButton": "Đã xem ({count})",

@@ -528,6 +528,7 @@
     "clearSelectionLabel": "選択解除",
     "bulkConfirmAnchorsButton": "位置を確定（{count}）",
     "agentConfirmedTag": "エージェント確定",
+    "reviewNoteTag": "レビューメモ",
     "agentReviewNoteTitle": "レビュアーのメモ",
     "acknowledgeButton": "確認済み",
     "bulkAcknowledgeButton": "確認済みにする ({count})",

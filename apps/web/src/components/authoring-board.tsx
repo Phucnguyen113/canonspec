@@ -106,6 +106,7 @@ export type Labels = Record<
   | 'clearSelectionLabel'
   | 'bulkConfirmAnchorsButton'
   | 'agentConfirmedTag'
+  | 'reviewNoteTag'
   | 'agentReviewNoteTitle'
   | 'acknowledgeButton'
   | 'bulkAcknowledgeButton'
@@ -1353,7 +1354,10 @@ export function AuthoringBoard({
     // Only a Ready row can carry the flag. The tag toggles the reviewer's note; "Checked" needs
     // edit rights and a design, like the other anchor actions.
     const agentConfirmed = it.specScope !== 'screen' && it.anchorStatus === 'confirmed' && it.anchorConfirmedVia === 'agent';
-    const agentNoteOpen = agentConfirmed && openAgentNotes.has(it.id);
+    // After acknowledgement the flag is gone but the reviewer's note stays readable behind a
+    // neutral tag.
+    const keptNote = it.specScope !== 'screen' && it.anchorStatus === 'confirmed' && it.anchorConfirmedVia === 'human' && it.anchorReviewNote != null;
+    const agentNoteOpen = (agentConfirmed || keptNote) && openAgentNotes.has(it.id);
     const toggleAgentNote = () =>
       setOpenAgentNotes((prev) => {
         const next = new Set(prev);
@@ -1412,12 +1416,12 @@ export function AuthoringBoard({
           </span>
           <span className="tag tag-neutral shrink-0">{it.itemType}</span>
           <span className={`tag ${statusTag.cls} shrink-0`}>{statusTag.text}</span>
-          {agentConfirmed && (
+          {(agentConfirmed || keptNote) && (
             <span
               role="button"
               tabIndex={0}
               aria-expanded={agentNoteOpen}
-              data-testid="agent-confirmed-tag"
+              data-testid={agentConfirmed ? 'agent-confirmed-tag' : 'review-note-tag'}
               onClick={(e) => {
                 e.stopPropagation();
                 toggleAgentNote();
@@ -1428,9 +1432,9 @@ export function AuthoringBoard({
                 e.stopPropagation();
                 toggleAgentNote();
               }}
-              className="tag tag-warning shrink-0 cursor-pointer"
+              className={`tag ${agentConfirmed ? 'tag-warning' : 'tag-neutral'} shrink-0 cursor-pointer`}
             >
-              {labels.agentConfirmedTag}
+              {agentConfirmed ? labels.agentConfirmedTag : labels.reviewNoteTag}
             </span>
           )}
           {!completeness.isWritten ? (

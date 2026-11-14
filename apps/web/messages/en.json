@@ -528,6 +528,7 @@
     "clearSelectionLabel": "Clear",
     "bulkConfirmAnchorsButton": "Confirm anchors ({count})",
     "agentConfirmedTag": "Agent-confirmed",
+    "reviewNoteTag": "Review note",
     "agentReviewNoteTitle": "Reviewer's note",
     "acknowledgeButton": "Checked",
     "bulkAcknowledgeButton": "Mark checked ({count})",
