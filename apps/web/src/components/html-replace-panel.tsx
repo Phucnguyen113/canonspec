@@ -6,6 +6,7 @@ import { useLocale } from 'next-intl';
 import { HtmlWidthField, parseWidth, presetFor, type WidthLabels, type WidthPreset } from '@/components/html-width-field';
 import { formatMessage } from '@/lib/format-message';
 import { postDesignForm, uploadErrorText, type UploadLabels } from '@/lib/design-upload-client';
+import { summarizeReplace, type ReplaceReport } from '@/lib/html-replace-summary';
 
 export type ReplaceLabels = UploadLabels &
   WidthLabels & {
@@ -17,22 +18,27 @@ export type ReplaceLabels = UploadLabels &
     cancel: string;
     replacedLine: string; // "{labels}"
     createdLine: string; // "{labels}"
+    replacedDoneLine: string; // "{labels}"
+    createdDoneLine: string; // "{labels}"
     untouchedLine: string; // "{labels}"
     keptLine: string; // "{count}"
+    upgradedLine: string; // "{count}"
     staleLine: string; // "{count}"
+    rematchedLine: string; // "{count}"
+    anchoredLine: string; // "{count}"
     demotedHeading: string; // "{count}"
     demotedLine: string; // "{name}" / "{before}" / "{after}"
+    movedLine: string; // "{name}"
     demotedHint: string;
+    errorSourceChanged: string;
     nothingToReview: string;
     appliedHeading: string;
     warningsHeading: string;
   };
 
-type Item = { text: string | null; itemType: string };
-type Summary = {
+type Summary = ReplaceReport & {
   designs: { id: string; label: string; action: 'replaced' | 'created' }[];
   untouched: { id: string; label: string }[];
-  reconcile: { kept: string[]; stale: string[]; demoted: { nodeId: string; before: Item; after: Item }[] }[];
   names: Record<string, string>;
   warnings: string[];
   sourceHash?: string | null;
@@ -85,6 +91,9 @@ export function HtmlReplacePanel({
         setApplied(true);
         router.refresh();
       }
+    } else if (res.body?.code === 'source_changed') {
+      // The server's sentence tells an agent to call get_design_html; a person reloads instead.
+      setError(labels.errorSourceChanged);
     } else {
       // The server re-runs every check; its own explanation (with details, one per line) says what to fix.
       const details = Array.isArray(res.body?.details) ? (res.body.details as string[]) : [];
@@ -92,10 +101,7 @@ export function HtmlReplacePanel({
     }
   }
 
-  const reconcile = summary?.reconcile ?? [];
-  const kept = reconcile.reduce((n, r) => n + r.kept.length, 0);
-  const stale = reconcile.reduce((n, r) => n + r.stale.length, 0);
-  const demoted = reconcile.flatMap((r) => r.demoted);
+  const counts = summary ? summarizeReplace(summary) : null;
   const named = (action: 'replaced' | 'created') => summary?.designs.filter((d) => d.action === action).map((d) => d.label).join(', ') ?? '';
 
   return (
@@ -134,31 +140,37 @@ export function HtmlReplacePanel({
 
       <div aria-live="polite" className="flex flex-col gap-2">
         {error && <p className="whitespace-pre-line rounded-lg bg-danger-soft p-3 text-danger-text">{error}</p>}
-        {summary && (
+        {summary && counts && (
           <div className="flex flex-col gap-1">
             {applied && <p className="font-medium text-positive-text">{labels.appliedHeading}</p>}
-            {named('replaced') && <p>{formatMessage(labels.replacedLine, { labels: named('replaced') })}</p>}
-            {named('created') && <p>{formatMessage(labels.createdLine, { labels: named('created') })}</p>}
+            {named('replaced') && <p>{formatMessage(applied ? labels.replacedDoneLine : labels.replacedLine, { labels: named('replaced') })}</p>}
+            {named('created') && <p>{formatMessage(applied ? labels.createdDoneLine : labels.createdLine, { labels: named('created') })}</p>}
             {summary.untouched.length > 0 && (
               <p className="text-ink-muted">{formatMessage(labels.untouchedLine, { labels: summary.untouched.map((d) => d.label).join(', ') })}</p>
             )}
-            <p className="text-ink-muted">{formatMessage(labels.keptLine, { count: kept })}</p>
-            {stale > 0 && <p className="text-warning-text">{formatMessage(labels.staleLine, { count: stale })}</p>}
-            {demoted.length > 0 ? (
+            <p className="text-ink-muted">{formatMessage(labels.keptLine, { count: counts.kept })}</p>
+            {counts.upgradedConfirmed > 0 && <p className="text-ink-muted">{formatMessage(labels.upgradedLine, { count: counts.upgradedConfirmed })}</p>}
+            {counts.stale > 0 && <p className="text-warning-text">{formatMessage(labels.staleLine, { count: counts.stale })}</p>}
+            {counts.rematched > 0 && <p className="text-warning-text">{formatMessage(labels.rematchedLine, { count: counts.rematched })}</p>}
+            {counts.anchored > 0 && <p className="text-warning-text">{formatMessage(labels.anchoredLine, { count: counts.anchored })}</p>}
+            {counts.review.length > 0 && (
               <div className="rounded bg-warning-soft p-2 text-warning-text">
-                <p className="font-medium">{formatMessage(labels.demotedHeading, { count: demoted.length })}</p>
+                <p className="font-medium">{formatMessage(labels.demotedHeading, { count: counts.review.length })}</p>
                 <ul className="mt-1 list-disc pl-4">
-                  {demoted.map((d) => (
-                    <li key={d.nodeId}>
-                      {formatMessage(labels.demotedLine, { name: summary.names[d.nodeId] ?? d.nodeId, before: d.before.text ?? '—', after: d.after.text ?? '—' })}
-                    </li>
-                  ))}
+                  {counts.review.map((d) => {
+                    const name = summary.names[d.nodeId] ?? d.nodeId;
+                    return (
+                      <li key={d.nodeId}>
+                        {d.before !== undefined && d.after !== undefined
+                          ? formatMessage(labels.demotedLine, { name, before: d.before, after: d.after })
+                          : formatMessage(labels.movedLine, { name })}
+                      </li>
+                    );
+                  })}
                 </ul>
-                <p className="mt-1">{labels.demotedHint}</p>
               </div>
-            ) : (
-              <p className="text-ink-muted">{labels.nothingToReview}</p>
             )}
+            {counts.needsReview ? <p className="text-ink-muted">{labels.demotedHint}</p> : <p className="text-ink-muted">{labels.nothingToReview}</p>}
             {summary.warnings.length > 0 && (
               <div className="rounded bg-warning-soft p-2 text-warning-text">
                 <p className="font-medium">{labels.warningsHeading}</p>

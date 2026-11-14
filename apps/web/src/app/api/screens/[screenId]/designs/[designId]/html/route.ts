@@ -32,6 +32,9 @@ export async function GET(
         'Content-Type': 'text/html; charset=utf-8',
         'Content-Disposition': `attachment; filename="${name}.html"`,
         'X-Content-Type-Options': 'nosniff',
+        // The HTML is the author's: if a browser shows it instead of saving it, it runs sandboxed
+        // (opaque origin, no scripts), never as a page of this app.
+        'Content-Security-Policy': 'sandbox',
         'Cache-Control': 'private, no-cache',
       },
     });

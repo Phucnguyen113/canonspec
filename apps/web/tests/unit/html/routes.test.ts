@@ -434,7 +434,10 @@ describe('replace HTML designs', () => {
     const other = GOOD_HTML.replace('Home', 'Elsewhere').replace('Cart', 'Else');
     const res = await replaceHtml(formRequest({ file: htmlFile(other), width: '1440', dryRun: '1' }), params);
     expect(res.status).toBe(422);
-    expect((await res.json()).code).toBe('replace_no_match');
+    const body = await res.json();
+    expect(body.code).toBe('replace_no_match');
+    // The explanation is said once (the panel shows message, then details).
+    expect(body.details).toEqual([]);
     expect(renderState.calls).toBe(calls);
     expect(warn).toHaveBeenCalledWith('[html-design] rejected', expect.any(String));
   });
@@ -546,6 +549,8 @@ describe('GET designs/[designId]/html (download)', () => {
     expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8');
     expect(res.headers.get('content-disposition')).toBe('attachment; filename="Ad_CL_001.html"');
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    // Opened in place instead of saved, the author's HTML runs in an opaque origin, without scripts.
+    expect(res.headers.get('content-security-policy')).toBe('sandbox');
     expect(await res.text()).toBe(html);
   });
 

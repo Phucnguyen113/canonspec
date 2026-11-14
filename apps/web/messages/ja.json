@@ -410,14 +410,21 @@
       "cancel": "閉じる",
       "replacedLine": "置き換え: {labels}",
       "createdLine": "新規作成: {labels}",
+      "replacedDoneLine": "置き換え済み: {labels}",
+      "createdDoneLine": "新規作成済み: {labels}",
       "untouchedLine": "変更なし: {labels}",
       "keptLine": "{count}件は位置を維持",
+      "upgradedLine": "{count}件はdata-spec-idの要素に移動し、確認済みのまま",
       "staleLine": "{count}件は要素が見つからない(stale)",
+      "rematchedLine": "{count}件のstale項目が要素を再び見つけた(要確認)",
+      "anchoredLine": "{count}件の新しい項目をdata-spec-idで配置(要確認)",
       "demotedHeading": "{count}件が「確認待ち」に移動",
       "demotedLine": "{name}: 「{before}」→「{after}」",
-      "demotedHint": "curateページの「確認待ち」グループに表示されます。",
+      "movedLine": "{name}: data-spec-idの要素に移動",
+      "demotedHint": "curateページでこれらの項目を確認してください。",
       "nothingToReview": "確認が必要な項目はありません。",
-      "appliedHeading": "デザインを置き換えました。"
+      "appliedHeading": "デザインを置き換えました。",
+      "errorSourceChanged": "プレビュー中に他の人がこのデザインを置き換えました。ページを再読み込みしてやり直してください。"
     }
   },
   "CuratePage": {

@@ -45,9 +45,9 @@ export const POST = designUploadRoute('replaceHtmlDesigns', HTML_MAX_BYTES, asyn
       },
     });
     if (!dryRun) revalidatePath('/', 'layout');
-    // The demoted items by display name, so the summary needs no second request.
-    const demotedIds = result.reconcile.flatMap((r) => r.demoted.map((d) => d.nodeId));
-    const nodes = demotedIds.length === 0 ? [] : await prisma.node.findMany({ where: { id: { in: demotedIds } }, select: { id: true, itemName: true } });
+    // The items the summary lists by name (demoted, upgraded), so it needs no second request.
+    const listedIds = result.reconcile.flatMap((r) => [...r.demoted.map((d) => d.nodeId), ...r.upgraded.map((u) => u.nodeId)]);
+    const nodes = listedIds.length === 0 ? [] : await prisma.node.findMany({ where: { id: { in: listedIds } }, select: { id: true, itemName: true } });
     const names = Object.fromEntries(nodes.map((n) => [n.id, displayName(n.itemName, locale) ?? n.id]));
     return Response.json({ ...result, names });
   } catch (error) {

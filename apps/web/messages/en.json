@@ -410,14 +410,21 @@
       "cancel": "Close",
       "replacedLine": "Will replace: {labels}",
       "createdLine": "Will create: {labels}",
+      "replacedDoneLine": "Replaced: {labels}",
+      "createdDoneLine": "Created: {labels}",
       "untouchedLine": "Unchanged: {labels}",
       "keptLine": "{count} item(s) keep their position",
+      "upgradedLine": "{count} item(s) moved to their data-spec-id element and stay confirmed",
       "staleLine": "{count} item(s) lost their element (stale)",
+      "rematchedLine": "{count} stale item(s) found their element again (needs review)",
+      "anchoredLine": "{count} new item(s) anchored from data-spec-id (needs review)",
       "demotedHeading": "{count} item(s) move to \"Needs review\"",
       "demotedLine": "{name}: \"{before}\" → \"{after}\"",
-      "demotedHint": "They appear under \"Needs review\" on the curate page.",
+      "movedLine": "{name}: moved to its data-spec-id element",
+      "demotedHint": "Check these items on the curate page.",
       "nothingToReview": "Nothing needs review.",
-      "appliedHeading": "Design replaced."
+      "appliedHeading": "Design replaced.",
+      "errorSourceChanged": "Someone replaced this design while you were previewing. Reload the page and try again."
     }
   },
   "CuratePage": {

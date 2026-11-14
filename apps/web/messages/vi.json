@@ -410,14 +410,21 @@
       "cancel": "Đóng",
       "replacedLine": "Sẽ thay: {labels}",
       "createdLine": "Sẽ tạo mới: {labels}",
+      "replacedDoneLine": "Đã thay: {labels}",
+      "createdDoneLine": "Đã tạo mới: {labels}",
       "untouchedLine": "Không đổi: {labels}",
       "keptLine": "{count} mục giữ nguyên vị trí",
+      "upgradedLine": "{count} mục chuyển sang phần tử có data-spec-id và vẫn đã xác nhận",
       "staleLine": "{count} mục mất phần tử (stale)",
+      "rematchedLine": "{count} mục stale tìm lại được phần tử (cần xem lại)",
+      "anchoredLine": "{count} mục mới được gán theo data-spec-id (cần xem lại)",
       "demotedHeading": "{count} mục chuyển sang \"Cần xem lại\"",
       "demotedLine": "{name}: \"{before}\" → \"{after}\"",
-      "demotedHint": "Các mục này nằm ở nhóm \"Cần xem lại\" trong trang curate.",
+      "movedLine": "{name}: chuyển sang phần tử có data-spec-id",
+      "demotedHint": "Xem lại các mục này trong trang curate.",
       "nothingToReview": "Không có mục nào cần xem lại.",
-      "appliedHeading": "Đã thay design."
+      "appliedHeading": "Đã thay design.",
+      "errorSourceChanged": "Có người đã thay design này trong lúc bạn xem trước. Tải lại trang rồi thử lại."
     }
   },
   "CuratePage": {
