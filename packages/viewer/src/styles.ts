@@ -673,6 +673,7 @@ export const CSS = `
 .sv-row .sv-unspecified { color: var(--sv-ink-faint); font-style: italic; }
 
 .sv-logic { border: 1px solid var(--sv-line); border-radius: 6px; margin: 0 0 12px; background: var(--sv-surface); }
+.sv-no-design { margin: 0; padding: 24px 12px; color: var(--sv-ink-muted); text-align: center; }
 .sv-logic-toggle {
   display: block; width: 100%; text-align: left; padding: 8px 12px; font-size: 13px;
   font-weight: 600; color: var(--sv-ink); background: none; border: 0; cursor: pointer;
