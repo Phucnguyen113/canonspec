@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { readFileSync, writeFileSync, mkdirSync, chmodSync, linkSync, unlinkSync, renameSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, chmodSync, linkSync, unlinkSync, renameSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -62,6 +62,13 @@ export function parseProcStatStartTime(stat) {
 }
 
 const readText = (file) => readFileSync(file, 'utf8');
+const readTextOrNull = (file) => {
+  try {
+    return readText(file);
+  } catch {
+    return null;
+  }
+};
 
 /**
  * What tells this process apart from a later one that gets the same pid, as `<scheme>:<value>`,
@@ -110,6 +117,24 @@ function holderAlive(holder) {
   return now === holder.identity;
 }
 
+// How long a lock that names no pid is given before it counts as junk. Every lock is complete
+// when it appears (see acquireLock), so this is only caution; such a file comes from a power loss
+// or a hand edit, and is far older by the time anyone looks.
+const UNREADABLE_LOCK_STALE_MS = 10_000;
+
+// A lock file that exists but names no pid: { text, stale }, or null when there is none (or it
+// names a pid).
+function unreadableLock(file) {
+  try {
+    const { mtimeMs } = statSync(file);
+    const text = readFileSync(file, 'utf8');
+    if (readHolder(file) !== null) return null;
+    return { text, stale: Date.now() - mtimeMs > UNREADABLE_LOCK_STALE_MS };
+  } catch {
+    return null;
+  }
+}
+
 /** The pid of the live process holding launcher.lock, or null when the lock is free or stale. */
 export function liveLockHolder(paths) {
   const holder = readHolder(paths.lockFile);
@@ -122,7 +147,8 @@ export function liveLockHolder(paths) {
  * The lock holds this process's pid and identity (processIdentity), and never exists without
  * them: they are written to a private file first, which is then hard-linked into place (link
  * fails when the name exists). A lock is stale when its process is gone, or when its pid now
- * belongs to a process with another identity. Only one process at a time may remove a stale lock:
+ * belongs to a process with another identity, or when it names no pid at all and is more than a
+ * few seconds old (emptied by a power loss). Only one process at a time may remove a stale lock:
  * the one whose link creates the takeover marker for that pid. It removes the lock only if it
  * still reads the same, so a lock taken since is never removed.
  */
@@ -149,9 +175,13 @@ export function acquireLock(paths) {
       } catch (err) {
         if (err.code !== 'EEXIST') throw err;
       }
-      const holder = readHolder(paths.lockFile);
-      if (holder === null) continue; // vanished since the link failed
-      if (holderAlive(holder)) return null;
+      let holder = readHolder(paths.lockFile);
+      if (holder === null) {
+        const junk = unreadableLock(paths.lockFile);
+        if (junk === null) continue; // vanished since the link failed
+        if (!junk.stale) return null;
+        holder = { pid: 'unreadable', text: junk.text };
+      } else if (holderAlive(holder)) return null;
       const marker = `${paths.lockFile}.takeover-${holder.pid}`;
       try {
         linkSync(mine, marker);
@@ -166,7 +196,7 @@ export function acquireLock(paths) {
         continue;
       }
       try {
-        if (readHolder(paths.lockFile)?.text === holder.text) unlinkSync(paths.lockFile);
+        if (readTextOrNull(paths.lockFile) === holder.text) unlinkSync(paths.lockFile);
       } finally {
         try {
           unlinkSync(marker);

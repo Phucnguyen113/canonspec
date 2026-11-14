@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -41,6 +41,28 @@ test('a lock held by a dead pid is taken over', () => {
   const paths = homePaths(tmpHome());
   writeFileSync(paths.lockFile, '999999');
   assert.ok(acquireLock(paths));
+});
+
+// A power loss can leave launcher.lock empty. Every lock is complete when it appears (a hard link
+// of a fully written file), so one that names no pid and is not brand new is junk.
+for (const [label, content] of [['empty', ''], ['unparseable', 'garbage\n']]) {
+  test(`an old ${label} lock is taken over`, () => {
+    const paths = homePaths(tmpHome());
+    writeFileSync(paths.lockFile, content);
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(paths.lockFile, old, old);
+    const lock = acquireLock(paths);
+    assert.ok(lock);
+    assert.equal(liveLockHolder(paths), process.pid);
+    lock.release();
+  });
+}
+
+test('a brand-new unparseable lock is left alone', () => {
+  const paths = homePaths(tmpHome());
+  writeFileSync(paths.lockFile, '');
+  assert.equal(acquireLock(paths), null);
+  assert.equal(readFileSync(paths.lockFile, 'utf8'), '');
 });
 
 // Several processes call acquireLock at the same instant, against no lock and against a stale one.
