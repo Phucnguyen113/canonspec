@@ -1271,6 +1271,8 @@
       "errorRetry": "リクエストが多すぎます。{seconds} 秒後にもう一度お試しください。",
       "errorRendererUnavailable": "デザインのレンダラーが利用できません。後でもう一度お試しください。",
       "errorRendererBusy": "デザインのレンダラーが混み合っています。少し待ってからお試しください。",
+      "errorRendererDownloading": "デザインのレンダラーをダウンロード中です（初回のみ）。数分後にもう一度お試しください。",
+      "errorRendererFailed": "デザインのレンダラーをダウンロードできませんでした。\"screen-spec logs\" で原因を確認してください。次回の起動時に再試行されます。",
       "errorTooLarge": "ファイルが大きすぎます。",
       "errorGeneric": "問題が発生しました。もう一度お試しください。"
     }

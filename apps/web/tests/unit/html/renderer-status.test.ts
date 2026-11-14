@@ -5,6 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readRendererStatus } from '@/lib/design-ingest/html/config';
+import { IngestError } from '@/lib/design-ingest/errors';
+import { ingestErrorMessage, shownMessage } from '@/lib/design-ingest/html/ingest-messages';
+import { errorResponse } from '@/lib/design-ingest/web-route';
+import { uploadErrorText } from '@/lib/design-upload-client';
 import { renderHtmlSections } from '@/lib/design-ingest/html/render';
 
 const UNREACHABLE = 'ws://127.0.0.1:1';
@@ -72,5 +76,57 @@ describe('renderer_unavailable message', () => {
     expect((await renderError()).message).toBe(DEFAULT_MESSAGE);
     delete process.env.RENDERER_STATUS_FILE;
     expect((await renderError()).message).toBe(DEFAULT_MESSAGE);
+  });
+});
+
+describe('what callers show for an unreachable renderer', () => {
+  async function thrown() {
+    try {
+      await renderHtmlSections('<p>x</p>', [{ index: null, label: 'A', width: 800 }], { wsUrl: UNREACHABLE });
+    } catch (error) {
+      return error as IngestError;
+    }
+    throw new Error('render did not fail');
+  }
+  const labels = {
+    errorLocked: 'locked',
+    errorRetry: 'retry',
+    errorRendererUnavailable: 'UI-UNAVAILABLE',
+    errorRendererBusy: 'UI-BUSY',
+    errorRendererDownloading: 'UI-DOWNLOADING',
+    errorRendererFailed: 'UI-FAILED',
+    errorTooLarge: 'large',
+    errorGeneric: 'generic',
+  };
+  const uiText = async () => {
+    const res = errorResponse(await thrown())!;
+    return uploadErrorText({ status: res.status, body: await res.json() }, labels, (t) => t);
+  };
+
+  it('MCP tool and web route text: downloading', async () => {
+    status('downloading\n');
+    const error = await thrown();
+    expect(ingestErrorMessage(error)).toContain('still downloading');
+    expect(shownMessage(error)).toContain('still downloading');
+    expect(((await errorResponse(error)!.json()) as { message: string }).message).toContain('still downloading');
+  });
+  it('MCP tool and web route text: failed', async () => {
+    status('failed\n');
+    const error = await thrown();
+    expect(ingestErrorMessage(error)).toContain('screen-spec logs');
+    expect(((await errorResponse(error)!.json()) as { message: string }).message).toContain('screen-spec logs');
+  });
+  it('unchanged when the env is unset or ready', async () => {
+    delete process.env.RENDERER_STATUS_FILE;
+    expect(ingestErrorMessage(await thrown())).toBe('The design renderer is unavailable. Try again later.');
+    expect(await uiText()).toBe('UI-UNAVAILABLE');
+    status('ready\n');
+    expect(ingestErrorMessage(await thrown())).toBe('The design renderer is unavailable. Try again later.');
+  });
+  it('web UI uses its localized labels', async () => {
+    status('downloading\n');
+    expect(await uiText()).toBe('UI-DOWNLOADING');
+    status('failed\n');
+    expect(await uiText()).toBe('UI-FAILED');
   });
 });

@@ -1271,6 +1271,8 @@
       "errorRetry": "Too many requests. Try again in {seconds} seconds.",
       "errorRendererUnavailable": "The design renderer is unavailable. Try again later.",
       "errorRendererBusy": "The design renderer is busy. Try again in a moment.",
+      "errorRendererDownloading": "The design renderer is still downloading (first run). Try again in a few minutes.",
+      "errorRendererFailed": "The design renderer could not be downloaded. Run \"screen-spec logs\" to see why; it retries on the next start.",
       "errorTooLarge": "The file is too large.",
       "errorGeneric": "Something went wrong. Try again."
     }

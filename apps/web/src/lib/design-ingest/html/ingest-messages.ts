@@ -3,6 +3,7 @@
 // the server log only. Shared by the web routes (web-route.ts) and the MCP tool.
 import 'server-only';
 import type { IngestError, IngestErrorCode } from '../errors';
+import { RENDERER_DOWNLOADING_MESSAGE, RENDERER_FAILED_MESSAGE } from './config';
 
 const RENDERER_MESSAGES: Partial<Record<IngestErrorCode, string>> = {
   renderer_unavailable: 'The design renderer is unavailable. Try again later.',
@@ -10,8 +11,18 @@ const RENDERER_MESSAGES: Partial<Record<IngestErrorCode, string>> = {
   render_timeout: 'Rendering the file took too long. Simplify it and try again.',
 };
 
+/** The packaged CLI's renderer download state, when that is why the renderer cannot be reached:
+ * these two sentences carry no internals, so they are shown as they are. */
+export function rendererDownloadReason(error: IngestError): 'downloading' | 'failed' | null {
+  if (error.code !== 'renderer_unavailable') return null;
+  if (error.message === RENDERER_DOWNLOADING_MESSAGE) return 'downloading';
+  if (error.message === RENDERER_FAILED_MESSAGE) return 'failed';
+  return null;
+}
+
 /** The message to show for `error`; logs the original server-side when it is replaced. */
 export function ingestErrorMessage(error: IngestError): string {
+  if (rendererDownloadReason(error)) return error.message;
   const fixed = RENDERER_MESSAGES[error.code];
   if (!fixed) return error.message;
   console.error(`[html-design] ${error.code}: ${error.message}`, error.details ?? []);
@@ -20,6 +31,7 @@ export function ingestErrorMessage(error: IngestError): string {
 
 /** ingestErrorMessage without the server log (for a second use of the same error). */
 export function shownMessage(error: IngestError): string {
+  if (rendererDownloadReason(error)) return error.message;
   return RENDERER_MESSAGES[error.code] ?? error.message;
 }
 

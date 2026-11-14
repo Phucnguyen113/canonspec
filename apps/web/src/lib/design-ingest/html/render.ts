@@ -38,7 +38,7 @@ import { chromium, type Browser, type BrowserContext, type CDPSession, type Page
 import type { HtmlRawElement, HtmlRect } from '@screen-spec/shared';
 import { IngestError } from '../errors';
 import { COLLECTOR_SOURCE, type CollectInput } from './collect';
-import { htmlDesignConfig, readRendererStatus } from './config';
+import { htmlDesignConfig, readRendererStatus, RENDERER_DOWNLOADING_MESSAGE, RENDERER_FAILED_MESSAGE } from './config';
 import { buildCsp, injectCsp } from './csp';
 import { FetchRefused, fetchAllowed } from './fetch-allowed';
 import { FetchBudget } from './fetch-budget';
@@ -62,9 +62,9 @@ import { TRIPWIRE_INIT_SOURCE, TRIPWIRE_INSTALLED } from './tripwire-script';
 function rendererUnavailableMessage(): string {
   switch (readRendererStatus()) {
     case 'downloading':
-      return 'The design renderer is still downloading (first run). Try again in a few minutes.';
+      return RENDERER_DOWNLOADING_MESSAGE;
     case 'failed':
-      return 'The design renderer could not be downloaded. Run "screen-spec logs" to see why; it retries on the next start.';
+      return RENDERER_FAILED_MESSAGE;
     default:
       return 'The design renderer is not available. Try again later.';
   }

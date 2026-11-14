@@ -14,7 +14,7 @@ import { RateLimitedError } from '@/lib/rate-limit';
 import { SCREEN_LOCKED_MESSAGE, ScreenLockedError } from '@/lib/screen-editable';
 import { prisma } from '@/lib/prisma';
 import { logHtmlRejection } from './html/audit';
-import { hasFixedMessage, ingestErrorMessage, shownMessage } from './html/ingest-messages';
+import { hasFixedMessage, ingestErrorMessage, rendererDownloadReason, shownMessage } from './html/ingest-messages';
 import { withUsage } from '@/lib/usage/with-usage';
 import { IngestError, type IngestErrorCode } from './errors';
 
@@ -65,7 +65,10 @@ export function errorResponse(error: unknown): Response | null {
   if (error instanceof IngestError) {
     const status = STATUS[error.code];
     const message = ingestErrorMessage(error);
-    if (hasFixedMessage(error.code)) return jsonError(status, { code: error.code, message });
+    if (hasFixedMessage(error.code)) {
+      const rendererReason = rendererDownloadReason(error);
+      return jsonError(status, rendererReason ? { code: error.code, message, rendererReason } : { code: error.code, message });
+    }
     return jsonError(status, { code: error.code, message, details: error.details ?? [] });
   }
   if (error instanceof ScreenLockedError) return jsonError(409, { code: 'screen_locked', message: SCREEN_LOCKED_MESSAGE });
