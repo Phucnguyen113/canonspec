@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 const { prisma } = await import('@/lib/prisma');
 const { createDesignFromHtmlTool, replaceDesignHtmlTool, previewDesignHtmlTool } = await import('@/lib/mcp/design-tools');
+const { checkLimits, resetRateLimits } = await import('@/lib/rate-limit');
 const { createTestProject, createTestScreen, createTestUser, actorFor } = await import('../unit/support/fixtures');
 const { resetUnitTestDb } = await import('../unit/support/reset-db');
 
@@ -21,6 +22,7 @@ afterAll(async () => {
   await rm(uploads, { recursive: true, force: true });
 });
 beforeEach(async () => {
+  resetRateLimits();
   await resetUnitTestDb();
 });
 
@@ -149,5 +151,20 @@ describe('replace_design_html and preview_design_html (real renderer)', () => {
     expect(res.isError).toBeFalsy();
     expect(res.content.map((c) => c.type)).toEqual(['text']);
     expect((res.structuredContent as { imagesOmitted: string[] }).imagesOmitted).toEqual(['Home', 'Second']);
+  });
+
+  it('preview (create mode) and replace are charged to html_render', async () => {
+    const { actor, screen, node } = await setup();
+    const created = await createDesignFromHtmlTool(actor, { screenId: screen.id, html: page(node.id, 20) });
+    expect(created.isError).toBeFalsy();
+    while (checkLimits(actor.id, ['html_render'], { alwaysEnforce: true }).allowed);
+
+    const preview = await previewDesignHtmlTool(actor, { screenId: screen.id, html: page(node.id, 20) });
+    expect(preview.isError).toBe(true);
+    expect((preview.content[0] as { text: string }).text).toContain('rate limited');
+
+    const replace = await replaceDesignHtmlTool(actor, { screenId: screen.id, html: page(node.id, 200) });
+    expect(replace.isError).toBe(true);
+    expect((replace.content[0] as { text: string }).text).toContain('rate limited');
   });
 });

@@ -236,7 +236,7 @@ The `draft_acceptance_criteria` prompt (argument: `screen`) walks the model thro
 
 ## Tools Reference
 
-The MCP endpoint exposes 16 read tools and 25 write tools. All IDs are opaque strings — never assume a format or construct them yourself. Always obtain IDs from a prior tool call.
+The MCP endpoint exposes 18 read tools and 26 write tools. All IDs are opaque strings — never assume a format or construct them yourself. Always obtain IDs from a prior tool call.
 
 ### `list_projects()`
 
@@ -436,6 +436,39 @@ get_design_image({ designDbId })                    # measure pixels, divide by 
   → anchor_spec_item({ ..., bbox })                 # only once it looks right
   → get_design_image_annotated({ designDbId, highlightNodeIds: [nodeId] })   # confirm what landed
 ```
+
+### `get_design_html(designId)`
+
+Reads back the exact HTML an HTML design was rendered from (the file that was uploaded or pushed, byte for byte).
+
+**Parameters:**
+- `designId` (string, required): From `get_screen_spec().designs[].id`
+
+**Response:** `{ html, sourceHash, designs }`. `sourceHash` (64 hex) is what you pass as `expectedSourceHash` to `replace_design_html`. One file can back several designs: `designs` lists every design on the screen made from the same file (`id`, `label`), in order.
+
+Business failures: `unknown design id`, a design that is not an HTML design (Figma and image designs have no HTML), or a file missing on disk. Any role on the project may read it.
+
+### `replace_design_html(screenId, html, width?, sections?, expectedSourceHash?, map?)`
+
+Replaces existing HTML designs with a new version of their file, in place: same design id, label and order, new image, size, source and candidates. Needs the project `editor` role, is refused on an `approved` screen, is all or nothing, and renders count against the `html_render` rate limit. Use it only after the developer approved the new version; never delete and re-create a design instead.
+
+**Parameters:** `screenId`, `html`, `width?` and `sections?` as in `create_design_from_html`, plus:
+- `expectedSourceHash` (64 hex, optional): the `sourceHash` from `get_design_html`. If a design to replace no longer has it, the call is refused.
+- `map` (object, optional): `{ "<section label>": "<design id>" }`, which design each section replaces. Wins over label matching.
+
+**Response:** `{ designs, untouched, reconcile, anchoring, newFingerprint, warnings }`.
+- `designs[]`: `id`, `label`, `action` (`replaced` | `created`), `width`, `height`, `candidateCount`. A section matching no design becomes a new one.
+- `untouched[]`: HTML designs the file does not mention (`id`, `label`).
+- `reconcile[]`, per replaced design: `kept`, `demoted` (each with `before` and `after` text and item type), `stale`, `rematched`, `upgraded`, all as node ids.
+- `anchoring`: items anchored from `data-spec-id`, and those skipped with a reason. `newFingerprint` chains into your next write.
+
+If nothing matches, the error lists the screen's HTML designs and suggests `map` or `create_design_from_html`. After a transport failure, read the screen again (`get_screen_spec`, `get_design_html`) before calling again.
+
+### `preview_design_html(screenId, html, width?, sections?, mode?, expectedSourceHash?, map?)`
+
+Renders HTML as `create_design_from_html` (`mode: "create"`, default) or `replace_design_html` (`mode: "replace"`) would, and writes nothing. Needs the project `editor` role (it costs a render, charged to `html_render`); refused on an `approved` screen. `expectedSourceHash` and `map` apply only with `mode: "replace"`.
+
+**Response:** a JSON text part, then one image per section (long edge up to 1568px) each followed by a text part with its pixel size. The JSON has `mode`, `designs` (per section: `label`, `action`, `width`, `height`, `candidateCount`; a section that would become a new design has no `id`, name it by `label`), `anchoring` (`designLabel` instead of `designId` for new designs), `warnings`, `imagesOmitted` and, in replace mode, `reconcile` and `untouched`. Images are capped at 4MB in total: sections past it are listed in `imagesOmitted`.
 
 ### `list_node_comments(screenDbId?, nodeId?)`
 

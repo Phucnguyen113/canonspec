@@ -38,6 +38,7 @@ test('tools/list: both tools are registered and teach data-spec-id and expectedS
     expect(tool, name).toBeTruthy();
     expect(tool?.description, name).toContain('data-spec-id');
   }
+  expect(tools.find((t) => t.name === 'create_design_from_html')?.description).toContain('`data-spec-id="<spec item id>"` anchors that spec item to the element (suggested');
   for (const name of TOOLS) {
     expect(tools.find((t) => t.name === name)?.description, name).toContain('expectedSourceHash');
   }

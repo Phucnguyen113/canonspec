@@ -109,7 +109,7 @@ function scan(): { actions: number; tools: number; unguarded: string[] } {
   }
 
   // MCP tools: each `server.registerTool('name'` chunk across the eight registrar files.
-  // The html tools' bodies (createDesignFromHtmlTool, replaceDesignHtmlTool, previewDesignHtmlTool) live beside its registration and runs mcpAuthorize first.
+  // The html tools' bodies (createDesignFromHtmlTool, replaceDesignHtmlTool, previewDesignHtmlTool) live beside their registrations and run mcpAuthorize first.
   const mcp = ['lib/mcp/tools.ts', 'lib/mcp/write-tools.ts', 'lib/mcp/search-tools.ts', 'lib/mcp/related-tools.ts', 'lib/mcp/narrative-tools.ts', 'lib/mcp/ac-tools.ts', 'lib/mcp/diff-tools.ts', 'lib/mcp/design-tools.ts'].map(read).join('\n');
   for (const chunk of mcp.split(/(?=server\.registerTool\()/).slice(1)) {
     const name = /server\.registerTool\(\s*'([a-z0-9_]+)'/.exec(chunk)![1];

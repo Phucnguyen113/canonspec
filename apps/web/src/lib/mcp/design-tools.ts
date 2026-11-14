@@ -299,7 +299,7 @@ function describeTool(): string {
     'Creates designs on a screen from an HTML file you generated: the app renders it and extracts its elements as anchor candidates, like an uploaded design. ' +
     'One file can give many designs: mark each with `data-design="Label"` (optional `data-width="1024"` for that design\'s viewport width); with none, the whole page becomes one design. ' +
     'Pass `sections` (labels, matched exactly) to create only some of them; omit it for all. ' +
-    'Hints on elements: `data-spec-name="Name"` names the candidate, `data-spec-type="<type>"` sets its type (' + ITEM_TYPES.join(', ') + '), `data-spec-ignore` leaves it and its children out. ' +
+    'Hints on elements: `data-spec-id="<spec item id>"` anchors that spec item to the element (suggested, for a human to confirm) -- put it on every element that is a spec item; `data-spec-name="Name"` names the candidate, `data-spec-type="<type>"` sets its type (' + ITEM_TYPES.join(', ') + '), `data-spec-ignore` leaves it and its children out. ' +
     'Static HTML only: no fetch/XHR/WebSocket/iframe/form action/eval or other script APIs (inline scripts that only shape the page are fine). ' +
     "Don't call history.pushState or change location.hash: any navigation aborts the render. " +
     `External resources (scripts, styles, fonts, images) only over https from: ${hosts}; inline data: images are fine. ` +
