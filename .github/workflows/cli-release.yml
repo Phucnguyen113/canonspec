@@ -1,0 +1,110 @@
+name: CLI release
+
+# Builds the screen-spec npm package, smoke-tests the packed tarball on four
+# platforms, then publishes it. Needs repository secret NPM_TOKEN. If it is
+# missing the workflow fails before building or publishing anything.
+
+on:
+  push:
+    tags: ['cli-v*']
+
+permissions:
+  contents: read
+  id-token: write # npm --provenance
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check publish settings
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "::error::Set repository secret NPM_TOKEN before releasing the CLI. Nothing was published."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm --filter screen-spec build
+
+      - name: Pack
+        working-directory: apps/cli
+        run: npm pack --pack-destination "$RUNNER_TEMP/pack"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screen-spec-tarball
+          path: ${{ runner.temp }}/pack/screen-spec-*.tgz
+          if-no-files-found: error
+
+  smoke:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-13, ubuntu-24.04, ubuntu-24.04-arm] # arm64, x64, x64, arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      # Only the smoke script is taken from the repo; the package under test is the tarball.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: apps/cli/scripts/smoke.mjs
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: screen-spec-tarball
+          path: ${{ runner.temp }}/pack
+
+      - name: Smoke test the packed tarball
+        shell: bash
+        run: node apps/cli/scripts/smoke.mjs "$(ls "$RUNNER_TEMP"/pack/screen-spec-*.tgz)"
+
+  publish:
+    needs: smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check publish settings
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "::error::Set repository secret NPM_TOKEN before releasing the CLI. Nothing was published."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: screen-spec-tarball
+          path: ${{ runner.temp }}/pack
+
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        shell: bash
+        run: npm publish "$(ls "$RUNNER_TEMP"/pack/screen-spec-*.tgz)" --provenance --access public
