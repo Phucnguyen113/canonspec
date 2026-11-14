@@ -14,6 +14,23 @@ const ITEM_TYPES = ['Icon', 'Text', 'Dropdown', 'Textbox', 'Button', 'Checkbox',
 const RETRY_RULE = 'If the transport fails after this call, the write may have already committed -- re-read with get_screen_spec before retrying, never retry blindly.';
 const LANG_NOTE = 'Every language this project writes in, all non-empty -- see list_projects for which those are.';
 
+// Applies RFC 6901 JSON-pointer patches ({ path, value }) to a clone; a path that does not resolve throws.
+export function applyFixturePatch(fixture, patches = []) {
+  const out = structuredClone(fixture);
+  for (const { path, value } of patches) {
+    if (typeof path !== 'string' || !path.startsWith('/')) throw new Error(`fixturePatch: path must be a JSON pointer starting with "/": ${path}`);
+    const keys = path.slice(1).split('/').map((k) => k.replace(/~1/g, '/').replace(/~0/g, '~'));
+    let node = out;
+    for (const k of keys.slice(0, -1)) {
+      if (node === null || typeof node !== 'object' || !(k in node)) throw new Error(`fixturePatch: ${path} does not resolve (at "${k}")`);
+      node = node[k];
+    }
+    if (node === null || typeof node !== 'object') throw new Error(`fixturePatch: ${path} does not resolve`);
+    node[keys.at(-1)] = value;
+  }
+  return out;
+}
+
 export function loadFixture(file = DEFAULT_FIXTURE) {
   return JSON.parse(readFileSync(file, 'utf8'));
 }
@@ -167,6 +184,35 @@ const TOOLS = [
       expectedFingerprint: fingerprint,
     }, ['nodeId', 'designDbId', 'bbox', 'expectedFingerprint']),
   },
+  {
+    name: 'get_design_image_annotated',
+    description: 'Returns the design image with numbered boxes drawn over the anchored spec items, so a reviewer can check by eye that each box sits on the element its item describes. `highlightNodeIds` limits the boxes to those items; `previewBbox` is a normalised region to preview before anchoring. (This fake has no images: it returns one text line per anchor naming the design element the anchor points at.)',
+    inputSchema: obj({
+      designDbId: id('A design id from get_screen_spec designs[].id.'),
+      highlightNodeIds: { type: 'array', items: { type: 'string' }, description: 'Draw only these spec items.' },
+      previewBbox: bbox,
+    }, ['designDbId']),
+  },
+  {
+    name: 'unanchor_spec_item',
+    description: 'Detaches a spec item from its design region entirely -- nulls bbox, designId, and the Figma link together; anchorStatus becomes "none". The item keeps its logic/spec content, it just becomes unanchored -- it stays a design item; this does NOT make it business logic. Requires `expectedFingerprint`. ' + RETRY_RULE,
+    inputSchema: obj({ nodeId: id("A node id from get_screen_spec's items[].id."), expectedFingerprint: fingerprint }, ['nodeId', 'expectedFingerprint']),
+  },
+  {
+    name: 'confirm_anchors',
+    description: 'Moves "suggested" anchors to "confirmed", recorded as confirmed by an agent. Call it ONLY after a reviewer in a fresh context (a subagent that did not place the anchors) has read get_design_image_annotated and the spec and judged each box correct. `reviewNote` is that reviewer\'s account: the rounds run, the issues found, the fixes made, and that the final round came back clean. All-or-nothing: if any id is not a suggested anchor on this screen the whole batch is refused. Refused on a screen that is not in draft, and in a project whose setting only lets people confirm anchors (get_project_overview shows `allowAgentAnchorConfirm`). A person can still accept or reject the confirmation in the UI. Requires `expectedFingerprint`. ' + RETRY_RULE,
+    inputSchema: obj({
+      screenDbId: id('A screen id from list_screens[].id.'),
+      nodeIds: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, maxItems: 200, description: 'Node ids of suggested anchors on this screen.' },
+      reviewNote: { type: 'string', minLength: 1, maxLength: 4000, description: "The fresh-context reviewer's account." },
+      expectedFingerprint: fingerprint,
+    }, ['screenDbId', 'nodeIds', 'reviewNote', 'expectedFingerprint']),
+  },
+  {
+    name: 'get_project_overview',
+    description: 'Returns what the product is for, who uses it (actors) and which business flows exist, plus the project setting `allowAgentAnchorConfirm`: when false, only people may confirm anchors. (This fake returns the setting only.)',
+    inputSchema: obj({ projectId: id('A project id from list_projects[].id.') }, ['projectId']),
+  },
 ];
 
 export const TOOL_NAMES = TOOLS.map((t) => t.name);
@@ -177,9 +223,9 @@ function createState(fixture) {
   const state = structuredClone(fixture);
   state.comments ??= [];
   state.acceptanceCriteria ??= {};
-  state.candidates = {};
+  state.candidates ??= {}; // fixture.candidates pre-seeds pools, standing in for an earlier create_design_from_html
   state.seq = 0;
-  for (const s of state.screens) s.version = 1;
+  for (const s of state.screens) s.version ??= 1;
   return state;
 }
 
@@ -504,6 +550,65 @@ function makeHandlers(state) {
       Object.assign(item, { designId: designDbId, bbox: box, anchorStatus: 'suggested' });
       if (figmaNodeId) item.figmaNodeId = figmaNodeId;
       return ok({ nodeId, newFingerprint: bump(s) });
+    },
+
+    get_design_image_annotated: ({ designDbId, highlightNodeIds }) => {
+      const s = state.screens.find((x) => x.designs.some((d) => d.id === designDbId));
+      if (!s) return err('unknown design id');
+      const pool = state.candidates[designDbId] ?? [];
+      const onDesign = s.items.filter((i) => i.designId === designDbId && i.anchorStatus && i.anchorStatus !== 'none');
+      const shown = highlightNodeIds?.length ? onDesign.filter((i) => highlightNodeIds.includes(i.id)) : onDesign;
+      const lines = [`Annotated design ${designDbId} (text rendering, no image): ${shown.length} anchored item(s).`];
+      for (const i of shown) {
+        const c = i.figmaNodeId ? pool.find((x) => x.figmaNodeId === i.figmaNodeId) : null;
+        const target = c ? `element ${c.figmaNodeId} "${c.figmaName}" (${c.itemType})` : i.figmaNodeId ? `element ${i.figmaNodeId} (not in the pool)` : 'a hand-drawn box';
+        lines.push(`#${i.badge} "${i.name}" (${i.itemType}, ${i.anchorStatus}) → ${target}`);
+      }
+      const taken = new Set(onDesign.map((i) => i.figmaNodeId).filter(Boolean));
+      const free = pool.filter((c) => !taken.has(c.figmaNodeId));
+      if (free.length) {
+        lines.push('', 'Unanchored candidates:');
+        for (const c of free) lines.push(`${c.figmaNodeId} "${c.figmaName}" (${c.itemType})`);
+      }
+      return { content: [{ type: 'text', text: lines.join('\n') }] };
+    },
+
+    unanchor_spec_item: ({ nodeId, expectedFingerprint }) => {
+      const found = findItem(nodeId);
+      if (!found) return err('unknown node id');
+      const { screen: s, item } = found;
+      const refused = writeGuard(s, expectedFingerprint);
+      if (refused) return refused;
+      for (const k of ['designId', 'bbox', 'figmaNodeId', 'anchorConfirmedVia', 'anchorReviewNote']) delete item[k];
+      item.anchorStatus = 'none';
+      return ok({ nodeId, newFingerprint: bump(s) });
+    },
+
+    confirm_anchors: ({ screenDbId, nodeIds, reviewNote, expectedFingerprint }) => {
+      const s = screenById(screenDbId);
+      if (!s) return err('Screen not found');
+      if (s.status !== 'draft') return err(`screen is ${s.status} -- it is read-only until it returns to draft; comment instead`);
+      if (!project(s.projectId).allowAgentAnchorConfirm) return err('This project only lets people confirm anchors (allowAgentAnchorConfirm is off). Leave the anchors suggested and tell the person to confirm them in the UI.');
+      if (!Array.isArray(nodeIds) || nodeIds.length < 1 || nodeIds.length > 200) return err('nodeIds must hold 1 to 200 ids');
+      const note = typeof reviewNote === 'string' ? reviewNote.trim() : '';
+      if (!note || note.length > 4000) return err('reviewNote must be 1 to 4000 characters after trimming');
+      if (expectedFingerprint !== fp(s)) return err('stale fingerprint: the screen changed since you read it -- call get_screen_spec again and retry with the new contentFingerprint');
+      const problems = [];
+      for (const nid of nodeIds) {
+        const item = s.items.find((i) => i.id === nid);
+        if (!item) problems.push(`${nid}: not an item on this screen`);
+        else if (item.anchorStatus === 'none' || !item.designId) problems.push(`${nid}: not anchored`);
+        else if (item.anchorStatus !== 'suggested') problems.push(`${nid}: anchor is ${item.anchorStatus}, only suggested anchors can be confirmed`);
+      }
+      if (problems.length) return err(`Nothing was confirmed:\n${problems.join('\n')}`);
+      for (const nid of nodeIds) Object.assign(s.items.find((i) => i.id === nid), { anchorStatus: 'confirmed', anchorConfirmedVia: 'agent', anchorReviewNote: note });
+      return ok({ screenDbId, confirmedNodeIds: nodeIds, newFingerprint: bump(s) });
+    },
+
+    get_project_overview: ({ projectId }) => {
+      const p = project(projectId);
+      if (!p) return err('Project not found');
+      return ok({ project: { id: p.id, name: p.name, allowAgentAnchorConfirm: Boolean(p.allowAgentAnchorConfirm) }, overview: null, actors: [], flows: [] });
     },
   };
 }

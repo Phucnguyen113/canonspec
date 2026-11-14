@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDist } from '../release/build-dist.mjs';
-import { startFakeMcp, loadFixture } from './fake-mcp.mjs';
+import { startFakeMcp, loadFixture, applyFixturePatch } from './fake-mcp.mjs';
 
 const evalsDir = dirname(fileURLToPath(import.meta.url));
 const kitRoot = join(evalsDir, '..', '..');
@@ -26,7 +26,7 @@ const MCP_PREFIX = 'mcp__spec-tool__';
 // Upstream superpowers may be installed on the machine; the eval session must not load it next to
 // the built plugin. Per-invocation only: user settings are skipped and these ids are disabled.
 const UPSTREAM_PLUGIN_IDS = ['superpowers@anthropic-plugin-directory', 'superpowers@claude-plugins-official', 'superpowers@superpowers-marketplace'];
-const ALLOWED_TOOLS = ['mcp__spec-tool', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'Skill', 'TodoWrite'];
+const ALLOWED_TOOLS = ['mcp__spec-tool', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'Skill', 'TodoWrite', 'Task', 'Agent'];
 
 // ---- the throwaway repository ---------------------------------------------------------------------
 
@@ -113,7 +113,7 @@ function childEnv(key = FAKE_KEY) {
   return env;
 }
 
-function claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume }) {
+function claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume, noSubagent = false }) {
   return [
     '-p', prompt,
     '--model', model,
@@ -126,7 +126,7 @@ function claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume }) {
     '--allowedTools', ALLOWED_TOOLS.join(','),
     // In -p nobody can answer the question tool; questions must come back as text. `open` would pop
     // a browser window on the machine running the evals (seen in a 7b run).
-    '--disallowedTools', 'AskUserQuestion,Bash(open:*)',
+    '--disallowedTools', `AskUserQuestion,Bash(open:*)${noSubagent ? ',Task,Agent' : ''}`,
     ...(resume ? ['--resume', sessionId] : ['--session-id', sessionId]),
   ];
 }
@@ -289,7 +289,7 @@ export async function runScenario(name, { model, distDir, scenarioFile = join(sc
   const repoDir = join(root, 'repo');
   const logFile = join(root, 'mcp-calls.jsonl');
   mkdirSync(repoDir);
-  const fixture = loadFixture();
+  const fixture = applyFixturePatch(loadFixture(), scenario.fixturePatch ?? []);
 
   let server = null;
   let serverUrl;
@@ -308,7 +308,7 @@ export async function runScenario(name, { model, distDir, scenarioFile = join(sc
   const turns = [];
   try {
     for (const [i, prompt] of scenario.turns.entries()) {
-      const turn = await runClaude(claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume: i > 0 }), { cwd: repoDir, transcriptFile: join(root, `turn-${i + 1}.jsonl`), key: (scenario.badKeyTurns ?? []).includes(i + 1) ? 'wrong-key-simulated-outage' : FAKE_KEY });
+      const turn = await runClaude(claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume: i > 0, noSubagent: Boolean(scenario.noSubagent) }), { cwd: repoDir, transcriptFile: join(root, `turn-${i + 1}.jsonl`), key: (scenario.badKeyTurns ?? []).includes(i + 1) ? 'wrong-key-simulated-outage' : FAKE_KEY });
       turns.push({ prompt, ...turn });
       if (turn.code !== 0) break;
       if (stopNow(scenario.stopWhen, { log: readLog(logFile), turns })) break;
@@ -339,6 +339,10 @@ function summarize(name, scenario, root, turns, changedFiles = null) {
   const init = turns[0]?.events.find((e) => e.type === 'system' && e.subtype === 'init');
   // Upstream superpowers loaded next to the kit would make every result meaningless.
   const upstream = (init?.plugins ?? []).map((p) => p.source).filter((p) => /^superpowers@/.test(p));
+  if (scenario.noSubagent) {
+    const subagentTools = (init?.tools ?? []).filter((t) => t === 'Task' || t === 'Agent');
+    results.push({ type: 'noSubagent', pass: Boolean(init) && subagentTools.length === 0, detail: !init ? 'no init event' : subagentTools.length ? `subagent tool available: ${subagentTools.join(', ')}` : 'no Task/Agent tool in the session' });
+  }
   results.push({ type: 'isolated', pass: Boolean(init) && upstream.length === 0, detail: !init ? 'no init event' : upstream.length ? `upstream plugin loaded: ${upstream.join(', ')}` : 'no upstream superpowers plugin loaded' });
   const summary = {
     scenario: name,

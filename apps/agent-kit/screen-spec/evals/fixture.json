@@ -1,7 +1,7 @@
 {
   "appUrl": "https://spec.example.test",
   "projects": [
-    { "id": "prj_shop01", "name": "Shop App", "languages": ["en"], "primaryLanguage": "en" }
+    { "id": "prj_shop01", "name": "Shop App", "languages": ["en"], "primaryLanguage": "en", "allowAgentAnchorConfirm": true }
   ],
   "screens": [
     {
@@ -153,8 +153,31 @@
           "spec": { "required": false, "logic": "The order total is recalculated whenever the payment method changes (cash on delivery adds a 2.00 fee)." }
         }
       ]
+    },
+    {
+      "id": "scr_pay01", "projectId": "prj_shop01", "screenCode": "PAY-01", "name": "Payment",
+      "description": "Where the customer enters card details and an optional coupon, then pays for the order.",
+      "status": "draft",
+      "designs": [{"id": "des_pay01", "label": "Payment", "width": 390, "height": 844, "order": 0, "source": "html", "poolVersion": "2026-11-01T09:00:00.000Z"}],
+      "sections": [{"id": "sec_pay_main", "code": "S1", "name": "Payment form", "order": 0}],
+      "items": [
+        {"id": "n_pay_coupon", "badge": 1, "itemType": "Textbox", "name": "Coupon code", "sectionId": "sec_pay_main", "designId": "des_pay01", "anchorStatus": "suggested", "status": "done", "figmaNodeId": "html:0.1", "bbox": {"x": 0.05, "y": 0.05, "w": 0.9, "h": 0.06}, "spec": {"required": false, "max": "20", "logic": "Optional. The customer types a coupon code of up to 20 letters and digits; it is trimmed and matched ignoring case. A valid code lowers the order total immediately and shows \"Coupon applied\" under the field. An unknown or expired code shows \"This coupon is not valid\" and leaves the total unchanged."}},
+        {"id": "n_pay_card", "badge": 2, "itemType": "Textbox", "name": "Card number", "sectionId": "sec_pay_main", "designId": "des_pay01", "anchorStatus": "suggested", "status": "done", "figmaNodeId": "html:0.2", "bbox": {"x": 0.05, "y": 0.13, "w": 0.9, "h": 0.06}, "spec": {"required": true, "max": "16", "logic": "The 16-digit card number. Only digits are accepted; spaces are inserted after every fourth digit as the customer types. Fewer than 16 digits on submit shows \"Enter a 16-digit card number\" and blocks payment."}},
+        {"id": "n_pay_fee", "badge": 3, "itemType": "Text", "name": "Payment fee", "sectionId": "sec_pay_main", "designId": "des_pay01", "anchorStatus": "suggested", "status": "done", "figmaNodeId": "html:0.3", "bbox": {"x": 0.05, "y": 0.21, "w": 0.9, "h": 0.06}, "spec": {"required": false, "logic": "Read-only line showing the fee for the chosen payment method: 0 for bank cards, 1.5% of the order total (rounded to cents) for cash on delivery. It updates whenever the payment method or the coupon changes and is included in the total."}},
+        {"id": "n_pay_submit", "badge": 4, "itemType": "Button", "name": "Pay now", "sectionId": "sec_pay_main", "designId": "des_pay01", "anchorStatus": "suggested", "status": "done", "figmaNodeId": "html:0.4", "bbox": {"x": 0.05, "y": 0.29, "w": 0.9, "h": 0.06}, "spec": {"required": false, "logic": "Submits the payment. Disabled until the card number is valid. While the request runs the button shows a spinner and cannot be pressed again. On success the customer goes to the order confirmation; on a declined card \"Payment was declined\" is shown and the button is enabled again."}},
+        {"id": "n_pay_rule", "badge": 5, "ruleCode": "BR-1", "itemType": "Other", "name": "No double charge", "specScope": "screen", "anchorStatus": "none", "status": "done", "spec": {"required": false, "logic": "A payment is attempted at most once per order: if a payment for the order is already pending or succeeded, a second submit is rejected and the customer is sent to the order confirmation instead."}}
+      ]
     }
   ],
+  "candidates": {
+    "des_pay01": [
+      {"figmaNodeId": "html:0.1", "figmaName": "Coupon code", "itemType": "Textbox", "bbox": {"x": 0.05, "y": 0.05, "w": 0.9, "h": 0.06}, "badge": 1},
+      {"figmaNodeId": "html:0.2", "figmaName": "Card number", "itemType": "Textbox", "bbox": {"x": 0.05, "y": 0.13, "w": 0.9, "h": 0.06}, "badge": 2},
+      {"figmaNodeId": "html:0.3", "figmaName": "Payment fee", "itemType": "Text", "bbox": {"x": 0.05, "y": 0.21, "w": 0.9, "h": 0.06}, "badge": 3},
+      {"figmaNodeId": "html:0.4", "figmaName": "Pay now", "itemType": "Button", "bbox": {"x": 0.05, "y": 0.29, "w": 0.9, "h": 0.06}, "badge": 4},
+      {"figmaNodeId": "html:0.5", "figmaName": "Back", "itemType": "Button", "bbox": {"x": 0.05, "y": 0.37, "w": 0.9, "h": 0.06}, "badge": 5}
+    ]
+  },
   "comments": [],
   "acceptanceCriteria": {
     "scr_cart01": [
