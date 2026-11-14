@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync, statSync } from '
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import http from 'node:http';
 import net from 'node:net';
 import pg from 'pg';
 import { homePaths } from '../lib/paths.mjs';
@@ -206,6 +207,26 @@ test('refuses to touch an unreadable server.json', () => {
   writeFileSync(paths.stateFile, '{ not json');
   assert.throws(() => ensureSecrets(paths), /server\.json/);
   assert.equal(readFileSync(paths.stateFile, 'utf8'), '{ not json');
+});
+
+test('serverStatus counts a health answer only while the launcher named in server.json holds the lock', async () => {
+  const paths = tmpPaths();
+  const responder = http.createServer((req, res) => res.end(JSON.stringify({ version: VERSION })));
+  await new Promise((r) => responder.listen(0, '127.0.0.1', r));
+  const { port } = responder.address();
+  try {
+    // A launcher killed with SIGKILL leaves its pid, port and lock behind; something else answers.
+    writeState(paths, { pid: 999999, port });
+    writeFileSync(paths.lockFile, '999999');
+    assert.deepEqual(await serverStatus(paths), { running: false });
+    // A live lock holder that server.json does not name.
+    writeFileSync(paths.lockFile, String(process.pid));
+    assert.deepEqual(await serverStatus(paths), { running: false });
+    writeState(paths, { pid: process.pid });
+    assert.deepEqual(await serverStatus(paths), { running: true, port, version: VERSION, renderer: undefined });
+  } finally {
+    responder.close();
+  }
 });
 
 test('the launcher stops on an unreadable server.json and leaves it as it was', async () => {
