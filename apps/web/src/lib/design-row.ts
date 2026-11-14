@@ -9,6 +9,7 @@ export interface DesignWithCounts {
   order: number;
   backgroundImage: string;
   source: string;
+  width: number;
   figmaSnapshot: { _count: { candidates: number }; lastCheckedAt: Date | null; driftSummary: unknown } | null;
   _count: { nodes: number };
 }
@@ -20,6 +21,7 @@ export function toDesignRow(design: DesignWithCounts): DesignRow {
     order: design.order,
     backgroundImage: design.backgroundImage,
     source: design.source as DesignSource,
+    width: design.width,
     candidateCount: design.figmaSnapshot?._count.candidates ?? 0,
     anchoredCount: design._count.nodes,
     // Only a Figma-imported design can be diffed against Figma; HTML designs also carry a

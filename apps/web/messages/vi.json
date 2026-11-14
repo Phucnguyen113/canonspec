@@ -393,7 +393,27 @@
     "resyncConfirmBody": "Hành động này sẽ thay toàn bộ candidate pool và ảnh nền từ Figma. {count} item sẽ mất anchor và chuyển sang stale (spec vẫn giữ nguyên -- bạn gán lại vị trí hoặc gỡ anchor sau trong màn curate).",
     "resyncConfirmButton": "Cập nhật từ Figma",
     "resyncCancelButton": "Hủy",
-    "resyncResultSummary": "{bboxUpdated} bbox đã cập nhật · {rematched} chuyển về cần xem lại · {stale} thành stale"
+    "resyncResultSummary": "{bboxUpdated} bbox đã cập nhật · {rematched} chuyển về cần xem lại · {stale} thành stale",
+    "downloadHtml": "Tải HTML",
+    "replaceHtml": "Thay bằng HTML mới",
+    "replace": {
+      "fileLabel": "File HTML mới",
+      "preview": "Xem trước",
+      "previewing": "Đang xem trước...",
+      "apply": "Áp dụng",
+      "applying": "Đang thay...",
+      "cancel": "Đóng",
+      "replacedLine": "Sẽ thay: {labels}",
+      "createdLine": "Sẽ tạo mới: {labels}",
+      "untouchedLine": "Không đổi: {labels}",
+      "keptLine": "{count} mục giữ nguyên vị trí",
+      "staleLine": "{count} mục mất phần tử (stale)",
+      "demotedHeading": "{count} mục chuyển sang \"Cần xem lại\"",
+      "demotedLine": "{name}: \"{before}\" → \"{after}\"",
+      "demotedHint": "Các mục này nằm ở nhóm \"Cần xem lại\" trong trang curate.",
+      "nothingToReview": "Không có mục nào cần xem lại.",
+      "appliedHeading": "Đã thay design."
+    }
   },
   "CuratePage": {
     "title": "Curate spec",

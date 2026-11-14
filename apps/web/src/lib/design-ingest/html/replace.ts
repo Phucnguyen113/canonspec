@@ -63,6 +63,9 @@ export interface ReplaceHtmlDesignsResult {
   warnings: string[];
   /** dryRun only. */
   rendered?: RenderedPreview[];
+  /** dryRun only: the sourceHash every matched design has, to send back as expectedSourceHash when
+   * applying; null when none is matched or they differ (then no single hash guards the apply). */
+  sourceHash?: string | null;
 }
 
 export interface RenderedPreview {
@@ -105,6 +108,7 @@ export async function replaceDesignsFromHtml(input: ReplaceHtmlDesignsInput, dep
     const result = resultOf(plan, anchoring, null, warnings);
     return {
       ...result,
+      sourceHash: commonSourceHash(plan),
       rendered: result.designs.map((d, at) => ({ label: d.label, png: designs[at].png, width: d.width, height: d.height, candidateCount: d.candidateCount })),
     };
   }
@@ -156,6 +160,12 @@ export async function replaceDesignsFromHtml(input: ReplaceHtmlDesignsInput, dep
   if (swapFailed) throw new IngestError('image_swap_failed', 'The designs were replaced, but swapping in a new image failed.');
 
   return resultOf(plan, anchoring, newFingerprint, warnings);
+}
+
+function commonSourceHash(plan: ReplacePlan): string | null {
+  const hashes = new Set(plan.entries.flatMap((e) => (e.row ? [e.row.sourceHash] : [])));
+  const [only] = hashes;
+  return hashes.size === 1 && only ? only : null;
 }
 
 /** What creating these sections would render and anchor; writes nothing. */

@@ -85,7 +85,7 @@ export type PluginApiName = (typeof PLUGIN_API_NAMES)[number];
  * Actions, so they live apart from ACTION_NAMES (which the drift test matches to lib/actions).
  * The admin page counts both lists as 'action'; registry-drift.test.ts keeps this one equal to
  * the designUploadRoute() calls. */
-export const WEB_UPLOAD_NAMES = ['analyzeHtmlDesign', 'createHtmlDesigns', 'createImageDesign'] as const;
+export const WEB_UPLOAD_NAMES = ['analyzeHtmlDesign', 'createHtmlDesigns', 'replaceHtmlDesigns', 'createImageDesign'] as const;
 
 export const ACTION_NAMES = [
   'updateUserRole',

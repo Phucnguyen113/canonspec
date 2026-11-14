@@ -14,6 +14,8 @@ import { formatMessage } from '@/lib/format-message';
 import { withBasePath } from '@/lib/base-path';
 import { formatDateTime } from '@/lib/format-date';
 import { mergeDesignRows } from '@/lib/design-row';
+import { HtmlReplacePanel, type ReplaceLabels } from '@/components/html-replace-panel';
+import { HTML_DEVICE_SCALE } from '@/lib/design-ingest/html/limits';
 
 export interface DesignRow {
   id: string;
@@ -21,6 +23,8 @@ export interface DesignRow {
   order: number;
   backgroundImage: string;
   source: DesignSource;
+  // Stored pixels (CSS px x HTML_DEVICE_SCALE for an html design).
+  width: number;
   candidateCount: number;
   anchoredCount: number;
   // False unless the design came from Figma (source figma) and has a snapshot to diff against; also hides "Update from Figma".
@@ -66,6 +70,9 @@ type Labels = {
   resyncResultSummary: string; // "{bboxUpdated}" / "{rematched}" / "{stale}"
   sourceHtml: string;
   sourceImage: string;
+  downloadHtml: string;
+  replaceHtml: string;
+  replace: ReplaceLabels;
 };
 
 function driftTotal(summary: DriftSummary): number {
@@ -74,14 +81,19 @@ function driftTotal(summary: DriftSummary): number {
 
 export function DesignManager({
   designs: initialDesigns,
+  screenId,
   canMutate,
+  canReplace,
   labels,
 }: {
   designs: DesignRow[];
+  screenId: string;
   // Reviewer role (Phase 4): hides rename/delete/move/check/resync -- the underlying actions
   // are the real gate (requireRole), this only keeps a reviewer from being offered controls
   // that would just fail server-side.
   canMutate: boolean;
+  // canMutate and the screen is not approved: the replace route refuses an approved screen.
+  canReplace: boolean;
   labels: Labels;
 }) {
   const appLocale = useLocale();
@@ -106,6 +118,8 @@ export function DesignManager({
   const [error, setError] = useState<string | null>(null);
   const [driftReports, setDriftReports] = useState<Record<string, DriftReport>>({});
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  // The row whose "replace from a new HTML file" panel is open (the replace itself targets the screen).
+  const [replaceOpenId, setReplaceOpenId] = useState<string | null>(null);
   // Which design's expanded panel (if any) is showing the drift report as a resync
   // confirmation step rather than a plain read-only "Check for updates" preview.
   const [pendingResyncId, setPendingResyncId] = useState<string | null>(null);
@@ -358,6 +372,22 @@ export function DesignManager({
                     menu. Six buttons on every row (check, update, up, down, rename, delete) made
                     the list read as a toolbar. Delete keeps its own confirm dialog, which also
                     lists the spec items that link to this design. */}
+                {design.source === 'html' && (
+                  // A plain link to the stored file; the route sends it as an attachment.
+                  <a href={withBasePath(`/api/screens/${screenId}/designs/${design.id}/html`)} download className="btn btn-sm btn-ghost shrink-0">
+                    {labels.downloadHtml}
+                  </a>
+                )}
+                {design.source === 'html' && canReplace && (
+                  <button
+                    type="button"
+                    onClick={() => setReplaceOpenId(replaceOpenId === design.id ? null : design.id)}
+                    aria-expanded={replaceOpenId === design.id}
+                    className="btn btn-sm btn-outline shrink-0"
+                  >
+                    {labels.replaceHtml}
+                  </button>
+                )}
                 {canMutate && (
                   <div className="flex shrink-0 items-center gap-1">
                     {design.canCheckDrift && (
@@ -378,6 +408,15 @@ export function DesignManager({
                   </div>
                 )}
               </div>
+
+              {replaceOpenId === design.id && (
+                <HtmlReplacePanel
+                  screenId={screenId}
+                  initialWidth={Math.round(design.width / HTML_DEVICE_SCALE)}
+                  labels={labels.replace}
+                  onClose={() => setReplaceOpenId(null)}
+                />
+              )}
 
               {expanded && (
                 <div className="flex flex-col gap-2 rounded border border-line bg-surface-2 p-3 text-xs">

@@ -422,6 +422,9 @@ describe('replaceDesignsFromHtml', () => {
 
     expect(await snapshotOf(screen.id)).toEqual(before);
     expect(dry.newFingerprint).toBeNull();
+    // The hash the matched design has now: what an apply sends back as expectedSourceHash.
+    expect(dry.sourceHash).toBe((await prisma.design.findFirstOrThrow({ where: { screenId: screen.id } })).sourceHash);
+    expect(dry.sourceHash).not.toBeNull();
     expect(dry.rendered?.map((p) => [p.label, p.width, p.height, p.candidateCount])).toEqual([
       ['Home', 780, 600, 2],
       ['New', 780, 600, 1],
@@ -430,6 +433,7 @@ describe('replaceDesignsFromHtml', () => {
 
     const wet = await replace(screen.id, v2, bySection);
     expect(wet.rendered).toBeUndefined();
+    expect(wet.sourceHash).toBeUndefined();
     expect(dry.reconcile).toEqual(wet.reconcile);
     expect(dry.reconcile[0].demoted.map((d) => d.nodeId)).toEqual([kept.id]);
     expect(dry.untouched).toEqual(wet.untouched);

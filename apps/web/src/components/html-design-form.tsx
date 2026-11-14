@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Link } from '@/i18n/navigation';
-import { HTML_DEVICE_SCALE, HTML_WIDTH_MAX, HTML_WIDTH_MIN } from '@/lib/design-ingest/html/limits';
+import { HTML_DEVICE_SCALE } from '@/lib/design-ingest/html/limits';
+import { HtmlWidthField, parseWidth, type WidthPreset } from '@/components/html-width-field';
 import { formatMessage } from '@/lib/format-message';
 import { postDesignForm, uploadErrorText, type UploadLabels } from '@/lib/design-upload-client';
 
@@ -38,15 +39,10 @@ type Section = { index: number; label: string; width: number | null };
 type Violation = { rule: string; line: number | null; detail: string };
 type Created = { id: string; label: string; width: number; height: number; candidateCount: number };
 
-// The width bounds live in html/limits.ts (a plain constants module, safe in the client bundle);
-// the server checks again.
-const WIDTH_MIN = HTML_WIDTH_MIN;
-const WIDTH_MAX = HTML_WIDTH_MAX;
-
 export function HtmlDesignForm({ screenId, curateHref, labels }: { screenId: string; curateHref: string; labels: Labels }) {
   const router = useRouter();
   const [file, setFile] = useState<File | null>(null);
-  const [preset, setPreset] = useState<'1440' | '390' | 'custom'>('1440');
+  const [preset, setPreset] = useState<WidthPreset>('1440');
   const [custom, setCustom] = useState('1440');
   const [phase, setPhase] = useState<'idle' | 'analyzing' | 'creating'>('idle');
   const [error, setError] = useState<string | null>(null);
@@ -55,8 +51,7 @@ export function HtmlDesignForm({ screenId, curateHref, labels }: { screenId: str
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [created, setCreated] = useState<{ designs: Created[]; warnings: string[] } | null>(null);
 
-  const width = preset === 'custom' ? Number(custom) : Number(preset);
-  const widthValid = Number.isInteger(width) && width >= WIDTH_MIN && width <= WIDTH_MAX;
+  const { width, valid: widthValid } = parseWidth(preset, custom);
   const busy = phase !== 'idle';
 
   function resetResults() {
@@ -137,39 +132,16 @@ export function HtmlDesignForm({ screenId, curateHref, labels }: { screenId: str
         <span className="text-xs text-ink-faint">{labels.fileHint}</span>
       </label>
 
-      <fieldset className="flex flex-wrap items-center gap-3">
-        <legend className="mb-1 text-sm text-ink-muted">{labels.widthLabel}</legend>
-        {(
-          [
-            ['1440', labels.widthDesktop],
-            ['390', labels.widthMobile],
-            ['custom', labels.widthCustom],
-          ] as const
-        ).map(([value, text]) => (
-          <label key={value} className="flex items-center gap-1 text-sm">
-            <input type="radio" name={`html-width-${screenId}`} checked={preset === value} disabled={busy} onChange={() => setPreset(value)} />
-            {text}
-          </label>
-        ))}
-        {preset === 'custom' && (
-          <label className="flex items-center gap-2 text-sm">
-            <span className="sr-only">{labels.widthCustomLabel}</span>
-            <input
-              type="number"
-              min={WIDTH_MIN}
-              max={WIDTH_MAX}
-              value={custom}
-              onChange={(e) => setCustom(e.target.value)}
-              disabled={busy}
-              aria-label={labels.widthCustomLabel}
-              aria-invalid={!widthValid}
-              className="input input-sm w-28"
-            />
-            <span className="text-xs text-ink-faint">{labels.widthCustomLabel}</span>
-          </label>
-        )}
-      </fieldset>
-      {!widthValid && <p className="text-xs text-danger-text">{labels.widthInvalid}</p>}
+      <HtmlWidthField
+        name={`html-width-${screenId}`}
+        preset={preset}
+        custom={custom}
+        onPreset={setPreset}
+        onCustom={setCustom}
+        disabled={busy}
+        valid={widthValid}
+        labels={labels}
+      />
 
       <button type="button" onClick={() => void analyze()} disabled={!file || busy} className="btn btn-outline self-start">
         {phase === 'analyzing' ? labels.analyzing : labels.analyze}

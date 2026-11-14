@@ -119,7 +119,9 @@ export default async function ImportScreenPage({ params }: Props) {
       <div className="mb-8">
         <DesignManager
           designs={designRows}
+          screenId={screen.id}
           canMutate={canMutate}
+          canReplace={canMutate && screen.status !== 'approved'}
           labels={{
             title: managerT('title'),
             labelColumn: managerT('labelColumn'),
@@ -160,6 +162,34 @@ export default async function ImportScreenPage({ params }: Props) {
             resyncResultSummary: managerT.raw('resyncResultSummary'),
             sourceHtml: sourceT('sourceHtml'),
             sourceImage: sourceT('sourceImage'),
+            downloadHtml: managerT('downloadHtml'),
+            replaceHtml: managerT('replaceHtml'),
+            replace: {
+              ...uploadErrors,
+              fileLabel: managerT('replace.fileLabel'),
+              widthLabel: sourceT('html.widthLabel'),
+              widthDesktop: sourceT('html.widthDesktop'),
+              widthMobile: sourceT('html.widthMobile'),
+              widthCustom: sourceT('html.widthCustom'),
+              widthCustomLabel: sourceT('html.widthCustomLabel'),
+              widthInvalid: sourceT('html.widthInvalid'),
+              preview: managerT('replace.preview'),
+              previewing: managerT('replace.previewing'),
+              apply: managerT('replace.apply'),
+              applying: managerT('replace.applying'),
+              cancel: managerT('replace.cancel'),
+              replacedLine: managerT.raw('replace.replacedLine'),
+              createdLine: managerT.raw('replace.createdLine'),
+              untouchedLine: managerT.raw('replace.untouchedLine'),
+              keptLine: managerT.raw('replace.keptLine'),
+              staleLine: managerT.raw('replace.staleLine'),
+              demotedHeading: managerT.raw('replace.demotedHeading'),
+              demotedLine: managerT.raw('replace.demotedLine'),
+              demotedHint: managerT('replace.demotedHint'),
+              nothingToReview: managerT('replace.nothingToReview'),
+              appliedHeading: managerT('replace.appliedHeading'),
+              warningsHeading: sourceT('html.warningsHeading'),
+            },
           }}
         />
       </div>

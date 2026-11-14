@@ -7,6 +7,7 @@ const base = (over: Partial<DesignWithCounts>): DesignWithCounts => ({
   order: 0,
   backgroundImage: '/x.png',
   source: 'figma',
+  width: 100,
   figmaSnapshot: null,
   _count: { nodes: 2 },
   ...over,

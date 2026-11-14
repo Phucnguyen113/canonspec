@@ -393,7 +393,27 @@
     "resyncConfirmBody": "This replaces the candidate pool and background image from Figma. {count} item(s) will lose their visual anchor and become stale (their spec is kept -- you'll re-anchor or unanchor them from the curate board).",
     "resyncConfirmButton": "Update from Figma",
     "resyncCancelButton": "Cancel",
-    "resyncResultSummary": "{bboxUpdated} bbox updated · {rematched} back in review · {stale} now stale"
+    "resyncResultSummary": "{bboxUpdated} bbox updated · {rematched} back in review · {stale} now stale",
+    "downloadHtml": "Download HTML",
+    "replaceHtml": "Replace with new HTML",
+    "replace": {
+      "fileLabel": "New HTML file",
+      "preview": "Preview",
+      "previewing": "Previewing...",
+      "apply": "Apply",
+      "applying": "Replacing...",
+      "cancel": "Close",
+      "replacedLine": "Will replace: {labels}",
+      "createdLine": "Will create: {labels}",
+      "untouchedLine": "Unchanged: {labels}",
+      "keptLine": "{count} item(s) keep their position",
+      "staleLine": "{count} item(s) lost their element (stale)",
+      "demotedHeading": "{count} item(s) move to \"Needs review\"",
+      "demotedLine": "{name}: \"{before}\" → \"{after}\"",
+      "demotedHint": "They appear under \"Needs review\" on the curate page.",
+      "nothingToReview": "Nothing needs review.",
+      "appliedHeading": "Design replaced."
+    }
   },
   "CuratePage": {
     "title": "Curate spec",

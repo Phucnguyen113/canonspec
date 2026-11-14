@@ -8,7 +8,12 @@ import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const session: { current: { id: string; role: string; githubLogin: string | null } | null } = { current: null };
-const renderState: { error: Error | null; calls: number; during: (() => Promise<void>) | null } = { error: null, calls: 0, during: null };
+const renderState: { error: Error | null; calls: number; during: (() => Promise<void>) | null; element: { text: string; id: string } | null } = {
+  error: null,
+  calls: 0,
+  during: null,
+  element: null,
+};
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/auth-guard', async (importOriginal) => ({
@@ -28,7 +33,15 @@ vi.mock('@/lib/design-ingest/html/render', async () => {
           label: r.label,
           png: await sharp({ create: { width: r.width * 2, height: 600, channels: 3, background: '#fff' } }).png().toBuffer(),
           rect: { x: 0, y: 0, w: r.width, h: 300 },
-          elements: [],
+          elements: renderState.element
+            ? [
+                {
+                  path: '0', tag: 'button', role: null, inputType: null, hasHref: false, directText: renderState.element.text, fullText: renderState.element.text,
+                  placeholder: null, value: null, specId: renderState.element.id, ariaLabel: null, specName: null, specType: null,
+                  rect: { x: 10, y: 10, w: 120, h: 30 }, visible: true, ignored: false, docOrder: 0,
+                },
+              ]
+            : [],
         })),
       );
     },
@@ -42,9 +55,10 @@ const { HTML_MAX_BYTES } = await import('@/lib/design-ingest/html/limits');
 const { resetRateLimits } = await import('@/lib/rate-limit');
 const { POST: analyze } = await import('@/app/api/screens/[screenId]/designs/html/analyze/route');
 const { POST: createHtml } = await import('@/app/api/screens/[screenId]/designs/html/route');
+const { POST: replaceHtml } = await import('@/app/api/screens/[screenId]/designs/html/replace/route');
 const { GET: download } = await import('@/app/api/screens/[screenId]/designs/[designId]/html/route');
 const { POST: uploadImage } = await import('@/app/api/screens/[screenId]/designs/image/route');
-const { actorFor, createTestDesign, createTestProject, createTestScreen, createTestUser, grantProject } = await import('../support/fixtures');
+const { actorFor, createTestNode, createTestDesign, createTestProject, createTestScreen, createTestUser, grantProject } = await import('../support/fixtures');
 const { designHtmlPath } = await import('@/lib/uploads-path');
 const { resetUnitTestDb } = await import('../support/reset-db');
 
@@ -65,6 +79,7 @@ beforeEach(async () => {
   renderState.error = null;
   renderState.calls = 0;
   renderState.during = null;
+  renderState.element = null;
   vi.mocked(revalidatePath).mockClear();
   warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   session.current = actorFor(await createTestUser({ role: 'editor' }));
@@ -91,10 +106,11 @@ function formRequest(fields: Record<string, string | File>, headers: HeadersInit
 const htmlFile = (text = GOOD_HTML, name = 'page.html') => new File([text], name, { type: 'text/html' });
 const png = () => sharp({ create: { width: 40, height: 30, channels: 3, background: '#f00' } }).png().toBuffer();
 
-describe('auth and permission (all three routes)', () => {
+describe('auth and permission (every upload route)', () => {
   const routes = [
     ['analyze', analyze],
     ['create', createHtml],
+    ['replace', replaceHtml],
     ['image', uploadImage],
   ] as const;
 
@@ -354,6 +370,101 @@ describe('create HTML designs', () => {
     const { params } = await seed();
     await createHtml(formRequest({ file: htmlFile(), width: '1440', sections: '[0]' }), params);
     expect(await prisma.usageEvent.count({ where: { name: 'createHtmlDesigns', outcome: 'ok' } })).toBe(1);
+  });
+});
+
+describe('replace HTML designs', () => {
+  const V1 = GOOD_HTML;
+  const V2 = GOOD_HTML.replace('Buy', 'Buy now');
+  const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+
+  async function seedWithNode() {
+    const s = await seed();
+    const node = await createTestNode(s.screen.id, { itemName: { vi: 'Nút mua', en: 'Buy button', ja: '購入' } });
+    renderState.element = { text: 'Buy', id: node.id };
+    expect((await createHtml(formRequest({ file: htmlFile(V1), width: '1440', sections: '[0]' }), s.params)).status).toBe(200);
+    await prisma.node.update({ where: { id: node.id }, data: { anchorStatus: 'confirmed' } });
+    renderState.element = { text: 'Buy now', id: node.id };
+    return { ...s, node };
+  }
+  const snapshot = async (screenId: string) =>
+    JSON.stringify({
+      designs: await prisma.design.findMany({ where: { screenId }, orderBy: { id: 'asc' } }),
+      nodes: await prisma.node.findMany({ where: { screenId }, orderBy: { id: 'asc' } }),
+    });
+
+  it('a dry run returns the summary, the sourceHash it saw and the demoted item by name, and writes nothing', async () => {
+    const { params, screen, node } = await seedWithNode();
+    const before = await snapshot(screen.id);
+    vi.mocked(revalidatePath).mockClear();
+    const res = await replaceHtml(formRequest({ file: htmlFile(V2), width: '1440', dryRun: '1', locale: 'vi' }), params);
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.sourceHash).toBe(sha(V1));
+    expect(body.designs.map((d: { label: string; action: string }) => [d.label, d.action])).toEqual([['Home', 'replaced'], ['Cart', 'created']]);
+    expect(body.reconcile[0].demoted).toEqual([expect.objectContaining({ nodeId: node.id, before: expect.objectContaining({ text: 'Buy' }), after: expect.objectContaining({ text: 'Buy now' }) })]);
+    expect(body.names[node.id]).toBe('Nút mua');
+    expect(body.rendered).toBeUndefined();
+    expect(await snapshot(screen.id)).toBe(before);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it('apply replaces, answers the same shape and revalidates', async () => {
+    const { params, screen, node } = await seedWithNode();
+    const res = await replaceHtml(formRequest({ file: htmlFile(V2), width: '1440', expectedSourceHash: sha(V1), locale: 'en' }), params);
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.names[node.id]).toBe('Buy button');
+    expect(body.reconcile[0].demoted).toHaveLength(1);
+    const rows = await prisma.design.findMany({ where: { screenId: screen.id }, orderBy: { order: 'asc' } });
+    expect(rows.map((d) => [d.label, d.sourceHash])).toEqual([['Home', sha(V2)], ['Cart', sha(V2)]]);
+    expect(revalidatePath).toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it('an expectedSourceHash that is out of date -> 409 source_changed', async () => {
+    const { params } = await seedWithNode();
+    const res = await replaceHtml(formRequest({ file: htmlFile(V2), width: '1440', expectedSourceHash: 'stale' }), params);
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('source_changed');
+  });
+
+  it('a file matching no design -> 422 replace_no_match before any render, logged', async () => {
+    const { params } = await seedWithNode();
+    const calls = renderState.calls;
+    const other = GOOD_HTML.replace('Home', 'Elsewhere').replace('Cart', 'Else');
+    const res = await replaceHtml(formRequest({ file: htmlFile(other), width: '1440', dryRun: '1' }), params);
+    expect(res.status).toBe(422);
+    expect((await res.json()).code).toBe('replace_no_match');
+    expect(renderState.calls).toBe(calls);
+    expect(warn).toHaveBeenCalledWith('[html-design] rejected', expect.any(String));
+  });
+
+  it.each(['100', 'abc'])('width %s -> 422 before rendering', async (width) => {
+    const { params } = await seed();
+    expect((await replaceHtml(formRequest({ file: htmlFile(), width }), params)).status).toBe(422);
+    expect(renderState.calls).toBe(0);
+  });
+
+  it('the 11th render in 600s -> 429 with Retry-After, even with RATE_LIMIT_MODE=log', async () => {
+    vi.stubEnv('RATE_LIMIT_MODE', 'log');
+    const { params } = await seedWithNode();
+    // seedWithNode spent one render on the create.
+    for (let i = 0; i < 9; i++) {
+      expect((await replaceHtml(formRequest({ file: htmlFile(V2), width: '1440', dryRun: '1' }), params)).status).toBe(200);
+    }
+    const res = await replaceHtml(formRequest({ file: htmlFile(V2), width: '1440', dryRun: '1' }), params);
+    expect(res.status).toBe(429);
+    expect((await res.json()).retryAfterSec).toBeGreaterThan(0);
+    expect(res.headers.get('retry-after')).toBeTruthy();
+    expect(warn).toHaveBeenCalledWith('[html-design] rejected', expect.stringContaining('render rate limit'));
+  });
+
+  it('an approved screen -> 409 screen_locked', async () => {
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id, { status: 'approved' });
+    const res = await replaceHtml(formRequest({ file: htmlFile(), width: '1440' }), { params: Promise.resolve({ screenId: screen.id }) });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('screen_locked');
   });
 });
 
