@@ -219,6 +219,10 @@ nginx định tuyến `/realtime`. Đường chạy từ source giữ hành vi c
 
 ### 9.8 Renderer
 
+- **Tải Chromium ở chế độ nền** (người dùng chốt): `init` xong ngay khi có app và Postgres, rồi tải
+  Chromium ở chế độ nền. Design HTML là đường chính của dev solo nên gần như ai cũng cần nó sớm; không hoãn
+  tới lần tạo design đầu tiên, vì khi đó tải ~100 MB sẽ rơi vào giữa một lời gọi MCP và có thể timeout.
+  Gọi tới lúc chưa tải xong thì app báo rõ "đang tải renderer, thử lại sau ít phút", không treo.
 - **Local:** Chromium chạy trên máy người dùng qua Playwright server do launcher bật; app vẫn
   `chromium.connect`. Chặn mạng như hiện tại (route interception, chỉ host trong danh sách cho phép).
   HTML là của chính người dùng trên máy của họ.
@@ -291,8 +295,9 @@ Quyết định của Claude sau builder check: plugin hiện ghi cứng URL ser
   repo dùng nhiều project trong cùng instance.
 - Tự tắt sau 30 phút không có request.
 - Hệ điều hành giai đoạn 1: macOS (arm64, x64) và Linux (x64, arm64). Windows sau.
-- Postgres: `embedded-postgres` (Postgres thật, không phải sửa SQL nào). PGlite nhẹ hơn nhiều nhưng một
-  kết nối và `LISTEN` khác process phải làm lại; chỉ cân nhắc nếu dung lượng thành vấn đề (13.2).
+- Postgres: `embedded-postgres` (Postgres thật, không phải sửa SQL nào; người dùng đồng ý sau khi xem số
+  đo ở 13.2). PGlite (~3 MB) bị loại: một kết nối, chạy trong process, nên process realtime riêng không
+  nghe được `pg_notify` và phần realtime (presence, cập nhật trực tiếp, chặn ghi đè) phải làm lại.
 - Cổng local: cố định một cổng mặc định để link UI dễ nhớ, lùi sang cổng trống nếu đã bị chiếm; ghi vào
   `server.json`.
 
@@ -326,8 +331,9 @@ Quyết định của Claude sau builder check: plugin hiện ghi cứng URL ser
 
 1. **Đăng nhập team chỉ có GitHub.** BrSE/QA ở công ty có sẵn tài khoản GitHub không? Có định cho
    khách hàng đăng nhập xem spec không? Nếu không, cần một cách đăng nhập khác trước khi team dùng được.
-2. **Dung lượng tải lần đầu ~500 MB** (Postgres ~325 MB, app ~94 MB, Chromium). Chấp nhận được không, hay
-   phải ép xuống (PGlite, tải Chromium chỉ khi lần đầu dùng design HTML)?
+2. ~~Dung lượng tải lần đầu~~ **Đã chốt.** Đo trên darwin-arm64: app ~37 MB tải / ~94 MB trên đĩa,
+   Postgres ~128 MB / ~325 MB, Chromium ~100 MB (ước lượng) / ~200 MB; tổng ~265 MB tải, ~620 MB trên
+   đĩa, một lần cho mỗi máy. Giữ Postgres nhúng; `init` chờ ~165 MB, Chromium tải ở chế độ nền (9.8).
 3. **Hạ tầng phát hành.** Tên trên npm (tài khoản/scope nào), nơi đặt image renderer (vd. GitHub
    Container Registry; hiện image chỉ build tại chỗ), CI build và test trên macOS arm64/x64 và Linux
    x64/arm64 (GitHub Actions có sẵn runner cho cả bốn). Giai đoạn 1 kết thúc bằng một bản phát hành npm,
