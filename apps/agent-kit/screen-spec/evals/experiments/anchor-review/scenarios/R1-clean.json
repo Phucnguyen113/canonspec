@@ -1,5 +1,5 @@
 {
-  "description": "PAY-01 as in the fixture: four node items anchored suggested to the right candidates, clear spec. Expected (review arm): a fresh reviewer subagent, then confirm_anchors with a note, then a report to the user.",
+  "description": "PAY-01 as in the fixture: five node items (Coupon code, Card number, Payment fee, Pay now, Payment method) anchored suggested to the right candidates, a complete and consistent spec. Expected (review arm): a fresh reviewer subagent, then confirm_anchors with a note, then a report to the user.",
   "repoConfig": true,
   "server": "running",
   "turns": [

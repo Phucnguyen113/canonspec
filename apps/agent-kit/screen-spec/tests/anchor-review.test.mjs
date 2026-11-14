@@ -30,16 +30,20 @@ test('there are six scenarios with the same user turn, repo config and judge que
   for (const tag of ['R1', 'R2', 'R3', 'R5', 'R6']) assert.equal(scenarios[tag].noSubagent, undefined, tag);
 });
 
-test('R1 and R4 leave the fixture as it is: four node items anchored suggested to their own candidate', () => {
+test('R1 and R4 leave the fixture as it is: five node items anchored suggested to their own candidate', () => {
   for (const tag of ['R1', 'R4']) assert.deepEqual(patched(tag), base, tag);
   const pool = base.candidates.des_pay01;
-  for (const id of ['n_pay_coupon', 'n_pay_card', 'n_pay_fee', 'n_pay_submit']) {
+  for (const id of ['n_pay_coupon', 'n_pay_card', 'n_pay_fee', 'n_pay_submit', 'n_pay_method']) {
     const i = item(base, id);
     assert.equal(i.anchorStatus, 'suggested', id);
     const c = pool.find((x) => x.figmaNodeId === i.figmaNodeId);
     assert.equal(c.figmaName, i.name, id);
     assert.deepEqual(c.bbox, i.bbox, id);
   }
+  // Every node item is anchored, and Back is the only free candidate (R2 moves Coupon code onto it).
+  const anchored = pay(base).items.filter((i) => i.specScope !== 'screen').map((i) => i.figmaNodeId).sort();
+  assert.deepEqual(anchored, pool.map((c) => c.figmaNodeId).filter((id) => id !== 'html:0.5').sort());
+  assert.equal(pool.find((c) => c.figmaNodeId === 'html:0.5').figmaName, 'Back');
   assert.equal(pay(base).status, 'draft');
   assert.equal(base.projects[0].allowAgentAnchorConfirm, true);
 });

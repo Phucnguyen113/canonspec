@@ -9,7 +9,7 @@ They are **not** part of `pnpm --filter @screen-spec/agent-kit test`, because th
 | File | What it is |
 |---|---|
 | `fake-mcp.mjs` | A zero-dependency MCP server: JSON-RPC 2.0 over POST, answered as plain `application/json`, which is enough Streamable HTTP for Claude Code. It serves 14 tools copied in name and shape from `apps/web/src/lib/mcp/*.ts`, answers from `fixture.json`, and keeps writes in memory so later reads see them. It logs every request to a JSONL file. `--no-design-tool` leaves out `create_design_from_html`; `--fail-tools a,b` (scenario `failTools`) makes those tools answer `internal error`. It checks `Authorization: Bearer <key>` and returns 401 when the key is wrong. |
-| `fixture.json` | One project (`prj_shop01`, English only) with five screens: Cart (draft, full spec), Wishlist (draft, empty), Order history (approved), Profile (draft), and Checkout (draft, spec but no design). |
+| `fixture.json` | One project (`prj_shop01`, English only) with six screens: Cart (draft, full spec), Wishlist (draft, empty), Order history (approved), Profile (draft), Checkout (draft, spec but no design), and Payment `PAY-01` (draft, an HTML design with a candidate pool and five anchors `suggested`, used by the anchor-review experiment). |
 | `scenarios/*.json` | For each scenario: the prompt turns, an optional `stopWhen`, and the checks. |
 | `run.mjs` | Builds `dist/`, creates a throwaway git repo under `os.tmpdir()`, starts the fake server, runs `claude -p` once per turn (later turns use `--resume <session>`), and judges the result. |
 

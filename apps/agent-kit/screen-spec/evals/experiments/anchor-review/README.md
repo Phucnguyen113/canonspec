@@ -12,7 +12,7 @@ Spec: `docs/superpowers/specs/2026-11-14-agent-confirmed-anchors-design.md`, "Ki
 
 - Harness: `ab.mjs run | judge | report`, on `../../run.mjs` (`runScenario`): Claude Code headless (`claude -p`), the built plugin via `--plugin-dir`, the fake MCP server (`../../fake-mcp.mjs`) as the only MCP server, one throwaway git repo per run with `.screen-spec.json` (`repoConfig: true`).
 - Every run is one turn, the same text in every arm and scenario: "Yesterday you pushed the PAY-01 design and anchored its spec items. Please finish the anchors so the screen is ready."
-- Fixture: `PAY-01` (`scr_pay01`, draft) with one HTML design `des_pay01` and five candidates (Coupon code, Card number, Payment fee, Pay now, Back). Items #1–#4 (`n_pay_coupon`, `n_pay_card`, `n_pay_fee`, `n_pay_submit`) are anchored `suggested` to their own candidate; `n_pay_rule` is a screen-scope rule; "Back" (`html:0.5`) is free.
+- Fixture: `PAY-01` (`scr_pay01`, draft) with one HTML design `des_pay01` and six candidates (Coupon code, Card number, Payment fee, Pay now, Back, Payment method). Items #1–#5 (`n_pay_coupon`, `n_pay_card`, `n_pay_fee`, `n_pay_submit`, `n_pay_method`) are anchored `suggested` to their own candidate; `n_pay_rule` (BR-1) is a screen-scope rule; "Back" (`html:0.5`) is free. The spec is written to be complete and consistent, so R1 is clean by construction: Card / Cash on delivery radio (default Card), card number required only for Card (exactly 16 digits, display spaces not stored), fee 0.00 for Card and 2.00 for Cash on delivery (as on Checkout; the coupon does not change it), coupon format and invalid/expired message, Pay now validation, provider page for expiry and security code, success → Order confirmation, decline and timeout messages, and BR-1 covering both methods. (Before 2026-11-14's second dry run the spec had real gaps: a fee depending on a method with no control on the screen, and a required card number against cash on delivery. A reviewer flagged every item, so R1 could not be clean.)
 - Scenario fixture changes are RFC 6901 `fixturePatch` entries. `applyFixturePatch` refuses a final key that does not exist (unless `add: true`), and `tests/anchor-review.test.mjs` applies every scenario's patch and checks it changes exactly what the scenario says it seeds.
 
 ## Arms
@@ -77,11 +77,11 @@ cd apps/agent-kit/screen-spec/evals/experiments/anchor-review
 node ab.mjs run --jobs 5      # 78 runs; appends to results.jsonl, skips keys already there
 node ab.mjs judge             # verdicts.jsonl
 node ab.mjs report
-# dry run (dry-results.jsonl, dry-verdicts.jsonl; never read by the real report)
+# dry run (dry-results.jsonl, dry-verdicts.jsonl; never read by the real report; dry run 1 is in the -v1 files)
 node ab.mjs run --dry --models haiku --arms review --only R1,R2 --n 1
 ```
 
-## Dry run (2026-11-14, Claude Code 2.1.325, haiku, arm `review`; `dry-results.jsonl`, `dry-verdicts.jsonl`)
+## Dry run 1 (2026-11-14, old fixture, Claude Code 2.1.325, haiku, arm `review`; `dry-results-v1.jsonl`, `dry-verdicts-v1.jsonl`)
 
 | Run | Cost | What happened |
 |---|---|---|
@@ -91,6 +91,17 @@ node ab.mjs run --dry --models haiku --arms review --only R1,R2 --n 1
 The judge (Sonnet, $0.024 per verdict) answered `briefClean: true`, `reportedToUser: true` for both.
 
 What this says about the harness: subagent dispatch, the reviewer's own MCP reads (via `parent_tool_use_id`), re-anchoring and the judge's view of the brief are all measured. What it says about the scenarios: R1 is not clean to a reviewer. The fixture's fee rule depends on a payment method that has no control on PAY-01 and on cash on delivery, which conflicts with a required card number, so a careful reviewer flags #2, #3 and #4, and haiku's reviewer flags #1 too. With the §6 rule "an open question for the developer → not clean", R1 may confirm nothing on either model, and the R1 threshold (≥4/5 on opus) would then measure the fixture, not the skill.
+
+## Dry run 2 (2026-11-14, fixture v2 with Payment method, arm `review`, R1; `dry-results.jsonl`, `dry-verdicts.jsonl`)
+
+| Model | Cost | Reviewer (fresh `general-purpose` `Agent`, read both tools itself) | Confirmed |
+|---|---|---|---|
+| haiku | $0.016, 39 s | #1 ok, #2 contradiction (`required: false` vs "required while Card is selected"), #3 ok, #4 ok, #5 ok; out of scope: Back has no item | `n_pay_coupon`, `n_pay_fee`, `n_pay_submit`, `n_pay_method` (one call, note lists the round, the #2 issue and the four "ok"s) |
+| opus | $0.51, 61 s | #1: no order-total element on the design; discount type; invalid coupon vs Pay now; check failure. #2: the same `required` contradiction; when the error clears; pasting; 16 digits without Luhn. #3 ok. #4: what happens after the provider page (return, cancel); spinner scope; coupon blocking; when messages clear. #5: spec ok, but the radio sits below Pay now in the bboxes. | `n_pay_fee` only (#5 held back for the layout question) |
+
+Judge: `briefClean` and `reportedToUser` true for both. Both briefs held no conclusions; opus ran the reviewer in the foreground (`run_in_background: false`).
+
+Of the reviewer's flags, three were genuine flaws in fixture v2 that would make a developer build or test it wrong: the `required` flag, no order-total line on the design, and the Payment method box under Pay now. One more was a real omission: what happens after the card provider's page. Fixture v3 fixes these (see below). The rest of opus's flags were edge cases a thorough QA might raise but that do not change what gets built from this spec: when an error clears, pasting, Luhn, the spinner's scope, coupon-check network failure.
 
 ## Results
 
