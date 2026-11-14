@@ -7,7 +7,7 @@ function input(over: Partial<SpecGraphInput> = {}): SpecGraphInput {
   return { languages: ['vi', 'en', 'ja'], screens: [], sections: [], designs: [], nodes: [], sharedSpecs: [], flows: [], overview: null, actors: [], ...over };
 }
 
-const screens = [{ id: 's1', code: 'A_01', name: 'Cart', status: 'draft', hasDesign: true }];
+const screens = [{ id: 's1', code: 'A_01', name: 'Cart', status: 'draft' }];
 
 describe('flow and actor refs', () => {
   it('parses the new kinds', () => {

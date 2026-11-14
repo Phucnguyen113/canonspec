@@ -18,7 +18,6 @@ const labels: ProjectExportLabels = {
     colStatus: 'Status',
     colItems: 'Items',
     skippedHeading: 'Skipped',
-    skippedNoDesign: 'No design',
     skippedBuildFailed: 'Build failed',
     emptyState: 'Empty',
     offlineNote: 'Offline',

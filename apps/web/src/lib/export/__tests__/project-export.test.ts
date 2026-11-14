@@ -36,7 +36,6 @@ const LABELS: IndexLabels = {
   colStatus: 'Status',
   colItems: 'Items',
   skippedHeading: 'Not exported',
-  skippedNoDesign: 'No design yet',
   skippedBuildFailed: 'Export failed',
   emptyState: 'No screen could be exported.',
   offlineNote: 'Every file in this bundle opens offline.',
@@ -131,7 +130,7 @@ async function buildBundleZip(viewerScript: string): Promise<Uint8Array> {
       exportedAt: '2026-08-28',
       lang: 'en',
       screens: slugged.map((s, i) => ({ slug: s.slug, screenId: s.screenId, name: s.name, status: s.status, itemCount: i + 1 })),
-      skipped: [{ screenId: 'Ad_CL_009', name: 'Settings', reason: 'no-design' }],
+      skipped: [{ screenId: 'Ad_CL_009', name: 'Settings', reason: 'build-failed' }],
       overview: { bodyHtml: '<p>A hiring portal.</p>', actors: [{ name: 'Recruiter', descriptionHtml: '' }] },
       flows: [{ slug: 'FL-01', code: 'FL-01', name: 'Hiring', purpose: 'Bring a candidate from list to offer.', actors: ['Recruiter'], status: 'review' }],
       labels: LABELS,
@@ -186,7 +185,7 @@ test('an extracted project bundle browses offline, index to screens and back', a
     await expect(page.getByRole('link', { name: 'Candidate list' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Offer letter' })).toBeVisible();
     await expect(page.getByText('Settings')).toBeVisible();
-    await expect(page.getByText(LABELS.skippedNoDesign)).toBeVisible();
+    await expect(page.getByText(LABELS.skippedBuildFailed)).toBeVisible();
 
     // Index -> second screen.
     await page.getByRole('link', { name: 'Candidate profile' }).click();

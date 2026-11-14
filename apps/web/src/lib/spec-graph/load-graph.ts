@@ -67,8 +67,8 @@ function toGraphNode(row: NodeRow, withLogic: boolean): SpecGraphNode {
   };
 }
 
-function toGraphScreen(row: { id: string; screenId: string; name: string; status: string; _count: { designs: number } }) {
-  return { id: row.id, code: row.screenId, name: row.name, status: row.status, hasDesign: row._count.designs > 0 };
+function toGraphScreen(row: { id: string; screenId: string; name: string; status: string }) {
+  return { id: row.id, code: row.screenId, name: row.name, status: row.status };
 }
 
 const flowSelect = { id: true, code: true, name: true, purpose: true, steps: { select: { id: true, note: true } } } as const;
@@ -87,7 +87,7 @@ function toGraphActor(row: { id: string; name: unknown }) {
   return { id: row.id, name: row.name as LocMap };
 }
 
-const screenSelect = { id: true, screenId: true, name: true, status: true, _count: { select: { designs: true } } } as const;
+const screenSelect = { id: true, screenId: true, name: true, status: true } as const;
 
 export async function loadSpecGraphInput(projectId: string): Promise<(SpecGraphInput & { primaryLanguage: string }) | null> {
   const project = await prisma.project.findUnique({ where: { id: projectId }, select: { languages: true, primaryLanguage: true } });

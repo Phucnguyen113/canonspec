@@ -3,7 +3,7 @@ import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { Link } from '@/i18n/navigation';
 import { requireProjectPage } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';
-import { buildBundle, NoDesignError } from '@/lib/build-bundle';
+import { buildBundle } from '@/lib/build-bundle';
 import { toReviewEventDTO } from '@/lib/review-dto';
 import { buildReviewGateLabels } from '@/lib/review-gate-labels';
 import { loadSubmitReadiness } from '@/lib/spec-write/submit-readiness';
@@ -51,12 +51,6 @@ export default async function ViewScreenPage({ params, searchParams }: Props) {
     notFound();
   }
 
-  // buildBundle throws NoDesignError if the screen has no design yet (see build-bundle.ts) --
-  // caught here rather than pre-checking design count with a second query, since the empty
-  // state and the happy path both need the same screen row already fetched above. Only that
-  // one error is swallowed: catching everything turned a schema/DB fault into the same
-  // "no design yet" empty state, so a forgotten production migration looked like a screen
-  // nobody had imported.
   const loaded = await loadProjectSpecGraph(projectId);
   const refs = loaded
     ? {
@@ -67,10 +61,8 @@ export default async function ViewScreenPage({ params, searchParams }: Props) {
           withBasePath(refTargetPath(target, { projectId, locale: locale as UiLocale, surface: 'view' })),
       }
     : undefined;
-  const bundle = await buildBundle(screenId, { lang: locale as UiLocale, mode: 'explore', refs }).catch((error: unknown) => {
-    if (error instanceof NoDesignError) return null;
-    throw error;
-  });
+  // A screen with no design still has a bundle: its business logic, with `designs: []`.
+  const bundle = await buildBundle(screenId, { lang: locale as UiLocale, mode: 'explore', refs });
   const submitReadiness = await loadSubmitReadiness(screen.id);
   const brokenRefCount = await countBrokenRefsOnScreen(screen.id);
   // `?flow=&step=` comes from the flow reader: which flow the reader is walking, and which
@@ -146,16 +138,7 @@ export default async function ViewScreenPage({ params, searchParams }: Props) {
         labels={screenFlowsLabels}
       />
 
-      {!bundle ? (
-        <p className="empty-state">
-          {t('notImportedYet')}{' '}
-          <Link href={`/projects/${projectId}/screens/${screenId}/import`} className="link">
-            {t('goToImport')}
-          </Link>
-        </p>
-      ) : (
-        <ViewerMount bundle={bundle} initialNodeId={initialNodeId} />
-      )}
+      <ViewerMount bundle={bundle} initialNodeId={initialNodeId} />
     </div>
   );
 }

@@ -11,6 +11,8 @@ export interface ViewerLabels {
   modeExplore: string;
   modeTable: string;
   emptySpec: string;
+  // Shown in place of the stage when the screen has no design yet (`bundle.designs` is empty).
+  noDesign: string;
   requiredLabel: string;
   requiredYes: string;
   requiredNo: string;
@@ -82,6 +84,7 @@ const LABELS: Record<UiLocale, ViewerLabels> = {
     modeExplore: 'Khám phá',
     modeTable: 'Bảng',
     emptySpec: 'Chưa có spec cho node này.',
+    noDesign: 'Màn này chưa có thiết kế.',
     requiredLabel: 'Bắt buộc',
     requiredYes: 'Có',
     requiredNo: 'Không',
@@ -130,6 +133,7 @@ const LABELS: Record<UiLocale, ViewerLabels> = {
     modeExplore: 'Explore',
     modeTable: 'Table',
     emptySpec: 'No spec authored for this node yet.',
+    noDesign: 'This screen has no design yet.',
     requiredLabel: 'Required',
     requiredYes: 'Yes',
     requiredNo: 'No',
@@ -178,6 +182,7 @@ const LABELS: Record<UiLocale, ViewerLabels> = {
     modeExplore: '探索',
     modeTable: 'テーブル',
     emptySpec: 'このノードにはまだ仕様がありません。',
+    noDesign: 'この画面にはまだデザインがありません。',
     requiredLabel: '必須',
     requiredYes: 'はい',
     requiredNo: 'いいえ',

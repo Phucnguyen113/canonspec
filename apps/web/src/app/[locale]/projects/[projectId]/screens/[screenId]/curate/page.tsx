@@ -355,13 +355,6 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
           labels={acLabels}
         />
         </SpecRefProvider>
-      ) : !design ? (
-        <p className="empty-state">
-          {t('notImportedYet')}{' '}
-          <Link href={`/projects/${projectId}/screens/${screenId}/import`} className="link">
-            {t('goToImport')}
-          </Link>
-        </p>
       ) : (
         <SpecRefProvider
           projectId={projectId}
@@ -373,16 +366,18 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
           resolvedKeys={refKeys}
         >
           <AuthoringBoard
-            key={design.id}
+            key={design?.id ?? 'no-design'}
             screenId={screen.id}
             projectId={projectId}
             canMutate={canMutate}
-            activeDesignId={design.id}
+            design={
+              design
+                ? { id: design.id, backgroundUrl: withBasePath(design.backgroundImage), width: design.width, height: design.height }
+                : null
+            }
+            addDesignHref={`/projects/${projectId}/screens/${screenId}/import`}
             initialSelectedItemId={linkedItem?.id ?? null}
             designs={screen.designs.map((d) => ({ id: d.id, label: d.label }))}
-            backgroundUrl={withBasePath(design.backgroundImage)}
-            width={design.width}
-            height={design.height}
             specLanguages={screen.project.languages}
             locPreviewLabels={{ fallbackNote: sharedSpecT.raw('fallbackNote'), empty: sharedSpecT('emptyText') }}
             primaryLanguage={screen.project.primaryLanguage}
@@ -427,6 +422,8 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
             labels={{
               clickHint: authoringT('clickHint'),
               canvasTooNarrow: authoringT('canvasTooNarrow'),
+              noDesignTitle: authoringT('noDesignTitle'),
+              addDesignLink: authoringT('addDesignLink'),
               noCandidateHint: authoringT('noCandidateHint'),
               drawByHandLabel: authoringT('drawByHandLabel'),
               addWithoutAnchorButton: authoringT('addWithoutAnchorButton'),

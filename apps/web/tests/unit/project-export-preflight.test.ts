@@ -108,6 +108,20 @@ describe('preflightProjectExport item count', () => {
       excludedDraftLogic: 0,
     });
   });
+
+  // Spec often exists before a design does (an agent writes it over MCP first). Such a screen's
+  // business logic is still worth handing over, so it is exported, not skipped.
+  it('exports a screen with no design, counting its published business logic', async () => {
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id);
+    const logic = await createTestNode(screen.id, { specScope: 'screen', status: 'review' });
+    await withSpec(logic.id);
+
+    const preflight = await preflightProjectExport(project.id);
+    expect(preflight?.screens.map((s) => s.id)).toEqual([screen.id]);
+    expect(preflight?.screens[0].itemCount).toBe(1);
+    expect(preflight && 'skipped' in preflight).toBe(false);
+  });
 });
 
 describe('preflightProjectExport overview and flows', () => {

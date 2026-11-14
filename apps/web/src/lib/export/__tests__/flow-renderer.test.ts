@@ -88,7 +88,6 @@ const INDEX_LABELS: IndexLabels = {
   colStatus: 'Status',
   colItems: 'Items',
   skippedHeading: 'Not exported',
-  skippedNoDesign: 'No design imported yet',
   skippedBuildFailed: 'Export failed',
   emptyState: 'No screen in this project can be exported yet.',
   offlineNote: 'Every file in this bundle opens offline.',

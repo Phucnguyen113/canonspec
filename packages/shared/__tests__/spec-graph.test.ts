@@ -33,8 +33,8 @@ function input(overrides: Partial<SpecGraphInput> = {}): SpecGraphInput {
   return {
     languages: ['vi', 'en'],
     screens: [
-      { id: 'sA', code: 'Ad_A', name: 'Màn A', status: 'draft', hasDesign: true },
-      { id: 'sB', code: 'Ad_B', name: 'Màn B', status: 'approved', hasDesign: true },
+      { id: 'sA', code: 'Ad_A', name: 'Màn A', status: 'draft' },
+      { id: 'sB', code: 'Ad_B', name: 'Màn B', status: 'approved' },
     ],
     sections: [{ id: 'secB', screenId: 'sB', code: 'S1', name: { vi: 'Khu 1' } }],
     designs: [{ id: 'dB', screenId: 'sB', label: 'Popup lỗi' }],
@@ -196,6 +196,23 @@ describe('describe / labels', () => {
     expect(graph.describe('node:b2', 'vi')?.exported).toBe(true);
     const hidden = buildSpecGraph(input({ nodes: [node({ id: 'x', screenId: 'sB', inclusion: { ...exportedInclusion, include: false } })] }));
     expect(hidden.describe('node:x', 'vi')?.exported).toBe(false);
+  });
+
+  // A screen with no design is still exported (its business logic ships with `designs: []`), so a
+  // ref to it -- or to one of its published rules -- must link, peek and back-link like any other.
+  it('marks a screen with no design, and its published business rule, exported', () => {
+    const logicInclusion = { include: true, specScope: 'screen', anchorStatus: 'none', status: 'review', hasBbox: false, hasDesign: false, hasSpec: true };
+    const g = buildSpecGraph(
+      input({
+        screens: [{ id: 'sC', code: 'Ad_C', name: 'Màn C', status: 'draft' }],
+        sections: [{ id: 'secC', screenId: 'sC', code: 'S1', name: { vi: 'Khu 1' } }],
+        designs: [],
+        nodes: [node({ id: 'c1', screenId: 'sC', specScope: 'screen', inclusion: logicInclusion })],
+      }),
+    );
+    expect(g.describe('screen:sC', 'vi')?.exported).toBe(true);
+    expect(g.describe('section:secC', 'vi')?.exported).toBe(true);
+    expect(g.describe('node:c1', 'vi')?.exported).toBe(true);
   });
 
   it('returns the logic an agent should read for a key, following a consumer to its CS', () => {

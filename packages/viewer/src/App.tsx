@@ -21,6 +21,9 @@ export interface AppProps {
 
 export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: AppProps) {
   const designsSorted = useMemo(() => bundle.designs.slice().sort((a, b) => a.order - b.order), [bundle.designs]);
+  // A screen can have spec before it has a design. Then there is no stage to explore, tabulate or
+  // reveal hotspots on: only business logic, and a plain note saying the design is missing.
+  const hasDesign = designsSorted.length > 0;
   // A content language of the project's, not one of the app's own locales -- the bundle says which
   // it opened on and which others it carries.
   const [lang, setLang] = useState<string>(bundle.lang);
@@ -173,34 +176,38 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
             })}
           </div>
         )}
-        <div className="sv-mode-switch" role="tablist" aria-label="mode">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'explore'}
-            className={`sv-btn${mode === 'explore' ? ' active' : ''}`}
-            onClick={() => setMode('explore')}
-          >
-            {t.modeExplore}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'table'}
-            className={`sv-btn${mode === 'table' ? ' active' : ''}`}
-            onClick={() => setMode('table')}
-          >
-            {t.modeTable}
-          </button>
-        </div>
-        <button
-          type="button"
-          aria-pressed={revealAll}
-          className={`sv-btn${revealAll ? ' active' : ''}`}
-          onClick={() => setRevealAll((on) => !on)}
-        >
-          {t.revealHotspots}
-        </button>
+        {hasDesign && (
+          <>
+            <div className="sv-mode-switch" role="tablist" aria-label="mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'explore'}
+                className={`sv-btn${mode === 'explore' ? ' active' : ''}`}
+                onClick={() => setMode('explore')}
+              >
+                {t.modeExplore}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'table'}
+                className={`sv-btn${mode === 'table' ? ' active' : ''}`}
+                onClick={() => setMode('table')}
+              >
+                {t.modeTable}
+              </button>
+            </div>
+            <button
+              type="button"
+              aria-pressed={revealAll}
+              className={`sv-btn${revealAll ? ' active' : ''}`}
+              onClick={() => setRevealAll((on) => !on)}
+            >
+              {t.revealHotspots}
+            </button>
+          </>
+        )}
         <button
           type="button"
           aria-pressed={showCodes}
@@ -240,7 +247,9 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
 
       <LogicPanel bundle={bundle} lang={lang} highlightId={initial?.kind === 'logic' ? initial.nodeId : null} />
 
-      {mode === 'explore' ? (
+      {!hasDesign ? (
+        <p className="sv-no-design">{t.noDesign}</p>
+      ) : mode === 'explore' ? (
         <ExploreMode
           bundle={bundle}
           lang={lang}

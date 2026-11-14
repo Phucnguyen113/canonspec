@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { RowMenu } from '@/components/ui/row-menu';
 import Image from 'next/image';
 import Link from 'next/link';
+import { Link as LocaleLink } from '@/i18n/navigation';
 import {
   buildPickTargets,
   itemCompleteness,
@@ -73,6 +74,8 @@ export type OpenedSpec = { item: NodeDTO; spec: SpecDetailDTO | null; load: numb
 export type Labels = Record<
   | 'clickHint'
   | 'canvasTooNarrow'
+  | 'noDesignTitle'
+  | 'addDesignLink'
   | 'noCandidateHint'
   | 'drawByHandLabel'
   | 'addWithoutAnchorButton'
@@ -221,11 +224,9 @@ export function AuthoringBoard({
   screenId,
   projectId,
   canMutate,
-  activeDesignId,
+  design,
+  addDesignHref,
   designs,
-  backgroundUrl,
-  width,
-  height,
   initialItems,
   initialSelectedItemId,
   candidates,
@@ -252,11 +253,13 @@ export function AuthoringBoard({
   // offered controls that would just fail server-side, and from having stray clicks on the
   // canvas open a create/anchor flow that can't ever succeed.
   canMutate: boolean;
-  activeDesignId: string;
+  // The design on the canvas. Null when the screen has no design yet: spec items (often written
+  // by an agent over MCP) can exist first, so the list stays fully editable and only what needs an
+  // image -- the canvas, anchoring, confirming an anchor -- is left out.
+  design: { id: string; backgroundUrl: string; width: number; height: number } | null;
+  // Where "add a design" goes when there is none (the screen's import page).
+  addDesignHref: string;
   designs: { id: string; label: string }[];
-  backgroundUrl: string;
-  width: number;
-  height: number;
   initialItems: NodeDTO[];
   // From ?item= (curate/page.tsx has already checked it belongs to this screen).
   initialSelectedItemId?: string | null;
@@ -287,6 +290,12 @@ export function AuthoringBoard({
   // Digest of the ACs targeting each item, for the spec panel (plain object, not a Map).
   acForNode: AcForNodeData;
 }) {
+  const activeDesignId = design?.id ?? null;
+  // Only read inside the canvas branch, which renders when `design` is set; the fallbacks keep the
+  // measuring hooks above it well-defined on a screen with no design.
+  const backgroundUrl = design?.backgroundUrl ?? '';
+  const width = design?.width ?? 1;
+  const height = design?.height ?? 1;
   const [items, setItems] = useState(initialItems);
   const [sections, setSections] = useState(initialSections);
   const [specs, setSpecs] = useState(initialSpecs);
@@ -749,7 +758,7 @@ export function AuthoringBoard({
   // suggested match) -- both are the same operation (assign a fresh anchor to an existing
   // item), just starting from a different anchorStatus.
   function startAnchoring(nodeId: string) {
-    if (!canMutate) return;
+    if (!canMutate || !design) return;
     setPicker(null);
     setPending(null);
     setSelectedItemId(null);
@@ -785,7 +794,7 @@ export function AuthoringBoard({
 
   function acceptAnchorCandidate(nodeId: string, figmaNodeId: string) {
     const candidate = candidatesById.get(figmaNodeId);
-    if (!candidate) return;
+    if (!candidate || !activeDesignId) return;
     finishAnchor(nodeId, { bbox: candidate.bbox, designId: activeDesignId, figmaNodeId });
   }
 
@@ -964,7 +973,7 @@ export function AuthoringBoard({
         h: Math.abs(current.y - start.y),
       };
       if (bbox.w < 0.005 || bbox.h < 0.005) return; // accidental click, not a drag
-      if (anchoringItemId) {
+      if (anchoringItemId && activeDesignId) {
         finishAnchor(anchoringItemId, { bbox, designId: activeDesignId });
         return;
       }
@@ -1089,7 +1098,7 @@ export function AuthoringBoard({
       itemName,
       itemType,
       bbox: pending.bbox,
-      designId: pending.bbox ? activeDesignId : undefined,
+      designId: pending.bbox ? activeDesignId ?? undefined : undefined,
       figmaNodeId: pending.figmaNodeId,
       poolVersion: pending.bbox ? poolVersion ?? undefined : undefined,
     });
@@ -1430,298 +1439,311 @@ export function AuthoringBoard({
   return (
     <div ref={boardRef} className="flex flex-col gap-6 lg:flex-row">
       <div className="min-w-0 flex-1">
-        {anchoringItem ? (
-          <div className="mb-2 flex items-center justify-between gap-4 rounded-md border border-accent bg-accent-soft px-3 py-2 text-sm text-accent-text">
-            <p className="truncate">
-              {formatMessage(labels.anchoringHint, { name: anchoringItem.itemName[locale] || anchoringItem.figmaName || anchoringItem.id })}
-            </p>
-            <button type="button" onClick={() => setAnchoringItemId(null)} className="btn btn-sm btn-ghost shrink-0">
-              {labels.cancelAnchoringButton}
-            </button>
-          </div>
-        ) : (
-          /* Hidden with the canvas: both the hint and the draw-by-hand toggle describe
-             clicking and dragging on a surface that is not on screen below `md`. */
-          <div className="mb-2 hidden items-center justify-between gap-4 md:flex">
-            <p className="text-sm text-ink-muted">{labels.clickHint}</p>
-            {canMutate && (
-              <label className="flex shrink-0 cursor-pointer items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  className="accent-accent"
-                  checked={drawMode}
-                  onChange={(e) => {
-                    setDrawMode(e.target.checked);
-                    setPicker(null);
-                  }}
-                />
-                {labels.drawByHandLabel}
-              </label>
-            )}
-          </div>
-        )}
-
-        {/* Below `md` the canvas is hidden and this stands in for it. Anchoring means
-            dragging a rectangle onto a Figma screenshot to within a few pixels; at 390px the
-            design renders about 180px wide, so the work is not merely awkward, it cannot be
-            done accurately at all. What the old layout gave instead was ~600px of empty dark
-            surface with a thumbnail in it, which reads as a broken page rather than as a
-            surface that wants a bigger screen.
-            The spec list below stays visible and usable, so the page is still worth opening
-            on a phone to READ what has been anchored -- just not to do the anchoring. */}
-        <p className="empty-state md:hidden">{labels.canvasTooNarrow}</p>
-
-        {/* `hidden` is safe for the measurement effect: it refuses to capture a baseWidth
-            from a sub-50px reading, and its ResizeObserver re-measures the moment the canvas
-            becomes visible again on a rotate or resize. */}
-        <div
-          ref={viewportRef}
-          className="relative hidden w-full select-none overflow-hidden rounded-lg border border-line bg-surface-2 md:block"
-          style={{ height: 'calc(100dvh - 240px)', minHeight: 480 }}
-        >
-          <div
-            ref={contentRef}
-            className={`absolute left-0 top-0 origin-top-left ${
-              drawMode ? 'cursor-crosshair' : spacePressed || isPanning ? 'cursor-grab' : ''
-            }`}
-            style={{
-              width: baseWidth ?? '100%',
-              aspectRatio: `${width} / ${height}`,
-              transform: `translate(${transform.tx}px, ${transform.ty}px) scale(${transform.scale})`,
-            }}
-            onClick={handleImageClick}
-            onMouseDown={handleContentMouseDown}
-          >
-            <Image src={backgroundUrl} alt="" fill unoptimized priority className="object-contain" draggable={false} />
-
-            {/* Hairlines tethering de-collided chips back to the box corner they belong to.
-                Drawn before the boxes so each opaque chip covers the end of its own line.
-                The viewBox is the content's RENDERED pixel size -- the same space
-                layoutBadges worked in -- and since this svg fills a box with exactly that
-                aspect ratio, the mapping is 1:1 with no conversion. non-scaling-stroke keeps
-                the hairline at 1px through the canvas zoom. */}
-            {displacedBadges.length > 0 && contentSize && (
-              <svg
-                className="pointer-events-none absolute inset-0 h-full w-full"
-                viewBox={`0 0 ${contentSize.width * transform.scale} ${contentSize.height * transform.scale}`}
-                aria-hidden="true"
-              >
-                {displacedBadges.map((p) => (
-                  <line
-                    key={p.id}
-                    x1={p.anchorX}
-                    y1={p.anchorY}
-                    x2={p.cx}
-                    y2={p.cy}
-                    stroke="rgb(0 0 0 / 0.55)"
-                    strokeWidth={1}
-                    strokeDasharray="2 2"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                ))}
-              </svg>
-            )}
-
-            {sortedItems
-              .filter((it) => it.bbox && it.designId === activeDesignId)
-              .map((it) => {
-                const presence = presenceFor(it.id);
-                const outline = presenceOutline(presence);
-                return (
-                <div
-                  key={it.id}
-                  className={`absolute flex items-start justify-start border text-xs font-semibold ${
-                    it.id === selectedItemId
-                      ? 'border-bbox-active bg-bbox-active/20'
-                      : it.anchorStatus === 'stale'
-                        // Ghost: ex-anchor kept only as a visual "it used to be here" hint --
-                        // ineligible for export (buildBundle whitelists confirmed only).
-                        ? 'border-dashed border-bbox-pending/70 bg-bbox-pending/10 opacity-60'
-                        : 'border-bbox-anchored/80 bg-bbox-anchored/10'
-                  }`}
-                  style={{
-                    left: `${it.bbox!.x * 100}%`,
-                    top: `${it.bbox!.y * 100}%`,
-                    width: `${it.bbox!.w * 100}%`,
-                    height: `${it.bbox!.h * 100}%`,
-                    zIndex: it.zOrder,
-                    borderWidth: Math.max(1, 2 / transform.scale),
-                  }}
-                >
-                  {/* Someone else's outline, outside the box's own border: thin while they have it
-                      selected, thick while they edit it. Before the chip so the chip stays on top. */}
-                  {outline && (
-                    <span
-                      aria-hidden
-                      className="pointer-events-none absolute"
-                      style={{
-                        inset: -Math.max(1, 2 / transform.scale) * 2,
-                        border: `${(outline.thick ? 3 : 1.5) / transform.scale}px solid ${outline.color}`,
+        {design ? (
+          <>
+            {anchoringItem ? (
+              <div className="mb-2 flex items-center justify-between gap-4 rounded-md border border-accent bg-accent-soft px-3 py-2 text-sm text-accent-text">
+                <p className="truncate">
+                  {formatMessage(labels.anchoringHint, { name: anchoringItem.itemName[locale] || anchoringItem.figmaName || anchoringItem.id })}
+                </p>
+                <button type="button" onClick={() => setAnchoringItemId(null)} className="btn btn-sm btn-ghost shrink-0">
+                  {labels.cancelAnchoringButton}
+                </button>
+              </div>
+            ) : (
+              /* Hidden with the canvas: both the hint and the draw-by-hand toggle describe
+                 clicking and dragging on a surface that is not on screen below `md`. */
+              <div className="mb-2 hidden items-center justify-between gap-4 md:flex">
+                <p className="text-sm text-ink-muted">{labels.clickHint}</p>
+                {canMutate && (
+                  <label className="flex shrink-0 cursor-pointer items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      className="accent-accent"
+                      checked={drawMode}
+                      onChange={(e) => {
+                        setDrawMode(e.target.checked);
+                        setPicker(null);
                       }}
                     />
-                  )}
-                  {/* Transform reads right-to-left: centre the chip on the box's corner,
-                      undo the canvas zoom so it keeps a constant screen size, then apply the
-                      de-collision offset. The offsets are divided by the scale because they
-                      are screen pixels being expressed in the scaled content's own units.
-                      (Ordering matters: with the centring applied last-to-first instead, the
-                      -50% shift is measured before the counter-scale and the chip drifts off
-                      its corner as you zoom.) */}
-                  {/* Stays black-on-white in BOTH themes, and is the one place in the app
-                      that does not theme. It sits on a Figma screenshot whose own colours
-                      the app neither controls nor knows, so a themed chip would follow the
-                      page instead of the thing it labels — and turn invisible the moment
-                      the design underneath happens to match it. */}
-                  <span
-                    className="relative rounded-full bg-black/70 px-1.5 font-mono text-white"
-                    style={{
-                      transform: `translate(${(badgeById.get(it.id)?.dx ?? 0) / transform.scale}px, ${
-                        (badgeById.get(it.id)?.dy ?? 0) / transform.scale
-                      }px) scale(${1 / transform.scale}) translate(-50%, -50%)`,
-                      transformOrigin: 'top left',
-                    }}
+                    {labels.drawByHandLabel}
+                  </label>
+                )}
+              </div>
+            )}
+
+            {/* Below `md` the canvas is hidden and this stands in for it. Anchoring means
+                dragging a rectangle onto a Figma screenshot to within a few pixels; at 390px the
+                design renders about 180px wide, so the work is not merely awkward, it cannot be
+                done accurately at all. What the old layout gave instead was ~600px of empty dark
+                surface with a thumbnail in it, which reads as a broken page rather than as a
+                surface that wants a bigger screen.
+                The spec list below stays visible and usable, so the page is still worth opening
+                on a phone to READ what has been anchored -- just not to do the anchoring. */}
+            <p className="empty-state md:hidden">{labels.canvasTooNarrow}</p>
+
+            {/* `hidden` is safe for the measurement effect: it refuses to capture a baseWidth
+                from a sub-50px reading, and its ResizeObserver re-measures the moment the canvas
+                becomes visible again on a rotate or resize. */}
+            <div
+              ref={viewportRef}
+              className="relative hidden w-full select-none overflow-hidden rounded-lg border border-line bg-surface-2 md:block"
+              style={{ height: 'calc(100dvh - 240px)', minHeight: 480 }}
+            >
+              <div
+                ref={contentRef}
+                className={`absolute left-0 top-0 origin-top-left ${
+                  drawMode ? 'cursor-crosshair' : spacePressed || isPanning ? 'cursor-grab' : ''
+                }`}
+                style={{
+                  width: baseWidth ?? '100%',
+                  aspectRatio: `${width} / ${height}`,
+                  transform: `translate(${transform.tx}px, ${transform.ty}px) scale(${transform.scale})`,
+                }}
+                onClick={handleImageClick}
+                onMouseDown={handleContentMouseDown}
+              >
+                <Image src={backgroundUrl} alt="" fill unoptimized priority className="object-contain" draggable={false} />
+
+                {/* Hairlines tethering de-collided chips back to the box corner they belong to.
+                    Drawn before the boxes so each opaque chip covers the end of its own line.
+                    The viewBox is the content's RENDERED pixel size -- the same space
+                    layoutBadges worked in -- and since this svg fills a box with exactly that
+                    aspect ratio, the mapping is 1:1 with no conversion. non-scaling-stroke keeps
+                    the hairline at 1px through the canvas zoom. */}
+                {displacedBadges.length > 0 && contentSize && (
+                  <svg
+                    className="pointer-events-none absolute inset-0 h-full w-full"
+                    viewBox={`0 0 ${contentSize.width * transform.scale} ${contentSize.height * transform.scale}`}
+                    aria-hidden="true"
                   >
-                    {it.badgeNumber}
-                    {/* Hung off the chip's corner, outside the badge layout's footprint. */}
-                    {outline && (
-                      <span className="pointer-events-none absolute top-0 left-full ml-0.5 flex items-center gap-1 font-sans whitespace-nowrap">
-                        <PresenceDots presence={presence} tone="canvas" someone={realtimeT('someone')} />
-                        {presence.editing.length > 0 && (
-                          <span className="rounded-full bg-black/70 px-1.5 font-normal text-white">{editingTag(presence.editing.map(nameOf))}</span>
+                    {displacedBadges.map((p) => (
+                      <line
+                        key={p.id}
+                        x1={p.anchorX}
+                        y1={p.anchorY}
+                        x2={p.cx}
+                        y2={p.cy}
+                        stroke="rgb(0 0 0 / 0.55)"
+                        strokeWidth={1}
+                        strokeDasharray="2 2"
+                        vectorEffect="non-scaling-stroke"
+                      />
+                    ))}
+                  </svg>
+                )}
+
+                {sortedItems
+                  .filter((it) => it.bbox && it.designId === activeDesignId)
+                  .map((it) => {
+                    const presence = presenceFor(it.id);
+                    const outline = presenceOutline(presence);
+                    return (
+                    <div
+                      key={it.id}
+                      className={`absolute flex items-start justify-start border text-xs font-semibold ${
+                        it.id === selectedItemId
+                          ? 'border-bbox-active bg-bbox-active/20'
+                          : it.anchorStatus === 'stale'
+                            // Ghost: ex-anchor kept only as a visual "it used to be here" hint --
+                            // ineligible for export (buildBundle whitelists confirmed only).
+                            ? 'border-dashed border-bbox-pending/70 bg-bbox-pending/10 opacity-60'
+                            : 'border-bbox-anchored/80 bg-bbox-anchored/10'
+                      }`}
+                      style={{
+                        left: `${it.bbox!.x * 100}%`,
+                        top: `${it.bbox!.y * 100}%`,
+                        width: `${it.bbox!.w * 100}%`,
+                        height: `${it.bbox!.h * 100}%`,
+                        zIndex: it.zOrder,
+                        borderWidth: Math.max(1, 2 / transform.scale),
+                      }}
+                    >
+                      {/* Someone else's outline, outside the box's own border: thin while they have it
+                          selected, thick while they edit it. Before the chip so the chip stays on top. */}
+                      {outline && (
+                        <span
+                          aria-hidden
+                          className="pointer-events-none absolute"
+                          style={{
+                            inset: -Math.max(1, 2 / transform.scale) * 2,
+                            border: `${(outline.thick ? 3 : 1.5) / transform.scale}px solid ${outline.color}`,
+                          }}
+                        />
+                      )}
+                      {/* Transform reads right-to-left: centre the chip on the box's corner,
+                          undo the canvas zoom so it keeps a constant screen size, then apply the
+                          de-collision offset. The offsets are divided by the scale because they
+                          are screen pixels being expressed in the scaled content's own units.
+                          (Ordering matters: with the centring applied last-to-first instead, the
+                          -50% shift is measured before the counter-scale and the chip drifts off
+                          its corner as you zoom.) */}
+                      {/* Stays black-on-white in BOTH themes, and is the one place in the app
+                          that does not theme. It sits on a Figma screenshot whose own colours
+                          the app neither controls nor knows, so a themed chip would follow the
+                          page instead of the thing it labels — and turn invisible the moment
+                          the design underneath happens to match it. */}
+                      <span
+                        className="relative rounded-full bg-black/70 px-1.5 font-mono text-white"
+                        style={{
+                          transform: `translate(${(badgeById.get(it.id)?.dx ?? 0) / transform.scale}px, ${
+                            (badgeById.get(it.id)?.dy ?? 0) / transform.scale
+                          }px) scale(${1 / transform.scale}) translate(-50%, -50%)`,
+                          transformOrigin: 'top left',
+                        }}
+                      >
+                        {it.badgeNumber}
+                        {/* Hung off the chip's corner, outside the badge layout's footprint. */}
+                        {outline && (
+                          <span className="pointer-events-none absolute top-0 left-full ml-0.5 flex items-center gap-1 font-sans whitespace-nowrap">
+                            <PresenceDots presence={presence} tone="canvas" someone={realtimeT('someone')} />
+                            {presence.editing.length > 0 && (
+                              <span className="rounded-full bg-black/70 px-1.5 font-normal text-white">{editingTag(presence.editing.map(nameOf))}</span>
+                            )}
+                          </span>
                         )}
                       </span>
-                    )}
-                  </span>
-                </div>
-                );
-              })}
-
-            {focusedCandidate && (
-              <div
-                className="pointer-events-none absolute border-dashed border-bbox-active bg-bbox-active/20"
-                style={{
-                  left: `${focusedCandidate.bbox.x * 100}%`,
-                  top: `${focusedCandidate.bbox.y * 100}%`,
-                  width: `${focusedCandidate.bbox.w * 100}%`,
-                  height: `${focusedCandidate.bbox.h * 100}%`,
-                  borderWidth: Math.max(1, 2 / transform.scale),
-                }}
-              />
-            )}
-
-            {dragRect && (
-              <div
-                className="pointer-events-none absolute border-bbox-active bg-bbox-active/20"
-                style={{
-                  left: `${Math.min(dragRect.start.x, dragRect.current.x) * 100}%`,
-                  top: `${Math.min(dragRect.start.y, dragRect.current.y) * 100}%`,
-                  width: `${Math.abs(dragRect.current.x - dragRect.start.x) * 100}%`,
-                  height: `${Math.abs(dragRect.current.y - dragRect.start.y) * 100}%`,
-                  borderWidth: Math.max(1, 2 / transform.scale),
-                }}
-              />
-            )}
-          </div>
-
-          {picker && (
-            <div
-              className="card absolute z-10 w-64 p-2 text-xs shadow-pop"
-              style={{
-                left: Math.min(picker.anchorPx.left, Math.max(0, viewportSize.width - 272)),
-                top: Math.min(picker.anchorPx.top, Math.max(0, viewportSize.height - 220)),
-              }}
-            >
-              <div className="mb-1 flex items-baseline justify-between gap-2">
-                <p className="font-medium">{labels.pickerTitle}</p>
-                {(() => {
-                  const idx = picker.targets.findIndex((t) => targetKey(t) === picker.focusKey);
-                  return idx === -1 ? null : (
-                    <span className="tabular-nums text-ink-faint">
-                      {formatMessage(labels.pickerPosition, { index: idx + 1, total: picker.targets.length })}
-                    </span>
-                  );
-                })()}
-              </div>
-              <ul className="mb-2 max-h-40 overflow-y-auto">
-                {popoverTargets.map((target) => {
-                  const key = targetKey(target);
-                  const rowClassName = `block w-full cursor-pointer truncate rounded px-1.5 py-0.5 text-left transition-colors duration-150 ${
-                    key === picker.focusKey ? 'bg-accent-soft text-accent-text' : 'hover:bg-surface-2'
-                  }`;
-                  const onSelectRow = () => setPicker((p) => (p ? { ...p, focusKey: key, historyStack: [] } : p));
-                  if (target.kind === 'item') {
-                    const item = itemsById.get(target.id);
-                    if (!item) return null;
-                    return (
-                      <li key={key}>
-                        <button type="button" onClick={onSelectRow} className={rowClassName}>
-                          #{item.badgeNumber} {item.itemName[locale] || item.figmaName || item.id}{' '}
-                          <span className="tag tag-positive">{labels.pickerExistingTag}</span>
-                        </button>
-                      </li>
+                    </div>
                     );
-                  }
-                  const c = candidatesById.get(target.figmaNodeId);
-                  if (!c) return null;
-                  return (
-                    <li key={key}>
-                      <button type="button" onClick={onSelectRow} className={rowClassName}>
-                        {c.textContent || c.figmaName}{' '}
-                        <span className="text-ink-faint">
-                          ({c.itemType}
-                          {c.figmaComponentId ? ' · component' : ''})
+                  })}
+
+                {focusedCandidate && (
+                  <div
+                    className="pointer-events-none absolute border-dashed border-bbox-active bg-bbox-active/20"
+                    style={{
+                      left: `${focusedCandidate.bbox.x * 100}%`,
+                      top: `${focusedCandidate.bbox.y * 100}%`,
+                      width: `${focusedCandidate.bbox.w * 100}%`,
+                      height: `${focusedCandidate.bbox.h * 100}%`,
+                      borderWidth: Math.max(1, 2 / transform.scale),
+                    }}
+                  />
+                )}
+
+                {dragRect && (
+                  <div
+                    className="pointer-events-none absolute border-bbox-active bg-bbox-active/20"
+                    style={{
+                      left: `${Math.min(dragRect.start.x, dragRect.current.x) * 100}%`,
+                      top: `${Math.min(dragRect.start.y, dragRect.current.y) * 100}%`,
+                      width: `${Math.abs(dragRect.current.x - dragRect.start.x) * 100}%`,
+                      height: `${Math.abs(dragRect.current.y - dragRect.start.y) * 100}%`,
+                      borderWidth: Math.max(1, 2 / transform.scale),
+                    }}
+                  />
+                )}
+              </div>
+
+              {picker && (
+                <div
+                  className="card absolute z-10 w-64 p-2 text-xs shadow-pop"
+                  style={{
+                    left: Math.min(picker.anchorPx.left, Math.max(0, viewportSize.width - 272)),
+                    top: Math.min(picker.anchorPx.top, Math.max(0, viewportSize.height - 220)),
+                  }}
+                >
+                  <div className="mb-1 flex items-baseline justify-between gap-2">
+                    <p className="font-medium">{labels.pickerTitle}</p>
+                    {(() => {
+                      const idx = picker.targets.findIndex((t) => targetKey(t) === picker.focusKey);
+                      return idx === -1 ? null : (
+                        <span className="tabular-nums text-ink-faint">
+                          {formatMessage(labels.pickerPosition, { index: idx + 1, total: picker.targets.length })}
                         </span>
+                      );
+                    })()}
+                  </div>
+                  <ul className="mb-2 max-h-40 overflow-y-auto">
+                    {popoverTargets.map((target) => {
+                      const key = targetKey(target);
+                      const rowClassName = `block w-full cursor-pointer truncate rounded px-1.5 py-0.5 text-left transition-colors duration-150 ${
+                        key === picker.focusKey ? 'bg-accent-soft text-accent-text' : 'hover:bg-surface-2'
+                      }`;
+                      const onSelectRow = () => setPicker((p) => (p ? { ...p, focusKey: key, historyStack: [] } : p));
+                      if (target.kind === 'item') {
+                        const item = itemsById.get(target.id);
+                        if (!item) return null;
+                        return (
+                          <li key={key}>
+                            <button type="button" onClick={onSelectRow} className={rowClassName}>
+                              #{item.badgeNumber} {item.itemName[locale] || item.figmaName || item.id}{' '}
+                              <span className="tag tag-positive">{labels.pickerExistingTag}</span>
+                            </button>
+                          </li>
+                        );
+                      }
+                      const c = candidatesById.get(target.figmaNodeId);
+                      if (!c) return null;
+                      return (
+                        <li key={key}>
+                          <button type="button" onClick={onSelectRow} className={rowClassName}>
+                            {c.textContent || c.figmaName}{' '}
+                            <span className="text-ink-faint">
+                              ({c.itemType}
+                              {c.figmaComponentId ? ' · component' : ''})
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <p className="mb-2 text-ink-faint">{labels.pickerKeyHints}</p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => acceptTarget(targetFromKey(picker.focusKey))}
+                      className="btn btn-sm btn-primary"
+                    >
+                      {labels.useThisButton}
+                    </button>
+                    {canMutate && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPicker(null);
+                          setDrawMode(true);
+                        }}
+                        className="btn btn-sm btn-outline"
+                      >
+                        {labels.drawByHandLabel}
                       </button>
-                    </li>
-                  );
-                })}
-              </ul>
-              <p className="mb-2 text-ink-faint">{labels.pickerKeyHints}</p>
-              <div className="flex gap-2">
+                    )}
+                    <button type="button" onClick={() => setPicker(null)} className="btn btn-sm btn-ghost">
+                      {labels.cancelPickerButton}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="absolute bottom-3 right-3 flex items-center gap-1 rounded-md border border-line bg-surface/90 p-1 text-xs shadow-pop backdrop-blur">
                 <button
                   type="button"
-                  onClick={() => acceptTarget(targetFromKey(picker.focusKey))}
-                  className="btn btn-sm btn-primary"
+                  title={labels.zoomOutButton}
+                  onClick={() => zoomBy(1 / 1.25)}
+                  className="btn btn-sm btn-ghost"
                 >
-                  {labels.useThisButton}
+                  &minus;
                 </button>
-                {canMutate && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPicker(null);
-                      setDrawMode(true);
-                    }}
-                    className="btn btn-sm btn-outline"
-                  >
-                    {labels.drawByHandLabel}
-                  </button>
-                )}
-                <button type="button" onClick={() => setPicker(null)} className="btn btn-sm btn-ghost">
-                  {labels.cancelPickerButton}
+                <span className="w-12 text-center font-mono tabular-nums">{Math.round(transform.scale * 100)}%</span>
+                <button type="button" title={labels.zoomInButton} onClick={() => zoomBy(1.25)} className="btn btn-sm btn-ghost">
+                  +
+                </button>
+                <button type="button" title={labels.fitButton} onClick={resetFit} className="btn btn-sm btn-outline ml-1">
+                  {labels.fitButton}
                 </button>
               </div>
             </div>
-          )}
-
-          <div className="absolute bottom-3 right-3 flex items-center gap-1 rounded-md border border-line bg-surface/90 p-1 text-xs shadow-pop backdrop-blur">
-            <button
-              type="button"
-              title={labels.zoomOutButton}
-              onClick={() => zoomBy(1 / 1.25)}
-              className="btn btn-sm btn-ghost"
-            >
-              &minus;
-            </button>
-            <span className="w-12 text-center font-mono tabular-nums">{Math.round(transform.scale * 100)}%</span>
-            <button type="button" title={labels.zoomInButton} onClick={() => zoomBy(1.25)} className="btn btn-sm btn-ghost">
-              +
-            </button>
-            <button type="button" title={labels.fitButton} onClick={resetFit} className="btn btn-sm btn-outline ml-1">
-              {labels.fitButton}
-            </button>
+          </>
+        ) : (
+          <div className="empty-state">
+            <p>{labels.noDesignTitle}</p>
+            {canMutate && (
+              <LocaleLink href={addDesignHref} className="btn btn-outline btn-sm mt-3">
+                {labels.addDesignLink}
+              </LocaleLink>
+            )}
           </div>
-        </div>
+        )}
 
         {notice && <p className="mt-2 text-sm text-warning-text">{notice}</p>}
 
@@ -1828,7 +1850,7 @@ export function AuthoringBoard({
                       anchors is the case this exists for -- confirming them one row at a time is
                       the same decision made N times. No confirm dialog, unlike the scope change:
                       that one drops bboxes, this one is reversible by re-anchoring. */}
-                  {canMutate && anchorConfirmIds.length > 0 && (
+                  {canMutate && design && anchorConfirmIds.length > 0 && (
                     <div className="mt-1 flex items-center gap-1">
                       <button
                         type="button"
@@ -1849,7 +1871,8 @@ export function AuthoringBoard({
                     {needsReviewItems.map((it) =>
                       renderItemRow(
                         it,
-                        canMutate ? (
+                        // Every action here works on the canvas; with no design there is none.
+                        canMutate && design ? (
                           <span className="flex shrink-0 gap-1">
                             {it.anchorStatus === 'suggested' && (
                               <button type="button" onClick={() => handleConfirmAnchor(it.id)} className="btn btn-sm btn-primary">
@@ -1904,7 +1927,7 @@ export function AuthoringBoard({
                     {unanchoredItems.map((it) =>
                       renderItemRow(
                         it,
-                        canMutate ? (
+                        canMutate && design ? (
                           <button type="button" onClick={() => startAnchoring(it.id)} className="btn btn-sm btn-outline shrink-0">
                             {labels.anchorButton}
                           </button>

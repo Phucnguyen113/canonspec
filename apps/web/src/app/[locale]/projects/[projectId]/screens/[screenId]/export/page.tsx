@@ -42,9 +42,10 @@ export default async function ExportScreenPage({ params }: Props) {
   // Computed here just to show the size/warning before download -- the download route builds
   // its own copy independently rather than caching this one (simple, and export is a rare,
   // low-traffic action; not worth the extra plumbing to share a single build between requests).
-  const result = await customerRefs(projectId, () => undefined)
-    .then((refs) => buildExportHtml(screenId, locale as UiLocale, undefined, refs))
-    .catch(() => null);
+  // No catch: a screen with no design builds fine now (business logic only), so a failure here is
+  // a real fault and belongs to the error boundary -- not to a "not imported yet" message.
+  const refs = await customerRefs(projectId, () => undefined);
+  const result = await buildExportHtml(screenId, locale as UiLocale, undefined, refs);
   const coverage = await loadExportCoverage(screenId);
 
   return (
@@ -56,28 +57,19 @@ export default async function ExportScreenPage({ params }: Props) {
           {t('title')} <span className="font-normal text-ink-faint">&mdash; {screen.name}</span>
         </h1>
 
-        {!result ? (
-          <p className="empty-state">
-            {t('notImportedYet')}{' '}
-            <Link href={`/projects/${projectId}/screens/${screenId}/import`} className="link">
-              {t('goToImport')}
-            </Link>
+        <div className="card mb-8 flex flex-col gap-3 p-5">
+          <p className="text-sm text-ink-muted">
+            {t('sizeLabel')}: <span className="font-medium text-ink">{formatSize(result.sizeBytes)}</span>
           </p>
-        ) : (
-          <div className="card mb-8 flex flex-col gap-3 p-5">
-            <p className="text-sm text-ink-muted">
-              {t('sizeLabel')}: <span className="font-medium text-ink">{formatSize(result.sizeBytes)}</span>
-            </p>
-            {/* Plain <a>, not the i18n Link -- this targets a route handler that returns a
-                file download, not a page, so it must do a real navigation instead of a
-                client-side router transition. Being a raw <a> is also why the basePath has
-                to be added by hand: Next only prefixes Link/router.push/next-image. */}
-            <a href={withBasePath(`/${locale}/projects/${projectId}/screens/${screenId}/export/download`)} className="btn btn-primary self-start">
-              {t('downloadButton')}
-            </a>
-            <p className="text-xs text-ink-faint">{t('offlineNote')}</p>
-          </div>
-        )}
+          {/* Plain <a>, not the i18n Link -- this targets a route handler that returns a
+              file download, not a page, so it must do a real navigation instead of a
+              client-side router transition. Being a raw <a> is also why the basePath has
+              to be added by hand: Next only prefixes Link/router.push/next-image. */}
+          <a href={withBasePath(`/${locale}/projects/${projectId}/screens/${screenId}/export/download`)} className="btn btn-primary self-start">
+            {t('downloadButton')}
+          </a>
+          <p className="text-xs text-ink-faint">{t('offlineNote')}</p>
+        </div>
 
         {/* Export is never gated on review status (validation session 1, plan.md: teams still
             need to share a draft early) -- these are notes, listed under the download rather
