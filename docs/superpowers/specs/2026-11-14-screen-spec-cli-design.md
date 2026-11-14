@@ -237,16 +237,18 @@ nginx định tuyến `/realtime`. Đường chạy từ source giữ hành vi c
     tạo user và key local; chạy lúc setup vì lần tải đầu vài trăm MB, để lúc harness spawn thì sẽ
     timeout), tạo project qua `create_project` nếu chưa có (người dùng chỉ đặt tên), ghi cấu hình kết nối
     và MCP config stdio gọi `screen-spec mcp` (9.4). Không key nào qua người dùng hay agent.
-  - **Cấu hình local là riêng của máy** (quyết định của Claude sau builder check): project id local chỉ
-    có nghĩa trên máy này, và repo có thể đang được người khác dùng ở chế độ team. Nên chế độ local
-    không ghi vào file dùng chung của repo: ghi `.screen-spec.local.json` (skill thêm vào `.gitignore`,
-    được ưu tiên hơn `.screen-spec.json` khi có) và MCP config ở phạm vi riêng (Claude Code scope
-    `local`, Codex/OpenCode scope user). Repo đã có `.screen-spec.json` của team thì không bị đụng tới.
+  - **Cấu hình local là riêng của máy** (quyết định của Claude sau builder check; sửa lúc lên plan):
+    project id local chỉ có nghĩa trên máy này, và repo có thể đang được người khác dùng ở chế độ team.
+    Chế độ local ghi **`.screen-spec.json` cùng tên** với dạng `{"version": 1, "mode": "local",
+    "projects": [...]}` và thêm nó vào `.git/info/exclude` (không vào `.gitignore` vì file đó được
+    commit). Giữ cùng tên vì 17 skill của kit dùng tên này làm dấu bật; đổi tên thì phải sửa và thử lại
+    cả 17 skill. Repo đã **commit** `.screen-spec.json` (cấu hình team) thì setup từ chối chế độ local
+    và nói rõ lý do. MCP config ở phạm vi riêng (Claude Code scope `local`, Codex/OpenCode scope user).
   - Team: giữ luồng hiện tại (URL, key trong env var). Chọn project từ `list_projects` sau khi đã kết
     nối, thay vì bắt người dùng copy id.
   - Đoạn "No server yet → Quick Start, docker compose up" thay bằng nhánh local.
-- **`spec-driver`** và các skill đọc cấu hình phải hiểu dạng local (`.screen-spec.local.json`, không
-  `server` URL, không `keyEnv`) bên cạnh dạng team hiện có.
+- **`spec-driver`** phải hiểu dạng local (`mode: "local"`, không `server` URL, không `keyEnv`) bên cạnh
+  dạng team hiện có. Các skill khác chỉ kiểm file có tồn tại hay không, nên không phải sửa.
 - **Skill mới `screen-spec-server`** cho người dựng server team: chạy lệnh qua SSH khi máy có SSH vào
   server, mỗi lệnh hỏi xác nhận trước; mở cổng qua `aws` CLI nếu có, không thì hướng dẫn; DNS và GitHub
   OAuth App thì hướng dẫn với giá trị đúng rồi kiểm tra (`dig`, `curl`). Setup gợi ý skill này khi người
