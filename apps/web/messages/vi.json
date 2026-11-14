@@ -292,6 +292,7 @@
     "stepImport": "Trong Figma desktop: Plugins → Development → Import plugin from manifest…, rồi chọn manifest.json trong thư mục vừa giải nén.",
     "stepKey": "Tạo API key ở bên dưới, rồi dán vào plugin cùng với URL của server này.",
     "updateHint": "Khi plugin báo có phiên bản mới, hãy tải lại và ghi đè các file trong cùng thư mục; Figma sẽ dùng bản mới ở lần chạy plugin tiếp theo.",
+    "localPortNote": "Plugin này gắn với Screen-spec trên máy này tại {origin}. Nếu địa chỉ đó thay đổi, hãy tải lại plugin.",
     "notBuilt": "Plugin chưa được build trên server này. Hãy nhờ admin build."
   },
   "ImportPage": {

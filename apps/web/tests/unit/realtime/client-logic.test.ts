@@ -13,6 +13,7 @@ import {
   nextBackoff,
   presenceOnNode,
   realtimeUrl,
+  resolveRealtimeOrigin,
 } from '../../../src/lib/realtime/client-logic';
 import type { EventKind, PresenceMember, ScreenEvent } from '../../../src/lib/realtime/protocol';
 
@@ -308,5 +309,15 @@ describe('avatarsForScreen', () => {
 
   it('is empty for a screen nobody is on', () => {
     expect(avatarsForScreen({}, 'A', 'me')).toEqual({ shown: [], more: 0, rest: [] });
+  });
+});
+
+describe('resolveRealtimeOrigin', () => {
+  const anyLocation = { protocol: 'http:', host: 'x.test' };
+  it('same-origin follows the page scheme and host', () => {
+    expect(resolveRealtimeOrigin('same-origin', { protocol: 'http:', host: '127.0.0.1:3911' })).toBe('ws://127.0.0.1:3911');
+    expect(resolveRealtimeOrigin('same-origin', { protocol: 'https:', host: 'spec.example.com' })).toBe('wss://spec.example.com');
+    expect(resolveRealtimeOrigin('wss://rt.example.com', anyLocation)).toBe('wss://rt.example.com');
+    expect(resolveRealtimeOrigin(undefined, anyLocation)).toBeUndefined();
   });
 });

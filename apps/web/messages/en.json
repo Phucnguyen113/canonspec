@@ -292,6 +292,7 @@
     "stepImport": "In Figma desktop: Plugins → Development → Import plugin from manifest…, then pick manifest.json in the unzipped folder.",
     "stepKey": "Create an API key below and paste it into the plugin together with this server's URL.",
     "updateHint": "When the plugin says a newer version is available, download again and replace the files in the same folder; Figma uses the new ones the next time you run the plugin.",
+    "localPortNote": "This plugin is tied to this computer's Screen-spec at {origin}. If that address changes, download the plugin again.",
     "notBuilt": "The plugin has not been built on this server yet. Ask an admin to build it."
   },
   "ImportPage": {

@@ -292,6 +292,7 @@
     "stepImport": "Figmaデスクトップで Plugins → Development → Import plugin from manifest… を開き、解凍したフォルダ内の manifest.json を選択します。",
     "stepKey": "下でAPIキーを作成し、このサーバーのURLと一緒にプラグインに貼り付けます。",
     "updateHint": "プラグインに新しいバージョンの通知が出たら、再度ダウンロードして同じフォルダのファイルを置き換えてください。次回プラグインを実行したときから新しいファイルが使われます。",
+    "localPortNote": "このプラグインは、このコンピューターの Screen-spec（{origin}）に紐づいています。アドレスが変わった場合は、プラグインをもう一度ダウンロードしてください。",
     "notBuilt": "このサーバーではまだプラグインがビルドされていません。管理者にビルドを依頼してください。"
   },
   "ImportPage": {

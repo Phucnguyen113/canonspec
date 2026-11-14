@@ -1,6 +1,7 @@
 import { getFormatter, getTranslations } from 'next-intl/server';
 import { formatPluginVersion } from '@screen-spec/shared';
 import { withBasePath } from '@/lib/base-path';
+import { localModeEnabled } from '@/lib/local-mode';
 import { readPluginBuildInfo } from '@/lib/figma-plugin-dist';
 
 // Settings -> API keys: the plugin download sits next to the keys it needs. The running plugin
@@ -29,6 +30,7 @@ export async function FigmaPluginCard() {
             <li>{t('stepKey')}</li>
           </ol>
           <p className="text-sm text-ink-muted">{t('updateHint')}</p>
+          {localModeEnabled() && <p className="text-sm text-ink-muted">{t('localPortNote', { origin: new URL(process.env.NEXTAUTH_URL!).origin })}</p>}
         </>
       ) : (
         <p className="empty-state">{t('notBuilt')}</p>

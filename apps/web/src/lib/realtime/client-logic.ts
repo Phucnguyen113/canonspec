@@ -8,6 +8,19 @@ export const TOAST_WINDOW_MS = 2000;
 export const REFRESH_DELAY_MS = 300;
 
 /**
+ * Packaged builds are compiled once and serve on whatever port the launcher picked, so they set
+ * `NEXT_PUBLIC_REALTIME_URL=same-origin` and the socket follows the page's own scheme and host.
+ * Any other value is returned unchanged.
+ */
+export function resolveRealtimeOrigin(
+  configured: string | undefined,
+  location: { protocol: string; host: string },
+): string | undefined {
+  if (configured !== 'same-origin') return configured;
+  return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
+}
+
+/**
  * `NEXT_PUBLIC_REALTIME_URL` holds the ws origin only; the endpoint lives under the app's basePath.
  * Anything that is not a ws:// or wss:// origin is treated as "not configured".
  */

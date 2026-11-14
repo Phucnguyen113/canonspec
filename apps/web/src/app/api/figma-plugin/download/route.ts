@@ -1,6 +1,6 @@
 import { zipSync } from 'fflate';
 import { getOptionalSession } from '@/lib/auth-guard';
-import { readPluginBundle } from '@/lib/figma-plugin-dist';
+import { readPluginBundle, rebaseBundle } from '@/lib/figma-plugin-dist';
 
 const FOLDER = 'screen-spec';
 
@@ -17,7 +17,9 @@ export async function GET() {
     return new Response('The Figma plugin has not been built on this server.', { status: 404 });
   }
 
-  const zip = zipSync(Object.fromEntries(Object.entries(bundle.files).map(([name, bytes]) => [`${FOLDER}/${name}`, bytes])));
+  const buildOrigin = process.env.FIGMA_PLUGIN_BUILD_ORIGIN;
+  const files = buildOrigin ? rebaseBundle(bundle.files, buildOrigin, new URL(process.env.NEXTAUTH_URL ?? '').origin) : bundle.files;
+  const zip = zipSync(Object.fromEntries(Object.entries(files).map(([name, bytes]) => [`${FOLDER}/${name}`, bytes])));
   const { version, buildId } = bundle.info;
   return new Response(zip, {
     headers: {

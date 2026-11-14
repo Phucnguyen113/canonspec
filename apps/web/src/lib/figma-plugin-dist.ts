@@ -43,3 +43,16 @@ export async function readPluginBundle(): Promise<{ info: PluginBuildInfo; files
     return null;
   }
 }
+
+/**
+ * A packaged build is compiled against a placeholder origin (FIGMA_PLUGIN_SERVER_URL) because the
+ * port is only known at runtime; the download swaps it for this server's origin. Only the three
+ * shipped files change: version.json and the buildId stay as built.
+ */
+export function rebaseBundle(files: Record<string, Uint8Array>, fromOrigin: string, toOrigin: string): Record<string, Uint8Array> {
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  return Object.fromEntries(
+    Object.entries(files).map(([name, bytes]) => [name, encoder.encode(decoder.decode(bytes).split(fromOrigin).join(toOrigin))]),
+  );
+}

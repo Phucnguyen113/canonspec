@@ -71,6 +71,35 @@ describe('GET /api/figma-plugin/download', () => {
     expect(strFromU8(files['screen-spec/code.js'])).toBe('main();');
   });
 
+  it('rewrites the build origin to this server when FIGMA_PLUGIN_BUILD_ORIGIN is set', async () => {
+    const placeholder = 'http://screen-spec-origin.invalid';
+    await writeDist({
+      ...FULL_BUILD,
+      'manifest.json': JSON.stringify({ networkAccess: { allowedDomains: [placeholder] } }),
+      'code.js': `const S="${placeholder}";`,
+      'ui.html': `<html data-s="${placeholder}"></html>`,
+    });
+    vi.stubEnv('FIGMA_PLUGIN_BUILD_ORIGIN', placeholder);
+    vi.stubEnv('NEXTAUTH_URL', 'http://127.0.0.1:4100');
+
+    const res = await download.GET();
+
+    expect(res.headers.get('content-disposition')).toBe('attachment; filename="screen-spec-1.2.0-3f9a1c0b.zip"');
+    const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
+    expect(JSON.parse(strFromU8(files['screen-spec/manifest.json'])).networkAccess.allowedDomains).toEqual(['http://127.0.0.1:4100']);
+    expect(strFromU8(files['screen-spec/ui.html'])).toContain('http://127.0.0.1:4100');
+    expect(strFromU8(files['screen-spec/code.js'])).not.toContain('invalid');
+  });
+
+  it('is byte-identical to the dist when FIGMA_PLUGIN_BUILD_ORIGIN is unset', async () => {
+    await writeDist({ ...FULL_BUILD, 'ui.html': '<html data-s="http://screen-spec-origin.invalid"></html>' });
+    vi.stubEnv('NEXTAUTH_URL', 'http://127.0.0.1:4100');
+
+    const files = unzipSync(new Uint8Array(await (await download.GET()).arrayBuffer()));
+
+    expect(strFromU8(files['screen-spec/ui.html'])).toBe('<html data-s="http://screen-spec-origin.invalid"></html>');
+  });
+
   it('answers 404 when the plugin is not built, or only partly', async () => {
     expect((await download.GET()).status).toBe(404);
 
