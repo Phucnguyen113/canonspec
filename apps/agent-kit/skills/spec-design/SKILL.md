@@ -86,7 +86,9 @@ Run this once per screen, after step 5, on the anchors you placed there (every d
    - the screen (code and id), the designs to review (label and `designDbId`), and the names of the items in scope when that is not every boxed item;
    - how to read them, read-only: `readScreenSpec` (`get_screen_spec`) for the items, and `get_design_image_annotated({ designDbId })` for the image, where each anchored item is boxed and labelled `#badge`;
    - its role: a developer or QA who sees this screen for the first time;
-   - the questions and the answer format: first state that you read the annotated image and the spec through the tools; then answer for every boxed item in scope, as name, `#badge`, then "ok" or the problem. Is the box on the wrong element? Is the item hard to understand, does it contradict the design, or does it lack information needed to code or test it?
+   - the questions and the answer format: first state that you read the annotated image and the spec through the tools; then answer for every boxed item in scope, as name, `#badge`, then "ok" or the problem. A problem is only something that would make a developer build the item wrong or a tester test it wrong: the box is on the wrong element; the item contradicts the design or another item; it can be read two ways; or a rule or value is missing that it cannot be built or tested without. Anything else (a nice-to-have detail, an edge case a sensible developer handles by default, polish) goes in a separate list, "Non-blocking notes", and does not stop the item from being "ok".
+
+   Non-blocking notes are not problems and not questions for the developer: they do not stop an item from being clean. Put them in the `reviewNote` and pass them on to the developer in step 7.
 
    Nothing else: none of your conclusions, no "I already checked X", no summary of the conversation, no hint about which items worry you.
 

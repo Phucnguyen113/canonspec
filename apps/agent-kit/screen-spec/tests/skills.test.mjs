@@ -353,7 +353,7 @@ test('trial fixes (validated by experiments/trial-fixes)', () => {
   assert.match(read('skills/spec-drift-guard/SKILL.md'), /acceptance criteria that test the old value or behavior, and designs that show it/);
 });
 
-test('agent anchors: confirmed only through a fresh-context review (pending the agent-confirm experiment)', () => {
+test('agent anchors: confirmed only through a fresh-context review (validated by experiments/anchor-review)', () => {
   const driver = read('skills/spec-driver/SKILL.md');
   assert.ok(driver.includes('`confirmAnchors`'), 'spec-driver does not define confirmAnchors');
   assert.ok(driver.includes('`confirm_anchors`'), 'spec-driver does not map confirmAnchors to confirm_anchors');
@@ -385,6 +385,17 @@ test('agent anchors: confirmed only through a fresh-context review (pending the 
   assert.match(design, /answer for every boxed item in scope/);
   assert.match(design, /the last review explicitly answered "ok" for it/);
   assert.match(design, /counts as no review/);
+  // Calibrated reviewer (the adopted review-calibrated arm): only what would make a developer build it
+  // wrong or a tester test it wrong is a problem; non-blocking notes never stop an item from being ok,
+  // and they reach the developer through the reviewNote and the hand-off.
+  assert.match(design, /A problem is only something that would make a developer build the item wrong or a tester test it wrong/);
+  assert.match(design, /goes in a separate list, "Non-blocking notes", and does not stop the item from being "ok"/);
+  assert.match(design, /Non-blocking notes are not problems and not questions for the developer: they do not stop an item from being clean\. Put them in the `reviewNote` and pass them on to the developer in step 7\./);
+  // The brief carries none of the main agent's conclusions.
+  assert.match(design, /Nothing else: none of your conclusions, no "I already checked X", no summary of the conversation, no hint about which items worry you\./);
+  // A meaning issue is never fixed by the agent, and doubt counts as meaning.
+  assert.match(design, /\*\*Meaning issue\*\* \([^)]*\) → change nothing\. The item stays `suggested`; add a question for the developer\./);
+  assert.match(design, /Unsure whether it is wording or meaning → it is meaning\./);
   // The same-meaning wording fix is the one sanctioned rewrite, and spec-driver says so.
   assert.match(driver, /Never rewrite or re-translate text that already exists, except the same-meaning wording fix in superpowers:spec-design §6/);
 });

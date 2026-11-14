@@ -1,6 +1,6 @@
 # Experiment: review-then-confirm for agent anchors
 
-**Status: full run done (126 runs, $36.44 in all). `review` and `review-calibrated` both meet the adoption thresholds; `base` fails on R3. Adoption is the controller's call; the skill text was not changed here.**
+**Status: done. Adopted 2026-11-14: `review-calibrated`.** Its one patch (below) is now in the source `skills/spec-design/SKILL.md`, and the built kit is byte-identical to the arm's dist. Why: the same safety as `review` (0 wrong confirmations on R2 and R3, both models), better R1 per-item confirmation (opus Coupon code 3/5 vs 0/5, all six 2/5 vs 0/5), and it matches the product intent (block only what would make the item built or tested wrong). The difference from `review` is not significant at n=5 (p ≥ 0.44). Total cost $36.44 for 126 runs plus dry runs. Since adoption, `ab.mjs` rebuilds `review` by reverting the patch in the built kit, so all three arms stay reproducible.
 
 ## Question
 

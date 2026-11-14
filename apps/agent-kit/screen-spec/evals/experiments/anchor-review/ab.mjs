@@ -48,6 +48,11 @@ async function buildArms(root, arms) {
   const reviewDist = join(root, 'dist-review');
   await buildDist(kitRoot, reviewDist, config, { allowPlaceholder: true });
   dists.review = reviewDist;
+  // review-calibrated was adopted into the source skill on 2026-11-14. To keep the three arms
+  // reproducible, `review` is the built kit with the calibrated bullet reverted to the tested original.
+  const reviewSkill = join(reviewDist, CALIBRATED_FILE);
+  const built = readFileSync(reviewSkill, 'utf8');
+  if (built.includes(CALIBRATED_REPLACE)) writeFileSync(reviewSkill, built.replace(CALIBRATED_REPLACE, CALIBRATED_FIND));
   if (arms.includes('base')) {
     const src = join(root, 'src-base');
     cpSync(kitRoot, src, { recursive: true, filter: (p) => !/(^|\/)(node_modules|dist)$/.test(relative(kitRoot, p)) });
