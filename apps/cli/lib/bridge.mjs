@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { serverStatus, stopServer } from './launcher.mjs';
-import { lockHolder, pidAlive, readState } from './state.mjs';
+import { liveLockHolder, readState } from './state.mjs';
 
 const LOOPBACK = '127.0.0.1';
 const START_TIMEOUT_MS = 60_000;
@@ -47,7 +47,8 @@ function watchExit(launcher) {
 }
 
 /**
- * Returns the port and bridge key of a local server running `version`, starting one if needed.
+ * Returns the port and bridge key of a local server running `version` (and its launcher's pid),
+ * starting one if needed.
  * A server of another version is stopped and replaced. Throws an Error whose message says why,
  * in words for a person.
  */
@@ -62,9 +63,9 @@ export async function ensureServer(
   for (;;) {
     const status = await serverStatus(paths);
     if (status.running && status.version === version) {
-      const key = readState(paths)?.key;
+      const { key, pid } = readState(paths) ?? {};
       if (!key) throw new Error('server.json has no bridge key');
-      return { port: status.port, key };
+      return { port: status.port, key, pid };
     }
     if (status.running) {
       if (replaced) throw new Error(`screen-spec ${status.version} started in place of ${version}`);
@@ -75,7 +76,7 @@ export async function ensureServer(
     }
     if (watch.failure) throw new Error(watch.failure);
     // A live lock holder is a launcher still starting: wait for it rather than spawn another.
-    if (!spawned && !pidAlive(lockHolder(paths))) {
+    if (!spawned && !liveLockHolder(paths)) {
       watch = watchExit(spawnLauncher(paths));
       spawned = true;
     }
@@ -107,7 +108,15 @@ async function* sseMessages(body) {
   yield* dispatch();
 }
 
-class ServerUnreachable extends Error {}
+// The server failed a request: no answer, or a non-2xx one. `delivered` is false only when the
+// connection was refused, so the request cannot have run.
+class ServerFailure extends Error {
+  constructor(message, { reason, delivered }) {
+    super(message);
+    this.reason = reason;
+    this.delivered = delivered;
+  }
+}
 
 /**
  * Relays JSON-RPC between `input`/`output` (one message per line) and the local server, starting
@@ -125,11 +134,25 @@ export async function runBridge({
   const log = (message) => stderr.write(`screen-spec: ${message}\n`);
   const send = (message) => output.write(`${JSON.stringify(message)}\n`);
 
-  let server = null; // { port, key } once a server answered
+  let server = null; // { port, key, pid } of the server in use
   let sessionId = null;
   let lastFailure = null; // { at, error }: answers every message that was waiting when it happened
 
+  // Whether server.json still names the server in use, its launcher alive and holding the lock.
+  // Read from files only: the key is sent nowhere until this holds, so it never reaches whatever
+  // bound the port after the server stopped.
+  const stillServing = () => {
+    const state = readState(paths);
+    return state?.port === server.port && state.pid === server.pid && liveLockHolder(paths) === server.pid;
+  };
+
   async function connect(arrivedAt) {
+    if (server && !stillServing()) {
+      // The idle shutdown, a crash or `screen-spec stop`. A new server knows nothing of the old session.
+      log('the server stopped; starting it again');
+      server = null;
+      sessionId = null;
+    }
     if (server) return server;
     if (lastFailure && arrivedAt <= lastFailure.at) throw lastFailure.error;
     try {
@@ -156,7 +179,11 @@ export async function runBridge({
         body: JSON.stringify(message),
       });
     } catch (err) {
-      throw new ServerUnreachable(err.cause?.message ?? err.message);
+      const reason = err.cause?.message ?? err.message;
+      throw new ServerFailure(`Screen-spec is not answering: ${reason}. Run "screen-spec logs".`, {
+        reason,
+        delivered: err.cause?.code !== 'ECONNREFUSED',
+      });
     }
   }
 
@@ -171,7 +198,10 @@ export async function runBridge({
       try {
         reason = JSON.parse(text).error?.message ?? reason;
       } catch {}
-      throw new Error(`Screen-spec answered ${res.status}: ${reason}`);
+      throw new ServerFailure(`Screen-spec answered ${res.status}: ${reason}`, {
+        reason: `${res.status} ${reason}`,
+        delivered: true,
+      });
     }
     let answered = false;
     const write = (reply) => {
@@ -203,16 +233,14 @@ export async function runBridge({
       try {
         answered = await relay(message);
       } catch (err) {
-        if (!(err instanceof ServerUnreachable)) throw err;
-        // Stopped since the last message (the idle shutdown, a crash or `screen-spec stop`):
-        // start it again and send once more. A new server knows nothing of the old session.
+        if (!(err instanceof ServerFailure)) throw err;
         const status = await serverStatus(paths);
-        if (status.running && status.port === server.port) {
-          throw new Error(`Screen-spec is not answering: ${err.message}. Run "screen-spec logs".`);
-        }
-        log(`the server went away (${err.message}); starting it again`);
+        if (status.running && status.port === server.port) throw err;
+        // It stopped after the check in connect(). Send again only what cannot have run there.
         server = null;
         sessionId = null;
+        if (err.delivered) throw new Error(`Screen-spec stopped while answering (${err.reason}). Run "screen-spec logs".`);
+        log(`the server went away (${err.reason}); starting it again`);
         await connect(Date.now());
         answered = await relay(message);
       }

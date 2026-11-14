@@ -4,6 +4,7 @@
 //   initialize    -> JSON, sets mcp-session-id
 //   slow          -> JSON after 200 ms
 //   stream        -> SSE: a progress notification, then the result
+//   crash         -> stops serving (server.json cleared, lock released), answers 500, exits
 //   anything else -> JSON
 //   no id         -> 202, no body
 // Every result echoes what the bridge sent, so tests can check headers and which server answered.
@@ -58,6 +59,12 @@ const server = http.createServer(async (req, res) => {
       contentType: req.headers['content-type'],
     },
   };
+  if (message.method === 'crash') {
+    stop();
+    res.writeHead(500, { 'content-type': 'text/plain', connection: 'close' });
+    res.end('crashed', () => process.exit(0));
+    return;
+  }
   if (message.method === 'stream') {
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     const progress = { jsonrpc: '2.0', method: 'notifications/progress', params: { progress: 1 } };
@@ -80,10 +87,14 @@ server.listen(0, '127.0.0.1', () => {
   writeState(paths, { pid: process.pid, port: server.address().port, version });
 });
 
+function stop() {
+  writeState(paths, { pid: undefined, port: undefined });
+  lock.release();
+}
+
 process.on('SIGTERM', () => {
   server.closeAllConnections();
   server.close();
-  writeState(paths, { pid: undefined, port: undefined });
-  lock.release();
+  stop();
   process.exit(0);
 });

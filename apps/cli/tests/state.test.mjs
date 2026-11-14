@@ -6,7 +6,7 @@ import { tmpdir, homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homePaths, screenSpecHome } from '../lib/paths.mjs';
-import { readState, writeState, acquireLock, packageVersion } from '../lib/state.mjs';
+import { readState, writeState, acquireLock, liveLockHolder, packageVersion } from '../lib/state.mjs';
 
 const tmpHome = () => mkdtempSync(join(tmpdir(), 'ss-home-'));
 
@@ -72,6 +72,48 @@ test('release leaves a lock that is no longer ours', () => {
   writeFileSync(paths.lockFile, '999999');
   lock.release();
   assert.equal(readFileSync(paths.lockFile, 'utf8'), '999999');
+});
+
+// The lock records when its holder started. After a reboot the pid it names can belong to an
+// unrelated live process; that must not hold the lock.
+test('a lock naming a pid now used by an unrelated process is taken over', async () => {
+  const paths = homePaths(tmpHome());
+  const unrelated = spawn('sleep', ['30'], { stdio: 'ignore' });
+  try {
+    writeFileSync(paths.lockFile, `${unrelated.pid}\nThu Jan  1 00:00:00 1970\n`);
+    assert.equal(liveLockHolder(paths), null);
+    const lock = acquireLock(paths);
+    assert.ok(lock);
+    assert.equal(liveLockHolder(paths), process.pid);
+    lock.release();
+  } finally {
+    unrelated.kill();
+  }
+});
+
+test('a lock held by another live launcher is respected', async () => {
+  const paths = homePaths(tmpHome());
+  const lib = join(dirname(fileURLToPath(import.meta.url)), '..', 'lib');
+  const script = `
+    import { acquireLock } from ${JSON.stringify(pathToFileURL(join(lib, 'state.mjs')).href)};
+    import { homePaths } from ${JSON.stringify(pathToFileURL(join(lib, 'paths.mjs')).href)};
+    process.stdout.write(acquireLock(homePaths(${JSON.stringify(paths.home)})) ? 'held' : 'refused');
+    setTimeout(() => {}, 30_000);
+  `;
+  const holder = spawn(process.execPath, ['--input-type=module', '-e', script]);
+  const exited = new Promise((r) => holder.once('exit', r));
+  try {
+    const first = await new Promise((r) => holder.stdout.once('data', (c) => r(String(c))));
+    assert.equal(first, 'held');
+    assert.equal(liveLockHolder(paths), holder.pid);
+    assert.equal(acquireLock(paths), null);
+  } finally {
+    holder.kill('SIGKILL');
+    await exited;
+  }
+  // Killed without releasing: the lock is stale now.
+  assert.equal(liveLockHolder(paths), null);
+  assert.ok(acquireLock(paths));
 });
 
 test('SCREEN_SPEC_HOME overrides the home dir', () => {

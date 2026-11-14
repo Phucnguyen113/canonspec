@@ -224,6 +224,10 @@ test('serverStatus counts a health answer only while the launcher named in serve
     assert.deepEqual(await serverStatus(paths), { running: false });
     writeState(paths, { pid: process.pid });
     assert.deepEqual(await serverStatus(paths), { running: true, port, version: VERSION, renderer: undefined });
+    // The pid is alive, but it started after the launcher that wrote the lock: a reused pid.
+    writeFileSync(paths.lockFile, `${process.pid}\nThu Jan  1 00:00:00 1970\n`);
+    assert.deepEqual(await serverStatus(paths), { running: false });
+    assert.equal(await stopServer(paths), false);
   } finally {
     responder.close();
   }

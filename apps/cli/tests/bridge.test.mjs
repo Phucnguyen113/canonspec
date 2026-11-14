@@ -254,6 +254,57 @@ test('starts the server again when it stopped between messages', async () => {
   assert.equal(calls.length, 2);
 });
 
+test('never sends the key to whatever took the port after the server stopped', async () => {
+  const paths = tmpPaths();
+  const { spawnLauncher, calls } = fakeSpawner();
+  const bridge = startBridge(paths, { spawnLauncher });
+  bridge.send(request(1, 'initialize'));
+  const [first] = await waitForLines(bridge, 1);
+  const { port } = readState(paths);
+
+  // The idle shutdown frees the port, and another app binds it.
+  const firstServer = children.find((c) => c.pid === first.result.pid);
+  firstServer.kill('SIGTERM');
+  await firstServer.exited;
+  const seen = [];
+  const foreign = http.createServer((req, res) => {
+    seen.push(req.headers.authorization ?? '(none)');
+    res.writeHead(404).end();
+  });
+  await new Promise((r) => foreign.listen(port, '127.0.0.1', r));
+  try {
+    bridge.send(request(2, 'tools/list'));
+    bridge.end();
+    await bridge.done;
+  } finally {
+    foreign.close();
+  }
+  assert.deepEqual(seen, []);
+  const [, second] = bridge.lines();
+  assert.equal(second.id, 2);
+  assert.equal(second.result.version, VERSION);
+  assert.notEqual(second.result.pid, first.result.pid);
+  assert.equal(calls.length, 2);
+});
+
+test('a request the server stopped while answering is not sent twice; the next one starts it again', async () => {
+  const paths = tmpPaths();
+  const { spawnLauncher, calls } = fakeSpawner();
+  const bridge = await runToEnd(paths, [request(1, 'initialize'), request(2, 'crash'), request(3, 'tools/list')], {
+    spawnLauncher,
+  });
+  const [first, crashed, third] = bridge.lines();
+  assert.equal(first.id, 1);
+  assert.equal(crashed.id, 2);
+  assert.equal(crashed.error.code, -32000);
+  assert.match(crashed.error.message, /500/);
+  assert.equal(third.id, 3);
+  assert.notEqual(third.result.pid, first.result.pid);
+  // A resent `crash` would have stopped the second server too.
+  assert.equal(calls.length, 2);
+  assert.equal(launches(paths).length, 2);
+});
+
 test('ensureServer returns the port and key of a running server of the same version', async () => {
   const paths = tmpPaths();
   startFake(paths);
@@ -261,5 +312,6 @@ test('ensureServer returns the port and key of a running server of the same vers
   assert.deepEqual(await ensureServer(paths, { version: VERSION, spawnLauncher: refuseSpawn }), {
     port: status.port,
     key: readState(paths).key,
+    pid: readState(paths).pid,
   });
 });

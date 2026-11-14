@@ -16,7 +16,7 @@ import { createFrontProxy } from './front-proxy.mjs';
 import { migrate } from './migrate.mjs';
 import { startPostgres, stopOrphanedPostgres } from './postgres.mjs';
 import { ensureChromium, startRenderer } from './renderer.mjs';
-import { acquireLock, lockHolder, pidAlive, readState, writeState } from './state.mjs';
+import { acquireLock, liveLockHolder, readState, writeState } from './state.mjs';
 
 const LOOPBACK = '127.0.0.1';
 const PLUGIN_BUILD_ORIGIN = 'http://screen-spec-origin.invalid';
@@ -276,11 +276,11 @@ export async function runLauncher({ paths, distDir, version, idleMs = 30 * 60_00
 /** Stops the running launcher, if any, and waits until it has released the lock. Signals only a
  * live pid that both the lock and server.json name, so a stale file never hits another process. */
 export async function stopServer(paths) {
-  const pid = lockHolder(paths);
-  if (!pid || pid !== readState(paths)?.pid || !pidAlive(pid)) return false;
+  const pid = liveLockHolder(paths);
+  if (!pid || pid !== readState(paths)?.pid) return false;
   process.kill(pid, 'SIGTERM');
   const deadline = Date.now() + STOP_WAIT_MS;
-  while (lockHolder(paths) === pid && pidAlive(pid)) {
+  while (liveLockHolder(paths) === pid) {
     if (Date.now() > deadline) throw new Error(`screen-spec server (pid ${pid}) did not stop within ${STOP_WAIT_MS / 1000} s`);
     await new Promise((r) => setTimeout(r, 100));
   }
@@ -300,7 +300,7 @@ function rendererStatus(paths) {
  * behind, and whatever answers there later is not this server. */
 export async function serverStatus(paths) {
   const { pid, port } = readState(paths) ?? {};
-  if (!port || !pid || lockHolder(paths) !== pid || !pidAlive(pid)) return { running: false };
+  if (!port || !pid || liveLockHolder(paths) !== pid) return { running: false };
   try {
     const res = await fetch(`http://${LOOPBACK}:${port}/__screen-spec/health`, { signal: AbortSignal.timeout(2000) });
     if (!res.ok) return { running: false };
