@@ -1,0 +1,124 @@
+import http from 'node:http';
+import net from 'node:net';
+
+const HEALTH_PATH = '/__screen-spec/health';
+const LOOPBACK = '127.0.0.1';
+
+/**
+ * Loopback front door for the local app. Listens on 127.0.0.1 only and
+ * accepts only `Host: 127.0.0.1:<port>` (DNS-rebinding guard); `localhost:<port>`
+ * is redirected to the canonical host, anything else is 403. The Host header
+ * is forwarded to upstreams unchanged because the app compares it with
+ * NEXTAUTH_URL (local sign-in, Server Actions, realtime Origin check).
+ *
+ * activeSockets() counts open upgraded WebSockets plus in-flight HTTP
+ * requests (so a long-lived SSE response to /api/mcp keeps the server alive).
+ * Health checks are never activity.
+ */
+export async function createFrontProxy({ port, nextPort, realtimePort, version, onActivity = () => {} }) {
+  let boundPort = 0;
+  let inflight = 0;
+  const upgraded = new Set();
+  const sockets = new Set();
+
+  const hostOf = (req) => String(req.headers.host ?? '').toLowerCase();
+  const isCanonical = (req) => hostOf(req) === `${LOOPBACK}:${boundPort}`;
+  const isLocalhost = (req) => hostOf(req) === `localhost:${boundPort}`;
+
+  const server = http.createServer((req, res) => {
+    if (isLocalhost(req)) {
+      res.writeHead(307, { location: `http://${LOOPBACK}:${boundPort}${req.url}`, 'content-length': 0 });
+      res.end();
+      return;
+    }
+    if (!isCanonical(req)) {
+      res.writeHead(403, { 'content-type': 'text/plain' });
+      res.end('Forbidden: unexpected Host header');
+      return;
+    }
+    if (req.method === 'GET' && req.url.split('?')[0] === HEALTH_PATH) {
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ version }));
+      return;
+    }
+
+    onActivity();
+    inflight++;
+    let done = false;
+    const finish = () => { if (!done) { done = true; inflight--; onActivity(); } };
+    res.on('close', finish);
+
+    const upstream = http.request(
+      { host: LOOPBACK, port: nextPort, method: req.method, path: req.url, headers: req.headers },
+      (up) => {
+        res.writeHead(up.statusCode, up.statusMessage, up.headers);
+        up.pipe(res);
+        up.on('error', () => res.destroy());
+      },
+    );
+    upstream.on('error', () => {
+      if (!res.headersSent) {
+        res.writeHead(502, { 'content-type': 'text/plain' });
+        res.end('Bad gateway: app is not reachable');
+      } else {
+        res.destroy();
+      }
+    });
+    res.on('close', () => upstream.destroy());
+    req.pipe(upstream);
+  });
+
+  // Responses may be long-lived streams; never time them out.
+  server.requestTimeout = 0;
+  server.timeout = 0;
+
+  server.on('connection', (s) => { sockets.add(s); s.on('close', () => sockets.delete(s)); });
+
+  server.on('upgrade', (req, client, head) => {
+    const refuse = (line) => { client.end(`HTTP/1.1 ${line}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); };
+    if (!isCanonical(req)) return refuse('403 Forbidden');
+    if (req.url.split('?')[0] !== '/realtime') return refuse('404 Not Found');
+
+    onActivity();
+    const upstream = net.connect(realtimePort, LOOPBACK);
+    const pair = { client, upstream };
+    upgraded.add(pair);
+    const end = () => {
+      if (upgraded.delete(pair)) onActivity();
+      client.destroy();
+      upstream.destroy();
+    };
+    client.on('error', end); client.on('end', end); client.on('close', end);
+    upstream.on('error', end); upstream.on('end', end); upstream.on('close', end);
+    client.on('data', onActivity);
+    upstream.on('data', onActivity);
+
+    upstream.on('connect', () => {
+      // Replay the request head verbatim (rawHeaders keeps Host/Origin as sent).
+      let text = `${req.method} ${req.url} HTTP/${req.httpVersion}\r\n`;
+      for (let i = 0; i < req.rawHeaders.length; i += 2) text += `${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}\r\n`;
+      upstream.write(text + '\r\n');
+      if (head.length) upstream.write(head);
+      client.pipe(upstream);
+      upstream.pipe(client);
+    });
+  });
+
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, LOOPBACK, () => { server.off('error', reject); resolve(); });
+  });
+  boundPort = server.address().port;
+
+  return {
+    port: boundPort,
+    activeSockets: () => upgraded.size + inflight,
+    close() {
+      return new Promise((resolve) => {
+        for (const { client, upstream } of upgraded) { client.destroy(); upstream.destroy(); }
+        for (const s of sockets) s.destroy();
+        server.close(() => resolve());
+      });
+    },
+  };
+}

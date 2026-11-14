@@ -1,0 +1,156 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import net from 'node:net';
+import { createFrontProxy } from '../lib/front-proxy.mjs';
+
+const listen = (server) => new Promise((r) => server.listen(0, '127.0.0.1', () => r(server.address().port)));
+const stubSockets = new Set();
+const closeServer = (s) => new Promise((r) => { for (const k of stubSockets) k.destroy(); s.closeAllConnections?.(); s.close(() => r()); });
+
+// Raw request so Host can be anything and redirects are not followed.
+function raw(port, { method = 'GET', path = '/', host, headers = {} }) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path, headers: { host, ...headers } }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString() }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+async function setup(opts = {}) {
+  const seen = { next: [], realtime: [] };
+  const next = http.createServer((req, res) => {
+    seen.next.push({ url: req.url, host: req.headers.host });
+    if (req.url === '/stream') {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write('data: one\n\n');
+      setTimeout(() => res.end('data: two\n\n'), 50);
+      return;
+    }
+    res.end('next:' + req.url);
+  });
+  const realtime = http.createServer();
+  realtime.on('upgrade', (req, socket) => {
+    stubSockets.add(socket);
+    seen.realtime.push({ url: req.url, host: req.headers.host, origin: req.headers.origin });
+    socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\nhello');
+    socket.on('data', (d) => socket.write('echo:' + d));
+  });
+  const nextPort = await listen(next);
+  const realtimePort = await listen(realtime);
+  let activity = 0;
+  const proxy = await createFrontProxy({ port: 0, nextPort, realtimePort, version: '9.9.9', onActivity: () => { activity++; }, ...opts });
+  return {
+    proxy, seen, activity: () => activity,
+    async stop() { await proxy.close(); await closeServer(next); await closeServer(realtime); },
+  };
+}
+
+test('routes http to next and preserves the client Host', async () => {
+  const t = await setup();
+  try {
+    const host = `127.0.0.1:${t.proxy.port}`;
+    const res = await raw(t.proxy.port, { path: '/vi/x?a=1', host });
+    assert.equal(res.status, 200);
+    assert.equal(res.body, 'next:/vi/x?a=1');
+    assert.equal(t.seen.next[0].host, host);
+  } finally { await t.stop(); }
+});
+
+test('does not buffer streaming responses', async () => {
+  const t = await setup();
+  try {
+    const host = `127.0.0.1:${t.proxy.port}`;
+    const first = await new Promise((resolve, reject) => {
+      const req = http.get({ host: '127.0.0.1', port: t.proxy.port, path: '/stream', headers: { host } }, (res) => {
+        res.once('data', (c) => { resolve({ chunk: c.toString(), type: res.headers['content-type'] }); res.destroy(); });
+      });
+      req.on('error', () => {});
+      setTimeout(() => reject(new Error('first chunk was buffered')), 2000);
+    });
+    assert.equal(first.chunk, 'data: one\n\n');
+    assert.equal(first.type, 'text/event-stream');
+  } finally { await t.stop(); }
+});
+
+test('/realtime upgrades go to realtime with Host and Origin intact, and are counted', async () => {
+  const t = await setup();
+  try {
+    const host = `127.0.0.1:${t.proxy.port}`;
+    const sock = net.connect(t.proxy.port, '127.0.0.1');
+    let data = '';
+    sock.on('data', (d) => { data += d; });
+    sock.write(`GET /realtime HTTP/1.1\r\nHost: ${host}\r\nOrigin: http://${host}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`);
+    await new Promise((r) => { const i = setInterval(() => { if (data.includes('hello')) { clearInterval(i); r(); } }, 10); });
+    assert.match(data, /^HTTP\/1\.1 101/);
+    assert.deepEqual(t.seen.realtime[0], { url: '/realtime', host, origin: `http://${host}` });
+    assert.equal(t.proxy.activeSockets(), 1);
+    sock.write('ping');
+    await new Promise((r) => { const i = setInterval(() => { if (data.includes('echo:ping')) { clearInterval(i); r(); } }, 10); });
+    sock.destroy();
+    await new Promise((r) => { const i = setInterval(() => { if (t.proxy.activeSockets() === 0) { clearInterval(i); r(); } }, 10); });
+    assert.equal(t.seen.next.length, 0);
+  } finally { await t.stop(); }
+});
+
+test('upgrade on a foreign Host or a non-/realtime path is refused', async () => {
+  const t = await setup();
+  try {
+    for (const [path, host] of [['/realtime', 'attacker.example'], ['/other', `127.0.0.1:${t.proxy.port}`]]) {
+      const sock = net.connect(t.proxy.port, '127.0.0.1');
+      let data = '';
+      sock.on('data', (d) => { data += d; });
+      sock.write(`GET ${path} HTTP/1.1\r\nHost: ${host}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`);
+      await new Promise((r) => sock.on('close', r));
+      assert.doesNotMatch(data, /^HTTP\/1\.1 101/);
+    }
+    assert.equal(t.seen.realtime.length, 0);
+  } finally { await t.stop(); }
+});
+
+test('localhost redirects to 127.0.0.1 with the same path', async () => {
+  const t = await setup();
+  try {
+    const res = await raw(t.proxy.port, { path: '/vi?x=1', host: `localhost:${t.proxy.port}` });
+    assert.equal(res.status, 307);
+    assert.equal(res.headers.location, `http://127.0.0.1:${t.proxy.port}/vi?x=1`);
+    assert.equal(t.seen.next.length, 0);
+  } finally { await t.stop(); }
+});
+
+test('foreign Host (DNS rebinding) gets 403', async () => {
+  const t = await setup();
+  try {
+    for (const host of [`attacker.example:${t.proxy.port}`, `127.0.0.1:${t.proxy.port + 1}`, '127.0.0.1']) {
+      const res = await raw(t.proxy.port, { host });
+      assert.equal(res.status, 403, host);
+    }
+    assert.equal(t.seen.next.length, 0);
+  } finally { await t.stop(); }
+});
+
+test('health reports version and is not activity', async () => {
+  const t = await setup();
+  try {
+    const host = `127.0.0.1:${t.proxy.port}`;
+    const res = await raw(t.proxy.port, { path: '/__screen-spec/health', host });
+    assert.equal(res.status, 200);
+    assert.deepEqual(JSON.parse(res.body), { version: '9.9.9' });
+    assert.equal(t.activity(), 0);
+    assert.equal(t.seen.next.length, 0);
+    await raw(t.proxy.port, { path: '/', host });
+    assert.equal(t.activity() > 0, true);
+  } finally { await t.stop(); }
+});
+
+test('502 when next is down', async () => {
+  const t = await setup({ nextPort: 1 });
+  try {
+    const res = await raw(t.proxy.port, { host: `127.0.0.1:${t.proxy.port}` });
+    assert.equal(res.status, 502);
+  } finally { await t.stop(); }
+});
