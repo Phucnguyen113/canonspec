@@ -24,9 +24,9 @@ Ask: "Use Screen-spec on this machine only, or your team's server?"
 - Team's server → **Team setup** below.
 - No team server yet, or just trying it → suggest local.
 
-Already have `.screen-spec.json` → show it and ask what the developer wants: verify it, change projects, or switch mode. It holds `"mode": "local"` → local: verify is Local step 6, a change is Local step 4. Otherwise team: verify is Team step 8, a change starts at Team step 1. The script overwrites `.screen-spec.json` with exactly what you pass (keeping an existing `designDir`), so on a reconfigure pass every project id to keep, existing ones included, and every harness whose config should be updated.
+Already have `.screen-spec.json` → show it and ask what the developer wants: verify it, change projects, or switch mode. It holds `"mode": "local"` → local: verify is Local step 6, a change is Local step 4. Otherwise team: verify is Team step 8, a change starts at Team step 1. The script overwrites `.screen-spec.json` with exactly what you pass (keeping an existing `designDir`) and replaces only the `spec-tool` entry in the MCP configs, so on a reconfigure pass every project id to keep, existing ones included, and every harness whose config should be updated.
 
-Switching a repository from local to a team server: first remove the local `spec-tool` entries, which would otherwise shadow the team's (Claude Code: `claude mcp remove spec-tool --scope local`; Codex and OpenCode: the `spec-tool` entry in `~/.codex/config.toml` or `~/.config/opencode/opencode.json`), and remove the `.screen-spec.json` line from `.git/info/exclude` if the team will commit the file.
+Switching a repository from local to a team server: in that repository, first run `claude mcp remove spec-tool --scope local`, since the Claude Code local-scope entry would otherwise shadow the team's `.mcp.json` entry. Leave the `spec-tool` entries in `~/.codex/config.toml` and `~/.config/opencode/opencode.json` alone: they are machine-wide, shared by every local-mode repository on this machine, and the team's project-level `.codex/config.toml` and `opencode.json` take precedence over them. Removing them is the developer's call. Also remove the `.screen-spec.json` line from `.git/info/exclude` if the team will commit the file.
 
 ## Local setup
 
@@ -43,13 +43,15 @@ Needs macOS or Linux and Node 22 or newer (there is no Windows support). Check w
 node -p "require('<this skill's directory>/../../screen-spec/kit.config.json').cliVersion"
 ```
 
+If `version` prints "screen-spec supports macOS and Linux with Node 22 or newer.", the command is installed but this machine cannot run it. Stop, do not reinstall, and tell the developer to install Node 22 or newer (on Windows, local mode is not available; offer the team setup).
+
 Command not found, or its version lower than `cliVersion` → install it there:
 
 ```bash
 npm install --prefix ~/.screen-spec/runtime screen-spec@latest
 ```
 
-Install it only there, not with `npm install -g` or `npx`: the MCP config points at that path.
+It downloads several hundred MB (the app, an embedded Postgres, image and browser libraries) and can take several minutes. Run it with a long timeout (at least 10 minutes) or in the background, and let it finish; do not stop it at a default 2-minute timeout and retry. Install it only there, not with `npm install -g` or `npx`: the MCP config points at that path.
 
 ### 2. Start it
 
