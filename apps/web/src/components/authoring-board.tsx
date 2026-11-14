@@ -1416,27 +1416,6 @@ export function AuthoringBoard({
           </span>
           <span className="tag tag-neutral shrink-0">{it.itemType}</span>
           <span className={`tag ${statusTag.cls} shrink-0`}>{statusTag.text}</span>
-          {(agentConfirmed || keptNote) && (
-            <span
-              role="button"
-              tabIndex={0}
-              aria-expanded={agentNoteOpen}
-              data-testid={agentConfirmed ? 'agent-confirmed-tag' : 'review-note-tag'}
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleAgentNote();
-              }}
-              onKeyDown={(e) => {
-                if (e.key !== 'Enter' && e.key !== ' ') return;
-                e.preventDefault();
-                e.stopPropagation();
-                toggleAgentNote();
-              }}
-              className={`tag ${agentConfirmed ? 'tag-warning' : 'tag-neutral'} shrink-0 cursor-pointer`}
-            >
-              {agentConfirmed ? labels.agentConfirmedTag : labels.reviewNoteTag}
-            </span>
-          )}
           {!completeness.isWritten ? (
             <span className="tag tag-warning shrink-0">{labels.notWrittenHint}</span>
           ) : untranslated.length > 0 ? (
@@ -1451,6 +1430,19 @@ export function AuthoringBoard({
           {presence.editing.length > 0 && <span className="tag tag-warning shrink-0">{editingTag(presence.editing.map(nameOf))}</span>}
           <PresenceDots presence={presence} tone="list" someone={realtimeT('someone')} />
         </button>
+        {(agentConfirmed || keptNote) && (
+          // A sibling of the row button, not a child: a button inside a button is invalid and
+          // screen readers flatten it. Clicking it never selects the row.
+          <button
+            type="button"
+            aria-expanded={agentNoteOpen}
+            data-testid={agentConfirmed ? 'agent-confirmed-tag' : 'review-note-tag'}
+            onClick={toggleAgentNote}
+            className={`tag ${agentConfirmed ? 'tag-warning' : 'tag-neutral'} shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
+          >
+            {agentConfirmed ? labels.agentConfirmedTag : labels.reviewNoteTag}
+          </button>
+        )}
         {it.bbox && it.designId && it.designId !== activeDesignId && (
           <Link
             href={`?design=${it.designId}`}

@@ -454,18 +454,32 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
           })),
         };
         // Who confirmed each anchor + the note: not content, so outside the fingerprint too.
-        const confirmRows = await prisma.node.findMany({
-          where: { screenId: screenDbId },
-          select: { id: true, anchorConfirmedVia: true, anchorReviewNote: true },
-        });
+        // Read only when something will show it: markdown marks agent-confirmed anchors in both
+        // views; the JSON outline drops the provenance fields, so it skips the query.
+        const needsConfirmInfo = resolvedFormat !== 'json' || !view.outline;
+        const confirmRows = needsConfirmInfo
+          ? await prisma.node.findMany({
+              where: { screenId: screenDbId },
+              select: { id: true, anchorConfirmedVia: true, anchorReviewNote: true },
+            })
+          : [];
         const confirmById = new Map(confirmRows.map((r) => [r.id, r]));
+        const snapshotAnchorStatus = new Map(agentInput.items.map((i) => [i.id, i.anchorStatus]));
+        // The provenance read is a second query outside the snapshot, so it only counts while the
+        // snapshot still says 'confirmed': a re-anchor in between must not show 'suggested' + 'agent'.
+        const agentConfirmedIds = new Set(
+          confirmRows
+            .filter((r) => r.anchorConfirmedVia === 'agent' && snapshotAnchorStatus.get(r.id) === 'confirmed')
+            .map((r) => r.id),
+        );
         const fullItems = json.items.map((item) => {
           const refs = itemRefs[item.id];
           const confirm = confirmById.get(item.id);
+          const confirmed = item.anchorStatus === 'confirmed';
           return {
             ...item,
             url: itemUrls[item.id],
-            anchorConfirmedVia: (confirm?.anchorConfirmedVia ?? null) as 'human' | 'agent' | null,
+            anchorConfirmedVia: (confirmed ? (confirm?.anchorConfirmedVia ?? null) : null) as 'human' | 'agent' | null,
             anchorReviewNote: confirm?.anchorReviewNote ?? null,
             ...(refs?.references.length ? { references: refs.references } : {}),
             ...(refs?.referencedBy.length ? { referencedBy: refs.referencedBy } : {}),
@@ -484,7 +498,7 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
         const text =
           resolvedFormat === 'json'
             ? JSON.stringify(structuredContent)
-            : renderAgentSpecMarkdown(agentInput, resolvedLocale, { itemUrls, itemRefs, view }) + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + `\n\nTiêu chí nghiệm thu: ${acceptanceCriteria.total} (${acceptanceCriteria.suggested} chờ xác nhận) — dùng \`list_acceptance_criteria\``;
+            : renderAgentSpecMarkdown(agentInput, resolvedLocale, { itemUrls, itemRefs, view, agentConfirmedIds }) + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + `\n\nTiêu chí nghiệm thu: ${acceptanceCriteria.total} (${acceptanceCriteria.suggested} chờ xác nhận) — dùng \`list_acceptance_criteria\``;
 
         return {
           content: [{ type: 'text', text }],

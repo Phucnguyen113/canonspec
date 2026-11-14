@@ -116,6 +116,7 @@ test.describe.serial('narrative read tools', () => {
     expect(r.isError).toBeFalsy();
     const s = structured(r);
     expect(s.project).toEqual({ id: F.projectId, name: 'MCP Flows', allowAgentAnchorConfirm: true });
+    expect(text(r)).toContain('Agent anchor confirmation: allowed');
     expect(s.locale).toBe('vi');
     expect(s.overview).toEqual({ status: 'draft', body: 'Hệ thống tuyển dụng' });
     expect(s.actors).toEqual([

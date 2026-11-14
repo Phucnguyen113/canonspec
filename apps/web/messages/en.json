@@ -187,6 +187,7 @@
     "accessErrorUnknownTeam": "That team no longer exists.",
     "tabMembers": "Members",
     "tabLanguages": "Languages",
+    "tabAgents": "Agents",
     "tabsLabel": "Settings sections",
     "membersIntro": "Who can open this project. Everyone listed can view and comment; add roles to let them do more.",
     "peopleTitle": "People",
@@ -219,7 +220,7 @@
     "agentConfirmSaved": "Agent anchor confirmation setting saved.",
     "agentConfirmTitle": "Agent settings",
     "agentConfirmLabel": "Let agents confirm anchors after a review",
-    "agentConfirmHint": "An agent confirms only after a fresh-context reviewer has read the design and the spec; those items carry an \"Agent-confirmed\" label for people to check. Off: only people confirm anchors."
+    "agentConfirmHint": "Agents are asked to confirm only after a fresh-context reviewer has read the design and the spec; the server records the reviewer's note but cannot verify the review happened. Those items carry an \"Agent-confirmed\" label for people to check. Off: only people confirm anchors."
   },
   "ScreenForm": {
     "title": "New screen",

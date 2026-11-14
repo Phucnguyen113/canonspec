@@ -187,6 +187,7 @@
     "accessErrorUnknownTeam": "Team này không còn tồn tại.",
     "tabMembers": "Thành viên",
     "tabLanguages": "Ngôn ngữ",
+    "tabAgents": "Agent",
     "tabsLabel": "Mục cấu hình",
     "membersIntro": "Ai mở được project này. Mọi người trong danh sách đều xem và bình luận được; chọn thêm quyền để họ làm được nhiều hơn.",
     "peopleTitle": "Người",
@@ -219,7 +220,7 @@
     "agentConfirmSaved": "Đã lưu cài đặt xác nhận neo của agent.",
     "agentConfirmTitle": "Cài đặt agent",
     "agentConfirmLabel": "Cho phép agent xác nhận neo sau khi có reviewer",
-    "agentConfirmHint": "Agent chỉ xác nhận sau khi một reviewer ở context mới đọc design và spec; mục đó mang nhãn \"Agent xác nhận\" để người xem lại. Tắt thì chỉ người xác nhận neo."
+    "agentConfirmHint": "Agent được yêu cầu chỉ xác nhận sau khi một reviewer ở context mới đã đọc design và spec; server lưu ghi chú của reviewer nhưng không kiểm chứng được việc review. Các mục đó mang nhãn \"Agent xác nhận\" để người xem lại. Tắt thì chỉ người xác nhận neo."
   },
   "ScreenForm": {
     "title": "Thêm màn hình mới",

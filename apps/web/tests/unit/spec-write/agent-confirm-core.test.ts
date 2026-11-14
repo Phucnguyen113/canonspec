@@ -72,6 +72,18 @@ describe('confirmAnchorsByAgentCore', () => {
     expect((await reload(a.id)).anchorStatus).toBe('suggested');
   });
 
+  it('refuses an excluded node when requireIncluded', async () => {
+    const { screen, design, actor } = await setup();
+    const a = await suggested(screen.id, design.id, 1);
+    await prisma.node.update({ where: { id: a.id }, data: { include: false } });
+    const refused = await confirmAnchorsByAgentCore(actor, screen.id, [a.id], 'note', { requireIncluded: true });
+    expect(refused.success).toBe(false);
+    if (!refused.success) expect(refused.error).toContain('excluded from the spec');
+    expect((await reload(a.id)).anchorStatus).toBe('suggested');
+    // The UI/curation posture (no opt-in) is unchanged.
+    expect((await confirmAnchorsByAgentCore(actor, screen.id, [a.id], 'note')).success).toBe(true);
+  });
+
   it('refuses the whole batch when one node is not suggested', async () => {
     const { screen, design, actor } = await setup();
     const a = await suggested(screen.id, design.id, 1);

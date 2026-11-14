@@ -710,6 +710,7 @@ model AcceptanceCriterion {
   @@index([screenId, order])
 }
 
+// AC kiểm quy tắc / item nào (n–n)
 model AcceptanceCriterionTarget {
   acId   String
   nodeId String
@@ -720,6 +721,7 @@ model AcceptanceCriterionTarget {
   @@index([nodeId])
 }
 
+// snapshot đầy đủ mỗi lần ghi, mẫu SpecRevision
 model AcRevision {
   id        String              @id @default(cuid())
   acId      String
@@ -732,6 +734,7 @@ model AcRevision {
   @@index([acId, createdAt])
 }
 
+// dữ liệu test dùng chung của màn
 model ScreenFixture {
   screenId  String   @id
   body      String // markdown, ngôn ngữ chính

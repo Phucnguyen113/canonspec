@@ -354,6 +354,7 @@ function renderItemMarkdown(
   fallbackOrder: readonly string[],
   url: string | undefined,
   refs: AgentItemRefs | undefined,
+  agentConfirmed = false,
 ): string[] {
   const lines: string[] = [];
   const name = annotate(resolveLoc(item.name, locale, '(untitled)', fallbackOrder));
@@ -368,7 +369,7 @@ function renderItemMarkdown(
     lines.push('- Scope: business logic — belongs to the whole screen, has no place on the design and never needs one');
   } else {
     const caveat = ANCHOR_CAVEATS[item.anchorStatus];
-    lines.push(`- Anchor: ${item.anchorStatus}${caveat ? ` — ${caveat}` : ''}`);
+    lines.push(`- Anchor: ${anchorLabel(item.anchorStatus, agentConfirmed)}${caveat ? ` — ${caveat}` : ''}`);
   }
   lines.push(`- Status: ${item.status}`);
   if (url) lines.push(`- Link: ${url}`);
@@ -427,16 +428,22 @@ function renderItemMarkdown(
   return lines;
 }
 
-function renderOutlineLine(item: AgentSpecItem, locale: string, fallbackOrder: readonly string[], url: string | undefined): string {
+/** 'confirmed (agent)' marks an anchor an agent confirmed rather than a person. The marker is not
+ * content (it is not hashed), so callers pass it in beside the fingerprinted input. */
+function anchorLabel(state: AnchorState, agentConfirmed: boolean): string {
+  return state === 'confirmed' && agentConfirmed ? 'confirmed (agent)' : state;
+}
+
+function renderOutlineLine(item: AgentSpecItem, locale: string, fallbackOrder: readonly string[], url: string | undefined, agentConfirmed = false): string {
   const code = itemCodeLabel({ specScope: item.specScope ?? 'node', badge: item.badge, ruleNumber: item.ruleNumber });
   const name = annotate(resolveLoc(item.name, locale, '(untitled)', fallbackOrder));
-  return `- ${code} ${item.itemType} — ${name} · anchor ${item.anchorStatus} · status ${item.status} · spec ${item.spec ? 'yes' : 'no'}${url ? ` · ${url}` : ''}`;
+  return `- ${code} ${item.itemType} — ${name} · anchor ${anchorLabel(item.anchorStatus, agentConfirmed)} · status ${item.status} · spec ${item.spec ? 'yes' : 'no'}${url ? ` · ${url}` : ''}`;
 }
 
 export function renderAgentSpecMarkdown(
   input: AgentSpecInput,
   locale: string,
-  options: { itemUrls?: Record<string, string>; itemRefs?: Record<string, AgentItemRefs>; view?: AgentSpecView } = {},
+  options: { itemUrls?: Record<string, string>; itemRefs?: Record<string, AgentItemRefs>; view?: AgentSpecView; agentConfirmedIds?: ReadonlySet<string> } = {},
 ): string {
   const canon = canonicalizeAgentSpecInput(input);
   const view = options.view;
@@ -463,10 +470,10 @@ export function renderAgentSpecMarkdown(
   const renderItems = (items: AgentSpecItem[]) => {
     for (const item of items) {
       if (view?.outline) {
-        lines.push(renderOutlineLine(item, locale, input.project.languages, options.itemUrls?.[item.id]));
+        lines.push(renderOutlineLine(item, locale, input.project.languages, options.itemUrls?.[item.id], options.agentConfirmedIds?.has(item.id)));
         continue;
       }
-      lines.push(...renderItemMarkdown(item, locale, designsById, input.project.languages, options.itemUrls?.[item.id], options.itemRefs?.[item.id]));
+      lines.push(...renderItemMarkdown(item, locale, designsById, input.project.languages, options.itemUrls?.[item.id], options.itemRefs?.[item.id], options.agentConfirmedIds?.has(item.id)));
     }
     if (view?.outline) lines.push('');
   };

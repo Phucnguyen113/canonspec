@@ -17,7 +17,7 @@ type Props = {
 
 export const dynamic = 'force-dynamic';
 
-const TABS = ['members', 'languages'] as const;
+const TABS = ['members', 'languages', 'agents'] as const;
 type Tab = (typeof TABS)[number];
 
 /** Project configuration, maintainers only (and admins).
@@ -25,7 +25,7 @@ type Tab = (typeof TABS)[number];
  * Maintainers (and admins) rather than editors: changing the primary language re-scores every
  * screen in the project, including approved ones, so it is not a per-screen authoring decision.
  *
- * Tabs, not one long page: members and languages are unrelated jobs, and stacked they made a
+ * Tabs, not one long page: members, languages and agent behaviour are unrelated jobs, and stacked they made a
  * 1,500px wall of tables. The tab lives in the query string so it survives a reload and the
  * page stays a Server Component. */
 export default async function ProjectSettingsPage({ params, searchParams }: Props) {
@@ -93,7 +93,7 @@ export default async function ProjectSettingsPage({ params, searchParams }: Prop
     members: flatten(g.team.members),
   }));
 
-  const tabLabel: Record<Tab, string> = { members: t('tabMembers'), languages: t('tabLanguages') };
+  const tabLabel: Record<Tab, string> = { members: t('tabMembers'), languages: t('tabLanguages'), agents: t('tabAgents') };
 
   return (
     <div className="shell">
@@ -130,14 +130,13 @@ export default async function ProjectSettingsPage({ params, searchParams }: Prop
                 currentUserId={user.id}
               />
             </>
-          ) : (
+          ) : tab === 'languages' ? (
             <>
               <p className="mb-8 max-w-2xl text-sm text-ink-muted">{t('languagesIntro')}</p>
               <ProjectLanguageSettings projectId={project.id} initial={{ languages: project.languages, primaryLanguage: project.primaryLanguage }} />
-              <div className="mt-10">
-                <ProjectAgentSettings projectId={project.id} initial={project.allowAgentAnchorConfirm} />
-              </div>
             </>
+          ) : (
+            <ProjectAgentSettings projectId={project.id} initial={project.allowAgentAnchorConfirm} />
           )}
         </div>
       </div>

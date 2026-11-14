@@ -219,6 +219,12 @@ function registerProjectOverview(server: McpServer, guard: ToolGuard, actor: Ses
         const lines = [`# ${guide.project.name} -- project overview (${lang})`, ''];
         if (structuredContent.overview) lines.push(`Status: ${structuredContent.overview.status}`, '', structuredContent.overview.body || '(empty)');
         else lines.push('(no overview written yet)');
+        lines.push(
+          '',
+          guide.project.allowAgentAnchorConfirm
+            ? 'Agent anchor confirmation: allowed (confirm_anchors, after a fresh-context review; draft screens only).'
+            : 'Agent anchor confirmation: not allowed -- only people confirm anchors in this project.',
+        );
         lines.push('', '## Users (business roles of the product, not project members)', '');
         if (actors.length === 0) lines.push('(none yet)');
         for (const a of actors) lines.push(`- ${a.name}${a.description ? ` -- ${a.description}` : ''} \`actorId: ${a.id}\``);

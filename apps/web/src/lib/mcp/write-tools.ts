@@ -965,8 +965,8 @@ function registerSubmitScreenForReview(server: McpServer, actor: SessionUser, gu
         if (!result.success && result.error === SUBMIT_NEEDS_ACK_ERROR) {
           return businessError(
             'Some items are not complete (content, section, or a human-confirmed anchor missing). Agents cannot submit an ' +
-              'incomplete screen -- agent anchors stay "suggested" until a human confirms them in the UI, so ask a human to ' +
-              'confirm anchors or submit from the UI.',
+              'incomplete screen -- anchors stay "suggested" until confirmed (a person in the UI, or confirm_anchors after a ' +
+              'fresh-context review when the project allows it), so confirm them or ask a person to submit from the UI.',
           );
         }
         if (!result.success) return mapCoreError(result.error);

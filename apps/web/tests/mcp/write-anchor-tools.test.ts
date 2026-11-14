@@ -454,6 +454,12 @@ test('confirm_anchors confirms with the note and changes the fingerprint', async
   const spec = await editorClient.callTool({ name: 'get_screen_spec', arguments: { screenDbId: FIXTURE.writeScreenId, format: 'json' } });
   const items = (spec.structuredContent as { items: { id: string; anchorConfirmedVia?: string | null; anchorReviewNote?: string | null }[] }).items;
   expect(items.find((i) => i.id === nodeId)).toMatchObject({ anchorConfirmedVia: 'agent', anchorReviewNote: reviewNote });
+
+  // Markdown names the agent as the confirmer, in the full view and in the outline.
+  const md = await editorClient.callTool({ name: 'get_screen_spec', arguments: { screenDbId: FIXTURE.writeScreenId } });
+  expect((md.content as { text: string }[])[0].text).toContain('Anchor: confirmed (agent)');
+  const outline = await editorClient.callTool({ name: 'get_screen_spec', arguments: { screenDbId: FIXTURE.writeScreenId, outline: true } });
+  expect((outline.content as { text: string }[])[0].text).toContain('anchor confirmed (agent)');
 });
 
 test('confirm_anchors refuses the whole batch when one id is foreign', async () => {

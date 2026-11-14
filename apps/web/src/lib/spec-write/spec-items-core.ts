@@ -1,7 +1,7 @@
 // Extracted from lib/actions/spec-items.ts (2026-08-27-mcp-write-tools, phase 2) --
 // createSpecItem/deleteSpecItem/reAnchorSpecItem/unanchorSpecItem. `confirmAnchor` stays in
-// the action file's concern for MCP (no confirm_anchor tool -- agent anchors always land
-// 'suggested', plan Decision 5); its UI-only core lives at the bottom of this file.
+// the action file's concern; its core lives at the bottom of this file. Agent anchors land
+// 'suggested'; an agent confirms only through confirm_anchors (confirmAnchorsByAgentCore).
 import 'server-only';
 import { prisma, type PrismaTx } from '@/lib/prisma';
 import { Prisma } from '@/generated/prisma/client';
@@ -16,6 +16,7 @@ import {
   assertFigmaLinkNotDroppedSilently,
   assertNodeAnchorable,
   assertNodeIncluded,
+  ExcludedNodeError,
   BusinessError,
   classifySpecWriteError,
 } from './errors';
@@ -540,10 +541,12 @@ export async function setSpecScopeCore(
 }
 
 
-// ---- board controls that only the UI calls (confirm / bulk confirm / bulk status) -----------
+// ---- board controls (confirm / bulk confirm / bulk status) ---------------------------------
 // Extracted from lib/actions/spec-items.ts so the realtime event is published inside the same
-// transaction and tests can call them without a session. MCP still has no confirm_anchor tool
-// (agent anchors always land 'suggested', plan Decision 5); these are UI-only, hence via 'ui'.
+// transaction and tests can call them without a session. Agent anchors land 'suggested'; an
+// agent can confirm only through confirm_anchors (confirmAnchorsByAgentCore: draft screens, the
+// project switch, a recorded review note, provenance 'agent'). These board controls are the
+// human path, hence via 'ui'.
 
 /** Promotes one 'suggested' anchor to 'confirmed' after a human spot-checks it. */
 export async function confirmAnchorCore(actor: SessionUser, nodeId: string): Promise<ActionResult<NodeDTO>> {
@@ -669,6 +672,7 @@ export async function confirmAnchorsByAgentCore(
         for (const id of uniqueIds) {
           const row = byId.get(id);
           if (!row) problems.push(`${id}: not on this screen`);
+          else if (options.requireIncluded && !row.include) problems.push(`${id}: ${new ExcludedNodeError().message}`);
           else if (row.specScope === 'screen') problems.push(`${id}: business-logic item has no anchor`);
           else if (row.anchorStatus !== 'suggested') problems.push(`${id}: anchor is ${row.anchorStatus}, only a suggested anchor can be confirmed`);
           else if (row.bbox == null || row.designId == null) problems.push(`${id}: no anchor to confirm`);
