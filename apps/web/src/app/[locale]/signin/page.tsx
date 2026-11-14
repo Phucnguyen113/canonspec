@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { getOptionalSession } from '@/lib/auth-guard';
 import { SignInButton } from '@/components/sign-in-button';
+import { localModeEnabled } from '@/lib/local-mode';
 import { recordPageView } from '@/lib/usage/record';
 
 // Reads the live session and the query string -- neither can be prerendered.
@@ -15,6 +16,10 @@ type Props = {
 export default async function SignInPage({ params, searchParams }: Props) {
   const { locale } = await params;
   setRequestLocale(locale);
+
+  // Local mode (CLI): no OAuth, the route below signs in as the local admin. Not wrapped in
+  // withBasePath: redirect() prefixes basePath itself (see auth-guard.ts requirePageSession).
+  if (localModeEnabled()) redirect('/api/local-session');
 
   // getOptionalSession, never requirePageSession: that one redirects here when signed out,
   // so gating this page with it would bounce the browser between the two forever.

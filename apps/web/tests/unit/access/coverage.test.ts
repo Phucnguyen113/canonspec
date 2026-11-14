@@ -82,6 +82,9 @@ const NOT_PROJECT_SCOPED = new Set([
   'action:createTeam',
   'mcp:create_project',
   'route:app/api/auth/[...nextauth]/route.ts',
+  // local mode only (lib/local-mode.ts): mints the local admin's own session, 404 unless the CLI
+  // enabled it on loopback; touches no project data
+  'route:app/api/local-session/route.ts',
   'route:app/api/mcp/route.ts',
   'route:app/api/plugin/me/route.ts',
   // account-level: the Figma plugin build itself, read from disk for any signed-in user; it
