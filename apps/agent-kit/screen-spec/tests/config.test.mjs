@@ -374,7 +374,8 @@ test("codex and opencode get user-scope stdio entries", async () => {
   assert.equal(calls.length, 0);
   assert.equal(
     await read(home, ".codex/config.toml"),
-    `[mcp_servers.spec-tool]\ncommand = ${JSON.stringify(CLI)}\nargs = ["mcp"]\n`,
+    // The first start can initialise Postgres and run migrations; Codex's default is 10 s.
+    `[mcp_servers.spec-tool]\ncommand = ${JSON.stringify(CLI)}\nargs = ["mcp"]\nstartup_timeout_sec = 60\n`,
   );
   assert.deepEqual(JSON.parse(await read(home, ".config/opencode/opencode.json")), {
     mcp: { "spec-tool": { type: "local", command: [CLI, "mcp"], enabled: true } },

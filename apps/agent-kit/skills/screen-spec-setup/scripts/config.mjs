@@ -183,7 +183,8 @@ export function writeLocalMcpConfigs({ cliPath, harnesses, repoDir, home = os.ho
       }
     } else if (h === "codex") {
       const file = path.join(home, ".codex", "config.toml");
-      const block = `[mcp_servers.${SERVER_NAME}]\ncommand = ${JSON.stringify(cliPath)}\nargs = ["mcp"]\n`;
+      // A cold start initialises Postgres and runs migrations: more than Codex's 10 s default.
+      const block = `[mcp_servers.${SERVER_NAME}]\ncommand = ${JSON.stringify(cliPath)}\nargs = ["mcp"]\nstartup_timeout_sec = 60\n`;
       const r = mergeToml(file, block);
       if (r.skip) skipped.push({ file, reason: r.skip, snippet: block });
       else if (r.changed) written.push(file);
