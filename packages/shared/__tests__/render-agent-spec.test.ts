@@ -42,6 +42,22 @@ function input(overrides: Partial<AgentSpecInput> = {}): AgentSpecInput {
 }
 
 describe('renderAgentSpecMarkdown', () => {
+  it('marks an agent-confirmed anchor as "confirmed (agent)" in full and outline views, only for confirmed items', () => {
+    const inp = input({
+      items: [
+        item({ id: 'i-a', badge: 1, anchorStatus: 'confirmed', designId: 'design-1' }),
+        item({ id: 'i-b', badge: 2, anchorStatus: 'confirmed', designId: 'design-1' }),
+      ],
+    });
+    const agentConfirmedIds = new Set(['i-a']);
+    const full = renderAgentSpecMarkdown(inp, 'en', { agentConfirmedIds });
+    expect(full).toContain('- Anchor: confirmed (agent)');
+    expect(full.match(/- Anchor: confirmed \(agent\)/g)).toHaveLength(1);
+    const outline = renderAgentSpecMarkdown(inp, 'en', { agentConfirmedIds, view: { itemIds: null, outline: true } });
+    expect(outline.match(/anchor confirmed \(agent\)/g)).toHaveLength(1);
+    expect(renderAgentSpecMarkdown(inp, 'en')).not.toContain('(agent)');
+  });
+
   it('labels all four anchor states with their exact caveat text', () => {
     const md = renderAgentSpecMarkdown(
       input({

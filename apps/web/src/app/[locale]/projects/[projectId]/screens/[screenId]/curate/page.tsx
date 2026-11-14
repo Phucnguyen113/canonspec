@@ -455,6 +455,11 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
               clearSelectionLabel: authoringT('clearSelectionLabel'),
               // .raw(): both carry {count}, interpolated client-side against the live selection.
               bulkConfirmAnchorsButton: authoringT.raw('bulkConfirmAnchorsButton'),
+              agentConfirmedTag: authoringT('agentConfirmedTag'),
+              reviewNoteTag: authoringT('reviewNoteTag'),
+              agentReviewNoteTitle: authoringT('agentReviewNoteTitle'),
+              acknowledgeButton: authoringT('acknowledgeButton'),
+              bulkAcknowledgeButton: authoringT.raw('bulkAcknowledgeButton'),
               bulkSetStatusApply: authoringT.raw('bulkSetStatusApply'),
               convertConfirmTitle: authoringT('convertConfirmTitle'),
               convertConfirmButton: authoringT('convertConfirmButton'),

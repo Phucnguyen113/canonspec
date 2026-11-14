@@ -123,7 +123,7 @@ export async function resyncDesignFromFrame(input: ResyncDesignInput): Promise<R
       // markStale writes identical data to every affected row -- batched into one updateMany.
       const staleIds = actions.filter((a) => a.type === 'markStale').map((a) => a.nodeId);
       if (staleIds.length > 0) {
-        await tx.node.updateMany({ where: { id: { in: staleIds } }, data: { anchorStatus: 'stale' } });
+        await tx.node.updateMany({ where: { id: { in: staleIds } }, data: { anchorStatus: 'stale', anchorConfirmedVia: null, anchorReviewNote: null } });
       }
       for (const action of actions) {
         if (action.type === 'untouched' || action.type === 'markStale') continue;
@@ -133,7 +133,7 @@ export async function resyncDesignFromFrame(input: ResyncDesignInput): Promise<R
             bbox: action.bbox as unknown as Prisma.InputJsonValue,
             figmaName: action.figmaName,
             textContent: action.textContent,
-            ...(action.type === 'rematchToSuggested' ? { anchorStatus: 'suggested' } : {}),
+            ...(action.type === 'rematchToSuggested' ? { anchorStatus: 'suggested', anchorConfirmedVia: null, anchorReviewNote: null } : {}),
           },
         });
         if (action.type === 'rematchToSuggested') rematchedToSuggested++;

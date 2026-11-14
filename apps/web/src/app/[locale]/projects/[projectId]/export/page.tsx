@@ -45,7 +45,8 @@ export default async function ProjectExportPage({ params }: Props) {
       screen.coverage.excludedWritten > 0 ||
       screen.coverage.exportedDraft > 0 ||
       screen.coverage.exportedUnwritten > 0 ||
-      screen.coverage.excludedDraftLogic > 0,
+      screen.coverage.excludedDraftLogic > 0 ||
+      screen.coverage.exportedAgentConfirmed > 0,
   );
 
   return (
@@ -98,6 +99,7 @@ export default async function ProjectExportPage({ params }: Props) {
                       screen.coverage.exportedDraft > 0 && tExport('coverageExportedDraft', { count: screen.coverage.exportedDraft }),
                       screen.coverage.exportedUnwritten > 0 && tExport('coverageExportedUnwritten', { count: screen.coverage.exportedUnwritten }),
                       screen.coverage.excludedDraftLogic > 0 && tExport('coverageExcludedDraftLogic', { count: screen.coverage.excludedDraftLogic }),
+                      screen.coverage.exportedAgentConfirmed > 0 && tExport('coverageAgentConfirmed', { count: screen.coverage.exportedAgentConfirmed }),
                     ]
                       .filter(Boolean)
                       .map((line) => (

@@ -416,3 +416,133 @@ test('no MCP code path can produce anchorStatus "confirmed" -- anchor_spec_item 
     await db.end();
   }
 });
+
+// ---- confirm_anchors ------------------------------------------------------------------------
+
+/** A throwaway node with a suggested anchor on the manual design; returns the fingerprint after. */
+async function createSuggestedNode(suffix: string): Promise<{ nodeId: string; fingerprint: string }> {
+  const { nodeId, fingerprint } = await createThrowawayNode(suffix);
+  const result = await editorClient.callTool({
+    name: 'anchor_spec_item',
+    arguments: { nodeId, designDbId: FIXTURE.writeDesignManualId, bbox: { x: 0.1, y: 0.1, w: 0.2, h: 0.1 }, expectedFingerprint: fingerprint },
+  });
+  expect(result.isError).toBeFalsy();
+  return { nodeId, fingerprint: (result.structuredContent as { newFingerprint: string }).newFingerprint };
+}
+
+test('confirm_anchors confirms with the note and changes the fingerprint', async () => {
+  const { nodeId, fingerprint } = await createSuggestedNode('confirm-happy');
+  const reviewNote = 'Round 1: two boxes off, fixed. Round 2 clean.';
+  const result = await editorClient.callTool({
+    name: 'confirm_anchors',
+    arguments: { screenDbId: FIXTURE.writeScreenId, nodeIds: [nodeId], reviewNote, expectedFingerprint: fingerprint },
+  });
+  expect(result.isError).toBeFalsy();
+  const structured = result.structuredContent as { screenDbId: string; confirmedNodeIds: string[]; newFingerprint: string };
+  expect(structured.confirmedNodeIds).toEqual([nodeId]);
+  expect(structured.newFingerprint).not.toBe(fingerprint);
+  expect(structured.newFingerprint).toBe(await currentFingerprint(FIXTURE.writeScreenId));
+
+  const db = await createTestDbClient();
+  try {
+    const rows = await db.query(`SELECT "anchorStatus", "anchorConfirmedVia", "anchorReviewNote" FROM "Node" WHERE id = $1`, [nodeId]);
+    expect(rows.rows[0]).toMatchObject({ anchorStatus: 'confirmed', anchorConfirmedVia: 'agent', anchorReviewNote: reviewNote });
+  } finally {
+    await db.end();
+  }
+
+  const spec = await editorClient.callTool({ name: 'get_screen_spec', arguments: { screenDbId: FIXTURE.writeScreenId, format: 'json' } });
+  const items = (spec.structuredContent as { items: { id: string; anchorConfirmedVia?: string | null; anchorReviewNote?: string | null }[] }).items;
+  expect(items.find((i) => i.id === nodeId)).toMatchObject({ anchorConfirmedVia: 'agent', anchorReviewNote: reviewNote });
+
+  // Markdown names the agent as the confirmer, in the full view and in the outline.
+  const md = await editorClient.callTool({ name: 'get_screen_spec', arguments: { screenDbId: FIXTURE.writeScreenId } });
+  expect((md.content as { text: string }[])[0].text).toContain('Anchor: confirmed (agent)');
+  const outline = await editorClient.callTool({ name: 'get_screen_spec', arguments: { screenDbId: FIXTURE.writeScreenId, outline: true } });
+  expect((outline.content as { text: string }[])[0].text).toContain('anchor confirmed (agent)');
+});
+
+test('confirm_anchors refuses the whole batch when one id is foreign', async () => {
+  const { nodeId, fingerprint } = await createSuggestedNode('confirm-foreign');
+  const result = await editorClient.callTool({
+    name: 'confirm_anchors',
+    arguments: { screenDbId: FIXTURE.writeScreenId, nodeIds: [nodeId, FIXTURE.writeLockedNodeId], reviewNote: 'checked', expectedFingerprint: fingerprint },
+  });
+  expect(result.isError).toBe(true);
+  expect(errorText(result)).toContain(FIXTURE.writeLockedNodeId);
+  const db = await createTestDbClient();
+  try {
+    const rows = await db.query(`SELECT "anchorStatus" FROM "Node" WHERE id = $1`, [nodeId]);
+    expect(rows.rows[0].anchorStatus).toBe('suggested');
+  } finally {
+    await db.end();
+  }
+});
+
+test('confirm_anchors refuses without a note', async () => {
+  const { nodeId, fingerprint } = await createSuggestedNode('confirm-no-note');
+  for (const reviewNote of ['', '   ']) {
+    const result = await editorClient.callTool({
+      name: 'confirm_anchors',
+      arguments: { screenDbId: FIXTURE.writeScreenId, nodeIds: [nodeId], reviewNote, expectedFingerprint: fingerprint },
+    });
+    expect(result.isError).toBe(true);
+  }
+});
+
+test('confirm_anchors: reviewer key is forbidden', async () => {
+  const fingerprint = await currentFingerprint(FIXTURE.writeScreenId);
+  const result = await reviewerClient.callTool({
+    name: 'confirm_anchors',
+    arguments: { screenDbId: FIXTURE.writeScreenId, nodeIds: [FIXTURE.writeNodeIncludedId], reviewNote: 'x', expectedFingerprint: fingerprint },
+  });
+  expect(result.isError).toBe(true);
+  expect(errorText(result)).toContain('forbidden');
+});
+
+test('confirm_anchors refuses when the project disallows agent confirmation', async () => {
+  const { nodeId, fingerprint } = await createSuggestedNode('confirm-flag-off');
+  const db = await createTestDbClient();
+  try {
+    await db.query(`UPDATE "Project" SET "allowAgentAnchorConfirm" = false WHERE id = $1`, [FIXTURE.writeProjectId]);
+    const result = await editorClient.callTool({
+      name: 'confirm_anchors',
+      arguments: { screenDbId: FIXTURE.writeScreenId, nodeIds: [nodeId], reviewNote: 'checked', expectedFingerprint: fingerprint },
+    });
+    expect(result.isError).toBe(true);
+    expect(errorText(result)).toContain('only lets people confirm');
+    const rows = await db.query(`SELECT "anchorStatus" FROM "Node" WHERE id = $1`, [nodeId]);
+    expect(rows.rows[0].anchorStatus).toBe('suggested');
+  } finally {
+    await db.query(`UPDATE "Project" SET "allowAgentAnchorConfirm" = true WHERE id = $1`, [FIXTURE.writeProjectId]);
+    await db.end();
+  }
+});
+
+test('anchor_spec_item still lands suggested with no confirmer recorded', async () => {
+  const { nodeId } = await createSuggestedNode('still-suggested');
+  const db = await createTestDbClient();
+  try {
+    const rows = await db.query(`SELECT "anchorStatus", "anchorConfirmedVia" FROM "Node" WHERE id = $1`, [nodeId]);
+    expect(rows.rows[0]).toMatchObject({ anchorStatus: 'suggested', anchorConfirmedVia: null });
+  } finally {
+    await db.end();
+  }
+});
+
+test('acknowledgement does not change the fingerprint', async () => {
+  const { nodeId, fingerprint } = await createSuggestedNode('ack-fingerprint');
+  const confirm = await editorClient.callTool({
+    name: 'confirm_anchors',
+    arguments: { screenDbId: FIXTURE.writeScreenId, nodeIds: [nodeId], reviewNote: 'checked', expectedFingerprint: fingerprint },
+  });
+  expect(confirm.isError).toBeFalsy();
+  const before = await currentFingerprint(FIXTURE.writeScreenId);
+  const db = await createTestDbClient();
+  try {
+    await db.query(`UPDATE "Node" SET "anchorConfirmedVia" = 'human' WHERE id = $1`, [nodeId]);
+  } finally {
+    await db.end();
+  }
+  expect(await currentFingerprint(FIXTURE.writeScreenId)).toBe(before);
+});

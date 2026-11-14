@@ -26,7 +26,7 @@ vi.mock('@/lib/auth-guard', async (importOriginal) => ({
 }));
 
 const { prisma } = await import('@/lib/prisma');
-const { confirmAnchor } = await import('@/lib/actions/spec-items');
+const { confirmAnchor, acknowledgeAgentAnchors } = await import('@/lib/actions/spec-items');
 const { actorFor, createTestDesign, createTestNode, createTestProject, createTestScreen, createTestUser } = await import(
   '../support/fixtures'
 );
@@ -73,5 +73,40 @@ describe('confirmAnchor', () => {
     if (!result.success) expect(result.error).toMatch(/business-logic item/);
     const after = await prisma.node.findUniqueOrThrow({ where: { id: node.id } });
     expect(after).toEqual(before);
+  });
+});
+
+describe('acknowledgeAgentAnchors', () => {
+  beforeEach(async () => {
+    await resetUnitTestDb();
+  });
+
+  async function agentNode() {
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id);
+    const design = await createTestDesign(screen.id);
+    const node = await createTestNode(screen.id, { designId: design.id, bbox: BBOX, anchorStatus: 'confirmed' });
+    await prisma.node.update({ where: { id: node.id }, data: { anchorConfirmedVia: 'agent', anchorReviewNote: 'looks right' } });
+    return { screen, node };
+  }
+
+  it('marks agent rows human', async () => {
+    actorRef.current = actorFor(await createTestUser({ role: 'editor' }));
+    const { screen, node } = await agentNode();
+    const result = await acknowledgeAgentAnchors(screen.id, [node.id]);
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.map((n) => n.anchorConfirmedVia)).toEqual(['human']);
+    const after = await prisma.node.findUniqueOrThrow({ where: { id: node.id } });
+    expect(after.anchorConfirmedVia).toBe('human');
+    expect(after.anchorReviewNote).toBe('looks right');
+  });
+
+  it('reviewer role is refused', async () => {
+    actorRef.current = actorFor(await createTestUser({ role: 'reviewer' }));
+    const { screen, node } = await agentNode();
+    const result = await acknowledgeAgentAnchors(screen.id, [node.id]);
+    expect(result.success).toBe(false);
+    const after = await prisma.node.findUniqueOrThrow({ where: { id: node.id } });
+    expect(after.anchorConfirmedVia).toBe('agent');
   });
 });

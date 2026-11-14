@@ -68,7 +68,7 @@ describe('narrative MCP read tools', () => {
     const r = await toolsFor(user).get_project_overview({ projectId: s.project.id });
     expect(r.isError).toBeFalsy();
     const out = r.structuredContent as Json;
-    expect(out.project).toEqual({ id: s.project.id, name: 'Hiring' });
+    expect(out.project).toEqual({ id: s.project.id, name: 'Hiring', allowAgentAnchorConfirm: true });
     expect(out.overview).toEqual({ status: 'draft', body: 'Tuyển dụng' });
     expect(out.actors).toEqual([
       { id: s.candidate.id, name: 'Ứng viên', description: '' },

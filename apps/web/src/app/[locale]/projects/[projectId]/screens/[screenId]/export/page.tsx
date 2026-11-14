@@ -83,6 +83,7 @@ export default async function ExportScreenPage({ params }: Props) {
                   coverage.exportedDraft > 0 && t('coverageExportedDraft', { count: coverage.exportedDraft }),
                   coverage.exportedUnwritten > 0 && t('coverageExportedUnwritten', { count: coverage.exportedUnwritten }),
                   coverage.excludedDraftLogic > 0 && t('coverageExcludedDraftLogic', { count: coverage.excludedDraftLogic }),
+                  coverage.exportedAgentConfirmed > 0 && t('coverageAgentConfirmed', { count: coverage.exportedAgentConfirmed }),
                 ]
               : []),
             ...(result?.warnings ?? []),

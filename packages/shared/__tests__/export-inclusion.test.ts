@@ -17,6 +17,7 @@ function item(overrides: Partial<ExportCoverageInput> = {}): ExportCoverageInput
     hasDesign: true,
     hasSpec: true,
     written: true,
+    agentConfirmed: false,
     ...overrides,
   };
 }
@@ -65,6 +66,7 @@ describe('summarizeExportCoverage', () => {
       exportedUnwritten: 0,
       exportedDraft: 0,
       excludedDraftLogic: 0,
+      exportedAgentConfirmed: 0,
     });
   });
 
@@ -76,7 +78,17 @@ describe('summarizeExportCoverage', () => {
       exportedUnwritten: 1,
       exportedDraft: 1,
       excludedDraftLogic: 0,
+      exportedAgentConfirmed: 0,
     });
+  });
+
+  it('counts exported agent-confirmed items', () => {
+    const items = [
+      item({ agentConfirmed: true }),
+      item({ agentConfirmed: false }),
+      item({ agentConfirmed: true, anchorStatus: 'suggested' }),
+    ];
+    expect(summarizeExportCoverage(items).exportedAgentConfirmed).toBe(1);
   });
 
   it('ignores excluded items entirely', () => {
@@ -86,6 +98,7 @@ describe('summarizeExportCoverage', () => {
       exportedUnwritten: 0,
       exportedDraft: 0,
       excludedDraftLogic: 0,
+      exportedAgentConfirmed: 0,
     });
   });
 
@@ -97,6 +110,7 @@ describe('summarizeExportCoverage', () => {
       exportedUnwritten: 0,
       exportedDraft: 0,
       excludedDraftLogic: 1,
+      exportedAgentConfirmed: 0,
     });
   });
 

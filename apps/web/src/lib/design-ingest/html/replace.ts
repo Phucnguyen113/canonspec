@@ -387,7 +387,7 @@ async function applyPlan(tx: PrismaTx, screenId: string, plan: ReplacePlan, sour
     const staleIds = actions.filter((a) => a.type === 'markStale').map((a) => a.nodeId);
     if (staleIds.length > 0) {
       // Like a Figma resync: bbox, design and figmaNodeId stay where the element was.
-      await tx.node.updateMany({ where: { id: { in: staleIds } }, data: { anchorStatus: 'stale' } });
+      await tx.node.updateMany({ where: { id: { in: staleIds } }, data: { anchorStatus: 'stale', anchorConfirmedVia: null, anchorReviewNote: null } });
       changed = true;
     }
     for (const a of actions) {
@@ -402,6 +402,9 @@ async function applyPlan(tx: PrismaTx, screenId: string, plan: ReplacePlan, sour
           textContent: a.textContent,
           ...(zOrderOf.has(a.figmaNodeId) ? { zOrder: zOrderOf.get(a.figmaNodeId) } : {}),
           anchorStatus,
+          // Kept / upgraded-to-confirmed anchors keep whoever vouched for them (and the reviewer's
+          // note); anything that is no longer confirmed loses both.
+          ...(anchorStatus === 'confirmed' ? {} : { anchorConfirmedVia: null, anchorReviewNote: null }),
         },
       });
       changed = true;

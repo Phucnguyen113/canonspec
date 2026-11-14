@@ -34,11 +34,12 @@ export function toExportInclusionInput(node: InclusionNodeShape): ExportInclusio
 }
 
 export function toExportCoverageInput(
-  node: InclusionNodeShape & { itemName: unknown; spec: { logic: unknown } | null },
+  node: InclusionNodeShape & { itemName: unknown; spec: { logic: unknown } | null; anchorConfirmedVia: string | null },
   primaryLanguage: string,
 ): ExportCoverageInput {
   return {
     ...toExportInclusionInput(node),
+    agentConfirmed: node.anchorConfirmedVia === 'agent',
     written: isWrittenIn(
       { itemName: node.itemName as unknown as LocMap },
       node.spec ? { logic: node.spec.logic as unknown as LocMap } : null,

@@ -48,7 +48,9 @@ function fixtureFor(sc) {
 function resolveScenario(name, dir) {
   const sc = scenarioOf(name);
   const { fixture, original, server } = fixtureFor(sc);
-  const out = { ...sc };
+  // fixturePatch here is this experiment's own shape, already applied to `fixture`; run.mjs's
+  // fixturePatch (RFC 6901 pointers) must not see it.
+  const { fixturePatch: _applied, ...out } = sc;
   if (sc.repoFile) out.extraFiles = { ...(sc.extraFiles ?? {}), 'design/screens/SIGN-01.html': sc.repoFile === 'server' ? server : original };
   const file = join(dir, `${name}.json`);
   writeFileSync(file, JSON.stringify(out, null, 2));

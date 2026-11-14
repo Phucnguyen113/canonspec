@@ -156,7 +156,11 @@ const projectInput = z.object({
 const actorSchema = z.object({ id: z.string(), name: z.string(), description: z.string() });
 
 const overviewOutputSchema = z.object({
-  project: z.object({ id: z.string(), name: z.string() }),
+  project: z.object({
+    id: z.string(),
+    name: z.string(),
+    allowAgentAnchorConfirm: z.boolean().describe('Whether confirm_anchors may confirm agent-reviewed anchors in this project.'),
+  }),
   locale: z.string(),
   overview: z
     .object({ status: z.string(), body: z.string().describe('Markdown; may contain spec refs `[@label](spec:<kind>/<id>)`.') })
@@ -203,7 +207,7 @@ function registerProjectOverview(server: McpServer, guard: ToolGuard, actor: Ses
           description: pickText(a.description, lang, primary),
         }));
         const structuredContent = {
-          project: { id: guide.project.id, name: guide.project.name },
+          project: { id: guide.project.id, name: guide.project.name, allowAgentAnchorConfirm: guide.project.allowAgentAnchorConfirm },
           locale: lang,
           overview: guide.overview ? { status: guide.overview.status, body: pickText(guide.overview.body, lang, primary) } : null,
           actors,
@@ -215,6 +219,12 @@ function registerProjectOverview(server: McpServer, guard: ToolGuard, actor: Ses
         const lines = [`# ${guide.project.name} -- project overview (${lang})`, ''];
         if (structuredContent.overview) lines.push(`Status: ${structuredContent.overview.status}`, '', structuredContent.overview.body || '(empty)');
         else lines.push('(no overview written yet)');
+        lines.push(
+          '',
+          guide.project.allowAgentAnchorConfirm
+            ? 'Agent anchor confirmation: allowed (confirm_anchors, after a fresh-context review; draft screens only).'
+            : 'Agent anchor confirmation: not allowed -- only people confirm anchors in this project.',
+        );
         lines.push('', '## Users (business roles of the product, not project members)', '');
         if (actors.length === 0) lines.push('(none yet)');
         for (const a of actors) lines.push(`- ${a.name}${a.description ? ` -- ${a.description}` : ''} \`actorId: ${a.id}\``);

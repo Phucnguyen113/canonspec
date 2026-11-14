@@ -14,7 +14,7 @@ export interface GuideFlow {
 }
 
 export interface GuideData {
-  project: { id: string; name: string; languages: string[]; primaryLanguage: string };
+  project: { id: string; name: string; languages: string[]; primaryLanguage: string; allowAgentAnchorConfirm: boolean };
   overview: OverviewDTO | null;
   flows: GuideFlow[];
   screensWithoutFlow: { id: string; screenId: string; name: string }[];
@@ -27,7 +27,7 @@ const asLoc = (v: unknown): LocMap => (v && typeof v === 'object' ? (v as LocMap
 export async function loadGuide(projectId: string): Promise<GuideData | null> {
   const project = await prisma.project.findUnique({
     where: { id: projectId },
-    select: { id: true, name: true, languages: true, primaryLanguage: true },
+    select: { id: true, name: true, languages: true, primaryLanguage: true, allowAgentAnchorConfirm: true },
   });
   if (!project) return null;
   const [overview, flows, screens] = await Promise.all([

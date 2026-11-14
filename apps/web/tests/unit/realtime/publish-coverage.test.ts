@@ -68,6 +68,8 @@ const WRITES = new Set<string>([
   'setSpecScopeCore',
   'confirmAnchorCore',
   'bulkConfirmAnchorsCore',
+  'confirmAnchorsByAgentCore',
+  'acknowledgeAgentAnchorsCore',
   'bulkSetSpecItemStatusCore',
   'createAcCore',
   'updateAcCore',
@@ -156,6 +158,7 @@ const NOT_SCREEN_WRITES = new Set<string>([
   'deleteSpecItem', // delegates to deleteSpecItemCore
   'confirmAnchor', // delegates to confirmAnchorCore
   'bulkConfirmAnchors', // delegates to bulkConfirmAnchorsCore
+  'acknowledgeAgentAnchors', // delegates to acknowledgeAgentAnchorsCore
   'bulkSetSpecItemStatus', // delegates to bulkSetSpecItemStatusCore
   'reAnchorSpecItem', // delegates to reAnchorSpecItemCore
   'unanchorSpecItem', // delegates to unanchorSpecItemCore

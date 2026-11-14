@@ -187,6 +187,7 @@
     "accessErrorUnknownTeam": "Team này không còn tồn tại.",
     "tabMembers": "Thành viên",
     "tabLanguages": "Ngôn ngữ",
+    "tabAgents": "Agent",
     "tabsLabel": "Mục cấu hình",
     "membersIntro": "Ai mở được project này. Mọi người trong danh sách đều xem và bình luận được; chọn thêm quyền để họ làm được nhiều hơn.",
     "peopleTitle": "Người",
@@ -215,7 +216,11 @@
     "makePrimary": "Đặt làm ngôn ngữ chính",
     "removeLanguage": "Bỏ ngôn ngữ",
     "discardChanges": "Bỏ thay đổi",
-    "languagesSaved": "Đã lưu ngôn ngữ"
+    "languagesSaved": "Đã lưu ngôn ngữ",
+    "agentConfirmSaved": "Đã lưu cài đặt xác nhận neo của agent.",
+    "agentConfirmTitle": "Cài đặt agent",
+    "agentConfirmLabel": "Cho phép agent xác nhận neo sau khi có reviewer",
+    "agentConfirmHint": "Agent được yêu cầu chỉ xác nhận sau khi một reviewer ở context mới đã đọc design và spec; server lưu ghi chú của reviewer nhưng không kiểm chứng được việc review. Các mục đó mang nhãn \"Agent xác nhận\" để người xem lại. Tắt thì chỉ người xác nhận neo."
   },
   "ScreenForm": {
     "title": "Thêm màn hình mới",
@@ -442,6 +447,7 @@
     "coverageExportedDraft": "{count} mục còn ở trạng thái Nháp vẫn SẼ có trong file.",
     "coverageExportedUnwritten": "{count} mục chưa viết nội dung sẽ xuất ra dưới dạng trống.",
     "coverageExcludedDraftLogic": "{count} quy tắc nghiệp vụ đã viết nhưng còn ở trạng thái Nháp sẽ KHÔNG có trong file.",
+    "coverageAgentConfirmed": "{count} mục có neo do agent xác nhận, chưa có người xem.",
     "coverageFixLink": "Xử lý ở Curate",
     "attentionTitle": "Cần lưu ý trước khi gửi"
   },
@@ -471,6 +477,7 @@
     "errorSubmitBlocked": "Màn này chưa có nội dung nào để duyệt.",
     "errorSubmitNeedsAck": "Màn này chưa hoàn thành — hãy xác nhận trước khi gửi.",
     "brokenRefsWarning": "Màn này có {count} tham chiếu gãy (đích đã bị xoá). Vẫn gửi duyệt được, nhưng nên sửa trước.",
+    "agentConfirmedNote": "{count} neo do agent xác nhận — nên soi kỹ khi duyệt.",
     "flowNeedsAck": "Luồng này có {broken} bước gãy và {unapproved} màn chưa duyệt. Vẫn gửi duyệt?",
     "flowNeedsAckBrokenList": "Bước gãy",
     "flowNeedsAckUnapprovedList": "Màn chưa duyệt",
@@ -541,6 +548,11 @@
     "selectAllLabel": "Chọn tất cả",
     "clearSelectionLabel": "Bỏ chọn",
     "bulkConfirmAnchorsButton": "Duyệt vị trí ({count})",
+    "agentConfirmedTag": "Agent xác nhận",
+    "reviewNoteTag": "Ghi chú review",
+    "agentReviewNoteTitle": "Ghi chú của reviewer",
+    "acknowledgeButton": "Đã xem",
+    "bulkAcknowledgeButton": "Đã xem ({count})",
     "bulkSetStatusApply": "Đặt trạng thái ({count})",
     "convertConfirmTitle": "Xác nhận đổi phạm vi",
     "convertToLogicConfirmBody": "{count} mục sẽ thành quy tắc nghiệp vụ: bỏ vị trí trên design và không cần gắn vị trí nữa. Tên, loại, số thứ tự và nội dung spec được giữ nguyên. Trạng thái quay về Nháp — hãy chuyển sang Chờ duyệt khi muốn đưa vào bản giao khách.",

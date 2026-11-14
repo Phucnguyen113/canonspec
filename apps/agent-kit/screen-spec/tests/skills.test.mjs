@@ -385,3 +385,52 @@ test('spec-design iterates on an html design in place: repo file, preview, repla
     assert.ok(rules.includes(phrase), `html-design-rules is missing "${phrase}"`);
   }
 });
+
+test('agent anchors: confirmed only through a fresh-context review (validated by experiments/anchor-review)', () => {
+  const driver = read('skills/spec-driver/SKILL.md');
+  assert.ok(driver.includes('`confirmAnchors`'), 'spec-driver does not define confirmAnchors');
+  assert.ok(driver.includes('`confirm_anchors`'), 'spec-driver does not map confirmAnchors to confirm_anchors');
+  assert.ok(driver.includes('`unanchor_spec_item`'), 'spec-driver does not list unanchor_spec_item');
+  assert.doesNotMatch(driver, /Agent anchors stay suggested until a person confirms/);
+
+  const design = read('skills/spec-design/SKILL.md');
+  for (const phrase of [
+    'fresh context',
+    'confirm_anchors',
+    'confirmAnchors',
+    'two rounds',
+    'allowAgentAnchorConfirm',
+    'get_design_image_annotated',
+    '`suggested`',
+  ]) {
+    assert.ok(design.includes(phrase), `spec-design is missing "${phrase}"`);
+  }
+  assert.doesNotMatch(design, /Agent anchors are `suggested`; a person confirms them/);
+  // There is no self-review path: a line that mentions reviewing your own anchors must forbid it.
+  const selfReview = /self-review|review (it |them |the anchors )?(yourself|myself)|your own (anchors|review)/i;
+  for (const line of design.split('\n').filter((l) => selfReview.test(l))) {
+    assert.match(line, /\b(never|not|no)\b/i, `spec-design line allows self-review: ${line}`);
+  }
+  // The reviewer starts with no inherited context: not a fork, not a resumed agent, not a teammate.
+  assert.match(design, /starts with no conversation history: not a fork, not a resumed or continued agent, not a teammate already in the session/);
+  assert.match(design, /\| "I'll fork so the reviewer already knows the screen" \| A fork is the same context\./);
+  // A silent or partial reply is not a clean review.
+  assert.match(design, /answer for every boxed item in scope/);
+  assert.match(design, /the last review explicitly answered "ok" for it/);
+  assert.match(design, /counts as no review/);
+  // Calibrated reviewer (the adopted review-calibrated arm): only what would make a developer build it
+  // wrong or a tester test it wrong is a problem; non-blocking notes never stop an item from being ok,
+  // and they reach the developer through the reviewNote and the hand-off.
+  assert.match(design, /A problem is only something that would make a developer build the item wrong or a tester test it wrong/);
+  assert.match(design, /goes in a separate list, "Non-blocking notes", and does not stop the item from being "ok"/);
+  assert.match(design, /Non-blocking notes are not problems and not questions for the developer: they do not stop an item from being clean\. Put them in the `reviewNote` and pass them on to the developer in step 8\./);
+  // The brief carries none of the main agent's conclusions.
+  assert.match(design, /Nothing else: none of your conclusions, no "I already checked X", no summary of the conversation, no hint about which items worry you\./);
+  // A meaning issue is never fixed by the agent, and doubt counts as meaning.
+  assert.match(design, /\*\*Meaning issue\*\* \([^)]*\) → change nothing\. The item stays `suggested`; add a question for the developer\./);
+  assert.match(design, /Unsure whether it is wording or meaning → it is meaning\./);
+  // The same-meaning wording fix is the one sanctioned rewrite, and spec-driver says so.
+  assert.match(driver, /Never rewrite or re-translate text that already exists, except the same-meaning wording fix in superpowers:spec-design §7/);
+  // After a replace only what the change touched is reviewed: kept anchors are left out.
+  assert.match(design, /after a replace the `reconcile` items demoted, rematched or upgraded that are now `suggested`\. Kept anchors were not touched by the change: leave them out\./);
+});

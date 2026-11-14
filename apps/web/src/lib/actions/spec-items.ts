@@ -5,6 +5,7 @@ import { authorize, tryAuthorize } from '@/lib/project-access';
 import type { NodeDTO, NodeStatus } from '@/lib/node-dto';
 import type { BBoxPercent, ItemType, SpecScope, LocMap } from '@screen-spec/shared';
 import {
+  acknowledgeAgentAnchorsCore,
   bulkConfirmAnchorsCore,
   bulkSetSpecItemStatusCore,
   confirmAnchorCore,
@@ -64,9 +65,9 @@ export const deleteSpecItem = withUsage('deleteSpecItem', async (nodeId: string)
 // Promotes an Excel auto-match (anchorStatus 'suggested') to 'confirmed' after a human
 // spot-checks it against the design image -- the only path (besides re-anchoring) that
 // lets an imported item's bbox reach buildBundle, which only ever includes 'confirmed'
-// nodes (see build-bundle.ts). MCP never calls this (agent anchors always land 'suggested',
-// never 'confirmed' -- plan Decision 5); the core is split out only so the write and its
-// realtime event are testable without a session.
+// nodes (see build-bundle.ts). MCP never calls this (agent anchors land 'suggested'; an agent
+// confirms only via confirm_anchors, marked 'agent'); the core is split out only so the write
+// and its realtime event are testable without a session.
 export const confirmAnchor = withUsage('confirmAnchor', async (nodeId: string): Promise<ActionResult<NodeDTO>> => {
   try {
     const { user: actor } = await authorize({ nodeId }, ['editor']);
@@ -83,10 +84,10 @@ export const confirmAnchor = withUsage('confirmAnchor', async (nodeId: string): 
 // The board lets an author select many rows at once (the same checkbox set the scope conversion
 // uses), so confirming a screenful of agent-suggested anchors is one action rather than one click
 // per row. These stay here beside `confirmAnchor` for its stated reason: MCP never calls them, so
-// there is no second caller to extract a shared core FOR. Agent anchors always land 'suggested'
-// (spec-items-core.ts, reAnchorSpecItemCore), which is what makes a human confirm step exist at all
-// -- doing it in bulk does not move that step to the machine, it just stops making the human pay
-// per row.
+// there is no second caller to extract a shared core FOR. Agent anchors land 'suggested'
+// (spec-items-core.ts, reAnchorSpecItemCore); an agent can confirm them only through
+// confirm_anchors, where they carry an 'agent' label. This bulk path is the human one -- it just
+// stops making the human pay per row.
 
 /**
  * Promotes many 'suggested' anchors to 'confirmed' in one pass -- see bulkConfirmAnchorsCore.
@@ -101,6 +102,23 @@ export const bulkConfirmAnchors = withUsage('bulkConfirmAnchors', async (screenI
     return result;
   } catch (err) {
     return { success: false, error: classifySpecWriteError(err, 'bulkConfirmAnchors') };
+  }
+});
+
+/**
+ * Marks agent-confirmed anchors as checked by a person (anchorConfirmedVia 'agent' -> 'human'),
+ * keeping the reviewer's note. Editor-only: a reviewer role must not clear the flag that exists
+ * to make a human look.
+ */
+export const acknowledgeAgentAnchors = withUsage('acknowledgeAgentAnchors', async (screenId: string, nodeIds: string[]): Promise<ActionResult<NodeDTO[]>> => {
+  try {
+    const { user: actor } = await authorize({ screenId }, ['editor']);
+    const result = await acknowledgeAgentAnchorsCore(actor, screenId, nodeIds);
+    if (!result.success) return result;
+    revalidatePath('/', 'layout');
+    return result;
+  } catch (err) {
+    return { success: false, error: classifySpecWriteError(err, 'acknowledgeAgentAnchors') };
   }
 });
 

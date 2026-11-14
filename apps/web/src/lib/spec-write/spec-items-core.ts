@@ -1,7 +1,7 @@
 // Extracted from lib/actions/spec-items.ts (2026-08-27-mcp-write-tools, phase 2) --
 // createSpecItem/deleteSpecItem/reAnchorSpecItem/unanchorSpecItem. `confirmAnchor` stays in
-// the action file's concern for MCP (no confirm_anchor tool -- agent anchors always land
-// 'suggested', plan Decision 5); its UI-only core lives at the bottom of this file.
+// the action file's concern; its core lives at the bottom of this file. Agent anchors land
+// 'suggested'; an agent confirms only through confirm_anchors (confirmAnchorsByAgentCore).
 import 'server-only';
 import { prisma, type PrismaTx } from '@/lib/prisma';
 import { Prisma } from '@/generated/prisma/client';
@@ -16,6 +16,7 @@ import {
   assertFigmaLinkNotDroppedSilently,
   assertNodeAnchorable,
   assertNodeIncluded,
+  ExcludedNodeError,
   BusinessError,
   classifySpecWriteError,
 } from './errors';
@@ -168,6 +169,9 @@ export async function createSpecItemCore(
             itemType,
             include: true,
             anchorStatus: bbox ? 'confirmed' : 'none',
+            // A click-created anchor is a person's. The agent path never creates one confirmed.
+            anchorConfirmedVia: bbox ? 'human' : null,
+            anchorReviewNote: null,
             specScope,
             ruleNumber,
           },
@@ -263,7 +267,8 @@ export interface ReAnchorSpecItemCoreData {
   newFingerprint?: string;
 }
 
-/** Writes a node's anchor. A figmaNodeId found among the snapshot's candidates also brings the
+/** Writes a node's anchor. 'confirmed' records a human confirmation (`anchorConfirmedVia
+ * 'human'`); 'suggested' clears the provenance. A figmaNodeId found among the snapshot's candidates also brings the
  * candidate's name, text, component id and z-order (and its bbox unless `bbox` is given: the
  * re-anchor picker's box wins). Runs inside the caller's transaction. */
 export async function applyAnchorInTx(
@@ -295,6 +300,10 @@ export async function applyAnchorInTx(
       textContent: candidate?.textContent ?? null,
       figmaComponentId: candidate?.figmaComponentId ?? null,
       anchorStatus,
+      // Moving an anchor voids whoever vouched for the old one. 'confirmed' here only ever comes
+      // from a person's click (re-anchor picker); agents and auto-anchor land 'suggested'.
+      anchorConfirmedVia: anchorStatus === 'confirmed' ? 'human' : null,
+      anchorReviewNote: null,
     },
   });
 }
@@ -386,7 +395,7 @@ export async function unanchorSpecItemCore(
       return runFingerprintGatedMutation(tx, currentNode.screenId, options.expectedFingerprint, async () => {
         const updated = await tx.node.update({
           where: { id: nodeId },
-          data: { bbox: Prisma.DbNull, designId: null, figmaNodeId: null, anchorStatus: 'none' },
+          data: { bbox: Prisma.DbNull, designId: null, figmaNodeId: null, anchorStatus: 'none', anchorConfirmedVia: null, anchorReviewNote: null },
         });
         await publishScreenChange(tx, currentNode.screenId, 'node.updated', { userId: actor.id, via: viaOf(options) }, [nodeId]);
         return toNodeDTO(updated);
@@ -487,7 +496,7 @@ export async function setSpecScopeCore(
                 // at 'review' was never in an export. Business-logic items have no anchor, so
                 // status IS their publish gate (build-bundle.ts): converting without this reset
                 // would silently publish half-written text the moment its scope changed.
-                { specScope: scope, bbox: Prisma.DbNull, designId: null, anchorStatus: 'none', status: 'draft' }
+                { specScope: scope, bbox: Prisma.DbNull, designId: null, anchorStatus: 'none', anchorConfirmedVia: null, anchorReviewNote: null, status: 'draft' }
               : { specScope: scope },
         });
         if (scope === 'screen') {
@@ -548,10 +557,12 @@ export async function setSpecScopeCore(
 }
 
 
-// ---- board controls that only the UI calls (confirm / bulk confirm / bulk status) -----------
+// ---- board controls (confirm / bulk confirm / bulk status) ---------------------------------
 // Extracted from lib/actions/spec-items.ts so the realtime event is published inside the same
-// transaction and tests can call them without a session. MCP still has no confirm_anchor tool
-// (agent anchors always land 'suggested', plan Decision 5); these are UI-only, hence via 'ui'.
+// transaction and tests can call them without a session. Agent anchors land 'suggested'; an
+// agent can confirm only through confirm_anchors (confirmAnchorsByAgentCore: draft screens, the
+// project switch, a recorded review note, provenance 'agent'). These board controls are the
+// human path, hence via 'ui'.
 
 /** Promotes one 'suggested' anchor to 'confirmed' after a human spot-checks it. */
 export async function confirmAnchorCore(actor: SessionUser, nodeId: string): Promise<ActionResult<NodeDTO>> {
@@ -570,7 +581,7 @@ export async function confirmAnchorCore(actor: SessionUser, nodeId: string): Pro
       // setSpecScope lands anchorStatus 'confirmed' on a now-screen-scoped node.
       const current = await tx.node.findUniqueOrThrow({ where: { id: nodeId } });
       assertNodeAnchorable(current);
-      const row = await tx.node.update({ where: { id: nodeId }, data: { anchorStatus: 'confirmed' } });
+      const row = await tx.node.update({ where: { id: nodeId }, data: { anchorStatus: 'confirmed', anchorConfirmedVia: 'human', anchorReviewNote: null } });
       await publishScreenChange(tx, node.screenId, 'node.updated', { userId: actor.id, via: 'ui' }, [nodeId]);
       return row;
     });
@@ -626,7 +637,7 @@ export async function bulkConfirmAnchorsCore(actor: SessionUser, screenId: strin
       if (toPromote.length === 0) return [];
 
       const promotedIds = toPromote.map((row) => row.id);
-      await tx.node.updateMany({ where: { id: { in: promotedIds } }, data: { anchorStatus: 'confirmed' } });
+      await tx.node.updateMany({ where: { id: { in: promotedIds } }, data: { anchorStatus: 'confirmed', anchorConfirmedVia: 'human', anchorReviewNote: null } });
       // No SpecRevision: confirming an anchor changes how far anchoring has got, not the item's
       // spec content, and the single-row confirm writes none either.
       const promoted = await tx.node.findMany({ where: { id: { in: promotedIds } } });
@@ -637,6 +648,89 @@ export async function bulkConfirmAnchorsCore(actor: SessionUser, screenId: strin
     return { success: true, data: updated.map(toNodeDTO) };
   } catch (err) {
     return { success: false, error: classifySpecWriteError(err, 'bulkConfirmAnchors') };
+  }
+}
+
+/**
+ * An agent confirms suggested anchors after its own review, leaving a note a person reads later
+ * (2026-11-14-agent-confirmed-anchors). Draft screens only, and only where the project allows it.
+ *
+ * Unlike bulkConfirmAnchorsCore this REJECTS the whole batch on any row that is not a confirmable
+ * 'suggested' anchor: an agent that names a row is asserting it checked it, so a silent skip
+ * would hide a wrong belief. The error lists every offending row as "<id>: <reason>".
+ */
+export async function confirmAnchorsByAgentCore(
+  actor: SessionUser,
+  screenId: string,
+  nodeIds: string[],
+  reviewNote: string,
+  options: CoreOptions = {},
+): Promise<ActionResult<{ nodes: NodeDTO[]; newFingerprint?: string }>> {
+  try {
+    const note = reviewNote.trim();
+    if (note.length === 0) throw new BusinessError('A review note is required: say what you checked.');
+    const uniqueIds = dedupeBulkSelection(nodeIds);
+
+    const { data, newFingerprint } = await prisma.$transaction(async (tx) => {
+      await assertScreenEditable(tx, screenId);
+      const screen = await tx.screen.findUnique({
+        where: { id: screenId },
+        select: { status: true, project: { select: { allowAgentAnchorConfirm: true } } },
+      });
+      if (!screen) throw new BusinessError('Screen not found');
+      if (screen.status !== 'draft') throw new BusinessError('Only a draft screen can have anchors confirmed by an agent.');
+      if (!screen.project.allowAgentAnchorConfirm) throw new BusinessError('This project only lets people confirm anchors.');
+
+      return runFingerprintGatedMutation(tx, screenId, options.expectedFingerprint, async () => {
+        const rows = await tx.node.findMany({ where: { id: { in: uniqueIds }, screenId } });
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        const problems: string[] = [];
+        for (const id of uniqueIds) {
+          const row = byId.get(id);
+          if (!row) problems.push(`${id}: not on this screen`);
+          else if (options.requireIncluded && !row.include) problems.push(`${id}: ${new ExcludedNodeError().message}`);
+          else if (row.specScope === 'screen') problems.push(`${id}: business-logic item has no anchor`);
+          else if (row.anchorStatus !== 'suggested') problems.push(`${id}: anchor is ${row.anchorStatus}, only a suggested anchor can be confirmed`);
+          else if (row.bbox == null || row.designId == null) problems.push(`${id}: no anchor to confirm`);
+        }
+        if (problems.length > 0) throw new BusinessError(`Nothing was confirmed.\n${problems.join('\n')}`);
+
+        await tx.node.updateMany({
+          where: { id: { in: uniqueIds } },
+          data: { anchorStatus: 'confirmed', anchorConfirmedVia: 'agent', anchorReviewNote: note },
+        });
+        const updated = await tx.node.findMany({ where: { id: { in: uniqueIds } } });
+        await publishScreenChange(tx, screenId, 'nodes.bulk', { userId: actor.id, via: 'agent' }, uniqueIds);
+        return updated;
+      });
+    });
+
+    return { success: true, data: { nodes: data.map(toNodeDTO), newFingerprint } };
+  } catch (err) {
+    return { success: false, error: classifySpecWriteError(err, 'confirmAnchorsByAgentCore') };
+  }
+}
+
+/**
+ * A person accepts agent-confirmed anchors: via 'agent' becomes 'human', the note is kept.
+ * Rows that are not agent-confirmed are skipped (a selection carrying them is ordinary).
+ */
+export async function acknowledgeAgentAnchorsCore(actor: SessionUser, screenId: string, nodeIds: string[]): Promise<ActionResult<NodeDTO[]>> {
+  try {
+    const uniqueIds = dedupeBulkSelection(nodeIds);
+    const updated = await prisma.$transaction(async (tx) => {
+      await assertScreenEditable(tx, screenId);
+      const rows = await tx.node.findMany({ where: { id: { in: uniqueIds }, screenId, anchorConfirmedVia: 'agent' }, select: { id: true } });
+      if (rows.length === 0) return [];
+      const ids = rows.map((row) => row.id);
+      await tx.node.updateMany({ where: { id: { in: ids } }, data: { anchorConfirmedVia: 'human' } });
+      const result = await tx.node.findMany({ where: { id: { in: ids } } });
+      await publishScreenChange(tx, screenId, 'nodes.bulk', { userId: actor.id, via: 'ui' }, ids);
+      return result;
+    });
+    return { success: true, data: updated.map(toNodeDTO) };
+  } catch (err) {
+    return { success: false, error: classifySpecWriteError(err, 'acknowledgeAgentAnchorsCore') };
   }
 }
 

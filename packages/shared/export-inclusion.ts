@@ -39,6 +39,8 @@ export function isExportedItem(n: ExportInclusionInput): boolean {
 export interface ExportCoverageInput extends ExportInclusionInput {
   // Written in the project's primary language (completeness.ts isWrittenIn).
   written: boolean;
+  // Anchor confirmed by an agent that no person has checked yet (Node.anchorConfirmedVia).
+  agentConfirmed: boolean;
 }
 
 export interface ExportCoverage {
@@ -58,6 +60,9 @@ export interface ExportCoverage {
   // excludedWritten so the export page can name the actual, actionable reason ("still Draft")
   // instead of the position-shaped message that never applies to a screen-scoped item.
   excludedDraftLogic: number;
+  // Exported items whose anchor an agent confirmed and no person has checked. Approval
+  // converts the marker to 'human', so an approved screen contributes none.
+  exportedAgentConfirmed: number;
 }
 
 export function summarizeExportCoverage(items: ExportCoverageInput[]): ExportCoverage {
@@ -67,6 +72,7 @@ export function summarizeExportCoverage(items: ExportCoverageInput[]): ExportCov
     exportedUnwritten: 0,
     exportedDraft: 0,
     excludedDraftLogic: 0,
+    exportedAgentConfirmed: 0,
   };
   for (const it of items) {
     if (!it.include) continue;
@@ -77,7 +83,12 @@ export function summarizeExportCoverage(items: ExportCoverageInput[]): ExportCov
       else if (it.specScope === 'screen') coverage.excludedDraftLogic++;
     }
     if (exported && !it.written) coverage.exportedUnwritten++;
+    if (exported && it.agentConfirmed) coverage.exportedAgentConfirmed++;
     if (isExportedNodeItem(it) && it.status === 'draft') coverage.exportedDraft++;
   }
   return coverage;
 }
+
+/** Who vouched for a confirmed anchor. Null on the row whenever it is not confirmed. */
+export const ANCHOR_CONFIRMED_VIA = ['human', 'agent'] as const;
+export type AnchorConfirmedVia = (typeof ANCHOR_CONFIRMED_VIA)[number];

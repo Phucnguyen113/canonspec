@@ -94,8 +94,10 @@ export function assertNodeIncluded(node: { include: boolean }, requireIncluded: 
  * in a customer's exported artifact (build-bundle.ts). That makes status a publish gate -- and
  * a gate the gated party can open is not a gate.
  *
- * `confirmAnchor` is safe from machines by construction: there is no confirm_anchor tool, so
- * `anchorStatus: 'confirmed'` is unreachable over MCP. `status` has no such protection --
+ * Anchor confirmation is a separate, narrower thing: over MCP an agent can reach
+ * `anchorStatus: 'confirmed'` only through confirm_anchors, which is limited to draft screens,
+ * needs the project's allowAgentAnchorConfirm switch, records a reviewer note, and marks the
+ * item 'agent' so curate shows it and export warns about it. `status` has no such protection --
  * update_spec_item writes it, legitimately, as ordinary authoring for design items. So the
  * restriction is expressed here instead: a machine may write a business-logic item's content
  * freely, and may retract one to 'draft', but only a human may publish it.

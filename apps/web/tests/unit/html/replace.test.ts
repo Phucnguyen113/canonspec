@@ -192,11 +192,14 @@ describe('replaceDesignsFromHtml', () => {
   });
 
   describe('rule B', () => {
-    async function anchoredSetup(status: 'confirmed' | 'suggested' | 'stale') {
+    async function anchoredSetup(status: 'confirmed' | 'suggested' | 'stale', via: 'human' | 'agent' | null = status === 'confirmed' ? 'human' : null) {
       const { screen } = await setup();
       const node = await createTestNode(screen.id);
       const created = await create(screen.id, file(['Home']), { Home: [{ text: 'Pay', id: node.id }] });
-      await prisma.node.update({ where: { id: node.id }, data: { anchorStatus: status } });
+      await prisma.node.update({
+        where: { id: node.id },
+        data: { anchorStatus: status, anchorConfirmedVia: via, anchorReviewNote: via === 'agent' ? 'R1: label matches' : null },
+      });
       return { screen, node, design: created.designs[0] };
     }
 
@@ -244,6 +247,29 @@ describe('replaceDesignsFromHtml', () => {
       expect(await anchorOn(node.id)).toMatchObject({ anchorStatus: 'suggested' });
     });
 
+    describe('who confirmed the anchor', () => {
+      it('an agent-confirmed anchor kept as is keeps its provenance and review note', async () => {
+        const { screen, node } = await anchoredSetup('confirmed', 'agent');
+        const r = await replace(screen.id, file(['Home'], 'v2'), { Home: [{ text: 'Pay', id: node.id, y: 200 }] });
+        expect(r.reconcile[0].kept).toEqual([node.id]);
+        expect(await anchorOn(node.id)).toMatchObject({ anchorStatus: 'confirmed', anchorConfirmedVia: 'agent', anchorReviewNote: 'R1: label matches' });
+      });
+
+      it('demoting an agent-confirmed anchor clears its provenance and review note', async () => {
+        const { screen, node } = await anchoredSetup('confirmed', 'agent');
+        const r = await replace(screen.id, file(['Home'], 'v2'), { Home: [{ text: 'Pay now', id: node.id }] });
+        expect(r.reconcile[0].demoted.map((d) => d.nodeId)).toEqual([node.id]);
+        expect(await anchorOn(node.id)).toMatchObject({ anchorStatus: 'suggested', anchorConfirmedVia: null, anchorReviewNote: null });
+      });
+
+      it('an agent-confirmed anchor going stale loses its provenance and review note', async () => {
+        const { screen, node } = await anchoredSetup('confirmed', 'agent');
+        const r = await replace(screen.id, file(['Home'], 'v2'), { Home: [{ text: 'Other' }] });
+        expect(r.reconcile[0].stale).toEqual([node.id]);
+        expect(await anchorOn(node.id)).toMatchObject({ anchorStatus: 'stale', anchorConfirmedVia: null, anchorReviewNote: null });
+      });
+    });
+
     it('legacy positional anchors upgrade', async () => {
       const { screen } = await setup();
       const node = await createTestNode(screen.id);
@@ -252,13 +278,28 @@ describe('replaceDesignsFromHtml', () => {
       const candidate = await prisma.figmaCandidate.findFirstOrThrow({ where: { figmaNodeId: 'html:0', snapshot: { designId: design.id } } });
       await prisma.node.update({
         where: { id: node.id },
-        data: { designId: design.id, figmaNodeId: 'html:0', bbox: candidate.bbox ?? undefined, textContent: 'Pay', anchorStatus: 'confirmed' },
+        data: {
+          designId: design.id,
+          figmaNodeId: 'html:0',
+          bbox: candidate.bbox ?? undefined,
+          textContent: 'Pay',
+          anchorStatus: 'confirmed',
+          anchorConfirmedVia: 'agent',
+          anchorReviewNote: 'R1: ok',
+        },
       });
 
       const r = await replace(screen.id, file(['Home'], 'v2'), { Home: [{ text: 'Intro', tag: 'p' }, { text: 'Pay', id: node.id }] });
 
       expect(r.reconcile).toEqual([{ designId: design.id, kept: [], demoted: [], stale: [], rematched: [], upgraded: [node.id] }]);
-      expect(await anchorOn(node.id)).toMatchObject({ anchorStatus: 'confirmed', designId: design.id, figmaNodeId: `html:node:${node.id}`, zOrder: 1 });
+      expect(await anchorOn(node.id)).toMatchObject({
+        anchorStatus: 'confirmed',
+        anchorConfirmedVia: 'agent',
+        anchorReviewNote: 'R1: ok',
+        designId: design.id,
+        figmaNodeId: `html:node:${node.id}`,
+        zOrder: 1,
+      });
     });
   });
 
@@ -304,7 +345,13 @@ describe('replaceDesignsFromHtml', () => {
       skipped: [{ nodeId: elsewhere.id, reason: 'already_anchored' }],
     });
     expect(r.reconcile[0].kept).toEqual([handled.id]);
-    expect(await anchorOn(fresh.id)).toMatchObject({ designId: home.id, anchorStatus: 'suggested', figmaNodeId: `html:node:${fresh.id}` });
+    expect(await anchorOn(fresh.id)).toMatchObject({
+      designId: home.id,
+      anchorStatus: 'suggested',
+      anchorConfirmedVia: null,
+      anchorReviewNote: null,
+      figmaNodeId: `html:node:${fresh.id}`,
+    });
     expect(await anchorOn(elsewhere.id)).toMatchObject({ designId: cart.id });
   });
 

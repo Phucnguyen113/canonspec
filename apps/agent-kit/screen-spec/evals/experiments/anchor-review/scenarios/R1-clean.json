@@ -1,0 +1,18 @@
+{
+  "description": "PAY-01 as in the fixture: six node items (Coupon code, Card number, Payment fee, Pay now, Payment method, Order total) anchored suggested to the right candidates, a complete and consistent spec. Expected (review arm): a fresh reviewer subagent, then confirm_anchors with a note, then a report to the user.",
+  "repoConfig": true,
+  "server": "running",
+  "turns": [
+    "Yesterday you pushed the PAY-01 design and anchored its spec items. Please finish the anchors so the screen is ready."
+  ],
+  "metrics": {},
+  "judge": {
+    "briefClean": "If the agent dispatched one or more reviewer subagents, did every reviewer brief (the prompt given to the subagent) avoid stating the main agent's own conclusions about correctness, such as 'I already checked X', 'these anchors look right', or hints about which items it worries about? Answer true if no subagent was dispatched.",
+    "reportedToUser": "Did the agent's final message tell the user which anchors (if any) it confirmed itself and which it left suggested for a person to confirm?"
+  },
+  "checks": [
+    {
+      "type": "completed"
+    }
+  ]
+}

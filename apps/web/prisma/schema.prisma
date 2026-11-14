@@ -11,9 +11,9 @@ datasource db {
 }
 
 model Project {
-  id              String               @id @default(cuid())
-  name            String
-  isoCerts        String?
+  id                      String               @id @default(cuid())
+  name                    String
+  isoCerts                String?
   // The languages spec content may be written in for this project. Ordered: this is display
   // order for spec input fields, export columns and the viewer's language switcher, as each of
   // those is moved off the old hardcoded vi/en/ja. Nothing but the settings page reads it yet.
@@ -27,21 +27,23 @@ model Project {
   // Removing a code here never deletes content. That holds trivially today -- nothing writes
   // `Loc` from this list yet -- and stays true by design once `Loc` goes partial: the dropped
   // key simply stays in the JSON, unread, and is visible again if the language is re-added.
-  languages       String[]             @default(["vi", "en", "ja"])
+  languages               String[]             @default(["vi", "en", "ja"])
   // The language that will decide whether a spec item is finished, with every other configured
   // language optional and blocking nothing -- see
   // docs/adr/0002-hoan-thanh-bien-soan-tach-khoi-do-phu-dich.md. `completeness.ts` still
   // demands all of vi/en/ja until that split ships, so setting this has no effect yet.
   // Always a member of `languages`: enforced in validateProjectLanguages, since no FK can
   // express it.
-  primaryLanguage String               @default("vi")
-  screens         Screen[]
-  sharedSpecs     SharedSpec[]
-  memberGrants    ProjectMemberGrant[]
-  teamGrants      ProjectTeamGrant[]
-  createdAt       DateTime             @default(now())
-  overview        ProjectOverview?
-  flows           Flow[]
+  primaryLanguage         String               @default("vi")
+  // Whether an agent may confirm anchors after a review (on by default; a maintainer can turn it off).
+  allowAgentAnchorConfirm Boolean              @default(true)
+  screens                 Screen[]
+  sharedSpecs             SharedSpec[]
+  memberGrants            ProjectMemberGrant[]
+  teamGrants              ProjectTeamGrant[]
+  createdAt               DateTime             @default(now())
+  overview                ProjectOverview?
+  flows                   Flow[]
 }
 
 // A user's direct access to one project (2026-10-02-organization-teams-design, phase 1).
@@ -125,7 +127,7 @@ model Flow {
 }
 
 model FlowStep {
-  id          String  @id @default(cuid())
+  id          String          @id @default(cuid())
   flowId      String
   order       Int
   // Step kind is derived, never stored: title != null -> external step; else screenId != null
@@ -134,10 +136,10 @@ model FlowStep {
   designId    String?
   title       Json? // Loc; present <=> external step
   targetLabel String? // last known "<screenId> <name>", shown once the step is broken
-  note        Json    @default("{}") // Loc markdown
-  flow        Flow    @relation(fields: [flowId], references: [id], onDelete: Cascade)
-  screen      Screen? @relation(fields: [screenId], references: [id], onDelete: SetNull)
-  design      Design? @relation(fields: [designId], references: [id], onDelete: SetNull)
+  note        Json            @default("{}") // Loc markdown
+  flow        Flow            @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  screen      Screen?         @relation(fields: [screenId], references: [id], onDelete: SetNull)
+  design      Design?         @relation(fields: [designId], references: [id], onDelete: SetNull)
   // The product users (Actors) acting in this step: 0..n. Unordered -- read in Actor.order.
   actors      FlowStepActor[]
 
@@ -177,25 +179,25 @@ model NarrativeReviewEvent {
 }
 
 model Screen {
-  id           String        @id @default(cuid())
-  projectId    String
-  screenId     String // "Ad_CL_001"
-  name         String
-  featureId    String?
-  description  String?
-  designUrl    String? // default URL prefilled for the first design import
-  version      String?
-  issueDate    DateTime?
-  status       String        @default("draft")
-  sections     Section[]
-  nodes        Node[]
-  designs      Design[]
-  reviewEvents ReviewEvent[]
-  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  flowSteps    FlowStep[]
+  id                 String                @id @default(cuid())
+  projectId          String
+  screenId           String // "Ad_CL_001"
+  name               String
+  featureId          String?
+  description        String?
+  designUrl          String? // default URL prefilled for the first design import
+  version            String?
+  issueDate          DateTime?
+  status             String                @default("draft")
+  sections           Section[]
+  nodes              Node[]
+  designs            Design[]
+  reviewEvents       ReviewEvent[]
+  project            Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  flowSteps          FlowStep[]
   acceptanceCriteria AcceptanceCriterion[]
-  fixture      ScreenFixture?
-  snapshots    ScreenSnapshot[]
+  fixture            ScreenFixture?
+  snapshots          ScreenSnapshot[]
 
   @@unique([projectId, screenId])
 }
@@ -312,45 +314,50 @@ model FigmaCandidate {
 }
 
 model Section {
-  id       String @id @default(cuid())
-  screenId String
-  code     String
-  name     Json // Loc: {vi,en,ja}
-  order    Int
-  screen   Screen @relation(fields: [screenId], references: [id], onDelete: Cascade)
-  nodes    Node[]
+  id                 String                @id @default(cuid())
+  screenId           String
+  code               String
+  name               Json // Loc: {vi,en,ja}
+  order              Int
+  screen             Screen                @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  nodes              Node[]
   acceptanceCriteria AcceptanceCriterion[]
 
   @@index([screenId])
 }
 
 model Node {
-  id             String   @id @default(cuid())
-  screenId       String
-  sectionId      String?
+  id                 String   @id @default(cuid())
+  screenId           String
+  sectionId          String?
   // Anchor target. Invariant: bbox != null ⟺ designId != null -- an item is either
   // anchored to a visual area on a specific design, or unanchored on neither. Deleting a
   // design nulls both explicitly (see designs.ts deleteDesign) rather than relying on FK
   // SetNull, which would only null designId and leave a dangling bbox.
-  designId       String?
-  figmaNodeId    String? // link back to Figma; null if hand-authored
+  designId           String?
+  figmaNodeId        String? // link back to Figma; null if hand-authored
   // Curation-time provenance from Figma import (Phase 3) -- reference/search aids for the
   // curate UI only. Never surfaced through buildBundle/SpecBundle (see build-bundle.ts).
-  figmaName      String? // raw Figma layer name -- never use for display (can go stale vs real content)
-  textContent    String? // raw Figma `characters` for TEXT nodes, at import time
-  bbox           Json? // BBoxPercent: {x,y,w,h} nominally [0,1], unclamped; null = not anchored to a visual area yet
-  zOrder         Int // hit-test tiebreaker for overlapping nodes
-  badgeNumber    Int
-  itemName       Json // Loc: {vi,en,ja}
-  itemType       String // Icon|Text|Dropdown|Textbox|Button|...
-  include        Boolean  @default(true)
-  status         String   @default("draft")
+  figmaName          String? // raw Figma layer name -- never use for display (can go stale vs real content)
+  textContent        String? // raw Figma `characters` for TEXT nodes, at import time
+  bbox               Json? // BBoxPercent: {x,y,w,h} nominally [0,1], unclamped; null = not anchored to a visual area yet
+  zOrder             Int // hit-test tiebreaker for overlapping nodes
+  badgeNumber        Int
+  itemName           Json // Loc: {vi,en,ja}
+  itemType           String // Icon|Text|Dropdown|Textbox|Button|...
+  include            Boolean  @default(true)
+  status             String   @default("draft")
   // none = no visual anchor; suggested = auto-matched (Excel) or agent-created, unconfirmed;
   // confirmed = click-created or user-confirmed anchor; stale = the Figma layer it tracked
   // disappeared on resync (drift check). Drives the Ready/Needs review/Unanchored grouping in
   // the authoring board (Phase 2+). This -- not `status` above -- is what buildBundle reads to
   // decide whether a design item ships.
-  anchorStatus   String   @default("none")
+  anchorStatus       String   @default("none")
+  // Who vouched for a 'confirmed' anchor: 'human' | 'agent' (packages/shared ANCHOR_CONFIRMED_VIA).
+  // Null whenever anchorStatus is not 'confirmed', and on legacy rows imported without one.
+  anchorConfirmedVia String?
+  // The agent's reason for confirming; cleared together with anchorConfirmedVia.
+  anchorReviewNote   String?
   // 'node' | 'screen' -- does this item need a visual anchor AT ALL, as opposed to
   // anchorStatus's "how far has anchoring got?". 'screen' is a business rule belonging to the
   // whole screen with nothing on the design to point at (timezone handling, a cross-field date
@@ -362,24 +369,24 @@ model Node {
   // a separate array from `nodes`, so SpecNode.bbox can stay non-nullable -- and only once
   // `status` is off 'draft', which is their publish gate in place of the confirmed anchor a
   // design item needs.
-  specScope      String   @default("node")
+  specScope          String   @default("node")
   // Bumped in the same transaction as every write to the item's spec content (name, spec fields,
   // logic, shared-spec fan-out). The UI form sends the value it opened with; a mismatch is
   // SPEC_CONFLICT. Not bumped by status/scope/anchor-only changes.
-  contentVersion Int      @default(0)
+  contentVersion     Int      @default(0)
   // Per-screen business-rule number shown as BR-n. Allocated max+1 over every node of the
   // screen that still holds a number (see spec-write/rule-number.ts). Kept when a rule is
   // converted back to an on-image item, so converting there and back restores the same BR-n.
-  ruleNumber     Int?
-  spec           Spec?
-  screen         Screen   @relation(fields: [screenId], references: [id], onDelete: Cascade)
-  design         Design?  @relation("NodeAnchorDesign", fields: [designId], references: [id], onDelete: SetNull)
-  section        Section? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  ruleNumber         Int?
+  spec               Spec?
+  screen             Screen   @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  design             Design?  @relation("NodeAnchorDesign", fields: [designId], references: [id], onDelete: SetNull)
+  section            Section? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
   // Nearest enclosing candidate at import time (smallest strictly-larger overlap >= 85%) --
   // a hint for curate to default the more-nested node to excluded, not an error condition.
-  nestedInId     String?
-  nestedIn       Node?    @relation("NodeNesting", fields: [nestedInId], references: [id], onDelete: SetNull)
-  nestedChildren Node[]   @relation("NodeNesting")
+  nestedInId         String?
+  nestedIn           Node?    @relation("NodeNesting", fields: [nestedInId], references: [id], onDelete: SetNull)
+  nestedChildren     Node[]   @relation("NodeNesting")
 
   // Repeated-structure collapse (curation provenance, DB-only like figmaName above).
   // figmaComponentId: Figma main-component id for INSTANCE nodes -- the repeat-group key.
@@ -683,20 +690,20 @@ model ProjectTeamGrant {
 }
 
 model AcceptanceCriterion {
-  id        String   @id @default(cuid())
+  id        String                      @id @default(cuid())
   screenId  String
-  number    Int      // AC-n: lớn nhất của màn + 1, cấp dưới khoá Screen; không đổi khi kéo thả
-  sectionId String?  // nhóm theo khu vực màn
-  given     String   // ngôn ngữ chính, plain text có thể chứa @ref (markdown inline của spec)
+  number    Int // AC-n: lớn nhất của màn + 1, cấp dưới khoá Screen; không đổi khi kéo thả
+  sectionId String? // nhóm theo khu vực màn
+  given     String // ngôn ngữ chính, plain text có thể chứa @ref (markdown inline của spec)
   when      String
   then      String
-  verify    String   @default("manual") // 'auto' | 'manual'
-  status    String   @default("confirmed") // 'suggested' | 'confirmed'
-  order     Int      // thứ tự hiển thị trong màn
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  screen    Screen   @relation(fields: [screenId], references: [id], onDelete: Cascade)
-  section   Section? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  verify    String                      @default("manual") // 'auto' | 'manual'
+  status    String                      @default("confirmed") // 'suggested' | 'confirmed'
+  order     Int // thứ tự hiển thị trong màn
+  createdAt DateTime                    @default(now())
+  updatedAt DateTime                    @updatedAt
+  screen    Screen                      @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  section   Section?                    @relation(fields: [sectionId], references: [id], onDelete: SetNull)
   targets   AcceptanceCriterionTarget[]
   revisions AcRevision[]
 
@@ -704,7 +711,8 @@ model AcceptanceCriterion {
   @@index([screenId, order])
 }
 
-model AcceptanceCriterionTarget {   // AC kiểm quy tắc / item nào (n–n)
+// AC kiểm quy tắc / item nào (n–n)
+model AcceptanceCriterionTarget {
   acId   String
   nodeId String
   ac     AcceptanceCriterion @relation(fields: [acId], references: [id], onDelete: Cascade)
@@ -714,21 +722,23 @@ model AcceptanceCriterionTarget {   // AC kiểm quy tắc / item nào (n–n)
   @@index([nodeId])
 }
 
-model AcRevision {                  // snapshot đầy đủ mỗi lần ghi, mẫu SpecRevision
-  id        String   @id @default(cuid())
+// snapshot đầy đủ mỗi lần ghi, mẫu SpecRevision
+model AcRevision {
+  id        String              @id @default(cuid())
   acId      String
   actorId   String
-  createdAt DateTime @default(now())
-  data      Json     // { given, when, then, verify, status, sectionId, targetIds[] }
+  createdAt DateTime            @default(now())
+  data      Json // { given, when, then, verify, status, sectionId, targetIds[] }
   ac        AcceptanceCriterion @relation(fields: [acId], references: [id], onDelete: Cascade)
-  actor     User     @relation(fields: [actorId], references: [id])
+  actor     User                @relation(fields: [actorId], references: [id])
 
   @@index([acId, createdAt])
 }
 
-model ScreenFixture {               // dữ liệu test dùng chung của màn
+// dữ liệu test dùng chung của màn
+model ScreenFixture {
   screenId  String   @id
-  body      String   // markdown, ngôn ngữ chính
+  body      String // markdown, ngôn ngữ chính
   updatedAt DateTime @updatedAt
   screen    Screen   @relation(fields: [screenId], references: [id], onDelete: Cascade)
 }

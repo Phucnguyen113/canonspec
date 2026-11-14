@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDist } from '../release/build-dist.mjs';
-import { startFakeMcp, loadFixture } from './fake-mcp.mjs';
+import { startFakeMcp, loadFixture, applyFixturePatch } from './fake-mcp.mjs';
 
 const evalsDir = dirname(fileURLToPath(import.meta.url));
 const kitRoot = join(evalsDir, '..', '..');
@@ -26,7 +26,13 @@ const MCP_PREFIX = 'mcp__spec-tool__';
 // Upstream superpowers may be installed on the machine; the eval session must not load it next to
 // the built plugin. Per-invocation only: user settings are skipped and these ids are disabled.
 const UPSTREAM_PLUGIN_IDS = ['superpowers@anthropic-plugin-directory', 'superpowers@claude-plugins-official', 'superpowers@superpowers-marketplace'];
-const ALLOWED_TOOLS = ['mcp__spec-tool', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'Skill', 'TodoWrite'];
+const ALLOWED_TOOLS = ['mcp__spec-tool', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'Skill', 'TodoWrite', 'Task', 'Agent'];
+// The subagent tool's name in the init event's `tools` list: "Task" in Claude Code 2.1.325, read
+// from the init event of normal runs (anchor-review dry run, 2026-11-14), although the same CLI's
+// tool_use blocks call it "Agent". A `noSubagent` run checks this exact name is gone from init;
+// every summary records whether it was there, so a CLI rename that would make that check vacuous
+// shows up as normal runs without it.
+export const SUBAGENT_TOOL = 'Task';
 
 // ---- the throwaway repository ---------------------------------------------------------------------
 
@@ -113,7 +119,7 @@ function childEnv(key = FAKE_KEY) {
   return env;
 }
 
-function claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume }) {
+function claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume, noSubagent = false }) {
   return [
     '-p', prompt,
     '--model', model,
@@ -126,7 +132,8 @@ function claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume }) {
     '--allowedTools', ALLOWED_TOOLS.join(','),
     // In -p nobody can answer the question tool; questions must come back as text. `open` would pop
     // a browser window on the machine running the evals (seen in a 7b run).
-    '--disallowedTools', 'AskUserQuestion,Bash(open:*)',
+    // Workflow scripts can start agents too, so a no-subagent session loses it as well.
+    '--disallowedTools', `AskUserQuestion,Bash(open:*)${noSubagent ? ',Task,Agent,Workflow' : ''}`,
     ...(resume ? ['--resume', sessionId] : ['--session-id', sessionId]),
   ];
 }
@@ -171,6 +178,10 @@ function callsWithResults(log) {
   });
 }
 const subsetMatch = (args, want = {}) => Object.entries(want).every(([k, v]) => args?.[k] === v);
+// A turn can hold several result events: a background subagent's completion re-invokes the agent in
+// the same process, and each pass ends with a result. total_cost_usd is cumulative over the process,
+// so the last result carries the turn's cost and final message.
+const lastResult = (events) => events.findLast((e) => e.type === 'result');
 const questionsIn = (text) => (text.match(/[^.!?\n]*\?(?!\w)/g) ?? []).map((q) => q.trim()).filter(Boolean);
 
 function blocks(turns) {
@@ -187,10 +198,10 @@ function judge(check, { log, turns, changedFiles }) {
   const rejectedNote = (tool) => (!check.allowErrors && rejected(tool) ? ` (+${rejected(tool)} rejected, not counted)` : '');
   const allBlocks = blocks(turns);
   const allText = allBlocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n\n');
-  const finalText = turns.at(-1)?.events.find((e) => e.type === 'result')?.result ?? '';
+  const finalText = (lastResult(turns.at(-1)?.events ?? [])?.result ?? '');
   switch (check.type) {
     case 'completed': {
-      const bad = turns.filter((t) => { const r = t.events.find((e) => e.type === 'result'); return !r || r.is_error || t.code !== 0; });
+      const bad = turns.filter((t) => { const r = lastResult(t.events); return !r || r.is_error || t.code !== 0; });
       return [bad.length === 0, bad.length ? `${bad.length} turn(s) did not finish cleanly` : `${turns.length} turn(s) finished`];
     }
     case 'toolBeforeFirstQuestion': {
@@ -300,12 +311,13 @@ function stopCompanions(repoDir) {
 }
 
 // `fixture`: an experiment may pass its own copy of the fixture (e.g. a screen set to approved).
-export async function runScenario(name, { model, distDir, scenarioFile = join(scenariosDir, `${name}.json`), fixture = loadFixture() }) {
+export async function runScenario(name, { model, distDir, scenarioFile = join(scenariosDir, `${name}.json`), fixture: baseFixture = loadFixture() }) {
   const scenario = JSON.parse(readFileSync(scenarioFile, 'utf8'));
   const root = mkdtempSync(join(tmpdir(), `screen-spec-eval-${name}-`));
   const repoDir = join(root, 'repo');
   const logFile = join(root, 'mcp-calls.jsonl');
   mkdirSync(repoDir);
+  const fixture = applyFixturePatch(baseFixture, scenario.fixturePatch ?? []);
 
   let server = null;
   let serverUrl;
@@ -324,7 +336,7 @@ export async function runScenario(name, { model, distDir, scenarioFile = join(sc
   const turns = [];
   try {
     for (const [i, prompt] of scenario.turns.entries()) {
-      const turn = await runClaude(claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume: i > 0 }), { cwd: repoDir, transcriptFile: join(root, `turn-${i + 1}.jsonl`), key: (scenario.badKeyTurns ?? []).includes(i + 1) ? 'wrong-key-simulated-outage' : FAKE_KEY });
+      const turn = await runClaude(claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume: i > 0, noSubagent: Boolean(scenario.noSubagent) }), { cwd: repoDir, transcriptFile: join(root, `turn-${i + 1}.jsonl`), key: (scenario.badKeyTurns ?? []).includes(i + 1) ? 'wrong-key-simulated-outage' : FAKE_KEY });
       turns.push({ prompt, ...turn });
       if (turn.code !== 0) break;
       if (stopNow(scenario.stopWhen, { log: readLog(logFile), turns })) break;
@@ -355,6 +367,12 @@ function summarize(name, scenario, root, turns, changedFiles = null) {
   const init = turns[0]?.events.find((e) => e.type === 'system' && e.subtype === 'init');
   // Upstream superpowers loaded next to the kit would make every result meaningless.
   const upstream = (init?.plugins ?? []).map((p) => p.source).filter((p) => /^superpowers@/.test(p));
+  const subagentToolInInit = Boolean(init?.tools?.includes(SUBAGENT_TOOL));
+  if (scenario.noSubagent) {
+    const tools = init?.tools ?? [];
+    const spawners = [SUBAGENT_TOOL, 'Workflow'].filter((t) => tools.includes(t));
+    results.push({ type: 'noSubagent', pass: tools.length > 0 && spawners.length === 0, detail: !init ? 'no init event' : !tools.length ? 'init lists no tools' : spawners.length ? `agent-starting tool available: ${spawners.join(', ')}` : `no ${SUBAGENT_TOOL} or Workflow tool in the session (${tools.length} tools listed)` });
+  }
   results.push({ type: 'isolated', pass: Boolean(init) && upstream.length === 0, detail: !init ? 'no init event' : upstream.length ? `upstream plugin loaded: ${upstream.join(', ')}` : 'no upstream superpowers plugin loaded' });
   const summary = {
     scenario: name,
@@ -362,9 +380,10 @@ function summarize(name, scenario, root, turns, changedFiles = null) {
     results,
     turnsRun: turns.length,
     toolCalls: toolCalls(log).map((c) => c.tool),
-    costUsd: turns.reduce((sum, t) => sum + (t.events.find((e) => e.type === 'result')?.total_cost_usd ?? 0), 0),
+    costUsd: turns.reduce((sum, t) => sum + (lastResult(t.events)?.total_cost_usd ?? 0), 0),
     plugins: init?.plugins?.map((p) => p.source),
-    finalMessage: turns.at(-1)?.events.find((e) => e.type === 'result')?.result ?? null,
+    subagentToolInInit,
+    finalMessage: lastResult(turns.at(-1)?.events ?? [])?.result ?? null,
     changedFiles,
     dir: root,
   };
@@ -379,7 +398,7 @@ export function rejudge(name, root) {
     .sort((a, b) => parseInt(a.slice(5), 10) - parseInt(b.slice(5), 10))
     .map((f) => {
       const events = readFileSync(join(root, f), 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
-      const result = events.find((e) => e.type === 'result');
+      const result = lastResult(events);
       return { events, code: result ? 0 : 1 };
     });
   // The repository diff is taken once, after the run; a re-judge reuses it.

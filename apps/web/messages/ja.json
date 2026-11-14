@@ -187,6 +187,7 @@
     "accessErrorUnknownTeam": "このチームはもう存在しません。",
     "tabMembers": "メンバー",
     "tabLanguages": "言語",
+    "tabAgents": "エージェント",
     "tabsLabel": "設定セクション",
     "membersIntro": "このプロジェクトを開ける人。一覧の全員が閲覧とコメントができます。ロールを追加すると、できることが増えます。",
     "peopleTitle": "ユーザー",
@@ -215,7 +216,11 @@
     "makePrimary": "主言語にする",
     "removeLanguage": "言語を削除",
     "discardChanges": "変更を破棄",
-    "languagesSaved": "言語を保存しました"
+    "languagesSaved": "言語を保存しました",
+    "agentConfirmSaved": "エージェントのアンカー確定設定を保存しました。",
+    "agentConfirmTitle": "エージェント設定",
+    "agentConfirmLabel": "レビュー後にエージェントがアンカーを確定できるようにする",
+    "agentConfirmHint": "エージェントは、新しいコンテキストのレビュアーがデザインと仕様を読んだ後にのみ確定するよう求められます。サーバーはレビュアーのメモを記録しますが、レビューが行われたことは検証できません。該当項目には「エージェント確定」ラベルが付きます。オフの場合は人だけが確定します。"
   },
   "ScreenForm": {
     "title": "新規画面",
@@ -442,6 +447,7 @@
     "coverageExportedDraft": "ドラフトのままの {count} 件がファイルに含まれます。",
     "coverageExportedUnwritten": "未記入の {count} 件が空のまま出力されます。",
     "coverageExcludedDraftLogic": "ドラフトのままの記入済み業務ルール {count} 件はファイルに含まれません。",
+    "coverageAgentConfirmed": "{count} 件はエージェントが確定したアンカーで、まだ人が確認していません。",
     "coverageFixLink": "キュレーションで対応",
     "attentionTitle": "送付前の確認"
   },
@@ -471,6 +477,7 @@
     "errorSubmitBlocked": "レビューできる内容がまだありません。",
     "errorSubmitNeedsAck": "この画面は未完成です。提出前に確認してください。",
     "brokenRefsWarning": "この画面には壊れた参照が {count} 件あります（参照先が削除済み）。提出はできますが、先に修正することをおすすめします。",
+    "agentConfirmedNote": "{count} 件のアンカーはエージェントが確定しました。レビュー時に確認してください。",
     "flowNeedsAck": "このフローには壊れたステップが{broken}件、未承認の画面が{unapproved}件あります。それでも提出しますか？",
     "flowNeedsAckBrokenList": "壊れたステップ",
     "flowNeedsAckUnapprovedList": "未承認の画面",
@@ -541,6 +548,11 @@
     "selectAllLabel": "すべて選択",
     "clearSelectionLabel": "選択解除",
     "bulkConfirmAnchorsButton": "位置を確定（{count}）",
+    "agentConfirmedTag": "エージェント確定",
+    "reviewNoteTag": "レビューメモ",
+    "agentReviewNoteTitle": "レビュアーのメモ",
+    "acknowledgeButton": "確認済み",
+    "bulkAcknowledgeButton": "確認済みにする ({count})",
     "bulkSetStatusApply": "ステータスを設定（{count}）",
     "convertConfirmTitle": "スコープ変更の確認",
     "convertToLogicConfirmBody": "{count}件を業務ルールにします。デザイン上の位置は解除され、以後位置指定は不要になります。名称・種別・番号・仕様内容はそのまま保持されます。ステータスは下書きに戻ります。納品物に含める際にレビューへ進めてください。",

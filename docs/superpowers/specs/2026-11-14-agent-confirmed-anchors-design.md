@@ -93,6 +93,8 @@ Quy tắc ghi (mọi đường ghi neo phải giữ đúng — đặt trong core
 | Người bấm "Đã xem" trên neo agent xác nhận | confirmed | human | giữ nguyên |
 | Người **duyệt màn** (`approved`) — mọi neo `agent` trên màn | confirmed | human | giữ nguyên |
 | Unanchor, re-anchor, chuyển scope, resync làm `stale`, xoá design | theo luồng cũ | null | null |
+| Thay design HTML (`replace_design_html`): giữ `confirmed` (chữ không đổi) / nâng id cũ lên `confirmed` | confirmed | giữ nguyên | giữ nguyên |
+| Thay design HTML: hạ `suggested`, `stale`, khớp lại, nâng lên `suggested`; auto-anchor | suggested / stale | null | null |
 
 Dữ liệu cũ: mọi neo `confirmed` hiện có → `anchorConfirmedVia = 'human'` trong migration (trước
 nay chỉ người xác nhận được).

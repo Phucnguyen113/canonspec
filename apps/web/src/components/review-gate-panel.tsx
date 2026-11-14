@@ -40,7 +40,8 @@ export type ReviewGateLabels = Record<
   | 'submitAckConfirm'
   | 'errorSubmitBlocked'
   | 'errorSubmitNeedsAck'
-  | 'brokenRefsWarning',
+  | 'brokenRefsWarning'
+  | 'agentConfirmedNote',
   string
 >;
 
@@ -234,6 +235,12 @@ export function ReviewGatePanel({
       )}
       {availableActions.includes('submit') && (brokenRefCount ?? 0) > 0 && (
         <p className="text-sm text-warning-text">{formatMessage(labels.brokenRefsWarning, { count: brokenRefCount ?? 0 })}</p>
+      )}
+
+      {(submitReadiness?.agentConfirmedAnchors ?? 0) > 0 && (
+        <p className="text-sm text-ink-muted">
+          {formatMessage(labels.agentConfirmedNote, { count: submitReadiness!.agentConfirmedAnchors })}
+        </p>
       )}
 
       {confirmingSubmit && (gate || submitReadiness) && (

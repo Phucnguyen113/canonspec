@@ -1,6 +1,6 @@
 // Write-tool registrar for the MCP endpoint (2026-08-27-mcp-write-tools, phases 3-5).
 // Content-write tools (update_spec_item, create_spec_item, delete_spec_item, create_section,
-// anchor_spec_item, unanchor_spec_item, create_project, create_screen, submit_screen_for_review)
+// anchor_spec_item, confirm_anchors, unanchor_spec_item, create_project, create_screen, submit_screen_for_review)
 // all follow the same shape: per-project authorize (mcpAuthorize) -> zod-validated input -> call the core -> map the
 // core's classified error string to a CallToolResult -> revalidate -> return the minimal
 // write-specific output shape. Comment tools (add_node_comment, resolve_node_comment) are the
@@ -16,7 +16,7 @@ import { mcpAuthorize } from '@/lib/mcp/authorize';
 import { makeToolGuard, type ToolGuard } from '@/lib/mcp/tool-guard';
 import { businessError, staleFingerprintBusinessError, staleSharedSpecVersionBusinessError } from '@/lib/mcp/write-guards';
 import { saveSpecDetailCore } from '@/lib/spec-write/spec-detail-core';
-import { createSpecItemCore, deleteSpecItemCore, reAnchorSpecItemCore, unanchorSpecItemCore } from '@/lib/spec-write/spec-items-core';
+import { confirmAnchorsByAgentCore, createSpecItemCore, deleteSpecItemCore, reAnchorSpecItemCore, unanchorSpecItemCore } from '@/lib/spec-write/spec-items-core';
 import { createSectionCore } from '@/lib/spec-write/sections-core';
 import { languageConfigFor, type LanguageScope } from '@/lib/spec-write/project-language';
 import { prisma } from '@/lib/prisma';
@@ -407,8 +407,9 @@ function registerCreateSection(server: McpServer, actor: SessionUser, guard: Too
 // ---- anchor_spec_item -------------------------------------------------------------------------
 // (2026-08-27-mcp-write-tools, phase 4) -- wraps reAnchorSpecItemCore with source: 'agent',
 // which the core pins to anchorStatus 'suggested' by construction (spec-items-core.ts) --
-// there is no code path from MCP input to 'confirmed'. No confirm_anchor tool exists either
-// (plan Decision 5): humans confirm in the UI's "Needs review" group.
+// there is no code path from this tool to 'confirmed'. An agent confirms only through
+// confirm_anchors (below), after a fresh-context review; humans can also confirm in the UI's
+// "Needs review" group.
 
 const anchorSpecItemInputSchema = z.object({
   nodeId: idSchema.describe("A node id from get_screen_spec's items[].id."),
@@ -450,8 +451,8 @@ function registerAnchorSpecItem(server: McpServer, actor: SessionUser, guard: To
       title: 'Anchor a spec item to a design region',
       description:
         'Places an existing spec item at a bbox region on a design -- ALWAYS lands anchorStatus ' +
-        '"suggested" (same confidence tier as an auto-match), never "confirmed"; a human confirms ' +
-        'in the UI. Existing items\' bboxes are readable via get_screen_spec -- place new anchors ' +
+        '"suggested" (same confidence tier as an auto-match), never "confirmed"; confirm afterwards ' +
+        'with confirm_anchors (only after a fresh-context review) or a human in the UI. Existing items\' bboxes are readable via get_screen_spec -- place new anchors ' +
         'relative to that data, not guesswork. On a Figma-imported design, prefer ' +
         'list_design_candidates and pass both that candidate\'s `figmaNodeId` and its `bbox` ' +
         'verbatim: that keeps the item tracking the layer through resync AND skips measuring ' +
@@ -481,6 +482,69 @@ function registerAnchorSpecItem(server: McpServer, actor: SessionUser, guard: To
 
         revalidatePath('/', 'layout');
         const structuredContent = { nodeId: input.nodeId, newFingerprint: result.data.newFingerprint };
+        return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
+      }),
+  );
+}
+
+// ---- confirm_anchors --------------------------------------------------------------------------
+// The one path by which an agent can move anchors from 'suggested' to 'confirmed'. The core
+// (confirmAnchorsByAgentCore) enforces draft status, the project flag and all-or-nothing; a
+// person later accepts or rejects the agent's confirmation in the UI.
+
+const confirmAnchorsInputSchema = z.object({
+  screenDbId: idSchema.describe("A screen id from list_screens' id."),
+  nodeIds: z.array(idSchema).min(1).max(200).describe('Ids of items on this screen whose anchor is "suggested". All or none are confirmed.'),
+  reviewNote: z
+    .string()
+    .trim()
+    .min(1)
+    .max(4000)
+    .describe("The reviewer's account: rounds run, issues found, fixes made, and that the final round came back clean."),
+  expectedFingerprint: expectedFingerprintSchema,
+});
+
+const confirmAnchorsOutputSchema = z.object({
+  screenDbId: z.string(),
+  confirmedNodeIds: z.array(z.string()),
+  newFingerprint: z.string(),
+});
+
+function registerConfirmAnchors(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'confirm_anchors',
+    {
+      title: 'Confirm suggested anchors after a fresh-context review',
+      description:
+        'Moves "suggested" anchors to "confirmed", recorded as confirmed by an agent. Call it ONLY after a reviewer ' +
+        'in a fresh context (a subagent that did not place the anchors) has read get_design_image_annotated and the ' +
+        'spec and judged each box correct. `reviewNote` is that reviewer\'s account: the rounds run, the issues found, ' +
+        'the fixes made, and that the final round came back clean. All-or-nothing: if any id is not a suggested anchor ' +
+        'on this screen the whole batch is refused. Refused on a screen that is not in draft, and in a project whose ' +
+        'setting only lets people confirm anchors (get_project_overview shows `allowAgentAnchorConfirm`). A person ' +
+        'can still accept or reject the confirmation in the UI. Requires `expectedFingerprint`. ' +
+        RETRY_RULE,
+      inputSchema: confirmAnchorsInputSchema,
+      outputSchema: confirmAnchorsOutputSchema,
+    },
+    async (input) =>
+      guard('confirm_anchors', input, async () => {
+        const gate = await mcpAuthorize(actor, { screenId: input.screenDbId }, ['editor'], 'Screen not found');
+        if (!gate.ok) return gate.result;
+
+        const result = await confirmAnchorsByAgentCore(actor, input.screenDbId, input.nodeIds, input.reviewNote, {
+          expectedFingerprint: input.expectedFingerprint,
+          requireIncluded: MCP_REQUIRE_INCLUDED,
+        });
+        if (!result.success) return mapCoreError(result.error);
+        if (!result.data.newFingerprint) return businessError('internal error');
+
+        revalidatePath('/', 'layout');
+        const structuredContent = {
+          screenDbId: input.screenDbId,
+          confirmedNodeIds: result.data.nodes.map((n) => n.id),
+          newFingerprint: result.data.newFingerprint,
+        };
         return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
       }),
   );
@@ -901,8 +965,8 @@ function registerSubmitScreenForReview(server: McpServer, actor: SessionUser, gu
         if (!result.success && result.error === SUBMIT_NEEDS_ACK_ERROR) {
           return businessError(
             'Some items are not complete (content, section, or a human-confirmed anchor missing). Agents cannot submit an ' +
-              'incomplete screen -- agent anchors stay "suggested" until a human confirms them in the UI, so ask a human to ' +
-              'confirm anchors or submit from the UI.',
+              'incomplete screen -- anchors stay "suggested" until confirmed (a person in the UI, or confirm_anchors after a ' +
+              'fresh-context review when the project allows it), so confirm them or ask a person to submit from the UI.',
           );
         }
         if (!result.success) return mapCoreError(result.error);
@@ -922,6 +986,7 @@ export function registerWriteTools(server: McpServer, actor: SessionUser): void 
   registerDeleteSpecItem(server, actor, guard);
   registerCreateSection(server, actor, guard);
   registerAnchorSpecItem(server, actor, guard);
+  registerConfirmAnchors(server, actor, guard);
   registerUnanchorSpecItem(server, actor, guard);
   registerCreateProject(server, actor, guard);
   registerCreateScreen(server, actor, guard);

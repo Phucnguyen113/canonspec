@@ -42,7 +42,15 @@ describe('assessSubmitReadiness', () => {
       notWritten: 3,
       notAnchorConfirmed: 2,
       unassignedSection: 1,
+      agentConfirmedAnchors: 0,
     });
+  });
+
+  it('reports agent-confirmed anchors without changing the verdict', () => {
+    expect(assessSubmitReadiness(counts({}), 3)).toMatchObject({ verdict: 'ready', agentConfirmedAnchors: 3 });
+    expect(assessSubmitReadiness(counts({ completeItems: 9 }), 3)).toMatchObject({ verdict: 'needs-ack', agentConfirmedAnchors: 3 });
+    expect(assessSubmitReadiness(counts({ totalItems: 0, completeItems: 0 }), 3)).toMatchObject({ verdict: 'blocked', agentConfirmedAnchors: 3 });
+    expect(assessSubmitReadiness(counts({})).agentConfirmedAnchors).toBe(0);
   });
 
   it('needs acknowledgement even when only anchors are missing', () => {
