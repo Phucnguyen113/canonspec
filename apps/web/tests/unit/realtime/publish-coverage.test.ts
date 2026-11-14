@@ -67,6 +67,8 @@ const WRITES = new Set<string>([
   'setSpecScopeCore',
   'confirmAnchorCore',
   'bulkConfirmAnchorsCore',
+  'confirmAnchorsByAgentCore',
+  'acknowledgeAgentAnchorsCore',
   'bulkSetSpecItemStatusCore',
   'createAcCore',
   'updateAcCore',

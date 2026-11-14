@@ -72,6 +72,10 @@ export async function transitionScreenStatusCore(
       // setStatus already ran, so this input carries status 'approved'. The pinned row is the
       // baseline a later diff compares against.
       if (act === 'approve') {
+        // Approval is the human sign-off: agent-confirmed anchors become human-confirmed (note
+        // kept). anchorConfirmedVia is not a fingerprint field, so this write needs no screen
+        // lock or fingerprint gate and the core's documented no-lock posture holds.
+        await tx.node.updateMany({ where: { screenId, anchorConfirmedVia: 'agent' }, data: { anchorConfirmedVia: 'human' } });
         const input = await buildAgentSpecInput(screenId, tx);
         if (input) await recordScreenSnapshot(tx, input, { pinned: true });
       }

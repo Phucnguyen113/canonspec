@@ -633,6 +633,88 @@ export async function bulkConfirmAnchorsCore(actor: SessionUser, screenId: strin
 }
 
 /**
+ * An agent confirms suggested anchors after its own review, leaving a note a person reads later
+ * (2026-11-14-agent-confirmed-anchors). Draft screens only, and only where the project allows it.
+ *
+ * Unlike bulkConfirmAnchorsCore this REJECTS the whole batch on any row that is not a confirmable
+ * 'suggested' anchor: an agent that names a row is asserting it checked it, so a silent skip
+ * would hide a wrong belief. The error lists every offending row as "<id>: <reason>".
+ */
+export async function confirmAnchorsByAgentCore(
+  actor: SessionUser,
+  screenId: string,
+  nodeIds: string[],
+  reviewNote: string,
+  options: CoreOptions = {},
+): Promise<ActionResult<{ nodes: NodeDTO[]; newFingerprint?: string }>> {
+  try {
+    const note = reviewNote.trim();
+    if (note.length === 0) throw new BusinessError('A review note is required: say what you checked.');
+    const uniqueIds = dedupeBulkSelection(nodeIds);
+
+    const { data, newFingerprint } = await prisma.$transaction(async (tx) => {
+      await assertScreenEditable(tx, screenId);
+      const screen = await tx.screen.findUnique({
+        where: { id: screenId },
+        select: { status: true, project: { select: { allowAgentAnchorConfirm: true } } },
+      });
+      if (!screen) throw new BusinessError('Screen not found');
+      if (screen.status !== 'draft') throw new BusinessError('Only a draft screen can have anchors confirmed by an agent.');
+      if (!screen.project.allowAgentAnchorConfirm) throw new BusinessError('This project only lets people confirm anchors.');
+
+      return runFingerprintGatedMutation(tx, screenId, options.expectedFingerprint, async () => {
+        const rows = await tx.node.findMany({ where: { id: { in: uniqueIds }, screenId } });
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        const problems: string[] = [];
+        for (const id of uniqueIds) {
+          const row = byId.get(id);
+          if (!row) problems.push(`${id}: not on this screen`);
+          else if (row.specScope === 'screen') problems.push(`${id}: business-logic item has no anchor`);
+          else if (row.anchorStatus !== 'suggested') problems.push(`${id}: anchor is ${row.anchorStatus}, only a suggested anchor can be confirmed`);
+          else if (row.bbox == null || row.designId == null) problems.push(`${id}: no anchor to confirm`);
+        }
+        if (problems.length > 0) throw new BusinessError(`Nothing was confirmed.\n${problems.join('\n')}`);
+
+        await tx.node.updateMany({
+          where: { id: { in: uniqueIds } },
+          data: { anchorStatus: 'confirmed', anchorConfirmedVia: 'agent', anchorReviewNote: note },
+        });
+        const updated = await tx.node.findMany({ where: { id: { in: uniqueIds } } });
+        await publishScreenChange(tx, screenId, 'nodes.bulk', { userId: actor.id, via: 'agent' }, uniqueIds);
+        return updated;
+      });
+    });
+
+    return { success: true, data: { nodes: data.map(toNodeDTO), newFingerprint } };
+  } catch (err) {
+    return { success: false, error: classifySpecWriteError(err, 'confirmAnchorsByAgentCore') };
+  }
+}
+
+/**
+ * A person accepts agent-confirmed anchors: via 'agent' becomes 'human', the note is kept.
+ * Rows that are not agent-confirmed are skipped (a selection carrying them is ordinary).
+ */
+export async function acknowledgeAgentAnchorsCore(actor: SessionUser, screenId: string, nodeIds: string[]): Promise<ActionResult<NodeDTO[]>> {
+  try {
+    const uniqueIds = dedupeBulkSelection(nodeIds);
+    const updated = await prisma.$transaction(async (tx) => {
+      await assertScreenEditable(tx, screenId);
+      const rows = await tx.node.findMany({ where: { id: { in: uniqueIds }, screenId, anchorConfirmedVia: 'agent' }, select: { id: true } });
+      if (rows.length === 0) return [];
+      const ids = rows.map((row) => row.id);
+      await tx.node.updateMany({ where: { id: { in: ids } }, data: { anchorConfirmedVia: 'human' } });
+      const result = await tx.node.findMany({ where: { id: { in: ids } } });
+      await publishScreenChange(tx, screenId, 'nodes.bulk', { userId: actor.id, via: 'ui' }, ids);
+      return result;
+    });
+    return { success: true, data: updated.map(toNodeDTO) };
+  } catch (err) {
+    return { success: false, error: classifySpecWriteError(err, 'acknowledgeAgentAnchorsCore') };
+  }
+}
+
+/**
  * Sets `status` across a selection in one pass -- the bulk counterpart to the status field on the
  * spec detail form.
  *

@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/lib/prisma';
 import { buildBundle } from '@/lib/build-bundle';
-import { createSpecItemCore, reAnchorSpecItemCore } from '@/lib/spec-write/spec-items-core';
+import { confirmAnchorsByAgentCore, createSpecItemCore, reAnchorSpecItemCore } from '@/lib/spec-write/spec-items-core';
 import { saveSpecDetailCore } from '@/lib/spec-write/spec-detail-core';
 import { createAcCore, setFixtureCore } from '@/lib/ac/ac-write-core';
 import {
@@ -352,6 +352,22 @@ describe('buildBundle: business-logic items', () => {
     const bundle = await buildBundle(screen.id, { lang: 'vi' });
     expect(bundle.nodes.map((n) => n.id)).not.toContain(created.data.node.id);
     expect(JSON.stringify(bundle)).not.toContain('agent-anchored text');
+  });
+
+  it('ships an agent-anchored item once an agent confirms it after review', async () => {
+    const { screen, design } = await screenWithDesign();
+    const user = await createTestUser({ role: 'editor' });
+    const created = await createSpecItemCore(actorFor(user), screen.id, { itemName: loc('agent item'), itemType: 'Other' });
+    expect(created.success).toBe(true);
+    if (!created.success) return;
+    await saveSpecDetailCore(actorFor(user), created.data.node.id, { spec: { required: false, logic: loc('agent-confirmed text') } });
+    await reAnchorSpecItemCore(actorFor(user), created.data.node.id, { bbox: BBOX, designId: design.id }, 'agent');
+
+    const confirmed = await confirmAnchorsByAgentCore(actorFor(user), screen.id, [created.data.node.id], 'round 1 clean', { via: 'agent' });
+    expect(confirmed.success).toBe(true);
+
+    const bundle = await buildBundle(screen.id, { lang: 'vi' });
+    expect(bundle.nodes.map((n) => n.id)).toContain(created.data.node.id);
   });
 
   it('omits the logic key entirely when a screen has no publishable business logic', async () => {
