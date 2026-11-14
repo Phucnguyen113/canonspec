@@ -6,7 +6,7 @@
 // A section matching nothing creates a design. figma/image designs are never matched.
 
 export type SectionMatch =
-  | { ok: true; pairs: { sectionAt: number; designId: string | null }[]; untouched: string[] }
+  | { ok: true; pairs: { sectionAt: number; designId: string | null }[]; untouched: { id: string; label: string }[] }
   | { ok: false; reason: 'duplicate_existing_label' | 'duplicate_section_label' | 'nothing_matches' | 'bad_map'; detail: string };
 
 const quote = (labels: Iterable<string>) => [...labels].map((l) => `"${l}"`).join(', ');
@@ -71,6 +71,6 @@ export function matchSectionsToDesigns(
   return {
     ok: true,
     pairs: designIds.map((designId, sectionAt) => ({ sectionAt, designId })),
-    untouched: htmlDesigns.filter((d) => !used.has(d.id)).map((d) => d.id),
+    untouched: htmlDesigns.filter((d) => !used.has(d.id)).map(({ id, label }) => ({ id, label })),
   };
 }

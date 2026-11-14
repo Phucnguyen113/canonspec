@@ -10,7 +10,7 @@ const sections = (...labels: string[]) => labels.map((label) => ({ label }));
 describe('matchSectionsToDesigns', () => {
   it('map wins over a same-label design', () => {
     const r = matchSectionsToDesigns(sections('Home'), [html('d1', 'Home'), html('d2', 'Old home')], { Home: 'd2' });
-    expect(r).toEqual({ ok: true, pairs: [{ sectionAt: 0, designId: 'd2' }], untouched: ['d1'] });
+    expect(r).toEqual({ ok: true, pairs: [{ sectionAt: 0, designId: 'd2' }], untouched: [{ id: 'd1', label: 'Home' }] });
   });
 
   it('a design claimed by map is not matched again by label', () => {
@@ -46,7 +46,7 @@ describe('matchSectionsToDesigns', () => {
 
   it('a duplicate existing label no section names is not a refusal', () => {
     const r = matchSectionsToDesigns(sections('Cart'), [html('d1', 'Home'), html('d2', 'Home'), html('d3', 'Cart')]);
-    expect(r).toEqual({ ok: true, pairs: [{ sectionAt: 0, designId: 'd3' }], untouched: ['d1', 'd2'] });
+    expect(r).toEqual({ ok: true, pairs: [{ sectionAt: 0, designId: 'd3' }], untouched: [{ id: 'd1', label: 'Home' }, { id: 'd2', label: 'Home' }] });
   });
 
   it('two sections same label -> refused', () => {
@@ -82,6 +82,6 @@ describe('matchSectionsToDesigns', () => {
 
   it('existing html design missing from file -> untouched', () => {
     const r = matchSectionsToDesigns(sections('Home'), [html('d1', 'Home'), html('d2', 'Cart'), figma('f1', 'Figma')]);
-    expect(r).toEqual({ ok: true, pairs: [{ sectionAt: 0, designId: 'd1' }], untouched: ['d2'] });
+    expect(r).toEqual({ ok: true, pairs: [{ sectionAt: 0, designId: 'd1' }], untouched: [{ id: 'd2', label: 'Cart' }] });
   });
 });

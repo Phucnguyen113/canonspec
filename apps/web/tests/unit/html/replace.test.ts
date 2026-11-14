@@ -162,7 +162,7 @@ describe('replaceDesignsFromHtml', () => {
     const r = await replace(screen.id, v2, { Home: [{ text: 'Go' }, { text: 'More', tag: 'a' }] }, { height: 400 });
 
     expect(r.designs).toEqual([{ id: home.id, label: 'Home', action: 'replaced', width: 780, height: 800, candidateCount: 2 }]);
-    expect(r.untouched).toEqual([cart.id]);
+    expect(r.untouched).toEqual([{ id: cart.id, label: 'Cart' }]);
     const after = await prisma.design.findUniqueOrThrow({ where: { id: home.id }, include: { figmaSnapshot: { include: { candidates: true } } } });
     expect(after).toMatchObject({ label: 'Home', order: before.order, width: 780, height: 800, sourceHash: sha256(v2), source: 'html' });
     expect(after.figmaSnapshot!.id).toBe(before.figmaSnapshot!.id);
@@ -260,6 +260,24 @@ describe('replaceDesignsFromHtml', () => {
       expect(r.reconcile).toEqual([{ designId: design.id, kept: [], demoted: [], stale: [], rematched: [], upgraded: [node.id] }]);
       expect(await anchorOn(node.id)).toMatchObject({ anchorStatus: 'confirmed', designId: design.id, figmaNodeId: `html:node:${node.id}`, zOrder: 1 });
     });
+  });
+
+  it('two anchors trading elements do not collide mid-way', async () => {
+    const { screen } = await setup();
+    // Updates run in node-id order: `a` (smaller id) moves onto the element `b` is leaving.
+    const [a, b] = (await Promise.all([createTestNode(screen.id), createTestNode(screen.id)])).sort((x, y) => (x.id < y.id ? -1 : 1));
+    const created = await create(screen.id, file(['Home']), { Home: [{ text: 'Pay', id: a.id }, { text: 'Go' }] });
+    const design = created.designs[0];
+    const bbox = { x: 0, y: 0, w: 0.1, h: 0.1 };
+    // a on a positional id, b on html:node:<a> (anchored to the wrong element by hand).
+    await prisma.node.update({ where: { id: a.id }, data: { figmaNodeId: 'html:1', anchorStatus: 'confirmed' } });
+    await prisma.node.update({ where: { id: b.id }, data: { designId: design.id, figmaNodeId: `html:node:${a.id}`, bbox, anchorStatus: 'suggested' } });
+
+    const r = await replace(screen.id, file(['Home'], 'v2'), { Home: [{ text: 'Pay', id: a.id }, { text: 'Go', id: b.id }] });
+
+    expect(r.reconcile[0].upgraded.sort()).toEqual([a.id, b.id].sort());
+    expect(await anchorOn(a.id)).toMatchObject({ designId: design.id, figmaNodeId: `html:node:${a.id}` });
+    expect(await anchorOn(b.id)).toMatchObject({ designId: design.id, figmaNodeId: `html:node:${b.id}` });
   });
 
   it('auto-anchors unanchored items not handled by reconcile', async () => {

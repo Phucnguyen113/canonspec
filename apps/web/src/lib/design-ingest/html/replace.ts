@@ -55,8 +55,8 @@ export interface DesignReconcile {
 
 export interface ReplaceHtmlDesignsResult {
   designs: { id: string; label: string; action: 'replaced' | 'created'; width: number; height: number; candidateCount: number }[];
-  /** Ids of the screen's html designs the file does not touch. */
-  untouched: string[];
+  /** The screen's html designs the file does not touch. */
+  untouched: { id: string; label: string }[];
   reconcile: DesignReconcile[];
   anchoring: AutoAnchorResult;
   newFingerprint: string | null;
@@ -142,15 +142,18 @@ export async function replaceDesignsFromHtml(input: ReplaceHtmlDesignsInput, dep
 
   // After commit. A failed rename leaves the tmp file as the only copy of the new image (the DB
   // already describes it), so it is not deleted.
+  // Every rename is attempted, and the old HTML cleaned up, before a failure is reported.
+  let swapFailed = false;
   for (const [designId, tmp] of tmpPaths) {
     try {
       await rename(tmp, designImagePath(screenId, designId));
     } catch (err) {
-      console.error('[html-replace] swapping in the new image failed', err);
-      throw new IngestError('image_swap_failed', 'The designs were replaced, but swapping in a new image failed.');
+      swapFailed = true;
+      console.error(`[html-replace] swapping in the new image of design ${designId} failed`, err);
     }
   }
   await removeUnusedHtml(screenId, plan.entries.map((e) => e.row?.sourceHash ?? null), sourceHash);
+  if (swapFailed) throw new IngestError('image_swap_failed', 'The designs were replaced, but swapping in a new image failed.');
 
   return resultOf(plan, anchoring, newFingerprint, warnings);
 }
@@ -195,14 +198,16 @@ interface PlanEntry {
   prepared: PreparedDesign;
   /** The design replaced; null = created. */
   row: DesignWithPool | null;
-  /** Where its anchored nodes point once the actions are applied (figmaNodeId by node id). */
+  /** Where its anchored nodes point now (figmaNodeId by node id, null = hand-drawn). */
+  anchoredIds: Map<string, string | null>;
+  /** Where they point once the actions are applied. */
   endState: Map<string, string>;
   actions: HtmlReconcileAction[];
 }
 
 interface ReplacePlan {
   entries: PlanEntry[];
-  untouched: string[];
+  untouched: { id: string; label: string }[];
   /** Section order; created designs carry their new id. snapshotId is filled in by applyPlan. */
   autoDesigns: { designId: string; snapshotId: string; candidateIds: string[] }[];
   requestedIds: string[];
@@ -227,7 +232,7 @@ async function planReplace(db: PrismaClientOrTx, opts: PlanOptions): Promise<Rep
   for (const { sectionAt, designId } of match.pairs) {
     const d = prepared[sectionAt];
     if (designId === null) {
-      entries.push({ prepared: d, row: null, endState: new Map(), actions: [] });
+      entries.push({ prepared: d, row: null, anchoredIds: new Map(), endState: new Map(), actions: [] });
       continue;
     }
     const row = rowById.get(designId);
@@ -259,7 +264,13 @@ async function planReplace(db: PrismaClientOrTx, opts: PlanOptions): Promise<Rep
       oldFrame: { width: row.width, height: row.height },
       newFrame: { width: d.width, height: d.height },
     });
-    entries.push({ prepared: d, row, endState: endStateOf(row.label, anchored, actions), actions });
+    entries.push({
+      prepared: d,
+      row,
+      anchoredIds: new Map(anchored.map((n) => [n.id, n.figmaNodeId])),
+      endState: endStateOf(row.label, anchored, actions),
+      actions,
+    });
   }
 
   const autoDesigns = entries.map((e) => ({
@@ -346,6 +357,14 @@ async function applyPlan(tx: PrismaTx, screenId: string, plan: ReplacePlan, sour
     await tx.design.update({ where: { id: row.id }, data: { width: prepared.width, height: prepared.height, sourceHash } });
     plan.autoDesigns[at].snapshotId = snapshotId;
   }
+
+  // Node.@@unique([designId, figmaNodeId]) is checked per row: a node moving onto the element
+  // another node is leaving would collide mid-way although the end state is valid. So every node
+  // that changes element lets go of its old one first.
+  const moving = plan.entries.flatMap(({ row, actions, anchoredIds }) =>
+    row ? actions.flatMap((a) => ('figmaNodeId' in a && a.figmaNodeId !== anchoredIds.get(a.nodeId) ? [a.nodeId] : [])) : [],
+  );
+  if (moving.length > 0) await tx.node.updateMany({ where: { id: { in: moving } }, data: { figmaNodeId: null } });
 
   let changed = false;
   for (const { prepared, row, actions } of plan.entries) {
