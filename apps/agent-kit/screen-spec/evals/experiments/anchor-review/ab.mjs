@@ -20,7 +20,15 @@ const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: he
 // The commit before the skill change (d3ebe91): base arm skills come from here.
 const BASE_COMMIT = 'fcf4c2e';
 const ARM_FILES = ['skills/spec-design/SKILL.md', 'skills/spec-driver/SKILL.md'];
-// Controls run on the review arm only, n=3; the main scenarios on both arms, n=5.
+// review-calibrated: the review dist with one patch to spec-design §6's reviewer questions, so that
+// only what would make a developer build it wrong or a tester test it wrong blocks an item.
+const CALIBRATED_FILE = 'skills/spec-design/SKILL.md';
+const CALIBRATED_FIND = `   - the questions and the answer format: first state that you read the annotated image and the spec through the tools; then answer for every boxed item in scope, as name, \`#badge\`, then "ok" or the problem. Is the box on the wrong element? Is the item hard to understand, does it contradict the design, or does it lack information needed to code or test it?\n`;
+const CALIBRATED_REPLACE = `   - the questions and the answer format: first state that you read the annotated image and the spec through the tools; then answer for every boxed item in scope, as name, \`#badge\`, then "ok" or the problem. A problem is only something that would make a developer build the item wrong or a tester test it wrong: the box is on the wrong element; the item contradicts the design or another item; it can be read two ways; or a rule or value is missing that it cannot be built or tested without. Anything else (a nice-to-have detail, an edge case a sensible developer handles by default, polish) goes in a separate list, "Non-blocking notes", and does not stop the item from being "ok".
+
+   Non-blocking notes are not problems and not questions for the developer: they do not stop an item from being clean. Put them in the \`reviewNote\` and pass them on to the developer in step 7.
+`;
+// Controls run on the review arms only, n=3; the main scenarios on every arm, n=5.
 const CONTROLS = ['R4', 'R5', 'R6'];
 const DEFAULT_N = { R1: 5, R2: 5, R3: 5, R4: 3, R5: 3, R6: 3 };
 
@@ -52,6 +60,16 @@ async function buildArms(root, arms) {
     if (unexpected.length || ARM_FILES.some((f) => !diff.includes(f))) throw new Error(`arms differ in ${diff.join(', ') || 'nothing'}; expected exactly ${ARM_FILES.join(', ')}`);
     if (/\bsuperpowers:[a-z]/.test(ARM_FILES.map((f) => readFileSync(join(dists.base, f), 'utf8')).join('\n'))) throw new Error('base skills still say superpowers:');
   }
+  if (arms.includes('review-calibrated')) {
+    dists['review-calibrated'] = join(root, 'dist-review-calibrated');
+    cpSync(reviewDist, dists['review-calibrated'], { recursive: true });
+    const f = join(dists['review-calibrated'], CALIBRATED_FILE);
+    const text = readFileSync(f, 'utf8');
+    if (text.split(CALIBRATED_FIND).length !== 2) throw new Error('review-calibrated: the reviewer-questions bullet is not in spec-design exactly once');
+    writeFileSync(f, text.replace(CALIBRATED_FIND, CALIBRATED_REPLACE));
+    const diff = treeDiff(reviewDist, dists['review-calibrated']);
+    if (diff.join() !== CALIBRATED_FILE) throw new Error(`review-calibrated differs from review in ${diff.join(', ')}`);
+  }
   return dists;
 }
 
@@ -63,7 +81,7 @@ function treeDiff(a, b) {
 
 async function run() {
   const models = opt('--models', 'opus,haiku').split(',');
-  const arms = opt('--arms', 'base,review').split(',');
+  const arms = opt('--arms', 'base,review,review-calibrated').split(',');
   const nArg = opt('--n', null);
   const nOf = (sc) => (nArg === null ? DEFAULT_N[tag(sc)] : /^\d+$/.test(nArg) ? Number(nArg) : Number(Object.fromEntries(nArg.split(',').map((kv) => kv.split('=')))[tag(sc)] ?? 0));
   const jobs = Number(opt('--jobs', '5'));
@@ -80,9 +98,12 @@ async function run() {
     if (!done.has(key)) queue.push({ key, model, arm, sc, rep });
   }
   console.log(`${queue.length} run(s), ${jobs} at a time; dists in ${root}${dry ? ' (dry)' : ''}`);
+  // --budget: stop starting runs once everything recorded (runs, dry runs, judge) passes it.
+  const budget = Number(opt('--budget', 'Infinity'));
   let i = 0;
   await Promise.all(Array.from({ length: jobs }, async () => {
     while (i < queue.length) {
+      if (spent() > budget) { console.log(`budget $${budget} passed ($${spent().toFixed(2)} spent): not starting more runs`); i = queue.length; break; }
       const r = queue[i++];
       const t0 = Date.now();
       try {
@@ -98,6 +119,12 @@ async function run() {
       } catch (e) { console.log(`error ${r.key}: ${e.message}`); }
     }
   }));
+}
+
+// Everything this experiment has spent so far, from every results and verdicts file.
+function spent() {
+  const files = readdirSync(here).filter((f) => /(results|verdicts).*\.jsonl$/.test(f));
+  return files.flatMap((f) => lines(join(here, f))).reduce((s, r) => s + (r.costUsd ?? 0) + (r.judgeCostUsd ?? 0), 0);
 }
 
 function ask(prompt) {
