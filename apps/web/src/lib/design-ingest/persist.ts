@@ -41,7 +41,8 @@ export async function nextDesignOrder(tx: PrismaTx, screenId: string): Promise<n
   return (max._max.order ?? -1) + 1;
 }
 
-export async function insertDesignWithPool(tx: PrismaTx, row: DesignRow): Promise<void> {
+/** Returns the snapshot's id (null when the row has no candidates). */
+export async function insertDesignWithPool(tx: PrismaTx, row: DesignRow): Promise<string | null> {
   await tx.design.create({
     data: {
       id: row.designId,
@@ -57,7 +58,7 @@ export async function insertDesignWithPool(tx: PrismaTx, row: DesignRow): Promis
       height: row.height,
     },
   });
-  if (row.candidates === null) return;
+  if (row.candidates === null) return null;
   const snapshot = await tx.figmaSnapshot.create({
     data: {
       designId: row.designId,
@@ -70,6 +71,7 @@ export async function insertDesignWithPool(tx: PrismaTx, row: DesignRow): Promis
   await tx.figmaCandidate.createMany({
     data: candidateRows(row.candidates).map((c) => ({ ...c, snapshotId: snapshot.id })),
   });
+  return snapshot.id;
 }
 
 /** Cheap refusals before any file is written. They are not the guarantee -- assertScreenEditable

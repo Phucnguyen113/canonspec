@@ -263,6 +263,42 @@ export interface ReAnchorSpecItemCoreData {
   newFingerprint?: string;
 }
 
+/** Writes a node's anchor. A figmaNodeId found among the snapshot's candidates also brings the
+ * candidate's name, text, component id and z-order (and its bbox unless `bbox` is given: the
+ * re-anchor picker's box wins). Runs inside the caller's transaction. */
+export async function applyAnchorInTx(
+  tx: PrismaTx,
+  args: {
+    nodeId: string;
+    designId: string;
+    snapshotId: string | null;
+    figmaNodeId: string | null;
+    anchorStatus: 'suggested' | 'confirmed';
+    bbox?: BBoxPercent;
+  },
+) {
+  const { nodeId, designId, snapshotId, figmaNodeId, anchorStatus } = args;
+  const candidate =
+    figmaNodeId && snapshotId
+      ? await tx.figmaCandidate.findUnique({ where: { snapshotId_figmaNodeId: { snapshotId, figmaNodeId } } })
+      : null;
+  const bbox = args.bbox ?? (candidate?.bbox as unknown as BBoxPercent | undefined);
+  if (!bbox) throw new Error('applyAnchorInTx: no bbox (pass one, or a figmaNodeId that has a candidate)');
+  return tx.node.update({
+    where: { id: nodeId },
+    data: {
+      designId,
+      bbox: bbox as unknown as Prisma.InputJsonValue,
+      ...(candidate ? { zOrder: candidate.zOrder } : {}),
+      figmaNodeId: figmaNodeId ?? null,
+      figmaName: candidate?.figmaName ?? null,
+      textContent: candidate?.textContent ?? null,
+      figmaComponentId: candidate?.figmaComponentId ?? null,
+      anchorStatus,
+    },
+  });
+}
+
 export async function reAnchorSpecItemCore(
   actor: SessionUser,
   nodeId: string,
@@ -288,22 +324,6 @@ export async function reAnchorSpecItemCore(
       }
     }
 
-    let figmaName: string | null = null;
-    let textContent: string | null = null;
-    let figmaComponentId: string | null = null;
-    let candidateZOrder: number | undefined;
-    if (figmaNodeId && snapshot) {
-      const candidate = await prisma.figmaCandidate.findUnique({
-        where: { snapshotId_figmaNodeId: { snapshotId: snapshot.id, figmaNodeId } },
-      });
-      if (candidate) {
-        figmaName = candidate.figmaName;
-        textContent = candidate.textContent;
-        figmaComponentId = candidate.figmaComponentId;
-        candidateZOrder = candidate.zOrder;
-      }
-    }
-
     const { data, newFingerprint } = await prisma.$transaction(async (tx) => {
       await assertScreenEditable(tx, existingNode.screenId);
       const currentNode = await tx.node.findUniqueOrThrow({ where: { id: nodeId } });
@@ -314,18 +334,13 @@ export async function reAnchorSpecItemCore(
       assertFigmaLinkNotDroppedSilently(currentNode, figmaNodeId, options.requireExplicitFigmaLink);
 
       return runFingerprintGatedMutation(tx, currentNode.screenId, options.expectedFingerprint, async () => {
-        const updated = await tx.node.update({
-          where: { id: nodeId },
-          data: {
-            designId,
-            bbox: bbox as unknown as Prisma.InputJsonValue,
-            zOrder: candidateZOrder ?? currentNode.zOrder,
-            figmaNodeId: figmaNodeId ?? null,
-            figmaName,
-            textContent,
-            figmaComponentId,
-            anchorStatus: source === 'agent' ? 'suggested' : 'confirmed',
-          },
+        const updated = await applyAnchorInTx(tx, {
+          nodeId,
+          designId,
+          snapshotId: snapshot?.id ?? null,
+          figmaNodeId: figmaNodeId ?? null,
+          anchorStatus: source === 'agent' ? 'suggested' : 'confirmed',
+          bbox,
         });
         await publishScreenChange(tx, currentNode.screenId, 'node.updated', { userId: actor.id, via: viaOf(options) }, [nodeId]);
         return toNodeDTO(updated);

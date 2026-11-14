@@ -22,7 +22,7 @@ const { createDesignsFromHtml, logHtmlRejection, IngestError } = await import('@
 const { HTML_DEVICE_SCALE, HTML_LABEL_MAX } = await import('@/lib/design-ingest/html/limits');
 const { ScreenLockedError } = await import('@/lib/screen-editable');
 const { deleteDesign } = await import('@/lib/actions/designs');
-const { actorFor, createTestProject, createTestScreen, createTestUser } = await import('../support/fixtures');
+const { actorFor, createTestDesign, createTestNode, createTestProject, createTestScreen, createTestUser } = await import('../support/fixtures');
 const { resetUnitTestDb } = await import('../support/reset-db');
 
 type RenderFn = NonNullable<NonNullable<Parameters<typeof createDesignsFromHtml>[1]>['render']>;
@@ -320,6 +320,65 @@ describe('createDesignsFromHtml', () => {
     it('warns about a duplicate id, the first being used', async () => {
       const warnings = await warningsFor((r) => [withId('0', 'd', true, r.y), withId('1', 'd', true, r.y + 30)]);
       expect(warnings).toEqual(['Section "A": data-spec-id "d" appears more than once after scripts ran; the first is used.']);
+    });
+  });
+
+  describe('auto-anchor from data-spec-id', () => {
+    const html = Buffer.from('<!doctype html><body><section data-design="A"><p>a</p></section></body>');
+    const withId = (pathText: string, specId: string, y: number): HtmlRawElement => ({
+      ...element(pathText, 'button', { x: 10, y, w: 50, h: 20 }, 'Pay now'),
+      specId,
+    });
+    async function run(screenId: string, ids: string[]) {
+      const { render } = fakeRender({ elements: (_, rect) => ids.map((id, i) => withId(String(i), id, rect.y + 10 + i * 30)) });
+      return createDesignsFromHtml(
+        { actor: ui(), target: { kind: 'existing', screenId }, html, fileName: null, width: 390, sectionIndexes: [0] },
+        { render },
+      );
+    }
+
+    it('anchors suggested and returns newFingerprint', async () => {
+      const { screen } = await setup();
+      const node = await createTestNode(screen.id);
+      const r = await run(screen.id, [node.id]);
+      const design = r.designs[0];
+      expect(r.anchoring.anchored).toEqual([{ nodeId: node.id, designId: design.id }]);
+      expect(r.anchoring.skipped).toEqual([]);
+      expect(r.newFingerprint).toEqual(expect.any(String));
+      const row = await prisma.node.findUniqueOrThrow({ where: { id: node.id } });
+      expect(row).toMatchObject({ designId: design.id, anchorStatus: 'suggested', figmaNodeId: `html:node:${node.id}`, textContent: 'Pay now' });
+      expect(row.figmaName).toEqual(expect.any(String));
+      expect(row.zOrder).toEqual(expect.any(Number));
+      expect(row.bbox).toMatchObject({ x: expect.any(Number), w: expect.any(Number) });
+    });
+
+    it('skips an item already anchored elsewhere', async () => {
+      const { screen } = await setup();
+      const other = await createTestDesign(screen.id);
+      const node = await createTestNode(screen.id, { designId: other.id, bbox: { x: 0, y: 0, w: 0.1, h: 0.1 }, anchorStatus: 'confirmed' });
+      const r = await run(screen.id, [node.id]);
+      expect(r.anchoring.skipped).toEqual([{ nodeId: node.id, reason: 'already_anchored' }]);
+      expect((await prisma.node.findUniqueOrThrow({ where: { id: node.id } })).designId).toBe(other.id);
+    });
+
+    it('skips a screen-scope item', async () => {
+      const { screen } = await setup();
+      const node = await createTestNode(screen.id, { specScope: 'screen' });
+      const r = await run(screen.id, [node.id]);
+      expect(r.anchoring.skipped).toEqual([{ nodeId: node.id, reason: 'screen_scope' }]);
+    });
+
+    it('treats an id from another screen, or unknown, as not_on_screen', async () => {
+      const { project, screen } = await setup();
+      const otherScreen = await createTestScreen(project.id, { screenId: 'OTHER' });
+      const foreign = await createTestNode(otherScreen.id);
+      const r = await run(screen.id, [foreign.id, 'no-such-id']);
+      expect(r.anchoring.anchored).toEqual([]);
+      expect(r.anchoring.skipped).toEqual([
+        { nodeId: foreign.id, reason: 'not_on_screen' },
+        { nodeId: 'no-such-id', reason: 'not_on_screen' },
+      ]);
+      expect((await prisma.node.findUniqueOrThrow({ where: { id: foreign.id } })).designId).toBeNull();
     });
   });
 

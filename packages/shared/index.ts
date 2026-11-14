@@ -1,6 +1,7 @@
 export * from './specbundle.schema';
 export * from './extract';
 export * from './html-extract';
+export * from './plan-auto-anchor';
 export * from './resolve-screen-root';
 export * from './figma-url';
 export * from './auto-import-queue';
