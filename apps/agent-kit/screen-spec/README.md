@@ -25,7 +25,12 @@ The install commands it runs come from each harness's `--help` output and docs. 
 
 ## Setup
 
-In a project repo, ask your agent to run the `screen-spec-setup` skill. It writes `.screen-spec.json` (server URL, name of the env var that holds your API key, project ids) and a project-level MCP config for your harness. The key itself is never written to a file; export it in the env var (default `SPEC_TOOL_KEY`).
+In a project repo, ask your agent to run the `screen-spec-setup` skill. Its first question is "this machine only, or your team's server?"
+
+- **This machine only (local):** nothing to run or sign up for. The skill installs the `screen-spec` command into `~/.screen-spec/runtime` (once per machine), starts it, creates or picks a project, and connects your harness through `screen-spec mcp`, which starts the local server whenever the harness needs it. There is no API key. `.screen-spec.json` and the MCP entry stay private to you: the file is listed in `.git/info/exclude`, Claude Code gets a local-scope entry, and Codex and OpenCode get a user-level one. Needs macOS or Linux and Node 22 or newer, and the `screen-spec` npm package, so it works once that package is released. Commands: `apps/cli/README.md` in the Screen-spec monorepo.
+- **Team's server:** it writes `.screen-spec.json` (server URL, name of the env var that holds your API key, project ids) and a project-level MCP config for your harness. The key itself is never written to a file; export it in the env var (default `SPEC_TOOL_KEY`).
+
+Restart the harness afterwards, then run the skill again to verify the connection.
 
 ## Supported harnesses
 

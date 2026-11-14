@@ -1,5 +1,7 @@
 # Deployment — Shared EC2, Path-Based Subpath
 
+> Just using Screen-spec on your own computer? You need no server: see the Quick Start in the [README](../README.md#quick-start). A team server set up with one command (`screen-spec serve` in the `screen-spec` CLI) is planned for phase 2; until then, this page is how to run a team server.
+
 This is the verified, working procedure for deploying this app onto an EC2 instance that
 already runs a different, unrelated app on the same domain — reachable at
 `https://<domain>/<subpath>` (this deployment uses `/screen-spec`) via nginx path routing,

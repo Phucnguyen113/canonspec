@@ -27,6 +27,33 @@ The web app bridges **Figma** (design source-of-truth) → **curated spec data**
 
 ## Quick Start
 
+Use Screen-spec on your own computer, through your coding agent. You need macOS or Linux, [Node.js](https://nodejs.org) 22 or newer, and Claude Code, Codex CLI or OpenCode. You don't need Docker, a database, a `.env` file or an account.
+
+> This path needs the first npm release of the `screen-spec` package and the agent kit release that ships with it. Until they are out, use [Run from source](#run-from-source-contributors-custom-deployments).
+
+1. **Install the agent kit** once per computer:
+   ```bash
+   npx github:Phucnguyen113/screen-spec-agent
+   ```
+   It asks before installing into each agent it finds. Details: [`apps/agent-kit/screen-spec/README.md`](apps/agent-kit/screen-spec/README.md).
+2. **Open your project's folder in your agent and ask:** "Set up Screen-spec for this repo." The agent runs the `screen-spec-setup` skill.
+3. **When it asks "this machine only, or your team's server?", answer "this machine only".** The agent installs the `screen-spec` command, starts it, asks you to pick a project or name a new one, and connects your agent to it. The first time, it downloads a few hundred MB, so it can take several minutes.
+4. **Restart your agent** (in Claude Code: quit and start it again, or run `/mcp`), then ask it to run the setup again. It checks that the connection works.
+
+That's it. Your agent can now read and write specs and designs. To look at them in a browser:
+
+```bash
+~/.screen-spec/runtime/node_modules/.bin/screen-spec ui --open
+```
+
+You are signed in already; there is no password. Everything stays on your computer in `~/.screen-spec/`. Screen-spec starts by itself when your agent needs it and stops after 30 minutes of no use. Other commands, and how to remove it: [`apps/cli/README.md`](apps/cli/README.md).
+
+**Working with a team?** Each member runs the same setup, answers "your team's server" and gives the server's address; they create their own API key in the web app. Setting up that shared server with the `screen-spec` command is planned; for now a team server is deployed from source ([`docs/deployment.md`](docs/deployment.md)).
+
+## Run from source (contributors, custom deployments)
+
+For working on Screen-spec itself, or running it somewhere the steps above don't cover (a team server, a subpath behind your own nginx, Windows).
+
 **Setup:** Clone the repo and run:
 ```bash
 pnpm install
@@ -61,7 +88,7 @@ pnpm dev
 - Phase 5–6: Export (self-contained HTML), version history & diff
 - Phase 7: Agent access (MCP endpoint) — in progress
 
-## Requirements
+## Requirements (run from source)
 
 - Node.js 22+
 - pnpm 11+

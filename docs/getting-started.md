@@ -1,15 +1,58 @@
 # Getting Started
 
+There are two ways to run Screen-spec:
+
+- **[On your own computer, through your coding agent](#on-your-computer-no-server-to-run)**: for using Screen-spec. One command installs the agent kit; the agent does the rest. No Docker, no database, no `.env`.
+- **[Run from source](#run-from-source-contributors-custom-deployments)**: for working on Screen-spec itself, for a team server, a deployment under a subpath behind your own nginx, or Windows.
+
+## On your computer (no server to run)
+
+> This needs the first npm release of the `screen-spec` package and the agent kit release that ships with it. Until they are out, use [Run from source](#run-from-source-contributors-custom-deployments).
+
+You need macOS or Linux, [Node.js](https://nodejs.org) 22 or newer (check with `node --version`), and Claude Code, Codex CLI or OpenCode. Windows is not supported this way yet; use Run from source.
+
+1. Install the agent kit once per computer:
+   ```bash
+   npx github:Phucnguyen113/screen-spec-agent
+   ```
+   It shows what it will install and asks before installing into each agent it finds. Details: [`apps/agent-kit/screen-spec/README.md`](../apps/agent-kit/screen-spec/README.md).
+2. Open your project's folder in your agent and ask: "Set up Screen-spec for this repo." The agent runs the `screen-spec-setup` skill.
+3. It asks "this machine only, or your team's server?" Answer **this machine only**. Then the agent:
+   - installs the `screen-spec` command into `~/.screen-spec/runtime` (a few hundred MB the first time, so it can take several minutes);
+   - starts it and gives you the web address of your Screen-spec;
+   - asks you to pick a project or name a new one;
+   - connects your agent to it, for this repository and this computer only. Nothing is added to the files you commit.
+4. Restart your agent (in Claude Code: quit and start it again, or run `/mcp`). Then ask it to run the setup again; it checks that the connection works.
+
+Your agent can now read and write specs and designs. Right after the first setup, a browser engine for HTML designs downloads in the background. Until it is done, HTML design tools answer that the renderer is not available yet; wait a few minutes and try again. Everything else works meanwhile.
+
+To see and edit specs in a browser:
+
+```bash
+~/.screen-spec/runtime/node_modules/.bin/screen-spec ui --open
+```
+
+You are signed in already; there is no password. Your agent's edits show up live.
+
+Good to know:
+
+- Everything stays on your computer, in `~/.screen-spec/`. Nothing listens beyond your own machine.
+- Screen-spec starts by itself when your agent needs it and stops after 30 minutes of no use. You never have to start a server.
+- When something goes wrong, ask your agent to run `screen-spec status` and `screen-spec logs`, or run them yourself with the full path above.
+- All commands, and how to remove Screen-spec completely: [`apps/cli/README.md`](../apps/cli/README.md).
+
+## Run from source (contributors, custom deployments)
+
 > Not a developer, or setting this up for the first time? [**huong-dan-cai-dat.md**](./huong-dan-cai-dat.md) walks through the same setup in Vietnamese, step by step, assuming no prior tooling.
 
-## Prerequisites
+### Prerequisites
 
 - **Node.js** 22+ (check with `node --version`; see root `package.json` `engines`)
 - **pnpm** 11+ (install with `npm install -g pnpm` if needed)
 - **Docker & Docker Compose** (for the Postgres database, plus an optional pgadmin console)
 - **Git** 2.34+
 
-## Windows Notes
+### Windows Notes
 
 The app itself is cross-platform (all filesystem access goes through `path.join`, and Prisma 7
 here uses the `@prisma/adapter-pg` driver adapter, so there is no native query engine binary to
@@ -34,9 +77,9 @@ One caveat that cuts the other way: macOS and Windows are both case-insensitive 
 an import written with the wrong casing (`./SpecViewer` vs `./specViewer`) resolves fine on both
 and only breaks on a Linux build. Match the file's real casing.
 
-## Initial Setup
+### Initial Setup
 
-### 1. Clone the repository and install dependencies
+#### 1. Clone the repository and install dependencies
 
 Run from the **repo root** (this is a pnpm workspace -- installing from `apps/web` directly won't link `packages/shared` correctly):
 
@@ -48,7 +91,7 @@ pnpm install
 
 **Important:** `apps/web`'s `postinstall` script automatically runs `prisma generate` to ensure the Prisma client is up-to-date. This is required because **Prisma 7 no longer auto-generates after `prisma migrate dev`** — it must be done explicitly.
 
-### 2. Start the database
+#### 2. Start the database
 
 From the repo root:
 
@@ -71,7 +114,7 @@ This starts two containers:
 
 pgadmin is a local convenience only; it is not part of any deployment. Verify both are running: `docker compose ps`
 
-### 3. Configure environment variables
+#### 3. Configure environment variables
 
 Copy the example file and fill in real values (from `apps/web`):
 
@@ -89,7 +132,7 @@ Then edit `apps/web/.env`:
 - `NEXTAUTH_URL` — set to `"http://localhost:3000"`
 - `FIGMA_TOKEN_ENCRYPTION_KEY` (Phase 3+) — generate one the same way as `NEXTAUTH_SECRET` above (used to encrypt/decrypt Figma PATs at rest; required only if you plan to use the import feature)
 
-### 4. Initialize and seed the database schema
+#### 4. Initialize and seed the database schema
 
 From the repo root (or `apps/web`, using `npx`/`pnpm exec prisma` directly):
 
@@ -100,7 +143,7 @@ pnpm prisma db seed
 
 **Note:** unlike some earlier Prisma versions, `migrate dev` does **not** automatically run the seed command here -- run `prisma db seed` explicitly (or re-run it any time you want to reset back to just the sample project). `pnpm prisma` is a root-level convenience script (`pnpm --filter web exec prisma`); running it from the repo root is equivalent to `cd apps/web && pnpm exec prisma ...`.
 
-### 5. Start the dev server
+#### 5. Start the dev server
 
 ```bash
 pnpm dev
@@ -128,9 +171,9 @@ The app runs at `http://localhost:3000` with locale routing:
 
 Switch locales using the dropdown in the top-right.
 
-## Troubleshooting
+### Troubleshooting
 
-### `prisma: command not found`
+#### `prisma: command not found`
 
 Run `pnpm install` again. The postinstall script should have installed Prisma, but if it didn't:
 
@@ -138,7 +181,7 @@ Run `pnpm install` again. The postinstall script should have installed Prisma, b
 npx prisma generate
 ```
 
-### `Error: connect ECONNREFUSED 127.0.0.1:5432`
+#### `Error: connect ECONNREFUSED 127.0.0.1:5432`
 
 Postgres isn't running. Check:
 
@@ -154,7 +197,7 @@ docker compose down
 docker compose up -d
 ```
 
-### Database migration errors
+#### Database migration errors
 
 If `prisma migrate dev` fails with `PrismaClientInitializationError: PrismaClient can't find a `PostgreSQL` database server`:
 
@@ -168,7 +211,7 @@ docker compose up -d    # Recreate the container
 npx prisma migrate dev  # Re-run migrations
 ```
 
-## Key Dependencies & Versions
+### Key Dependencies & Versions
 
 The following versions have known gotchas documented in the codebase; do not change without understanding the reason:
 
@@ -181,9 +224,9 @@ The following versions have known gotchas documented in the codebase; do not cha
 
 If you update these, test locally with `pnpm dev` and `pnpm build` before committing.
 
-## Running Tests & Linting
+### Running Tests & Linting
 
-### Unit & Integration Tests
+#### Unit & Integration Tests
 
 ```bash
 pnpm test
@@ -193,7 +236,7 @@ pnpm test
 
 The `pnpm test` command runs the shared package tests and the export self-containment test (Playwright). This suite is DB-less and does not require Docker.
 
-### MCP Endpoint Tests
+#### MCP Endpoint Tests
 
 If you want to test the agent-access MCP endpoint (`/api/mcp`), additional prerequisites are required:
 
@@ -227,7 +270,7 @@ pnpm test:mcp
 
    Tests run in serial (not parallel) and take ~5-10 seconds. The harness refuses to run against any database not named `*_test`, as a safety guard.
 
-### Core-Unit Tests (`lib/spec-write/`)
+#### Core-Unit Tests (`lib/spec-write/`)
 
 If you want to run the vitest suite covering `apps/web/src/lib/spec-write/*.ts` (the write-tool cores shared between the UI's Server Actions and the MCP write tools), a **separate** dedicated database is required — this is NOT the same database `pnpm test:mcp` uses:
 
@@ -257,7 +300,7 @@ Test fixtures grant like the phase-1 migration did: `createTestUser` / `createTe
 
    The vitest `globalSetup` runs `prisma migrate deploy` against `screenspec_unit_test` automatically on first run. Like `test:mcp`, this harness refuses to run against any database not ending in `_unit_test`, as a safety guard — and it is NOT wired into root `pnpm test`, which stays database-less by design.
 
-### HTML Design Renderer and Render Tests
+#### HTML Design Renderer and Render Tests
 
 Designs made from an HTML file are rendered by Chromium in a separate container (`apps/renderer`); the app never runs Chromium itself. Start it once (rebuild after changing `apps/renderer`):
 
@@ -275,7 +318,7 @@ pnpm --filter web test:render
 
 Renderer proxy tests (no Docker, fake browser): `pnpm --filter @screen-spec/renderer test`.
 
-## Next Steps
+### Next Steps
 
 - **Agent Access (MCP):** To use the MCP endpoint for agent-based spec automation, see [`docs/agent-access.md`](./agent-access.md). You can create an API key at **Settings → API Keys** and connect Claude Code, Codex CLI, or OpenCode to fetch specs and design images programmatically — and, with a key whose owner holds the project roles for it, author spec content back (create items/sections/screens, anchor items to designs, comment, and submit for review). Creating a project needs an admin or a team lead.
 
