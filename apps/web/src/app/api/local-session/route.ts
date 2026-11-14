@@ -10,14 +10,32 @@ import {
 
 export const dynamic = 'force-dynamic';
 
-// Same-origin relative path only: one leading '/', never '//' or '/\' (both read as a host).
+// Same-origin relative path only. Decided by resolving against a dummy origin, as the browser
+// would (it strips tabs/newlines and treats '\\' as '/'), never by string prefix.
 function safeCallback(raw: string | null): string {
-  if (raw && raw.startsWith('/') && !raw.startsWith('//') && !raw.startsWith('/\\')) return raw;
-  return '/';
+  if (!raw) return '/';
+  try {
+    const base = 'http://x.invalid';
+    const u = new URL(raw, base);
+    if (u.origin !== base || !raw.startsWith('/')) return '/';
+    return u.pathname + u.search + u.hash;
+  } catch {
+    return '/';
+  }
+}
+
+// The request must address the host NEXTAUTH_URL names; anything else (DNS rebinding, a foreign
+// Host) gets 404 even though local mode is on.
+function hostMatches(request: Request): boolean {
+  try {
+    return new URL(request.url).host === new URL(process.env.NEXTAUTH_URL ?? '').host;
+  } catch {
+    return false;
+  }
 }
 
 export async function GET(request: Request) {
-  if (!localModeEnabled()) return new NextResponse(null, { status: 404 });
+  if (!localModeEnabled() || !hostMatches(request)) return new NextResponse(null, { status: 404 });
 
   await ensureLocalUser();
   const { sessionToken, expires } = await createLocalSession();

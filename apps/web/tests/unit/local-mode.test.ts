@@ -42,6 +42,12 @@ describe('GET /api/local-session', () => {
     expect(await prisma.session.count()).toBe(0);
   });
 
+  it('answers 404 for a foreign Host and creates no session', async () => {
+    const res = await GET(new Request('http://attacker.example:3911/api/local-session'));
+    expect(res.status).toBe(404);
+    expect(await prisma.session.count()).toBe(0);
+  });
+
   it('creates an admin session and sets the cookie', async () => {
     await prisma.user.create({ data: { id: LOCAL_USER_ID, name: 'Old', role: 'editor' } });
 
@@ -67,7 +73,7 @@ describe('GET /api/local-session', () => {
     expect(res.headers.get('location')).toBe('/en/projects?x=1');
   });
 
-  it.each(['//evil.example', '/\\evil.example', 'https://evil.example', 'evil'])(
+  it.each(['//evil.example', '/\\evil.example', '/\t/evil.example', '/\n/evil.example', '/\r/evil.example', 'https://evil.example', 'evil'])(
     'ignores the off-site callbackUrl %s',
     async (callbackUrl) => {
       const res = await call(`?callbackUrl=${encodeURIComponent(callbackUrl)}`);
