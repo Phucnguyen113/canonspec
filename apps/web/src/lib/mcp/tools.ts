@@ -287,6 +287,9 @@ export const agentSpecJsonItemSchema = z.object({
   spec: agentSpecJsonSpecSchema.optional(),
   bbox: agentSpecBboxSchema.optional(),
   url: z.string().optional(),
+  // Full view only, outside the fingerprint: who confirmed a confirmed anchor and the reviewer's note.
+  anchorConfirmedVia: z.enum(['human', 'agent']).nullable().optional(),
+  anchorReviewNote: z.string().nullable().optional(),
   // Outline view only: whether the item has a spec body (the body itself is omitted there).
   hasSpec: z.boolean().optional(),
   references: z
@@ -450,11 +453,20 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
             name: locTextOrAny(r.name, agentInput.project.primaryLanguage),
           })),
         };
+        // Who confirmed each anchor + the note: not content, so outside the fingerprint too.
+        const confirmRows = await prisma.node.findMany({
+          where: { screenId: screenDbId },
+          select: { id: true, anchorConfirmedVia: true, anchorReviewNote: true },
+        });
+        const confirmById = new Map(confirmRows.map((r) => [r.id, r]));
         const fullItems = json.items.map((item) => {
           const refs = itemRefs[item.id];
+          const confirm = confirmById.get(item.id);
           return {
             ...item,
             url: itemUrls[item.id],
+            anchorConfirmedVia: (confirm?.anchorConfirmedVia ?? null) as 'human' | 'agent' | null,
+            anchorReviewNote: confirm?.anchorReviewNote ?? null,
             ...(refs?.references.length ? { references: refs.references } : {}),
             ...(refs?.referencedBy.length ? { referencedBy: refs.referencedBy } : {}),
           };

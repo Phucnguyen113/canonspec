@@ -32,6 +32,7 @@ export const MCP_TOOL_NAMES = [
   'delete_spec_item',
   'create_section',
   'anchor_spec_item',
+  'confirm_anchors',
   'unanchor_spec_item',
   'create_project',
   'create_screen',
