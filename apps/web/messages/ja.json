@@ -417,8 +417,6 @@
     "sizeLabel": "ファイルサイズ",
     "downloadButton": "HTMLをダウンロード",
     "offlineNote": "このファイルは完全にオフラインで動作します -- 開くのにサーバーやネット接続は不要です。",
-    "notImportedYet": "この画面はまだFigmaから取り込まれていません。",
-    "goToImport": "今すぐFigmaから取り込む",
     "notApprovedWarning": "この画面はまだ承認されていません -- エクスポートは可能ですが、内容は今後変更される可能性があります。",
     "coverageExcludedWritten": "記入済みで位置未確定の {count} 件はファイルに含まれません。",
     "coverageExportedDraft": "ドラフトのままの {count} 件がファイルに含まれます。",

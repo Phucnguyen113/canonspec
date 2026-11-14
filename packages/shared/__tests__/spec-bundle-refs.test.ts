@@ -13,8 +13,8 @@ const aLogic = { vi: 'Sang [@B5](spec:node/b5), theo [@CS-03 Múi giờ](spec:sh
 const data: SpecGraphInput = {
   languages: ['vi', 'en'],
   screens: [
-    { id: 'sA', code: 'Ad_A', name: 'A', status: 'approved', hasDesign: true },
-    { id: 'sB', code: 'Ad_B', name: 'B', status: 'approved', hasDesign: true },
+    { id: 'sA', code: 'Ad_A', name: 'A', status: 'approved' },
+    { id: 'sB', code: 'Ad_B', name: 'B', status: 'approved' },
   ],
   sections: [],
   designs: [],

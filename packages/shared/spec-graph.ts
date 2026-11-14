@@ -95,8 +95,6 @@ export interface SpecGraphScreen {
   code: string;
   name: string;
   status: string;
-  // A screen with no design has no bundle -- /view shows an empty state and the export skips it.
-  hasDesign: boolean;
 }
 
 export interface SpecGraphSection {
@@ -287,24 +285,25 @@ function describeIn(index: TargetIndex, languages: readonly string[], key: RefKe
       specScope: node.specScope,
       itemStatus: node.itemStatus,
       include: node.inclusion.include,
-      exported: screen.hasDesign && isExportedItem(node.inclusion),
+      // Every screen is exported, design or not; the item's own rule decides the rest.
+      exported: isExportedItem(node.inclusion),
     });
   }
   if (kind === 'screen') {
     const screen = index.screens.get(id);
-    return screen ? finish({ prefix: screen.code, name: screen.name, ...screenFields(screen), exported: screen.hasDesign }) : null;
+    return screen ? finish({ prefix: screen.code, name: screen.name, ...screenFields(screen), exported: true }) : null;
   }
   if (kind === 'section') {
     const section = index.sections.get(id);
     const screen = section && index.screens.get(section.screenId);
     if (!section || !screen) return null;
-    return finish({ prefix: `${screen.code} · ${section.code}`, name: section.name, ...screenFields(screen), exported: screen.hasDesign });
+    return finish({ prefix: `${screen.code} · ${section.code}`, name: section.name, ...screenFields(screen), exported: true });
   }
   if (kind === 'design') {
     const design = index.designs.get(id);
     const screen = design && index.screens.get(design.screenId);
     if (!design || !screen) return null;
-    return finish({ prefix: screen.code, name: design.label, ...screenFields(screen), exported: screen.hasDesign });
+    return finish({ prefix: screen.code, name: design.label, ...screenFields(screen), exported: true });
   }
   if (kind === 'flow') {
     const flow = index.flow.get(id);

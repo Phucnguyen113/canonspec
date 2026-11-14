@@ -417,8 +417,6 @@
     "sizeLabel": "File size",
     "downloadButton": "Download HTML",
     "offlineNote": "This file runs fully offline -- no server or network connection needed to open it.",
-    "notImportedYet": "This screen hasn't been imported from Figma yet.",
-    "goToImport": "Import from Figma now",
     "notApprovedWarning": "This screen hasn't been approved yet -- you can still export it, but content may still change.",
     "coverageExcludedWritten": "{count} written items without a confirmed position will NOT be in the file.",
     "coverageExportedDraft": "{count} items still marked Draft WILL be in the file.",

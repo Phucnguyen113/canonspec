@@ -417,8 +417,6 @@
     "sizeLabel": "Kích thước file",
     "downloadButton": "Tải file HTML",
     "offlineNote": "File này chạy hoàn toàn offline -- không cần server hay kết nối mạng để mở.",
-    "notImportedYet": "Màn hình này chưa được nhập từ Figma.",
-    "goToImport": "Nhập từ Figma ngay",
     "notApprovedWarning": "Màn hình này chưa được duyệt -- vẫn xuất file được, nhưng nội dung có thể còn thay đổi.",
     "coverageExcludedWritten": "{count} mục đã viết nhưng chưa xác nhận vị trí sẽ KHÔNG có trong file.",
     "coverageExportedDraft": "{count} mục còn ở trạng thái Nháp vẫn SẼ có trong file.",
