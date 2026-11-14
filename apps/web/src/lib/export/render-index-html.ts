@@ -28,7 +28,7 @@ export interface IndexScreenRow {
 export interface IndexSkippedRow {
   screenId: string;
   name: string;
-  reason: 'no-design' | 'build-failed';
+  reason: 'build-failed';
 }
 
 export interface IndexLabels {
@@ -40,7 +40,6 @@ export interface IndexLabels {
   colStatus: string;
   colItems: string;
   skippedHeading: string;
-  skippedNoDesign: string;
   skippedBuildFailed: string;
   emptyState: string;
   offlineNote: string;
@@ -126,7 +125,6 @@ span.ref{color:#a5a2bd}
 `;
 
 const SKIP_REASON_LABEL: Record<IndexSkippedRow['reason'], keyof IndexLabels> = {
-  'no-design': 'skippedNoDesign',
   'build-failed': 'skippedBuildFailed',
 };
 

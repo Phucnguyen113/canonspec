@@ -68,7 +68,6 @@ export interface ProjectExportPreflight {
   languages: string[];
   primaryLanguage: string;
   screens: ExportableScreen[];
-  skipped: IndexSkippedRow[];
   /** null when the project has no overview row. */
   overview: ExportOverviewSource | null;
   /** In the project's flow order, each with its steps in step order. */
@@ -141,7 +140,6 @@ export async function preflightProjectExport(projectId: string): Promise<Project
           screenId: true,
           name: true,
           status: true,
-          _count: { select: { designs: true } },
           // Both halves of what a reader sees, because buildBundle now emits two lists.
           // Filtered no further than `include` here -- the two scope-specific predicates are
           // applied together below, so they stay visibly parallel to build-bundle.ts's pair.
@@ -166,15 +164,10 @@ export async function preflightProjectExport(projectId: string): Promise<Project
   if (!project) return null;
 
   const exportable: Array<Omit<ExportableScreen, 'slug'>> = [];
-  const skipped: IndexSkippedRow[] = [];
 
+  // Every screen is exported, design or not: a screen with no design yet still carries its
+  // business logic, and buildBundle builds it with `designs: []`.
   for (const screen of project.screens) {
-    // Exactly the condition buildBundle throws on -- a screen with no design has no bundle to
-    // render, so it is a known skip rather than a runtime failure.
-    if (screen._count.designs === 0) {
-      skipped.push({ screenId: screen.screenId, name: screen.name, reason: 'no-design' });
-      continue;
-    }
     // Mirrors build-bundle.ts's own filters -- BOTH of them -- via the single shared rule in
     // packages/shared/export-inclusion.ts. The count printed in index.html has to be what the
     // reader actually sees inside the screen file, and since business-logic items started
@@ -200,7 +193,6 @@ export async function preflightProjectExport(projectId: string): Promise<Project
     languages: project.languages,
     primaryLanguage: project.primaryLanguage,
     screens: assignScreenSlugs(exportable),
-    skipped,
     overview: project.overview
       ? {
           body: asLoc(project.overview.body),
@@ -287,7 +279,7 @@ export function buildProjectZipStream(
     const { language, text } = contentReader(preflight, lang);
     const flowName = (f: ExportFlowSource) => text(f.name);
     const exported: IndexScreenRow[] = [];
-    const skipped: IndexSkippedRow[] = [...preflight.skipped];
+    const skipped: IndexSkippedRow[] = [];
     // Screens whose file is actually in the archive -- what flow pages and the index may link to.
     const builtSlugById = new Map<string, string>();
 

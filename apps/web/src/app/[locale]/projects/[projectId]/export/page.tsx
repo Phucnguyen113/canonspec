@@ -112,25 +112,6 @@ export default async function ProjectExportPage({ params }: Props) {
             </ul>
           </section>
         )}
-
-        {/* Named here as well as inside the bundle's index.html: an author standing on this page
-            can act on them, and every one of these is one design import away from being fixed. */}
-        {preflight.skipped.length > 0 && (
-          <>
-            <h2 className="mb-3 text-sm font-semibold">{t('skippedTitle')}</h2>
-            <ul className="list">
-              {preflight.skipped.map((screen) => (
-                <li key={screen.screenId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3">
-                  <div className="min-w-0">
-                    <div className="font-mono text-xs text-ink-faint">{screen.screenId}</div>
-                    <div className="truncate text-sm">{screen.name}</div>
-                  </div>
-                  <span className="text-xs text-warning-text">{t('skippedNoDesign')}</span>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
       </div>
     </div>
   );

@@ -73,7 +73,6 @@ const LABELS: IndexModel['labels'] = {
   colStatus: 'Status',
   colItems: 'Items',
   skippedHeading: 'Not exported',
-  skippedNoDesign: 'No design imported yet',
   skippedBuildFailed: 'Export failed',
   emptyState: 'No screen in this project can be exported yet.',
   offlineNote: 'Every file in this bundle opens offline.',
@@ -124,7 +123,7 @@ test.describe('renderIndexHtml', () => {
     const html = renderIndexHtml(
       makeModel({
         skipped: [
-          { screenId: 'Ad_CL_003', name: 'Offer letter', reason: 'no-design' },
+          { screenId: 'Ad_CL_003', name: 'Offer letter', reason: 'build-failed' },
           { screenId: 'Ad_CL_004', name: 'Settings', reason: 'build-failed' },
         ],
       }),
@@ -132,14 +131,13 @@ test.describe('renderIndexHtml', () => {
 
     expect(html).toContain(LABELS.skippedHeading);
     expect(html).toContain('Offer letter');
-    expect(html).toContain(LABELS.skippedNoDesign);
     expect(html).toContain('Settings');
     expect(html).toContain(LABELS.skippedBuildFailed);
     expect(html).not.toContain('href="./screens/Ad_CL_003.html"');
   });
 
   test('renders a valid page when nothing could be exported', () => {
-    const html = renderIndexHtml(makeModel({ screens: [], skipped: [{ screenId: 'X', name: 'X', reason: 'no-design' }] }));
+    const html = renderIndexHtml(makeModel({ screens: [], skipped: [{ screenId: 'X', name: 'X', reason: 'build-failed' }] }));
 
     expect(html).toContain('<!doctype html>');
     expect(html).toContain(LABELS.emptyState);

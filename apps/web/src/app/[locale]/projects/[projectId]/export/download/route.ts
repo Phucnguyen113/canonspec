@@ -22,7 +22,6 @@ async function loadLabels(locale: UiLocale): Promise<ProjectExportLabels> {
       colStatus: index('colStatus'),
       colItems: index('colItems'),
       skippedHeading: index('skippedHeading'),
-      skippedNoDesign: index('skippedNoDesign'),
       skippedBuildFailed: index('skippedBuildFailed'),
       emptyState: index('emptyState'),
       offlineNote: index('offlineNote'),
