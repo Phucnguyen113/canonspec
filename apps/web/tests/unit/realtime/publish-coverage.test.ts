@@ -29,6 +29,7 @@ const FILES = [
   'design-ingest/create.ts',
   'design-ingest/image.ts',
   'design-ingest/html/create.ts',
+  'design-ingest/html/replace.ts',
   'design-ingest/persist.ts',
   'design-ingest/resync.ts',
   'design-ingest/drift.ts',
@@ -78,6 +79,7 @@ const WRITES = new Set<string>([
   'createDesignFromFrame',
   'createDesignFromImage',
   'createDesignsFromHtml',
+  'replaceDesignsFromHtml',
   'prepareScreenInTx', // screen.changed for a new screen; each creator publishes design.changed itself
   'resyncDesignFromFrame',
   'createScreen',
@@ -131,6 +133,7 @@ const NOT_SCREEN_WRITES = new Set<string>([
   'getSharedSpecConsumersCore', // read
   'unlinkAllConsumersCore', // delegates to unlinkSpecCore
   'toDTO', // pure mapper
+  'applyAnchorInTx', // runs inside a caller's transaction; the caller publishes
   // --- design
   'previewResync', // caches a Figma drift summary on the snapshot; no screen content changes
   'resyncDesign', // delegates to resyncDesignFromFrame
@@ -140,6 +143,10 @@ const NOT_SCREEN_WRITES = new Set<string>([
   'insertDesignWithPool', // runs inside a creator's transaction; the creator publishes
   'resolveTarget', // read (pre-check before any file is written)
   'writeFilesThenTransact', // file/transaction plumbing; the work it runs publishes
+  'assertHtmlWidth', // input check
+  'renderHtmlForScreen', // scan + render; writes nothing
+  'previewCreateFromHtml', // dry run; writes nothing
+  'advisoryLockKeys', // pure helper
   // --- action wrappers over cores
   'saveSpecDetail', // delegates to saveSpecDetailCore
   'linkPlainRuleCodes', // delegates to linkPlainRuleCodesCore

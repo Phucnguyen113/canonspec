@@ -19,7 +19,10 @@ export type IngestErrorCode =
   | 'render_timeout'
   | 'section_empty'
   | 'section_too_tall'
-  | 'rate_limited';
+  | 'rate_limited'
+  | 'replace_no_match'
+  | 'replace_duplicate_label'
+  | 'source_changed';
 
 export class IngestError extends Error {
   constructor(readonly code: IngestErrorCode, message: string, readonly details?: string[]) {

@@ -71,52 +71,12 @@ export async function createDesignsFromHtml(
   input: CreateHtmlDesignsInput,
   deps: { render?: typeof renderHtmlSections } = {},
 ): Promise<CreateHtmlDesignsResult> {
-  const render = deps.render ?? renderHtmlSections;
   const { target } = input;
-  if (!Number.isInteger(input.width) || input.width < HTML_WIDTH_MIN || input.width > HTML_WIDTH_MAX) {
-    throw invalid(`The width must be a whole number of CSS px between ${HTML_WIDTH_MIN} and ${HTML_WIDTH_MAX}.`);
-  }
+  assertHtmlWidth(input.width);
   // Refuses an approved screen before any render; the transaction checks again.
   const { screenId } = await resolveTarget(target);
+  const { designs, warnings, sourceHash } = await renderHtmlForScreen({ ...input, screenId }, deps);
 
-  const { allowedHosts } = htmlDesignConfig();
-  const analysis = analyzeHtml(input.html, { allowedHosts });
-  if (!analysis.ok) throw new IngestError('html_rejected', REJECTED, analysis.violations.map(violationText));
-  const requests = sectionRequests(analysis, input);
-  input.beforeRender?.();
-
-  // Warnings from the renderer (an allowlisted resource that could not be loaded) count only
-  // while the render runs; a late one would describe a pass that is already over.
-  const renderWarnings: string[] = [];
-  let rendering = true;
-  let rendered: RenderedSection[];
-  try {
-    rendered = await render(analysis.html, requests, {
-      allowedHosts,
-      onWarning: (message) => {
-        if (rendering && renderWarnings.length < HTML_MAX_WARNINGS && !renderWarnings.includes(message)) renderWarnings.push(message);
-      },
-    });
-  } finally {
-    rendering = false;
-  }
-  if (rendered.length !== requests.length) {
-    throw new IngestError('renderer_unavailable', 'The design renderer returned an unexpected result. Try again later.', [
-      `asked for ${requests.length} sections, got ${rendered.length}`,
-    ]);
-  }
-
-  const warnings = [...analysis.warnings, ...renderWarnings];
-  const designs: PreparedDesign[] = [];
-  // One at a time: each decode holds a full-size bitmap.
-  for (const [at, section] of rendered.entries()) {
-    // The renderer checked the exact label; what is stored and shown is capped.
-    const prepared = await prepareSection(section, capLabel(requests[at].label));
-    designs.push(prepared);
-    warnings.push(...prepared.warnings);
-  }
-
-  const sourceHash = createHash('sha256').update(input.html).digest('hex');
   let anchoring: AutoAnchorResult = { anchored: [], skipped: [] };
   let newFingerprint: string | null = null;
   try {
@@ -180,10 +140,75 @@ export async function createDesignsFromHtml(
   };
 }
 
+export type OkAnalysis = Extract<HtmlAnalysis, { ok: true }>;
+
+/** The width check every HTML entry point runs first, before touching the database. */
+export function assertHtmlWidth(width: number): void {
+  if (!Number.isInteger(width) || width < HTML_WIDTH_MIN || width > HTML_WIDTH_MAX) {
+    throw invalid(`The width must be a whole number of CSS px between ${HTML_WIDTH_MIN} and ${HTML_WIDTH_MAX}.`);
+  }
+}
+
+/** Shared by create, replace and preview: static scan -> sections -> render -> candidates and
+ * re-encoded PNGs, in section order. Writes nothing. `beforeRender` gets the (capped) labels of
+ * the sections about to be rendered; throwing from it refuses the file before any render. */
+export async function renderHtmlForScreen(
+  input: {
+    screenId: string;
+    html: Buffer;
+    fileName: string | null;
+    width: number;
+    sectionIndexes: number[] | null;
+    beforeRender?: (labels: string[]) => void;
+  },
+  deps: { render?: typeof renderHtmlSections } = {},
+): Promise<{ analysis: OkAnalysis; designs: PreparedDesign[]; warnings: string[]; sourceHash: string }> {
+  const render = deps.render ?? renderHtmlSections;
+  assertHtmlWidth(input.width);
+  const { allowedHosts } = htmlDesignConfig();
+  const analysis = analyzeHtml(input.html, { allowedHosts });
+  if (!analysis.ok) throw new IngestError('html_rejected', REJECTED, analysis.violations.map(violationText));
+  const requests = sectionRequests(analysis, input);
+  input.beforeRender?.(requests.map((r) => capLabel(r.label)));
+
+  // Warnings from the renderer (an allowlisted resource that could not be loaded) count only
+  // while the render runs; a late one would describe a pass that is already over.
+  const renderWarnings: string[] = [];
+  let rendering = true;
+  let rendered: RenderedSection[];
+  try {
+    rendered = await render(analysis.html, requests, {
+      allowedHosts,
+      onWarning: (message) => {
+        if (rendering && renderWarnings.length < HTML_MAX_WARNINGS && !renderWarnings.includes(message)) renderWarnings.push(message);
+      },
+    });
+  } finally {
+    rendering = false;
+  }
+  if (rendered.length !== requests.length) {
+    throw new IngestError('renderer_unavailable', 'The design renderer returned an unexpected result. Try again later.', [
+      `asked for ${requests.length} sections, got ${rendered.length}`,
+    ]);
+  }
+
+  const warnings = [...analysis.warnings, ...renderWarnings];
+  const designs: PreparedDesign[] = [];
+  // One at a time: each decode holds a full-size bitmap.
+  for (const [at, section] of rendered.entries()) {
+    // The renderer checked the exact label; what is stored and shown is capped.
+    const prepared = await prepareSection(section, capLabel(requests[at].label));
+    designs.push(prepared);
+    warnings.push(...prepared.warnings);
+  }
+  const sourceHash = createHash('sha256').update(input.html).digest('hex');
+  return { analysis, designs, warnings, sourceHash };
+}
+
 /** The sections to render, in file order, with their exact labels (the renderer's live check
  * compares them to the page). A blank data-design label is already `Design n` (n = the section's
  * position in the file, as analyzeHtml and the renderer's live check both name it). */
-function sectionRequests(analysis: Extract<HtmlAnalysis, { ok: true }>, input: CreateHtmlDesignsInput): RenderSectionRequest[] {
+function sectionRequests(analysis: OkAnalysis, input: { fileName: string | null; width: number; sectionIndexes: number[] | null }): RenderSectionRequest[] {
   const { sections } = analysis;
   let chosen = sections;
   if (input.sectionIndexes !== null) {
@@ -210,7 +235,7 @@ function wholePageLabel(title: string | null, fileName: string | null): string {
   return capLabel(title?.trim() || stem || HTML_DESIGN_FALLBACK_LABEL);
 }
 
-interface PreparedDesign {
+export interface PreparedDesign {
   id: string;
   label: string;
   png: Buffer;

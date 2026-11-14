@@ -45,7 +45,7 @@ const BUSY = 'A resync for this design is already running.';
 
 // pg_advisory_xact_lock(int, int) needs two int4 keys, not a single bigint -- splitting a hash
 // this way sidesteps BigInt parameter binding through the pg driver entirely.
-function advisoryLockKeys(designId: string): [number, number] {
+export function advisoryLockKeys(designId: string): [number, number] {
   const hash = createHash('sha256').update(designId).digest();
   return [hash.readInt32BE(0), hash.readInt32BE(4)];
 }

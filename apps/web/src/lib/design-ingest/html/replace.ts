@@ -1,0 +1,438 @@
+// Replacing HTML designs with a new version of their file (spec §3, §4), and the dry runs the
+// preview tool uses. A section replaces the html design it matches (replace-match.ts) in place:
+// same id, label and order, new image/size/source/candidate pool. Its anchors go through rule B
+// (reconcileHtmlDesign); items named by data-spec-id that nothing anchors yet are auto-anchored.
+// Sections matching nothing become new designs. All or nothing.
+//
+//   width -> screen pre-check -> match (refuse before render) -> render -> files (tmp PNGs,
+//   new PNGs, new HTML) -> one transaction (screen lock, design locks, plan, writes) -> rename
+//   tmp PNGs -> remove HTML files no design uses any more
+//
+// A dry run does the same reads and planning without the locks and writes nothing.
+import 'server-only';
+import { randomUUID } from 'node:crypto';
+import { rename, unlink } from 'node:fs/promises';
+import {
+  planAutoAnchor,
+  reconcileHtmlDesign,
+  type BBoxPercent,
+  type HtmlPoolCandidate,
+  type HtmlReconcileAction,
+} from '@screen-spec/shared';
+import type { Prisma } from '@/generated/prisma/client';
+import { screenFingerprint, type PrismaClientOrTx } from '@/lib/agent-spec/build-input';
+import { prisma, type PrismaTx } from '@/lib/prisma';
+import { publishScreenEvent } from '@/lib/realtime/publish';
+import { assertScreenEditable } from '@/lib/screen-editable';
+import { designHtmlPath, designImagePath } from '@/lib/uploads';
+import { IngestError } from '../errors';
+import { insertDesignWithPool, nextDesignOrder, resolveTarget, writeFilesThenTransact, type StagedFile } from '../persist';
+import { candidateRows } from '../prepare';
+import { advisoryLockKeys } from '../resync';
+import { autoAnchorInTx, type AutoAnchorResult } from './auto-anchor';
+import { assertHtmlWidth, renderHtmlForScreen, type CreateHtmlDesignsInput, type PreparedDesign } from './create';
+import type { renderHtmlSections } from './render';
+import { matchSectionsToDesigns, type SectionMatch } from './replace-match';
+
+export interface ReplaceHtmlDesignsInput extends Omit<CreateHtmlDesignsInput, 'target'> {
+  screenId: string;
+  /** sourceHash of the version the caller edited; every replaced design must still have it. */
+  expectedSourceHash?: string;
+  /** { section label: design id } — wins over label matching. */
+  map?: Record<string, string>;
+  /** Plan and render only: nothing is written. */
+  dryRun?: boolean;
+}
+
+export interface DesignReconcile {
+  designId: string;
+  kept: string[];
+  demoted: { nodeId: string; before: { text: string | null; itemType: string }; after: { text: string | null; itemType: string } }[];
+  stale: string[];
+  rematched: string[];
+  upgraded: string[];
+}
+
+export interface ReplaceHtmlDesignsResult {
+  designs: { id: string; label: string; action: 'replaced' | 'created'; width: number; height: number; candidateCount: number }[];
+  /** Ids of the screen's html designs the file does not touch. */
+  untouched: string[];
+  reconcile: DesignReconcile[];
+  anchoring: AutoAnchorResult;
+  newFingerprint: string | null;
+  warnings: string[];
+  /** dryRun only. */
+  rendered?: RenderedPreview[];
+}
+
+export interface RenderedPreview {
+  label: string;
+  png: Buffer;
+  width: number;
+  height: number;
+  candidateCount: number;
+}
+
+type Deps = { render?: typeof renderHtmlSections };
+
+const SOURCE_CHANGED = 'This design was replaced by someone else while you were editing it. Read it again with get_design_html.';
+const DESIGNS_CHANGED = 'The screen’s designs changed while the file was rendering. Try again.';
+const BUSY = 'One of these designs is being replaced or resynced right now. Try again in a moment.';
+
+export async function replaceDesignsFromHtml(input: ReplaceHtmlDesignsInput, deps: Deps = {}): Promise<ReplaceHtmlDesignsResult> {
+  assertHtmlWidth(input.width);
+  // Refuses an approved screen before any render; the transaction checks again.
+  const { screenId } = await resolveTarget({ kind: 'existing', screenId: input.screenId });
+  const existing = await designsOf(prisma, screenId);
+  let expected: SectionMatch & { ok: true } = { ok: true, pairs: [], untouched: [] };
+  const { designs, warnings, sourceHash } = await renderHtmlForScreen(
+    {
+      ...input,
+      screenId,
+      // A file matching nothing (or ambiguously) is refused before it costs a render.
+      beforeRender: (labels) => {
+        expected = matchOrRefuse(labels, existing, input.map);
+        input.beforeRender?.();
+      },
+    },
+    deps,
+  );
+  const options = { screenId, prepared: designs, expected, expectedSourceHash: input.expectedSourceHash, map: input.map };
+
+  if (input.dryRun) {
+    const plan = await planReplace(prisma, options);
+    const anchoring = { anchored: plan.anchorPlan.anchor.map(({ nodeId, designId }) => ({ nodeId, designId })), skipped: plan.anchorPlan.skipped };
+    const result = resultOf(plan, anchoring, null, warnings);
+    return {
+      ...result,
+      rendered: result.designs.map((d, at) => ({ label: d.label, png: designs[at].png, width: d.width, height: d.height, candidateCount: d.candidateCount })),
+    };
+  }
+
+  // Files first (as create and resync do): a replaced design's image goes to a tmp file renamed
+  // over the old one after commit; a created design's image and the HTML go straight in place.
+  // A failed transaction removes every file written here.
+  const tmpPaths = new Map<string, string>();
+  const files: StagedFile[] = [{ path: designHtmlPath(screenId, sourceHash), data: input.html, shared: true }];
+  for (const { sectionAt, designId } of expected.pairs) {
+    const d = designs[sectionAt];
+    if (designId === null) {
+      files.push({ path: designImagePath(screenId, d.id), data: d.png });
+    } else {
+      const tmp = `${designImagePath(screenId, designId)}.${randomUUID()}.tmp.png`;
+      tmpPaths.set(designId, tmp);
+      files.push({ path: tmp, data: d.png });
+    }
+  }
+
+  const { plan, anchoring, newFingerprint } = await writeFilesThenTransact(files, async (tx) => {
+    await assertScreenEditable(tx, screenId);
+    const { projectId } = await tx.screen.findUniqueOrThrow({ where: { id: screenId }, select: { projectId: true } });
+    const plan = await planReplace(tx, { ...options, lock: (ids) => lockDesigns(tx, ids) });
+    const nodesChanged = await applyPlan(tx, screenId, plan, sourceHash);
+    const anchoring = await autoAnchorInTx(tx, screenId, plan.autoDesigns, plan.requestedIds, plan.skipNodeIds);
+    // Last in the transaction: listeners hear of the change only if it commits.
+    await publishScreenEvent(tx, { projectId, screenId, kind: 'design.changed', actor: input.actor });
+    if (nodesChanged || anchoring.anchored.length > 0) {
+      await publishScreenEvent(tx, { projectId, screenId, kind: 'nodes.bulk', actor: input.actor });
+    }
+    const newFingerprint = await screenFingerprint(screenId, tx, { record: true });
+    return { plan, anchoring, newFingerprint };
+  });
+
+  // After commit. A failed rename leaves the tmp file as the only copy of the new image (the DB
+  // already describes it), so it is not deleted.
+  for (const [designId, tmp] of tmpPaths) {
+    try {
+      await rename(tmp, designImagePath(screenId, designId));
+    } catch (err) {
+      console.error('[html-replace] swapping in the new image failed', err);
+      throw new IngestError('image_swap_failed', 'The designs were replaced, but swapping in a new image failed.');
+    }
+  }
+  await removeUnusedHtml(screenId, plan.entries.map((e) => e.row?.sourceHash ?? null), sourceHash);
+
+  return resultOf(plan, anchoring, newFingerprint, warnings);
+}
+
+/** What creating these sections would render and anchor; writes nothing. */
+export async function previewCreateFromHtml(
+  input: Omit<CreateHtmlDesignsInput, 'target'> & { screenId: string },
+  deps: Deps = {},
+): Promise<{ rendered: RenderedPreview[]; anchoring: AutoAnchorResult; warnings: string[] }> {
+  assertHtmlWidth(input.width);
+  const { screenId } = await resolveTarget({ kind: 'existing', screenId: input.screenId });
+  const { designs, warnings } = await renderHtmlForScreen({ ...input, screenId }, deps);
+  const nodes = await prisma.node.findMany({ where: { screenId }, select: { id: true, specScope: true, designId: true } });
+  const plan = planAutoAnchor({
+    nodes,
+    designs: designs.map((d) => ({ designId: d.id, candidateIds: d.candidates.map((c) => c.figmaNodeId) })),
+    requestedIds: requestedIdsOf(designs),
+  });
+  return {
+    rendered: designs.map((d) => ({ label: d.label, png: d.png, width: d.width, height: d.height, candidateCount: d.candidates.length })),
+    anchoring: { anchored: plan.anchor.map(({ nodeId, designId }) => ({ nodeId, designId })), skipped: plan.skipped },
+    warnings,
+  };
+}
+
+// ---- planning (shared by the dry run and the transaction) ----
+
+interface PlanOptions {
+  screenId: string;
+  prepared: PreparedDesign[];
+  /** The match made before rendering: the files on disk were laid out from it. */
+  expected: SectionMatch & { ok: true };
+  expectedSourceHash?: string;
+  map?: Record<string, string>;
+  /** Takes the per-design locks (transaction only). */
+  lock?: (designIds: string[]) => Promise<void>;
+}
+
+type DesignWithPool = Prisma.DesignGetPayload<{ include: { figmaSnapshot: { include: { candidates: true } } } }>;
+
+interface PlanEntry {
+  prepared: PreparedDesign;
+  /** The design replaced; null = created. */
+  row: DesignWithPool | null;
+  /** Where its anchored nodes point once the actions are applied (figmaNodeId by node id). */
+  endState: Map<string, string>;
+  actions: HtmlReconcileAction[];
+}
+
+interface ReplacePlan {
+  entries: PlanEntry[];
+  untouched: string[];
+  /** Section order; created designs carry their new id. snapshotId is filled in by applyPlan. */
+  autoDesigns: { designId: string; snapshotId: string; candidateIds: string[] }[];
+  requestedIds: string[];
+  /** Every node rule B decided for: auto-anchor leaves them alone. */
+  skipNodeIds: string[];
+  anchorPlan: ReturnType<typeof planAutoAnchor>;
+}
+
+async function planReplace(db: PrismaClientOrTx, opts: PlanOptions): Promise<ReplacePlan> {
+  const { screenId, prepared, expected } = opts;
+  const match = matchOrRefuse(prepared.map((d) => d.label), await designsOf(db, screenId), opts.map);
+  if (!samePairs(match, expected)) throw new IngestError('busy', DESIGNS_CHANGED);
+  const replacedIds = match.pairs.flatMap((p) => (p.designId === null ? [] : [p.designId]));
+  await opts.lock?.(replacedIds);
+
+  const rows = await db.design.findMany({
+    where: { id: { in: replacedIds }, screenId, source: 'html' },
+    include: { figmaSnapshot: { include: { candidates: true } } },
+  });
+  const rowById = new Map(rows.map((r) => [r.id, r]));
+  const entries: PlanEntry[] = [];
+  for (const { sectionAt, designId } of match.pairs) {
+    const d = prepared[sectionAt];
+    if (designId === null) {
+      entries.push({ prepared: d, row: null, endState: new Map(), actions: [] });
+      continue;
+    }
+    const row = rowById.get(designId);
+    if (!row) throw new IngestError('busy', DESIGNS_CHANGED);
+    if (opts.expectedSourceHash !== undefined && row.sourceHash !== opts.expectedSourceHash) {
+      throw new IngestError('source_changed', SOURCE_CHANGED);
+    }
+    const anchored = await db.node.findMany({ where: { designId }, select: { id: true, figmaNodeId: true, anchorStatus: true }, orderBy: { id: 'asc' } });
+    const actions = reconcileHtmlDesign({
+      anchoredNodes: anchored.map((n) => ({ nodeId: n.id, figmaNodeId: n.figmaNodeId, anchorStatus: n.anchorStatus })),
+      oldPool: (row.figmaSnapshot?.candidates ?? []).map((c) => ({
+        figmaNodeId: c.figmaNodeId,
+        bbox: c.bbox as unknown as BBoxPercent,
+        figmaName: c.figmaName,
+        textContent: c.textContent,
+        itemType: c.itemType,
+        contentSig: c.contentSig,
+      })),
+      newPool: d.candidates.map(
+        (c): HtmlPoolCandidate => ({
+          figmaNodeId: c.figmaNodeId,
+          bbox: c.bbox,
+          figmaName: c.figmaName,
+          textContent: c.textContent ?? null,
+          itemType: c.itemType,
+          contentSig: c.contentSig ?? null,
+        }),
+      ),
+      oldFrame: { width: row.width, height: row.height },
+      newFrame: { width: d.width, height: d.height },
+    });
+    entries.push({ prepared: d, row, endState: endStateOf(row.label, anchored, actions), actions });
+  }
+
+  const autoDesigns = entries.map((e) => ({
+    designId: e.row?.id ?? e.prepared.id,
+    snapshotId: e.row?.figmaSnapshot?.id ?? '',
+    candidateIds: e.prepared.candidates.map((c) => c.figmaNodeId),
+  }));
+  const requestedIds = requestedIdsOf(prepared);
+  const skipNodeIds = entries.flatMap((e) => e.actions.map((a) => a.nodeId));
+  const nodes = await db.node.findMany({ where: { screenId }, select: { id: true, specScope: true, designId: true } });
+  const anchorPlan = planAutoAnchor({ nodes, designs: autoDesigns, requestedIds, skipNodeIds });
+  // An auto-anchor lands on html:node:<its own id>; rule B may have left another item there.
+  for (const a of anchorPlan.anchor) {
+    const entry = entries.find((e) => e.row?.id === a.designId);
+    if (entry && [...entry.endState.values()].includes(a.figmaNodeId)) throw sharedCandidate(entry.row!.label, a.figmaNodeId);
+  }
+  return { entries, untouched: match.untouched, autoDesigns, requestedIds, skipNodeIds, anchorPlan };
+}
+
+function matchOrRefuse(labels: string[], existing: { id: string; label: string; source: string }[], map?: Record<string, string>): SectionMatch & { ok: true } {
+  const match = matchSectionsToDesigns(labels.map((label) => ({ label })), existing, map);
+  if (match.ok) return match;
+  const code = match.reason === 'duplicate_existing_label' || match.reason === 'duplicate_section_label' ? 'replace_duplicate_label' : 'replace_no_match';
+  throw new IngestError(code, match.detail, [match.detail]);
+}
+
+const designsOf = (db: PrismaClientOrTx, screenId: string) =>
+  db.design.findMany({ where: { screenId }, select: { id: true, label: true, source: true }, orderBy: [{ order: 'asc' }, { id: 'asc' }] });
+
+function samePairs(a: SectionMatch & { ok: true }, b: SectionMatch & { ok: true }): boolean {
+  return a.pairs.length === b.pairs.length && a.pairs.every((p, at) => p.sectionAt === b.pairs[at].sectionAt && p.designId === b.pairs[at].designId);
+}
+
+function requestedIdsOf(designs: PreparedDesign[]): string[] {
+  return [...new Set(designs.flatMap((d) => [...d.requestedIds]))];
+}
+
+/** Where each anchored node points once the actions are applied. Node.@@unique([designId,
+ * figmaNodeId]) allows one node per element: two landing on the same one are refused in words
+ * rather than left to fail the write. */
+function endStateOf(label: string, anchored: { id: string; figmaNodeId: string | null }[], actions: HtmlReconcileAction[]): Map<string, string> {
+  const byNode = new Map(actions.map((a) => [a.nodeId, a]));
+  const end = new Map<string, string>();
+  const taken = new Set<string>();
+  for (const n of anchored) {
+    const a = byNode.get(n.id);
+    const id = a && 'figmaNodeId' in a ? a.figmaNodeId : n.figmaNodeId;
+    if (id === null) continue;
+    if (taken.has(id)) throw sharedCandidate(label, id);
+    taken.add(id);
+    end.set(n.id, id);
+  }
+  return end;
+}
+
+function sharedCandidate(label: string, figmaNodeId: string): IngestError {
+  return new IngestError('duplicate', `Two spec items would be anchored to the same element (${figmaNodeId}) of "${label}". Re-anchor one of them, then replace again.`);
+}
+
+async function lockDesigns(tx: PrismaTx, designIds: string[]): Promise<void> {
+  for (const designId of designIds) {
+    const [key1, key2] = advisoryLockKeys(designId);
+    const [{ acquired }] = await tx.$queryRaw<[{ acquired: boolean }]>`SELECT pg_try_advisory_xact_lock(${key1}, ${key2}) AS acquired`;
+    if (!acquired) throw new IngestError('busy', BUSY);
+  }
+}
+
+// ---- writing ----
+
+/** Pools first, then anchors (a node may move onto a candidate another node is leaving), then
+ * the created designs. Fills in autoDesigns' snapshot ids. True when an anchor changed. */
+async function applyPlan(tx: PrismaTx, screenId: string, plan: ReplacePlan, sourceHash: string): Promise<boolean> {
+  const poolVersion = new Date();
+  for (const [at, { prepared, row }] of plan.entries.entries()) {
+    if (!row) continue;
+    let snapshotId = row.figmaSnapshot?.id;
+    if (snapshotId) {
+      await tx.figmaCandidate.deleteMany({ where: { snapshotId } });
+      await tx.figmaSnapshot.update({ where: { id: snapshotId }, data: { poolVersion } });
+    } else {
+      snapshotId = (await tx.figmaSnapshot.create({ data: { designId: row.id, poolVersion } })).id;
+    }
+    await tx.figmaCandidate.createMany({ data: candidateRows(prepared.candidates).map((c) => ({ ...c, snapshotId })) });
+    await tx.design.update({ where: { id: row.id }, data: { width: prepared.width, height: prepared.height, sourceHash } });
+    plan.autoDesigns[at].snapshotId = snapshotId;
+  }
+
+  let changed = false;
+  for (const { prepared, row, actions } of plan.entries) {
+    if (!row) continue;
+    const zOrderOf = new Map(prepared.candidates.map((c) => [c.figmaNodeId, c.zOrder]));
+    const staleIds = actions.filter((a) => a.type === 'markStale').map((a) => a.nodeId);
+    if (staleIds.length > 0) {
+      // Like a Figma resync: bbox, design and figmaNodeId stay where the element was.
+      await tx.node.updateMany({ where: { id: { in: staleIds } }, data: { anchorStatus: 'stale' } });
+      changed = true;
+    }
+    for (const a of actions) {
+      if (a.type === 'untouched' || a.type === 'markStale') continue;
+      const anchorStatus = a.type === 'keep' || a.type === 'upgrade' ? a.anchorStatus : 'suggested';
+      await tx.node.update({
+        where: { id: a.nodeId },
+        data: {
+          figmaNodeId: a.figmaNodeId,
+          bbox: a.bbox as unknown as Prisma.InputJsonValue,
+          figmaName: a.figmaName,
+          textContent: a.textContent,
+          ...(zOrderOf.has(a.figmaNodeId) ? { zOrder: zOrderOf.get(a.figmaNodeId) } : {}),
+          anchorStatus,
+        },
+      });
+      changed = true;
+    }
+  }
+
+  const created = plan.entries.flatMap((e, at) => (e.row ? [] : [{ prepared: e.prepared, at }]));
+  if (created.length > 0) {
+    const first = await nextDesignOrder(tx, screenId);
+    for (const [n, { prepared, at }] of created.entries()) {
+      plan.autoDesigns[at].snapshotId = (await insertDesignWithPool(tx, {
+        designId: prepared.id,
+        screenId,
+        label: prepared.label,
+        order: first + n,
+        source: 'html',
+        sourceHash,
+        figma: null,
+        width: prepared.width,
+        height: prepared.height,
+        candidates: prepared.candidates,
+      }))!;
+    }
+  }
+  return changed;
+}
+
+/** An HTML file goes with the last design of the screen that uses it (as in deleteDesign). */
+async function removeUnusedHtml(screenId: string, oldHashes: (string | null)[], current: string): Promise<void> {
+  for (const hash of new Set(oldHashes)) {
+    if (hash === null || hash === current) continue;
+    if ((await prisma.design.count({ where: { screenId, sourceHash: hash } })) > 0) continue;
+    await unlink(designHtmlPath(screenId, hash)).catch((err) => {
+      console.error(`[html-replace] failed to unlink HTML source ${hash} of screen ${screenId}:`, err);
+    });
+  }
+}
+
+function resultOf(plan: ReplacePlan, anchoring: AutoAnchorResult, newFingerprint: string | null, warnings: string[]): ReplaceHtmlDesignsResult {
+  return {
+    designs: plan.entries.map(({ prepared, row }) => ({
+      id: row?.id ?? prepared.id,
+      label: row?.label ?? prepared.label,
+      action: row ? 'replaced' : 'created',
+      width: prepared.width,
+      height: prepared.height,
+      candidateCount: prepared.candidates.length,
+    })),
+    untouched: plan.untouched,
+    reconcile: plan.entries.flatMap(({ row, actions }) => (row ? [reconcileOf(row.id, actions)] : [])),
+    anchoring,
+    newFingerprint,
+    warnings,
+  };
+}
+
+function reconcileOf(designId: string, actions: HtmlReconcileAction[]): DesignReconcile {
+  const r: DesignReconcile = { designId, kept: [], demoted: [], stale: [], rematched: [], upgraded: [] };
+  for (const a of actions) {
+    if (a.type === 'keep') r.kept.push(a.nodeId);
+    else if (a.type === 'demote') r.demoted.push({ nodeId: a.nodeId, before: a.before, after: a.after });
+    else if (a.type === 'markStale') r.stale.push(a.nodeId);
+    else if (a.type === 'rematch') r.rematched.push(a.nodeId);
+    else if (a.type === 'upgrade') r.upgraded.push(a.nodeId);
+  }
+  return r;
+}
