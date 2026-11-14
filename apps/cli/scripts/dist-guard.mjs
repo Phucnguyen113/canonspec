@@ -1,6 +1,6 @@
 // Build-time checks that keep secrets out of the published package (used by build-app.mjs).
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 // Paths under repoDir/subdir that git ignores (untracked and matched by an ignore rule), relative
@@ -73,4 +73,10 @@ export function assertNoActionKey(serverDir, distDir, key) {
   for (const { full, entry } of walk(distDir)) {
     if (entry.isFile() && readFileSync(full).includes(key)) throw new Error(`${relative(distDir, full)} contains the Server Actions key`);
   }
+}
+
+// The package redistributes third-party code in dist/; its licences travel with it.
+export function assertThirdPartyNotices(distDir) {
+  const file = join(distDir, 'THIRD_PARTY_NOTICES');
+  if (!existsSync(file) || !readFileSync(file, 'utf8').trim()) throw new Error(`${file} is missing or empty`);
 }

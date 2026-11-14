@@ -6,7 +6,7 @@
   "repository": { "type": "git", "url": "git+https://github.com/Phucnguyen113/Screen-spec.git", "directory": "apps/cli" },
   "type": "module",
   "bin": { "screen-spec": "bin/screen-spec.mjs" },
-  "files": ["bin", "lib", "dist"],
+  "files": ["bin", "lib", "dist", "LICENSE"],
   "engines": { "node": ">=22" },
   "os": ["darwin", "linux"],
   "scripts": {

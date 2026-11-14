@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { assertNoSecrets, gitIgnoredPaths, stripActionKey, assertNoActionKey } from '../scripts/dist-guard.mjs';
+import { assertNoSecrets, assertThirdPartyNotices, gitIgnoredPaths, stripActionKey, assertNoActionKey } from '../scripts/dist-guard.mjs';
 
 const tmp = (prefix) => mkdtempSync(join(tmpdir(), prefix));
 
@@ -78,4 +78,13 @@ test('assertNoActionKey throws while a manifest keeps the key or any file contai
 test('assertNoActionKey throws when a manifest is missing', () => {
   const dist = tmp('ss-dist-');
   assert.throws(() => assertNoActionKey(join(dist, 'server'), dist, KEY), { code: 'ENOENT' });
+});
+
+test('assertThirdPartyNotices throws unless dist has a non-empty THIRD_PARTY_NOTICES', () => {
+  const dist = tmp('ss-dist-');
+  assert.throws(() => assertThirdPartyNotices(dist), /THIRD_PARTY_NOTICES/);
+  file(join(dist, 'THIRD_PARTY_NOTICES'), '');
+  assert.throws(() => assertThirdPartyNotices(dist), /THIRD_PARTY_NOTICES/);
+  file(join(dist, 'THIRD_PARTY_NOTICES'), 'Third-party software in the screen-spec package\n\nreact 19.2.4\n');
+  assertThirdPartyNotices(dist);
 });

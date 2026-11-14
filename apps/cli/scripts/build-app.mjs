@@ -5,6 +5,7 @@
 //   renderer/          apps/renderer server.mjs + flags.mjs
 //   figma-plugin/      plugin dist built for the placeholder origin the local server rewrites
 //   build.json         { version, builtAt }
+//   THIRD_PARTY_NOTICES licences of the npm packages whose code is in app/ and realtime.mjs
 // Run with `pnpm --filter screen-spec build`. Nothing platform-specific may stay in dist/: the
 // release builds once on Linux and the tarball installs on macOS and Linux.
 import { execFileSync } from 'node:child_process';
@@ -13,7 +14,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { captureLinks, MANIFEST } from '../lib/externals.mjs';
-import { assertNoActionKey, assertNoSecrets, gitIgnoredPaths, stripActionKey } from './dist-guard.mjs';
+import { assertNoActionKey, assertNoSecrets, assertThirdPartyNotices, gitIgnoredPaths, stripActionKey } from './dist-guard.mjs';
+import { collectNotices, formatNotices } from './third-party-notices.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = join(CLI, '../..');
@@ -85,10 +87,12 @@ function removeActionKey() {
 function checkDist(actionKey) {
   assertNoActionKey(APP_SERVER, DIST, actionKey);
   assertNoSecrets(DIST);
+  assertThirdPartyNotices(DIST);
 }
 
+// Returns the bundle's input paths (esbuild metafile), for the notices.
 async function buildRealtime() {
-  await build({
+  const { metafile } = await build({
     entryPoints: [join(WEB, 'realtime/server.ts')],
     outfile: join(DIST, 'realtime.mjs'),
     bundle: true,
@@ -98,7 +102,17 @@ async function buildRealtime() {
     // Bundled CommonJS dependencies (pg, ws) call require() for Node built-ins.
     banner: { js: "import { createRequire as __createRequire } from 'node:module';\nconst require = __createRequire(import.meta.url);" },
     logLevel: 'warning',
+    metafile: true,
   });
+  return Object.keys(metafile.inputs);
+}
+
+// After pruneApp: the packages it removes are the CLI's own npm dependencies.
+function writeThirdPartyNotices(bundledInputs) {
+  const notices = collectNotices({ appDir: APP, sourceRoot: REPO, bundledInputs });
+  writeFileSync(join(DIST, 'THIRD_PARTY_NOTICES'), formatNotices(notices));
+  const missing = notices.filter((n) => !n.text).map((n) => `${n.name}@${n.version}`);
+  console.log(`notices: ${notices.length} packages${missing.length ? `, no licence text in ${missing.join(', ')}` : ''}`);
 }
 
 function copyMigrations() {
@@ -141,7 +155,8 @@ copyApp();
 pruneApp();
 const actionKey = removeActionKey();
 writeExternals();
-await buildRealtime();
+const realtimeInputs = await buildRealtime();
+writeThirdPartyNotices(realtimeInputs);
 copyMigrations();
 copyRenderer();
 buildFigmaPlugin();
