@@ -352,3 +352,30 @@ test('trial fixes (validated by experiments/trial-fixes)', () => {
   assert.match(driver, /labelled \(a\), \(b\), \(c\) exactly as here/);
   assert.match(read('skills/spec-drift-guard/SKILL.md'), /acceptance criteria that test the old value or behavior, and designs that show it/);
 });
+
+test('agent anchors: confirmed only through a fresh-context review (pending the agent-confirm experiment)', () => {
+  const driver = read('skills/spec-driver/SKILL.md');
+  assert.ok(driver.includes('`confirmAnchors`'), 'spec-driver does not define confirmAnchors');
+  assert.ok(driver.includes('`confirm_anchors`'), 'spec-driver does not map confirmAnchors to confirm_anchors');
+  assert.ok(driver.includes('`unanchor_spec_item`'), 'spec-driver does not list unanchor_spec_item');
+  assert.doesNotMatch(driver, /Agent anchors stay suggested until a person confirms/);
+
+  const design = read('skills/spec-design/SKILL.md');
+  for (const phrase of [
+    'fresh context',
+    'confirm_anchors',
+    'confirmAnchors',
+    'two rounds',
+    'allowAgentAnchorConfirm',
+    'get_design_image_annotated',
+    '`suggested`',
+  ]) {
+    assert.ok(design.includes(phrase), `spec-design is missing "${phrase}"`);
+  }
+  assert.doesNotMatch(design, /Agent anchors are `suggested`; a person confirms them/);
+  // There is no self-review path: a line that mentions reviewing your own anchors must forbid it.
+  const selfReview = /self-review|review (it |them |the anchors )?(yourself|myself)|your own (anchors|review)/i;
+  for (const line of design.split('\n').filter((l) => selfReview.test(l))) {
+    assert.match(line, /\b(never|not|no)\b/i, `spec-design line allows self-review: ${line}`);
+  }
+});
