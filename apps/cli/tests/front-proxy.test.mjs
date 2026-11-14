@@ -154,3 +154,26 @@ test('502 when next is down', async () => {
     assert.equal(res.status, 502);
   } finally { await t.stop(); }
 });
+
+test('a client resetting a refused upgrade does not crash the proxy', async () => {
+  const t = await setup();
+  try {
+    let uncaught = null;
+    const onUncaught = (e) => { uncaught = e; };
+    process.on('uncaughtException', onUncaught);
+    try {
+      for (const host of ['evil.example', `127.0.0.1:${t.proxy.port}`]) {
+        for (const path of ['/realtime', '/other']) {
+          const sock = net.connect(t.proxy.port, '127.0.0.1');
+          await new Promise((r) => sock.on('connect', r));
+          sock.write(`GET ${path} HTTP/1.1\r\nHost: ${host}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`);
+          sock.resetAndDestroy();
+        }
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    } finally { process.off('uncaughtException', onUncaught); }
+    assert.equal(uncaught, null);
+    const res = await raw(t.proxy.port, { host: `127.0.0.1:${t.proxy.port}` });
+    assert.equal(res.status, 200);
+  } finally { await t.stop(); }
+});

@@ -75,6 +75,8 @@ export async function createFrontProxy({ port, nextPort, realtimePort, version, 
   server.on('connection', (s) => { sockets.add(s); s.on('close', () => sockets.delete(s)); });
 
   server.on('upgrade', (req, client, head) => {
+    // Node detaches the server's error listener on upgrade; an unhandled reset would crash the process.
+    client.on('error', () => client.destroy());
     const refuse = (line) => { client.end(`HTTP/1.1 ${line}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); };
     if (!isCanonical(req)) return refuse('403 Forbidden');
     if (req.url.split('?')[0] !== '/realtime') return refuse('404 Not Found');
