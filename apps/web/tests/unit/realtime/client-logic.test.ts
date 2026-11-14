@@ -14,6 +14,7 @@ import {
   presenceOnNode,
   realtimeUrl,
   resolveRealtimeOrigin,
+  clientRealtimeUrl,
 } from '../../../src/lib/realtime/client-logic';
 import type { EventKind, PresenceMember, ScreenEvent } from '../../../src/lib/realtime/protocol';
 
@@ -319,5 +320,19 @@ describe('resolveRealtimeOrigin', () => {
     expect(resolveRealtimeOrigin('same-origin', { protocol: 'https:', host: 'spec.example.com' })).toBe('wss://spec.example.com');
     expect(resolveRealtimeOrigin('wss://rt.example.com', anyLocation)).toBe('wss://rt.example.com');
     expect(resolveRealtimeOrigin(undefined, anyLocation)).toBeUndefined();
+  });
+});
+
+describe('server rendering (no location)', () => {
+  it('leaves configured origins alone and has no same-origin url', () => {
+    expect(resolveRealtimeOrigin(undefined, undefined)).toBeUndefined();
+    expect(resolveRealtimeOrigin('wss://rt.example.com', undefined)).toBe('wss://rt.example.com');
+    expect(resolveRealtimeOrigin('same-origin', undefined)).toBeUndefined();
+  });
+  it('clientRealtimeUrl composes origin and base path', () => {
+    expect(clientRealtimeUrl('same-origin', '/app', { protocol: 'http:', host: '127.0.0.1:3911' })).toBe('ws://127.0.0.1:3911/app/realtime');
+    expect(clientRealtimeUrl('same-origin', '/app', undefined)).toBeUndefined();
+    expect(clientRealtimeUrl('wss://rt.example.com', undefined, undefined)).toBe('wss://rt.example.com/realtime');
+    expect(clientRealtimeUrl(undefined, undefined, undefined)).toBeUndefined();
   });
 });

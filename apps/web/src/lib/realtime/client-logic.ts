@@ -14,9 +14,10 @@ export const REFRESH_DELAY_MS = 300;
  */
 export function resolveRealtimeOrigin(
   configured: string | undefined,
-  location: { protocol: string; host: string },
+  location: { protocol: string; host: string } | undefined,
 ): string | undefined {
   if (configured !== 'same-origin') return configured;
+  if (!location) return undefined;
   return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
 }
 
@@ -29,6 +30,15 @@ export function realtimeUrl(origin: string | undefined, basePath: string | undef
   const trimmed = origin.replace(/\/+$/, '');
   if (!/^wss?:\/\/[^/\s]+/i.test(trimmed)) return undefined;
   return `${trimmed}${basePath ?? ''}/realtime`;
+}
+
+/** The socket URL for the current environment; `location` is undefined during server rendering. */
+export function clientRealtimeUrl(
+  configured: string | undefined,
+  basePath: string | undefined,
+  location: { protocol: string; host: string } | undefined,
+): string | undefined {
+  return realtimeUrl(resolveRealtimeOrigin(configured, location), basePath);
 }
 
 /** Reconnect delay for the given (0-based) failed attempt: 1 s doubling up to 30 s. */
