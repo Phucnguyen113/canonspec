@@ -20,7 +20,7 @@ The `spec-tool` MCP server is not connected until the config exists **and** the 
 3. Developer sets the env var and restarts or reconnects the harness (step 7).
 4. Verify with `listProjects` (step 8), usually in the new session.
 
-Already have `.screen-spec.json` → show it and ask what the developer wants: verify it (go to step 8), or change server or projects (start at step 1). The script overwrites `.screen-spec.json` with exactly what you pass and replaces only the `spec-tool` entry in the MCP configs, so on a reconfigure pass every project id to keep, existing ones included, and every harness whose config should be updated. If `spec-tool` is already connected in this session, you may use `listProjects` in step 3 so they can pick from the list.
+Already have `.screen-spec.json` → show it and ask what the developer wants: verify it (go to step 8), or change server or projects (start at step 1). The script overwrites `.screen-spec.json` with exactly what you pass (keeping an existing `designDir`) and replaces only the `spec-tool` entry in the MCP configs, so on a reconfigure pass every project id to keep, existing ones included, and every harness whose config should be updated. If `spec-tool` is already connected in this session, you may use `listProjects` in step 3 so they can pick from the list.
 
 ## 1. Server URL
 

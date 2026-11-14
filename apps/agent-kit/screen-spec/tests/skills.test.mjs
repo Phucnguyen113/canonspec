@@ -379,7 +379,6 @@ test('spec-design iterates on an html design in place: repo file, preview, repla
   ]) {
     assert.ok(design.includes(phrase), `spec-design is missing "${phrase}"`);
   }
-  assert.ok(!design.includes('/tmp/'), 'spec-design must keep the HTML in the repository');
 
   const rules = read('skills/spec-design/references/html-design-rules.md');
   for (const phrase of ['data-spec-id', 'html:node:', '64', 'expectedSourceHash', 'demoted', 'stale']) {

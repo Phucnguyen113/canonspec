@@ -15,7 +15,7 @@ Called by brainstorming when a screen's mockup is approved or the developer pick
 
 - spec-driver's connection check passed. Not connected → no design push; the mockup stays a brainstorming mockup.
 - spec-driver's feature detection found `createDesign` (server tool `create_design_from_html`). Missing → tell the developer "this Screen-spec server cannot create designs from HTML (no create_design_from_html tool)" and stop this flow. Everything else carries on.
-- Other missing tools only narrow the flow: no `replaceDesign` → an existing design cannot be changed in place; tell the developer "this Screen-spec server cannot replace a design in place (no replace_design_html tool)" and offer the create flow (a new design beside the old one, whose anchors stay on the old one). No `previewDesign` → preview only in the browser (step 4). No `readDesignHtml` → the repository file is the only starting point.
+- Other missing tools only narrow the flow: no `replaceDesign` → an existing design cannot be changed in place; tell the developer "this Screen-spec server cannot replace a design in place (no replace_design_html tool)" and offer the create flow (a new design beside the old one, whose anchors stay on the old one). No `previewDesign` → preview only in the browser (step 4). No `readDesignHtml` → the repository file is the only starting point, and replaces go without `expectedSourceHash`.
 - Know the screen (spec-grounding step 2). No screen yet → spec-grounding creates it first.
 - `readScreenSpec` and `screenState`. Only a `draft` screen takes a design. `review` or `approved` → say the screen is locked, push nothing, and stop; a missing design on a locked screen is a person's call.
 - Read the allowlist of CDN hosts from the `create_design_from_html` tool description (the sentence "External resources ... only over https from: ..."). Never use a host that is not on it, and never assume a list from memory. Empty list → inline everything.
@@ -28,7 +28,7 @@ The screen already has designs → before changing anything, `readDesignHtml` on
 
 - Repository file present: compare its sha256 (`shasum -a 256 <file>`) with `sourceHash`. Same → edit the file. Different → tell the developer the version on Screen-spec differs from the repository file and ask which to start from; someone may have replaced it on the web, or the file may hold unpushed work. Never pick one yourself.
 - No repository file → write `html` to the path above, byte for byte, and edit that.
-- Keep the `sourceHash` you started from: it is the `expectedSourceHash` of the replace.
+- `expectedSourceHash` is always the server's `sourceHash` you just read with `readDesignHtml`, even when the developer chose the repository file as the base: it guards against overwriting a change made on the server since then.
 
 Never redraw an existing design from scratch: starting from what was approved keeps its anchors and its visual decisions.
 
@@ -57,7 +57,7 @@ Several screens at once (a plan's design task) → do the first screen alone to 
 
 ## 4. Preview
 
-First check it yourself with `previewDesign`: the file's HTML, `mode: "replace"` and `expectedSourceHash` when the screen already has its HTML design, the default mode otherwise. It writes nothing. Fix render errors, items you tagged that would not anchor (`anchoring.skipped`), and, when replacing, anchors the change was not meant to touch (`reconcile`); then preview again.
+First check it yourself with `previewDesign`: the file's HTML, `mode: "replace"` and `expectedSourceHash` when the screen already has its HTML design, the default mode otherwise. It writes nothing. Fix render errors, items you tagged that would not anchor (in `anchoring.skipped`: fix a wrong id or an element that was not extracted; an item already anchored elsewhere or a screen-scope item is expected there, so never strip a valid id for it), and, when replacing, anchors the change was not meant to touch (`reconcile`); then preview again.
 
 Then show the developer: the preview images, and the file in brainstorming's visual companion (see brainstorming's `visual-companion.md`; it serves the newest file in its screen directory, so copy each round there as `<screen code>-v2.html`, ...) or the file path to open in a browser. When replacing, tell them what the preview says will happen to anchors: which items drop to `suggested` (old text → new text) and which go `stale`. Ask them to check every state. Revise the repository file each round.
 
@@ -88,7 +88,7 @@ Items that match no candidate, or only ambiguously, stay unanchored. Never guess
 
 ## 7. Hand off
 
-Anchors made by the agent or the server are always `suggested`; nothing is confirmed until a person confirms it. Tell the developer:
+New anchors, made by the agent or the server, are `suggested`; nothing new is confirmed until a person confirms it (anchors a replace kept stay as they were). Tell the developer:
 
 - which designs were created or replaced on which screen (labels, with a pointer to the screen),
 - how many items were anchored, and which stayed unanchored and why,
