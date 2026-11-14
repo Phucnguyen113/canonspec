@@ -18,17 +18,20 @@ function safeCallback(raw: string | null): string {
     const base = 'http://x.invalid';
     const u = new URL(raw, base);
     if (u.origin !== base || !raw.startsWith('/')) return '/';
-    return u.pathname + u.search + u.hash;
+    const target = u.pathname + u.search + u.hash;
+    // Normalising can leave a protocol-relative path ('/.//evil.example' -> '//evil.example').
+    return target.startsWith('//') || target.startsWith('/\\') ? '/' : target;
   } catch {
     return '/';
   }
 }
 
-// The request must address the host NEXTAUTH_URL names; anything else (DNS rebinding, a foreign
-// Host) gets 404 even though local mode is on.
+// The request must carry the Host NEXTAUTH_URL names; anything else (DNS rebinding, a foreign
+// Host) gets 404 even though local mode is on. The Host header, not request.url: Next builds
+// request.url from its own bind address, and the front proxy preserves the client's Host.
 function hostMatches(request: Request): boolean {
   try {
-    return new URL(request.url).host === new URL(process.env.NEXTAUTH_URL ?? '').host;
+    return request.headers.get('host') === new URL(process.env.NEXTAUTH_URL ?? '').host;
   } catch {
     return false;
   }

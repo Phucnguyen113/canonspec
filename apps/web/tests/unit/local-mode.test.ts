@@ -21,7 +21,10 @@ afterEach(() => {
   }
 });
 
-const call = (query = '') => GET(new Request(`http://127.0.0.1:3911/api/local-session${query}`));
+// Next hands the handler a URL built from its internal bind address; the client's Host header
+// is what the check reads.
+const call = (query = '', host: string | null = '127.0.0.1:3911') =>
+  GET(new Request(`http://127.0.0.1:45678/api/local-session${query}`, { headers: host ? { host } : {} }));
 
 describe('localModeEnabled', () => {
   it('is off unless SCREEN_SPEC_LOCAL=1 and NEXTAUTH_URL is loopback', () => {
@@ -42,8 +45,8 @@ describe('GET /api/local-session', () => {
     expect(await prisma.session.count()).toBe(0);
   });
 
-  it('answers 404 for a foreign Host and creates no session', async () => {
-    const res = await GET(new Request('http://attacker.example:3911/api/local-session'));
+  it.each([['attacker.example:3911'], [null]])('answers 404 for Host %s and creates no session', async (host) => {
+    const res = await call('', host);
     expect(res.status).toBe(404);
     expect(await prisma.session.count()).toBe(0);
   });
@@ -73,7 +76,7 @@ describe('GET /api/local-session', () => {
     expect(res.headers.get('location')).toBe('/en/projects?x=1');
   });
 
-  it.each(['//evil.example', '/\\evil.example', '/\t/evil.example', '/\n/evil.example', '/\r/evil.example', 'https://evil.example', 'evil'])(
+  it.each(['//evil.example', '/\\evil.example', '/\t/evil.example', '/\n/evil.example', '/\r/evil.example', '/.//evil.example', '/..//evil.example', '/x/..//evil.example', '/%2e//evil.example', '/.%2e//evil.example', '/./\\evil.example', 'https://evil.example', 'evil'])(
     'ignores the off-site callbackUrl %s',
     async (callbackUrl) => {
       const res = await call(`?callbackUrl=${encodeURIComponent(callbackUrl)}`);
