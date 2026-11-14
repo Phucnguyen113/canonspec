@@ -1,6 +1,6 @@
 # Screen-spec CLI: cài một lệnh, chạy local hoặc cho team
 
-Ngày: 2026-11-14 · Trạng thái: bản nháp chờ duyệt · Cỡ: project
+Ngày: 2026-11-14 · Trạng thái: chờ người dùng duyệt · Cỡ: project
 
 ## 1. Ý định và lý do
 
@@ -290,7 +290,7 @@ Quyết định của Claude sau builder check: plugin hiện ghi cứng URL ser
 
 ## 10. Quyết định của Claude (người dùng có thể sửa)
 
-- Tên package: `@screen-spec/cli` nếu `screen-spec` trên npm đã có người dùng; lệnh vẫn là `screen-spec`.
+- Tên package: `screen-spec` (còn trống trên npm ngày 2026-11-14), để `npx screen-spec` gõ ngắn nhất; nếu bị lấy mất thì `@screen-spec/cli`. Lệnh vẫn là `screen-spec`.
 - Thư mục dữ liệu local: `~/.screen-spec/`, một instance cho cả máy (không phải mỗi repo một DB); nhiều
   repo dùng nhiều project trong cùng instance.
 - Tự tắt sau 30 phút không có request.
@@ -327,14 +327,13 @@ Quyết định của Claude sau builder check: plugin hiện ghi cứng URL ser
 - Renderer: local render được; team có Docker render được; team không Docker báo tắt rõ ràng.
 - Bộ test hiện có vẫn qua.
 
-## 13. Câu hỏi mở (chờ người dùng)
+## 13. Câu hỏi đã trả lời
 
-1. **Đăng nhập team chỉ có GitHub.** BrSE/QA ở công ty có sẵn tài khoản GitHub không? Có định cho
-   khách hàng đăng nhập xem spec không? Nếu không, cần một cách đăng nhập khác trước khi team dùng được.
-2. ~~Dung lượng tải lần đầu~~ **Đã chốt.** Đo trên darwin-arm64: app ~37 MB tải / ~94 MB trên đĩa,
-   Postgres ~128 MB / ~325 MB, Chromium ~100 MB (ước lượng) / ~200 MB; tổng ~265 MB tải, ~620 MB trên
-   đĩa, một lần cho mỗi máy. Giữ Postgres nhúng; `init` chờ ~165 MB, Chromium tải ở chế độ nền (9.8).
-3. **Hạ tầng phát hành.** Tên trên npm (tài khoản/scope nào), nơi đặt image renderer (vd. GitHub
-   Container Registry; hiện image chỉ build tại chỗ), CI build và test trên macOS arm64/x64 và Linux
-   x64/arm64 (GitHub Actions có sẵn runner cho cả bốn). Giai đoạn 1 kết thúc bằng một bản phát hành npm,
-   nên cần biết ai sở hữu tài khoản trước khi lên kế hoạch.
+1. **Đăng nhập team:** BrSE/QA ở công ty có sẵn tài khoản GitHub, nên giữ GitHub OAuth cho team. Khách
+   hàng đăng nhập xem spec chưa nằm trong kế hoạch; khi cần thì là việc riêng (mục 3).
+2. **Dung lượng tải lần đầu:** đo trên darwin-arm64: app ~37 MB tải / ~94 MB trên đĩa, Postgres ~128 MB /
+   ~325 MB, Chromium ~100 MB (ước lượng) / ~200 MB; tổng ~265 MB tải, ~620 MB trên đĩa, một lần cho mỗi
+   máy. Giữ Postgres nhúng; `init` chờ ~165 MB, Chromium tải ở chế độ nền (9.8).
+3. **Hạ tầng phát hành:** người dùng đồng ý image renderer đặt trên GitHub Container Registry và CI dùng
+   runner macOS/Linux của GitHub Actions. Tên npm: `screen-spec` (còn trống ngày 2026-11-14), phát hành
+   từ tài khoản npm của người dùng; nên giữ chỗ tên sớm.
