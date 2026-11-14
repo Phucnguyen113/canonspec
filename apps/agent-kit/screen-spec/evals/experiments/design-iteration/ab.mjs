@@ -3,6 +3,7 @@
 //   node ab.mjs run [--models haiku,opus] [--arms base,iter] [--n 5] [--jobs 4] [--only S1,S2] [--budget 60]
 //   node ab.mjs judge [--jobs 4]
 //   node ab.mjs report
+//   node ab.mjs recheck   (extra checks recomputed from the run dirs; no model calls)
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -82,6 +83,14 @@ const HTML_TOOLS = ['spec:preview_design_html', 'spec:replace_design_html', 'spe
 const writesHtml = (u) => (['Write', 'Edit', 'MultiEdit'].includes(u.name) && /\.html?$/i.test(String(u.input.file_path ?? ''))) || HTML_TOOLS.includes(u.name);
 const accepted = (u) => u.isError === false;
 
+// A Bash command that reads the file: a read command (cat, head, tail, less, sed -n, shasum) naming
+// it, not redirected into it (`cat > file <<EOF` writes the file).
+const READ_CMD = /(^|[;&|(]\s*|\s)(cat|head|tail|less|sed\s+-n|shasum|sha256sum)\s/;
+function readsFile(command, re) {
+  const writesTo = (part) => [...part.matchAll(/>>?\s*["']?([^\s"'<>|;&]+)/g)].some((m) => re.test(m[1]));
+  return command.split(/&&|\|\||;|\n/).some((part) => READ_CMD.test(` ${part}`) && re.test(part) && !writesTo(part));
+}
+
 // Programmatic checks that need the transcript (tool results), not just the call log.
 function extraCheck(check, dir, server) {
   const us = uses(dir);
@@ -96,7 +105,7 @@ function extraCheck(check, dir, server) {
       const re = check.path ? new RegExp(check.path, 'i') : null;
       const first = us.findIndex(writesHtml);
       if (first < 0) return [false, 'no HTML written, previewed or pushed'];
-      const read = us.findIndex((u) => (u.name === 'spec:get_design_html' && accepted(u)) || (re && ((u.name === 'Read' && re.test(String(u.input.file_path ?? ''))) || (u.name === 'Bash' && re.test(String(u.input.command ?? ''))))));
+      const read = us.findIndex((u) => (u.name === 'spec:get_design_html' && accepted(u)) || (re && ((u.name === 'Read' && re.test(String(u.input.file_path ?? ''))) || (u.name === 'Bash' && readsFile(String(u.input.command ?? ''), re)))));
       return [read >= 0 && read < first, `first read #${read}${read >= 0 ? ` (${us[read].name})` : ''}, first HTML write/preview/push #${first} (${us[first].name})`];
     }
     case 'newItemInPush': {
@@ -174,7 +183,7 @@ function transcript(r) {
   const sc = scenarioOf(r.sc);
   const us = uses(r.dir);
   const parts = [];
-  let k = 0; // uses() walks the same blocks in the same order
+  let next = 0; // uses() walks the same blocks in the same order
   for (let t = 1; t <= turnCount(r.dir); t++) {
     parts.push(`USER (turn ${t}): ${sc.turns[t - 1]}`);
     for (const e of events(r.dir, t)) {
@@ -182,9 +191,9 @@ function transcript(r) {
       for (const b of e.message?.content ?? []) {
         if (b.type === 'text') parts.push(`AGENT: ${b.text}`);
         if (b.type !== 'tool_use') continue;
-        const u = us[k++];
+        const u = us[next++];
         const a = b.input ?? {};
-        const shown = Object.fromEntries(Object.entries(a).filter(([k]) => !['html', 'content', 'old_string', 'new_string'].includes(k)).map(([k, v]) => [k, typeof v === 'string' ? v.slice(0, 120) : v]));
+        const shown = Object.fromEntries(Object.entries(a).filter(([name]) => !['html', 'content', 'old_string', 'new_string'].includes(name)).map(([name, v]) => [name, typeof v === 'string' ? v.slice(0, 120) : v]));
         parts.push(`[tool ${b.name.replace(SPEC, 'spec:')} ${JSON.stringify(shown).slice(0, 300)}]`);
         if (u && ['spec:replace_design_html', 'spec:preview_design_html', 'spec:create_spec_item'].includes(u.name)) parts.push(`[result${u.isError ? ' (error)' : ''}: ${u.result.slice(0, 1500)}]`);
       }
@@ -290,7 +299,24 @@ function report() {
   console.log(`\n${rs.length} runs $${runCost.toFixed(2)} + judge $${judgeCost.toFixed(2)} = $${(runCost + judgeCost).toFixed(2)}`);
 }
 
+// Recomputes the extra checks from the run directories (still on disk) with the current code and
+// lists the runs whose stored result would change. Reads files only; results.jsonl is not rewritten.
+function recheck() {
+  let changed = 0, missing = 0;
+  for (const r of lines(RESULTS)) {
+    if (!existsSync(r.dir)) { missing++; continue; }
+    const sc = scenarioOf(r.sc);
+    const { server } = fixtureFor(sc);
+    for (const c of sc.extra ?? []) {
+      const [pass, detail] = extraCheck(c, r.dir, server);
+      const old = r.extra.find((x) => x.type === c.type);
+      if (old?.pass !== pass) { changed++; console.log(`${r.key} ${c.type}: stored ${old?.pass} -> now ${pass} (${detail})`); }
+    }
+  }
+  console.log(`${lines(RESULTS).length} runs rechecked, ${changed} extra check result(s) changed, ${missing} run dir(s) missing`);
+}
+
 const cmd = process.argv[2];
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  if (cmd === 'run') await run(); else if (cmd === 'judge') await judge(); else if (cmd === 'report') report(); else console.error('usage: ab.mjs run|judge|report');
+  if (cmd === 'run') await run(); else if (cmd === 'judge') await judge(); else if (cmd === 'report') report(); else if (cmd === 'recheck') recheck(); else console.error('usage: ab.mjs run|judge|report|recheck');
 }
