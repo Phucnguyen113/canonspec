@@ -1,0 +1,382 @@
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import net from 'node:net';
+import pg from 'pg';
+import { homePaths } from '../lib/paths.mjs';
+import { readState, writeState } from '../lib/state.mjs';
+import { ensureSecrets, serverStatus, stopServer } from '../lib/launcher.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const distDir = join(here, '..', 'dist');
+const launcherUrl = pathToFileURL(join(here, '..', 'lib', 'launcher.mjs')).href;
+const pathsUrl = pathToFileURL(join(here, '..', 'lib', 'paths.mjs')).href;
+const VERSION = '0.0.0-launcher-test';
+const needsDist = existsSync(join(distDir, 'build.json'))
+  ? false
+  : 'dist/ is missing: run `pnpm --filter screen-spec build` first';
+
+const tmpPaths = () => homePaths(mkdtempSync(join(tmpdir(), 'ss-launch-')));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// For races: an unref'd timer does not hold the test process open once the race is decided.
+const deadline = (ms, value) => new Promise((r) => setTimeout(() => r(value), ms).unref());
+
+// ---- Launcher processes -----------------------------------------------------------------------
+
+const started = [];
+
+// The launcher runs in its own process (it owns SIGTERM handling). Chromium is stubbed to
+// "failed" through SCREEN_SPEC_SKIP_BROWSER, which ensureChromium honours.
+function spawnLauncher(paths, opts = {}) {
+  const script = `
+    import { runLauncher } from ${JSON.stringify(launcherUrl)};
+    import { homePaths } from ${JSON.stringify(pathsUrl)};
+    const opts = JSON.parse(process.env.LAUNCHER_TEST_OPTS);
+    await runLauncher({ paths: homePaths(process.env.SCREEN_SPEC_HOME), ...opts });
+  `;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
+    env: {
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      SCREEN_SPEC_HOME: paths.home,
+      SCREEN_SPEC_SKIP_BROWSER: '1',
+      // A developer's own settings must never reach the app.
+      DATABASE_URL: 'postgresql://nobody@127.0.0.1:1/not-this-one',
+      LAUNCHER_TEST_OPTS: JSON.stringify({ distDir, version: VERSION, ...opts }),
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (c) => (output += c));
+  child.stderr.on('data', (c) => (output += c));
+  const exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve(code ?? signal)));
+  const handle = { child, paths, exited, output: () => output };
+  started.push(handle);
+  return handle;
+}
+
+function pidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === 'EPERM';
+  }
+}
+
+// Every process a test started goes away, even when the test failed half-way.
+after(async () => {
+  for (const { child, exited, paths } of started) {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGTERM');
+      const code = await Promise.race([exited, deadline(15_000, 'timeout')]);
+      if (code === 'timeout') child.kill('SIGKILL');
+    }
+    const pidFile = join(paths.pgData, 'postmaster.pid');
+    if (existsSync(pidFile)) {
+      const pid = Number(readFileSync(pidFile, 'utf8').split('\n')[0]);
+      if (Number.isInteger(pid) && pidAlive(pid)) process.kill(pid, 'SIGKILL');
+    }
+  }
+});
+
+async function health(port) {
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/__screen-spec/health`, { signal: AbortSignal.timeout(2000) });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+// Resolves with server.json once the launcher's front proxy answers health.
+async function waitUntilServing(handle, timeoutMs = 120_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (handle.child.exitCode !== null) {
+      throw new Error(`launcher exited with ${handle.child.exitCode}:\n${handle.output()}${serverLog(handle.paths)}`);
+    }
+    const state = readState(handle.paths);
+    if (state?.pid && state.port && (await health(state.port))?.version === VERSION) return state;
+    await sleep(250);
+  }
+  throw new Error(`launcher did not serve within ${timeoutMs} ms:\n${handle.output()}${serverLog(handle.paths)}`);
+}
+
+function serverLog(paths) {
+  const file = join(paths.logs, 'server.log');
+  return existsSync(file) ? `\n--- server.log ---\n${readFileSync(file, 'utf8').slice(-4000)}` : '';
+}
+
+async function exitsWithin(handle, ms) {
+  return Promise.race([handle.exited, deadline(ms, 'still running')]);
+}
+
+const portRefused = (port) =>
+  new Promise((resolve) => {
+    const sock = net.connect(port, '127.0.0.1');
+    sock.once('connect', () => { sock.destroy(); resolve(false); });
+    sock.once('error', () => resolve(true));
+  });
+
+// ---- HTTP and MCP helpers -----------------------------------------------------------------------
+
+// Follows redirects by hand (fetch would drop Set-Cookie on the way), collecting cookies.
+async function browse(port, path) {
+  const cookies = new Map();
+  const visited = [];
+  let url = new URL(path, `http://127.0.0.1:${port}`);
+  for (let hop = 0; hop < 10; hop++) {
+    visited.push(url.pathname);
+    const cookie = [...cookies].map(([k, v]) => `${k}=${v}`).join('; ');
+    const res = await fetch(url, { redirect: 'manual', headers: cookie ? { cookie } : {} });
+    for (const line of res.headers.getSetCookie()) {
+      const [pair] = line.split(';');
+      const eq = pair.indexOf('=');
+      cookies.set(pair.slice(0, eq), pair.slice(eq + 1));
+    }
+    const location = res.headers.get('location');
+    if (res.status >= 300 && res.status < 400 && location) {
+      url = new URL(location, url);
+      continue;
+    }
+    return { status: res.status, body: await res.text(), cookies, visited };
+  }
+  throw new Error(`too many redirects: ${visited.join(' -> ')}`);
+}
+
+async function mcpPost(port, key, message, sessionId) {
+  const res = await fetch(`http://127.0.0.1:${port}/api/mcp`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${key}`,
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      ...(sessionId ? { 'mcp-session-id': sessionId } : {}),
+    },
+    body: JSON.stringify(message),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`MCP ${message.method} -> ${res.status}: ${text}`);
+  const session = res.headers.get('mcp-session-id') ?? sessionId;
+  if (!text) return { session };
+  const payloads = res.headers.get('content-type')?.includes('text/event-stream')
+    ? text.split('\n').filter((l) => l.startsWith('data:')).map((l) => JSON.parse(l.slice(5)))
+    : [JSON.parse(text)];
+  return { session, body: payloads.find((p) => p.id === message.id) };
+}
+
+// initialize -> notifications/initialized -> the call, as an MCP client does.
+async function mcpCall(port, key, method, params) {
+  const init = await mcpPost(port, key, {
+    jsonrpc: '2.0', id: 1, method: 'initialize',
+    params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'launcher-test', version: '0' } },
+  });
+  assert.ok(init.body?.result, `initialize failed: ${JSON.stringify(init.body)}`);
+  await mcpPost(port, key, { jsonrpc: '2.0', method: 'notifications/initialized' }, init.session);
+  const { body } = await mcpPost(port, key, { jsonrpc: '2.0', id: 2, method, params }, init.session);
+  assert.ok(body?.result, `${method} failed: ${JSON.stringify(body)}`);
+  return body.result;
+}
+
+// ---- Secrets (no dist needed) ------------------------------------------------------------------
+
+test('generates the secrets once and keeps them across restarts', () => {
+  const paths = tmpPaths();
+  const first = ensureSecrets(paths);
+  assert.match(first.key, /^xfs_[A-Za-z0-9_-]{43}$/);
+  for (const name of ['nextauthSecret', 'figmaKey', 'actionsKey']) {
+    assert.equal(Buffer.from(first[name], 'base64').length, 32, name);
+    assert.equal(first[name].length, 44, name);
+  }
+  assert.equal(statSync(paths.stateFile).mode & 0o777, 0o600);
+  writeState(paths, { figmaKey: 'kept-as-is' });
+  const second = ensureSecrets(paths);
+  assert.equal(second.key, first.key);
+  assert.equal(second.actionsKey, first.actionsKey);
+  assert.equal(second.figmaKey, 'kept-as-is');
+});
+
+test('refuses to touch an unreadable server.json', () => {
+  const paths = tmpPaths();
+  writeFileSync(paths.stateFile, '{ not json');
+  assert.throws(() => ensureSecrets(paths), /server\.json/);
+  assert.equal(readFileSync(paths.stateFile, 'utf8'), '{ not json');
+});
+
+test('the launcher stops on an unreadable server.json and leaves it as it was', async () => {
+  const paths = tmpPaths();
+  writeFileSync(paths.stateFile, '{ not json');
+  const launcher = spawnLauncher(paths, { preferredPort: 0 });
+  assert.equal(await exitsWithin(launcher, 10_000), 1);
+  assert.match(launcher.output(), /server\.json is not readable JSON/);
+  assert.equal(readFileSync(paths.stateFile, 'utf8'), '{ not json');
+  assert.equal(existsSync(paths.lockFile), false);
+});
+
+// ---- The real launcher against dist/ -------------------------------------------------------------
+
+test('starts, serves the sign-in redirect and MCP, then stops on SIGTERM', { skip: needsDist }, async () => {
+  const paths = tmpPaths();
+  const preferredPort = await new Promise((resolve) => {
+    const s = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = s.address();
+      s.close(() => resolve(port));
+    });
+  });
+  const launcher = spawnLauncher(paths, { preferredPort });
+  const state = await waitUntilServing(launcher);
+  assert.equal(state.port, preferredPort);
+  assert.equal(state.version, VERSION);
+  assert.equal(state.pid, launcher.child.pid);
+  assert.ok(state.pgPort);
+
+  // The local sign-in route checks Host against NEXTAUTH_URL behind the real proxy.
+  const page = await browse(state.port, '/vi');
+  assert.ok(page.visited.includes('/api/local-session'), `visited ${page.visited.join(' -> ')}`);
+  assert.ok(page.cookies.get('next-auth.session-token'), `cookies: ${[...page.cookies.keys()]}`);
+  // A full page render signed in: Next runs without the build's stripped Server Actions key.
+  assert.equal(page.status, 200, page.body.slice(0, 500));
+  assert.match(page.body, /<html/i);
+
+  const { tools } = await mcpCall(state.port, state.key, 'tools/list', {});
+  assert.ok(tools.some((t) => t.name === 'list_projects'), tools.map((t) => t.name).join(','));
+
+  launcher.child.kill('SIGTERM');
+  assert.equal(await exitsWithin(launcher, 20_000), 0, launcher.output());
+  assert.equal(existsSync(paths.lockFile), false);
+  assert.equal(existsSync(join(paths.pgData, 'postmaster.pid')), false);
+  const after = readState(paths);
+  assert.equal(after.pid, undefined);
+  assert.equal(after.key, state.key);
+  assert.ok(await portRefused(state.port));
+});
+
+test('falls back to a free port when 3911 is taken', { skip: needsDist }, async () => {
+  const blocker = net.createServer();
+  await new Promise((resolve) => {
+    blocker.once('error', resolve); // already taken by something else: just as good
+    blocker.listen(3911, '127.0.0.1', resolve);
+  });
+  try {
+    const paths = tmpPaths();
+    const launcher = spawnLauncher(paths);
+    const state = await waitUntilServing(launcher);
+    assert.notEqual(state.port, 3911);
+    assert.equal((await health(state.port))?.version, VERSION);
+    launcher.child.kill('SIGTERM');
+    assert.equal(await exitsWithin(launcher, 20_000), 0, launcher.output());
+  } finally {
+    blocker.close();
+  }
+});
+
+test('stops itself after the idle timeout', { skip: needsDist }, async () => {
+  const paths = tmpPaths();
+  const launcher = spawnLauncher(paths, { idleMs: 2000, preferredPort: 0 });
+  const state = await waitUntilServing(launcher);
+  assert.equal(await exitsWithin(launcher, 30_000), 0, launcher.output());
+  assert.equal(existsSync(paths.lockFile), false);
+  assert.equal(readState(paths).pid, undefined);
+  assert.ok(await portRefused(state.port));
+});
+
+test('a second launcher exits while the first runs', { skip: needsDist }, async () => {
+  const paths = tmpPaths();
+  const first = spawnLauncher(paths, { preferredPort: 0 });
+  const state = await waitUntilServing(first);
+  const second = spawnLauncher(paths, { preferredPort: 0 });
+  assert.equal(await exitsWithin(second, 10_000), 0, second.output());
+  assert.equal(readState(paths).pid, first.child.pid);
+  assert.equal((await health(state.port))?.version, VERSION);
+  first.child.kill('SIGTERM');
+  assert.equal(await exitsWithin(first, 20_000), 0, first.output());
+});
+
+test('MCP create_project via the bridge key is attributed to the local admin', { skip: needsDist }, async () => {
+  const paths = tmpPaths();
+  const launcher = spawnLauncher(paths, { preferredPort: 0 });
+  const state = await waitUntilServing(launcher);
+  const result = await mcpCall(state.port, state.key, 'tools/call', {
+    name: 'create_project', arguments: { name: 'Launcher test project' },
+  });
+  assert.ok(!result.isError, JSON.stringify(result));
+  const { projectId } = result.structuredContent;
+
+  const db = new pg.Client({ connectionString: `postgresql://screenspec:screenspec@127.0.0.1:${state.pgPort}/screenspec` });
+  await db.connect();
+  try {
+    const { rows } = await db.query(
+      `SELECT u.id, u.role, u.name FROM "ProjectMemberGrant" g JOIN "User" u ON u.id = g."userId" WHERE g."projectId" = $1`,
+      [projectId],
+    );
+    assert.deepEqual(rows, [{ id: 'local-user', role: 'admin', name: 'Local' }]);
+  } finally {
+    await db.end();
+  }
+  launcher.child.kill('SIGTERM');
+  assert.equal(await exitsWithin(launcher, 20_000), 0, launcher.output());
+});
+
+test('restarts cleanly after the launcher was killed with SIGKILL', { skip: needsDist }, async () => {
+  const paths = tmpPaths();
+  const first = spawnLauncher(paths, { preferredPort: 0 });
+  await waitUntilServing(first);
+  const postmaster = Number(readFileSync(join(paths.pgData, 'postmaster.pid'), 'utf8').split('\n')[0]);
+  first.child.kill('SIGKILL');
+  await first.exited;
+  assert.ok(pidAlive(postmaster), 'a SIGKILLed launcher leaves its Postgres running');
+
+  const second = spawnLauncher(paths, { preferredPort: 0 });
+  const state = await waitUntilServing(second);
+  assert.equal(state.pid, second.child.pid);
+  assert.equal(pidAlive(postmaster), false);
+  second.child.kill('SIGTERM');
+  assert.equal(await exitsWithin(second, 20_000), 0, second.output());
+});
+
+// The environment a process started with: /proc on Linux, `ps eww` on macOS (Next renames its
+// own process title, which hides it from ps, so this reads the realtime child).
+function startEnvNames(pid) {
+  if (process.platform === 'linux') {
+    return readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').filter(Boolean).map((kv) => kv.split('=')[0]);
+  }
+  const out = execFileSync('ps', ['eww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8' });
+  return out.split(' ').filter((w) => /^[A-Z_][A-Z0-9_]*=/.test(w)).map((kv) => kv.split('=')[0]);
+}
+
+test('children get only the variables the launcher sets', { skip: needsDist }, async () => {
+  const paths = tmpPaths();
+  const launcher = spawnLauncher(paths, { preferredPort: 0 });
+  await waitUntilServing(launcher);
+  const ps = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,command='], { encoding: 'utf8' });
+  const realtime = ps.split('\n').map((l) => l.trim().split(/\s+/)).find(
+    ([, ppid, ...cmd]) => Number(ppid) === launcher.child.pid && cmd.join(' ').includes('realtime.mjs'),
+  );
+  assert.ok(realtime, ps);
+  const names = startEnvNames(Number(realtime[0])).filter((n) => !n.startsWith('NODE_CHANNEL_'));
+  assert.deepEqual(names.sort(), [
+    'DATABASE_URL', 'FIGMA_PLUGIN_BUILD_ORIGIN', 'FIGMA_PLUGIN_DIST_DIR', 'FIGMA_TOKEN_ENCRYPTION_KEY', 'HOME',
+    'HOSTNAME', 'NEXTAUTH_SECRET', 'NEXTAUTH_URL', 'NODE_ENV', 'PATH', 'REALTIME_PORT', 'RENDERER_STATUS_FILE',
+    'RENDERER_WS_URL', 'SCREEN_SPEC_LOCAL', 'UPLOADS_DIR',
+  ]);
+  launcher.child.kill('SIGTERM');
+  assert.equal(await exitsWithin(launcher, 20_000), 0, launcher.output());
+});
+
+test('serverStatus reports the running server and stopServer stops it', { skip: needsDist }, async () => {
+  const paths = tmpPaths();
+  assert.deepEqual(await serverStatus(paths), { running: false });
+  assert.equal(await stopServer(paths), false);
+  const launcher = spawnLauncher(paths, { preferredPort: 0 });
+  const state = await waitUntilServing(launcher);
+  assert.deepEqual(await serverStatus(paths), { running: true, port: state.port, version: VERSION, renderer: 'failed' });
+  assert.equal(await stopServer(paths), true);
+  assert.equal(existsSync(paths.lockFile), false);
+  assert.equal(await exitsWithin(launcher, 5_000), 0, launcher.output());
+  assert.deepEqual(await serverStatus(paths), { running: false });
+});

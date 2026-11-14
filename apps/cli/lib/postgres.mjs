@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, rmSync, mkdirSync, appendFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, readlinkSync, realpathSync, rmSync, mkdirSync, appendFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import EmbeddedPostgres from 'embedded-postgres';
@@ -34,6 +35,43 @@ function removeStalePidFile(pgData) {
   if (!existsSync(file)) return;
   const pid = Number(readFileSync(file, 'utf8').split('\n')[0]);
   if (!Number.isInteger(pid) || !isAlive(pid)) rmSync(file, { force: true });
+}
+
+// A postmaster runs with its data directory as working directory.
+function processCwd(pid) {
+  try {
+    if (process.platform === 'linux') return realpathSync(readlinkSync(`/proc/${pid}/cwd`));
+    const out = execFileSync('lsof', ['-a', '-p', String(pid), '-d', 'cwd', '-Fn'], { encoding: 'utf8' });
+    const line = out.split('\n').find((l) => l.startsWith('n'));
+    return line ? realpathSync(line.slice(1)) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A launcher killed with SIGKILL leaves its postmaster running, and that postmaster's
+ * postmaster.pid blocks every later start. Only call this while holding the launcher lock: then
+ * a live postmaster serving this data directory belongs to no one and is shut down (fast
+ * shutdown, SIGKILL after 15 s). A pid that is not a postmaster in this data directory, such as
+ * one the OS reused after a reboot, is left alone.
+ */
+export async function stopOrphanedPostgres(paths) {
+  const file = join(paths.pgData, 'postmaster.pid');
+  if (!existsSync(file)) return false;
+  const pid = Number(readFileSync(file, 'utf8').split('\n')[0]);
+  if (!Number.isInteger(pid) || pid <= 0 || !isAlive(pid)) return false;
+  if (processCwd(pid) !== realpathSync(paths.pgData)) return false;
+  process.kill(pid, 'SIGINT');
+  const deadline = Date.now() + 15_000;
+  while (isAlive(pid)) {
+    if (Date.now() > deadline) {
+      process.kill(pid, 'SIGKILL');
+      break;
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return true;
 }
 
 async function ensureDatabase(port) {

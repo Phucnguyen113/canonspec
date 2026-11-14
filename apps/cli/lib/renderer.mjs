@@ -83,11 +83,12 @@ export async function ensureChromium(paths, { install = defaultInstall, env = pr
   }
 }
 
-/** Spawns the renderer on 127.0.0.1:<port>; resolves once it is listening. */
-export async function startRenderer(paths, rendererDir, { port }) {
+/** Spawns the renderer on 127.0.0.1:<port> with `env` (plus PLAYWRIGHT_BROWSERS_PATH); resolves
+ * once it is listening. */
+export async function startRenderer(paths, rendererDir, { port, env = process.env }) {
   const log = appendLog(paths);
   const child = spawn(process.execPath, [CHILD, rendererDir, String(port)], {
-    env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: paths.browsers },
+    env: { ...env, PLAYWRIGHT_BROWSERS_PATH: paths.browsers },
     stdio: ['ignore', log, log, 'ipc'],
   });
   closeSync(log);
