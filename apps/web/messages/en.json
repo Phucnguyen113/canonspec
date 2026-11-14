@@ -216,6 +216,7 @@
     "removeLanguage": "Remove language",
     "discardChanges": "Discard changes",
     "languagesSaved": "Languages saved",
+    "agentConfirmSaved": "Agent anchor confirmation setting saved.",
     "agentConfirmTitle": "Agent settings",
     "agentConfirmLabel": "Let agents confirm anchors after a review",
     "agentConfirmHint": "An agent confirms only after a fresh-context reviewer has read the design and the spec; those items carry an \"Agent-confirmed\" label for people to check. Off: only people confirm anchors."

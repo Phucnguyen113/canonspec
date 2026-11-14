@@ -27,7 +27,7 @@ export function ProjectAgentSettings({ projectId, initial }: { projectId: string
       return;
     }
     setAllow(result.data.allowAgentAnchorConfirm);
-    toast(t('languagesSaved'));
+    toast(t('agentConfirmSaved'));
   }
 
   return (
