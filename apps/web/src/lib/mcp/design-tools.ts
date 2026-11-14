@@ -16,7 +16,7 @@ import { htmlDesignConfig } from '@/lib/design-ingest/html/config';
 import { createDesignsFromHtml } from '@/lib/design-ingest/html/create';
 import { previewCreateFromHtml, replaceDesignsFromHtml, type RenderedPreview, type ReplaceHtmlDesignsResult } from '@/lib/design-ingest/html/replace';
 import { readDesignHtml } from '@/lib/design-ingest/html/read-source';
-import { ingestErrorMessage } from '@/lib/design-ingest/html/ingest-messages';
+import { hasFixedMessage, ingestErrorMessage, rendererDownloadReason } from '@/lib/design-ingest/html/ingest-messages';
 import {
   HTML_LABEL_MAX,
   HTML_MAX_BYTES,
@@ -100,7 +100,7 @@ async function gateHtmlInput(actor: SessionUser, input: CreateDesignFromHtmlInpu
 }
 
 /** The sentence an agent can act on for a typed refusal from the core. */
-async function ingestRefusal(error: IngestError, screenId: string): Promise<{ message: string; reasons: string[] }> {
+export async function ingestRefusal(error: IngestError, screenId: string): Promise<{ message: string; reasons: string[] }> {
   const message = ingestErrorMessage(error);
   if (error.code === 'replace_no_match') {
     const existing = await prisma.design.findMany({ where: { screenId, source: 'html' }, select: { id: true, label: true }, orderBy: [{ order: 'asc' }, { id: 'asc' }] });
@@ -118,7 +118,8 @@ async function ingestRefusal(error: IngestError, screenId: string): Promise<{ me
     const full = `${message} Read the screen again with get_screen_spec and get_design_html before retrying; the new HTML is already saved.`;
     return { message: full, reasons: [full] };
   }
-  const details = message === error.message ? (error.details ?? []) : [];
+  // Details (the renderer's own error text) stay in the server log whenever the code has a fixed message or the download status replaced it.
+  const details = hasFixedMessage(error.code) || rendererDownloadReason(error) ? [] : (error.details ?? []);
   return { message: details.length > 0 ? `${message}\n${details.map((d) => `- ${d}`).join('\n')}` : message, reasons: [message, ...details] };
 }
 

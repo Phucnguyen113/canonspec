@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readRendererStatus } from '@/lib/design-ingest/html/config';
 import { IngestError } from '@/lib/design-ingest/errors';
 import { ingestErrorMessage, shownMessage } from '@/lib/design-ingest/html/ingest-messages';
+import { ingestRefusal } from '@/lib/mcp/design-tools';
 import { errorResponse } from '@/lib/design-ingest/web-route';
 import { uploadErrorText } from '@/lib/design-upload-client';
 import { renderHtmlSections } from '@/lib/design-ingest/html/render';
@@ -128,5 +129,24 @@ describe('what callers show for an unreachable renderer', () => {
     expect(await uiText()).toBe('UI-DOWNLOADING');
     status('failed\n');
     expect(await uiText()).toBe('UI-FAILED');
+  });
+});
+
+describe('MCP tool refusal for a renderer that is downloading', () => {
+  const DETAIL = 'browserType.connect: connect ECONNREFUSED 127.0.0.1:39999';
+  it('keeps the connect error out of the tool result and the audit reasons', async () => {
+    status('downloading\n');
+    let error: IngestError | undefined;
+    try {
+      await renderHtmlSections('<p>x</p>', [{ index: null, label: 'A', width: 800 }], { wsUrl: UNREACHABLE });
+    } catch (e) {
+      error = e as IngestError;
+    }
+    const withDetail = new IngestError('renderer_unavailable', error!.message, [DETAIL]);
+    const { message, reasons } = await ingestRefusal(withDetail, 'screen-1');
+    expect(message).toContain('still downloading');
+    expect(message).not.toContain(DETAIL);
+    expect(reasons.join('\n')).toContain('still downloading');
+    expect(reasons.join('\n')).not.toContain(DETAIL);
   });
 });
