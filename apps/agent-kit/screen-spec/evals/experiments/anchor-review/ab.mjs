@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Anchor review A/B: does the review-then-confirm step (spec-design §6) confirm the right anchors and
-// only those? Arms: base (skills before the change, fcf4c2e) and review (the working tree).
-//   node ab.mjs run [--models opus,haiku] [--arms base,review] [--n R1=5,...|5] [--jobs 5] [--only R1,R2] [--dry]
+// only those? Arms: base (skills before the change, fcf4c2e), review (§6 as first written: the built
+// kit with the calibrated bullet reverted) and review-calibrated (the built kit, adopted 2026-11-14).
+//   node ab.mjs run [--models opus,haiku] [--arms base,review,review-calibrated] [--n R1=5,...|5] [--jobs 5] [--only R1,R2] [--budget 55] [--dry]
 //   node ab.mjs judge [--jobs 6] [--dry]
 //   node ab.mjs report [--dry]
 // --dry writes to dry-results.jsonl / dry-verdicts.jsonl, which the real report never reads.
