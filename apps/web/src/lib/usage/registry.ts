@@ -141,6 +141,7 @@ export const ACTION_NAMES = [
   'deleteSpecItem',
   'confirmAnchor',
   'bulkConfirmAnchors',
+  'acknowledgeAgentAnchors',
   'bulkSetSpecItemStatus',
   'reAnchorSpecItem',
   'unanchorSpecItem',

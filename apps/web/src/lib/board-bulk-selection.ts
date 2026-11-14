@@ -18,6 +18,7 @@ export interface BulkSelectableItem {
   status: string;
   specScope: string;
   anchorStatus: string;
+  anchorConfirmedVia?: string | null;
 }
 
 type ItemLookup = Pick<Map<string, BulkSelectableItem>, 'get'>;
@@ -44,6 +45,13 @@ function resolve(selectedIds: Iterable<string>, itemsById: ItemLookup): BulkSele
 export function idsForAnchorConfirm(selectedIds: Iterable<string>, itemsById: ItemLookup): string[] {
   return resolve(selectedIds, itemsById)
     .filter((item) => item.specScope !== 'screen' && item.anchorStatus === 'suggested')
+    .map((item) => item.id);
+}
+
+/** Rows an acknowledge press would clear: selected, anchor confirmed, and confirmed by an agent. */
+export function idsForAgentAck(selectedIds: Iterable<string>, itemsById: ItemLookup): string[] {
+  return resolve(selectedIds, itemsById)
+    .filter((item) => item.anchorStatus === 'confirmed' && item.anchorConfirmedVia === 'agent')
     .map((item) => item.id);
 }
 

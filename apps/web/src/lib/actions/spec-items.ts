@@ -5,6 +5,7 @@ import { authorize, tryAuthorize } from '@/lib/project-access';
 import type { NodeDTO, NodeStatus } from '@/lib/node-dto';
 import type { BBoxPercent, ItemType, SpecScope, LocMap } from '@screen-spec/shared';
 import {
+  acknowledgeAgentAnchorsCore,
   bulkConfirmAnchorsCore,
   bulkSetSpecItemStatusCore,
   confirmAnchorCore,
@@ -101,6 +102,23 @@ export const bulkConfirmAnchors = withUsage('bulkConfirmAnchors', async (screenI
     return result;
   } catch (err) {
     return { success: false, error: classifySpecWriteError(err, 'bulkConfirmAnchors') };
+  }
+});
+
+/**
+ * Marks agent-confirmed anchors as checked by a person (anchorConfirmedVia 'agent' -> 'human'),
+ * keeping the reviewer's note. Editor-only: a reviewer role must not clear the flag that exists
+ * to make a human look.
+ */
+export const acknowledgeAgentAnchors = withUsage('acknowledgeAgentAnchors', async (screenId: string, nodeIds: string[]): Promise<ActionResult<NodeDTO[]>> => {
+  try {
+    const { user: actor } = await authorize({ screenId }, ['editor']);
+    const result = await acknowledgeAgentAnchorsCore(actor, screenId, nodeIds);
+    if (!result.success) return result;
+    revalidatePath('/', 'layout');
+    return result;
+  } catch (err) {
+    return { success: false, error: classifySpecWriteError(err, 'acknowledgeAgentAnchors') };
   }
 });
 

@@ -28,6 +28,7 @@ import {
   type PickTarget,
 } from '@screen-spec/shared';
 import {
+  acknowledgeAgentAnchors,
   bulkConfirmAnchors,
   bulkSetSpecItemStatus,
   confirmAnchor,
@@ -39,7 +40,7 @@ import {
   type ReAnchorInput,
 } from '@/lib/actions/spec-items';
 import { linkPlainRuleCodes, saveSpecDetail } from '@/lib/actions/spec-detail';
-import { idsForAnchorConfirm, idsForStatusChange } from '@/lib/board-bulk-selection';
+import { idsForAgentAck, idsForAnchorConfirm, idsForStatusChange } from '@/lib/board-bulk-selection';
 import { createSection } from '@/lib/actions/sections';
 import type { NodeDTO, NodeStatus, SectionDTO, SpecDetailDTO } from '@/lib/node-dto';
 import type { CandidateDTO } from '@/lib/candidate-dto';
@@ -104,6 +105,10 @@ export type Labels = Record<
   | 'selectAllLabel'
   | 'clearSelectionLabel'
   | 'bulkConfirmAnchorsButton'
+  | 'agentConfirmedTag'
+  | 'agentReviewNoteTitle'
+  | 'acknowledgeButton'
+  | 'bulkAcknowledgeButton'
   | 'bulkSetStatusApply'
   | 'convertConfirmTitle'
   | 'convertToLogicConfirmBody'
@@ -326,6 +331,8 @@ export function AuthoringBoard({
   // Bulk reclassification. Kept in its own state and cleared on any anchoring action so it
   // can never entangle with the click-to-anchor chain above.
   const [selectedForScope, setSelectedForScope] = useState<Set<string>>(new Set());
+  // Rows whose agent review note is open (the agent-confirmed tag toggles it).
+  const [openAgentNotes, setOpenAgentNotes] = useState<Set<string>>(new Set());
   // A refresh (realtime event, or an action's revalidatePath) brings new server props; adopt them,
   // during render like the selection reset below. The open spec form is not affected: it renders
   // from `opened`, so a draft survives fresh data (even the item's deletion, see `openItem`).
@@ -848,6 +855,7 @@ export function AuthoringBoard({
   // and tested there -- the counting is the part of these controls most likely to be subtly wrong,
   // and it is the part this component cannot exercise on its own.
   const anchorConfirmIds = idsForAnchorConfirm(selectedForScope, itemsById);
+  const agentAckIds = idsForAgentAck(selectedForScope, itemsById);
   const statusChangeIds = idsForStatusChange(selectedForScope, itemsById, bulkStatus);
 
   async function applyBulkConfirmAnchors() {
@@ -863,6 +871,20 @@ export function AuthoringBoard({
     const byId = new Map(result.data.map((n) => [n.id, n]));
     setItems((prev) => prev.map((it) => byId.get(it.id) ?? it));
     setSelectedForScope(new Set());
+  }
+
+  async function acknowledgeAgent(ids: string[]) {
+    if (ids.length === 0) return;
+    setScopeBusy(true);
+    const result = await acknowledgeAgentAnchors(screenId, ids);
+    setScopeBusy(false);
+    if (!result.success) {
+      setNotice(result.error);
+      return;
+    }
+    const byId = new Map(result.data.map((n) => [n.id, n]));
+    setItems((prev) => prev.map((it) => byId.get(it.id) ?? it));
+    setSelectedForScope((prev) => new Set([...prev].filter((id) => !byId.has(id))));
   }
 
   async function applyBulkStatus() {
@@ -1328,6 +1350,16 @@ export function AuthoringBoard({
     // conflation this whole change exists to remove.
     const presence = presenceFor(it.id);
     const outline = presenceOutline(presence);
+    // Only a Ready row can carry the flag. The tag toggles the reviewer's note; "Checked" needs
+    // edit rights and a design, like the other anchor actions.
+    const agentConfirmed = it.specScope !== 'screen' && it.anchorStatus === 'confirmed' && it.anchorConfirmedVia === 'agent';
+    const agentNoteOpen = agentConfirmed && openAgentNotes.has(it.id);
+    const toggleAgentNote = () =>
+      setOpenAgentNotes((prev) => {
+        const next = new Set(prev);
+        if (!next.delete(it.id)) next.add(it.id);
+        return next;
+      });
     const statusTag =
       it.specScope === 'screen'
         ? { cls: 'tag-neutral', text: labels.scopeLogicTag }
@@ -1342,7 +1374,7 @@ export function AuthoringBoard({
       <li
         key={it.id}
         data-item-id={it.id}
-        className={`flex items-center gap-2 px-2 py-1.5 transition-colors duration-150 ${
+        className={`flex items-center gap-2 px-2 py-1.5 transition-colors duration-150 ${agentNoteOpen ? 'flex-wrap' : ''} ${
           it.id === selectedItemId || it.id === anchoringItemId ? 'bg-accent-soft' : ''
         }`}
         // Someone else on this row: a hairline in their colour when selected, thicker while editing.
@@ -1380,6 +1412,27 @@ export function AuthoringBoard({
           </span>
           <span className="tag tag-neutral shrink-0">{it.itemType}</span>
           <span className={`tag ${statusTag.cls} shrink-0`}>{statusTag.text}</span>
+          {agentConfirmed && (
+            <span
+              role="button"
+              tabIndex={0}
+              aria-expanded={agentNoteOpen}
+              data-testid="agent-confirmed-tag"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleAgentNote();
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                e.preventDefault();
+                e.stopPropagation();
+                toggleAgentNote();
+              }}
+              className="tag tag-warning shrink-0 cursor-pointer"
+            >
+              {labels.agentConfirmedTag}
+            </span>
+          )}
           {!completeness.isWritten ? (
             <span className="tag tag-warning shrink-0">{labels.notWrittenHint}</span>
           ) : untranslated.length > 0 ? (
@@ -1403,6 +1456,16 @@ export function AuthoringBoard({
             {designLabelById.get(it.designId) ?? it.designId}
           </Link>
         )}
+        {agentConfirmed && canMutate && design && (
+          <button
+            type="button"
+            disabled={scopeBusy}
+            onClick={() => void acknowledgeAgent([it.id])}
+            className="btn btn-sm btn-outline shrink-0"
+          >
+            {labels.acknowledgeButton}
+          </button>
+        )}
         {extraActions}
         {/* Behind the row menu and a confirmation: a red Delete on every one of 40-odd rows was
             both the loudest thing in the list and one stray click from losing a written spec. */}
@@ -1417,6 +1480,12 @@ export function AuthoringBoard({
               },
             ]}
           />
+        )}
+        {agentNoteOpen && (
+          <div className="basis-full rounded-xs bg-surface-2 px-2 py-1.5 text-xs" data-testid="agent-review-note">
+            <p className="font-medium text-ink-muted">{labels.agentReviewNoteTitle}</p>
+            <p className="whitespace-pre-wrap text-ink">{it.anchorReviewNote || '—'}</p>
+          </div>
         )}
       </li>
     );
@@ -1826,6 +1895,18 @@ export function AuthoringBoard({
                 <p className="sticky top-0 bg-surface px-2 py-1 text-xs font-medium text-ink-muted">
                   {labels.groupReadyLabel} <span className="tabular-nums">({readyItems.length})</span>
                 </p>
+                {canMutate && design && agentAckIds.length > 0 && (
+                  <div className="flex items-center gap-1 px-2 py-1">
+                    <button
+                      type="button"
+                      disabled={scopeBusy}
+                      onClick={() => void acknowledgeAgent(agentAckIds)}
+                      className="btn btn-sm btn-primary"
+                    >
+                      {formatMessage(labels.bulkAcknowledgeButton, { count: agentAckIds.length })}
+                    </button>
+                  </div>
+                )}
                 {readyItems.length > 0 && (
                   <ul className="divide-y divide-line">
                     {readyItems.map((it) => renderItemRow(it, undefined, { selectable: true }))}

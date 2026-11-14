@@ -57,6 +57,10 @@ export interface NodeDTO {
   // Optimistic-concurrency token for spec content: bumped on every content write, echoed back by
   // the editor as `expectedContentVersion` (SPEC_CONFLICT on mismatch).
   contentVersion: number;
+  // Who confirmed the anchor: 'agent' rows are flagged on the board until a human acknowledges
+  // them; anchorReviewNote is the reviewing agent's free-text note (kept after acknowledgement).
+  anchorConfirmedVia: 'human' | 'agent' | null;
+  anchorReviewNote: string | null;
 }
 
 export interface SectionDTO {
@@ -106,6 +110,8 @@ export function toNodeDTO(node: {
   anchorStatus: string;
   specScope: string;
   contentVersion: number;
+  anchorConfirmedVia: string | null;
+  anchorReviewNote: string | null;
 }): NodeDTO {
   return {
     id: node.id,
@@ -128,6 +134,8 @@ export function toNodeDTO(node: {
     anchorStatus: node.anchorStatus,
     specScope: node.specScope,
     contentVersion: node.contentVersion,
+    anchorConfirmedVia: node.anchorConfirmedVia === 'agent' ? 'agent' : node.anchorConfirmedVia === 'human' ? 'human' : null,
+    anchorReviewNote: node.anchorReviewNote,
   };
 }
 

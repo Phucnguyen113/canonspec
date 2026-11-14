@@ -4,10 +4,10 @@
 // work the server will refuse; an under-count quietly leaves rows behind while the button still
 // reads as if it handled the selection.
 import { describe, expect, it } from 'vitest';
-import { idsForAnchorConfirm, idsForStatusChange, type BulkSelectableItem } from '@/lib/board-bulk-selection';
+import { idsForAgentAck, idsForAnchorConfirm, idsForStatusChange, type BulkSelectableItem } from '@/lib/board-bulk-selection';
 
 function item(id: string, overrides: Partial<BulkSelectableItem> = {}): BulkSelectableItem {
-  return { id, status: 'draft', specScope: 'node', anchorStatus: 'none', ...overrides };
+  return { id, status: 'draft', specScope: 'node', anchorStatus: 'none', anchorConfirmedVia: null, ...overrides };
 }
 
 function lookup(...items: BulkSelectableItem[]) {
@@ -51,6 +51,19 @@ describe('idsForAnchorConfirm', () => {
       item('z', { anchorStatus: 'suggested' }),
     );
     expect(idsForAnchorConfirm(['z', 'x', 'y'], items)).toEqual(['z', 'x', 'y']);
+  });
+});
+
+describe('idsForAgentAck', () => {
+  it('keeps only selected agent-confirmed ready items', () => {
+    const items = lookup(
+      item('a', { anchorStatus: 'confirmed', anchorConfirmedVia: 'agent' }),
+      item('b', { anchorStatus: 'confirmed', anchorConfirmedVia: 'human' }),
+      item('c', { anchorStatus: 'confirmed', anchorConfirmedVia: null }),
+      item('d', { anchorStatus: 'suggested', anchorConfirmedVia: 'agent' }),
+      item('e', { anchorStatus: 'confirmed', anchorConfirmedVia: 'agent' }),
+    );
+    expect(idsForAgentAck(['d', 'a', 'b', 'c', 'gone'], items)).toEqual(['a']);
   });
 });
 
