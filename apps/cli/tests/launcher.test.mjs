@@ -10,7 +10,8 @@ import net from 'node:net';
 import pg from 'pg';
 import { homePaths } from '../lib/paths.mjs';
 import { processIdentity, readState, writeState } from '../lib/state.mjs';
-import { ensureSecrets, serverStatus, stopServer } from '../lib/launcher.mjs';
+import { ensureSecrets } from '../lib/launcher.mjs';
+import { serverStatus, stopServer } from '../lib/server-control.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const distDir = join(here, '..', 'dist');
@@ -185,6 +186,14 @@ async function mcpCall(port, key, method, params) {
 }
 
 // ---- Secrets (no dist needed) ------------------------------------------------------------------
+
+// The database stack loads when a launcher runs, not on import: embedded-postgres's exit-hook
+// takes over SIGINT/SIGTERM/beforeExit in any process that imports it.
+test('importing the launcher module loads no database stack', () => {
+  const probe = join(here, 'fixtures', 'import-probe.mjs');
+  const report = JSON.parse(execFileSync(process.execPath, [probe, join(here, '..', 'lib', 'launcher.mjs')], { encoding: 'utf8' }));
+  assert.deepEqual(report, { heavy: [], listeners: { SIGINT: 0, SIGTERM: 0, beforeExit: 0, exit: 0 } });
+});
 
 test('generates the secrets once and keeps them across restarts', () => {
   const paths = tmpPaths();

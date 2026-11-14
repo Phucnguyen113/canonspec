@@ -6,7 +6,7 @@ import { closeSync, mkdirSync, openSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { serverStatus, stopServer } from './launcher.mjs';
+import { serverStatus, stopServer } from './server-control.mjs';
 import { liveLockHolder, readState } from './state.mjs';
 
 const LOOPBACK = '127.0.0.1';

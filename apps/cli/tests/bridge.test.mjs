@@ -1,6 +1,6 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
@@ -9,7 +9,7 @@ import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { homePaths } from '../lib/paths.mjs';
 import { readState, writeState } from '../lib/state.mjs';
-import { serverStatus } from '../lib/launcher.mjs';
+import { serverStatus } from '../lib/server-control.mjs';
 import { ensureServer, runBridge } from '../lib/bridge.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -314,4 +314,12 @@ test('ensureServer returns the port and key of a running server of the same vers
     key: readState(paths).key,
     pid: readState(paths).pid,
   });
+});
+
+// `screen-spec mcp` runs this module for as long as the harness session lasts: it must not load
+// the database stack, whose exit-hook would take over the bridge's SIGINT/SIGTERM.
+test('importing the bridge loads neither embedded-postgres nor pg and installs no handlers', () => {
+  const probe = join(here, 'fixtures', 'import-probe.mjs');
+  const report = JSON.parse(execFileSync(process.execPath, [probe, join(here, '..', 'lib', 'bridge.mjs')], { encoding: 'utf8' }));
+  assert.deepEqual(report, { heavy: [], listeners: { SIGINT: 0, SIGTERM: 0, beforeExit: 0, exit: 0 } });
 });

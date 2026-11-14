@@ -1,28 +1,29 @@
 // The local server: embedded Postgres, the Next app, realtime and the renderer, all on loopback
 // behind one front proxy. One launcher per data home (launcher.lock); it stops on SIGTERM/SIGINT,
-// when any child exits, or after idleMs with no traffic.
+// when any child exits, or after idleMs with no traffic. serverStatus/stopServer, for other
+// processes, live in server-control.mjs.
+//
+// The database stack (embedded-postgres, pg) is imported inside runLauncher, never at module
+// load: embedded-postgres installs exit-hook, which takes over SIGINT, SIGTERM and beforeExit in
+// any process that merely imports it.
 //
 // server.json contract: `pid` names the launcher from the moment it holds the lock until it stops.
 // `port` is cleared while starting and on stop, and written only once Next and realtime answer,
 // so a reader that finds a port can use it (the front proxy answers health before that).
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { join } from 'node:path';
-import { ensureLocalUserAndKey } from './local-user.mjs';
 import { relinkExternals } from './externals.mjs';
 import { createFrontProxy } from './front-proxy.mjs';
-import { migrate } from './migrate.mjs';
-import { startPostgres, stopOrphanedPostgres } from './postgres.mjs';
 import { ensureChromium, startRenderer } from './renderer.mjs';
-import { acquireLock, liveLockHolder, readState, writeState } from './state.mjs';
+import { acquireLock, readState, writeState } from './state.mjs';
 
 const LOOPBACK = '127.0.0.1';
 const PLUGIN_BUILD_ORIGIN = 'http://screen-spec-origin.invalid';
 const CHILD_READY_TIMEOUT_MS = 60_000;
 const CHILD_STOP_GRACE_MS = 10_000;
-const STOP_WAIT_MS = 60_000;
 // Preloaded into Next and realtime: they exit when the launcher's IPC channel closes, which also
 // happens when the launcher is SIGKILLed, so no orphan keeps a port or a database connection.
 const EXIT_WITH_LAUNCHER =
@@ -127,6 +128,13 @@ async function waitForPort(proc, port) {
 /** Runs the local server in the foreground until it is told to stop, then cleans up. Returns at
  * once when another launcher holds the lock. */
 export async function runLauncher({ paths, distDir, version, idleMs = 30 * 60_000, preferredPort = 3911 }) {
+  // First of all: importing embedded-postgres installs exit-hook's signal handlers, which the
+  // launcher sets aside below while it runs.
+  const [{ startPostgres, stopOrphanedPostgres }, { migrate }, { ensureLocalUserAndKey }] = await Promise.all([
+    import('./postgres.mjs'),
+    import('./migrate.mjs'),
+    import('./local-user.mjs'),
+  ]);
   mkdirSync(paths.logs, { recursive: true });
   const lock = acquireLock(paths);
   if (!lock) {
@@ -272,42 +280,4 @@ export async function runLauncher({ paths, distDir, version, idleMs = 30 * 60_00
     log(paths, 'stopped');
   }
   if (failed) throw failure;
-}
-
-/** Stops the running launcher, if any, and waits until it has released the lock. Signals only a
- * live pid that both the lock and server.json name, so a stale file never hits another process. */
-export async function stopServer(paths) {
-  const pid = liveLockHolder(paths);
-  if (!pid || pid !== readState(paths)?.pid) return false;
-  process.kill(pid, 'SIGTERM');
-  const deadline = Date.now() + STOP_WAIT_MS;
-  while (liveLockHolder(paths) === pid) {
-    if (Date.now() > deadline) throw new Error(`screen-spec server (pid ${pid}) did not stop within ${STOP_WAIT_MS / 1000} s`);
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  return true;
-}
-
-function rendererStatus(paths) {
-  try {
-    return readFileSync(paths.rendererStatusFile, 'utf8').trim() || undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Whether a server answers on the port server.json names, and what it reports. Only while the
- * launcher server.json names is alive and holds the lock: a SIGKILLed launcher leaves its port
- * behind, and whatever answers there later is not this server. */
-export async function serverStatus(paths) {
-  const { pid, port } = readState(paths) ?? {};
-  if (!port || !pid || liveLockHolder(paths) !== pid) return { running: false };
-  try {
-    const res = await fetch(`http://${LOOPBACK}:${port}/__screen-spec/health`, { signal: AbortSignal.timeout(2000) });
-    if (!res.ok) return { running: false };
-    const { version } = await res.json();
-    return { running: true, port, version, renderer: rendererStatus(paths) };
-  } catch {
-    return { running: false };
-  }
 }
