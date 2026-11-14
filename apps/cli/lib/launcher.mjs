@@ -17,7 +17,7 @@ import net from 'node:net';
 import { join } from 'node:path';
 import { relinkExternals } from './externals.mjs';
 import { createFrontProxy } from './front-proxy.mjs';
-import { ensureChromium, startRenderer } from './renderer.mjs';
+import { ensureChromium, probeChromium, startRenderer } from './renderer.mjs';
 import { acquireLock, ensurePrivateDirs, readState, writeState } from './state.mjs';
 
 const LOOPBACK = '127.0.0.1';
@@ -241,13 +241,21 @@ export async function runLauncher({ paths, distDir, version, idleMs = 30 * 60_00
     writeState(paths, { pid: process.pid, port: front.port, pgPort: postgres.port, version });
     log(paths, `serving on http://${LOOPBACK}:${front.port}`);
 
-    // The renderer comes up whenever Chromium is there; Next already knows its fixed URL.
+    // The renderer comes up whenever Chromium is there and starts; Next already knows its fixed
+    // URL. A renderer that dies later only marks itself failed (startRenderer): the rest of the
+    // app keeps serving.
     let renderer = null;
     cleanups.push(() => renderer?.stop());
+    const rendererDir = join(distDir, 'renderer');
     ensureChromium(paths)
       .then(async (status) => {
         if (status !== 'ready' || stopReason) return;
-        renderer = await startRenderer(paths, join(distDir, 'renderer'), { port: rendererPort, env: base });
+        if (!(await probeChromium(paths, rendererDir, { env: base }))) {
+          log(paths, 'Chromium did not start; see logs/renderer.log');
+          return;
+        }
+        if (stopReason) return;
+        renderer = await startRenderer(paths, rendererDir, { port: rendererPort, env: base });
         if (stopReason) await renderer.stop();
       })
       .catch((err) => {

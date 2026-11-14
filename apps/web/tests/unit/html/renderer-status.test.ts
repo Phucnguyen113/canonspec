@@ -66,11 +66,12 @@ describe('renderer_unavailable message', () => {
     expect(error.code).toBe('renderer_unavailable');
     expect(error.message).toBe('The design renderer is still downloading (first run). Try again in a few minutes.');
   });
-  it('points to the logs when the download failed', async () => {
+  // failed covers a download that failed and a Chromium that would not start or later died.
+  it('points to the logs when the renderer could not be downloaded or started', async () => {
     status('failed\n');
     const error = await renderError();
     expect(error.code).toBe('renderer_unavailable');
-    expect(error.message).toBe('The design renderer could not be downloaded. Run "screen-spec logs" to see why; it retries on the next start.');
+    expect(error.message).toBe('The design renderer could not be downloaded or started. Run "screen-spec logs" to see why; it retries on the next start.');
   });
   it('keeps the current message when ready or when the env is unset', async () => {
     status('ready\n');

@@ -2,8 +2,10 @@
 // Packed smoke test: installs the tarball the way a user would and drives the real bridge.
 // Usage: node scripts/smoke.mjs <path-to-screen-spec-x.y.z.tgz>
 // Needs no repo checkout. Exits 0 only when every step passed.
+// With the browser (the default) it waits for the Chromium download and renders a tiny HTML
+// design through preview_design_html; SCREEN_SPEC_SKIP_BROWSER=1 skips both.
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -16,8 +18,14 @@ if (!tarball) {
 const root = mkdtempSync(join(tmpdir(), 'screen-spec-smoke-'));
 const runtime = join(root, 'runtime');
 const bin = join(runtime, 'node_modules', '.bin', 'screen-spec');
-const env = { ...process.env, SCREEN_SPEC_HOME: join(root, 'home'), SCREEN_SPEC_SKIP_BROWSER: '1' };
+const home = join(root, 'home');
+const env = { ...process.env, SCREEN_SPEC_HOME: home };
+const withBrowser = process.env.SCREEN_SPEC_SKIP_BROWSER !== '1';
 const MCP_TIMEOUT_MS = 120_000; // cold start: Postgres initdb ~5 s, Next ~2 s, slower on CI runners
+const RENDERER_TIMEOUT_MS = 600_000; // the Chromium download, ~100 MB
+const TINY_HTML =
+  '<!doctype html><html><body style="margin:0"><main data-design="Smoke" style="width:320px;height:200px;padding:16px">' +
+  '<h1>Smoke</h1><button>OK</button></main></body></html>';
 
 function pass(step) {
   console.log(`PASS ${step}`);
@@ -96,6 +104,46 @@ function expect(cond, message) {
   if (!cond) throw new Error(message);
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function rendererLog() {
+  const file = join(home, 'logs', 'renderer.log');
+  return existsSync(file) ? readFileSync(file, 'utf8').slice(-4000) : '(no renderer.log)';
+}
+
+// Waits until `status --json` reports the renderer ready (downloaded and Chromium started).
+async function waitForRenderer() {
+  const deadline = Date.now() + RENDERER_TIMEOUT_MS;
+  for (;;) {
+    const { renderer } = JSON.parse(run(['status', '--json'], 'status --json'));
+    if (renderer === 'ready') return;
+    expect(renderer !== 'failed', `the renderer failed\n${rendererLog()}`);
+    expect(Date.now() < deadline, `the renderer was not ready within ${RENDERER_TIMEOUT_MS / 1000} s (${renderer})\n${rendererLog()}`);
+    await sleep(2000);
+  }
+}
+
+// Creates a screen and previews a tiny HTML design on it. The status turns ready before the
+// launcher has probed Chromium and started the renderer, so a first call may find no renderer
+// yet: it is tried a few times.
+async function renderStep(projectId) {
+  await waitForRenderer();
+  const created = await mcpSession([...init, call(2, 'create_screen', { projectId, screenCode: 'SMOKE_001', name: 'Smoke' })]);
+  const screenId = created.get(2).result?.structuredContent?.screenDbId;
+  expect(screenId, `create_screen failed: ${JSON.stringify(created.get(2))}`);
+  let reply;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const preview = await mcpSession([...init, call(2, 'preview_design_html', { screenId, html: TINY_HTML })]);
+    reply = preview.get(2);
+    if (!reply.result?.isError) break;
+    await sleep(3000);
+  }
+  expect(!reply.error && !reply.result?.isError, `preview_design_html failed: ${JSON.stringify(reply).slice(0, 2000)}\n${rendererLog()}`);
+  const designs = reply.result.structuredContent?.designs ?? [];
+  expect(designs.length === 1 && designs[0].width > 0 && designs[0].height > 0, `preview_design_html rendered no design: ${JSON.stringify(reply.result.structuredContent)}`);
+  expect((reply.result.content ?? []).some((c) => c.type === 'image' && c.data), 'preview_design_html returned no image');
+}
+
 let ok = false;
 try {
   console.log(`tarball: ${tarball}\nscratch: ${root}`);
@@ -122,6 +170,13 @@ try {
   expect(!first.get(3).error && !first.get(3).result?.isError, `create_project failed: ${JSON.stringify(first.get(3))}`);
   expect(toolText(first.get(4)).includes('Smoke'), `list_projects lacks Smoke: ${toolText(first.get(4))}`);
   pass('3 mcp: initialize, tools/list, create_project, list_projects');
+
+  if (withBrowser) {
+    await renderStep(first.get(3).result.structuredContent.projectId);
+    pass('3b renderer ready; preview_design_html renders a tiny HTML design');
+  } else {
+    console.log('SKIP 3b render (SCREEN_SPEC_SKIP_BROWSER=1)');
+  }
 
   run(['stop'], 'stop');
   const second = await mcpSession([...init, call(2, 'list_projects')]);

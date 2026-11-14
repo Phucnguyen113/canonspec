@@ -63,7 +63,7 @@ function timeoutMs(raw: string | undefined): number {
 }
 
 export const RENDERER_DOWNLOADING_MESSAGE = 'The design renderer is still downloading (first run). Try again in a few minutes.';
-export const RENDERER_FAILED_MESSAGE = 'The design renderer could not be downloaded. Run "screen-spec logs" to see why; it retries on the next start.';
+export const RENDERER_FAILED_MESSAGE = 'The design renderer could not be downloaded or started. Run "screen-spec logs" to see why; it retries on the next start.';
 
 export type RendererStatus = 'downloading' | 'ready' | 'failed';
 
