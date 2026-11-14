@@ -25,15 +25,28 @@ The server stops by itself after 30 minutes with no requests; the next MCP call 
 
 ## Where data lives
 
-Everything is under `~/.screen-spec/`: the database (`pgdata`), uploads, logs, the Chromium download (`browsers`), the machine-wide install (`runtime`) and `server.json`, which holds the keys the app generated for this machine (mode 0600).
+Everything is under `~/.screen-spec/`: the database (`pgdata`), uploads, logs, the Chromium download (`browsers`), the machine-wide install (`runtime`) and `server.json`, which holds the keys and passwords the app generated for this machine (mode 0600). The directory and what it keeps are readable by your user only (mode 0700), and the web UI signs in only a browser that opened the link `screen-spec ui` prints, so other people with an account on the same computer cannot see your specs.
 
-To remove Screen-spec completely, run `screen-spec stop`, then delete the directory:
+To remove Screen-spec completely:
 
-```sh
-rm -rf ~/.screen-spec
-```
+1. Run `screen-spec stop`, then delete the directory:
+
+   ```sh
+   rm -rf ~/.screen-spec
+   ```
+
+2. Remove the MCP entries the setup skill added, for the agents you set up:
+   - Claude Code: in each repository you set up for this machine only, run `claude mcp remove spec-tool --scope local`.
+   - Codex: delete the `[mcp_servers.spec-tool]` table from `~/.codex/config.toml`.
+   - OpenCode: delete the `spec-tool` entry under `mcp` in `~/.config/opencode/opencode.json`.
+
+   Each repository also keeps its `.screen-spec.json` (listed in `.git/info/exclude`); delete it too.
 
 Set `SCREEN_SPEC_HOME` to use another directory instead.
+
+## Building from source (contributors)
+
+`pnpm --filter screen-spec build` builds the package into `dist/`. It runs `next build` in `apps/web` with `SCREEN_SPEC_STANDALONE=1` and `NEXT_PUBLIC_REALTIME_URL=same-origin`, which overwrites `apps/web/.next` with that standalone, same-origin build. Before running the app from source again (`next start`), run `pnpm --filter web build` again.
 
 ## Licence
 

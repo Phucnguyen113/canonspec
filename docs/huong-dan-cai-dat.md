@@ -1,5 +1,17 @@
 # Hướng dẫn cài đặt trên máy cá nhân
 
+> **Có cách nhanh hơn, không cần Docker hay database.** Nếu bạn dùng macOS hoặc Linux, đã có
+> Node.js 22.12 trở lên và một agent lập trình (Claude Code, Codex CLI hoặc OpenCode):
+>
+> 1. Cài agent kit một lần cho máy: `npx github:Phucnguyen113/screen-spec-agent`
+> 2. Mở thư mục dự án trong agent và nhờ: "Set up Screen-spec for this repo." Agent sẽ chạy skill
+>    `screen-spec-setup`.
+> 3. Khi agent hỏi "this machine only, or your team's server?", trả lời **this machine only** (chỉ
+>    máy này). Agent tự cài lệnh `screen-spec`, chạy nó và kết nối với dự án.
+>
+> Cách này cần bản phát hành đầu tiên của package npm `screen-spec`. Khi bản đó chưa ra, hãy làm
+> theo hướng dẫn bên dưới. Chi tiết: mục **Quick Start** trong `README.md`.
+
 Dành cho người **không chuyên kỹ thuật**. Bạn không cần biết lập trình — chỉ cần copy từng
 lệnh bên dưới và dán vào cửa sổ dòng lệnh, theo đúng thứ tự.
 
