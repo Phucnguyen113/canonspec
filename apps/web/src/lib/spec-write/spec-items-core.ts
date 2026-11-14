@@ -168,6 +168,9 @@ export async function createSpecItemCore(
             itemType,
             include: true,
             anchorStatus: bbox ? 'confirmed' : 'none',
+            // A click-created anchor is a person's. The agent path never creates one confirmed.
+            anchorConfirmedVia: bbox ? 'human' : null,
+            anchorReviewNote: null,
             specScope,
             ruleNumber,
           },
@@ -325,6 +328,10 @@ export async function reAnchorSpecItemCore(
             textContent,
             figmaComponentId,
             anchorStatus: source === 'agent' ? 'suggested' : 'confirmed',
+            // Moving an anchor voids whoever vouched for the old one; only a person's re-anchor
+            // is itself a confirmation.
+            anchorConfirmedVia: source === 'agent' ? null : 'human',
+            anchorReviewNote: null,
           },
         });
         await publishScreenChange(tx, currentNode.screenId, 'node.updated', { userId: actor.id, via: viaOf(options) }, [nodeId]);
@@ -371,7 +378,7 @@ export async function unanchorSpecItemCore(
       return runFingerprintGatedMutation(tx, currentNode.screenId, options.expectedFingerprint, async () => {
         const updated = await tx.node.update({
           where: { id: nodeId },
-          data: { bbox: Prisma.DbNull, designId: null, figmaNodeId: null, anchorStatus: 'none' },
+          data: { bbox: Prisma.DbNull, designId: null, figmaNodeId: null, anchorStatus: 'none', anchorConfirmedVia: null, anchorReviewNote: null },
         });
         await publishScreenChange(tx, currentNode.screenId, 'node.updated', { userId: actor.id, via: viaOf(options) }, [nodeId]);
         return toNodeDTO(updated);
@@ -472,7 +479,7 @@ export async function setSpecScopeCore(
                 // at 'review' was never in an export. Business-logic items have no anchor, so
                 // status IS their publish gate (build-bundle.ts): converting without this reset
                 // would silently publish half-written text the moment its scope changed.
-                { specScope: scope, bbox: Prisma.DbNull, designId: null, anchorStatus: 'none', status: 'draft' }
+                { specScope: scope, bbox: Prisma.DbNull, designId: null, anchorStatus: 'none', anchorConfirmedVia: null, anchorReviewNote: null, status: 'draft' }
               : { specScope: scope },
         });
         if (scope === 'screen') {
@@ -555,7 +562,7 @@ export async function confirmAnchorCore(actor: SessionUser, nodeId: string): Pro
       // setSpecScope lands anchorStatus 'confirmed' on a now-screen-scoped node.
       const current = await tx.node.findUniqueOrThrow({ where: { id: nodeId } });
       assertNodeAnchorable(current);
-      const row = await tx.node.update({ where: { id: nodeId }, data: { anchorStatus: 'confirmed' } });
+      const row = await tx.node.update({ where: { id: nodeId }, data: { anchorStatus: 'confirmed', anchorConfirmedVia: 'human', anchorReviewNote: null } });
       await publishScreenChange(tx, node.screenId, 'node.updated', { userId: actor.id, via: 'ui' }, [nodeId]);
       return row;
     });
@@ -611,7 +618,7 @@ export async function bulkConfirmAnchorsCore(actor: SessionUser, screenId: strin
       if (toPromote.length === 0) return [];
 
       const promotedIds = toPromote.map((row) => row.id);
-      await tx.node.updateMany({ where: { id: { in: promotedIds } }, data: { anchorStatus: 'confirmed' } });
+      await tx.node.updateMany({ where: { id: { in: promotedIds } }, data: { anchorStatus: 'confirmed', anchorConfirmedVia: 'human', anchorReviewNote: null } });
       // No SpecRevision: confirming an anchor changes how far anchoring has got, not the item's
       // spec content, and the single-row confirm writes none either.
       const promoted = await tx.node.findMany({ where: { id: { in: promotedIds } } });

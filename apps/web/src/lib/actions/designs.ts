@@ -27,7 +27,7 @@ export const deleteDesign = withUsage('deleteDesign', async (designId: string): 
       await assertScreenEditable(tx, design.screenId);
       const { count } = await tx.node.updateMany({
         where: { designId },
-        data: { bbox: Prisma.DbNull, designId: null, anchorStatus: 'none' },
+        data: { bbox: Prisma.DbNull, designId: null, anchorStatus: 'none', anchorConfirmedVia: null, anchorReviewNote: null },
       });
       await tx.design.delete({ where: { id: designId } });
       await publishScreenChange(tx, design.screenId, 'design.changed', { userId: user.id, via: 'ui' });

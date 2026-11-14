@@ -81,3 +81,7 @@ export function summarizeExportCoverage(items: ExportCoverageInput[]): ExportCov
   }
   return coverage;
 }
+
+/** Who vouched for a confirmed anchor. Null on the row whenever it is not confirmed. */
+export const ANCHOR_CONFIRMED_VIA = ['human', 'agent'] as const;
+export type AnchorConfirmedVia = (typeof ANCHOR_CONFIRMED_VIA)[number];
