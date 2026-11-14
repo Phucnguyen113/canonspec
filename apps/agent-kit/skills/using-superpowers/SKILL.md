@@ -71,6 +71,7 @@ If the repository has no .screen-spec.json, ignore this block entirely and do no
 
 If it has one, specs live in Screen-spec:
 - Before brainstorming or planning work on a screen → superpowers:spec-grounding.
+- Writing the spec itself (overview, flows, screens, items, designs, AC), including "just propose an MVP" → superpowers:spec-authoring.
 - Before changing how a screen behaves → superpowers:spec-drift-guard.
 - New or changed screens with no design → ask the UI decision (brainstorming), then superpowers:spec-design before UI code.
 - Before declaring work done → superpowers:spec-audit.

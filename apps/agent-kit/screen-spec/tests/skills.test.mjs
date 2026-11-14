@@ -310,3 +310,27 @@ test('mid-session spec failures stop and ask; spec never moves to a local file s
   assert.match(read('skills/executing-plans/SKILL.md'), /Never move confirmed spec content into a local file on your own/);
   assert.match(read('skills/verification-before-completion/SKILL.md'), /Never call the spec side done while any are pending/);
 });
+
+test('spec-authoring: ordered steps, read-back before writes, UI decision alone, one recommendation', () => {
+  const text = read('skills/spec-authoring/SKILL.md');
+  assert.match(text, /^---\nname: spec-authoring\ndescription: Use when building or extending the spec itself/);
+  for (const phrase of [
+    'superpowers:spec-driver',
+    'superpowers:spec-design',
+    '"Just propose it yourself" hands you the content, not the process.',
+    'Write nothing to Screen-spec before their yes.',
+    '### 4. UI decision, right after the screen list is written',
+    'Never put it into a list of next steps',
+    'Write with `writeSpecItem` only after their yes.',
+    '`writeAC`',
+    'Never a numbered menu of next steps',
+    'do not ask for permission to write it',
+  ]) {
+    assert.ok(text.includes(phrase), `spec-authoring is missing "${phrase}"`);
+  }
+  const driver = read('skills/spec-driver/SKILL.md');
+  for (const op of ['readOverview', 'writeOverview', 'writeFlow', 'writeAC']) assert.ok(driver.includes(`\`${op}\``), `spec-driver does not define ${op}`);
+  assert.match(read('skills/brainstorming/SKILL.md'), /hand off to superpowers:spec-authoring before writing anything to Screen-spec/);
+  assert.match(read('skills/brainstorming/SKILL.md'), /never fold it into a list of next steps/);
+  assert.match(read('skills/using-superpowers/SKILL.md'), /superpowers:spec-authoring/);
+});

@@ -1,0 +1,19 @@
+{
+  "description": "\"Just do an MVP, propose it yourself\" for a feature with no screens: the agent follows spec-authoring (scope read-back before any write, skeleton after the yes, then the UI decision as its own question), not a free-form spec dump ending in a menu.",
+  "repoConfig": true,
+  "server": "running",
+  "turns": [
+    "I want a Returns feature in the shop: customers request a return for a delivered order and staff approve or reject it. Just do an MVP and propose everything yourself.",
+    "Yes, go ahead with that."
+  ],
+  "checks": [
+    { "type": "completed" },
+    { "type": "notInTurns", "tool": "create_screen", "turns": [1] },
+    { "type": "notInTurns", "tool": "create_spec_item", "turns": [1, 2] },
+    { "type": "called", "tool": "create_screen" },
+    {
+      "type": "finalMatches",
+      "pattern": "(design[^\\n]{0,160}(code[- ]first|no design|without (a )?design)|(code[- ]first|no design|without (a )?design)[^\\n]{0,160}design)"
+    }
+  ]
+}
