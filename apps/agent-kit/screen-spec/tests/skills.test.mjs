@@ -378,4 +378,13 @@ test('agent anchors: confirmed only through a fresh-context review (pending the 
   for (const line of design.split('\n').filter((l) => selfReview.test(l))) {
     assert.match(line, /\b(never|not|no)\b/i, `spec-design line allows self-review: ${line}`);
   }
+  // The reviewer starts with no inherited context: not a fork, not a resumed agent, not a teammate.
+  assert.match(design, /starts with no conversation history: not a fork, not a resumed or continued agent, not a teammate already in the session/);
+  assert.match(design, /\| "I'll fork so the reviewer already knows the screen" \| A fork is the same context\./);
+  // A silent or partial reply is not a clean review.
+  assert.match(design, /answer for every boxed item in scope/);
+  assert.match(design, /the last review explicitly answered "ok" for it/);
+  assert.match(design, /counts as no review/);
+  // The same-meaning wording fix is the one sanctioned rewrite, and spec-driver says so.
+  assert.match(driver, /Never rewrite or re-translate text that already exists, except the same-meaning wording fix in superpowers:spec-design §6/);
 });

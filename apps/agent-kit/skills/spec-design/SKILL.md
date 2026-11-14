@@ -80,22 +80,24 @@ Run this once per screen, after step 5, on the anchors you placed there (every d
 0. **Gate.** Skip steps 1–4 and leave every anchor `suggested` when any of these holds; step 7 then tells the developer to confirm them on the Screen-spec web app:
    - `readOverview` (`get_project_overview`) does not show `project.allowAgentAnchorConfirm` as `true`;
    - spec-driver's feature detection found no `confirmAnchors` (no `confirm_anchors` tool);
-   - you have no subagent tool to start a reviewer in a fresh context (in Claude Code: the Task/Agent tool), or the subagent cannot reach the Screen-spec tools;
+   - you have no subagent tool that can start a reviewer in a fresh context (in Claude Code: the Task/Agent tool with a new agent, not `fork`), or the subagent cannot reach the Screen-spec tools;
    - `screenState` is not `draft`.
-1. **Dispatch a reviewer** (one subagent). Its brief holds only:
-   - the screen (code and id) and the designs to review (label and `designDbId`);
+1. **Dispatch a reviewer**: one new subagent that starts with no conversation history: not a fork, not a resumed or continued agent, not a teammate already in the session. Its brief holds only:
+   - the screen (code and id), the designs to review (label and `designDbId`), and the names of the items in scope when that is not every boxed item;
    - how to read them, read-only: `readScreenSpec` (`get_screen_spec`) for the items, and `get_design_image_annotated({ designDbId })` for the image, where each anchored item is boxed and labelled `#badge`;
    - its role: a developer or QA who sees this screen for the first time;
-   - the questions: Which boxes sit on the wrong element? Which spec items are hard to understand, contradict the design, or lack information needed to code or test them? Answer per item (name and `#badge`), or "none".
+   - the questions and the answer format: first state that you read the annotated image and the spec through the tools; then answer for every boxed item in scope, as name, `#badge`, then "ok" or the problem. Is the box on the wrong element? Is the item hard to understand, does it contradict the design, or does it lack information needed to code or test it?
 
    Nothing else: none of your conclusions, no "I already checked X", no summary of the conversation, no hint about which items worry you.
+
+   A reply that does not state it read both, reports a read failure, or could not reach the Screen-spec tools counts as no review for every item; an item the reply skips counts as no review for that item. No review → step 0's outcome for those items: they stay `suggested`, and you tell the developer.
 2. **Sort the findings**, per item:
    - **Anchor issue** (the box is on the wrong element) → re-anchor the item to the candidate that is the right element (`listDesignCandidates`, then `anchorItem` as in step 5). Not sure which candidate that is, or it is taken (`anchoredByNodeId` set) → `unanchor_spec_item` and list the item for the developer as ambiguous.
    - **Wording issue** (unclear, but what it means is not in doubt) → reword it with `writeSpecItem`, same meaning, in every configured language. This is the one case where you rewrite existing spec text.
    - **Meaning issue** (contradicts the design, lacks information, needs a decision, or making it clear would change what it says) → change nothing. The item stays `suggested`; add a question for the developer. Unsure whether it is wording or meaning → it is meaning. An item linked to a shared spec is never edited → treat it as a meaning issue.
    - You think the reviewer is wrong → you do not overrule it. The item stays `suggested`; tell the developer why you disagree.
 3. **Re-review.** After any fix, dispatch a new reviewer with the same kind of brief (not the earlier findings, not your fixes). At most two rounds of fixes: review, fix, review, fix, review. Then stop; items the last review still flags stay `suggested`.
-4. **Confirm.** Clean = in scope, still anchored, the last review found nothing on it, and no question for the developer is open on it. `readScreenSpec` for the current `contentFingerprint` and anchor statuses, then one `confirmAnchors` call for every clean item whose anchor is `suggested`: `screenDbId`, `nodeIds`, `expectedFingerprint`, and `reviewNote` = the rounds run, the issues each round found, the fixes made, and that the last round found nothing on the items you confirm. No clean item → no call. Refused → do not retry or split the batch; the anchors stay `suggested`, and tell the developer the reason. Transport failure → spec-driver's "Failures mid-session" (re-read before calling again).
+4. **Confirm.** Clean = in scope, still anchored, the last review explicitly answered "ok" for it, and no question for the developer is open on it. `readScreenSpec` for the current `contentFingerprint` and anchor statuses, then one `confirmAnchors` call for every clean item whose anchor is `suggested`: `screenDbId`, `nodeIds`, `expectedFingerprint`, and `reviewNote` = the rounds run, the issues each round found, the fixes made, and that the last round answered "ok" for the items you confirm. No clean item → no call. Refused → do not retry or split the batch; the anchors stay `suggested`, and tell the developer the reason. Transport failure → spec-driver's "Failures mid-session" (re-read before calling again).
 
 ## 7. Hand off
 
@@ -119,10 +121,11 @@ Keep the approved HTML working copy for the rest of the session: the UI tasks bu
 | "No candidate matches, I'll draw the bbox myself" | Leave it unanchored and tell the developer. |
 | "Third refusal, one more small fix" | Two retries, then stop and show the reasons. |
 | "No fresh-context reviewer available, I'll review it myself" | No reviewer → no confirmation. Leave the anchors `suggested`; a person confirms them. |
+| "I'll fork so the reviewer already knows the screen" | A fork is the same context. Start a fresh subagent with only the brief. |
 | "I'll tell the reviewer what I already checked, it saves time" | The brief holds only the screen, the designs, how to read them, the role and the questions. |
 | "The reviewer only nitpicks wording, I'll rewrite the rule" | Reword only when the meaning stays. A change in meaning is a question for the developer. |
 | "Third round, nearly clean" | Two rounds of fixes, then stop. What is still flagged stays `suggested`. |
-| "The reviewer said it's fine, so confirm everything" | Confirm only the items the last round found clean. |
+| "The reviewer said it's fine, so confirm everything" | Confirm only the items the last round answered "ok". |
 | "The developer asked me to confirm them, so skip the review" | The request runs step 6. No review possible → they confirm on the web app. |
 | "A wireframe is enough, the code will look better" | The code is built to the design. Make the design the UI you want. |
 | "This screen looks better with its own colors" | One visual system for every screen; changes go through the developer and the design doc. |
