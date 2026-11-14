@@ -12,9 +12,23 @@ export function readState(paths) {
   }
 }
 
+// Only this OS user may open the data home and what it keeps: database, uploads, logs, keys.
+const PRIVATE = 0o700;
+
+/** Creates the data home and its private directories (logs, uploads, browsers) mode 0700, and
+ * tightens any that an older version or `npm install --prefix` created more open. pgdata is
+ * Postgres's own (initdb makes it 0700 and the server refuses anything looser); runtime/ holds
+ * only the installed package. */
+export function ensurePrivateDirs(paths) {
+  for (const dir of [paths.home, paths.logs, paths.uploads, paths.browsers]) {
+    mkdirSync(dir, { recursive: true, mode: PRIVATE });
+    chmodSync(dir, PRIVATE);
+  }
+}
+
 export function writeState(paths, patch) {
   const next = { ...(readState(paths) ?? {}), ...patch };
-  mkdirSync(paths.home, { recursive: true });
+  mkdirSync(paths.home, { recursive: true, mode: PRIVATE });
   const tmp = `${paths.stateFile}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
   chmodSync(tmp, 0o600);
@@ -153,7 +167,7 @@ export function liveLockHolder(paths) {
  * still reads the same, so a lock taken since is never removed.
  */
 export function acquireLock(paths) {
-  mkdirSync(paths.home, { recursive: true });
+  mkdirSync(paths.home, { recursive: true, mode: PRIVATE });
   const mine = `${paths.lockFile}.${process.pid}.${randomBytes(6).toString('hex')}`;
   const ownText = `${process.pid}\n${processIdentity(process.pid) ?? ''}\n`;
   writeFileSync(mine, ownText);

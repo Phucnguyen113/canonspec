@@ -13,7 +13,8 @@ const hashApiKey = (key) => createHash('sha256').update(key, 'utf8').digest('hex
 /** Makes sure the local admin exists and the bridge key (from server.json) authenticates as it.
  * A key revoked from the UI is restored: the bridge has no other way in. */
 export async function ensureLocalUserAndKey(databaseUrl, key) {
-  const client = new pg.Client({ connectionString: databaseUrl });
+  // ssl: false wins over a PGSSLMODE in the launcher's environment (the server is on loopback).
+  const client = new pg.Client({ connectionString: databaseUrl, ssl: false });
   await client.connect();
   try {
     await client.query('BEGIN');

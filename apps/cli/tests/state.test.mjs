@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, statSync, utimesSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -11,6 +11,7 @@ import {
   writeState,
   acquireLock,
   compareVersions,
+  ensurePrivateDirs,
   liveLockHolder,
   packageVersion,
   parseProcStatStartTime,
@@ -223,4 +224,31 @@ test('compareVersions orders versions by semver precedence', () => {
   assert.equal(compareVersions('1.0.0+build.5', '1.0.0+build.6'), 0);
   assert.equal(compareVersions('not a version', '1.0.0'), null);
   assert.equal(compareVersions('1.0.0', undefined), null);
+});
+
+test('ensurePrivateDirs creates the data home and its private dirs 0700, and tightens existing ones', () => {
+  const paths = homePaths(join(tmpHome(), 'nested', 'home'));
+  ensurePrivateDirs(paths);
+  for (const dir of [paths.home, paths.logs, paths.uploads, paths.browsers]) {
+    assert.equal(statSync(dir).mode & 0o777, 0o700, dir);
+  }
+  // An install from before: npm and mkdir left them 0755.
+  for (const dir of [paths.home, paths.logs, paths.uploads, paths.browsers]) chmodSync(dir, 0o755);
+  mkdirSync(paths.runtime);
+  chmodSync(paths.runtime, 0o755);
+  ensurePrivateDirs(paths);
+  for (const dir of [paths.home, paths.logs, paths.uploads, paths.browsers]) {
+    assert.equal(statSync(dir).mode & 0o777, 0o700, dir);
+  }
+  // The installed code is not private.
+  assert.equal(statSync(paths.runtime).mode & 0o777, 0o755);
+});
+
+test('a fresh data home is created 0700 by whoever writes to it first', () => {
+  const paths = homePaths(join(tmpHome(), 'home'));
+  writeState(paths, { a: 1 });
+  assert.equal(statSync(paths.home).mode & 0o777, 0o700);
+  const other = homePaths(join(tmpHome(), 'home'));
+  acquireLock(other).release();
+  assert.equal(statSync(other.home).mode & 0o777, 0o700);
 });

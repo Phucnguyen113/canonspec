@@ -1,7 +1,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync, statSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -199,6 +199,9 @@ test('generates the secrets once and keeps them across restarts', () => {
   const paths = tmpPaths();
   const first = ensureSecrets(paths);
   assert.match(first.key, /^xfs_[A-Za-z0-9_-]{43}$/);
+  assert.match(first.dbPassword, /^[A-Za-z0-9_-]{43}$/);
+  assert.match(first.uiToken, /^[A-Za-z0-9_-]{43}$/);
+  assert.notEqual(first.dbPassword, first.uiToken);
   for (const name of ['nextauthSecret', 'figmaKey', 'actionsKey']) {
     assert.equal(Buffer.from(first[name], 'base64').length, 32, name);
     assert.equal(first[name].length, 44, name);
@@ -208,6 +211,8 @@ test('generates the secrets once and keeps them across restarts', () => {
   const second = ensureSecrets(paths);
   assert.equal(second.key, first.key);
   assert.equal(second.actionsKey, first.actionsKey);
+  assert.equal(second.dbPassword, first.dbPassword);
+  assert.equal(second.uiToken, first.uiToken);
   assert.equal(second.figmaKey, 'kept-as-is');
 });
 
@@ -257,6 +262,7 @@ test('the launcher stops on an unreadable server.json and leaves it as it was', 
 
 test('starts, serves the sign-in redirect and MCP, then stops on SIGTERM', { skip: needsDist }, async () => {
   const paths = tmpPaths();
+  chmodSync(paths.home, 0o755); // as `npm install --prefix ~/.screen-spec/runtime` leaves it
   const preferredPort = await new Promise((resolve) => {
     const s = net.createServer().listen(0, '127.0.0.1', () => {
       const { port } = s.address();
@@ -269,6 +275,10 @@ test('starts, serves the sign-in redirect and MCP, then stops on SIGTERM', { ski
   assert.equal(state.version, VERSION);
   assert.equal(state.pid, launcher.child.pid);
   assert.ok(state.pgPort);
+  // Other OS users of the machine can open nothing of the data home.
+  for (const dir of [paths.home, paths.logs, paths.uploads, paths.browsers, paths.pgData]) {
+    assert.equal(statSync(dir).mode & 0o777, 0o700, dir);
+  }
 
   // The local sign-in route checks Host against NEXTAUTH_URL behind the real proxy.
   const page = await browse(state.port, '/vi');
@@ -342,7 +352,7 @@ test('MCP create_project via the bridge key is attributed to the local admin', {
   assert.ok(!result.isError, JSON.stringify(result));
   const { projectId } = result.structuredContent;
 
-  const db = new pg.Client({ connectionString: `postgresql://screenspec:screenspec@127.0.0.1:${state.pgPort}/screenspec` });
+  const db = new pg.Client({ host: '127.0.0.1', port: state.pgPort, user: 'screenspec', password: state.dbPassword, database: 'screenspec' });
   await db.connect();
   try {
     const { rows } = await db.query(

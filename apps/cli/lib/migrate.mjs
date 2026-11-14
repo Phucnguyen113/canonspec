@@ -31,7 +31,8 @@ function listMigrations(dir) {
 
 export async function migrate(databaseUrl, migrationsDir) {
   const names = listMigrations(migrationsDir);
-  const client = new pg.Client({ connectionString: databaseUrl });
+  // ssl: false wins over a PGSSLMODE in the launcher's environment (the server is on loopback).
+  const client = new pg.Client({ connectionString: databaseUrl, ssl: false });
   await client.connect();
   try {
     await client.query(CREATE_TABLE);

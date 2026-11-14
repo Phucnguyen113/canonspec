@@ -15,7 +15,7 @@ const count = readdirSync(REPO_MIGRATIONS).filter((n) => statSync(join(REPO_MIGR
 
 let server;
 before(async () => {
-  server = await startPostgres(homePaths(mkdtempSync(join(tmpdir(), 'ss-mig-'))));
+  server = await startPostgres(homePaths(mkdtempSync(join(tmpdir(), 'ss-mig-'))), { password: 'migrate-test' });
 });
 after(async () => {
   if (server) await server.stop();

@@ -19,7 +19,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Starts `screen-spec __launcher` detached from this process, its output appended to
  * logs/server.log. A launcher that finds the lock taken exits at once. */
 export function spawnLauncherProcess(paths) {
-  mkdirSync(paths.logs, { recursive: true });
+  mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
   const log = openSync(join(paths.logs, 'server.log'), 'a');
   try {
     const child = spawn(process.execPath, [BIN, '__launcher'], {

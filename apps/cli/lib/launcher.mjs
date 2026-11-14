@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { relinkExternals } from './externals.mjs';
 import { createFrontProxy } from './front-proxy.mjs';
 import { ensureChromium, startRenderer } from './renderer.mjs';
-import { acquireLock, readState, writeState } from './state.mjs';
+import { acquireLock, ensurePrivateDirs, readState, writeState } from './state.mjs';
 
 const LOOPBACK = '127.0.0.1';
 const PLUGIN_BUILD_ORIGIN = 'http://screen-spec-origin.invalid';
@@ -31,7 +31,7 @@ const EXIT_WITH_LAUNCHER =
 
 function log(paths, message) {
   try {
-    mkdirSync(paths.logs, { recursive: true });
+    mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
     appendFileSync(join(paths.logs, 'server.log'), `${new Date().toISOString()} [launcher] ${message}\n`);
   } catch {}
 }
@@ -52,6 +52,10 @@ export function ensureSecrets(paths) {
   if (!state?.nextauthSecret) missing.nextauthSecret = random();
   if (!state?.figmaKey) missing.figmaKey = random();
   if (!state?.actionsKey) missing.actionsKey = random();
+  // The embedded Postgres role's password (postgres.mjs moves an install off the old fixed one).
+  if (!state?.dbPassword) missing.dbPassword = randomBytes(32).toString('base64url');
+  // Opens the web UI: /api/local-session signs a browser in only with it (`screen-spec ui`).
+  if (!state?.uiToken) missing.uiToken = randomBytes(32).toString('base64url');
   return Object.keys(missing).length ? writeState(paths, missing) : state;
 }
 
@@ -135,7 +139,7 @@ export async function runLauncher({ paths, distDir, version, idleMs = 30 * 60_00
     import('./migrate.mjs'),
     import('./local-user.mjs'),
   ]);
-  mkdirSync(paths.logs, { recursive: true });
+  ensurePrivateDirs(paths);
   const lock = acquireLock(paths);
   if (!lock) {
     log(paths, 'another launcher is running; exiting');
@@ -176,7 +180,7 @@ export async function runLauncher({ paths, distDir, version, idleMs = 30 * 60_00
     relinkExternals(join(distDir, 'app'));
 
     if (await stopOrphanedPostgres(paths)) log(paths, 'stopped the Postgres a killed launcher left running');
-    const postgres = await startPostgres(paths).catch((err) => {
+    const postgres = await startPostgres(paths, { password: secrets.dbPassword }).catch((err) => {
       // embedded-postgres rejects with undefined when the server will not start.
       throw err instanceof Error ? err : new Error(`Postgres did not start; see ${join(paths.logs, 'postgres.log')}`);
     });
@@ -202,7 +206,6 @@ export async function runLauncher({ paths, distDir, version, idleMs = 30 * 60_00
     });
     cleanups.push(() => front.close());
 
-    mkdirSync(paths.uploads, { recursive: true });
     const base = { PATH: process.env.PATH, HOME: process.env.HOME };
     const appEnv = {
       ...base,

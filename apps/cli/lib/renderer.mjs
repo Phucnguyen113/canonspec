@@ -27,12 +27,12 @@ function isInstalled(browsersPath) {
 }
 
 function appendLog(paths) {
-  mkdirSync(paths.logs, { recursive: true });
+  mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
   return openSync(join(paths.logs, 'renderer.log'), 'a');
 }
 
 export function defaultInstall(paths, env = process.env) {
-  mkdirSync(paths.browsers, { recursive: true });
+  mkdirSync(paths.browsers, { recursive: true, mode: 0o700 });
   const log = appendLog(paths);
   return new Promise((resolve, reject) => {
     const child = spawn(
@@ -53,7 +53,7 @@ export function defaultInstall(paths, env = process.env) {
 }
 
 function writeStatus(paths, value) {
-  mkdirSync(dirname(paths.rendererStatusFile), { recursive: true });
+  mkdirSync(dirname(paths.rendererStatusFile), { recursive: true, mode: 0o700 });
   writeFileSync(paths.rendererStatusFile, `${value}\n`);
 }
 
@@ -75,7 +75,7 @@ export async function ensureChromium(paths, { install = defaultInstall, env = pr
     return 'ready';
   } catch (err) {
     try {
-      mkdirSync(paths.logs, { recursive: true });
+      mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
       writeFileSync(join(paths.logs, 'renderer.log'), `chromium install failed: ${err?.message ?? err}\n`, { flag: 'a' });
     } catch {}
     writeStatus(paths, 'failed');
