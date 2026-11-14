@@ -35,8 +35,8 @@ model Project {
   // Always a member of `languages`: enforced in validateProjectLanguages, since no FK can
   // express it.
   primaryLanguage         String               @default("vi")
-  // Whether an agent may confirm anchors after a review (default off: a person decides).
-  allowAgentAnchorConfirm Boolean              @default(false)
+  // Whether an agent may confirm anchors after a review (on by default; a maintainer can turn it off).
+  allowAgentAnchorConfirm Boolean              @default(true)
   screens                 Screen[]
   sharedSpecs             SharedSpec[]
   memberGrants            ProjectMemberGrant[]

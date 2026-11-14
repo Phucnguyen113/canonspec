@@ -65,6 +65,11 @@ async function agentConfirmedNode(screenId: string, designId: string, badgeNumbe
 const reload = (id: string) => prisma.node.findUniqueOrThrow({ where: { id } });
 
 describe('anchor provenance', () => {
+  it('a fresh project allows agent anchor confirmation by default', async () => {
+    const project = await createTestProject();
+    expect((await prisma.project.findUniqueOrThrow({ where: { id: project.id } })).allowAgentAnchorConfirm).toBe(true);
+  });
+
   it('click-created anchor is human-confirmed', async () => {
     const { screen, design, actor } = await setup();
     const result = await createSpecItemCore(actor, screen.id, { itemName: loc('x'), itemType: 'Text', bbox: BBOX, designId: design.id });
