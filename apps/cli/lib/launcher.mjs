@@ -263,7 +263,8 @@ export async function runLauncher({ paths, distDir, version, idleMs = 30 * 60_00
     }
     try {
       // Never over an unreadable server.json (ensureSecrets refused it): that would drop its keys.
-      if (readState(paths)) writeState(paths, { pid: undefined, port: undefined });
+      // Nor once another launcher has taken the lock over: pid and port are its own by then.
+      if (lock.held() && readState(paths)) writeState(paths, { pid: undefined, port: undefined });
     } catch {}
     lock.release();
     for (const signal of signals) process.off(signal, onSignal);

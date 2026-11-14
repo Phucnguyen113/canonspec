@@ -6,7 +6,15 @@ import { tmpdir, homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homePaths, screenSpecHome } from '../lib/paths.mjs';
-import { readState, writeState, acquireLock, liveLockHolder, packageVersion } from '../lib/state.mjs';
+import {
+  readState,
+  writeState,
+  acquireLock,
+  liveLockHolder,
+  packageVersion,
+  parseProcStatStartTime,
+  processIdentity,
+} from '../lib/state.mjs';
 
 const tmpHome = () => mkdtempSync(join(tmpdir(), 'ss-home-'));
 
@@ -80,7 +88,9 @@ test('a lock naming a pid now used by an unrelated process is taken over', async
   const paths = homePaths(tmpHome());
   const unrelated = spawn('sleep', ['30'], { stdio: 'ignore' });
   try {
-    writeFileSync(paths.lockFile, `${unrelated.pid}\nThu Jan  1 00:00:00 1970\n`);
+    // Same identity scheme as this platform records, different process.
+    const scheme = processIdentity(unrelated.pid).split(':')[0];
+    writeFileSync(paths.lockFile, `${unrelated.pid}\n${scheme}:someone-else\n`);
     assert.equal(liveLockHolder(paths), null);
     const lock = acquireLock(paths);
     assert.ok(lock);
@@ -114,6 +124,54 @@ test('a lock held by another live launcher is respected', async () => {
   // Killed without releasing: the lock is stale now.
   assert.equal(liveLockHolder(paths), null);
   assert.ok(acquireLock(paths));
+});
+
+test('a lock in a format this platform cannot compare falls back to the pid being alive', () => {
+  const paths = homePaths(tmpHome());
+  writeFileSync(paths.lockFile, `${process.pid}\nThu Jan  1 00:00:00 1970\n`);
+  assert.equal(liveLockHolder(paths), process.pid);
+  assert.equal(acquireLock(paths), null);
+});
+
+// /proc/<pid>/stat: "pid (comm) state ppid ...", starttime is field 22. comm is the raw command
+// name and may hold spaces and parentheses, so fields are counted after the last ')'.
+function procStat(pid, comm, starttime) {
+  const after = ['S', ...Array.from({ length: 18 }, (_, i) => String(i + 4)), String(starttime), '23', '24'];
+  return `${pid} (${comm}) ${after.join(' ')}\n`;
+}
+
+test('reads the start time from /proc/<pid>/stat whatever the command name holds', () => {
+  assert.equal(parseProcStatStartTime(procStat(42, 'node', 987654)), '987654');
+  assert.equal(parseProcStatStartTime(procStat(42, 'a) (b c) 1 2', 987654)), '987654');
+  assert.equal(parseProcStatStartTime(procStat(42, ')', 5)), '5');
+  assert.equal(parseProcStatStartTime('42 (node) S 1 2'), null);
+  assert.equal(parseProcStatStartTime('garbage'), null);
+});
+
+test('on Linux a process is known by boot id and start ticks, which a clock step does not move', () => {
+  const files = {
+    '/proc/sys/kernel/random/boot_id': 'b0b0-1\n',
+    '/proc/42/stat': procStat(42, 'node (launcher)', 987654),
+  };
+  const readFile = (file) => {
+    if (!(file in files)) throw Object.assign(new Error(`ENOENT ${file}`), { code: 'ENOENT' });
+    return files[file];
+  };
+  const ps = () => assert.fail('ps must not be used on Linux');
+  const linux = { platform: 'linux', readFile, ps };
+  assert.equal(processIdentity(42, linux), 'linux:b0b0-1:987654');
+  assert.equal(processIdentity(43, linux), null);
+  files['/proc/sys/kernel/random/boot_id'] = 'b0b0-2\n';
+  assert.equal(processIdentity(42, linux), 'linux:b0b0-2:987654');
+  // Elsewhere it is the start time ps prints.
+  assert.equal(processIdentity(42, { platform: 'darwin', ps: () => 'Sat Nov 14 16:51:26 2026' }), 'ps:Sat Nov 14 16:51:26 2026');
+  assert.equal(processIdentity(42, { platform: 'darwin', ps: () => null }), null);
+});
+
+test('the identity of a running process is the same every time', () => {
+  const first = processIdentity(process.pid);
+  assert.ok(first);
+  for (let i = 0; i < 5; i++) assert.equal(processIdentity(process.pid), first);
 });
 
 test('SCREEN_SPEC_HOME overrides the home dir', () => {

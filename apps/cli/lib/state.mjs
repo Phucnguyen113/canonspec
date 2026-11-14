@@ -33,8 +33,10 @@ function pidAlive(pid) {
 }
 
 // When a process started, as `ps` prints it (one-second resolution), or null where `ps` cannot
-// tell (no ps, no such process). Fixed locale and zone, so every reader prints the same text.
-function processStartTime(pid) {
+// tell. Fixed locale and zone, so every reader prints the same text. On macOS this is the start
+// time the kernel fixed at fork; on Linux procps derives it from the boot time, which moves when
+// the wall clock is stepped, so Linux uses /proc instead.
+function psStartTime(pid) {
   try {
     const out = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
       encoding: 'utf8',
@@ -48,7 +50,41 @@ function processStartTime(pid) {
   }
 }
 
-// A lock-style file: the holder's pid, then its start time when ps could tell it.
+/** Field 22 of /proc/<pid>/stat (starttime, clock ticks after boot), or null. The command name
+ * (field 2, in parentheses) may itself hold spaces and parentheses, so fields are counted from
+ * the last ')'. */
+export function parseProcStatStartTime(stat) {
+  const close = stat.lastIndexOf(')');
+  if (close === -1) return null;
+  const fields = stat.slice(close + 1).trim().split(/\s+/); // fields[0] is field 3
+  const starttime = fields[22 - 3];
+  return /^\d+$/.test(starttime ?? '') ? starttime : null;
+}
+
+const readText = (file) => readFileSync(file, 'utf8');
+
+/**
+ * What tells this process apart from a later one that gets the same pid, as `<scheme>:<value>`,
+ * or null when it cannot be told. Linux: boot id and start ticks, neither of which a clock step
+ * moves. Elsewhere: the start time ps prints.
+ */
+export function processIdentity(pid, { platform = process.platform, readFile = readText, ps = psStartTime } = {}) {
+  try {
+    if (platform === 'linux') {
+      const bootId = readFile('/proc/sys/kernel/random/boot_id').trim();
+      const start = parseProcStatStartTime(readFile(`/proc/${pid}/stat`));
+      return bootId && start ? `linux:${bootId}:${start}` : null;
+    }
+    const started = ps(pid);
+    return started ? `ps:${started}` : null;
+  } catch {
+    return null;
+  }
+}
+
+const schemeOf = (identity) => identity.slice(0, identity.indexOf(':'));
+
+// A lock-style file: the holder's pid, then its identity when one could be read.
 function readHolder(file) {
   let text;
   try {
@@ -56,20 +92,22 @@ function readHolder(file) {
   } catch {
     return null;
   }
-  const [pidLine, started = ''] = text.split('\n');
+  const [pidLine, identity = ''] = text.split('\n');
   const pid = Number.parseInt(pidLine, 10);
   if (!Number.isInteger(pid) || pid <= 0) return null;
-  return { pid, started: started.trim() || null, text };
+  return { pid, identity: identity.trim() || null, text };
 }
 
-// Whether the process that wrote this holder record still runs. A live pid with another start
-// time is a different process that got the same pid (after a reboot, say). Without a recorded
-// or readable start time, a live pid is all there is to go on.
+// Whether the process that wrote this holder record still runs. A live pid with another identity
+// is a different process that got the same pid (after a reboot, say). With no identity to
+// compare like with like (none recorded, none readable now, another scheme), a live pid is all
+// there is to go on.
 function holderAlive(holder) {
   if (!holder || !pidAlive(holder.pid)) return false;
-  if (!holder.started) return true;
-  const now = processStartTime(holder.pid);
-  return now === null || now === holder.started;
+  if (!holder.identity) return true;
+  const now = processIdentity(holder.pid);
+  if (now === null || schemeOf(now) !== schemeOf(holder.identity)) return true;
+  return now === holder.identity;
 }
 
 /** The pid of the live process holding launcher.lock, or null when the lock is free or stale. */
@@ -81,25 +119,28 @@ export function liveLockHolder(paths) {
 /**
  * Takes launcher.lock for this process, or returns null while a live process holds it.
  *
- * The lock holds this process's pid and start time, and never exists without them: they are
- * written to a private file first, which is then hard-linked into place (link fails when the
- * name exists). A lock is stale when its process is gone, or when its pid now belongs to a
- * process that started at another time. Only one process at a time may remove a stale lock:
+ * The lock holds this process's pid and identity (processIdentity), and never exists without
+ * them: they are written to a private file first, which is then hard-linked into place (link
+ * fails when the name exists). A lock is stale when its process is gone, or when its pid now
+ * belongs to a process with another identity. Only one process at a time may remove a stale lock:
  * the one whose link creates the takeover marker for that pid. It removes the lock only if it
  * still reads the same, so a lock taken since is never removed.
  */
 export function acquireLock(paths) {
   mkdirSync(paths.home, { recursive: true });
   const mine = `${paths.lockFile}.${process.pid}.${randomBytes(6).toString('hex')}`;
-  const ownText = `${process.pid}\n${processStartTime(process.pid) ?? ''}\n`;
+  const ownText = `${process.pid}\n${processIdentity(process.pid) ?? ''}\n`;
   writeFileSync(mine, ownText);
   try {
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
         linkSync(mine, paths.lockFile);
+        const held = () => readHolder(paths.lockFile)?.text === ownText;
         return {
+          /** Whether the lock is still this one (another process may have judged it stale). */
+          held,
           release() {
-            if (readHolder(paths.lockFile)?.text !== ownText) return;
+            if (!held()) return;
             try {
               unlinkSync(paths.lockFile);
             } catch {}

@@ -9,7 +9,7 @@ import http from 'node:http';
 import net from 'node:net';
 import pg from 'pg';
 import { homePaths } from '../lib/paths.mjs';
-import { readState, writeState } from '../lib/state.mjs';
+import { processIdentity, readState, writeState } from '../lib/state.mjs';
 import { ensureSecrets, serverStatus, stopServer } from '../lib/launcher.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -224,8 +224,9 @@ test('serverStatus counts a health answer only while the launcher named in serve
     assert.deepEqual(await serverStatus(paths), { running: false });
     writeState(paths, { pid: process.pid });
     assert.deepEqual(await serverStatus(paths), { running: true, port, version: VERSION, renderer: undefined });
-    // The pid is alive, but it started after the launcher that wrote the lock: a reused pid.
-    writeFileSync(paths.lockFile, `${process.pid}\nThu Jan  1 00:00:00 1970\n`);
+    // The pid is alive, but it is not the process that wrote the lock: a reused pid.
+    const scheme = processIdentity(process.pid).split(':')[0];
+    writeFileSync(paths.lockFile, `${process.pid}\n${scheme}:someone-else\n`);
     assert.deepEqual(await serverStatus(paths), { running: false });
     assert.equal(await stopServer(paths), false);
   } finally {
@@ -391,6 +392,20 @@ test('children get only the variables the launcher sets', { skip: needsDist }, a
   ]);
   launcher.child.kill('SIGTERM');
   assert.equal(await exitsWithin(launcher, 20_000), 0, launcher.output());
+});
+
+test('a launcher whose lock was taken over leaves server.json to the new holder', { skip: needsDist }, async () => {
+  const paths = tmpPaths();
+  const launcher = spawnLauncher(paths, { preferredPort: 0 });
+  await waitUntilServing(launcher);
+  // Another launcher judged this one's lock stale and took over (what a clock step did on Linux).
+  writeFileSync(paths.lockFile, `${process.pid}\n${processIdentity(process.pid)}\n`);
+  writeState(paths, { pid: process.pid, port: 1 });
+  launcher.child.kill('SIGTERM');
+  assert.equal(await exitsWithin(launcher, 20_000), 0, launcher.output());
+  assert.equal(readState(paths).pid, process.pid);
+  assert.equal(readState(paths).port, 1);
+  assert.equal(readFileSync(paths.lockFile, 'utf8'), `${process.pid}\n${processIdentity(process.pid)}\n`);
 });
 
 test('serverStatus reports the running server and stopServer stops it', { skip: needsDist }, async () => {
