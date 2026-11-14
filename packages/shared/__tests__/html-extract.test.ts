@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   extractHtmlCandidates,
+  htmlContentSig,
   htmlItemType,
   HTML_MAX_CANDIDATES,
   type HtmlRawElement,
@@ -19,6 +20,10 @@ function el(over: Partial<HtmlRawElement> = {}): HtmlRawElement {
     inputType: null,
     hasHref: false,
     directText: '',
+    fullText: '',
+    placeholder: null,
+    value: null,
+    specId: null,
     ariaLabel: null,
     specName: null,
     specType: null,
@@ -180,5 +185,82 @@ describe('extractHtmlCandidates', () => {
       SECTION,
     );
     expect(r.unknownSpecTypes).toEqual(['Foo', 'Bar']);
+  });
+});
+
+describe('data-spec-id', () => {
+  it('gives html:node id and nests by it', () => {
+    const parent = el({ specId: 'n1', path: '0.2', tag: 'button', rect: { x: 0, y: 100, w: 100, h: 100 } });
+    const child = el({ tag: 'button', path: '0.2.0', rect: { x: 0, y: 100, w: 100, h: 100 } });
+    child.rect = { x: 5, y: 105, w: 90, h: 90 };
+    const r = extractHtmlCandidates([parent, child], SECTION);
+    expect(r.candidates.find((c) => c.figmaNodeId === 'html:node:n1')).toBeTruthy();
+    expect(r.candidates.find((c) => c.figmaNodeId === 'html:0.2.0')?.nestedInFigmaId).toBe('html:node:n1');
+  });
+
+  it('forces a typeless div into the pool', () => {
+    const a = extractHtmlCandidates([el({ specId: 'a' })], SECTION).candidates;
+    expect(a).toHaveLength(1);
+    expect(a[0].itemType).toBe('Other');
+    const b = extractHtmlCandidates([el({ specId: 'b', specType: 'Button' })], SECTION).candidates;
+    expect(b[0].itemType).toBe('Button');
+  });
+
+  it('treats an invalid specId as absent', () => {
+    const r = extractHtmlCandidates([el({ specId: 'bad id!', path: 'q' })], SECTION);
+    expect(r.candidates).toHaveLength(0);
+  });
+
+  it('nested text change changes contentSig; whitespace does not', () => {
+    const sig = (fullText: string) => htmlContentSig(el({ specId: 'a', fullText }));
+    expect(sig('Lưu')).not.toBe(sig('Tiếp tục'));
+    expect(sig(' Lưu\n ')).toBe(sig('Lưu'));
+  });
+
+  it('placeholder / value / aria-label are part of contentSig', () => {
+    const base = htmlContentSig(el({ specId: 'a' }));
+    expect(htmlContentSig(el({ specId: 'a', placeholder: 'x' }))).not.toBe(base);
+    expect(htmlContentSig(el({ specId: 'a', value: 'x' }))).not.toBe(base);
+    expect(htmlContentSig(el({ specId: 'a', ariaLabel: 'x' }))).not.toBe(base);
+  });
+
+  it('no specId -> no contentSig, positional id', () => {
+    const c = extractHtmlCandidates([el({ tag: 'button', path: '3.1' })], SECTION).candidates[0];
+    expect(c.contentSig).toBeUndefined();
+    expect(c.figmaNodeId).toBe('html:3.1');
+    const d = extractHtmlCandidates([el({ tag: 'button', specId: 'z', fullText: 'Hi' })], SECTION).candidates[0];
+    expect(d.contentSig).toBe('Hi\u241f\u241f\u241f');
+  });
+
+  it('duplicate specId in one section keeps the first', () => {
+    const r = extractHtmlCandidates(
+      [el({ specId: 'n1', path: 'a', tag: 'button' }), el({ specId: 'n1', path: 'b', tag: 'button' })],
+      SECTION,
+    );
+    expect(r.duplicateSpecIds).toEqual(['n1']);
+    expect(r.candidates).toHaveLength(1);
+    expect(r.candidates[0].figmaNodeId).toBe('html:node:n1');
+  });
+
+  it('dropped specIds are reported', () => {
+    const els = [
+      el({ specId: 'hid', visible: false }),
+      el({ specId: 'out', rect: { x: 0, y: 5000, w: 10, h: 10 } }),
+      el({ specId: 'ign', ignored: true }),
+      ...Array.from({ length: HTML_MAX_CANDIDATES }, (_, i) =>
+        el({ tag: 'button', rect: { x: 0, y: 100 + i * 0.1, w: 5, h: 0.05 } }),
+      ),
+      el({ specId: 'cut', tag: 'button', rect: { x: 0, y: 899, w: 5, h: 0.5 } }),
+    ];
+    const r = extractHtmlCandidates(els, SECTION);
+    expect(r.droppedSpecIds).toEqual(
+      expect.arrayContaining([
+        { specId: 'hid', reason: 'hidden' },
+        { specId: 'out', reason: 'outside' },
+        { specId: 'ign', reason: 'ignored' },
+        { specId: 'cut', reason: 'truncated' },
+      ]),
+    );
+    expect(r.droppedSpecIds).toHaveLength(4);
   });
 });

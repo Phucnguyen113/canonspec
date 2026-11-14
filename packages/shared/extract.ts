@@ -40,6 +40,9 @@ export interface ExtractedNode {
   // error condition (legitimate nesting: card -> field -> label/input/icon all pass the
   // same type filter).
   nestedInFigmaId?: string;
+  // HTML designs only, for candidates carrying data-spec-id: signature of the element's
+  // visible content, compared when a design is replaced.
+  contentSig?: string;
   // Figma main-component id (INSTANCE nodes only) -- kept for re-grouping/audit.
   figmaComponentId?: string;
   // True when this node is a non-representative member of a repeated sibling group
