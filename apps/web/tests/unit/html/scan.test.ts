@@ -276,6 +276,52 @@ describe('analyzeHtml: scripts', () => {
   });
 });
 
+describe('analyzeHtml: data-spec-id', () => {
+  it.each([
+    ['a space', 'a b'],
+    ['empty', ''],
+    ['65 characters', 'a'.repeat(65)],
+    ['a dot', 'a.b'],
+  ])('%s -> bad_spec_id', (_name, id) => {
+    const v = only(`<div data-spec-id="${id}">x</div>`);
+    expect(v).toMatchObject({ rule: 'bad_spec_id', line: 4 });
+    expect(v.detail).toContain(`"${id}"`);
+  });
+
+  it('64 characters, dashes and underscores are valid', () => {
+    const id = 'a'.repeat(63) + '_';
+    expect(ok(analyze(page(`<div data-spec-id="${id}">x</div><p data-spec-id="a-b">y</p>`))).specIds).toEqual([id, 'a-b']);
+  });
+
+  it('same id twice in one data-design -> duplicate_spec_id naming the id and both lines', () => {
+    const v = only('<section data-design="A">\n<b data-spec-id="x">1</b>\n<i data-spec-id="x">2</i></section>');
+    expect(v).toMatchObject({ rule: 'duplicate_spec_id', line: 6 });
+    expect(v.detail).toContain('"x"');
+    expect(v.detail).toContain('line 5');
+    expect(v.detail).toContain('line 6');
+  });
+
+  it('same id in two different sections is fine; specIds is deduplicated in file order', () => {
+    const result = ok(
+      analyze(page('<div data-design="A"><b data-spec-id="x">1</b><b data-spec-id="y">1</b></div><div data-design="B"><b data-spec-id="x">2</b><b data-spec-id="z">2</b></div>')),
+    );
+    expect(result.specIds).toEqual(['x', 'y', 'z']);
+  });
+
+  it('whole-page mode is one section', () => {
+    expect(only('<b data-spec-id="x">1</b><i data-spec-id="x">2</i>').rule).toBe('duplicate_spec_id');
+  });
+
+  it('elements inside <template> are skipped', () => {
+    const result = ok(analyze(page('<b data-spec-id="x">1</b><template><i data-spec-id="x">2</i><i data-spec-id="a b">3</i></template><p>y</p>')));
+    expect(result.specIds).toEqual(['x']);
+  });
+
+  it('a page without data-spec-id has an empty specIds', () => {
+    expect(ok(analyze(page('<p>x</p>'))).specIds).toEqual([]);
+  });
+});
+
 describe('analyzeHtml: structure', () => {
   it('nested data-design -> nested_design naming both sections', () => {
     const v = only('<section data-design="Outer"><div data-design="Inner">x</div></section>');

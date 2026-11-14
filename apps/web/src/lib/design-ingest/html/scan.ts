@@ -7,6 +7,7 @@
 // on it having run. Every violation's `detail` says what was found AND how to fix it: agents read
 // it to repair their HTML. Pure: no I/O, no config reads (the caller passes the allowlist).
 import { defaultTreeAdapter, parse, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes as T } from 'parse5';
+import { HTML_SPEC_ID_RE } from '@screen-spec/shared';
 import {
   capLabel,
   HTML_MAX_BYTES,
@@ -28,6 +29,8 @@ export type HtmlViolationRule =
   | 'forbidden_script_src'
   | 'forbidden_script_api'
   | 'nested_design'
+  | 'bad_spec_id'
+  | 'duplicate_spec_id'
   | 'too_many_sections'
   | 'too_many_elements'
   | 'too_deep';
@@ -44,6 +47,8 @@ export type HtmlAnalysis =
        * did not relabel it. Never sent to a client. */
       renderLabels: string[];
       wholePage: boolean;
+      /** Every valid data-spec-id in the file (all sections), deduplicated, in file order. */
+      specIds: string[];
       title: string | null;
       warnings: string[];
     }
@@ -82,7 +87,7 @@ export function analyzeHtml(bytes: Buffer, opts: { allowedHosts: readonly string
   const sections = wholePage ? [{ index: 0, label: title ?? '', width: null }] : scan.sections;
   const renderLabels = wholePage ? [fullTitle ?? ''] : scan.renderLabels;
   const warnings = [...duplicateLabelWarnings(sections, wholePage), ...scan.warnings, ...scan.relativeUrlWarnings()];
-  return { ok: true, html, sections, renderLabels, wholePage, title, warnings: warnings.slice(0, HTML_MAX_WARNINGS) };
+  return { ok: true, html, sections, renderLabels, wholePage, specIds: [...scan.specIds], title, warnings: warnings.slice(0, HTML_MAX_WARNINGS) };
 }
 
 function fail(violation: HtmlViolation): HtmlAnalysis {
@@ -186,7 +191,7 @@ const LIST_URL_ATTRS = new Set(['ping']);
 const SMIL_TAGS = new Set(['set', 'animate']);
 const SMIL_VALUE_ATTRS = new Set(['to', 'from', 'by', 'values']);
 
-type Frame = { node: T.ParentNode; depth: number; section: { label: string; line: number | null } | null; inTemplate: boolean };
+type Frame = { node: T.ParentNode; depth: number; section: { label: string; line: number | null; key: number } | null; inTemplate: boolean };
 
 class Scanner {
   readonly violations: HtmlViolation[] = [];
@@ -201,6 +206,10 @@ class Scanner {
   private elements = 0;
   private reportedDepth = false;
   private sectionCount = 0;
+  /** Valid data-spec-ids, deduplicated, in file order. */
+  readonly specIds = new Set<string>();
+  /** section key (null: outside any [data-design], i.e. the whole page) -> id -> first line. */
+  private readonly specIdLines = new Map<number | null, Map<string, number | null>>();
 
   constructor(allowedHosts: readonly string[]) {
     this.allowed = new Set(allowedHosts.map((host) => host.toLowerCase()));
@@ -248,8 +257,11 @@ class Scanner {
     if (tag === 'script') this.checkScript(textOf(el), `<script>`, textLine(el) ?? line);
     if (tag === 'style') this.checkCss(textOf(el), '<style>', textLine(el) ?? line);
 
+    if (frame.inTemplate) return frame;
+    this.checkSpecId(el, frame, line);
+
     const design = attrValue(el, 'data-design');
-    if (design === null || frame.inTemplate) return frame;
+    if (design === null) return frame;
     const index = this.sectionCount++;
     const exact = design.trim() || `Design ${index + 1}`;
     const label = capLabel(exact);
@@ -269,7 +281,35 @@ class Scanner {
     }
     this.sections.push({ index, label, width: this.sectionWidth(el, label) });
     this.renderLabels.push(exact);
-    return { ...frame, section: { label, line } };
+    return { ...frame, section: { label, line, key: index } };
+  }
+
+  /** data-spec-id must be well formed and unique within its section (the whole page is one section). */
+  private checkSpecId(el: T.Element, frame: Frame, line: number | null): void {
+    const id = attrValue(el, 'data-spec-id');
+    if (id === null) return;
+    if (!HTML_SPEC_ID_RE.test(id)) {
+      this.violation({
+        rule: 'bad_spec_id',
+        line,
+        detail: `data-spec-id="${short(id)}" is not a valid id: use 1 to 64 letters, digits, "_" or "-" (the id of a spec item). Fix or remove the attribute.`,
+      });
+      return;
+    }
+    const key = frame.section?.key ?? null;
+    let seen = this.specIdLines.get(key);
+    if (!seen) this.specIdLines.set(key, (seen = new Map()));
+    if (seen.has(id)) {
+      const first = seen.get(id);
+      this.violation({
+        rule: 'duplicate_spec_id',
+        line,
+        detail: `data-spec-id="${id}" is used twice in the same ${frame.section ? `[data-design] section "${frame.section.label}"` : 'page'}${first && line ? ` (line ${first} and line ${line})` : ''}. Each spec item id may appear once per section: remove it from one element, or give the other element its own id.`,
+      });
+      return;
+    }
+    seen.set(id, line);
+    this.specIds.add(id);
   }
 
   private sectionWidth(el: T.Element, label: string): number | null {
