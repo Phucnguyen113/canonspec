@@ -1,6 +1,6 @@
 # Screen-spec CLI: cài một lệnh, chạy local hoặc cho team
 
-Ngày: 2026-11-14 · Trạng thái: chờ người dùng duyệt · Cỡ: project
+Ngày: 2026-11-14 · Trạng thái: đã duyệt design doc · Cỡ: project
 
 ## 1. Ý định và lý do
 
