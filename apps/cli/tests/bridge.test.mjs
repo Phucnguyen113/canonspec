@@ -14,7 +14,9 @@ import { ensureServer, runBridge } from '../lib/bridge.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fakeLauncher = join(here, 'fixtures', 'fake-launcher.mjs');
-const VERSION = '0.0.0-bridge-test';
+const VERSION = '1.0.0-bridge-test';
+const OLDER = '0.9.0';
+const NEWER = '1.1.0';
 const DEAD_PID = 999999;
 
 const tmpPaths = () => homePaths(mkdtempSync(join(tmpdir(), 'ss-bridge-')));
@@ -170,10 +172,10 @@ test('starts the server when health fails, then relays', async () => {
   }
 });
 
-test('restarts a server running another version', async () => {
+test('restarts a server running an older version', async () => {
   const paths = tmpPaths();
-  const old = startFake(paths, '0.0.0-old');
-  await waitRunning(paths, '0.0.0-old');
+  const old = startFake(paths, OLDER);
+  await waitRunning(paths, OLDER);
 
   const { spawnLauncher, calls } = fakeSpawner();
   const bridge = await runToEnd(paths, [request(1, 'initialize')], { spawnLauncher });
@@ -182,6 +184,35 @@ test('restarts a server running another version', async () => {
   const [answer] = bridge.lines();
   assert.equal(answer.result.version, VERSION);
   assert.notEqual(answer.result.pid, old.pid);
+});
+
+// After `npm install screen-spec@latest`, a harness session still runs the bridge it started
+// with, while the launcher it spawns (bin/screen-spec.mjs) is the new code.
+test('an older bridge uses a newer server and does not stop it', async () => {
+  const paths = tmpPaths();
+  const newer = startFake(paths, NEWER);
+  await waitRunning(paths, NEWER);
+
+  const bridge = await runToEnd(paths, [request(1, 'initialize'), request(2, 'tools/list')], { spawnLauncher: refuseSpawn });
+  const [first, second] = bridge.lines();
+  assert.equal(first.result.version, NEWER);
+  assert.equal(second.result.pid, newer.pid);
+  assert.equal(newer.exitCode, null, 'the newer server was stopped');
+  assert.equal((await serverStatus(paths)).version, NEWER);
+  assert.match(bridge.stderr(), /1\.1\.0.*newer than this bridge \(1\.0\.0-bridge-test\)/);
+});
+
+test('an older bridge that starts the server keeps the newer version it gets', async () => {
+  const paths = tmpPaths();
+  const { spawnLauncher, calls } = fakeSpawner(NEWER);
+  const bridge = await runToEnd(paths, [request(1, 'initialize'), request(2, 'tools/list'), request(3, 'tools/list')], {
+    spawnLauncher,
+  });
+  const lines = bridge.lines();
+  assert.deepEqual(lines.map((m) => m.result?.version), [NEWER, NEWER, NEWER], JSON.stringify(lines));
+  assert.equal(calls.length, 1);
+  assert.equal(launches(paths).length, 1);
+  assert.equal((await serverStatus(paths)).running, true);
 });
 
 test('two bridges starting together share one launcher', async () => {

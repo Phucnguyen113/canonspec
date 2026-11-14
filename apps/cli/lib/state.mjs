@@ -185,3 +185,31 @@ export function packageVersion() {
   const file = join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json');
   return JSON.parse(readFileSync(file, 'utf8')).version;
 }
+
+const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
+
+/** -1, 0 or 1 as `a` comes before, equals or comes after `b` in semver precedence (build metadata
+ * ignored), or null when either is not a version. */
+export function compareVersions(a, b) {
+  const [ma, mb] = [SEMVER.exec(String(a ?? '')), SEMVER.exec(String(b ?? ''))];
+  if (!ma || !mb) return null;
+  const sign = (n) => (n < 0 ? -1 : n > 0 ? 1 : 0);
+  for (let i = 1; i <= 3; i++) {
+    const d = Number(ma[i]) - Number(mb[i]);
+    if (d) return sign(d);
+  }
+  const [pa, pb] = [ma[4], mb[4]];
+  if (pa === pb) return 0;
+  if (pa === undefined) return 1; // a release comes after its pre-releases
+  if (pb === undefined) return -1;
+  const [ia, ib] = [pa.split('.'), pb.split('.')];
+  for (let i = 0; i < Math.min(ia.length, ib.length); i++) {
+    const [x, y] = [ia[i], ib[i]];
+    if (x === y) continue;
+    const [nx, ny] = [/^\d+$/.test(x), /^\d+$/.test(y)];
+    if (nx && ny) return sign(Number(x) - Number(y));
+    if (nx !== ny) return nx ? -1 : 1; // numeric identifiers come first
+    return x < y ? -1 : 1;
+  }
+  return sign(ia.length - ib.length);
+}

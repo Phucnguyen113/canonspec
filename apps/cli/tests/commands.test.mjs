@@ -1,10 +1,13 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runUpgrade } from '../lib/commands.mjs';
+import { homePaths } from '../lib/paths.mjs';
+import { serverStatus } from '../lib/server-control.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const bin = join(here, '..', 'bin', 'screen-spec.mjs');
@@ -62,4 +65,70 @@ test('status --json reports running after init and not running after stop', { sk
   assert.ok(up.port);
   run('stop');
   assert.equal(json(run('status', '--json')).running, false);
+});
+
+// ---- upgrade (in-process, npm stubbed) -----------------------------------------------------------
+
+// A fake server (the bridge tests' fake launcher) on its own data home.
+async function fakeServer(version) {
+  const paths = homePaths(mkdtempSync(join(tmpdir(), 'ss-upg-')));
+  const child = spawn(process.execPath, [join(here, 'fixtures', 'fake-launcher.mjs')], {
+    env: { PATH: process.env.PATH, SCREEN_SPEC_HOME: paths.home, FAKE_VERSION: version, FAKE_BOOT_MS: '0' },
+    stdio: 'ignore',
+  });
+  const exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve(code ?? signal)));
+  for (let i = 0; i < 200 && !(await serverStatus(paths)).running; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal((await serverStatus(paths)).version, version);
+  return { paths, child, exited };
+}
+
+// This checkout stands in for the machine-wide install: lib/ lies under apps/.
+const asInstalled = (paths) => ({ ...paths, runtime: realpathSync(join(here, '..', '..')) });
+
+test('upgrade installs the latest version into the runtime and stops the running server', async () => {
+  const server = await fakeServer('0.9.0');
+  const paths = asInstalled(server.paths);
+  const calls = [];
+  const printed = [];
+  try {
+    await runUpgrade({
+      paths,
+      version: '0.9.0',
+      install: (args) => (calls.push(args), { status: 0 }),
+      print: (line) => printed.push(line),
+    });
+    assert.deepEqual(calls, [['install', '--prefix', paths.runtime, 'screen-spec@latest']]);
+    assert.equal(await server.exited, 0);
+    assert.equal((await serverStatus(paths)).running, false);
+    assert.match(printed.join('\n'), /Upgraded from 0\.9\.0/);
+  } finally {
+    server.child.kill('SIGTERM');
+  }
+});
+
+test('a failed upgrade leaves the server running', async () => {
+  const server = await fakeServer('0.9.0');
+  const paths = asInstalled(server.paths);
+  try {
+    await assert.rejects(
+      runUpgrade({ paths, version: '0.9.0', install: () => ({ status: 1 }), print: () => {} }),
+      /npm install failed \(1\); the server was left running/,
+    );
+    assert.equal((await serverStatus(paths)).running, true);
+  } finally {
+    server.child.kill('SIGTERM');
+    await server.exited;
+  }
+});
+
+test('upgrade outside the machine-wide install only prints the command', async () => {
+  const paths = homePaths(mkdtempSync(join(tmpdir(), 'ss-upg-')));
+  const printed = [];
+  await runUpgrade({
+    paths,
+    version: '0.9.0',
+    install: () => assert.fail('must not run npm'),
+    print: (line) => printed.push(line),
+  });
+  assert.match(printed.join('\n'), new RegExp(`npm install --prefix ${paths.runtime} screen-spec@latest`));
 });

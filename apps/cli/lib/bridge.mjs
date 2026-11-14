@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { serverStatus, stopServer } from './server-control.mjs';
-import { liveLockHolder, readState } from './state.mjs';
+import { compareVersions, liveLockHolder, readState } from './state.mjs';
 
 const LOOPBACK = '127.0.0.1';
 const START_TIMEOUT_MS = 60_000;
@@ -46,15 +46,21 @@ function watchExit(launcher) {
   return watch;
 }
 
+const noteOnStderr = (message) => process.stderr.write(`screen-spec: ${message}\n`);
+
 /**
- * Returns the port and bridge key of a local server running `version` (and its launcher's pid),
- * starting one if needed.
- * A server of another version is stopped and replaced. Throws an Error whose message says why,
- * in words for a person.
+ * Returns the port and bridge key of a local server running `version` or a newer one (and its
+ * launcher's pid), starting one if needed.
+ *
+ * An older server is stopped and replaced. A newer one is used as it is, with a note through
+ * `notice`: after `screen-spec upgrade` the launcher this process spawns runs the new code, while
+ * a harness session keeps the bridge it started with; stopping the newer server would stop it for
+ * every other session too, and the next start would bring the same version back. Throws an Error
+ * whose message says why, in words for a person.
  */
 export async function ensureServer(
   paths,
-  { version, spawnLauncher = spawnLauncherProcess, timeoutMs = START_TIMEOUT_MS, intervalMs = POLL_MS } = {},
+  { version, spawnLauncher = spawnLauncherProcess, timeoutMs = START_TIMEOUT_MS, intervalMs = POLL_MS, notice = noteOnStderr } = {},
 ) {
   const deadline = Date.now() + timeoutMs;
   let replaced = false;
@@ -62,9 +68,13 @@ export async function ensureServer(
   let watch = { failure: null };
   for (;;) {
     const status = await serverStatus(paths);
-    if (status.running && status.version === version) {
+    const order = status.running ? compareVersions(status.version, version) : null;
+    if (status.running && (status.version === version || order === 1)) {
       const { key, pid } = readState(paths) ?? {};
       if (!key) throw new Error('server.json has no bridge key');
+      if (status.version !== version) {
+        notice(`the running server (${status.version}) is newer than this bridge (${version}); using it. Restart the agent session to run the new bridge too.`);
+      }
       return { port: status.port, key, pid };
     }
     if (status.running) {
@@ -156,7 +166,7 @@ export async function runBridge({
     if (server) return server;
     if (lastFailure && arrivedAt <= lastFailure.at) throw lastFailure.error;
     try {
-      server = await ensureServer(paths, { version, spawnLauncher, timeoutMs });
+      server = await ensureServer(paths, { version, spawnLauncher, timeoutMs, notice: log });
       return server;
     } catch (err) {
       const error = new Error(`Screen-spec could not start: ${err.message}. Run "screen-spec logs".`);

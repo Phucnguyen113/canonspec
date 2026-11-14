@@ -80,6 +80,23 @@ function installedUnder(runtime) {
   }
 }
 
+const npmInstall = (args) => spawnSync('npm', args, { stdio: 'inherit' });
+
+/** `screen-spec upgrade`: installs the latest version into paths.runtime when this copy is that
+ * install, then stops the running server so the next start runs the new version. A bridge of the
+ * old version still running in a harness session uses the newer server (see ensureServer). */
+export async function runUpgrade({ paths, version, install = npmInstall, print = console.log }) {
+  const args = ['install', '--prefix', paths.runtime, 'screen-spec@latest'];
+  if (!installedUnder(paths.runtime)) {
+    print(`This copy is not the one under ${paths.runtime}. To upgrade that install, run:\n  npm ${args.join(' ')}`);
+    return;
+  }
+  const npm = install(args);
+  if (npm.status !== 0) throw new Error(`npm install failed (${npm.status ?? npm.error?.message}); the server was left running`);
+  await stopServer(paths);
+  print(`Upgraded from ${version}. The next "screen-spec start" or MCP call runs the new version.`);
+}
+
 const commands = {
   async init({ paths, flags, version }) {
     const { port } = await ensureServer(paths, { version });
@@ -146,15 +163,7 @@ const commands = {
   },
 
   async upgrade({ paths, version }) {
-    const command = `npm install --prefix ${paths.runtime} screen-spec@latest`;
-    if (!installedUnder(paths.runtime)) {
-      console.log(`This copy is not the one under ${paths.runtime}. To upgrade that install, run:\n  ${command}`);
-      return;
-    }
-    const npm = spawnSync('npm', ['install', '--prefix', paths.runtime, 'screen-spec@latest'], { stdio: 'inherit' });
-    if (npm.status !== 0) throw new Error(`npm install failed (${npm.status ?? npm.error?.message}); the server was left running`);
-    await stopServer(paths);
-    console.log(`Upgraded from ${version}. The next "screen-spec start" or MCP call runs the new version.`);
+    await runUpgrade({ paths, version });
   },
 
   async version() {

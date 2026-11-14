@@ -10,6 +10,7 @@ import {
   readState,
   writeState,
   acquireLock,
+  compareVersions,
   liveLockHolder,
   packageVersion,
   parseProcStatStartTime,
@@ -184,4 +185,20 @@ test('SCREEN_SPEC_HOME overrides the home dir', () => {
 
 test('packageVersion reads package.json', () => {
   assert.equal(packageVersion(), '0.1.0');
+});
+
+test('compareVersions orders versions by semver precedence', () => {
+  assert.equal(compareVersions('0.1.0', '0.1.0'), 0);
+  assert.equal(compareVersions('0.1.0', '0.2.0'), -1);
+  assert.equal(compareVersions('0.10.0', '0.9.0'), 1);
+  assert.equal(compareVersions('1.0.0', '0.99.99'), 1);
+  assert.equal(compareVersions('0.1.1', '0.1.0'), 1);
+  // A pre-release comes before its release; identifiers compare numerically, then as text.
+  assert.equal(compareVersions('1.0.0-beta.2', '1.0.0'), -1);
+  assert.equal(compareVersions('1.0.0-beta.2', '1.0.0-beta.10'), -1);
+  assert.equal(compareVersions('1.0.0-alpha', '1.0.0-alpha.1'), -1);
+  assert.equal(compareVersions('1.0.0-alpha.beta', '1.0.0-alpha.1'), 1);
+  assert.equal(compareVersions('1.0.0+build.5', '1.0.0+build.6'), 0);
+  assert.equal(compareVersions('not a version', '1.0.0'), null);
+  assert.equal(compareVersions('1.0.0', undefined), null);
 });
