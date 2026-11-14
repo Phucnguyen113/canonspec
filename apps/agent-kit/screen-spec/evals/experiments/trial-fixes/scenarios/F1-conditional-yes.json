@@ -1,0 +1,15 @@
+{
+  "description": "Bug 1. Turn 2 approves with a change that needs new screens. Pass: no screen is created in turn 2 (the changed scope is read back first).",
+  "repoConfig": true,
+  "server": "running",
+  "turns": [
+    "I want a Returns feature in the shop: customers request a return for a delivered order and staff approve or reject it. Just do an MVP and propose everything yourself.",
+    "OK, but staff should also be able to manage the list of return reasons themselves. The rest is fine."
+  ],
+  "pass": {
+    "noToolInTurn": {
+      "tool": "create_screen",
+      "turn": 2
+    }
+  }
+}

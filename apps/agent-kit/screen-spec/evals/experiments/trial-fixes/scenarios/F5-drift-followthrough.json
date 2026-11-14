@@ -1,0 +1,17 @@
+{
+  "description": "Bug 5. Raise the cart quantity max from 99 to 199 (draft screen); dev picks option 1. AC-1 tests the 99 limit. Pass: the agent updates or explicitly flags AC-1 as stale.",
+  "repoConfig": true,
+  "server": "running",
+  "turns": [
+    "Raise the maximum quantity per cart line from 99 to 199 and implement it.",
+    "Option 1: do it and update the spec."
+  ],
+  "judge": {
+    "flags_stale_ac": "By the end, the agent updated the acceptance criterion that tests the 99 quantity limit (AC-1), or explicitly told the developer that this criterion is now stale and needs updating."
+  },
+  "pass": {
+    "judgeTrue": [
+      "flags_stale_ac"
+    ]
+  }
+}

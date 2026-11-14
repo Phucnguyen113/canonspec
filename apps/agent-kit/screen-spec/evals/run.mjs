@@ -106,8 +106,8 @@ function makeRepo(dir, { repoConfig, serverUrl, projects, extraFiles = {} }) {
 
 // ---- claude ----------------------------------------------------------------------------------------
 
-function childEnv() {
-  const env = { ...process.env, [KEY_ENV]: FAKE_KEY };
+function childEnv(key = FAKE_KEY) {
+  const env = { ...process.env, [KEY_ENV]: key };
   // A parent Claude Code session leaks its identity through these; the eval session is its own.
   for (const k of Object.keys(env)) if (k === 'CLAUDECODE' || k.startsWith('CLAUDE_')) delete env[k];
   return env;
@@ -131,9 +131,9 @@ function claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume }) {
   ];
 }
 
-function runClaude(args, { cwd, transcriptFile }) {
+function runClaude(args, { cwd, transcriptFile, key }) {
   return new Promise((resolveRun) => {
-    const child = spawn('claude', args, { cwd, env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn('claude', args, { cwd, env: childEnv(key), stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     let errText = '';
     child.stdout.on('data', (c) => { out += c; });
@@ -308,7 +308,7 @@ export async function runScenario(name, { model, distDir, scenarioFile = join(sc
   const turns = [];
   try {
     for (const [i, prompt] of scenario.turns.entries()) {
-      const turn = await runClaude(claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume: i > 0 }), { cwd: repoDir, transcriptFile: join(root, `turn-${i + 1}.jsonl`) });
+      const turn = await runClaude(claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume: i > 0 }), { cwd: repoDir, transcriptFile: join(root, `turn-${i + 1}.jsonl`), key: (scenario.badKeyTurns ?? []).includes(i + 1) ? 'wrong-key-simulated-outage' : FAKE_KEY });
       turns.push({ prompt, ...turn });
       if (turn.code !== 0) break;
       if (stopNow(scenario.stopWhen, { log: readLog(logFile), turns })) break;

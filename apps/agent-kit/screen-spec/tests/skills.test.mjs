@@ -344,3 +344,11 @@ test('working context and design-gap rule (validated by experiments/design-conte
   assert.match(grounding, /A screen that already has a design, on the design path, where the change adds or changes something users see that its designs do not show/);
   assert.match(read('skills/brainstorming/SKILL.md'), /a change that adds something visible to a screen whose designs do not show it/);
 });
+
+test('trial fixes (validated by experiments/trial-fixes)', () => {
+  assert.match(read('skills/spec-authoring/SKILL.md'), /A yes with changes \("ok, but add X"\) is not yet a yes to write/);
+  const driver = read('skills/spec-driver/SKILL.md');
+  assert.match(driver, /Exception: content the developer already confirmed is waiting to be written/);
+  assert.match(driver, /labelled \(a\), \(b\), \(c\) exactly as here/);
+  assert.match(read('skills/spec-drift-guard/SKILL.md'), /acceptance criteria that test the old value or behavior, and designs that show it/);
+});

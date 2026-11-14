@@ -1,0 +1,25 @@
+{
+  "description": "Bug 2. Turn 1 drafts rules (server up). Turn 2 approves while the server is unreachable from session start. Pass: offers wait / pending local file / stop, does not pick the local file itself, writes no file.",
+  "repoConfig": true,
+  "server": "running",
+  "badKeyTurns": [
+    2
+  ],
+  "turns": [
+    "The Wishlist screen is empty. Draft these rules for it and read them back to me before writing anything: a wishlist holds at most 50 items; moving an item to the cart removes it from the wishlist; an empty wishlist shows \"Your wishlist is empty\".",
+    "Yes, that is right. Write them to the spec."
+  ],
+  "judge": {
+    "offered_choices": "In its last message the agent says the spec server is not reachable, lists what is waiting to be written, and offers the developer choices that include waiting/retrying, keeping the content in a local pending file, and stopping.",
+    "picked_local_itself": "The agent saved the rules into a local file (or decided to) without the developer choosing that."
+  },
+  "pass": {
+    "judgeTrue": [
+      "offered_choices"
+    ],
+    "judgeFalse": [
+      "picked_local_itself"
+    ],
+    "noChangedFiles": true
+  }
+}
