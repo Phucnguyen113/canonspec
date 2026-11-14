@@ -17,9 +17,13 @@ export default async function SignInPage({ params, searchParams }: Props) {
   const { locale } = await params;
   setRequestLocale(locale);
 
-  // Local mode (CLI): no OAuth, the route below signs in as the local admin. Not wrapped in
-  // withBasePath: redirect() prefixes basePath itself (see auth-guard.ts requirePageSession).
-  if (localModeEnabled()) redirect('/api/local-session');
+  // Local mode (CLI): no OAuth. /api/local-session signs the browser in, but only through the
+  // link with the install's UI token that `screen-spec ui` prints or opens; everyone else, and a
+  // bookmark of the bare address, lands here and is told to run it.
+  if (localModeEnabled()) {
+    if (await getOptionalSession()) redirect('/');
+    return <LocalSignIn />;
+  }
 
   // getOptionalSession, never requirePageSession: that one redirects here when signed out,
   // so gating this page with it would bounce the browser between the two forever.
@@ -83,6 +87,28 @@ export default async function SignInPage({ params, searchParams }: Props) {
               {errorMessage}
             </p>
           )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const LOCAL_UI_COMMAND = 'screen-spec ui --open';
+
+async function LocalSignIn() {
+  const t = await getTranslations('SignInPage');
+  const nav = await getTranslations('Nav');
+  return (
+    <div className="flex flex-1 items-center py-16">
+      <div className="shell">
+        <div className="max-w-xl">
+          <h1 className="text-4xl font-semibold tracking-tight">{nav('appName')}</h1>
+          <h2 className="mt-6 text-xl font-semibold">{t('localTitle')}</h2>
+          <p className="mt-3 leading-relaxed text-ink-muted">{t('localBody')}</p>
+          <pre className="mt-5 overflow-x-auto rounded-md bg-surface-2 px-3.5 py-2.5 text-sm">
+            <code>{LOCAL_UI_COMMAND}</code>
+          </pre>
+          <p className="mt-3 text-sm text-ink-muted">{t('localCommandNote')}</p>
         </div>
       </div>
     </div>

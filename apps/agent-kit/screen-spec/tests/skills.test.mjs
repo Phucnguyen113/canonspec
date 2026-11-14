@@ -170,6 +170,7 @@ test('screen-spec-setup runs the config script, has a local branch, verifies wit
     'init-local',
     'screen-spec init --json',
     'mode": "local"',
+    'screen-spec ui --open',
   ]) {
     assert.ok(text.includes(phrase), `screen-spec-setup is missing "${phrase}"`);
   }

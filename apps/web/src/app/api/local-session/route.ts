@@ -1,4 +1,7 @@
 // Signs the browser in as the local admin (see lib/local-mode.ts). 404 unless local mode is on.
+// `screen-spec ui` opens /api/local-session?token=<uiToken>; the browser then keeps an ordinary
+// session cookie. Without the token the browser lands on the sign-in page, which says to run
+// `screen-spec ui`.
 import { NextResponse } from 'next/server';
 import { sessionCookieName } from '@/lib/auth-cookie';
 import {
@@ -6,6 +9,7 @@ import {
   createLocalSession,
   ensureLocalUser,
   localModeEnabled,
+  localUiTokenMatches,
 } from '@/lib/local-mode';
 
 export const dynamic = 'force-dynamic';
@@ -37,15 +41,28 @@ function hostMatches(request: Request): boolean {
   }
 }
 
+// Browsers mark a request another site started (a link, an <img src>, a form); such a request
+// never signs anyone in. A missing header (curl, an old browser) is judged by the token alone.
+function fromAnotherSite(request: Request): boolean {
+  const site = request.headers.get('sec-fetch-site');
+  return site === 'cross-site' || site === 'same-site';
+}
+
 export async function GET(request: Request) {
   if (!localModeEnabled() || !hostMatches(request)) return new NextResponse(null, { status: 404 });
+  if (fromAnotherSite(request)) return new NextResponse(null, { status: 403 });
+
+  const basePath = process.env.NEXT_PUBLIC_BASE_PATH;
+  const params = new URL(request.url).searchParams;
+  if (!localUiTokenMatches(params.get('token'))) {
+    return new NextResponse(null, { status: 303, headers: { Location: `${basePath ?? ''}/signin` } });
+  }
 
   await ensureLocalUser();
   const { sessionToken, expires } = await createLocalSession();
 
-  const basePath = process.env.NEXT_PUBLIC_BASE_PATH;
   const nextAuthUrl = process.env.NEXTAUTH_URL ?? '';
-  const target = safeCallback(new URL(request.url).searchParams.get('callbackUrl'));
+  const target = safeCallback(params.get('callbackUrl'));
   // A relative Location keeps the redirect on whatever origin the browser used.
   const res = new NextResponse(null, { status: 303, headers: { Location: target } });
   res.cookies.set(sessionCookieName(nextAuthUrl, basePath), sessionToken, {

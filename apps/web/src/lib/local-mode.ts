@@ -3,7 +3,7 @@
 // sessions, so getServerSession and the realtime process (which reads the Session table) are
 // unaffected. Inert unless BOTH the flag and a loopback NEXTAUTH_URL hold.
 import 'server-only';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { prisma } from '@/lib/prisma';
 
 export const LOCAL_USER_ID = 'local-user';
@@ -19,6 +19,24 @@ export function localModeEnabled(env: Record<string, string | undefined> = proce
   } catch {
     return false;
   }
+}
+
+// Hashed first so the comparison takes the same time whatever the lengths.
+const digest = (value: string) => createHash('sha256').update(value, 'utf8').digest();
+
+/**
+ * Whether `token` is this install's UI token. The launcher passes it as SCREEN_SPEC_UI_TOKEN and
+ * `screen-spec ui` puts it in the address it prints, so only the OS user who owns the install
+ * (who can read server.json) can open a signed-in UI; any other user of the machine reaches
+ * loopback too. No token configured signs nobody in.
+ */
+export function localUiTokenMatches(
+  token: string | null | undefined,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const expected = env.SCREEN_SPEC_UI_TOKEN;
+  if (!expected || !token) return false;
+  return timingSafeEqual(digest(token), digest(expected));
 }
 
 export async function ensureLocalUser(): Promise<void> {

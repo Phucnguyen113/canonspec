@@ -229,6 +229,8 @@ export async function runLauncher({ paths, distDir, version, idleMs = 30 * 60_00
         ...appEnv,
         PORT: nextPort,
         NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: secrets.actionsKey,
+        // Next alone signs browsers in (/api/local-session); realtime never needs it.
+        SCREEN_SPEC_UI_TOKEN: secrets.uiToken,
       }),
     ];
     cleanups.push(() => Promise.all(children.map((c) => c.stop())));

@@ -38,7 +38,10 @@
     "errorGeneric": "Đăng nhập không thành công. Vui lòng thử lại.",
     "feature1": "Nhập thiết kế trực tiếp từ Figma",
     "feature2": "Neo đặc tả vào đúng vùng giao diện",
-    "feature3": "Xuất file HTML xem offline, không cần cài gì"
+    "feature3": "Xuất file HTML xem offline, không cần cài gì",
+    "localTitle": "Mở Screen-spec từ máy của bạn",
+    "localBody": "Địa chỉ này không tự đăng nhập cho bạn. Hãy chạy lệnh dưới đây trong cửa sổ dòng lệnh, hoặc nhờ agent lập trình mở giao diện Screen-spec: lệnh mở một đường link đăng nhập bạn trên trình duyệt này.",
+    "localCommandNote": "Nếu cửa sổ dòng lệnh không tìm thấy screen-spec, lệnh nằm ở ~/.screen-spec/runtime/node_modules/.bin/screen-spec."
   },
   "ProjectsPage": {
     "title": "Dự án",

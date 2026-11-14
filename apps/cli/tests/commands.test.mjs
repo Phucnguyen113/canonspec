@@ -1,7 +1,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,6 +57,17 @@ test('project create then project list returns it', { skip: skipBuilt }, () => {
   assert.ok(created.id);
   const listed = json(run('project', 'list', '--json'));
   assert.ok(listed.projects.some((p) => p.id === created.id && p.name === 'Cmd Test'));
+});
+
+test('ui prints the address that signs this browser in', { skip: skipBuilt }, async () => {
+  const r = run('ui');
+  assert.equal(r.status, 0, r.stderr);
+  const { port, uiToken } = JSON.parse(readFileSync(join(home, 'server.json'), 'utf8'));
+  assert.ok(uiToken);
+  assert.equal(r.stdout.trim(), `http://127.0.0.1:${port}/api/local-session?token=${uiToken}`);
+  const res = await fetch(r.stdout.trim(), { redirect: 'manual' });
+  assert.equal(res.status, 303);
+  assert.match(res.headers.get('set-cookie') ?? '', /^next-auth\.session-token=/);
 });
 
 test('status --json reports running after init and not running after stop', { skip: skipBuilt }, () => {

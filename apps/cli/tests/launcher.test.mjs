@@ -129,7 +129,7 @@ const portRefused = (port) =>
 
 // Follows redirects by hand (fetch would drop Set-Cookie on the way), collecting cookies.
 async function browse(port, path) {
-  const cookies = new Map();
+  const cookies = new Map([['NEXT_LOCALE', 'vi']]);
   const visited = [];
   let url = new URL(path, `http://127.0.0.1:${port}`);
   for (let hop = 0; hop < 10; hop++) {
@@ -280,13 +280,27 @@ test('starts, serves the sign-in redirect and MCP, then stops on SIGTERM', { ski
     assert.equal(statSync(dir).mode & 0o777, 0o700, dir);
   }
 
-  // The local sign-in route checks Host against NEXTAUTH_URL behind the real proxy.
-  const page = await browse(state.port, '/vi');
-  assert.ok(page.visited.includes('/api/local-session'), `visited ${page.visited.join(' -> ')}`);
+  // Without the UI token the browser is told to run `screen-spec ui`, and is not signed in.
+  const bare = await browse(state.port, '/vi');
+  assert.equal(bare.visited.at(-1), '/vi/signin', `visited ${bare.visited.join(' -> ')}`);
+  assert.equal(bare.status, 200);
+  assert.match(bare.body, /screen-spec ui --open/);
+  assert.equal(bare.cookies.get('next-auth.session-token'), undefined);
+  const guessed = await browse(state.port, '/api/local-session?token=wrong');
+  assert.equal(guessed.visited.at(-1), '/vi/signin', `visited ${guessed.visited.join(' -> ')}`);
+  assert.equal(guessed.cookies.get('next-auth.session-token'), undefined);
+  // The link `screen-spec ui` opens: the route checks Host against NEXTAUTH_URL behind the real
+  // proxy, and the token Next got from the launcher.
+  const page = await browse(state.port, `/api/local-session?token=${state.uiToken}`);
   assert.ok(page.cookies.get('next-auth.session-token'), `cookies: ${[...page.cookies.keys()]}`);
   // A full page render signed in: Next runs without the build's stripped Server Actions key.
   assert.equal(page.status, 200, page.body.slice(0, 500));
   assert.match(page.body, /<html/i);
+  const crossSite = await fetch(`http://127.0.0.1:${state.port}/api/local-session?token=${state.uiToken}`, {
+    redirect: 'manual',
+    headers: { 'sec-fetch-site': 'cross-site' },
+  });
+  assert.equal(crossSite.status, 403);
 
   const { tools } = await mcpCall(state.port, state.key, 'tools/list', {});
   assert.ok(tools.some((t) => t.name === 'list_projects'), tools.map((t) => t.name).join(','));

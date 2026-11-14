@@ -38,7 +38,10 @@
     "errorGeneric": "Sign-in failed. Please try again.",
     "feature1": "Import designs straight from Figma",
     "feature2": "Anchor specs to the exact UI region",
-    "feature3": "Export offline HTML — nothing to install"
+    "feature3": "Export offline HTML — nothing to install",
+    "localTitle": "Open Screen-spec from your computer",
+    "localBody": "This address does not sign you in on its own. Run the command below in a terminal, or ask your coding agent to open the Screen-spec UI: it opens a link that signs you in on this browser.",
+    "localCommandNote": "If your terminal does not find screen-spec, it is at ~/.screen-spec/runtime/node_modules/.bin/screen-spec."
   },
   "ProjectsPage": {
     "title": "Projects",

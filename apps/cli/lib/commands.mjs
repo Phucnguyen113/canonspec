@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { ensureServer, runBridge, sseMessages } from './bridge.mjs';
 import { homePaths, screenSpecHome } from './paths.mjs';
 import { serverStatus, stopServer } from './server-control.mjs';
-import { packageVersion } from './state.mjs';
+import { packageVersion, readState } from './state.mjs';
 
 const LOOPBACK = '127.0.0.1';
 const LOG_LINES = 200;
@@ -19,7 +19,7 @@ const USAGE = `Usage: screen-spec <command>
   mcp                                 Run the stdio MCP bridge (for an agent harness)
   start | stop                        Start or stop the local server
   status [--json]                     Show whether the server is running
-  ui [--open]                         Print the address of the web UI, optionally open it
+  ui [--open]                         Print the link that opens the web UI signed in, optionally open it
   logs                                Show the end of the server and renderer logs
   project list [--json]               List projects
   project create <name> [--json]      Create a project
@@ -128,10 +128,15 @@ const commands = {
     );
   },
 
+  // The link carries the install's UI token (server.json, readable by this user only): the web
+  // UI signs in no one who cannot read it.
   async ui({ paths, flags, version }) {
     const { port } = await ensureServer(paths, { version });
-    console.log(urlOf(port));
-    if (flags.open) openBrowser(urlOf(port));
+    const { uiToken } = readState(paths) ?? {};
+    if (!uiToken) throw new Error('server.json has no UI token');
+    const url = `http://${LOOPBACK}:${port}/api/local-session?token=${encodeURIComponent(uiToken)}`;
+    console.log(url);
+    if (flags.open) openBrowser(url);
   },
 
   async logs({ paths }) {

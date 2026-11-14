@@ -46,7 +46,7 @@ That's it. Your agent can now read and write specs and designs. To look at them 
 ~/.screen-spec/runtime/node_modules/.bin/screen-spec ui --open
 ```
 
-You are signed in already; there is no password. Everything stays on your computer in `~/.screen-spec/`. Screen-spec starts by itself when your agent needs it and stops after 30 minutes of no use. Other commands, and how to remove it: [`apps/cli/README.md`](apps/cli/README.md).
+The command opens a link that signs this browser in; there is no password. Opening the plain address later (a bookmark, say) shows a page asking you to run `screen-spec ui` again, so other people who use this computer can't open your Screen-spec. Everything stays on your computer in `~/.screen-spec/`. Screen-spec starts by itself when your agent needs it and stops after 30 minutes of no use. Other commands, and how to remove it: [`apps/cli/README.md`](apps/cli/README.md).
 
 **Working with a team?** Each member runs the same setup, answers "your team's server" and gives the server's address; they create their own API key in the web app. Setting up that shared server with the `screen-spec` command is planned; for now a team server is deployed from source ([`docs/deployment.md`](docs/deployment.md)).
 

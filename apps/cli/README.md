@@ -12,7 +12,7 @@ Supports macOS and Linux with Node 22 or newer.
 | `screen-spec mcp` | Run the stdio MCP bridge; point your agent harness at this |
 | `screen-spec start` / `stop` | Start or stop the local server |
 | `screen-spec status [--json]` | Show whether the server runs, and where |
-| `screen-spec ui [--open]` | Print the web UI address; `--open` opens a browser |
+| `screen-spec ui [--open]` | Print the link that opens the web UI signed in; `--open` opens it in a browser |
 | `screen-spec logs` | Last 200 lines of `logs/server.log` and `logs/renderer.log` |
 | `screen-spec project list [--json]` | List projects |
 | `screen-spec project create <name> [--json]` | Create a project |

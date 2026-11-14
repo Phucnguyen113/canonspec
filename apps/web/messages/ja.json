@@ -38,7 +38,10 @@
     "errorGeneric": "サインインに失敗しました。もう一度お試しください。",
     "feature1": "Figma からデザインを直接インポート",
     "feature2": "仕様を UI の該当領域に紐付け",
-    "feature3": "オフライン HTML を書き出し — インストール不要"
+    "feature3": "オフライン HTML を書き出し — インストール不要",
+    "localTitle": "お使いのコンピューターから Screen-spec を開く",
+    "localBody": "このアドレスだけではサインインできません。ターミナルで下のコマンドを実行するか、コーディングエージェントに Screen-spec の UI を開くよう頼んでください。このブラウザでサインインするリンクが開きます。",
+    "localCommandNote": "ターミナルで screen-spec が見つからない場合は ~/.screen-spec/runtime/node_modules/.bin/screen-spec にあります。"
   },
   "ProjectsPage": {
     "title": "プロジェクト",

@@ -6,25 +6,32 @@ const { LOCAL_USER_ID, localModeEnabled } = await import('@/lib/local-mode');
 const { GET } = await import('@/app/api/local-session/route');
 const { resetUnitTestDb } = await import('./support/reset-db');
 
-const saved = { local: process.env.SCREEN_SPEC_LOCAL, url: process.env.NEXTAUTH_URL };
+const ENV_KEYS = ['SCREEN_SPEC_LOCAL', 'NEXTAUTH_URL', 'SCREEN_SPEC_UI_TOKEN'] as const;
+const saved = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
+const UI_TOKEN = 'ui-token-for-tests-0123456789abcdefABCDEF_-xyz';
 
 beforeEach(async () => {
   await resetUnitTestDb();
   process.env.SCREEN_SPEC_LOCAL = '1';
   process.env.NEXTAUTH_URL = 'http://127.0.0.1:3911';
+  process.env.SCREEN_SPEC_UI_TOKEN = UI_TOKEN;
 });
 
 afterEach(() => {
-  for (const [key, value] of [['SCREEN_SPEC_LOCAL', saved.local], ['NEXTAUTH_URL', saved.url]] as const) {
+  for (const key of ENV_KEYS) {
+    const value = saved[key];
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
 });
 
+const withToken = (query = '', token = UI_TOKEN) =>
+  `?token=${encodeURIComponent(token)}${query ? `&${query.replace(/^\?/, '')}` : ''}`;
+
 // Next hands the handler a URL built from its internal bind address; the client's Host header
 // is what the check reads.
-const call = (query = '', host: string | null = '127.0.0.1:3911') =>
-  GET(new Request(`http://127.0.0.1:45678/api/local-session${query}`, { headers: host ? { host } : {} }));
+const call = (query = withToken(), host: string | null = '127.0.0.1:3911', headers: Record<string, string> = {}) =>
+  GET(new Request(`http://127.0.0.1:45678/api/local-session${query}`, { headers: { ...(host ? { host } : {}), ...headers } }));
 
 describe('localModeEnabled', () => {
   it('is off unless SCREEN_SPEC_LOCAL=1 and NEXTAUTH_URL is loopback', () => {
@@ -46,9 +53,45 @@ describe('GET /api/local-session', () => {
   });
 
   it.each([['attacker.example:3911'], [null]])('answers 404 for Host %s and creates no session', async (host) => {
-    const res = await call('', host);
+    const res = await call(withToken(), host);
     expect(res.status).toBe(404);
     expect(await prisma.session.count()).toBe(0);
+  });
+
+  // Another OS user of the machine can reach loopback too; only `screen-spec ui` knows the token.
+  it.each([
+    ['no token', ''],
+    ['an empty token', '?token='],
+    ['a wrong token', withToken('', 'not-the-token')],
+    ['a token one character short', withToken('', UI_TOKEN.slice(0, -1))],
+  ])('sends a request with %s to the page that says to run screen-spec ui, and creates no session', async (_label, query) => {
+    const res = await call(query);
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe('/signin');
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(await prisma.session.count()).toBe(0);
+  });
+
+  it('never signs in while the launcher set no token', async () => {
+    delete process.env.SCREEN_SPEC_UI_TOKEN;
+    for (const query of ['', '?token=', withToken()]) {
+      const res = await call(query);
+      expect(res.headers.get('location')).toBe('/signin');
+    }
+    expect(await prisma.session.count()).toBe(0);
+  });
+
+  // An <img src> or link on another site must not mint sessions, even one that knew the token.
+  it.each(['cross-site', 'same-site'])('answers 403 to a %s request and creates no session', async (site) => {
+    const res = await call(withToken(), '127.0.0.1:3911', { 'sec-fetch-site': site });
+    expect(res.status).toBe(403);
+    expect(await prisma.session.count()).toBe(0);
+  });
+
+  it.each(['none', 'same-origin'])('signs in a request with Sec-Fetch-Site %s', async (site) => {
+    const res = await call(withToken(), '127.0.0.1:3911', { 'sec-fetch-site': site });
+    expect(res.status).toBe(303);
+    expect(res.headers.get('set-cookie')).toMatch(/^next-auth\.session-token=/);
   });
 
   it('creates an admin session and sets the cookie', async () => {
@@ -72,14 +115,14 @@ describe('GET /api/local-session', () => {
   });
 
   it('follows a same-site relative callbackUrl', async () => {
-    const res = await call(`?callbackUrl=${encodeURIComponent('/en/projects?x=1')}`);
+    const res = await call(withToken(`callbackUrl=${encodeURIComponent('/en/projects?x=1')}`));
     expect(res.headers.get('location')).toBe('/en/projects?x=1');
   });
 
   it.each(['//evil.example', '/\\evil.example', '/\t/evil.example', '/\n/evil.example', '/\r/evil.example', '/.//evil.example', '/..//evil.example', '/x/..//evil.example', '/%2e//evil.example', '/.%2e//evil.example', '/./\\evil.example', 'https://evil.example', 'evil'])(
     'ignores the off-site callbackUrl %s',
     async (callbackUrl) => {
-      const res = await call(`?callbackUrl=${encodeURIComponent(callbackUrl)}`);
+      const res = await call(withToken(`callbackUrl=${encodeURIComponent(callbackUrl)}`));
       expect(res.headers.get('location')).toBe('/');
     },
   );

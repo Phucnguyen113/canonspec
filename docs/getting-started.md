@@ -32,7 +32,7 @@ To see and edit specs in a browser:
 ~/.screen-spec/runtime/node_modules/.bin/screen-spec ui --open
 ```
 
-You are signed in already; there is no password. Your agent's edits show up live.
+It opens a link that signs this browser in; there is no password. Your agent's edits show up live. If you open the plain address later (from a bookmark, say), Screen-spec asks you to run `screen-spec ui` again: only the link it prints signs a browser in, so other people who use this computer can't open your specs.
 
 Good to know:
 
