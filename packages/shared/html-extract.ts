@@ -81,6 +81,7 @@ export function htmlItemType(el: HtmlRawElement): ItemType | null {
 }
 
 const norm = (s: string | null | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim();
+export const normHtmlText = norm;
 
 // Changes when the element's visible content changes; whitespace-insensitive.
 export function htmlContentSig(el: HtmlRawElement): string {

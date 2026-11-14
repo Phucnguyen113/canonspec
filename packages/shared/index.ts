@@ -15,6 +15,7 @@ export * from './diff-snapshot';
 export * from './plugin-api';
 export * from './plugin-version';
 export * from './reconcile';
+export * from './reconcile-html';
 export * from './frame-hash';
 export * from './completeness';
 export * from './translation-coverage';
