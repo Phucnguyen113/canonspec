@@ -137,3 +137,14 @@ test('PGSSLMODE=require and a broken locale in the environment do not stop the d
     }
   });
 });
+
+// server.json deleted or swapped while pgdata stayed: say so rather than a bare auth error.
+test('a password the database does not know fails with a message that names server.json', async () => {
+  const paths = homePaths(tmpHome());
+  const first = await startPostgres(paths, { password: PASSWORD });
+  await first.stop();
+  await assert.rejects(startPostgres(paths, { password: 'another-password' }), /does not accept the password in server\.json/);
+  // Nothing is left running: the next start with the right password works.
+  const again = await startPostgres(paths, { password: PASSWORD });
+  await again.stop();
+});

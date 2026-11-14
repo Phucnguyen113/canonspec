@@ -43,7 +43,8 @@ export function ensureSecrets(paths) {
   if (!state && existsSync(paths.stateFile)) {
     throw new Error(
       `${paths.stateFile} is not readable JSON. It holds the keys for your local data, so ` +
-        'screen-spec will not overwrite it: repair it, or delete it to start over with new keys.',
+        'screen-spec will not overwrite it: repair it. Deleting it starts over with new keys, and ' +
+        'the existing database (pgdata/) can then no longer be opened.',
     );
   }
   const random = () => randomBytes(32).toString('base64');

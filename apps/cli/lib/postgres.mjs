@@ -98,7 +98,17 @@ async function connectAdmin(port, password) {
     if (err.code !== INVALID_PASSWORD || password === LEGACY_PASSWORD) throw err;
   }
   const legacy = new pg.Client(clientOptions(port, LEGACY_PASSWORD, 'postgres'));
-  await legacy.connect();
+  try {
+    await legacy.connect();
+  } catch (err) {
+    await legacy.end().catch(() => {});
+    if (err.code !== INVALID_PASSWORD) throw err;
+    throw new Error(
+      'The database in pgdata/ does not accept the password in server.json (dbPassword). That ' +
+        'password is made with the data home, so a server.json that was deleted or replaced cannot ' +
+        'open this database: restore the old server.json.',
+    );
+  }
   try {
     await legacy.query(`ALTER ROLE ${DB_USER} PASSWORD ${legacy.escapeLiteral(password)}`);
   } finally {
