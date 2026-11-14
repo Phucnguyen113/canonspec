@@ -13,9 +13,11 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { rename, unlink } from 'node:fs/promises';
 import {
+  isPositionalHtmlId,
   planAutoAnchor,
   reconcileHtmlDesign,
   type BBoxPercent,
+  type HtmlItemFacts,
   type HtmlPoolCandidate,
   type HtmlReconcileAction,
 } from '@screen-spec/shared';
@@ -47,10 +49,12 @@ export interface ReplaceHtmlDesignsInput extends Omit<CreateHtmlDesignsInput, 't
 export interface DesignReconcile {
   designId: string;
   kept: string[];
-  demoted: { nodeId: string; before: { text: string | null; itemType: string }; after: { text: string | null; itemType: string } }[];
+  demoted: { nodeId: string; before: HtmlItemFacts; after: HtmlItemFacts }[];
   stale: string[];
   rematched: string[];
-  upgraded: string[];
+  /** Moved onto html:node:<id>. before/after only when a confirmed anchor became suggested because
+   * its element changed (or could not be compared). */
+  upgraded: { nodeId: string; anchorStatus: 'confirmed' | 'suggested'; before?: HtmlItemFacts; after?: HtmlItemFacts }[];
 }
 
 export interface ReplaceHtmlDesignsResult {
@@ -217,6 +221,8 @@ interface PlanEntry {
   /** Where they point once the actions are applied. */
   endState: Map<string, string>;
   actions: HtmlReconcileAction[];
+  /** Stale anchors that let go of their positional id (see releasesElement). */
+  released: string[];
 }
 
 interface ReplacePlan {
@@ -246,7 +252,7 @@ async function planReplace(db: PrismaClientOrTx, opts: PlanOptions): Promise<Rep
   for (const { sectionAt, designId } of match.pairs) {
     const d = prepared[sectionAt];
     if (designId === null) {
-      entries.push({ prepared: d, row: null, anchoredIds: new Map(), endState: new Map(), actions: [] });
+      entries.push({ prepared: d, row: null, anchoredIds: new Map(), endState: new Map(), actions: [], released: [] });
       continue;
     }
     const row = rowById.get(designId);
@@ -278,12 +284,15 @@ async function planReplace(db: PrismaClientOrTx, opts: PlanOptions): Promise<Rep
       oldFrame: { width: row.width, height: row.height },
       newFrame: { width: d.width, height: d.height },
     });
+    const anchoredIds = new Map(anchored.map((n) => [n.id, n.figmaNodeId]));
+    const released = actions.filter((a) => releasesElement(a, anchoredIds.get(a.nodeId) ?? null)).map((a) => a.nodeId);
     entries.push({
       prepared: d,
       row,
-      anchoredIds: new Map(anchored.map((n) => [n.id, n.figmaNodeId])),
-      endState: endStateOf(row.label, anchored, actions),
+      anchoredIds,
+      endState: endStateOf(row.label, anchored, actions, new Set(released)),
       actions,
+      released,
     });
   }
 
@@ -308,7 +317,7 @@ function matchOrRefuse(labels: string[], existing: { id: string; label: string; 
   const match = matchSectionsToDesigns(labels.map((label) => ({ label })), existing, map);
   if (match.ok) return match;
   const code = match.reason === 'duplicate_existing_label' || match.reason === 'duplicate_section_label' ? 'replace_duplicate_label' : 'replace_no_match';
-  throw new IngestError(code, match.detail, [match.detail]);
+  throw new IngestError(code, match.detail);
 }
 
 const designsOf = (db: PrismaClientOrTx, screenId: string) =>
@@ -322,14 +331,22 @@ function requestedIdsOf(designs: PreparedDesign[]): string[] {
   return [...new Set(designs.flatMap((d) => [...d.requestedIds]))];
 }
 
+/** A stale anchor (gone stale now, or already) still on a positional id lets go of it: the path is
+ * reissued on every upload, so the new pool usually has an unrelated element under the same id,
+ * which board picks and list_design_candidates would show as this item's. Bbox and design stay. */
+function releasesElement(a: HtmlReconcileAction, figmaNodeId: string | null): boolean {
+  return (a.type === 'markStale' || a.type === 'untouched') && figmaNodeId !== null && isPositionalHtmlId(figmaNodeId);
+}
+
 /** Where each anchored node points once the actions are applied. Node.@@unique([designId,
  * figmaNodeId]) allows one node per element: two landing on the same one are refused in words
  * rather than left to fail the write. */
-function endStateOf(label: string, anchored: { id: string; figmaNodeId: string | null }[], actions: HtmlReconcileAction[]): Map<string, string> {
+function endStateOf(label: string, anchored: { id: string; figmaNodeId: string | null }[], actions: HtmlReconcileAction[], released: Set<string>): Map<string, string> {
   const byNode = new Map(actions.map((a) => [a.nodeId, a]));
   const end = new Map<string, string>();
   const taken = new Set<string>();
   for (const n of anchored) {
+    if (released.has(n.id)) continue;
     const a = byNode.get(n.id);
     const id = a && 'figmaNodeId' in a ? a.figmaNodeId : n.figmaNodeId;
     if (id === null) continue;
@@ -381,13 +398,17 @@ async function applyPlan(tx: PrismaTx, screenId: string, plan: ReplacePlan, sour
   if (moving.length > 0) await tx.node.updateMany({ where: { id: { in: moving } }, data: { figmaNodeId: null } });
 
   let changed = false;
-  for (const { prepared, row, actions } of plan.entries) {
+  for (const { prepared, row, actions, released } of plan.entries) {
     if (!row) continue;
     const zOrderOf = new Map(prepared.candidates.map((c) => [c.figmaNodeId, c.zOrder]));
     const staleIds = actions.filter((a) => a.type === 'markStale').map((a) => a.nodeId);
     if (staleIds.length > 0) {
-      // Like a Figma resync: bbox, design and figmaNodeId stay where the element was.
+      // Like a Figma resync: bbox, design and (a stable) figmaNodeId stay where the element was.
       await tx.node.updateMany({ where: { id: { in: staleIds } }, data: { anchorStatus: 'stale', anchorConfirmedVia: null, anchorReviewNote: null } });
+      changed = true;
+    }
+    if (released.length > 0) {
+      await tx.node.updateMany({ where: { id: { in: released } }, data: { figmaNodeId: null } });
       changed = true;
     }
     for (const a of actions) {
@@ -468,7 +489,9 @@ function reconcileOf(designId: string, actions: HtmlReconcileAction[]): DesignRe
     else if (a.type === 'demote') r.demoted.push({ nodeId: a.nodeId, before: a.before, after: a.after });
     else if (a.type === 'markStale') r.stale.push(a.nodeId);
     else if (a.type === 'rematch') r.rematched.push(a.nodeId);
-    else if (a.type === 'upgrade') r.upgraded.push(a.nodeId);
+    else if (a.type === 'upgrade') {
+      r.upgraded.push({ nodeId: a.nodeId, anchorStatus: a.anchorStatus, ...(a.before && a.after ? { before: a.before, after: a.after } : {}) });
+    }
   }
   return r;
 }

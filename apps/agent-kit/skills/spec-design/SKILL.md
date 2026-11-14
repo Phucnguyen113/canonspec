@@ -124,7 +124,7 @@ Tell the developer:
 
 - which designs were created or replaced on which screen (labels, with a pointer to the screen),
 - how many items were anchored, and which stayed unanchored and why,
-- after a replace: how many anchors were kept, each demoted item by name with its old text → new text (from `reconcile`), and each stale item by name. Never leave these out because the server or the review handled the rest,
+- after a replace: how many anchors were kept, each demoted item by name with its old text → new text (from `reconcile`), each upgraded item that is now `suggested` by name, with its old text → new text when `reconcile` gives one, and each stale item by name. Never leave these out because the server or the review handled the rest,
 - how many anchors you confirmed after review, with a short summary of the review note; they show as "Agent-confirmed" on the curate page, where a person can mark them "Checked",
 - which anchors stayed `suggested` and why (gate, reviewer finding, round limit, refusal), and that a person confirms them on the Screen-spec web app,
 - the questions the review left for them,
@@ -141,7 +141,7 @@ Keep the approved HTML for the rest of the session: the UI tasks build to it (wi
 | "I'll write the HTML to /tmp" | It lives in the repository, `design/screens/<screen code>.html` or `designDir`. |
 | "Quicker to redraw it" / "delete and create it again" | Edit the existing file and replace in place; a new design loses every anchor. |
 | "The repository file and the server differ, I'll take the newer one" | Tell the developer and let them choose. |
-| "The server anchored them, nothing to report" | List the demoted (old → new) and stale items by name. |
+| "The server anchored them, nothing to report" | List the demoted and upgraded-to-`suggested` (old → new) and stale items by name. |
 | "This CDN is common, it'll be allowed" | Use only hosts the tool description lists right now. |
 | "The screen is in review, the server would accept it" | The kit pushes designs to `draft` screens only. |
 | "No candidate matches, I'll draw the bbox myself" | Leave it unanchored and tell the developer. |

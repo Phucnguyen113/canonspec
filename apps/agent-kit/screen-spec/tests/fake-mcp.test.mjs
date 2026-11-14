@@ -218,6 +218,50 @@ test('replace keeps who confirmed a kept anchor and clears it from a demoted one
   });
 });
 
+const payHtml = (body) => `<!DOCTYPE html><html><body><main data-design="Payment">${body}</main></body></html>`;
+const pay = (state, id) => state.screens.find((s) => s.id === 'scr_pay01').items.find((i) => i.id === id);
+
+test('a stale anchor lets go of its positional id, which the new file gives to another element', async () => {
+  await withServer({}, async ({ url, state }) => {
+    // html:0.1 .. html:0.4 are reissued to unrelated elements.
+    const html = payHtml('<button data-spec-name="A">A</button><button data-spec-name="B">B</button><button data-spec-name="C">C</button><button data-spec-name="D">D</button>');
+    const r = await call(url, 'replace_design_html', { screenId: 'scr_pay01', html });
+    assert.equal(r.isError, undefined, r.content?.[0]?.text);
+    assert.ok(r.structuredContent.reconcile[0].stale.includes('n_pay_coupon'));
+    const coupon = pay(state, 'n_pay_coupon');
+    assert.deepEqual([coupon.anchorStatus, coupon.figmaNodeId, coupon.designId], ['stale', null, 'des_pay01']);
+    const list = (await call(url, 'list_design_candidates', { designDbId: 'des_pay01' }, 2)).structuredContent;
+    assert.ok(list.candidates.every((c) => c.anchoredByNodeId === undefined));
+
+    const again = await call(url, 'replace_design_html', { screenId: 'scr_pay01', html: payHtml('<button data-spec-name="A">A</button><input data-spec-id="n_pay_coupon" placeholder="Coupon">') }, 3);
+    assert.deepEqual(again.structuredContent.reconcile[0].upgraded, [{ nodeId: 'n_pay_coupon', anchorStatus: 'suggested' }]);
+    assert.equal(pay(state, 'n_pay_coupon').figmaNodeId, 'html:node:n_pay_coupon');
+  });
+});
+
+test('a confirmed legacy anchor whose old element cannot be compared is upgraded to suggested, old -> new', async () => {
+  const fixture = applyFixturePatch(loadFixture(), [{ path: '/screens/5/items/3/anchorStatus', value: 'confirmed' }]);
+  await withServer({ fixture }, async ({ url, state }) => {
+    assert.equal(pay(state, 'n_pay_submit').figmaNodeId, 'html:0.4');
+    // The fixture's old pool has no text for html:0.4: nothing to compare with.
+    const r = await call(url, 'replace_design_html', { screenId: 'scr_pay01', html: payHtml('<button data-spec-id="n_pay_submit">Pay now</button>') });
+    assert.deepEqual(r.structuredContent.reconcile[0].upgraded, [
+      { nodeId: 'n_pay_submit', anchorStatus: 'suggested', before: { text: null, itemType: 'Button' }, after: { text: 'Pay now', itemType: 'Button' } },
+    ]);
+    assert.equal(pay(state, 'n_pay_submit').anchorStatus, 'suggested');
+  });
+});
+
+test('a demotion shows the placeholder when the element has no text', async () => {
+  await withServer({}, async ({ url }) => {
+    const { html } = (await call(url, 'get_design_html', { designId: 'des_sign01' })).structuredContent;
+    const r = await call(url, 'replace_design_html', { screenId: 'scr_sign01', html: html.replace('placeholder="you@example.com"', 'placeholder="Phone number"') }, 2);
+    assert.deepEqual(r.structuredContent.reconcile[0].demoted, [
+      { nodeId: 'n_sign_email', before: { text: 'you@example.com', itemType: 'Textbox' }, after: { text: 'Phone number', itemType: 'Textbox' } },
+    ]);
+  });
+});
+
 // ---- agent-confirmed anchors -----------------------------------------------------------------------
 
 const payFp = async (url) => (await call(url, 'get_screen_spec', { screenCode: 'PAY-01', format: 'json' })).structuredContent.contentFingerprint;

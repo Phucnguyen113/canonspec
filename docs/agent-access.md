@@ -232,11 +232,11 @@ The `draft_acceptance_criteria` prompt (argument: `screen`) walks the model thro
 - **Limits:** 5MB, 20 designs per file, each at most 8000 CSS px tall, width 320-2560 (default 1440). Renders are limited per user (10 per 10 minutes).
 - **Errors:** a scan rejection lists every violation as `rule (line n): detail` so you can fix the HTML and call again.
 - **Anchoring from the HTML:** `data-spec-id="<spec item id>"` on an element anchors that item to it (suggested; a human confirms). `create_design_from_html` returns `anchoring` (anchored, and skipped with a reason) and `newFingerprint`.
-- **Changing designs that exist:** `get_design_html({ designId })` returns `html`, `sourceHash` and `designs` (every design on the screen from the same file). Edit the HTML, then `preview_design_html({ screenId, html, mode: "replace", expectedSourceHash?, map? })` to see the images, `reconcile` (per design: `kept`, `demoted` with old text -> new text, `stale`, `rematched`, `upgraded`, by node id), `untouched` and `anchoring` without saving anything (a section that would become a new design is named by `label`, it has no id yet; images past a 4MB total are listed in `imagesOmitted`). When the developer approves, `replace_design_html` with the same arguments replaces in place: same design id, label and order. Sections match designs by label, or by `map` (`{ "<section label>": "<design id>" }`). `expectedSourceHash` refuses the call if the design was replaced by someone else since you read it. With nothing matching, the error lists the screen's HTML designs. Never delete and re-create a design to change it: its anchors would be lost.
+- **Changing designs that exist:** `get_design_html({ designId })` returns `html`, `sourceHash` and `designs` (every design on the screen from the same file). Edit the HTML, then `preview_design_html({ screenId, html, mode: "replace", expectedSourceHash?, map? })` to see the images, `reconcile` (per design: `kept`, `stale` and `rematched` by node id; `demoted` with old text -> new text; `upgraded`, items moved onto their `data-spec-id` element, with their new `anchorStatus` and old text -> new text when that made them `suggested`), `untouched` and `anchoring` without saving anything (a section that would become a new design is named by `label`, it has no id yet; images past a 4MB total are listed in `imagesOmitted`). When the developer approves, `replace_design_html` with the same arguments replaces in place: same design id, label and order. Sections match designs by label, or by `map` (`{ "<section label>": "<design id>" }`). `expectedSourceHash` refuses the call if the design was replaced by someone else since you read it. With nothing matching, the error lists the screen's HTML designs. Never delete and re-create a design to change it: its anchors would be lost.
 
 ## Tools Reference
 
-The MCP endpoint exposes 18 read tools and 26 write tools. All IDs are opaque strings — never assume a format or construct them yourself. Always obtain IDs from a prior tool call.
+The MCP endpoint exposes 18 read tools and 27 write tools. All IDs are opaque strings — never assume a format or construct them yourself. Always obtain IDs from a prior tool call.
 
 ### `list_projects()`
 
@@ -459,7 +459,11 @@ Replaces existing HTML designs with a new version of their file, in place: same 
 **Response:** `{ designs, untouched, reconcile, anchoring, newFingerprint, warnings }`.
 - `designs[]`: `id`, `label`, `action` (`replaced` | `created`), `width`, `height`, `candidateCount`. A section matching no design becomes a new one.
 - `untouched[]`: HTML designs the file does not mention (`id`, `label`).
-- `reconcile[]`, per replaced design: `kept`, `demoted` (each with `before` and `after` text and item type), `stale`, `rematched`, `upgraded`, all as node ids.
+- `reconcile[]`, per replaced design:
+  - `kept`, `stale`, `rematched`: node ids.
+  - `demoted`: `{ nodeId, before, after }`, each side `{ text, itemType }`. `text` is what a person reads on the element (its text, else placeholder, value or aria-label).
+  - `upgraded`: `{ nodeId, anchorStatus, before?, after? }`, items that were anchored by position (an older design) or stale and are now on their `data-spec-id` element. `anchorStatus` is `confirmed` when the element is unchanged, else `suggested`; `before`/`after` are there when a confirmed anchor became `suggested` because the element changed or could not be compared.
+  - A stale anchor that was on a positional id (`html:<path>`) loses that id: the new file reuses paths for other elements. It keeps its design and box.
 - `anchoring`: items anchored from `data-spec-id`, and those skipped with a reason. `newFingerprint` chains into your next write.
 
 If nothing matches, the error lists the screen's HTML designs and suggests `map` or `create_design_from_html`. After a transport failure, read the screen again (`get_screen_spec`, `get_design_html`) before calling again.
@@ -645,6 +649,7 @@ An agent whose API key belongs to a user holding the **`editor` role on a projec
 | `delete_spec_item` | Delete an item (cascades comments, revisions) | project `editor` | required |
 | `create_section` | Create a section on a screen | project `editor` | required |
 | `anchor_spec_item` | Place an item at a bbox region on a design, optionally bound to a Figma layer (`figmaNodeId`) | project `editor` | required |
+| `confirm_anchors` | Move `suggested` anchors to `confirmed`, recorded as confirmed by an agent, with the fresh-context reviewer's `reviewNote`. Only after such a review; all or nothing; draft screens only; refused when the project's `allowAgentAnchorConfirm` (shown by `get_project_overview`) is off. A person can still accept or reject it in the UI | project `editor` | required |
 | `unanchor_spec_item` | Detach an item from its visual anchor | project `editor` | required |
 | `create_project` | Create a new, empty project. Only admins and team leads may create a project. Pass `teamId` when you lead several teams; the project is shared with that team (viewer) and you get editor + maintainer on it | global `admin`, or lead of a team | n/a (nothing to hash yet) |
 | `create_screen` | Create a new, empty screen | project `editor` | n/a (returns one so the next write can chain) |
@@ -660,7 +665,7 @@ An agent whose API key belongs to a user holding the **`editor` role on a projec
 | `update_shared_spec` | Patch a SharedSpec's `name`/`logic`, fanning out to every item linked to it | project `editor` | n/a — uses `expectedSharedSpecVersion` instead, see below |
 | `diff_screen_spec` | Read-only: what changed on a screen since a fingerprint or the last approval (see its entry in Tools Reference) | any role on the project (viewer is enough) | n/a (takes `sinceFingerprint`, writes nothing) |
 
-There is no `confirm_anchor` tool, no approve/reject/reopen tool, and no `delete_shared_spec` tool (deleting one stays a UI-only, human action) — see "Safety model" below.
+There is no approve/reject/reopen tool and no `delete_shared_spec` tool (deleting one stays a UI-only, human action) — see "Safety model" below.
 
 ### The fingerprint chaining protocol
 
@@ -751,13 +756,13 @@ So the two publish gates are:
 - **design item** → a human confirms its anchor (`anchorStatus: "confirmed"`)
 - **business-logic item** → a human moves its `status` off `draft`
 
-**Neither gate is one you can open.** There is no `confirm_anchor` tool, and `update_spec_item` refuses to move a business-logic item off `draft`. Write the content; leave the gate to a person. A human can confirm a whole screenful of your suggested anchors in one action on the authoring board, so a large batch of suggestions is not a burden you need to avoid creating — re-read with `get_screen_spec` afterward and you will see them as `confirmed`.
+**Neither gate is one you open on your own say.** An anchor becomes `confirmed` through a person, or through `confirm_anchors` only after a reviewer in a fresh context checked it (and only where the project allows it), and `update_spec_item` refuses to move a business-logic item off `draft`. Write the content; leave the gate to a person. A human can confirm a whole screenful of your suggested anchors in one action on the authoring board, so a large batch of suggestions is not a burden you need to avoid creating — re-read with `get_screen_spec` afterward and you will see them as `confirmed`.
 
 ### Safety model
 
 - **Role gate**: access is per project. Content-write and submit tools require the API key owner to hold the `editor` role on that project (global `admin` holds every role everywhere). A key whose user can see the project but lacks the role gets `forbidden: this API key's user lacks the <role> role on this project`; a project the user has no grant on answers exactly like an unknown id. Comment tools are the deliberate exception (see below).
 - **A Figma link is never dropped by accident**: `anchor_spec_item` on an item that currently carries a `figmaNodeId` is **rejected** unless the call passes a `figmaNodeId` of its own. Dropping a link is a real decision — it means the item stops following its Figma layer through resyncs — so MCP makes you say it, with `unanchor_spec_item` first, or by naming a different layer. (The UI has no such guard, and correctly so: a person dragging a fresh box over an anchored item can see exactly what they did.)
-- **Suggested-only anchors**: every anchor an agent creates lands with `anchorStatus: "suggested"` — the same confidence tier as an Excel auto-match, shown in the UI's "Needs review" group. There is no `confirm_anchor` tool; a human always confirms an anchor before it's treated as authoritative.
+- **Suggested-only anchors**: every anchor an agent creates lands with `anchorStatus: "suggested"` — the same confidence tier as an Excel auto-match, shown in the UI's "Needs review" group. Only a person, or `confirm_anchors` after a fresh-context review in a project that allows it (`allowAgentAnchorConfirm`), moves an anchor to `confirmed`; a person can still accept or reject an agent's confirmation.
 - **Submit-only review**: `submit_screen_for_review` is the only review-gate transition exposed to MCP. Approve, reject, and reopen (the `reviewer` and `maintainer` roles) remain UI-only, human-in-the-loop actions.
 - **Submit is readiness-gated**: MCP always refuses to submit an incomplete screen — it never acknowledges a partial submission the way a human can from the UI. See "The fingerprint chaining protocol" above for the two exact error messages.
 - **Screen lock**: an approved (locked) screen rejects every content write with `"This screen is approved -- reopen it to make changes."` — a human must reopen it in the UI first. Comments are the exception: they work on an approved screen too (comments are discussion, not spec content). `update_shared_spec` extends this across every screen a shared spec's consumers live on: one approved screen among them blocks the whole update, not just that screen's own share (see "Shared specs" above).

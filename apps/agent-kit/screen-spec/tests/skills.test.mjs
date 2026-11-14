@@ -384,6 +384,10 @@ test('spec-design iterates on an html design in place: repo file, preview, repla
   for (const phrase of ['data-spec-id', 'html:node:', '64', 'expectedSourceHash', 'demoted', 'stale']) {
     assert.ok(rules.includes(phrase), `html-design-rules is missing "${phrase}"`);
   }
+  // Upgraded items that landed suggested are named in the hand-off like demoted ones.
+  const handOff = design.slice(design.indexOf('## 8. Hand off'));
+  assert.match(handOff, /each upgraded item that is now `suggested` by name, with its old text → new text when `reconcile` gives one/);
+  assert.match(rules, /`upgraded`: `\{ nodeId, anchorStatus, before\?, after\? \}`/);
 });
 
 test('agent anchors: confirmed only through a fresh-context review (validated by experiments/anchor-review)', () => {

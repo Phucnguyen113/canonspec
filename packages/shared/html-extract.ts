@@ -88,6 +88,12 @@ export function htmlContentSig(el: HtmlRawElement): string {
   return [norm(el.fullText).slice(0, TEXT_MAX), norm(el.placeholder), norm(el.value), norm(el.ariaLabel)].join(SIG_SEP);
 }
 
+/** What a person would read on the element, from its signature: the whole subtree text, else
+ * the placeholder, value or aria-label; null when all are empty. */
+export function htmlSigDisplayText(sig: string): string | null {
+  return sig.split(SIG_SEP).find((part) => part !== '') ?? null;
+}
+
 function validSpecId(el: HtmlRawElement): string | null {
   return el.specId !== null && HTML_SPEC_ID_RE.test(el.specId) ? el.specId : null;
 }

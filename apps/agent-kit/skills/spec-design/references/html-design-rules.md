@@ -68,9 +68,11 @@ On create and on replace, each `data-spec-id` item is anchored (`suggested`) to 
 | `suggested` | still there | kept, `suggested` |
 | any | gone | `stale` |
 | `stale` | back | rematched, `suggested` |
-| on a positional `html:` id | the item's `data-spec-id` is now in the file | upgraded to `html:node:`, `confirmed` only if the old element's text and type match |
+| on a positional `html:` id, or `stale` | the item's `data-spec-id` is now in the file | upgraded to `html:node:`, `confirmed` only if it was confirmed and the old element's text and type match (an old element with no text cannot be compared: `suggested`) |
 
-  "Text" is the element's whole inner text plus placeholder, value and `aria-label`. A moved element is not demoted. A positional anchor with no `data-spec-id` match goes `stale`.
+  "Text" is the element's whole inner text plus placeholder, value and `aria-label`. A moved element is not demoted. A positional anchor with no `data-spec-id` match goes `stale` and loses its positional id (the new file reuses paths for other elements); it keeps its design and box.
+
+  Shapes: `kept`, `stale`, `rematched` are node ids; `demoted`: `{ nodeId, before, after }`, each side `{ text, itemType }`; `upgraded`: `{ nodeId, anchorStatus, before?, after? }`, with `before`/`after` when a confirmed anchor became `suggested`.
 - `preview_design_html` renders as create (`mode: "create"`, default) or replace (`mode: "replace"`) would and writes nothing. It returns the same summary (a section that would become a new design has no id, only its label), then one image per section, downscaled to at most 1568px on the long edge; images past 4MB in total are listed in `imagesOmitted`.
 - `get_design_html` returns `html` (the stored file, byte for byte), `sourceHash`, and `designs` (every design on the screen made from that file). Only for HTML designs.
 

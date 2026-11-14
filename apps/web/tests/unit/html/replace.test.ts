@@ -48,6 +48,8 @@ interface El {
   text: string;
   id?: string;
   y?: number;
+  /** Text inside child elements only (the element's own direct text is then empty). */
+  nested?: boolean;
 }
 
 function raw(at: number, el: El, rect: HtmlRect): HtmlRawElement {
@@ -57,7 +59,7 @@ function raw(at: number, el: El, rect: HtmlRect): HtmlRawElement {
     role: null,
     inputType: null,
     hasHref: false,
-    directText: el.text,
+    directText: el.nested ? '' : el.text,
     fullText: el.text,
     placeholder: null,
     value: null,
@@ -247,6 +249,67 @@ describe('replaceDesignsFromHtml', () => {
       expect(await anchorOn(node.id)).toMatchObject({ anchorStatus: 'suggested' });
     });
 
+    it('a nested label change is reported with its text', async () => {
+      const { screen } = await setup();
+      const node = await createTestNode(screen.id);
+      await create(screen.id, file(['Home']), { Home: [{ text: 'Pay', id: node.id, nested: true }] });
+      await prisma.node.update({ where: { id: node.id }, data: { anchorStatus: 'confirmed' } });
+
+      const r = await replace(screen.id, file(['Home'], 'v2'), { Home: [{ text: 'Pay now', id: node.id, nested: true }] });
+
+      expect(r.reconcile[0].demoted).toEqual([
+        { nodeId: node.id, before: { text: 'Pay', itemType: 'Button' }, after: { text: 'Pay now', itemType: 'Button' } },
+      ]);
+    });
+
+    describe('a positional anchor going stale', () => {
+      async function positionalSetup() {
+        const { screen } = await setup();
+        const node = await createTestNode(screen.id);
+        const created = await create(screen.id, file(['Home']), { Home: [{ text: 'Pay' }] });
+        const design = created.designs[0];
+        const candidate = await prisma.figmaCandidate.findFirstOrThrow({ where: { figmaNodeId: 'html:0', snapshot: { designId: design.id } } });
+        await prisma.node.update({
+          where: { id: node.id },
+          data: { designId: design.id, figmaNodeId: 'html:0', bbox: candidate.bbox ?? undefined, textContent: 'Pay', anchorStatus: 'confirmed' },
+        });
+        return { screen, node, design };
+      }
+
+      it('lets go of the path id the new file gives to another element', async () => {
+        const { screen, node, design } = await positionalSetup();
+        const before = await anchorOn(node.id);
+
+        // html:0 is now an unrelated element.
+        const r = await replace(screen.id, file(['Home'], 'v2'), { Home: [{ text: 'Back', tag: 'a' }] });
+
+        expect(r.reconcile).toEqual([{ designId: design.id, kept: [], demoted: [], stale: [node.id], rematched: [], upgraded: [] }]);
+        const after = await anchorOn(node.id);
+        expect(after).toMatchObject({ anchorStatus: 'stale', designId: design.id, figmaNodeId: null });
+        expect(after.bbox).toEqual(before.bbox);
+      });
+
+      it('is upgraded later when the file names it with data-spec-id', async () => {
+        const { screen, node, design } = await positionalSetup();
+        await replace(screen.id, file(['Home'], 'v2'), { Home: [{ text: 'Back', tag: 'a' }] });
+
+        const r = await replace(screen.id, file(['Home'], 'v3'), { Home: [{ text: 'Back', tag: 'a' }, { text: 'Pay', id: node.id }] });
+
+        expect(r.reconcile[0].upgraded).toEqual([{ nodeId: node.id, anchorStatus: 'suggested' }]);
+        expect(await anchorOn(node.id)).toMatchObject({ anchorStatus: 'suggested', designId: design.id, figmaNodeId: `html:node:${node.id}` });
+      });
+
+      it('an anchor already stale on a path id lets go of it too', async () => {
+        const { screen, node, design } = await positionalSetup();
+        await prisma.node.update({ where: { id: node.id }, data: { anchorStatus: 'stale' } });
+
+        const r = await replace(screen.id, file(['Home'], 'v2'), { Home: [{ text: 'Back', tag: 'a' }] });
+
+        expect(r.reconcile).toEqual([{ designId: design.id, kept: [], demoted: [], stale: [], rematched: [], upgraded: [] }]);
+        expect(await anchorOn(node.id)).toMatchObject({ anchorStatus: 'stale', designId: design.id, figmaNodeId: null });
+      });
+    });
+
     describe('who confirmed the anchor', () => {
       it('an agent-confirmed anchor kept as is keeps its provenance and review note', async () => {
         const { screen, node } = await anchoredSetup('confirmed', 'agent');
@@ -291,7 +354,7 @@ describe('replaceDesignsFromHtml', () => {
 
       const r = await replace(screen.id, file(['Home'], 'v2'), { Home: [{ text: 'Intro', tag: 'p' }, { text: 'Pay', id: node.id }] });
 
-      expect(r.reconcile).toEqual([{ designId: design.id, kept: [], demoted: [], stale: [], rematched: [], upgraded: [node.id] }]);
+      expect(r.reconcile).toEqual([{ designId: design.id, kept: [], demoted: [], stale: [], rematched: [], upgraded: [{ nodeId: node.id, anchorStatus: 'confirmed' }] }]);
       expect(await anchorOn(node.id)).toMatchObject({
         anchorStatus: 'confirmed',
         anchorConfirmedVia: 'agent',
@@ -301,6 +364,22 @@ describe('replaceDesignsFromHtml', () => {
         zOrder: 1,
       });
     });
+  });
+
+  it('a legacy anchor upgraded onto changed text reports old -> new', async () => {
+    const { screen } = await setup();
+    const node = await createTestNode(screen.id);
+    const created = await create(screen.id, file(['Home']), { Home: [{ text: 'Pay' }] });
+    const design = created.designs[0];
+    // A design made before content signatures: its candidates carry none.
+    await prisma.figmaCandidate.updateMany({ where: { snapshot: { designId: design.id } }, data: { contentSig: null } });
+    await prisma.node.update({ where: { id: node.id }, data: { designId: design.id, figmaNodeId: 'html:0', anchorStatus: 'confirmed' } });
+
+    const r = await replace(screen.id, file(['Home'], 'v2'), { Home: [{ text: 'Pay now', id: node.id }] });
+
+    expect(r.reconcile[0].upgraded).toEqual([
+      { nodeId: node.id, anchorStatus: 'suggested', before: { text: 'Pay', itemType: 'Button' }, after: { text: 'Pay now', itemType: 'Button' } },
+    ]);
   });
 
   it('two anchors trading elements do not collide mid-way', async () => {
@@ -316,7 +395,7 @@ describe('replaceDesignsFromHtml', () => {
 
     const r = await replace(screen.id, file(['Home'], 'v2'), { Home: [{ text: 'Pay', id: a.id }, { text: 'Go', id: b.id }] });
 
-    expect(r.reconcile[0].upgraded.sort()).toEqual([a.id, b.id].sort());
+    expect(r.reconcile[0].upgraded.map((u) => u.nodeId).sort()).toEqual([a.id, b.id].sort());
     expect(await anchorOn(a.id)).toMatchObject({ designId: design.id, figmaNodeId: `html:node:${a.id}` });
     expect(await anchorOn(b.id)).toMatchObject({ designId: design.id, figmaNodeId: `html:node:${b.id}` });
   });
@@ -422,6 +501,8 @@ describe('replaceDesignsFromHtml', () => {
       const error = await rejection(p);
 
       expect(error).toMatchObject({ code: 'replace_no_match' });
+      // Said once: no copy of the message in details (the web panel shows message + details).
+      expect((error as InstanceType<typeof IngestError>).details ?? []).toEqual([]);
       expect(error.message).toContain('"Home"');
       expect(error.message).toContain('"Cart"');
       expect(p.calls).toHaveLength(0);
@@ -434,6 +515,7 @@ describe('replaceDesignsFromHtml', () => {
       await create(screen.id, file(['Home'], 'again'), {});
       const error = await rejection(replace(screen.id, file(['Home'], 'v2'), {}));
       expect(error).toMatchObject({ code: 'replace_duplicate_label' });
+      expect((error as InstanceType<typeof IngestError>).details ?? []).toEqual([]);
     });
   });
 
