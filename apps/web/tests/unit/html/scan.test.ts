@@ -308,6 +308,13 @@ describe('analyzeHtml: data-spec-id', () => {
     expect(result.specIds).toEqual(['x', 'y', 'z']);
   });
 
+  it('a section root carries its own id in its own section', () => {
+    const result = ok(
+      analyze(page('<b data-spec-id="hdr">0</b><div data-design="A" data-spec-id="hdr">1</div><div data-design="B" data-spec-id="hdr">2</div>')),
+    );
+    expect(result.specIds).toEqual(['hdr']);
+  });
+
   it('whole-page mode is one section', () => {
     expect(only('<b data-spec-id="x">1</b><i data-spec-id="x">2</i>').rule).toBe('duplicate_spec_id');
   });

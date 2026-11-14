@@ -258,10 +258,11 @@ class Scanner {
     if (tag === 'style') this.checkCss(textOf(el), '<style>', textLine(el) ?? line);
 
     if (frame.inTemplate) return frame;
-    this.checkSpecId(el, frame, line);
-
     const design = attrValue(el, 'data-design');
-    if (design === null) return frame;
+    if (design === null) {
+      this.checkSpecId(el, frame, line);
+      return frame;
+    }
     const index = this.sectionCount++;
     const exact = design.trim() || `Design ${index + 1}`;
     const label = capLabel(exact);
@@ -281,7 +282,10 @@ class Scanner {
     }
     this.sections.push({ index, label, width: this.sectionWidth(el, label) });
     this.renderLabels.push(exact);
-    return { ...frame, section: { label, line, key: index } };
+    // A section root's own data-spec-id belongs to its own section, not the parent's.
+    const inner = { ...frame, section: { label, line, key: index } };
+    this.checkSpecId(el, inner, line);
+    return inner;
   }
 
   /** data-spec-id must be well formed and unique within its section (the whole page is one section). */
