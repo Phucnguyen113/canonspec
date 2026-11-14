@@ -7,7 +7,7 @@
   "type": "module",
   "bin": { "screen-spec": "bin/screen-spec.mjs" },
   "files": ["bin", "lib", "dist", "LICENSE"],
-  "engines": { "node": ">=22" },
+  "engines": { "node": ">=22.12" },
   "os": ["darwin", "linux"],
   "scripts": {
     "test": "node --test --test-concurrency=1 \"tests/**/*.test.mjs\"",

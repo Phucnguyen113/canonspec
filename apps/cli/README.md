@@ -2,7 +2,7 @@
 
 Screen-spec on your own machine. This package runs the Screen-spec app locally (its own Postgres, web UI and HTML renderer) and gives coding agents a stdio MCP server that starts it on demand. Nothing leaves your machine: every listener binds `127.0.0.1`.
 
-Supports macOS and Linux with Node 22 or newer.
+Supports macOS and Linux with Node 22.12 or newer.
 
 ## Commands
 

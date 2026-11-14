@@ -6,12 +6,15 @@ import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
+import * as nodeModule from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { homePaths } from '../lib/paths.mjs';
 import { readState, writeState } from '../lib/state.mjs';
 import { serverStatus } from '../lib/server-control.mjs';
 import { ensureServer, runBridge } from '../lib/bridge.mjs';
 
+// The import probe (fixtures/import-probe.mjs) needs module.registerHooks, Node 22.15 and newer.
+const noRegisterHooks = typeof nodeModule.registerHooks === 'function' ? false : `module.registerHooks needs Node 22.15+ (this is ${process.version})`;
 const here = dirname(fileURLToPath(import.meta.url));
 const fakeLauncher = join(here, 'fixtures', 'fake-launcher.mjs');
 const VERSION = '1.0.0-bridge-test';
@@ -349,7 +352,7 @@ test('ensureServer returns the port and key of a running server of the same vers
 
 // `screen-spec mcp` runs this module for as long as the harness session lasts: it must not load
 // the database stack, whose exit-hook would take over the bridge's SIGINT/SIGTERM.
-test('importing the bridge loads neither embedded-postgres nor pg and installs no handlers', () => {
+test('importing the bridge loads neither embedded-postgres nor pg and installs no handlers', { skip: noRegisterHooks }, () => {
   const probe = join(here, 'fixtures', 'import-probe.mjs');
   const report = JSON.parse(execFileSync(process.execPath, [probe, join(here, '..', 'lib', 'bridge.mjs')], { encoding: 'utf8' }));
   assert.deepEqual(report, { heavy: [], listeners: { SIGINT: 0, SIGTERM: 0, beforeExit: 0, exit: 0 } });

@@ -9,7 +9,7 @@ There are two ways to run Screen-spec:
 
 > This needs the first npm release of the `screen-spec` package and the agent kit release that ships with it. Until they are out, use [Run from source](#run-from-source-contributors-custom-deployments).
 
-You need macOS or Linux, [Node.js](https://nodejs.org) 22 or newer (check with `node --version`), and Claude Code, Codex CLI or OpenCode. Windows is not supported this way yet; use Run from source.
+You need macOS or Linux, [Node.js](https://nodejs.org) 22.12 or newer (check with `node --version`), and Claude Code, Codex CLI or OpenCode. Windows is not supported this way yet; use Run from source.
 
 1. Install the agent kit once per computer:
    ```bash

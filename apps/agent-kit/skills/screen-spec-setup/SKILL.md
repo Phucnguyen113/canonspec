@@ -36,14 +36,14 @@ The command is usually not on `PATH`. Run it by its full path, `~/.screen-spec/r
 
 ### 1. Install or upgrade the command
 
-Needs macOS or Linux and Node 22 or newer (there is no Windows support). Check what is installed, and the minimum version this kit needs (`cliVersion` in the kit's `screen-spec/kit.config.json`, two levels above this skill's directory):
+Needs macOS or Linux and Node 22.12 or newer (there is no Windows support). Check what is installed, and the minimum version this kit needs (`cliVersion` in the kit's `screen-spec/kit.config.json`, two levels above this skill's directory):
 
 ```bash
 ~/.screen-spec/runtime/node_modules/.bin/screen-spec version
 node -p "require('<this skill's directory>/../../screen-spec/kit.config.json').cliVersion"
 ```
 
-If `version` prints "screen-spec supports macOS and Linux with Node 22 or newer.", the command is installed but this machine cannot run it. Stop, do not reinstall, and tell the developer to install Node 22 or newer (on Windows, local mode is not available; offer the team setup).
+If `version` prints "screen-spec supports macOS and Linux with Node 22.12 or newer.", the command is installed but this machine cannot run it. Stop, do not reinstall, and tell the developer to install Node 22.12 or newer (on Windows, local mode is not available; offer the team setup).
 
 Command not found, or its version lower than `cliVersion` → install it there:
 

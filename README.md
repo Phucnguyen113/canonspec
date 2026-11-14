@@ -27,7 +27,7 @@ The web app bridges **Figma** (design source-of-truth) → **curated spec data**
 
 ## Quick Start
 
-Use Screen-spec on your own computer, through your coding agent. You need macOS or Linux, [Node.js](https://nodejs.org) 22 or newer, and Claude Code, Codex CLI or OpenCode. You don't need Docker, a database, a `.env` file or an account.
+Use Screen-spec on your own computer, through your coding agent. You need macOS or Linux, [Node.js](https://nodejs.org) 22.12 or newer, and Claude Code, Codex CLI or OpenCode. You don't need Docker, a database, a `.env` file or an account.
 
 > This path needs the first npm release of the `screen-spec` package and the agent kit release that ships with it. Until they are out, use [Run from source](#run-from-source-contributors-custom-deployments).
 

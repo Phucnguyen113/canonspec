@@ -4,6 +4,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import * as nodeModule from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import http from 'node:http';
 import net from 'node:net';
@@ -13,6 +14,8 @@ import { processIdentity, readState, writeState } from '../lib/state.mjs';
 import { ensureSecrets } from '../lib/launcher.mjs';
 import { serverStatus, stopServer } from '../lib/server-control.mjs';
 
+// The import probe (fixtures/import-probe.mjs) needs module.registerHooks, Node 22.15 and newer.
+const noRegisterHooks = typeof nodeModule.registerHooks === 'function' ? false : `module.registerHooks needs Node 22.15+ (this is ${process.version})`;
 const here = dirname(fileURLToPath(import.meta.url));
 const distDir = join(here, '..', 'dist');
 const launcherUrl = pathToFileURL(join(here, '..', 'lib', 'launcher.mjs')).href;
@@ -189,7 +192,7 @@ async function mcpCall(port, key, method, params) {
 
 // The database stack loads when a launcher runs, not on import: embedded-postgres's exit-hook
 // takes over SIGINT/SIGTERM/beforeExit in any process that imports it.
-test('importing the launcher module loads no database stack', () => {
+test('importing the launcher module loads no database stack', { skip: noRegisterHooks }, () => {
   const probe = join(here, 'fixtures', 'import-probe.mjs');
   const report = JSON.parse(execFileSync(process.execPath, [probe, join(here, '..', 'lib', 'launcher.mjs')], { encoding: 'utf8' }));
   assert.deepEqual(report, { heavy: [], listeners: { SIGINT: 0, SIGTERM: 0, beforeExit: 0, exit: 0 } });

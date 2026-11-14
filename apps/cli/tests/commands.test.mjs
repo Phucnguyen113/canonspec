@@ -33,6 +33,29 @@ test('unknown command prints usage and exits 1', () => {
   assert.match(r.stderr, /Usage: screen-spec/);
 });
 
+// The guard in bin/ runs before anything else loads; a preload stands in for another Node.
+const asNode = (version) =>
+  spawnSync(
+    process.execPath,
+    ['--import', `data:text/javascript,Object.defineProperty(process.versions,'node',{value:'${version}'})`, bin, 'version'],
+    { env, encoding: 'utf8' },
+  );
+
+test('refuses Node older than 22.12 with the supported-platforms message', () => {
+  for (const version of ['22.11.0', '21.7.3', '20.18.0']) {
+    const r = asNode(version);
+    assert.equal(r.status, 1, version);
+    assert.equal(r.stderr, 'screen-spec supports macOS and Linux with Node 22.12 or newer.\n', version);
+  }
+});
+
+test('runs on Node 22.12 and newer', () => {
+  for (const version of ['22.12.0', '23.0.0', '24.1.0']) {
+    const r = asNode(version);
+    assert.equal(r.status, 0, `${version}: ${r.stderr}`);
+  }
+});
+
 test('version prints the package version', () => {
   const r = run('version');
   assert.equal(r.status, 0);
