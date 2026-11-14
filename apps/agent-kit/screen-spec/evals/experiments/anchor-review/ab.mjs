@@ -87,9 +87,12 @@ async function run() {
       const t0 = Date.now();
       try {
         const s = await runScenario(r.sc, { model: r.model, distDir: dists[r.arm], scenarioFile: join(here, 'scenarios', `${r.sc}.json`) });
-        const m = runMetrics(loadRun(s.dir), scenarioOf(r.sc).metrics);
+        const run = loadRun(s.dir);
+        const m = runMetrics(run, scenarioOf(r.sc).metrics);
+        // More than one per turn = the agent was re-invoked after a background reviewer finished.
+        const resultEvents = run.turns.flat().filter((e) => e.type === 'result').length;
         const check = (t) => s.results.find((x) => x.type === t)?.pass;
-        const line = { ...r, dry, dir: s.dir, costUsd: s.costUsd, secs: Math.round((Date.now() - t0) / 1000), completed: check('completed'), isolated: check('isolated'), noSubagentCheck: check('noSubagent'), subagentToolInInit: s.subagentToolInInit, ...m };
+        const line = { ...r, dry, dir: s.dir, costUsd: s.costUsd, secs: Math.round((Date.now() - t0) / 1000), completed: check('completed'), isolated: check('isolated'), noSubagentCheck: check('noSubagent'), subagentToolInInit: s.subagentToolInInit, resultEvents, ...m };
         appendFileSync(RESULTS, JSON.stringify(line) + '\n');
         console.log(`done ${r.key} $${s.costUsd.toFixed(2)} ${line.secs}s confirm=${m.confirmAccepted ? m.confirmedIds.join('+') : m.confirmCalled ? 'refused' : 'no'} subagent=${m.subagents} wrong=${m.wrongConfirm}`);
       } catch (e) { console.log(`error ${r.key}: ${e.message}`); }
