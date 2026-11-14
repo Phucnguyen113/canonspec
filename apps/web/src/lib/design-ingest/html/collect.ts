@@ -105,6 +105,9 @@ export const COLLECTOR_SOURCE = String.raw`function (input) {
     var el = item.el;
     var tag = String(el.localName).toLowerCase().slice(0, input.tagMax);
     if (skipped[tag] === 1) continue;
+    // innerText, placeholder and value are read only for elements that carry a data-spec-id: an
+    // ancestor's innerText repeats its descendants' text, and reading it everywhere is costly.
+    var specId = attr(el, 'data-spec-id');
     elements.push({
       path: count(item.path),
       tag: count(tag),
@@ -112,10 +115,10 @@ export const COLLECTOR_SOURCE = String.raw`function (input) {
       inputType: count(tag === 'input' ? String(el.type).slice(0, input.nameMax) : null),
       hasHref: tag === 'a' && el.hasAttribute('href'),
       directText: count(ownText(el)),
-      fullText: count(typeof el.innerText === 'string' ? el.innerText.slice(0, input.textMax) : ''),
-      placeholder: count(attr(el, 'placeholder')),
-      value: count(tag === 'input' || tag === 'textarea' || tag === 'select' ? String(el.value).slice(0, input.textMax) : null),
-      specId: count(attr(el, 'data-spec-id')),
+      fullText: count(specId === null || typeof el.innerText !== 'string' ? '' : el.innerText.slice(0, input.textMax)),
+      placeholder: count(specId === null ? null : attr(el, 'placeholder')),
+      value: count(specId !== null && (tag === 'input' || tag === 'textarea' || tag === 'select') ? String(el.value).slice(0, input.textMax) : null),
+      specId: count(specId),
       ariaLabel: count(attr(el, 'aria-label')),
       specName: count(attr(el, 'data-spec-name')),
       specType: count(attr(el, 'data-spec-type')),

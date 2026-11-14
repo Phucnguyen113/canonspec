@@ -293,6 +293,36 @@ describe('createDesignsFromHtml', () => {
     expect(result.warnings.some((w) => w.includes('"Widget"'))).toBe(true);
   });
 
+  describe('data-spec-id warnings', () => {
+    const html = Buffer.from('<!doctype html><body><section data-design="A"><p>a</p></section></body>');
+    const withId = (pathText: string, specId: string, visible: boolean, y: number): HtmlRawElement => ({
+      ...element(pathText, 'button', { x: 0, y, w: 50, h: 20 }, 'x'),
+      specId,
+      visible,
+    });
+    async function warningsFor(make: (rect: HtmlRect) => HtmlRawElement[]): Promise<string[]> {
+      const { target } = await setup();
+      const { render } = fakeRender({ elements: (_, rect) => make(rect) });
+      const result = await createDesignsFromHtml({ actor: ui(), target, html, fileName: null, width: 390, sectionIndexes: [0] }, { render });
+      return result.warnings.filter((w) => w.includes('data-spec-id'));
+    }
+
+    it('says nothing about an id dropped as hidden when a later copy was kept', async () => {
+      const warnings = await warningsFor((r) => [withId('0', 'k', false, r.y), withId('1', 'k', true, r.y + 30)]);
+      expect(warnings).toEqual([]);
+    });
+
+    it('warns once for an id dropped twice and never kept', async () => {
+      const warnings = await warningsFor((r) => [withId('0', 'h', false, r.y), withId('1', 'h', false, r.y + 30)]);
+      expect(warnings).toEqual(['Section "A": data-spec-id "h" was not extracted (hidden).']);
+    });
+
+    it('warns about a duplicate id, the first being used', async () => {
+      const warnings = await warningsFor((r) => [withId('0', 'd', true, r.y), withId('1', 'd', true, r.y + 30)]);
+      expect(warnings).toEqual(['Section "A": data-spec-id "d" appears more than once after scripts ran; the first is used.']);
+    });
+  });
+
   describe('refusals: nothing rendered, nothing written', () => {
     it('a static-scan violation is html_rejected with the reasons', async () => {
       const { screen, target } = await setup();

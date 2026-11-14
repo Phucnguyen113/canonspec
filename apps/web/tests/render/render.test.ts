@@ -150,6 +150,8 @@ describe('renderHtmlSections', () => {
     const [input] = byTag(section.elements, 'input');
     expect(button).toMatchObject({ specId: 'n1', fullText: 'Lưu', placeholder: null, value: null });
     expect(input).toMatchObject({ specId: 'n2', placeholder: 'Email', value: 'a@b.c' });
+    const plain = byTag(section.elements, 'span')[0];
+    expect(plain).toMatchObject({ specId: null, fullText: '', placeholder: null, value: null });
     const { candidates } = extractHtmlCandidates(section.elements, section.rect);
     const ids = candidates.map((c) => c.figmaNodeId);
     expect(ids).toContain('html:node:n1');
