@@ -53,7 +53,8 @@ export default async function GuidePage({ params, searchParams }: Props) {
   const overviewWritten = overview ? resolveForAuthoring(overview.body, contentLanguage, project.primaryLanguage) : null;
 
   return (
-    <div className="shell">
+    <div className="shell relative isolate">
+      <FxBackdrop />
       <SpecRefProvider surface="view"
         projectId={projectId}
         locale={locale as UiLocale}
@@ -63,8 +64,7 @@ export default async function GuidePage({ params, searchParams }: Props) {
         resolvedKeys={refKeys}
       >
         <ProjectBreadcrumbs projectId={projectId} current={t('title')} />
-        <div className="page-header relative isolate">
-          <FxBackdrop />
+        <div className="page-header">
           <div className="animate-blur-in">
             <p className="eyebrow mb-1.5">{eyebrow('guide')}</p>
             <h1 className="text-xl font-extrabold sm:text-2xl">

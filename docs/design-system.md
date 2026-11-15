@@ -80,6 +80,18 @@ Two save models, chosen per job and never mixed in one section: a single-field c
 
 Dates shown to the reader go through `formatDateTime(value, locale)` (`lib/format-date.ts`) with the app locale; bare `toLocaleString()` follows the browser's language instead.
 
+## Motion
+
+CSS keyframes and transitions only — no animation library. Everything is off under `prefers-reduced-motion` (the block at the end of `globals.css` stays last; looping beams are hidden there rather than shortened, which would only make them flicker).
+
+**Front screens** — sign-in, the project list, teams, the screen-list header of a project, Start here:
+
+- `FxBackdrop` (`components/fx-backdrop.tsx`): a 40px grid fading out from the top, an accent spotlight that follows the pointer (`--spot-x/y`, set at most once a frame through `rafThrottle`; not attached under reduced motion or without hover), and two or three beams sliding along grid lines. Render it as a direct child of the page's `.shell relative isolate`, never inside the header row: its `-z-10` only stays under the content when both share one stacking context. Because the shell becomes a stacking context, do not put it on a page that opens a `fixed` dialog from inside the shell.
+- Title and rows blur in on first render: `animate-blur-in` on the title block, `entranceStyle(index)` (or `entranceFor(id, index, initialIds)` for a live list) on rows. Only the first `MAX_STAGGERED` (12) rows animate; a row a realtime refresh adds later just appears.
+- `empty-state` carries a static grid, no motion.
+
+**Work screens** — Curate, View, the spec editor, forms, admin, settings — get only short motion (150–250 ms) on things that appear or change state: `animate-pop-in` (popovers, toasts), `animate-dialog-in` + `animate-fade-in` (dialogs and their scrim), `animate-slide-in-left` (mobile sidebar), and transitions on hover, focus and the Curate | View tab. No grid, beam or spotlight there, and no per-row animation on Curate's list.
+
 ## Responsive
 
 Standard Tailwind breakpoints. Gutters step 16 → 24 → 40 (`px-4 sm:px-6 lg:px-10`) on `.shell` and `.shell-wide`: at 390px a 24px gutter spends 12% of the screen on empty margin, and it is the content that pays.

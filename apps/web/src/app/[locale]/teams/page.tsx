@@ -44,10 +44,10 @@ export default async function TeamsPage({ params }: Props) {
   return (
     // One column for header and list: an action pinned to the far edge of a 1280px shell, above a
     // list that ends at 900px, reads as belonging to nothing.
-    <div className="shell">
+    <div className="shell relative isolate">
+      <FxBackdrop />
       <div className="max-w-4xl">
-        <div className="page-header relative isolate">
-          <FxBackdrop />
+        <div className="page-header">
           <div className="animate-blur-in">
             <p className="eyebrow mb-1.5">{eyebrow('teams')}</p>
             <h1 className="text-2xl font-extrabold sm:text-3xl">{t('title')}</h1>

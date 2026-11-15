@@ -53,7 +53,7 @@ export default async function SignInPage({ params, searchParams }: Props) {
   return (
     // No sidebar on this page (components/app-shell.tsx), so the mark sits above the title.
     <div className="relative isolate flex flex-1 items-center py-16">
-      <FxBackdrop beams={3} />
+      <FxBackdrop beams={3} className="inset-0" />
       <div className="shell">
         <div className="animate-blur-in max-w-xl">
           <svg viewBox="0 0 20 20" aria-hidden className="mb-6 h-10 w-10 text-accent">
@@ -102,7 +102,7 @@ async function LocalSignIn() {
   const nav = await getTranslations('Nav');
   return (
     <div className="relative isolate flex flex-1 items-center py-16">
-      <FxBackdrop beams={3} />
+      <FxBackdrop beams={3} className="inset-0" />
       <div className="shell">
         <div className="animate-blur-in max-w-xl">
           <h1 className="text-4xl font-extrabold tracking-tight">{nav('appName')}</h1>

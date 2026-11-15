@@ -183,9 +183,9 @@ export default async function ProjectsPage({ params }: Props) {
   };
 
   return (
-    <div className="shell">
-      <div className="page-header relative isolate">
-        <FxBackdrop />
+    <div className="shell relative isolate">
+      <FxBackdrop />
+      <div className="page-header">
         <div className="animate-blur-in">
           <p className="eyebrow mb-1.5">{eyebrow('projects')}</p>
           <h1 className="text-2xl font-extrabold sm:text-3xl">{t('title')}</h1>

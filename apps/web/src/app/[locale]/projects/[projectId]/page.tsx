@@ -112,13 +112,13 @@ export default async function ScreensPage({ params }: Props) {
   const canEdit = access.roles.has('editor');
 
   return (
-    <div className="shell">
+    <div className="shell relative isolate">
+      <FxBackdrop />
       {/* Type scale steps down on a phone. `text-3xl` is 30px: a project name of any real
           length takes three lines of it at 390px and pushes the screen list below the fold
           before the reader has seen a single screen. Shared specs, export and settings are in
           the sidebar under this project; the header keeps only the one action that starts work. */}
-      <div className="page-header relative isolate">
-        <FxBackdrop />
+      <div className="page-header">
         <div className="animate-blur-in min-w-0">
           <p className="eyebrow mb-1.5">{eyebrow('screens')}</p>
           <h1 className="text-2xl font-extrabold sm:text-3xl">{project.name}</h1>
