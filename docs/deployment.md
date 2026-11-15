@@ -46,7 +46,7 @@ The wizard asks for the client secret at a hidden prompt, and for anything you l
 1. checks the machine: Linux with systemd, not root, ports 80 and 443 free;
 2. saves its settings in `~/.screen-spec/team.json` (readable by you only);
 3. downloads [Caddy](https://caddyserver.com), which gets the HTTPS certificate and renews it;
-4. installs and starts the systemd service `screen-spec` (sudo asks for your password here);
+4. installs and starts the systemd service `screen-spec-team` (sudo asks for your password here; it refuses to replace a `screen-spec-team` service it did not install, and never touches the `screen-spec` service of a from-source deploy);
 5. waits up to 3 minutes for `https://<domain>` to answer.
 
 When it prints `Screen-spec <version> is running at https://<domain>`, open that address, sign in with GitHub as the admin, and add your team in **Admin → Users**. To check from any computer, `curl https://<domain>/__screen-spec/health` prints the version.
@@ -111,7 +111,7 @@ sudo certbot --nginx -d spec.example.com
 
 HTML designs are drawn by a browser that runs in an isolated container; a team server never runs that browser directly on the machine. When Docker is installed and the server's user can use it, the service downloads the image `ghcr.io/phucnguyen113/screen-spec-renderer:<version>` the first time (only when it is missing) and runs it on `127.0.0.1`. Without Docker, HTML designs are off on that server and `screen-spec status` shows `renderer: disabled`; everything else works.
 
-To add Docker later: install it, add the user to the `docker` group (`sudo usermod -aG docker $USER`; note that members of that group can get root on the machine), then `sudo systemctl restart screen-spec`.
+To add Docker later: install it, add the user to the `docker` group (`sudo usermod -aG docker $USER`; note that members of that group can get root on the machine), then `sudo systemctl restart screen-spec-team`.
 
 ### 3. Your team connects
 
@@ -130,9 +130,9 @@ This writes one file (`screenspec-backup-<date>-<time>.tar.gz`) with every spec,
 Restoring replaces all data on this server with the backup's:
 
 ```bash
-sudo systemctl stop screen-spec
+sudo systemctl stop screen-spec-team
 ~/.screen-spec/runtime/node_modules/.bin/screen-spec restore ~/screen-spec-backups/screenspec-backup-<date>-<time>.tar.gz --force
-sudo systemctl start screen-spec
+sudo systemctl start screen-spec-team
 ```
 
 `--force` is needed on a server that has run before, since its database is not empty. The current design images are moved aside, not deleted (the restore prints where). Afterwards, people sign in again, and anyone who connected Figma on another server connects it again.
@@ -145,10 +145,10 @@ The backup file is the same kind that `pnpm instance:export` writes on a server 
 ~/.screen-spec/runtime/node_modules/.bin/screen-spec upgrade   # install the latest version and restart the service (sudo)
 ~/.screen-spec/runtime/node_modules/.bin/screen-spec status    # the version it serves, and the renderer state
 ~/.screen-spec/runtime/node_modules/.bin/screen-spec logs      # the end of the server and renderer logs
-sudo journalctl -u screen-spec -n 50                           # the service's own log
+sudo journalctl -u screen-spec-team -n 50                      # the service's own log
 ```
 
-Back up before you upgrade. `upgrade` waits until the new version answers; the database is migrated when the new version starts. Start, stop or restart the server with `sudo systemctl start|stop|restart screen-spec`. The commands for a local server (`init`, `start`, `stop`, `ui`, `mcp`, `project`) refuse to run on a team server.
+Back up before you upgrade. `upgrade` waits until the new version answers; the database is migrated when the new version starts. Start, stop or restart the server with `sudo systemctl start|stop|restart screen-spec-team`. The commands for a local server (`init`, `start`, `stop`, `ui`, `mcp`, `project`) refuse to run on a team server.
 
 ## Advanced: run from source
 

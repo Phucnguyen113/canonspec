@@ -55,7 +55,7 @@ ssh <host> 'sudo usermod -aG docker $USER'
 
 `docker info` answering "permission denied" means Docker is installed and only this user is missing from the `docker` group: offer just the `usermod` line, then a new SSH session. Say what it means when you offer it: members of the `docker` group can get root on that machine, so it is their call.
 
-Install Docker before `serve` if they want it. Added later → `ssh <host> 'sudo systemctl restart screen-spec'` picks it up.
+Install Docker before `serve` if they want it. Added later → `ssh <host> 'sudo systemctl restart screen-spec-team'` picks it up.
 
 ## 3. Network
 
@@ -102,9 +102,9 @@ ssh -t <host> '~/.screen-spec/runtime/node_modules/.bin/screen-spec serve --doma
 
 Never run `serve` yourself over a non-interactive `ssh`: with no terminal there is no hidden prompt. If they cannot use the prompt, the other way is a file only they write on the server (`--github-client-secret-file <path>`, created with `ssh -t <host> 'umask 077; cat > ~/github-secret'`, pasting the secret in their terminal and finishing with Ctrl-D); the wizard says when it can be deleted. `--database-url-file <path>` uses an existing Postgres instead of the built-in one.
 
-The wizard checks everything, installs the systemd service `screen-spec`, and waits up to 3 minutes for it to answer. Ask them to paste its output (it never prints the secret). With `--behind-proxy`, help them add the printed `server` block as in step 4.
+The wizard checks everything, installs the systemd service `screen-spec-team`, and waits up to 3 minutes for it to answer. Ask them to paste its output (it never prints the secret). With `--behind-proxy`, help them add the printed `server` block as in step 4.
 
-It refuses with one sentence when something is wrong (ports in use, not Linux with systemd, run as root): fix that and rerun the same command. "did not answer within 3 minutes" → `ssh <host> '~/.screen-spec/runtime/node_modules/.bin/screen-spec logs'` and `ssh <host> 'sudo journalctl -u screen-spec -n 50'`; show them the error lines.
+It refuses with one sentence when something is wrong (ports in use, not Linux with systemd, run as root): fix that and rerun the same command. "did not answer within 3 minutes" → `ssh <host> '~/.screen-spec/runtime/node_modules/.bin/screen-spec logs'` and `ssh <host> 'sudo journalctl -u screen-spec-team -n 50'`; show them the error lines.
 
 ## 7. Verify
 

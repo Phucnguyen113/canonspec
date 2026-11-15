@@ -47,7 +47,7 @@ const distDir = join(here, '..', 'dist');
 const LOCAL_ONLY = new Set(['init', 'start', 'stop', 'mcp', 'ui', 'project', '__launcher']);
 const teamRefusal = (team) =>
   `This machine runs a Screen-spec team server (https://${team.domain}). ` +
-  'Manage it with: sudo systemctl status|restart|stop screen-spec';
+  'Manage it with: sudo systemctl status|restart|stop screen-spec-team';
 
 function printResult(flags, object, text) {
   console.log(flags.json ? JSON.stringify(object) : text);
@@ -170,14 +170,14 @@ export async function runUpgrade({
     print(`Upgraded from ${version}. The next "screen-spec start" or MCP call runs the new version.`);
     return 0;
   }
-  const restart = run('sudo', ['systemctl', 'restart', 'screen-spec']);
+  const restart = run('sudo', ['systemctl', 'restart', 'screen-spec-team']);
   if (restart.error || restart.status !== 0) {
-    throw new Error(`sudo systemctl restart screen-spec failed (${restart.status ?? restart.error?.message})`);
+    throw new Error(`sudo systemctl restart screen-spec-team failed (${restart.status ?? restart.error?.message})`);
   }
   const wait = waitHealthy ?? (await import('./serve-setup.mjs')).waitForAnyVersion;
   const now = await wait({ team, oldVersion: version });
   if (!now) {
-    print('The server did not answer within 3 minutes. See: journalctl -u screen-spec -n 50');
+    print('The server did not answer within 3 minutes. See: journalctl -u screen-spec-team -n 50');
     return 1;
   }
   print(
@@ -217,7 +217,7 @@ const commands = {
         return printResult(
           flags,
           { running: false, mode: 'team', url },
-          'The team server is not running. Start it: sudo systemctl start screen-spec',
+          'The team server is not running. Start it: sudo systemctl start screen-spec-team',
         );
       }
       const { version, renderer } = status;
@@ -246,7 +246,7 @@ const commands = {
       console.log(`==> ${name} <==`);
       console.log(text ?? '(no log yet)');
     }
-    if (readTeamConfig(paths)) console.log('Service log: journalctl -u screen-spec');
+    if (readTeamConfig(paths)) console.log('Service log: journalctl -u screen-spec-team');
   },
 
   async project({ paths, args, flags, version }) {

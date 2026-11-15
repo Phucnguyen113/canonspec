@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { installService, nginxSnippet, unitFile } from '../lib/systemd.mjs';
+import { SERVICE, UNIT_PATH, checkExistingUnit, installService, nginxSnippet, unitFile } from '../lib/systemd.mjs';
 
 const UNIT = `[Unit]
 Description=Screen-spec team server
@@ -43,6 +43,8 @@ test('unitFile refuses a path systemd would mis-parse instead of escaping it', (
   assert.throws(() => unitFile({ ...unitArgs, entry: '/x y/screen-spec.mjs' }), /SCREEN_SPEC_HOME/);
 });
 
+const noUnit = () => null;
+
 function recorder(failOn = null) {
   const calls = [];
   const run = (cmd, args) => {
@@ -61,26 +63,26 @@ function recorder(failOn = null) {
 
 test('installService runs install, daemon-reload, enable and restart through sudo, in order', () => {
   const { calls, run } = recorder();
-  installService({ unit: UNIT, run });
+  installService({ unit: UNIT, run, readUnit: noUnit });
   assert.equal(calls.length, 4);
   for (const c of calls) assert.equal(c.cmd, 'sudo');
   const [install, reload, enable, restart] = calls;
   assert.deepEqual(install.args.slice(0, 3), ['install', '-m', '0644']);
-  assert.equal(install.args[4], '/etc/systemd/system/screen-spec.service');
+  assert.equal(install.args[4], '/etc/systemd/system/screen-spec-team.service');
   assert.equal(install.tmpContent, UNIT);
   assert.equal(install.tmpMode, 0o600);
   assert.equal(existsSync(install.args[3]), false, 'the temp unit file is removed');
   assert.deepEqual(reload.args, ['systemctl', 'daemon-reload']);
-  assert.deepEqual(enable.args, ['systemctl', 'enable', 'screen-spec']);
-  assert.deepEqual(restart.args, ['systemctl', 'restart', 'screen-spec']);
+  assert.deepEqual(enable.args, ['systemctl', 'enable', 'screen-spec-team']);
+  assert.deepEqual(restart.args, ['systemctl', 'restart', 'screen-spec-team']);
 });
 
 test('installService stops at a failing step and names that command, never the unit body', () => {
   const { calls, run } = recorder('enable');
   assert.throws(
-    () => installService({ unit: UNIT, run }),
+    () => installService({ unit: UNIT, run, readUnit: noUnit }),
     (err) => {
-      assert.match(err.message, /sudo systemctl enable screen-spec/);
+      assert.match(err.message, /sudo systemctl enable screen-spec-team/);
       assert.doesNotMatch(err.message, /ExecStart/);
       return true;
     },
@@ -88,14 +90,54 @@ test('installService stops at a failing step and names that command, never the u
   assert.equal(calls.length, 3);
 
   const failInstall = recorder('install -m');
-  assert.throws(() => installService({ unit: UNIT, run: failInstall.run }), /sudo install -m 0644 .* \/etc\/systemd\/system\/screen-spec\.service/);
+  assert.throws(() => installService({ unit: UNIT, run: failInstall.run, readUnit: noUnit }), /sudo install -m 0644 .* \/etc\/systemd\/system\/screen-spec-team\.service/);
   assert.equal(failInstall.calls.length, 1);
   assert.equal(existsSync(failInstall.calls[0].args[3]), false);
 });
 
+test('the team unit is screen-spec-team, never the from-source screen-spec.service', () => {
+  assert.equal(UNIT_PATH, '/etc/systemd/system/screen-spec-team.service');
+  assert.equal(SERVICE, 'screen-spec-team');
+});
+
+test('installService refuses a screen-spec-team unit that is not one serve installed, and installs nothing', () => {
+  const foreign = UNIT.replace(/^ExecStart=.*$/m, 'ExecStart=/usr/bin/pnpm --dir /srv/app start');
+  const { calls, run } = recorder();
+  const readPaths = [];
+  assert.throws(
+    () => installService({ unit: UNIT, run, readUnit: () => { readPaths.push('read'); return foreign; } }),
+    (err) => {
+      assert.match(err.message, /\/etc\/systemd\/system\/screen-spec-team\.service/);
+      assert.match(err.message, /__serve/);
+      return true;
+    },
+  );
+  assert.equal(calls.length, 0, 'no sudo step ran');
+  assert.equal(readPaths.length, 1);
+
+  // A unit with no ExecStart at all is not ours either.
+  assert.throws(() => installService({ unit: UNIT, run, readUnit: () => '[Unit]\nDescription=x\n' }), /__serve/);
+  assert.equal(calls.length, 0);
+});
+
+test('installService replaces a unit that serve installed before', () => {
+  const { calls, run } = recorder();
+  const older = UNIT.replace('/usr/bin/node', '/opt/node-22/bin/node');
+  installService({ unit: UNIT, run, readUnit: () => older });
+  assert.equal(calls.length, 4);
+  assert.equal(calls[0].tmpContent, UNIT);
+});
+
+test('checkExistingUnit: a missing unit passes; the default reader treats ENOENT as missing', () => {
+  assert.doesNotThrow(() => checkExistingUnit(() => null));
+  assert.doesNotThrow(() => checkExistingUnit(() => UNIT));
+  assert.throws(() => checkExistingUnit(() => UNIT.replace(' __serve', ' __launcher')), /__serve/);
+  assert.throws(() => checkExistingUnit(() => UNIT.replace(' __serve', ' __serve-not')), /__serve/);
+});
+
 test('installService reports a sudo that cannot start', () => {
   const run = () => ({ status: null, error: Object.assign(new Error('spawn sudo ENOENT'), { code: 'ENOENT' }) });
-  assert.throws(() => installService({ unit: UNIT, run }), /sudo install/);
+  assert.throws(() => installService({ unit: UNIT, run, readUnit: noUnit }), /sudo install/);
 });
 
 test('nginxSnippet proxies the domain to the front port with WebSocket, SSE and upload settings', () => {

@@ -16,7 +16,7 @@ import { caddyAssetUrl, ensureCaddy } from './caddy.mjs';
 import { ensureSecrets } from './launcher.mjs';
 import { stopServer } from './server-control.mjs';
 import { ensurePrivateDirs, installedUnder, readState } from './state.mjs';
-import { SERVICE, checkUnitPaths, installService, nginxSnippet, unitFile } from './systemd.mjs';
+import { SERVICE, checkExistingUnit, checkUnitPaths, installService, nginxSnippet, readInstalledUnit, unitFile } from './systemd.mjs';
 import { isGithubLogin, normalizeDomain, readTeamConfig, writeTeamConfig } from './team-config.mjs';
 
 const LOOPBACK = '127.0.0.1';
@@ -185,7 +185,7 @@ function parsePort(flag, fallback) {
  * did not within 3 minutes (the service stays installed), or the code of the copy under
  * <home>/runtime when this one installed and ran it. Refusals throw one sentence.
  * `run` is spawnSync's shape; `arch`, `fromRuntime`, `lookup`, `checkDatabase`, `stopLocalServer`,
- * `loopbackHealthy` and `print` are for tests.
+ * `loopbackHealthy`, `readUnit` and `print` are for tests.
  */
 export async function runServeSetup({
   paths,
@@ -206,6 +206,7 @@ export async function runServeSetup({
   fromRuntime = installedUnder(paths.runtime),
   stopLocalServer = stopServer,
   loopbackHealthy = isLoopbackHealthy,
+  readUnit = readInstalledUnit,
   print = console.log,
 }) {
   // Preflight: everything that can refuse without side effects, before even the self-install,
@@ -216,6 +217,8 @@ export async function runServeSetup({
   if (uid === 0) throw new Error(NOT_ROOT);
   const entry = join(paths.runtime, 'node_modules', 'screen-spec', 'bin', 'screen-spec.mjs');
   checkUnitPaths({ user: userName, home: paths.home, nodePath, entry });
+  // A screen-spec-team unit that serve did not install is never replaced.
+  checkExistingUnit(readUnit);
 
   // 3. A team.json from an earlier run gives the defaults.
   const existing = readTeamConfig(paths);
@@ -383,7 +386,7 @@ export async function runServeSetup({
   // 9. The service. A local server in this home would hold the launcher lock the service needs.
   if ((readState(paths)?.mode ?? 'local') === 'local') await stopLocalServer(paths);
   print(`Installing the systemd service "${SERVICE}" (sudo may ask for your password)...`);
-  installService({ unit: unitFile({ user: userName, home: paths.home, nodePath, entry }), run });
+  installService({ unit: unitFile({ user: userName, home: paths.home, nodePath, entry }), run, readUnit });
 
   // 10. Wait for it.
   const url = `https://${domain}`;

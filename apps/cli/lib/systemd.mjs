@@ -1,11 +1,13 @@
 // The systemd service a team server runs as (`screen-spec serve` installs it), and the nginx block
 // printed for `--behind-proxy`. Nothing here runs systemctl or sudo by itself: callers pass `run`.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
-export const UNIT_PATH = '/etc/systemd/system/screen-spec.service';
-export const SERVICE = 'screen-spec';
+// Not `screen-spec.service`: that is the name docs/deployment.md gives a from-source deploy, which
+// may run on the same machine and must never be overwritten or restarted by `serve`.
+export const SERVICE = 'screen-spec-team';
+export const UNIT_PATH = `/etc/systemd/system/${SERVICE}.service`;
 
 // What systemd would split, expand or unquote in a unit line: never escaped, refused.
 const UNSAFE = /[\s%$"'\\]/;
@@ -59,14 +61,45 @@ WantedBy=multi-user.target
 `;
 }
 
+/** The unit file now at UNIT_PATH, or null when there is none. Unit files are world-readable. */
+export function readInstalledUnit() {
+  try {
+    return readFileSync(UNIT_PATH, 'utf8');
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+/** Throws one sentence when UNIT_PATH holds a unit that `serve` did not install (its ExecStart
+ * does not end in ` __serve`): that service is someone else's, and is never replaced. */
+export function checkExistingUnit(readUnit = readInstalledUnit) {
+  let text;
+  try {
+    text = readUnit();
+  } catch (err) {
+    throw new Error(`Cannot read ${UNIT_PATH} (${err.code ?? err.message}), so it may be another service's; nothing was installed.`);
+  }
+  if (text === null || text === undefined) return;
+  const execStart = String(text).split('\n').map((l) => l.trim()).filter((l) => l.startsWith('ExecStart=')).at(-1);
+  if (!execStart || !/ __serve$/.test(execStart)) {
+    throw new Error(
+      `${UNIT_PATH} already exists and does not run "screen-spec __serve", so it is not one screen-spec serve installed; ` +
+        'nothing was installed: rename or remove that service and run again.',
+    );
+  }
+}
+
 /**
  * Installs the unit and (re)starts the service: the unit goes through a private temp file and
  * `sudo install`, then daemon-reload, enable, restart. stdio is inherited so sudo can ask for a
  * password. A failing step throws naming its command (never the unit text); nothing after it runs.
+ * A unit already at UNIT_PATH that `serve` did not install is refused first (checkExistingUnit).
  */
-export function installService({ unit, run }) {
+export function installService({ unit, run, readUnit = readInstalledUnit }) {
+  checkExistingUnit(readUnit);
   const dir = mkdtempSync(join(tmpdir(), 'screen-spec-unit-'));
-  const tmp = join(dir, 'screen-spec.service');
+  const tmp = join(dir, `${SERVICE}.service`);
   try {
     writeFileSync(tmp, unit, { mode: 0o600 });
     const steps = [

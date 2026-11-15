@@ -61,7 +61,7 @@ npm install --prefix ~/.screen-spec/runtime screen-spec@latest
 ~/.screen-spec/runtime/node_modules/.bin/screen-spec serve --domain spec.example.com
 ```
 
-The wizard asks for what it needs (the GitHub OAuth App's client ID and secret, the admin's GitHub login), writes `~/.screen-spec/team.json` (mode 0600), downloads Caddy for HTTPS, installs the systemd service `screen-spec` and waits for `https://<domain>` to answer. Its options:
+The wizard asks for what it needs (the GitHub OAuth App's client ID and secret, the admin's GitHub login), writes `~/.screen-spec/team.json` (mode 0600), downloads Caddy for HTTPS, installs the systemd service `screen-spec-team` and waits for `https://<domain>` to answer. Its options:
 
 | Option | Does |
 |---|---|
@@ -78,10 +78,10 @@ Run it again to change a setting; it keeps the rest. HTML designs run in the Doc
 
 On a team server:
 
-- `status` and `logs` report on the service (also `journalctl -u screen-spec`).
-- `backup` reads the running server; `restore` needs it stopped first (`sudo systemctl stop screen-spec`, then `sudo systemctl start screen-spec` after).
+- `status` and `logs` report on the service (also `journalctl -u screen-spec-team`).
+- `backup` reads the running server; `restore` needs it stopped first (`sudo systemctl stop screen-spec-team`, then `sudo systemctl start screen-spec-team` after).
 - `upgrade` installs the latest version, restarts the service with sudo and waits until the new version answers; the database is migrated on start.
-- `init`, `start`, `stop`, `ui`, `mcp` and `project` refuse: they are for a local server. Use `sudo systemctl start|stop|restart screen-spec`.
+- `init`, `start`, `stop`, `ui`, `mcp` and `project` refuse: they are for a local server. Use `sudo systemctl start|stop|restart screen-spec-team`.
 
 ## Building from source (contributors)
 

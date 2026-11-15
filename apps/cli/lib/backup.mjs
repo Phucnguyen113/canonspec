@@ -42,7 +42,7 @@ function formatSize(bytes) {
 async function runningDatabaseUrl({ paths, team, version, ensure, status }) {
   if (team) {
     if (!(await status(paths)).running) {
-      throw new Error('The team server is not running. Start it: sudo systemctl start screen-spec');
+      throw new Error('The team server is not running. Start it: sudo systemctl start screen-spec-team');
     }
   } else {
     await ensure(paths, { version });
@@ -111,7 +111,7 @@ export async function runRestore({
   const file = resolve(archive);
   if (!existsSync(file)) throw new Error(`${file} does not exist.`);
   const stopFirst = team
-    ? 'Stop the server first: sudo systemctl stop screen-spec'
+    ? 'Stop the server first: sudo systemctl stop screen-spec-team'
     : 'Stop the server first: screen-spec stop';
   const lock = acquireLock(paths);
   if (!lock) throw new Error(stopFirst);
@@ -147,7 +147,7 @@ export async function runRestore({
     print(`Warning: ${result.missingImages.length} design(s) have no image file: ${result.missingImages.join(', ')}`);
   }
   print('Next:');
-  print(`  - Start the server: ${team ? 'sudo systemctl start screen-spec' : 'screen-spec start'}`);
+  print(`  - Start the server: ${team ? 'sudo systemctl start screen-spec-team' : 'screen-spec start'}`);
   print("  - Figma tokens saved on another server were encrypted with that server's key, so their owners reconnect Figma.");
   print('  - People signed in on another server sign in again.');
 }

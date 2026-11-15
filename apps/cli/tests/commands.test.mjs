@@ -192,7 +192,7 @@ test('team upgrade installs, restarts the service, waits for health, then report
   assert.equal(code, 0);
   assert.deepEqual(log, [
     ['npm', 'install', '--prefix', opts.paths.runtime, 'screen-spec@latest'],
-    ['sudo', 'systemctl', 'restart', 'screen-spec'],
+    ['sudo', 'systemctl', 'restart', 'screen-spec-team'],
     ['health', 'spec.example.com', '0.9.0'],
   ]);
   assert.deepEqual(printed, ['Upgraded from 0.9.0 to 1.0.0; the server restarted and migrated its database.']);
@@ -215,13 +215,13 @@ test('team upgrade: a failing restart throws naming the command', async () => {
     run: () => ({ status: 5 }),
     waitHealthy: async () => assert.fail('must not wait'),
   });
-  await assert.rejects(runUpgrade(opts), /sudo systemctl restart screen-spec failed \(5\)/);
+  await assert.rejects(runUpgrade(opts), /sudo systemctl restart screen-spec-team failed \(5\)/);
 });
 
 test('team upgrade: a server that never answers exits 1 with the journalctl hint', async () => {
   const { opts, printed } = teamUpgrade({ waitHealthy: async () => null });
   assert.equal(await runUpgrade(opts), 1);
-  assert.match(printed.join('\n'), /journalctl -u screen-spec -n 50/);
+  assert.match(printed.join('\n'), /journalctl -u screen-spec-team -n 50/);
 });
 
 test('team upgrade outside the machine-wide install only prints the command', async () => {
@@ -355,7 +355,7 @@ const runIn = (paths, ...args) =>
 
 const TEAM_REFUSAL =
   'screen-spec: This machine runs a Screen-spec team server (https://spec.example.com). ' +
-  'Manage it with: sudo systemctl status|restart|stop screen-spec\n';
+  'Manage it with: sudo systemctl status|restart|stop screen-spec-team\n';
 
 test('local-only commands refuse on a team server', () => {
   const paths = teamHome();
@@ -375,7 +375,7 @@ test('status on a team server reports the domain and the renderer', async () => 
   assert.deepEqual(json(runIn(paths, 'status', '--json')), { running: false, mode: 'team', url: 'https://spec.example.com/' });
   const down = runIn(paths, 'status');
   assert.equal(down.status, 0, down.stderr);
-  assert.equal(down.stdout, 'The team server is not running. Start it: sudo systemctl start screen-spec\n');
+  assert.equal(down.stdout, 'The team server is not running. Start it: sudo systemctl start screen-spec-team\n');
 
   const child = spawn(process.execPath, [join(here, 'fixtures', 'fake-launcher.mjs')], {
     env: { PATH: process.env.PATH, SCREEN_SPEC_HOME: paths.home, FAKE_VERSION: '0.9.0', FAKE_BOOT_MS: '0' },
@@ -412,7 +412,7 @@ test('logs on a team server points at the service log too', () => {
   const r = runIn(teamHome(), 'logs');
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /==> server\.log <==\n\(no log yet\)\n==> renderer\.log <==\n\(no log yet\)\n/);
-  assert.ok(r.stdout.endsWith('Service log: journalctl -u screen-spec\n'), r.stdout);
+  assert.ok(r.stdout.endsWith('Service log: journalctl -u screen-spec-team\n'), r.stdout);
   assert.doesNotMatch(runIn(homePaths(mkdtempSync(join(tmpdir(), 'ss-loc-'))), 'logs').stdout, /journalctl/);
 });
 
@@ -462,7 +462,7 @@ test('backup on a team server whose service is stopped says how to start it', ()
   const paths = teamHome();
   const r = runIn(paths, 'backup', '--out', paths.home);
   assert.equal(r.status, 1);
-  assert.equal(r.stderr, 'screen-spec: The team server is not running. Start it: sudo systemctl start screen-spec\n');
+  assert.equal(r.stderr, 'screen-spec: The team server is not running. Start it: sudo systemctl start screen-spec-team\n');
   // It never starts a local server in its place.
   assert.equal(existsSync(paths.stateFile), false);
 });
@@ -476,7 +476,7 @@ test('restore on a team server while the server holds the lock says how to stop 
   try {
     const r = runIn(paths, 'restore', archive);
     assert.equal(r.status, 1);
-    assert.equal(r.stderr, 'screen-spec: Stop the server first: sudo systemctl stop screen-spec\n');
+    assert.equal(r.stderr, 'screen-spec: Stop the server first: sudo systemctl stop screen-spec-team\n');
   } finally {
     lock.release();
   }

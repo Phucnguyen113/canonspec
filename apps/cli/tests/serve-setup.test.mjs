@@ -98,6 +98,7 @@ function setup({ flags = {}, run, prompt, home, ...rest } = {}) {
     },
     stopLocalServer: async () => false,
     loopbackHealthy: async () => false,
+    readUnit: () => null,
     print: (line = '') => out.push(...String(line).split('\n')),
     ...rest,
   };
@@ -119,6 +120,31 @@ const fullFlags = (extra = {}) => ({
   'github-client-id': 'Iv1.client',
   'github-client-secret-file': secretFile(),
   ...extra,
+});
+
+test('refuses, before writing anything, when screen-spec-team.service is a unit serve did not install', async () => {
+  const s = setup({
+    flags: fullFlags(),
+    readUnit: () => '[Service]\nExecStart=/usr/bin/pnpm --dir /srv/screen-spec start\n',
+  });
+  await assert.rejects(runServeSetup(s.options), (err) => {
+    assert.match(err.message, /^\/etc\/systemd\/system\/screen-spec-team\.service already exists and does not run "screen-spec __serve"/);
+    return true;
+  });
+  assertNothingWritten(s);
+  assert.equal(sudoCalls(s.calls).length, 0);
+});
+
+test('a rerun replaces the screen-spec-team unit an earlier serve installed', async () => {
+  const s = setup({
+    flags: fullFlags(),
+    readUnit: () => '[Service]\nExecStart=/usr/bin/node /x/runtime/node_modules/screen-spec/bin/screen-spec.mjs __serve\n',
+  });
+  withCaddy(s.paths);
+  assert.equal(await runServeSetup(s.options), 0);
+  assert.deepEqual(sudoCalls(s.calls).map((c) => c.args.at(-1)), [
+    '/etc/systemd/system/screen-spec-team.service', 'daemon-reload', 'screen-spec-team', 'screen-spec-team',
+  ]);
 });
 
 test('refuses on darwin', async () => {
@@ -443,7 +469,7 @@ test('health timeout', async () => {
   const code = await runServeSetup(s.options);
   assert.equal(code, 1);
   assert.ok(s.out.some((l) => l.includes('screen-spec logs')), s.out.join('\n'));
-  assert.ok(s.out.some((l) => l.includes('journalctl -u screen-spec -n 50')));
+  assert.ok(s.out.some((l) => l.includes('journalctl -u screen-spec-team -n 50')));
   assert.ok(existsSync(s.paths.teamFile), 'the setup stays');
   assert.equal(s.out.some((l) => /DNS points at this server/.test(l)), false);
 });
@@ -645,7 +671,7 @@ test('Caddy HTTPS and loopback both silent: the timeout hints and exit 1', async
   const s = setup({ flags: fullFlags(), waitHealthy: async () => false, loopbackHealthy: async () => false });
   withCaddy(s.paths);
   assert.equal(await runServeSetup(s.options), 1);
-  assert.ok(s.out.some((l) => l.includes('journalctl -u screen-spec -n 50')));
+  assert.ok(s.out.some((l) => l.includes('journalctl -u screen-spec-team -n 50')));
   assert.equal(s.out.some((l) => l.startsWith('Screen-spec is running')), false);
 });
 
