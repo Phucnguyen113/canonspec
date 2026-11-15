@@ -1,28 +1,49 @@
 #!/usr/bin/env node
-// Packed smoke test: installs the tarball the way a user would and drives the real bridge.
-// Usage: node scripts/smoke.mjs <path-to-screen-spec-x.y.z.tgz>
+// Packed smoke test: installs the tarball the way a user would and drives the real thing.
+// Usage: node scripts/smoke.mjs <path-to-screen-spec-x.y.z.tgz> [--team]
 // Needs no repo checkout. Exits 0 only when every step passed.
-// With the browser (the default) it waits for the Chromium download and renders a tiny HTML
-// design through preview_design_html; SCREEN_SPEC_SKIP_BROWSER=1 skips both.
+//
+// Local mode (the default): the stdio bridge, a cold start, then backup, restore into a second
+// data home and start there. With the browser (the default) it waits for the Chromium download
+// and renders a tiny HTML design through preview_design_html; SCREEN_SPEC_SKIP_BROWSER=1 skips
+// both.
+//
+// --team (Linux only): a team server as systemd would run it (`screen-spec __serve`), with Caddy
+// in front on unprivileged ports and its internal CA (team.json `test`), reached over HTTPS as
+// spec.smoke.test. With SCREEN_SPEC_SMOKE_RENDERER_IMAGE set, the renderer is that Docker image
+// and one HTML design is rendered through it; without it the renderer must report `disabled`
+// (no usable Docker). The server and all its children are stopped and the scratch directory is
+// removed at the end, pass or fail.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-const tarball = process.argv[2] && resolve(process.argv[2]);
-if (!tarball) {
-  console.error('usage: node smoke.mjs <tarball>');
+const argv = process.argv.slice(2);
+const teamMode = argv.includes('--team');
+const tarballArg = argv.find((a) => !a.startsWith('--'));
+const tarball = tarballArg && resolve(tarballArg);
+if (!tarball || argv.some((a) => a.startsWith('--') && a !== '--team')) {
+  console.error('usage: node smoke.mjs <tarball> [--team]');
+  process.exit(2);
+}
+if (teamMode && process.platform !== 'linux') {
+  console.error('smoke.mjs --team runs on Linux only (Caddy and the team server are Linux-only).');
   process.exit(2);
 }
 
 const root = mkdtempSync(join(tmpdir(), 'screen-spec-smoke-'));
 const runtime = join(root, 'runtime');
 const bin = join(runtime, 'node_modules', '.bin', 'screen-spec');
+const pkgDir = join(runtime, 'node_modules', 'screen-spec');
 const home = join(root, 'home');
 const env = { ...process.env, SCREEN_SPEC_HOME: home };
 const withBrowser = process.env.SCREEN_SPEC_SKIP_BROWSER !== '1';
 const MCP_TIMEOUT_MS = 120_000; // cold start: Postgres initdb ~5 s, Next ~2 s, slower on CI runners
-const RENDERER_TIMEOUT_MS = 600_000; // the Chromium download, ~100 MB
+const RENDERER_TIMEOUT_MS = 600_000; // the Chromium download (~100 MB), or the renderer image pull
 const TINY_HTML =
   '<!doctype html><html><body style="margin:0"><main data-design="Smoke" style="width:320px;height:200px;padding:16px">' +
   '<h1>Smoke</h1><button>OK</button></main></body></html>';
@@ -31,10 +52,33 @@ function pass(step) {
   console.log(`PASS ${step}`);
 }
 
-function run(args, label) {
-  const r = spawnSync(bin, args, { env, encoding: 'utf8', timeout: 180_000 });
+function expect(cond, message) {
+  if (!cond) throw new Error(message);
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function run(args, label, runEnv = env) {
+  const r = spawnSync(bin, args, { env: runEnv, encoding: 'utf8', timeout: 180_000 });
   if (r.status !== 0) throw new Error(`${label} exited ${r.status}\n${r.stdout}\n${r.stderr}`);
   return r.stdout;
+}
+
+const status = (runEnv = env) => JSON.parse(run(['status', '--json'], 'status --json', runEnv));
+
+function tailOf(file, chars = 4000) {
+  return existsSync(file) ? readFileSync(file, 'utf8').slice(-chars) : `(no ${file})`;
+}
+
+const rendererLog = () => tailOf(join(home, 'logs', 'renderer.log'));
+
+function install() {
+  const r = spawnSync('npm', ['install', '--prefix', runtime, tarball, '--no-audit', '--no-fund'], {
+    encoding: 'utf8',
+    timeout: 600_000,
+  });
+  expect(r.status === 0, `npm install failed\n${r.stdout}\n${r.stderr}`);
+  pass('1 npm install --prefix');
 }
 
 // Spawns `screen-spec mcp`, sends each request (one JSON line), and resolves to a map id -> response.
@@ -84,6 +128,7 @@ function mcpSession(messages) {
 }
 
 const toolText = (reply) => (reply.result?.content ?? []).map((c) => c.text ?? '').join('\n');
+const toolFailed = (reply) => Boolean(reply.error || reply.result?.isError);
 const call = (id, name, args = {}) => ({
   jsonrpc: '2.0',
   id,
@@ -100,97 +145,315 @@ const init = [
   { jsonrpc: '2.0', method: 'notifications/initialized' },
 ];
 
-function expect(cond, message) {
-  if (!cond) throw new Error(message);
-}
+// One tool call through a fresh bridge session; resolves to the JSON-RPC reply.
+const bridgeTool = async (name, args) => (await mcpSession([...init, call(2, name, args)])).get(2);
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-function rendererLog() {
-  const file = join(home, 'logs', 'renderer.log');
-  return existsSync(file) ? readFileSync(file, 'utf8').slice(-4000) : '(no renderer.log)';
-}
-
-// Waits until `status --json` reports the renderer ready (downloaded and Chromium started).
-async function waitForRenderer() {
+// Waits until `status --json` reports the renderer ready (Chromium, or the team's Docker image).
+async function waitForRenderer(log) {
   const deadline = Date.now() + RENDERER_TIMEOUT_MS;
   for (;;) {
-    const { renderer } = JSON.parse(run(['status', '--json'], 'status --json'));
+    const { renderer } = status();
     if (renderer === 'ready') return;
-    expect(renderer !== 'failed', `the renderer failed\n${rendererLog()}`);
-    expect(Date.now() < deadline, `the renderer was not ready within ${RENDERER_TIMEOUT_MS / 1000} s (${renderer})\n${rendererLog()}`);
+    expect(renderer !== 'failed' && renderer !== 'disabled', `the renderer is ${renderer}\n${log()}`);
+    expect(Date.now() < deadline, `the renderer was not ready within ${RENDERER_TIMEOUT_MS / 1000} s (${renderer})\n${log()}`);
     await sleep(2000);
   }
 }
 
-// Creates a screen and previews a tiny HTML design on it. The status turns ready before the
-// launcher has probed Chromium and started the renderer, so a first call may find no renderer
-// yet: it is tried a few times.
-async function renderStep(projectId) {
-  await waitForRenderer();
-  const created = await mcpSession([...init, call(2, 'create_screen', { projectId, screenCode: 'SMOKE_001', name: 'Smoke' })]);
-  const screenId = created.get(2).result?.structuredContent?.screenDbId;
-  expect(screenId, `create_screen failed: ${JSON.stringify(created.get(2))}`);
+// Creates a screen and previews a tiny HTML design on it, through `tool` (the bridge or HTTPS).
+// The status turns ready before the renderer may take connections, so the preview is tried a few
+// times.
+async function renderStep(projectId, tool, log) {
+  await waitForRenderer(log);
+  const created = await tool('create_screen', { projectId, screenCode: 'SMOKE_001', name: 'Smoke' });
+  const screenId = created.result?.structuredContent?.screenDbId;
+  expect(screenId, `create_screen failed: ${JSON.stringify(created)}`);
   let reply;
   for (let attempt = 0; attempt < 5; attempt++) {
-    const preview = await mcpSession([...init, call(2, 'preview_design_html', { screenId, html: TINY_HTML })]);
-    reply = preview.get(2);
-    if (!reply.result?.isError) break;
+    reply = await tool('preview_design_html', { screenId, html: TINY_HTML });
+    if (!toolFailed(reply)) break;
     await sleep(3000);
   }
-  expect(!reply.error && !reply.result?.isError, `preview_design_html failed: ${JSON.stringify(reply).slice(0, 2000)}\n${rendererLog()}`);
+  expect(!toolFailed(reply), `preview_design_html failed: ${JSON.stringify(reply).slice(0, 2000)}\n${log()}`);
   const designs = reply.result.structuredContent?.designs ?? [];
   expect(designs.length === 1 && designs[0].width > 0 && designs[0].height > 0, `preview_design_html rendered no design: ${JSON.stringify(reply.result.structuredContent)}`);
   expect((reply.result.content ?? []).some((c) => c.type === 'image' && c.data), 'preview_design_html returned no image');
 }
 
+function onlyFile(dir, what) {
+  const files = readdirSync(dir);
+  expect(files.length === 1, `${what}: expected one file in ${dir}, found [${files}]`);
+  const file = join(dir, files[0]);
+  expect(statSync(file).size > 0, `${what}: ${file} is empty`);
+  return file;
+}
+
+async function localSmoke() {
+  const home2 = join(root, 'home2');
+  // The second home never needs Chromium: it only has to start and list the restored project.
+  const env2 = { ...process.env, SCREEN_SPEC_HOME: home2, SCREEN_SPEC_SKIP_BROWSER: '1' };
+  try {
+    install();
+
+    const initOut = JSON.parse(run(['init', '--json'], 'init --json'));
+    expect(initOut && typeof initOut === 'object', 'init --json did not print an object');
+    pass('2 init --json');
+
+    const first = await mcpSession([
+      ...init,
+      { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+      call(3, 'create_project', { name: 'Smoke' }),
+      call(4, 'list_projects'),
+    ]);
+    const names = (first.get(2).result?.tools ?? []).map((t) => t.name);
+    expect(names.includes('list_projects'), `tools/list lacks list_projects: ${names}`);
+    expect(!toolFailed(first.get(3)), `create_project failed: ${JSON.stringify(first.get(3))}`);
+    expect(toolText(first.get(4)).includes('Smoke'), `list_projects lacks Smoke: ${toolText(first.get(4))}`);
+    pass('3 mcp: initialize, tools/list, create_project, list_projects');
+
+    if (withBrowser) {
+      await renderStep(first.get(3).result.structuredContent.projectId, bridgeTool, rendererLog);
+      pass('3b renderer ready; preview_design_html renders a tiny HTML design');
+    } else {
+      console.log('SKIP 3b render (SCREEN_SPEC_SKIP_BROWSER=1)');
+    }
+
+    run(['stop'], 'stop');
+    const second = await mcpSession([...init, call(2, 'list_projects')]);
+    expect(toolText(second.get(2)).includes('Smoke'), `Smoke lost after cold start: ${toolText(second.get(2))}`);
+    pass('4 stop, cold start via mcp, Smoke still listed');
+
+    const backupDir = join(root, 'backup');
+    mkdirSync(backupDir);
+    run(['backup', '--out', backupDir], 'backup');
+    const archive = onlyFile(backupDir, 'backup');
+    pass(`5 backup --out (${statSync(archive).size} bytes)`);
+
+    run(['stop'], 'stop before restore');
+    run(['restore', archive], 'restore into a second home', env2);
+    run(['start'], 'start the second home', env2);
+    const { projects } = JSON.parse(run(['project', 'list', '--json'], 'project list --json', env2));
+    expect(projects.some((p) => p.name === 'Smoke'), `the restored home lacks Smoke: ${JSON.stringify(projects)}`);
+    pass('6 stop, restore into a second home, start there, project list shows Smoke');
+
+    run(['stop'], 'stop the second home', env2);
+    pass('7 stop');
+    return true;
+  } catch (e) {
+    console.error(`FAIL ${e.message}`);
+    return false;
+  } finally {
+    spawnSync(bin, ['stop'], { env, timeout: 60_000 });
+    spawnSync(bin, ['stop'], { env: env2, timeout: 60_000 });
+  }
+}
+
+// ---- team mode -------------------------------------------------------------------------------
+
+const DOMAIN = 'spec.smoke.test';
+const TEAM_PORT = 3911;
+const HTTP_PORT = 18080;
+const HTTPS_PORT = 18443;
+const TEAM_START_TIMEOUT_MS = 300_000; // first start: initdb, migrations, Next, the Caddy download
+const SERVE_STOP_TIMEOUT_MS = 90_000;
+const RENDERER_CONTAINER = 'screen-spec-renderer';
+
+// One request through Caddy as a browser on https://spec.smoke.test would make it. Caddy's
+// internal CA is not trusted here (skip_install_trust), hence rejectUnauthorized: false.
+function viaCaddy({ method = 'GET', path, headers = {}, body }) {
+  return new Promise((resolvePromise, reject) => {
+    const req = https.request(
+      {
+        host: '127.0.0.1',
+        port: HTTPS_PORT,
+        servername: DOMAIN,
+        method,
+        path,
+        headers: { Host: DOMAIN, ...headers },
+        rejectUnauthorized: false,
+        timeout: 120_000,
+      },
+      (res) => {
+        let text = '';
+        res.setEncoding('utf8');
+        res.on('data', (d) => (text += d));
+        res.on('end', () => resolvePromise({ status: res.statusCode, headers: res.headers, body: text }));
+        res.on('error', reject);
+      },
+    );
+    req.on('timeout', () => req.destroy(new Error(`${method} ${path} timed out`)));
+    req.on('error', reject);
+    if (body !== undefined) req.write(body);
+    req.end();
+  });
+}
+
+// One MCP tool call over HTTPS with a bearer key (stateless: no session handshake); resolves to
+// the JSON-RPC reply, from a JSON or an SSE response.
+async function httpsTool(key, name, args = {}) {
+  const res = await viaCaddy({
+    method: 'POST',
+    path: '/api/mcp',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      Authorization: `Bearer ${key}`,
+    },
+    body: JSON.stringify(call(1, name, args)),
+  });
+  expect(res.status === 200, `${name} over HTTPS answered ${res.status}: ${res.body.slice(0, 1000)}`);
+  if (!String(res.headers['content-type'] ?? '').startsWith('text/event-stream')) return JSON.parse(res.body);
+  const messages = res.body
+    .split('\n')
+    .filter((line) => line.startsWith('data:'))
+    .map((line) => JSON.parse(line.slice(5)));
+  const reply = messages.find((m) => m.id === 1);
+  expect(reply, `${name} over HTTPS: no reply in the event stream: ${res.body.slice(0, 1000)}`);
+  return reply;
+}
+
+function teamLogs() {
+  return ['server.log', 'caddy.log', 'renderer.log', 'postgres.log']
+    .map((name) => `==> logs/${name} <==\n${tailOf(join(home, 'logs', name), 3000)}`)
+    .join('\n');
+}
+
+async function teamSmoke() {
+  const image = process.env.SCREEN_SPEC_SMOKE_RENDERER_IMAGE || null;
+  const serveLog = join(root, 'serve.log');
+  let serve = null;
+  let serveExit = null;
+  const serveExited = () => serveExit !== null;
+  const waitServeExit = async (ms) => {
+    const deadline = Date.now() + ms;
+    while (!serveExited() && Date.now() < deadline) await sleep(200);
+    return serveExited();
+  };
+  const logs = () => `==> serve.log <==\n${tailOf(serveLog, 3000)}\n${teamLogs()}`;
+  try {
+    install();
+
+    mkdirSync(home, { recursive: true, mode: 0o700 });
+    const team = {
+      version: 1,
+      domain: DOMAIN,
+      proxy: 'caddy',
+      port: TEAM_PORT,
+      adminLogins: ['smoke'],
+      githubClientId: 'smoke-github-client-id',
+      githubClientSecret: 'smoke-github-client-secret',
+      test: { tls: 'internal', httpPort: HTTP_PORT, httpsPort: HTTPS_PORT },
+      ...(image ? { rendererImage: image } : {}),
+    };
+    writeFileSync(join(home, 'team.json'), `${JSON.stringify(team, null, 2)}\n`, { mode: 0o600 });
+
+    // Its own process group, so the cleanup can reach every child even if the launcher hangs.
+    const out = openSync(serveLog, 'a');
+    serve = spawn(bin, ['__serve'], { env, detached: true, stdio: ['ignore', out, out] });
+    closeSync(out);
+    serve.once('exit', (code, signal) => (serveExit = code ?? signal));
+
+    const deadline = Date.now() + TEAM_START_TIMEOUT_MS;
+    let st;
+    for (;;) {
+      expect(!serveExited(), `__serve exited (${serveExit}) while starting\n${logs()}`);
+      st = status();
+      if (st.running) break;
+      expect(Date.now() < deadline, `the team server did not start within ${TEAM_START_TIMEOUT_MS / 1000} s\n${logs()}`);
+      await sleep(1000);
+    }
+    expect(st.mode === 'team' && st.url === `https://${DOMAIN}/`, `status is not the team server: ${JSON.stringify(st)}`);
+    pass(`2 __serve: team server running (${st.version})`);
+
+    // Caddy starts once the app answers; it may still be issuing the internal certificate.
+    let health;
+    for (;;) {
+      expect(!serveExited(), `__serve exited (${serveExit})\n${logs()}`);
+      health = await viaCaddy({ path: '/__screen-spec/health' }).catch((err) => ({ status: 0, body: err.message }));
+      if (health.status === 200) break;
+      expect(Date.now() < deadline, `no HTTPS health through Caddy: ${health.status} ${health.body}\n${logs()}`);
+      await sleep(1000);
+    }
+    expect(JSON.parse(health.body).version === st.version, `health through Caddy: ${health.body}`);
+    pass('3 HTTPS health through Caddy as spec.smoke.test');
+
+    // Smoke-only: a team makes its API keys in the web UI after a GitHub sign-in, which a smoke
+    // cannot do. The installed package's own helper writes a key straight into the team database.
+    const { pgPort, dbPassword, uiToken } = JSON.parse(readFileSync(join(home, 'server.json'), 'utf8'));
+    expect(pgPort && dbPassword, 'server.json does not name the team database (pgPort, dbPassword)');
+    const { embeddedDatabaseUrl } = await import(pathToFileURL(join(pkgDir, 'lib', 'db-url.mjs')).href);
+    const { ensureLocalUserAndKey } = await import(pathToFileURL(join(pkgDir, 'lib', 'local-user.mjs')).href);
+    const key = `xfs_${randomBytes(32).toString('base64url')}`;
+    await ensureLocalUserAndKey(embeddedDatabaseUrl(pgPort, dbPassword), key);
+    pass('4 API key minted in the team database');
+
+    const tool = (name, args) => httpsTool(key, name, args);
+    const listed = await tool('list_projects');
+    expect(!toolFailed(listed), `list_projects over HTTPS failed: ${JSON.stringify(listed)}`);
+    const created = await tool('create_project', { name: 'Team smoke' });
+    expect(!toolFailed(created), `create_project over HTTPS failed: ${JSON.stringify(created)}`);
+    const projectId = created.result.structuredContent?.projectId;
+    expect(projectId, `create_project returned no projectId: ${JSON.stringify(created.result)}`);
+    expect(toolText(await tool('list_projects')).includes('Team smoke'), 'list_projects over HTTPS lacks Team smoke');
+    pass('5 MCP over HTTPS: list_projects, create_project');
+
+    const session = await viaCaddy({ path: `/api/local-session?token=${encodeURIComponent(uiToken ?? 'x')}` });
+    expect(session.status === 404, `/api/local-session answered ${session.status} on a team server`);
+    expect(!session.headers['set-cookie'], `/api/local-session set a cookie on a team server: ${session.headers['set-cookie']}`);
+    pass('6 /api/local-session does not sign in (404, no cookie)');
+
+    if (image) {
+      await renderStep(projectId, tool, rendererLog);
+      pass(`7 renderer ready (${image}); preview_design_html renders over HTTPS`);
+    } else {
+      let renderer;
+      const until = Date.now() + 60_000;
+      while ((renderer = status().renderer) !== 'disabled' && Date.now() < until) await sleep(1000);
+      expect(renderer === 'disabled', `without a renderer image and Docker the renderer must be disabled, is ${renderer}\n${rendererLog()}`);
+      pass('7 renderer disabled (SCREEN_SPEC_SMOKE_RENDERER_IMAGE unset, no Docker)');
+    }
+
+    const backupDir = join(root, 'backup');
+    mkdirSync(backupDir);
+    run(['backup', '--out', backupDir], 'backup (team)');
+    const archive = onlyFile(backupDir, 'team backup');
+    pass(`8 backup --out (${statSync(archive).size} bytes)`);
+
+    serve.kill('SIGTERM');
+    expect(await waitServeExit(SERVE_STOP_TIMEOUT_MS), `__serve did not stop within ${SERVE_STOP_TIMEOUT_MS / 1000} s`);
+    expect(serveExit === 0, `__serve exited ${serveExit} on SIGTERM\n${logs()}`);
+    expect(!status().running, 'status still reports the team server running after it stopped');
+    if (image) {
+      const ps = spawnSync('docker', ['ps', '-q', '--filter', `name=^${RENDERER_CONTAINER}$`], { encoding: 'utf8' });
+      expect(ps.status === 0 && ps.stdout.trim() === '', `the renderer container still runs after stop: ${ps.stdout}${ps.stderr}`);
+    }
+    pass('9 SIGTERM stops __serve and its children');
+    return true;
+  } catch (e) {
+    console.error(`FAIL ${e.message}`);
+    return false;
+  } finally {
+    if (serve && !serveExited()) {
+      try { serve.kill('SIGTERM'); } catch {}
+      if (!(await waitServeExit(SERVE_STOP_TIMEOUT_MS))) {
+        console.error('__serve did not stop on SIGTERM: killing its process group');
+        try { process.kill(-serve.pid, 'SIGKILL'); } catch {}
+        await waitServeExit(10_000);
+        // A launcher killed hard never stopped the container it started.
+        if (image) spawnSync('docker', ['rm', '-f', RENDERER_CONTAINER], { stdio: 'ignore' });
+      }
+    }
+  }
+}
+
 let ok = false;
 try {
-  console.log(`tarball: ${tarball}\nscratch: ${root}`);
-
-  const install = spawnSync('npm', ['install', '--prefix', runtime, tarball, '--no-audit', '--no-fund'], {
-    encoding: 'utf8',
-    timeout: 600_000,
-  });
-  expect(install.status === 0, `npm install failed\n${install.stdout}\n${install.stderr}`);
-  pass('1 npm install --prefix');
-
-  const initOut = JSON.parse(run(['init', '--json'], 'init --json'));
-  expect(initOut && typeof initOut === 'object', 'init --json did not print an object');
-  pass('2 init --json');
-
-  const first = await mcpSession([
-    ...init,
-    { jsonrpc: '2.0', id: 2, method: 'tools/list' },
-    call(3, 'create_project', { name: 'Smoke' }),
-    call(4, 'list_projects'),
-  ]);
-  const names = (first.get(2).result?.tools ?? []).map((t) => t.name);
-  expect(names.includes('list_projects'), `tools/list lacks list_projects: ${names}`);
-  expect(!first.get(3).error && !first.get(3).result?.isError, `create_project failed: ${JSON.stringify(first.get(3))}`);
-  expect(toolText(first.get(4)).includes('Smoke'), `list_projects lacks Smoke: ${toolText(first.get(4))}`);
-  pass('3 mcp: initialize, tools/list, create_project, list_projects');
-
-  if (withBrowser) {
-    await renderStep(first.get(3).result.structuredContent.projectId);
-    pass('3b renderer ready; preview_design_html renders a tiny HTML design');
-  } else {
-    console.log('SKIP 3b render (SCREEN_SPEC_SKIP_BROWSER=1)');
-  }
-
-  run(['stop'], 'stop');
-  const second = await mcpSession([...init, call(2, 'list_projects')]);
-  expect(toolText(second.get(2)).includes('Smoke'), `Smoke lost after cold start: ${toolText(second.get(2))}`);
-  pass('4 stop, cold start via mcp, Smoke still listed');
-
-  run(['stop'], 'final stop');
-  pass('5 stop');
-  ok = true;
-} catch (e) {
-  console.error(`FAIL ${e.message}`);
+  console.log(`tarball: ${tarball}\nscratch: ${root}${teamMode ? '\nmode: team' : ''}`);
+  ok = teamMode ? await teamSmoke() : await localSmoke();
 } finally {
-  spawnSync(bin, ['stop'], { env, timeout: 60_000 });
-  if (ok) rmSync(root, { recursive: true, force: true });
+  // The team smoke cleans up whatever happens (its server is stopped by now); a failed local run
+  // keeps its scratch for inspection.
+  if (ok || teamMode) rmSync(root, { recursive: true, force: true });
   else console.error(`kept ${root} for inspection`);
 }
 process.exit(ok ? 0 : 1);

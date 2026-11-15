@@ -1,10 +1,17 @@
 name: CLI release
 
-# Builds the screen-spec npm package, smoke-tests the packed tarball on four
-# platforms, then publishes it. A cli-v* tag push runs everything; publishing
+# Builds the screen-spec npm package and the team server's renderer image,
+# smoke-tests the packed tarball on four platforms (and team mode behind Caddy
+# on ubuntu-24.04), then publishes it. A cli-v* tag push runs everything: the
+# renderer image goes to ghcr.io/phucnguyen113/screen-spec-renderer:<CLI version>
+# before the smoke (which pulls it), and the npm package after it; publishing
 # needs repository secret NPM_TOKEN, and without it the publish job fails before
 # publishing anything. Run it by hand (workflow_dispatch) for a dry run: build
-# and smoke only, no secret needed, never publishes.
+# and smoke only, no secret needed, never publishes or pushes (the team smoke
+# then uses a renderer image built on its own runner).
+#
+# GHCR makes a new package private: after the first release, set
+# screen-spec-renderer's visibility to public so team servers can pull it.
 
 on:
   push:
@@ -46,13 +53,61 @@ jobs:
           path: ${{ runner.temp }}/pack/screen-spec-*.tgz
           if-no-files-found: error
 
+  # The renderer image team servers run (Docker only, never Chromium on the host).
+  # Its tag is the CLI version because Playwright's client (the CLI) and server
+  # (the image) must match exactly; the check below fails the release otherwise.
+  renderer-image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    timeout-minutes: 45
+    outputs:
+      image: ${{ steps.name.outputs.image }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Check one Playwright version (renderer, its base image, CLI)
+        run: node apps/cli/scripts/check-renderer-version.mjs
+
+      - name: Image name
+        id: name
+        run: echo "image=ghcr.io/phucnguyen113/screen-spec-renderer:$(node -p "require('./apps/cli/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v4
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        if: github.event_name == 'push'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # A dry run builds both architectures too and pushes nothing.
+      - uses: docker/build-push-action@v7
+        with:
+          context: apps/renderer
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.name.outputs.image }}
+
   smoke:
-    needs: build
+    needs: [build, renderer-image]
+    permissions:
+      contents: read
+      packages: read # the team smoke pulls the renderer image the release just pushed
     strategy:
       fail-fast: false
       matrix:
         # skip_browser '0': the smoke waits for the Chromium download and renders an HTML design
         # through the packed renderer (catches missing system libraries on Linux).
+        # team: also smoke team mode (__serve behind Caddy, HTTPS, the renderer image, backup).
         include:
           - os: macos-14 # arm64
             skip_browser: '0'
@@ -60,15 +115,19 @@ jobs:
             skip_browser: '1'
           - os: ubuntu-24.04 # x64
             skip_browser: '0'
+            team: true
           - os: ubuntu-24.04-arm # arm64
             skip_browser: '1'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      # Only the smoke script is taken from the repo; the package under test is the tarball.
+      # Only the smoke script (and, for a dry run's team smoke, the renderer image source) is
+      # taken from the repo; the package under test is the tarball.
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: apps/cli/scripts/smoke.mjs
+          sparse-checkout: |
+            apps/cli/scripts/smoke.mjs
+            apps/renderer
           sparse-checkout-cone-mode: false
 
       - uses: actions/setup-node@v7
@@ -86,8 +145,27 @@ jobs:
           SCREEN_SPEC_SKIP_BROWSER: ${{ matrix.skip_browser }}
         run: node apps/cli/scripts/smoke.mjs "$(ls "$RUNNER_TEMP"/pack/screen-spec-*.tgz)"
 
+      # The launcher pulls the image as the runner user, with this login.
+      - uses: docker/login-action@v4
+        if: matrix.team && github.event_name == 'push'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build the renderer image on this runner (dry run, nothing was pushed)
+        if: matrix.team && github.event_name != 'push'
+        run: docker build -t screen-spec-renderer:smoke apps/renderer
+
+      - name: Smoke test team mode
+        if: matrix.team
+        shell: bash
+        env:
+          SCREEN_SPEC_SMOKE_RENDERER_IMAGE: ${{ github.event_name == 'push' && needs.renderer-image.outputs.image || 'screen-spec-renderer:smoke' }}
+        run: node apps/cli/scripts/smoke.mjs "$(ls "$RUNNER_TEMP"/pack/screen-spec-*.tgz)" --team
+
   publish:
-    needs: smoke
+    needs: [smoke, renderer-image]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/cli-v')
     runs-on: ubuntu-latest
     permissions:
