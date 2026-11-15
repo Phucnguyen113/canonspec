@@ -1,7 +1,7 @@
 // Child processes the launcher runs (Next, realtime, Caddy): output appended to a file under logs/,
 // a promise for their exit, and a stop that escalates from SIGTERM to SIGKILL.
 import { spawn } from 'node:child_process';
-import { closeSync, mkdirSync, openSync } from 'node:fs';
+import { appendFileSync, closeSync, mkdirSync, openSync } from 'node:fs';
 import net from 'node:net';
 import { join } from 'node:path';
 
@@ -23,6 +23,7 @@ export function spawnLogged(paths, name, command, args, env, { ipc = false, logF
   mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
   const logFd = openSync(join(paths.logs, logFile), 'a');
   let child;
+  let spawnFailed = false;
   try {
     child = spawn(command, args, {
       env: onlyDefined(env),
@@ -33,14 +34,21 @@ export function spawnLogged(paths, name, command, args, env, { ipc = false, logF
   }
   const exited = new Promise((resolve) => {
     child.once('exit', (code, signal) => resolve(code ?? signal));
-    child.once('error', (err) => resolve(err.message));
+    child.once('error', (err) => {
+      // ENOENT/EACCES: the process never existed, so there is no 'exit'.
+      if (child.pid === undefined) {
+        spawnFailed = true;
+        try { appendFileSync(join(paths.logs, logFile), `${name}: could not start ${command}: ${err.message}\n`); } catch {}
+      }
+      resolve(err.message);
+    });
   });
   return {
     name,
     child,
     exited,
     logFile,
-    running: () => child.exitCode === null && child.signalCode === null,
+    running: () => !spawnFailed && child.exitCode === null && child.signalCode === null,
     async stop() {
       if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return;
       child.kill('SIGTERM');

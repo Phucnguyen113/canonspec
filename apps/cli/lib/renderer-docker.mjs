@@ -1,0 +1,105 @@
+// Team servers never run Chromium on the host: the renderer is the isolated Docker image on
+// loopback (flags mirror docker-compose.yml `renderer:`), or HTML design is reported as disabled.
+import { spawnSync } from 'node:child_process';
+import { appendFileSync, closeSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { spawnLogged, waitForPort } from './child.mjs';
+
+export const RENDERER_IMAGE_REPO = 'ghcr.io/phucnguyen113/screen-spec-renderer';
+export const CONTAINER_NAME = 'screen-spec-renderer';
+const DOCKER_INFO_TIMEOUT_MS = 10_000;
+const PULL_TIMEOUT_MS = 15 * 60_000;
+
+export const rendererImage = (version, team) => team?.rendererImage ?? `${RENDERER_IMAGE_REPO}:${version}`;
+
+const dockerEnv = () => ({ PATH: process.env.PATH, HOME: process.env.HOME });
+
+export function dockerUsable({ run = spawnSync } = {}) {
+  const r = run('docker', ['info', '--format', '{{.ServerVersion}}'], {
+    timeout: DOCKER_INFO_TIMEOUT_MS,
+    encoding: 'utf8',
+    env: dockerEnv(),
+  });
+  if (r.error?.code === 'ENOENT') return { ok: false, reason: 'Docker is not installed' };
+  if (!r.error && r.status === 0) return { ok: true };
+  if (/permission denied/i.test(String(r.stderr ?? ''))) {
+    return { ok: false, reason: 'this user cannot use Docker (add it to the docker group, then restart the service)' };
+  }
+  return { ok: false, reason: 'Docker is not running' };
+}
+
+export function dockerRunArgs({ image, port }) {
+  return [
+    'run', '--rm', '--init', '--name', CONTAINER_NAME,
+    '-p', `127.0.0.1:${port}:3100`,
+    '--shm-size', '1g',
+    '--cap-drop', 'ALL',
+    '--security-opt', 'no-new-privileges:true',
+    '--read-only',
+    '--tmpfs', '/tmp',
+    '-e', 'HOME=/tmp',
+    image,
+  ];
+}
+
+function logLine(paths, file, line) {
+  try {
+    mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
+    appendFileSync(join(paths.logs, file), `${line}\n`);
+  } catch {}
+}
+
+function writeStatus(paths, value) {
+  mkdirSync(dirname(paths.rendererStatusFile), { recursive: true, mode: 0o700 });
+  writeFileSync(paths.rendererStatusFile, `${value}\n`);
+}
+
+export function markRendererDisabled(paths, reason) {
+  writeStatus(paths, 'disabled');
+  logLine(paths, 'server.log', `HTML design is off: ${reason}`);
+}
+
+/** Pulls and runs the renderer image published on 127.0.0.1:<port>; resolves once it listens. */
+export async function startDockerRenderer(paths, { image, port, run = spawnSync, spawnProc = spawnLogged }) {
+  const fail = (message) => {
+    logLine(paths, 'renderer.log', message);
+    writeStatus(paths, 'failed');
+    return new Error(message);
+  };
+  writeStatus(paths, 'downloading');
+  mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
+  const logFd = openSync(join(paths.logs, 'renderer.log'), 'a');
+  let pull;
+  try {
+    pull = run('docker', ['pull', image], {
+      stdio: ['ignore', logFd, logFd],
+      env: dockerEnv(),
+      timeout: PULL_TIMEOUT_MS,
+    });
+  } finally {
+    closeSync(logFd);
+  }
+  if (pull.error || pull.status !== 0) {
+    throw fail(`docker pull ${image} failed (${pull.error?.message ?? `exit ${pull.status}`}); see logs/renderer.log`);
+  }
+  run('docker', ['rm', '-f', CONTAINER_NAME], { stdio: 'ignore', env: dockerEnv() });
+  const proc = spawnProc(paths, 'renderer', 'docker', dockerRunArgs({ image, port }), dockerEnv(), {
+    logFile: 'renderer.log',
+  });
+  try {
+    await waitForPort(proc, port);
+  } catch (err) {
+    await stopContainer(run, proc);
+    throw fail(err.message);
+  }
+  writeStatus(paths, 'ready');
+  return {
+    exited: proc.exited,
+    stop: () => stopContainer(run, proc),
+  };
+}
+
+async function stopContainer(run, proc) {
+  run('docker', ['stop', '-t', '10', CONTAINER_NAME], { stdio: 'ignore', env: dockerEnv() });
+  await proc.stop();
+}
