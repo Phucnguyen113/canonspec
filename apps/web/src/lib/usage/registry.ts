@@ -87,8 +87,8 @@ export type PluginApiName = (typeof PLUGIN_API_NAMES)[number];
  * They record through withUsage, so they land on the 'action' surface; they are not Server
  * Actions, so they live apart from ACTION_NAMES (which the drift test matches to lib/actions).
  * The admin page counts both lists as 'action'; registry-drift.test.ts keeps this one equal to
- * the designUploadRoute() calls. */
-export const WEB_UPLOAD_NAMES = ['analyzeHtmlDesign', 'createHtmlDesigns', 'replaceHtmlDesigns', 'createImageDesign'] as const;
+ * the designUploadRoute() calls (and the JSON restore route, which calls withUsage itself). */
+export const WEB_UPLOAD_NAMES = ['analyzeHtmlDesign', 'createHtmlDesigns', 'replaceHtmlDesigns', 'restoreDesignRevision', 'createImageDesign'] as const;
 
 export const ACTION_NAMES = [
   'updateUserRole',

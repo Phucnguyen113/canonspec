@@ -170,9 +170,9 @@ describe('usage registry stays in sync with the source', () => {
     expect([...PLUGIN_API_NAMES].sort()).toEqual([...registered].sort());
   });
 
-  it('liệt kê đúng mọi route upload thiết kế (designUploadRoute)', () => {
+  it('liệt kê đúng mọi route ghi thiết kế (designUploadRoute, hoặc withUsage trực tiếp cho route JSON)', () => {
     const registered = findRouteFiles(path.join(SRC, 'app/api/screens')).flatMap((file) =>
-      matchAll(readFileSync(file, 'utf8'), /designUploadRoute\(\s*'([A-Za-z]+)'/g),
+      matchAll(readFileSync(file, 'utf8'), /(?:designUploadRoute|withUsage)\(\s*'([A-Za-z]+)'/g),
     );
     expect(registered.length).toBeGreaterThan(0);
     expect([...WEB_UPLOAD_NAMES].sort()).toEqual([...registered].sort());

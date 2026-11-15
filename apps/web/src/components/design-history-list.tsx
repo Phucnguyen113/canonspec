@@ -7,7 +7,7 @@
 // synthetic "current" entry, with nothing to compare.
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
@@ -74,6 +74,7 @@ export function DesignHistoryList({
       <ul className="flex flex-col gap-1.5">
         {entries.map((entry) => {
           const pair = entry.number === null ? null : pairFor(entry.number);
+          const canRestore = entry.number !== null && restorable.includes(entry.number);
           const via = entry.via === 'agent' || entry.via === 'plugin' ? t(`via.${entry.via}`) : null;
           return (
             <li key={entry.number ?? 'current'} className="flex flex-col gap-0.5 border-t border-line pt-1.5 first:border-t-0 first:pt-0">
@@ -81,13 +82,13 @@ export function DesignHistoryList({
                 <span className="font-medium text-ink">{entry.number === null ? t('current') : t('version', { number: entry.number })}</span>
                 {entry.number !== null && <span className="text-ink-muted">{kindLabel(entry)}</span>}
                 {entry.pinnedAt && <span className="tag tag-positive">{t('approvedTag', { date: formatDate(entry.pinnedAt, locale) })}</span>}
-                {entry.number !== null && restorable.includes(entry.number) && restoring !== entry.number && (
+                {canRestore && restoring !== entry.number && (
                   <button type="button" onClick={() => setRestoring(entry.number)} className="btn btn-sm btn-outline ml-auto">
                     {t('restore')}
                   </button>
                 )}
                 {pair && (
-                  <Link href={`${compareHref}?from=${pair.from}&to=${pair.to}`} className={entry.number !== null && restorable.includes(entry.number) ? 'link' : 'link ml-auto'}>
+                  <Link href={`${compareHref}?from=${pair.from}&to=${pair.to}`} className={canRestore ? 'link' : 'link ml-auto'}>
                     {t('compare')}
                   </Link>
                 )}
@@ -118,14 +119,14 @@ function RestorePanel({ screenId, designId, number, labels, onClose }: { screenI
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<ReplaceSummary | null>(null);
   const [applied, setApplied] = useState(false);
-  const [asked, setAsked] = useState(false);
   const busy = phase !== 'idle';
+  const previewed = useRef(false);
 
   async function run(dryRun: boolean) {
     if (busy) return;
     setError(null);
     setPhase(dryRun ? 'previewing' : 'applying');
-    const sourceHash = (summary as { sourceHash?: string | null } | null)?.sourceHash;
+    const sourceHash = summary?.sourceHash;
     const res = await postDesignJson(`/api/screens/${screenId}/designs/${designId}/revisions/${number}/restore`, {
       locale,
       ...(dryRun ? { dryRun: true } : sourceHash ? { expectedSourceHash: sourceHash } : {}),
@@ -146,11 +147,14 @@ function RestorePanel({ screenId, designId, number, labels, onClose }: { screenI
     }
   }
 
-  // The preview starts when the panel opens.
-  if (!asked) {
-    setAsked(true);
+  // The preview starts when the panel opens; the ref keeps a StrictMode remount from sending (and
+  // charging) a second dry run.
+  useEffect(() => {
+    if (previewed.current) return;
+    previewed.current = true;
     void run(true);
-  }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div className="mt-1 flex flex-col gap-2 rounded border border-line bg-surface p-2">
