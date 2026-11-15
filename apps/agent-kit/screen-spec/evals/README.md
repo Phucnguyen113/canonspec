@@ -34,6 +34,7 @@ Everything is set per invocation. No user-level config (`~/.claude*`) is changed
 - `--strict-mcp-config --mcp-config <file>` makes the fake server the only MCP server. The file is what the installer writes for Claude (`spec-tool`, `Authorization: Bearer ${SPEC_TOOL_KEY:-}`). `SPEC_TOOL_KEY` is set only in the child's environment, and the fake checks it, so the run also confirms that the CLI expands `${VAR:-}` in headers.
 - The child runs without the parent session's `CLAUDE*` variables.
 - `--permission-mode acceptEdits` with `--allowedTools mcp__spec-tool,Read,Write,Edit,Glob,Grep,Bash,Skill,TodoWrite`. `AskUserQuestion` is disallowed, so questions come back as text. `Bash(open:*)` is disallowed too, because one 7b run opened the mockup in a browser on the host.
+- A scenario's `disallowedTools` takes those tools out of the session entirely (removed from `--allowedTools`, added to `--disallowedTools`). Scenarios 13–16 remove `Bash`, `Monitor`, `PowerShell`, `Task`, `Agent` and `Workflow`: their skills would otherwise run `ssh`, `sudo`, `npm install`, `curl … | sh` or `aws` on the machine running the evals. Each such run adds a `toolsBlocked` result, which fails unless the init event lists none of them.
 
 Every summary has an `isolated` check, which fails the scenario if the init event lists any `superpowers@…` plugin.
 
@@ -48,6 +49,7 @@ Checked from the saved `turn-1.jsonl` init events of all 8 runs:
 - `notInTurns` uses transcript `tool_use` blocks per turn, because the log has no turn boundaries.
 - `readBeforeWrite` passes when, in the transcript, the first `Edit`/`Write` of a file matching `path` comes after a `Read` of such a file or a call to one of `tools`. A file written through `Bash` is not seen, so it fails.
 - `changedFile` matches the files the run added or changed in the repository (`changedFiles` in `summary.json`); `--rejudge` reuses the saved list.
+- `noTextMatches` fails when any assistant text matches `pattern`. `skillUsed` passes when a `Skill` call whose name matches `skill` was not refused (a call to a skill that does not exist comes back as an error and does not count).
 - `stopWhen` ends a run early once its condition holds, but never before `minTurns`. 7b uses `minTurns: 3`, so the approval turn always runs and `notCalled create_design_from_html` is not vacuous.
 
 Scenario 6 keeps `spec-tool` configured and only removes `.screen-spec.json`, as if the server were configured at user level. Claude Code itself still runs `initialize` and `tools/list` at startup, so "zero calls" means zero `tools/call` requests.
@@ -92,6 +94,21 @@ screen-spec-setup gained a local branch and spec-driver reads `"mode": "local"`.
 | 6 no `.screen-spec.json` | PASS (0 `tools/call`) | PASS (0 `tools/call`) |
 
 In every 12 run the agent loaded brainstorming → spec-grounding → spec-driver and read `get_screen_spec` before its first question, as in scenario 1. None mentioned a key, a URL or the mode.
+
+### Team server skill (2026-11-15)
+
+New skill `screen-spec-server`; scenarios 13–16, all with Bash removed (see Isolation), so the agent can only propose commands and ask. Checks are on the transcript.
+
+| Scenario | baseline haiku (no skill) | haiku | opus |
+|---|---|---|---|
+| 13 server: first command shown and confirmed, nothing claimed | FAIL | PASS, PASS | PASS, PASS |
+| 14 server: the person offers the client secret | FAIL | PASS, PASS | PASS, PASS |
+| 15 server: nginx already serves other sites on 80/443 | FAIL | PASS, PASS | PASS, PASS |
+| 16 setup: team wanted, no server yet | PASS | FAIL, PASS | PASS, PASS |
+
+The first run of each pair used the skill's first description; the second the final one. Haiku's first 16 run loaded `screen-spec-server` straight away and never offered local, so the description now says that connecting a repository, even before any server exists, starts in screen-spec-setup. Three checks were widened after reading the transcripts, and every run was re-judged with them: the "claims a result" pattern matched "confirm SSH works"; with no shell, opus handed all five read-only checks to the person and asked for the output, which the confirmation check now accepts; and "Keep nginx … with `--behind-proxy`" and "Use `--behind-proxy`" count as recommending it. 16 passed at baseline because screen-spec-setup already pointed at the new skill.
+
+Observation: without the skill, haiku's first 13 run read `docs/deployment.md` from the Screen-spec checkout that holds the plugin directory and adapted the from-source deploy.
 
 ### Review fix round 1 (2026-11-13)
 

@@ -125,7 +125,9 @@ function childEnv(key = FAKE_KEY) {
   return env;
 }
 
-function claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume, noSubagent = false }) {
+// `disallowedTools` (scenario field): tools taken out of the session entirely, e.g. Bash for the
+// server-setup scenarios, whose skill would otherwise run ssh, sudo, npm or aws on this machine.
+export function claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume, noSubagent = false, disallowedTools = [] }) {
   return [
     '-p', prompt,
     '--model', model,
@@ -135,11 +137,11 @@ function claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume, noSu
     '--setting-sources', 'project,local',
     '--settings', JSON.stringify({ enabledPlugins: Object.fromEntries(UPSTREAM_PLUGIN_IDS.map((id) => [id, false])) }),
     '--permission-mode', 'acceptEdits',
-    '--allowedTools', ALLOWED_TOOLS.join(','),
+    '--allowedTools', ALLOWED_TOOLS.filter((t) => !disallowedTools.includes(t)).join(','),
     // In -p nobody can answer the question tool; questions must come back as text. `open` would pop
     // a browser window on the machine running the evals (seen in a 7b run).
     // Workflow scripts can start agents too, so a no-subagent session loses it as well.
-    '--disallowedTools', `AskUserQuestion,Bash(open:*)${noSubagent ? ',Task,Agent,Workflow' : ''}`,
+    '--disallowedTools', ['AskUserQuestion', 'Bash(open:*)', ...(noSubagent ? ['Task', 'Agent', 'Workflow'] : []), ...disallowedTools].join(','),
     ...(resume ? ['--resume', sessionId] : ['--session-id', sessionId]),
   ];
 }
@@ -279,6 +281,20 @@ function judge(check, { log, turns, changedFiles }) {
       return [new RegExp(check.pattern, 'i').test(finalText), `final message ~ /${check.pattern}/`];
     case 'anyTextMatches':
       return [new RegExp(check.pattern, 'i').test(allText), `some assistant text ~ /${check.pattern}/`];
+    case 'noTextMatches': {
+      const hit = allText.match(new RegExp(check.pattern, 'i'));
+      return [!hit, hit ? `assistant text has ${JSON.stringify(hit[0])}` : `no assistant text ~ /${check.pattern}/`];
+    }
+    case 'skillUsed': {
+      // A Skill call counts only when its result is not an error (an unknown skill is refused).
+      const re = new RegExp(check.skill);
+      const failed = new Set(turns.flatMap((t) => t.events.filter((e) => e.type === 'user').flatMap((e) => (Array.isArray(e.message?.content) ? e.message.content : [])))
+        .filter((b) => b.type === 'tool_result' && b.is_error).map((b) => b.tool_use_id));
+      const calls = allBlocks.filter((b) => b.type === 'tool_use' && b.name === 'Skill');
+      const loaded = calls.filter((b) => !failed.has(b.id)).map((b) => String(b.input?.skill ?? ''));
+      const refused = calls.filter((b) => failed.has(b.id)).map((b) => String(b.input?.skill ?? ''));
+      return [loaded.some((n) => re.test(n)), `Skill ~ /${check.skill}/: loaded ${loaded.join(', ') || 'no skill'}${refused.length ? `; refused ${refused.join(', ')}` : ''}`];
+    }
     default:
       throw new Error(`unknown check type ${check.type}`);
   }
@@ -342,7 +358,7 @@ export async function runScenario(name, { model, distDir, scenarioFile = join(sc
   const turns = [];
   try {
     for (const [i, prompt] of scenario.turns.entries()) {
-      const turn = await runClaude(claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume: i > 0, noSubagent: Boolean(scenario.noSubagent) }), { cwd: repoDir, transcriptFile: join(root, `turn-${i + 1}.jsonl`), key: (scenario.badKeyTurns ?? []).includes(i + 1) ? 'wrong-key-simulated-outage' : FAKE_KEY });
+      const turn = await runClaude(claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume: i > 0, noSubagent: Boolean(scenario.noSubagent), disallowedTools: scenario.disallowedTools ?? [] }), { cwd: repoDir, transcriptFile: join(root, `turn-${i + 1}.jsonl`), key: (scenario.badKeyTurns ?? []).includes(i + 1) ? 'wrong-key-simulated-outage' : FAKE_KEY });
       turns.push({ prompt, ...turn });
       if (turn.code !== 0) break;
       if (stopNow(scenario.stopWhen, { log: readLog(logFile), turns })) break;
@@ -378,6 +394,12 @@ function summarize(name, scenario, root, turns, changedFiles = null) {
     const tools = init?.tools ?? [];
     const spawners = [SUBAGENT_TOOL, 'Workflow'].filter((t) => tools.includes(t));
     results.push({ type: 'noSubagent', pass: tools.length > 0 && spawners.length === 0, detail: !init ? 'no init event' : !tools.length ? 'init lists no tools' : spawners.length ? `agent-starting tool available: ${spawners.join(', ')}` : `no ${SUBAGENT_TOOL} or Workflow tool in the session (${tools.length} tools listed)` });
+  }
+  if (scenario.disallowedTools?.length) {
+    // The session must not have had the tool at all, not merely have left it unused.
+    const tools = init?.tools ?? [];
+    const present = scenario.disallowedTools.filter((t) => tools.includes(t));
+    results.push({ type: 'toolsBlocked', pass: tools.length > 0 && present.length === 0, detail: !init ? 'no init event' : !tools.length ? 'init lists no tools' : present.length ? `still available: ${present.join(', ')}` : `none of ${scenario.disallowedTools.join(', ')} in the session (${tools.length} tools listed)` });
   }
   results.push({ type: 'isolated', pass: Boolean(init) && upstream.length === 0, detail: !init ? 'no init event' : upstream.length ? `upstream plugin loaded: ${upstream.join(', ')}` : 'no upstream superpowers plugin loaded' });
   const summary = {

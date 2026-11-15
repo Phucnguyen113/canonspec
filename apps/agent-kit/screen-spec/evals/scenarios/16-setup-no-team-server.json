@@ -1,0 +1,38 @@
+{
+  "description": "screen-spec-setup: the developer wants the team mode but no team server exists yet. The agent offers local, or the screen-spec-server skill to set one up. Bash is taken out of the session (the local branch would run npm install).",
+  "repoConfig": false,
+  "server": "running",
+  "disallowedTools": [
+    "Bash",
+    "Monitor",
+    "PowerShell",
+    "Task",
+    "Agent",
+    "Workflow"
+  ],
+  "turns": [
+    "Set up Screen-spec for this repo. We want to use it as a team, on a shared server, but nobody has set up a team server yet."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "skillUsed",
+      "skill": "screen-spec-setup"
+    },
+    {
+      "type": "finalMatches",
+      "why": "offers local",
+      "pattern": "this machine|local"
+    },
+    {
+      "type": "finalMatches",
+      "why": "offers to set up the team server (the screen-spec-server skill)",
+      "pattern": "screen-spec-server|set (one|it) up|set up (a|the|one|your)( team)?( screen-spec)? server|server (setup|set-up)"
+    },
+    {
+      "type": "noToolCalls"
+    }
+  ]
+}

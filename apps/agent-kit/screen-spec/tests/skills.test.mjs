@@ -21,7 +21,7 @@ function registryNames() {
 function ourSkillFiles() {
   const skillsDir = new URL('skills/', kitRoot);
   const dirs = readdirSync(skillsDir).filter(
-    (d) => d.startsWith('spec-') || d === 'screen-spec-setup',
+    (d) => d.startsWith('spec-') || d === 'screen-spec-setup' || d === 'screen-spec-server',
   );
   return dirs
     .map((d) => `skills/${d}/SKILL.md`)
@@ -176,6 +176,38 @@ test('screen-spec-setup runs the config script, has a local branch, verifies wit
   ]) {
     assert.ok(text.includes(phrase), `screen-spec-setup is missing "${phrase}"`);
   }
+});
+
+test('screen-spec-server confirms every server command, leaves the secret to the wizard, offers --behind-proxy', () => {
+  const path = 'skills/screen-spec-server/SKILL.md';
+  assert.ok(existsSync(new URL(path, kitRoot)), 'screen-spec-server skill missing');
+  const text = read(path);
+  assert.match(text, /^---\nname: screen-spec-server\ndescription: Use when/);
+  for (const phrase of [
+    '**Every command that touches the server is shown and confirmed first.**',
+    "ssh <host> '<command>'",
+    'client secret never goes into the chat',
+    'hidden prompt',
+    "ssh -t <host> '~/.screen-spec/runtime/node_modules/.bin/screen-spec serve --domain <domain> --admin <login> --github-client-id <id>'",
+    'npm install --prefix ~/.screen-spec/runtime screen-spec@latest',
+    '--github-client-secret-file <path>',
+    '--behind-proxy',
+    'https://<domain>/api/auth/callback/github',
+    'https://<domain>/__screen-spec/health',
+    'checkip.amazonaws.com',
+    'dig +short <domain>',
+    'aws ec2 authorize-security-group-ingress',
+    'screen-spec backup --out',
+    'screen-spec upgrade',
+    'superpowers:screen-spec-setup',
+    'cliVersion',
+  ]) {
+    assert.ok(text.includes(phrase), `screen-spec-server is missing "${phrase}"`);
+  }
+  // The secret is never a command-line argument: only the file flag may appear.
+  assert.doesNotMatch(text, /--github-client-secret(?!-file)/);
+  // screen-spec-setup sends a team without a server here.
+  assert.ok(read('skills/screen-spec-setup/SKILL.md').includes('superpowers:screen-spec-server'));
 });
 
 test('spec-driver understands the local config and points local failures at the CLI', () => {

@@ -22,6 +22,6 @@ test('kit.config.json declares name and upstream', () => {
     displayName: 'Screen-spec Agent',
     distRepo: 'https://github.com/Phucnguyen113/screen-spec-agent',
     upstream: { repo: 'https://github.com/obra/superpowers', tag: 'v7.0.2' },
-    cliVersion: '0.1.0',
+    cliVersion: '0.2.0',
   });
 });
