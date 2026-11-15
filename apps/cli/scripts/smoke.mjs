@@ -4,9 +4,11 @@
 // Needs no repo checkout. Exits 0 only when every step passed.
 //
 // Local mode (the default): the stdio bridge, a cold start, then backup, restore into a second
-// data home and start there. With the browser (the default) it waits for the Chromium download
-// and renders a tiny HTML design through preview_design_html; SCREEN_SPEC_SKIP_BROWSER=1 skips
-// both.
+// data home and start there. With the browser (the default) it waits for the Chromium download,
+// renders a tiny HTML design through preview_design_html, saves it (create_design_from_html) and
+// reads its PNG back through get_design_image; SCREEN_SPEC_SKIP_BROWSER=1 skips all of that. Either
+// way it signs in through /api/local-session and downloads the screen's HTML export (with the
+// design's PNG inlined when there is one).
 //
 // --team (Linux only): a team server as systemd would run it (`screen-spec __serve`), with Caddy
 // in front on unprivileged ports and its internal CA (team.json `test`), reached over HTTPS as
@@ -163,11 +165,17 @@ async function waitForRenderer(log) {
 // Creates a screen and previews a tiny HTML design on it, through `tool` (the bridge or HTTPS).
 // The status turns ready before the renderer may take connections, so the preview is tried a few
 // times.
-async function renderStep(projectId, tool, log) {
-  await waitForRenderer(log);
+async function createSmokeScreen(projectId, tool) {
   const created = await tool('create_screen', { projectId, screenCode: 'SMOKE_001', name: 'Smoke' });
   const screenId = created.result?.structuredContent?.screenDbId;
   expect(screenId, `create_screen failed: ${JSON.stringify(created)}`);
+  return screenId;
+}
+
+// Returns the screen's id.
+async function renderStep(projectId, tool, log) {
+  await waitForRenderer(log);
+  const screenId = await createSmokeScreen(projectId, tool);
   let reply;
   for (let attempt = 0; attempt < 5; attempt++) {
     reply = await tool('preview_design_html', { screenId, html: TINY_HTML });
@@ -178,6 +186,42 @@ async function renderStep(projectId, tool, log) {
   const designs = reply.result.structuredContent?.designs ?? [];
   expect(designs.length === 1 && designs[0].width > 0 && designs[0].height > 0, `preview_design_html rendered no design: ${JSON.stringify(reply.result.structuredContent)}`);
   expect((reply.result.content ?? []).some((c) => c.type === 'image' && c.data), 'preview_design_html returned no image');
+  return screenId;
+}
+
+// Saves the tiny HTML design on the screen and reads its PNG back from the data home's uploads
+// (UPLOADS_DIR), as an agent would. Returns the design's id.
+async function designImageStep(screenId, tool) {
+  const created = await tool('create_design_from_html', { screenId, html: TINY_HTML });
+  expect(!toolFailed(created), `create_design_from_html failed: ${JSON.stringify(created).slice(0, 2000)}`);
+  const designId = created.result.structuredContent?.designs?.[0]?.id;
+  expect(designId, `create_design_from_html returned no design: ${JSON.stringify(created.result.structuredContent)}`);
+  const image = await tool('get_design_image', { designDbId: designId });
+  expect(!toolFailed(image), `get_design_image failed: ${JSON.stringify(image).slice(0, 2000)}`);
+  expect(
+    (image.result.content ?? []).some((c) => c.type === 'image' && c.mimeType === 'image/png' && c.data),
+    `get_design_image returned no PNG: ${JSON.stringify(image.result).slice(0, 1000)}`,
+  );
+  return designId;
+}
+
+// Signs in as a browser would (`screen-spec ui`'s token link; the token is never printed) and
+// downloads the screen's self-contained HTML export. With a design, its PNG must be inlined.
+async function exportStep(projectId, screenId, withDesign) {
+  const { port, uiToken } = JSON.parse(readFileSync(join(home, 'server.json'), 'utf8'));
+  expect(port && uiToken, 'server.json does not name the port and the UI token');
+  const origin = `http://127.0.0.1:${port}`;
+  const session = await fetch(`${origin}/api/local-session?token=${encodeURIComponent(uiToken)}`, { redirect: 'manual' });
+  const cookies = session.headers.getSetCookie().map((c) => c.split(';')[0]);
+  expect(session.status === 303 && cookies.length > 0, `/api/local-session answered ${session.status} without a session cookie`);
+  const res = await fetch(`${origin}/vi/projects/${projectId}/screens/${screenId}/export/download`, {
+    headers: { Cookie: cookies.join('; ') },
+    redirect: 'manual',
+  });
+  const html = await res.text();
+  expect(res.status === 200, `the screen export answered ${res.status}: ${html.slice(0, 500)}\n${tailOf(join(home, 'logs', 'server.log'))}`);
+  expect(html.includes('<script>var SpecViewer='), 'the screen export lacks the viewer script');
+  if (withDesign) expect(html.includes('data:image/png;base64,'), 'the screen export lacks the inlined design PNG');
 }
 
 function onlyFile(dir, what) {
@@ -211,12 +255,20 @@ async function localSmoke() {
     expect(toolText(first.get(4)).includes('Smoke'), `list_projects lacks Smoke: ${toolText(first.get(4))}`);
     pass('3 mcp: initialize, tools/list, create_project, list_projects');
 
+    const projectId = first.get(3).result.structuredContent.projectId;
+    let screenId;
     if (withBrowser) {
-      await renderStep(first.get(3).result.structuredContent.projectId, bridgeTool, rendererLog);
+      screenId = await renderStep(projectId, bridgeTool, rendererLog);
       pass('3b renderer ready; preview_design_html renders a tiny HTML design');
+      await designImageStep(screenId, bridgeTool);
+      pass('3c create_design_from_html; get_design_image reads its PNG from the data home');
     } else {
-      console.log('SKIP 3b render (SCREEN_SPEC_SKIP_BROWSER=1)');
+      screenId = await createSmokeScreen(projectId, bridgeTool);
+      console.log('SKIP 3b render, 3c design image (SCREEN_SPEC_SKIP_BROWSER=1)');
     }
+
+    await exportStep(projectId, screenId, withBrowser);
+    pass(`3d signed in through /api/local-session; screen HTML export has the viewer${withBrowser ? ' and the inlined PNG' : ''}`);
 
     run(['stop'], 'stop');
     const second = await mcpSession([...init, call(2, 'list_projects')]);

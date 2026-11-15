@@ -45,6 +45,8 @@ export function appEnvironment({ paths, distDir, secrets, ports, databaseUrl, te
     ...shared,
     PORT: ports.next,
     NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: secrets.actionsKey,
+    // The viewer bundle the HTML export inlines; the standalone app has no node_modules copy of it.
+    SCREEN_SPEC_VIEWER_IIFE: join(distDir, 'viewer', 'viewer.iife.js'),
     ...(team
       ? {
           GITHUB_CLIENT_ID: team.githubClientId,

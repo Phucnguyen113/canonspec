@@ -53,6 +53,7 @@ test('local env is unchanged', () => {
     ...shared,
     PORT: '40001',
     NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: 'actions-key',
+    SCREEN_SPEC_VIEWER_IIFE: join(distDir, 'viewer', 'viewer.iife.js'),
     SCREEN_SPEC_UI_TOKEN: 'ui-token',
   });
 });
@@ -81,6 +82,7 @@ test('team env', () => {
     ...shared,
     PORT: '40001',
     NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: 'actions-key',
+    SCREEN_SPEC_VIEWER_IIFE: join(distDir, 'viewer', 'viewer.iife.js'),
     GITHUB_CLIENT_ID: 'Iv1.client',
     GITHUB_CLIENT_SECRET: 'github-secret',
     ADMIN_GITHUB_LOGINS: 'alice,bob-2',

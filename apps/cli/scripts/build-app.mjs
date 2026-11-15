@@ -5,9 +5,10 @@
 //   migrations/        apps/web/prisma/migrations
 //   renderer/          apps/renderer server.mjs + flags.mjs
 //   figma-plugin/      plugin dist built for the placeholder origin the local server rewrites
+//   viewer/            packages/viewer's IIFE build, which the HTML export inlines
 //   build.json         { version, builtAt }
-//   THIRD_PARTY_NOTICES licences of the npm packages whose code is in app/, realtime.mjs and
-//                      backup.mjs
+//   THIRD_PARTY_NOTICES licences of the npm packages whose code is in app/, realtime.mjs,
+//                      backup.mjs and viewer/
 // Run with `pnpm --filter screen-spec build`. Nothing platform-specific may stay in dist/: the
 // release builds once on Linux and the tarball installs on macOS and Linux.
 import { execFileSync } from 'node:child_process';
@@ -24,6 +25,8 @@ const CLI = join(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = join(CLI, '../..');
 const WEB = join(REPO, 'apps/web');
 const PLUGIN = join(REPO, 'apps/figma-plugin');
+const VIEWER = join(REPO, 'packages/viewer');
+const VIEWER_IIFE = join(VIEWER, 'dist/viewer.iife.js');
 const DIST = join(CLI, 'dist');
 const APP = join(DIST, 'app');
 const APP_WEB = join(APP, 'apps/web');
@@ -118,6 +121,32 @@ function writeThirdPartyNotices(bundledInputs) {
   console.log(`notices: ${notices.length} packages${missing.length ? `, no licence text in ${missing.join(', ')}` : ''}`);
 }
 
+// The HTML export inlines the viewer's IIFE build. The standalone app has no node_modules copy of
+// it (and npm pack would drop a symlink to one), so it ships as a plain file the launcher names in
+// SCREEN_SPEC_VIEWER_IIFE (lib/app-env.mjs). buildWeb built it. Returns the npm inputs bundled
+// into it, for the notices: Vite writes no metafile, so esbuild resolves the same entry once more
+// without writing anything, only to list them.
+async function copyViewer() {
+  if (!existsSync(VIEWER_IIFE)) {
+    throw new Error(`${VIEWER_IIFE} is missing: \`pnpm --filter @screen-spec/viewer build\` should have written it`);
+  }
+  cpSync(VIEWER_IIFE, join(DIST, 'viewer', 'viewer.iife.js'));
+  const { metafile } = await build({
+    entryPoints: [join(VIEWER, 'src/index.ts')],
+    outdir: join(DIST, '.viewer-inputs-unwritten'),
+    write: false,
+    bundle: true,
+    platform: 'browser',
+    format: 'iife',
+    jsx: 'automatic',
+    jsxImportSource: 'preact',
+    absWorkingDir: REPO,
+    logLevel: 'warning',
+    metafile: true,
+  });
+  return Object.keys(metafile.inputs);
+}
+
 function copyMigrations() {
   cpSync(join(WEB, 'prisma/migrations'), join(DIST, 'migrations'), { recursive: true });
 }
@@ -160,7 +189,8 @@ const actionKey = removeActionKey();
 writeExternals();
 const realtimeInputs = await buildRealtime();
 const backupInputs = await bundleBackup(join(DIST, 'backup.mjs'));
-writeThirdPartyNotices([...realtimeInputs, ...backupInputs]);
+const viewerInputs = await copyViewer();
+writeThirdPartyNotices([...realtimeInputs, ...backupInputs, ...viewerInputs]);
 copyMigrations();
 copyRenderer();
 buildFigmaPlugin();
