@@ -10,6 +10,7 @@ import { capLabel } from '@/lib/design-ingest/html/limits';
 import { replaceDesignsFromHtml, type ReplaceHtmlDesignsResult } from '@/lib/design-ingest/html/replace';
 import type { renderHtmlSections } from '@/lib/design-ingest/html/render';
 import { IngestError } from '@/lib/design-ingest/errors';
+import { poolOf } from '@/lib/design-history/record';
 import { prisma } from '@/lib/prisma';
 import type { ActorRef } from '@/lib/realtime/protocol';
 import { designHtmlPath } from '@/lib/uploads-path';
@@ -26,11 +27,19 @@ export async function restoreDesignRevision(
   if (design.source !== 'html') throw new IngestError('not_html', `This design was not made from HTML (source: ${design.source}); only HTML designs can be restored.`);
   const revision = await prisma.designRevision.findUnique({
     where: { designId_number: { designId: design.id, number: input.number } },
-    select: { number: true, sourceHash: true, sectionLabel: true, renderWidth: true },
+    select: { number: true, sourceHash: true, sectionLabel: true, renderWidth: true, imageHash: true, width: true, height: true, pool: true },
   });
   if (!revision) throw new IngestError('revision_not_found', `This design has no version ${input.number}.`);
-  const newest = await prisma.designRevision.findFirst({ where: { designId: design.id }, orderBy: { number: 'desc' }, select: { number: true } });
+  const newest = await prisma.designRevision.findFirst({ where: { designId: design.id }, orderBy: { number: 'desc' } });
   if (newest?.number === revision.number) throw new IngestError('revision_is_current', `Version ${revision.number} is the current version; there is nothing to restore.`);
+  // An older number whose content equals the newest (v1 = A, v2 = B, v3 = A) restores nothing.
+  const sameAsNewest =
+    newest !== null &&
+    revision.imageHash === newest.imageHash &&
+    revision.width === newest.width &&
+    revision.height === newest.height &&
+    JSON.stringify(poolOf(revision.pool as never)) === JSON.stringify(poolOf(newest.pool as never));
+  if (sameAsNewest) throw new IngestError('revision_is_current', `This design already looks like version ${revision.number}.`);
   const { sectionLabel, renderWidth, sourceHash } = revision;
   if (!sectionLabel || renderWidth === null || !sourceHash) throw new IngestError('revision_not_restorable', NOT_RESTORABLE);
 
@@ -44,7 +53,11 @@ export async function restoreDesignRevision(
 
   // Which section of the old file: the page itself, or the one whose exact render label matches.
   const analysis = analyzeHtml(html, { allowedHosts: htmlDesignConfig().allowedHosts });
-  if (!analysis.ok) throw new IngestError('revision_not_restorable', NOT_RESTORABLE);
+  if (!analysis.ok) {
+    const [first] = analysis.violations;
+    const detail = first ? (first.line === null ? first.detail : `line ${first.line}: ${first.detail}`) : 'unknown reason';
+    throw new IngestError('revision_not_restorable', `The stored HTML of this version no longer passes the design checks: ${detail}`);
+  }
   let sectionIndex: number;
   let mapLabel: string;
   if (analysis.wholePage) {

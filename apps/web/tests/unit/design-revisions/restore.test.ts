@@ -1,5 +1,5 @@
 // Restoring one html design to an older revision (design-history spec §4).
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -28,7 +28,7 @@ let uploads: string;
 let userId: string;
 
 beforeAll(async () => {
-  uploads = await mkdtemp(path.join(os.tmpdir(), 'xfs-design-rev-overwrite-'));
+  uploads = await mkdtemp(path.join(os.tmpdir(), 'xfs-design-rev-restore-'));
   process.env.UPLOADS_DIR = uploads;
 });
 afterAll(async () => {
@@ -75,9 +75,9 @@ function element(at: number, text: string, rect: HtmlRect): HtmlRawElement {
 
 /** Per section label: its button texts. `height` (CSS px) and `background` change the PNG. */
 function fakeRender(bySection: Record<string, string[]>, opts: { height?: number; background?: string } = {}) {
-  let calls = 0;
+  const requested: { index: number | null; label: string }[][] = [];
   const render: RenderFn = async (_html, requests) => {
-    calls++;
+    requested.push(requests.map((r) => ({ index: r.index, label: r.label })));
     const h = opts.height ?? 300;
     return Promise.all(
       requests.map(async (request, at) => {
@@ -89,7 +89,7 @@ function fakeRender(bySection: Record<string, string[]>, opts: { height?: number
       }),
     );
   };
-  return { render, calls: () => calls };
+  return { render, requested };
 }
 
 async function setup() {
@@ -108,7 +108,7 @@ function replace(screenId: string, html: Buffer, bySection: Record<string, strin
     { actor: actor(), screenId, html, fileName: null, width: 390, sectionIndexes: null, note: extra.note, dryRun: extra.dryRun },
     { render: fake.render },
   );
-  return Object.assign(promise, { renders: fake.calls });
+  return promise;
 }
 
 /** A design made before design history: its revisions (and their images) are gone. */
@@ -118,10 +118,10 @@ async function makeLegacy(screenId: string, designId: string) {
   for (const r of revisions) await rm(designRevisionImagePath(screenId, r.id), { force: true });
 }
 
-
-function restore(designId: string, number: number, bySection: Record<string, string[]>, extra: { dryRun?: boolean; expectedSourceHash?: string; height?: number; background?: string } = {}) {
-  const fake = fakeRender(bySection, { height: extra.height, background: extra.background });
-  return restoreDesignRevision({ actor: actor(), designId, number, dryRun: extra.dryRun, expectedSourceHash: extra.expectedSourceHash }, { render: fake.render });
+function restore(designId: string, number: number, bySection: Record<string, string[]>, extra: { dryRun?: boolean; expectedSourceHash?: string } = {}) {
+  const fake = fakeRender(bySection);
+  const promise = restoreDesignRevision({ actor: actor(), designId, number, dryRun: extra.dryRun, expectedSourceHash: extra.expectedSourceHash }, { render: fake.render });
+  return Object.assign(promise, { requested: fake.requested });
 }
 
 /** Home and Cart from one file (v1); Home replaced with a taller v2 file that has no Cart. */
@@ -138,8 +138,10 @@ describe('restore', () => {
     const { screen, home } = await twoVersions();
     const v1Hash = (await revisionsOf(home.id))[0].sourceHash;
 
-    const r = await restore(home.id, 1, { Home: ['Go'], Cart: ['Pay'] });
+    const pending = restore(home.id, 1, { Home: ['Go'], Cart: ['Pay'] });
+    const r = await pending;
 
+    expect(pending.requested).toEqual([[{ index: 0, label: 'Home' }]]);
     expect(r.revertedFrom).toBe(1);
     expect(r.designs).toMatchObject([{ id: home.id, label: 'Home', action: 'replaced', width: 780, height: 600, candidateCount: 1 }]);
     const row = await prisma.design.findUniqueOrThrow({ where: { id: home.id } });
@@ -205,7 +207,56 @@ describe('restore', () => {
     await expect(restore(home.id, 2, { Home: ['Go'] })).rejects.toMatchObject({ code: 'revision_is_current' });
     await expect(restore(home.id, 9, { Home: ['Go'] })).rejects.toMatchObject({ code: 'revision_not_found' });
     await prisma.design.update({ where: { id: home.id }, data: { source: 'image' } });
-    await expect(restore(home.id, 1, { Home: ['Go'] })).rejects.toBeInstanceOf(IngestError);
+    await expect(restore(home.id, 1, { Home: ['Go'] })).rejects.toMatchObject({ code: 'not_html' });
+  });
+
+  it('restore of a version with the same content as the newest is refused', async () => {
+    const { screen } = await setup();
+    const [home] = (await createHtml(screen.id, file(['Home']), { Home: ['Go'] })).designs;
+    await replace(screen.id, file(['Home'], 'v2'), { Home: ['Go', 'More'] }, { height: 400 });
+    await replace(screen.id, file(['Home'], 'v3'), { Home: ['Go'] });
+    expect((await revisionsOf(home.id)).map((r) => r.number)).toEqual([1, 2, 3]);
+
+    await expect(restore(home.id, 1, { Home: ['Go'] })).rejects.toMatchObject({
+      code: 'revision_is_current',
+      message: 'This design already looks like version 1.',
+    });
+    expect(await revisionsOf(home.id)).toHaveLength(3);
+  });
+
+  it('restore without the stored file is refused', async () => {
+    const { screen, home } = await twoVersions();
+    const [first] = await revisionsOf(home.id);
+    await rm(path.join(uploads, screen.id, 'html', `${first.sourceHash}.html`));
+    await expect(restore(home.id, 1, { Home: ['Go'] })).rejects.toMatchObject({ code: 'source_missing' });
+  });
+
+  it('restore of a stored file that no longer passes the checks says so', async () => {
+    const { screen, home } = await twoVersions();
+    const [first] = await revisionsOf(home.id);
+    await writeFile(path.join(uploads, screen.id, 'html', `${first.sourceHash}.html`), '<section data-design="Home"><iframe src="x"></iframe></section>');
+    await expect(restore(home.id, 1, { Home: ['Go'] })).rejects.toMatchObject({
+      code: 'revision_not_restorable',
+      message: expect.stringContaining('no longer passes the design checks'),
+    });
+  });
+
+  it('restore of a whole-page design re-renders the whole page', async () => {
+    const { screen } = await setup();
+    const page = (salt: string) => Buffer.from(`<!doctype html><title>Landing</title><body><p>hello</p><!--${salt}--></body>`);
+    const [landing] = (await createHtml(screen.id, page('v1'), { Landing: ['Go'] })).designs;
+    await replace(screen.id, page('v2'), { Landing: ['Go', 'More'] }, { height: 400 });
+
+    const pending = restore(landing.id, 1, { Landing: ['Go'] });
+    const r = await pending;
+
+    expect(pending.requested[0]).toEqual([{ index: null, label: 'Landing' }]);
+    expect(r).toMatchObject({ revertedFrom: 1, designs: [{ id: landing.id, action: 'replaced', height: 600 }] });
+    expect((await revisionsOf(landing.id)).map((x) => [x.number, x.kind, x.revertedFrom])).toEqual([
+      [1, 'created', null],
+      [2, 'replaced', null],
+      [3, 'reverted', 1],
+    ]);
   });
 
   it('dry run writes nothing', async () => {
