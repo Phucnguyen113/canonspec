@@ -1,14 +1,16 @@
 // Team servers never run Chromium on the host: the renderer is the isolated Docker image on
 // loopback (flags mirror docker-compose.yml `renderer:`), or HTML design is reported as disabled.
 import { spawnSync } from 'node:child_process';
+import http from 'node:http';
 import { appendFileSync, closeSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { spawnLogged, waitForPort } from './child.mjs';
+import { spawnLogged } from './child.mjs';
 
 export const RENDERER_IMAGE_REPO = 'ghcr.io/phucnguyen113/screen-spec-renderer';
 export const CONTAINER_NAME = 'screen-spec-renderer';
 const DOCKER_INFO_TIMEOUT_MS = 10_000;
 const PULL_TIMEOUT_MS = 15 * 60_000;
+const READY_TIMEOUT_MS = 60_000;
 
 export const rendererImage = (version, team) => team?.rendererImage ?? `${RENDERER_IMAGE_REPO}:${version}`;
 
@@ -63,7 +65,7 @@ export function markRendererDisabled(paths, reason) {
 export async function startDockerRenderer(paths, { image, port, run = spawnSync, spawnProc = spawnLogged }) {
   const fail = (message) => {
     logLine(paths, 'renderer.log', message);
-    writeStatus(paths, 'failed');
+    try { writeStatus(paths, 'failed'); } catch (err) { logLine(paths, 'renderer.log', `could not write renderer status: ${err.message}`); }
     return new Error(message);
   };
   writeStatus(paths, 'downloading');
@@ -87,16 +89,44 @@ export async function startDockerRenderer(paths, { image, port, run = spawnSync,
     logFile: 'renderer.log',
   });
   try {
-    await waitForPort(proc, port);
+    await waitForHttp(proc, port);
   } catch (err) {
     await stopContainer(run, proc);
     throw fail(err.message);
   }
   writeStatus(paths, 'ready');
+  let stopping = false;
+  proc.exited.then((code) => {
+    if (stopping) return;
+    logLine(paths, 'server.log', `renderer container exited (${code})`);
+    try { writeStatus(paths, 'failed'); } catch {}
+  });
   return {
     exited: proc.exited,
-    stop: () => stopContainer(run, proc),
+    stop() {
+      stopping = true;
+      return stopContainer(run, proc);
+    },
   };
+}
+
+// The published port accepts TCP (docker-proxy) before the renderer inside listens, so ready
+// means an HTTP response of any status.
+const httpResponds = (port) =>
+  new Promise((resolve) => {
+    const req = http.get({ host: '127.0.0.1', port, path: '/', timeout: 2000 }, (res) => { res.resume(); resolve(true); });
+    req.once('error', () => resolve(false));
+    req.once('timeout', () => { req.destroy(); resolve(false); });
+  });
+
+async function waitForHttp(proc, port) {
+  const deadline = Date.now() + READY_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (!proc.running()) throw new Error(`${proc.name} exited before listening (${await proc.exited}); see logs/renderer.log`);
+    if (await httpResponds(port)) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`${proc.name} did not answer HTTP within ${READY_TIMEOUT_MS / 1000} s; see logs/renderer.log`);
 }
 
 async function stopContainer(run, proc) {

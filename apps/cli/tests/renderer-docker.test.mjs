@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -63,9 +64,12 @@ function fakes(port, { pullStatus = 0 } = {}) {
   const spawnProc = (_paths, name, cmd, args, env, opts) => {
     calls.push([cmd, ...args]);
     spawned.opts = { env, opts };
-    server = net.createServer().listen(port, '127.0.0.1');
+    server = http.createServer((_q, res) => res.end('ok')).listen(port, '127.0.0.1');
+    spawned.server = server;
+
     let resolveExit;
     const exited = new Promise((r) => (resolveExit = r));
+    spawned.die = (c) => { server.close(); resolveExit(c); };
     return {
       name, logFile: opts.logFile, exited, running: () => true,
       async stop() { server.close(); resolveExit(0); },
@@ -122,4 +126,41 @@ test('markRendererDisabled writes disabled and says why in server.log', () => {
   assert.equal(readFileSync(paths.rendererStatusFile, 'utf8'), 'disabled\n');
   assert.match(readFileSync(join(paths.logs, 'server.log'), 'utf8'), /HTML design is off: Docker is not installed/);
   assert.ok(existsSync(join(paths.logs, 'server.log')));
+});
+
+test('ready waits for an HTTP response, not just an accepted TCP connection', async () => {
+  const paths = tmpPaths();
+  const port = await freePort();
+  const run = () => ({ status: 0 });
+  let real;
+  const spawnProc = (_p, name, _c, _a, _e, opts) => {
+    const early = net.createServer((sock) => sock.destroy()).listen(port, '127.0.0.1');
+    setTimeout(() => early.close(() => { real = http.createServer((_q, res) => { res.statusCode = 404; res.end(); }).listen(port, '127.0.0.1'); }), 600);
+    return { name, logFile: opts.logFile, exited: new Promise(() => {}), running: () => true, stop: async () => {} };
+  };
+  const started = startDockerRenderer(paths, { image: 'i', port, run, spawnProc });
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(status(paths), 'downloading');
+  await started;
+  assert.equal(status(paths), 'ready');
+  real.close();
+});
+
+test('a container that dies after ready marks failed; stop() does not', async () => {
+  for (const viaStop of [false, true]) {
+    const paths = tmpPaths();
+    const port = await freePort();
+    const f = fakes(port);
+    const r = await startDockerRenderer(paths, { image: 'i', port, run: f.run, spawnProc: f.spawnProc });
+    assert.equal(status(paths), 'ready');
+    if (viaStop) await r.stop();
+    else f.spawned.die(137);
+    await r.exited;
+    await new Promise((x) => setTimeout(x, 20));
+    if (viaStop) assert.equal(status(paths), 'ready');
+    else {
+      assert.equal(status(paths), 'failed');
+      assert.match(readFileSync(join(paths.logs, 'server.log'), 'utf8'), /renderer container exited \(137\)/);
+    }
+  }
 });
