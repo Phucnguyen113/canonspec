@@ -48,11 +48,11 @@ That's it. Your agent can now read and write specs and designs. To look at them 
 
 The command opens a link that signs this browser in; there is no password. Opening the plain address later (a bookmark, say) shows a page asking you to run `screen-spec ui` again, so other people who use this computer can't open your Screen-spec. Everything stays on your computer in `~/.screen-spec/`. Screen-spec starts by itself when your agent needs it and stops after 30 minutes of no use. Other commands, and how to remove it: [`apps/cli/README.md`](apps/cli/README.md).
 
-**Working with a team?** Each member runs the same setup, answers "your team's server" and gives the server's address; they create their own API key in the web app. Setting up that shared server with the `screen-spec` command is planned; for now a team server is deployed from source ([`docs/deployment.md`](docs/deployment.md)).
+**Working with a team?** One person sets up a shared server on a Linux machine with one command, `screen-spec serve --domain spec.example.com` (HTTPS, GitHub sign-in, a service that starts again after a reboot), or asks their agent to, through the kit's `screen-spec-server` skill. Guide: [`docs/deployment.md`](docs/deployment.md#fastest-screen-spec-serve). Then each member runs the same setup as above, answers "your team's server" and gives the server's address; they create their own API key in the web app.
 
 ## Run from source (contributors, custom deployments)
 
-For working on Screen-spec itself, or running it somewhere the steps above don't cover (a team server, a subpath behind your own nginx, Windows).
+For working on Screen-spec itself, or running it somewhere the steps above don't cover (a subpath behind your own nginx, a server without systemd, Windows).
 
 **Setup:** Clone the repo and run:
 ```bash
@@ -145,7 +145,9 @@ Render tests: `pnpm test:render` (needs the renderer running and Internet access
 
 ## Deployment
 
-Self-hosted. Requires:
+Self-hosted. The quickest team server is `screen-spec serve` on a Linux server with systemd: it sets up HTTPS (Caddy, or behind your own nginx), the database, the service, and HTML designs when Docker is there. See [`docs/deployment.md`](docs/deployment.md).
+
+Running from source instead requires:
 - GitHub OAuth (settings page under Developer settings)
 - Postgres 17 (same as dev)
 - Persistent disk for design images (`uploads/`, served only through authenticated routes)

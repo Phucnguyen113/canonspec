@@ -1,6 +1,159 @@
-# Deployment — Shared EC2, Path-Based Subpath
+# Deployment: a team server
 
-> Just using Screen-spec on your own computer? You need no server: see the Quick Start in the [README](../README.md#quick-start). A team server set up with one command (`screen-spec serve` in the `screen-spec` CLI) is planned for phase 2; until then, this page is how to run a team server.
+> Just using Screen-spec on your own computer? You need no server: see the Quick Start in the [README](../README.md#quick-start).
+
+A team server is one Screen-spec that the whole team opens in the browser and connects their agents to. There are two ways to run one:
+
+- **[Fastest: `screen-spec serve`](#fastest-screen-spec-serve)**: one command on a Linux server. It sets up HTTPS, GitHub sign-in, the database, and a service that starts again after a reboot. Start here.
+- **[Advanced: run from source](#advanced-run-from-source)**: build the app from this repository and set up Postgres, systemd and nginx yourself. Use it for what `serve` does not do: Screen-spec under a path of a domain that another app already uses (`example.com/screen-spec`), a server without systemd, or a modified app.
+
+## Fastest: `screen-spec serve`
+
+> This needs the npm release of `screen-spec` 0.2.0 or newer. Until it is out, use [Advanced: run from source](#advanced-run-from-source).
+
+**Your agent can walk you through it.** With the agent kit installed (`npx github:Phucnguyen113/screen-spec-agent`), ask your agent to set up a Screen-spec team server on your Linux server. It runs the `screen-spec-server` skill: it checks the server over SSH, tells you which DNS record and GitHub OAuth App to create, and gives you the command to run. It shows every command before it runs it, and it never asks for your GitHub client secret. The steps below are the same thing by hand.
+
+### What you need
+
+- A Linux server with systemd (Ubuntu or Debian), that you reach over SSH as a normal user who can use `sudo`. Not root: `serve` refuses to run as root.
+- [Node.js](https://nodejs.org) 22.12 or newer on that server (check with `node -v`).
+- A domain or subdomain, like `spec.example.com`, whose DNS points at the server (an `A` record with its public address). A path under a domain (`example.com/screen-spec`) is not supported; for that, [run from source](#advanced-run-from-source).
+- Ports 80 and 443 open to the internet (in your cloud's firewall or security group).
+- Optional: Docker, for HTML designs (see [HTML designs need Docker](#html-designs-need-docker)).
+
+### 1. Create a GitHub OAuth App
+
+Team members sign in with GitHub. Create an OAuth App at <https://github.com/settings/applications/new> (for an organization: the org's Settings → Developer settings → OAuth Apps) with:
+
+- Homepage URL: `https://<domain>`
+- Authorization callback URL: `https://<domain>/api/auth/callback/github`
+
+Then click **Generate a new client secret**. Keep the client ID and the secret at hand. The secret is a password: don't paste it into a chat or onto a command line.
+
+### 2. Run the wizard
+
+On the server, as your normal user:
+
+```bash
+npm install --prefix ~/.screen-spec/runtime screen-spec@latest
+~/.screen-spec/runtime/node_modules/.bin/screen-spec serve --domain spec.example.com --admin <your-github-login> --github-client-id <client-id>
+```
+
+(`npx screen-spec serve ...` works too: it first installs itself into `~/.screen-spec/runtime`, so the service never runs from npm's cache.)
+
+The wizard asks for the client secret at a hidden prompt, and for anything you left out. Then it:
+
+1. checks the machine: Linux with systemd, not root, ports 80 and 443 free;
+2. saves its settings in `~/.screen-spec/team.json` (readable by you only);
+3. downloads [Caddy](https://caddyserver.com), which gets the HTTPS certificate and renews it;
+4. installs and starts the systemd service `screen-spec` (sudo asks for your password here);
+5. waits up to 3 minutes for `https://<domain>` to answer.
+
+When it prints `Screen-spec <version> is running at https://<domain>`, open that address, sign in with GitHub as the admin, and add your team in **Admin → Users**. To check from any computer, `curl https://<domain>/__screen-spec/health` prints the version.
+
+Other options:
+
+| Option | Does |
+|---|---|
+| `--admin alice,bob` | More than one admin |
+| `--github-client-secret-file <path>` | Read the client secret from a file instead of the prompt (for scripts). The secret is never accepted as a command-line argument, because other users of the machine can see those. The wizard tells you when you can delete the file. |
+| `--behind-proxy` | Keep your own nginx in front (see below) |
+| `--caddy` | Go back to Caddy after `--behind-proxy` |
+| `--database-url-file <path>` | Use a Postgres you already have (RDS, say) instead of the built-in one. The file holds the `postgres://` URL. `--database-url <url>` also works, but shows the password to other users of the machine while the wizard runs. |
+| `--port <n>` | The local port Caddy or nginx forwards to (default 3911) |
+
+**To change a setting later,** run `serve` again with the new value. It keeps everything else from last time (press Enter at the secret prompt to keep the secret), and the same HTTPS setup unless you pass `--caddy` or `--behind-proxy`.
+
+**If it stops,** it says what to fix in one sentence (ports in use, run as root, not Linux with systemd). Fix that and run the same command again. If it says the server did not answer within 3 minutes, the service stays installed and keeps trying; look at the logs (see [Upgrade, status, logs](#upgrade-status-logs)). The usual causes are DNS that does not point at the server yet, or ports 80/443 closed in the firewall. If it says Screen-spec is running but `https://<domain>` did not answer from the server itself, open the address from your own computer: some networks don't let a server reach its own public address.
+
+### Already running nginx: `--behind-proxy`
+
+If ports 80 and 443 are taken, usually by nginx serving other sites, `serve` stops and says so. You can stop that web server (only if it serves nothing you need), or keep it in front with `--behind-proxy`:
+
+```bash
+~/.screen-spec/runtime/node_modules/.bin/screen-spec serve --domain spec.example.com --behind-proxy
+```
+
+Screen-spec then listens on `127.0.0.1:3911` only, and the wizard prints an nginx `server` block for your domain:
+
+```nginx
+# Screen-spec at https://spec.example.com. TLS is yours: after adding this block, run
+# sudo certbot --nginx -d spec.example.com   (it adds the certificate and the 443 listener)
+server {
+    listen 80;
+    server_name spec.example.com;
+
+    location / {
+        proxy_pass http://127.0.0.1:3911;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+        client_max_body_size 30m;
+    }
+}
+```
+
+Put it in a file of its own (for example `/etc/nginx/sites-available/spec.example.com`, linked into `sites-enabled`), then:
+
+```bash
+sudo nginx -t
+sudo systemctl reload nginx
+sudo certbot --nginx -d spec.example.com
+```
+
+`certbot` adds the HTTPS certificate. Your other sites keep running.
+
+### HTML designs need Docker
+
+HTML designs are drawn by a browser that runs in an isolated container; a team server never runs that browser directly on the machine. When Docker is installed and the server's user can use it, the service downloads the image `ghcr.io/phucnguyen113/screen-spec-renderer:<version>` the first time (only when it is missing) and runs it on `127.0.0.1`. Without Docker, HTML designs are off on that server and `screen-spec status` shows `renderer: disabled`; everything else works.
+
+To add Docker later: install it, add the user to the `docker` group (`sudo usermod -aG docker $USER`; note that members of that group can get root on the machine), then `sudo systemctl restart screen-spec`.
+
+### 3. Your team connects
+
+Each member signs in at `https://<domain>` and creates an API key in **Settings → API Keys**. Then, with the agent kit installed, they open their repository in their agent, ask "Set up Screen-spec for this repo", answer **your team's server**, and give `https://<domain>`. Details: [agent-access.md](./agent-access.md).
+
+### Back up
+
+```bash
+~/.screen-spec/runtime/node_modules/.bin/screen-spec backup --out ~/screen-spec-backups
+```
+
+This writes one file (`screenspec-backup-<date>-<time>.tar.gz`) with every spec, design image and sign-in record, while the server keeps running. Keep it private. The wizard printed a `crontab` line for a nightly backup at 03:00; add it with `crontab -e`. Copy backups off the server now and then.
+
+### Restore
+
+Restoring replaces all data on this server with the backup's:
+
+```bash
+sudo systemctl stop screen-spec
+~/.screen-spec/runtime/node_modules/.bin/screen-spec restore ~/screen-spec-backups/screenspec-backup-<date>-<time>.tar.gz --force
+sudo systemctl start screen-spec
+```
+
+`--force` is needed on a server that has run before, since its database is not empty. The current design images are moved aside, not deleted (the restore prints where). Afterwards, people sign in again, and anyone who connected Figma on another server connects it again.
+
+The backup file is the same kind that `pnpm instance:export` writes on a server run from source, so it also moves a team from a from-source server to `serve`: on the old server, run `pnpm instance:export --out ~/backups` (see [Migrating to a new server](#migrating-to-a-new-server)), copy the file over, and restore it as above. If the domain changes, update the GitHub OAuth App's URLs too. A backup made by an older release (before backups stopped using `pg_dump`) cannot be restored by `screen-spec restore`; it says so and how to make a new one.
+
+### Upgrade, status, logs
+
+```bash
+~/.screen-spec/runtime/node_modules/.bin/screen-spec upgrade   # install the latest version and restart the service (sudo)
+~/.screen-spec/runtime/node_modules/.bin/screen-spec status    # the version it serves, and the renderer state
+~/.screen-spec/runtime/node_modules/.bin/screen-spec logs      # the end of the server and renderer logs
+sudo journalctl -u screen-spec -n 50                           # the service's own log
+```
+
+Back up before you upgrade. `upgrade` waits until the new version answers; the database is migrated when the new version starts. Start, stop or restart the server with `sudo systemctl start|stop|restart screen-spec`. The commands for a local server (`init`, `start`, `stop`, `ui`, `mcp`, `project`) refuse to run on a team server.
+
+## Advanced: run from source
+
+You build the app from this repository and run Postgres, systemd and nginx yourself. It is more
+work than `serve`, and it is the path for a deployment under a subpath of a shared domain.
 
 This is the verified, working procedure for deploying this app onto an EC2 instance that
 already runs a different, unrelated app on the same domain — reachable at
@@ -12,7 +165,7 @@ they exist because the naive version of that step failed in production.
 For local development, see [getting-started.md](./getting-started.md) instead — this doc is
 production-only.
 
-## Architecture
+### Architecture
 
 ```
 Internet ──HTTPS (443)──▶ nginx (existing, shared)
@@ -34,7 +187,7 @@ Internet ──HTTPS (443)──▶ nginx (existing, shared)
 - The app is compiled once with `NEXT_PUBLIC_BASE_PATH=/screen-spec` baked in at build time
   (Next.js `basePath`), so all its routes, assets, and cookies live under that prefix.
 
-## Prerequisites
+### Prerequisites
 
 - SSH access to the EC2 instance, with a user in the `docker` group (so `docker compose`
   works without `sudo`).
@@ -42,7 +195,7 @@ Internet ──HTTPS (443)──▶ nginx (existing, shared)
 - A GitHub OAuth App you can create (Settings → Developer settings → OAuth Apps).
 - This repo cloned/pulled on the EC2 instance.
 
-## 1. Database
+### 1. Database
 
 ```bash
 cd ~/<checkout-path>
@@ -75,7 +228,7 @@ Edit `docker-compose.prod.yml`:
 docker compose -f docker-compose.prod.yml up -d postgres
 ```
 
-### Generating secrets — use `hex`, not `base64`, for anything that goes in a URL
+#### Generating secrets — use `hex`, not `base64`, for anything that goes in a URL
 
 ```bash
 openssl rand -hex 24   # POSTGRES_PASSWORD
@@ -99,11 +252,11 @@ openssl rand -base64 32   # FIGMA_TOKEN_ENCRYPTION_KEY (same)
 > running container, or (fine on a fresh deploy with no real data yet)
 > `docker compose -f docker-compose.prod.yml down -v` to drop the volume and recreate clean.
 
-### Register the GitHub OAuth App
+#### Register the GitHub OAuth App
 
 Callback URL: `https://<domain>/screen-spec/api/auth/callback/github`
 
-### Create `apps/web/.env`
+#### Create `apps/web/.env`
 
 Copy `apps/web/.env.example` to `apps/web/.env` and fill in:
 
@@ -144,7 +297,7 @@ Lock down the file — it's on a box shared with another team's process:
 chmod 600 apps/web/.env
 ```
 
-### Migrate
+#### Migrate
 
 ```bash
 pnpm --filter web exec prisma migrate deploy
@@ -152,7 +305,7 @@ pnpm --filter web exec prisma migrate deploy
 
 The first sign-in by a login in `ADMIN_GITHUB_LOGINS` creates that user as `admin`. Everyone else is added by an admin on `/admin/users`. A login an admin adds there that is also in `ADMIN_GITHUB_LOGINS` is promoted to `admin` on its first sign-in too, unless an admin has set its role in the meantime, so keep the variable to the people who should be admins.
 
-## 2. Build and run the app
+### 2. Build and run the app
 
 ```bash
 rm -rf apps/web/.next
@@ -225,7 +378,7 @@ If it doesn't come up, `sudo journalctl -u screen-spec -n 50 --no-pager` shows t
 error — `status=217/USER` means the `User=` value is wrong/unresolvable, `status=203/EXEC`
 means the `ExecStart` binary path (or its own runtime dependency, like `node`) can't be found.
 
-### Realtime service (presence and live refresh)
+#### Realtime service (presence and live refresh)
 
 A second, small process (`apps/web/realtime/server.ts`, run through `tsx`, which is a
 dependency) serves WebSockets and listens to Postgres `NOTIFY screen_events`. It holds
@@ -274,7 +427,7 @@ curl -s -i http://127.0.0.1:3401/screen-spec/realtime/healthz | head -1   # 200 
 Stopping the service (`systemctl stop`) closes sockets with code 1001; browsers reconnect with
 backoff, and the app itself keeps working without realtime meanwhile.
 
-## 3. nginx
+### 3. nginx
 
 Locate the existing config for the domain and **back it up before touching it**:
 
@@ -340,7 +493,7 @@ location /screen-spec/ {
 URI unchanged, which is what Next's `basePath` handling expects on the receiving end. Adding
 a path here would strip the prefix and break routing.
 
-### Figma plugin uploads
+#### Figma plugin uploads
 
 The Figma plugin uploads a frame's PNG (scale 2) and its layer tree in one request: 5-15 MB for
 a long page, capped at 25 MB by the app (requests over 30 MB are refused with 413 before the body
@@ -398,7 +551,7 @@ sudo systemctl restart screen-spec
 Without this step the MCP endpoint (`/api/mcp`) 403s every real (non-loopback) request by
 design — it refuses to trust a forwarded-HTTPS claim until this is explicitly confirmed safe.
 
-### Rate limits
+#### Rate limits
 
 `/api/mcp` and `/api/plugin/*` are limited per user in the app (`apps/web/src/lib/rate-limit.ts`):
 MCP 60 calls/min (writes 30/min and 500/hour, image tools 10/min), plugin 90/min (uploads 20/min,
@@ -418,7 +571,7 @@ No lines means no real user came near a limit: set `RATE_LIMIT_MODE=enforce` in
 `RATE_LIMIT_<NAME>="limit/windowSec[/burst]"` (e.g. `RATE_LIMIT_PLUGIN_UPLOAD="30/60"`) first.
 A changed limit only needs a restart, not a rebuild.
 
-## 4. Verify
+### 4. Verify
 
 From an external browser (not the EC2 box), in a private/incognito window (to avoid a stale
 cached redirect from earlier testing):
@@ -446,7 +599,7 @@ cached redirect from earlier testing):
    403/1008 = `Origin` does not match `NEXTAUTH_URL`) and that `NEXT_PUBLIC_REALTIME_URL` was set at build.
 6. Re-check `https://<domain>/` — the other app must be exactly as it was before any of this.
 
-## Updating an existing deployment
+### Updating an existing deployment
 
 ```bash
 cd ~/<checkout-path>
@@ -498,25 +651,25 @@ Restart the realtime service together with the app (`sudo systemctl restart scre
 nginx config doesn't need touching for an app-only update. Only redo the nginx section if the
 subpath itself changes.
 
-## Migrating to a new server
+### Migrating to a new server
 
-Moves the whole instance (database and design images) to another server. Both commands are run from the repo root, and the Postgres tools run inside the database container, so no local `pg_dump` is needed. Find the container name with `docker ps` (with the prod compose file it is typically `<dir>-postgres-1`). Relative paths (`--out`, the archive argument) resolve from the directory you ran `pnpm` in, which is the repo root when you use these root commands.
+Moves the whole instance (database and design images) to another server. Both commands are run from the repo root and need no Postgres client tools (`pg_dump`, `pg_restore`): the export reads every table itself, in one database snapshot. Only an archive made by an older release (backup format 1, written with `pg_dump`) still needs `pg_restore` to import: add `--docker-container <name>` to the import to use the one inside the database container (find the name with `docker ps`; with the prod compose file it is typically `<dir>-postgres-1`). The same archive also restores into a server set up with `screen-spec serve`, and a `screen-spec backup` file imports here (see [Restore](#restore)). Relative paths (`--out`, the archive argument) resolve from the directory you ran `pnpm` in, which is the repo root when you use these root commands.
 
 > **The archive is sensitive.** It holds the whole database, including users' login sessions and their GitHub/Figma access tokens. It is created readable only by its owner (mode `600`); keep it that way, never commit it (`screenspec-backup-*.tar.gz` is git-ignored), and delete every copy once the new server is verified.
 
-**Disk space.** Export and import each need free space of about 3× the size of `apps/web/uploads` plus the database dump: a staging copy in the system temp directory, the archive itself, and on import the extracted copy plus the new `uploads` directory (and, inside the Postgres container, a temporary copy of the dump in its `/tmp`). If the root disk is small, put the staging directory elsewhere with `TMPDIR=/bigdisk/tmp pnpm instance:export …` (same for the import) and point `--out` at a disk with room.
+**Disk space.** Export and import each need free space of about 3× the size of `apps/web/uploads` plus the database data: a staging copy in the system temp directory, the archive itself, and on import the extracted copy plus the new `uploads` directory (and, for a format 1 archive, a temporary copy of the dump in the Postgres container's `/tmp`). If the root disk is small, put the staging directory elsewhere with `TMPDIR=/bigdisk/tmp pnpm instance:export …` (same for the import) and point `--out` at a disk with room.
 
-1. **Old server:** the checkout must include these commands. Update the code and dependencies (no rebuild is needed to export), stop the app so the snapshot is exact, then export:
+1. **Old server:** the checkout must include these commands. Update the code and dependencies (no rebuild is needed to export), stop the app so nobody saves a change on the old server after the export, then export:
 
    ```bash
    cd ~/<checkout-path>
    git pull
    pnpm install --frozen-lockfile
    sudo systemctl stop screen-spec
-   pnpm instance:export --docker-container <name> --out ~/backups
+   pnpm instance:export --out ~/backups
    ```
 
-   It prints the archive path (`screenspec-backup-YYYYMMDD-HHmmss.tar.gz`), size, image count and any warnings. If the app was still running it says so: rows or images written during the export may be missing.
+   It prints the archive path (`screenspec-backup-YYYYMMDD-HHmmss.tar.gz`), size, image count and any warnings. (An older checkout told you to pass `--docker-container`; the export now ignores it.)
 
    If the old server has to stay in service after the export, `pnpm install` has changed the dependencies under its running build, so finish the update as in [Updating an existing deployment](#updating-an-existing-deployment) (migrations, `pnpm build`) before `sudo systemctl start screen-spec`.
 
@@ -528,8 +681,10 @@ Moves the whole instance (database and design images) to another server. Both co
 
    ```bash
    cd ~/<checkout-path>
-   pnpm instance:import ~/screenspec-backup-*.tar.gz --docker-container <name>
+   pnpm instance:import ~/screenspec-backup-*.tar.gz
    ```
+
+   An archive made by an older release (format 1) needs `pg_restore`: add `--docker-container <name>` at the end to use the one in the database container.
 
    If the target is not empty (for example a re-run after a failure), add `--force`: it resets the database schema and moves the existing `uploads/` aside to `apps/web/uploads.bak-<timestamp>` (renamed, not deleted; the new name is printed).
 
@@ -539,7 +694,7 @@ Moves the whole instance (database and design images) to another server. Both co
 
 7. **Clean up** once the new server is verified: delete any `apps/web/uploads.bak-*` directories left by `--force`, and the archive on both servers (`~/backups/screenspec-backup-*.tar.gz` on the old one, `~/screenspec-backup-*.tar.gz` on the new one).
 
-## Rollback
+### Rollback
 
 - **App misbehaving:** `sudo systemctl stop screen-spec` — the other app and nginx are
   unaffected; `/screen-spec` will 502/504 until restarted.
@@ -548,7 +703,7 @@ Moves the whole instance (database and design images) to another server. Both co
 - **Database:** `docker compose -f docker-compose.prod.yml down` (add `-v` only if you also
   want to drop the data) — isolated from the other app's own database, if any.
 
-## Reference
+### Reference
 
 Full planning history, red-team review, and the original phase-by-phase breakdown:
 [`plans/2026-08-28-deploy-ec2-shared-domain/`](../plans/2026-08-28-deploy-ec2-shared-domain/).

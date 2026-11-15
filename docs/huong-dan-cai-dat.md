@@ -12,6 +12,12 @@
 > Cách này cần bản phát hành đầu tiên của package npm `screen-spec`. Khi bản đó chưa ra, hãy làm
 > theo hướng dẫn bên dưới. Chi tiết: mục **Quick Start** trong `README.md`.
 
+> **Cần một server chung cho cả nhóm?** Trên một máy Linux có systemd và một domain (ví dụ
+> `spec.example.com`), một lệnh `screen-spec serve --domain spec.example.com` cài xong HTTPS, đăng
+> nhập GitHub và dịch vụ tự chạy lại khi khởi động máy. Agent cũng có thể hướng dẫn bạn từng bước qua
+> skill `screen-spec-server`. Chi tiết (tiếng Anh): mục **Fastest: `screen-spec serve`** trong
+> `docs/deployment.md`.
+
 Dành cho người **không chuyên kỹ thuật**. Bạn không cần biết lập trình — chỉ cần copy từng
 lệnh bên dưới và dán vào cửa sổ dòng lệnh, theo đúng thứ tự.
 
@@ -337,7 +343,7 @@ Dùng khi bạn muốn mang toàn bộ dữ liệu (nội dung và ảnh thiết
 
 Trước khi bắt đầu:
 
-- **Tên container cơ sở dữ liệu:** chạy `docker compose ps` ở thư mục code và chép tên dòng cơ sở dữ liệu (dòng kết thúc bằng `-postgres-1`, xem bảng ở mục 3). Các lệnh bên dưới dùng `x-frame-spec-postgres-1`; nếu máy bạn hiện tên khác thì thay bằng tên đó.
+- **Tên container cơ sở dữ liệu** (chỉ cần khi file backup được tạo bằng bản cũ): chạy `docker compose ps` ở thư mục code và chép tên dòng cơ sở dữ liệu (dòng kết thúc bằng `-postgres-1`, xem bảng ở mục 3). Bên dưới dùng `x-frame-spec-postgres-1`; nếu máy bạn hiện tên khác thì thay bằng tên đó.
 - **Dung lượng trống:** cần khoảng **3 lần** dung lượng thư mục `apps/web/uploads` cộng thêm phần cơ sở dữ liệu, trên cả hai máy. Nếu ổ chứa thư mục tạm bị chật, trên macOS có thể chạy lệnh với `TMPDIR=<thư mục ở ổ khác>` đặt phía trước (Windows dùng thư mục trong biến `TEMP`).
 - **File backup là dữ liệu nhạy cảm:** nó chứa toàn bộ dữ liệu, kể cả phiên đăng nhập và token GitHub/Figma của mọi người. Đừng gửi cho người khác hay để ở thư mục chia sẻ công khai, và **xóa file** sau khi chuyển xong.
 
@@ -347,7 +353,7 @@ Trước khi bắt đầu:
 2. Mở dòng lệnh ở **thư mục gốc** của code (như mục 2), chạy:
 
 ```bash
-pnpm instance:export --docker-container x-frame-spec-postgres-1 --out backups
+pnpm instance:export --out backups
 ```
 
 3. Khi xong, dòng lệnh in ra đường dẫn một file tên `screenspec-backup-....tar.gz`, nằm trong thư mục `backups` bên trong thư mục code. Chép file đó sang máy mới (USB, Google Drive, ...).
@@ -358,8 +364,10 @@ pnpm instance:export --docker-container x-frame-spec-postgres-1 --out backups
 2. **Bỏ qua** mục 5 (không chạy lệnh tạo bảng). Thay vào đó, chép file backup vào **thư mục gốc** của code trên máy mới, rồi chạy lệnh sau ở thư mục đó, thay `screenspec-backup-....tar.gz` bằng tên file thật (gõ `screenspec-backup-` rồi bấm phím `Tab` để dòng lệnh tự điền tên):
 
 ```bash
-pnpm instance:import screenspec-backup-....tar.gz --docker-container x-frame-spec-postgres-1
+pnpm instance:import screenspec-backup-....tar.gz
 ```
+
+Nếu file backup được tạo bằng bản cũ và lệnh báo cần `pg_restore`, thêm `--docker-container x-frame-spec-postgres-1` vào cuối lệnh.
 
 3. Thấy dòng `Restore finished.` là xong. Chạy app như ở mục 6.
 

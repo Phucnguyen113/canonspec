@@ -1,8 +1,11 @@
 # screen-spec
 
-Screen-spec on your own machine. This package runs the Screen-spec app locally (its own Postgres, web UI and HTML renderer) and gives coding agents a stdio MCP server that starts it on demand. Nothing leaves your machine: every listener binds `127.0.0.1`.
+Screen-spec on your own machine, or as your team's server. This package runs the Screen-spec app (its own Postgres, web UI and HTML renderer):
 
-Supports macOS and Linux with Node 22.12 or newer.
+- **Locally**, it gives coding agents a stdio MCP server that starts the app on demand. Nothing leaves your machine: every listener binds `127.0.0.1`.
+- **On a Linux server**, `screen-spec serve` sets it up for a team: HTTPS, GitHub sign-in, a systemd service. Guide: [`docs/deployment.md`](../../docs/deployment.md#fastest-screen-spec-serve).
+
+Supports macOS and Linux with Node 22.12 or newer; `serve` needs Linux with systemd.
 
 ## Commands
 
@@ -14,12 +17,17 @@ Supports macOS and Linux with Node 22.12 or newer.
 | `screen-spec status [--json]` | Show whether the server runs, and where |
 | `screen-spec ui [--open]` | Print the link that opens the web UI signed in (it holds a secret token: don't share it); `--open` opens the browser signed in instead and prints only the plain address |
 | `screen-spec logs` | Last 200 lines of `logs/server.log` and `logs/renderer.log` |
+| `screen-spec backup [--out <dir>]` | Write one backup file of all data (database and design images) into `<dir>` (default: the current directory), while the server runs |
+| `screen-spec restore <file> [--force]` | Replace all data with a backup; the server must be stopped. `--force` when there is data already: the database is emptied and `uploads` moved aside, not deleted |
 | `screen-spec project list [--json]` | List projects |
 | `screen-spec project create <name> [--json]` | Create a project |
 | `screen-spec upgrade` | Install the latest version when run from `~/.screen-spec/runtime`; otherwise prints the npm command |
+| `screen-spec serve --domain <name>` | Set up this Linux server as the team's Screen-spec (see [Team server](#team-server)) |
 | `screen-spec version` | Print the version |
 
 With `--json`, a command prints one JSON object on stdout.
+
+A backup holds every spec, design image and sign-in record: keep it private. It is the same file `pnpm instance:export` writes on a server run from source, so it moves data between the two. A backup made by an older release with `pg_dump` (format 1) is refused with how to make a new one.
 
 The server stops by itself after 30 minutes with no requests; the next MCP call or `start` brings it back.
 
@@ -44,9 +52,50 @@ To remove Screen-spec completely:
 
 Set `SCREEN_SPEC_HOME` to use another directory instead.
 
+## Team server
+
+On a Linux server with systemd, as a normal user with sudo:
+
+```sh
+npm install --prefix ~/.screen-spec/runtime screen-spec@latest
+~/.screen-spec/runtime/node_modules/.bin/screen-spec serve --domain spec.example.com
+```
+
+The wizard asks for what it needs (the GitHub OAuth App's client ID and secret, the admin's GitHub login), writes `~/.screen-spec/team.json` (mode 0600), downloads Caddy for HTTPS, installs the systemd service `screen-spec` and waits for `https://<domain>` to answer. Its options:
+
+| Option | Does |
+|---|---|
+| `--domain <name>` | The domain or subdomain the team opens; no path |
+| `--admin <login,...>` | GitHub login(s) of the admins |
+| `--github-client-id <id>` | The GitHub OAuth App's client ID |
+| `--github-client-secret-file <path>` | Read the client secret from a file; otherwise a hidden prompt asks. It is never a command-line argument |
+| `--behind-proxy` | No Caddy: listen on `127.0.0.1:<port>` and print an nginx `server` block for your own nginx |
+| `--caddy` | Back to Caddy after `--behind-proxy`. Without either flag, a rerun keeps the earlier choice |
+| `--database-url-file <path>` / `--database-url <url>` | Use an existing Postgres instead of the built-in one; the file form keeps the password out of the process list |
+| `--port <n>` | The local port Caddy or nginx forwards to (default 3911) |
+
+Run it again to change a setting; it keeps the rest. HTML designs run in the Docker image `ghcr.io/phucnguyen113/screen-spec-renderer:<version>` when Docker is usable by this user, never Chromium on the host; without Docker they are off (`renderer: disabled`).
+
+On a team server:
+
+- `status` and `logs` report on the service (also `journalctl -u screen-spec`).
+- `backup` reads the running server; `restore` needs it stopped first (`sudo systemctl stop screen-spec`, then `sudo systemctl start screen-spec` after).
+- `upgrade` installs the latest version, restarts the service with sudo and waits until the new version answers; the database is migrated on start.
+- `init`, `start`, `stop`, `ui`, `mcp` and `project` refuse: they are for a local server. Use `sudo systemctl start|stop|restart screen-spec`.
+
 ## Building from source (contributors)
 
 `pnpm --filter screen-spec build` builds the package into `dist/`. It runs `next build` in `apps/web` with `SCREEN_SPEC_STANDALONE=1` and `NEXT_PUBLIC_REALTIME_URL=same-origin`, which overwrites `apps/web/.next` with that standalone, same-origin build. Before running the app from source again (`next start`), run `pnpm --filter web build` again.
+
+## Releasing (maintainers)
+
+`.github/workflows/cli-release.yml` releases on a tag push:
+
+1. Set `version` in `apps/cli/package.json` and commit.
+2. Tag `cli-v<version>` (the same version) and push the tag. The workflow refuses a tag that does not match `package.json`, or a version already on npm.
+3. It builds the package and the renderer image, pushes the image to `ghcr.io/phucnguyen113/screen-spec-renderer:<version>`, smoke-tests the packed package, then publishes to npm. Publishing needs the repository secret `NPM_TOKEN`.
+
+GHCR makes a new package private. After the first release, set the `screen-spec-renderer` package's visibility to public once, or team servers cannot pull it. Running the workflow by hand (workflow_dispatch) is a dry run: it builds and smoke-tests, and pushes and publishes nothing.
 
 ## Licence
 

@@ -207,7 +207,7 @@ test('SCREEN_SPEC_HOME overrides the home dir', () => {
 });
 
 test('packageVersion reads package.json', () => {
-  assert.equal(packageVersion(), '0.1.0');
+  assert.equal(packageVersion(), '0.2.0');
 });
 
 test('compareVersions orders versions by semver precedence', () => {

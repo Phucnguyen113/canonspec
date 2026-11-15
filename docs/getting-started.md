@@ -1,9 +1,10 @@
 # Getting Started
 
-There are two ways to run Screen-spec:
+There are three ways to run Screen-spec:
 
 - **[On your own computer, through your coding agent](#on-your-computer-no-server-to-run)**: for using Screen-spec. One command installs the agent kit; the agent does the rest. No Docker, no database, no `.env`.
-- **[Run from source](#run-from-source-contributors-custom-deployments)**: for working on Screen-spec itself, for a team server, a deployment under a subpath behind your own nginx, or Windows.
+- **[A server for your team](#a-server-for-your-team)**: one shared Screen-spec on a Linux server, set up with one command (`screen-spec serve`).
+- **[Run from source](#run-from-source-contributors-custom-deployments)**: for working on Screen-spec itself, a deployment under a subpath behind your own nginx, or Windows.
 
 ## On your computer (no server to run)
 
@@ -40,6 +41,19 @@ Good to know:
 - Screen-spec starts by itself when your agent needs it and stops after 30 minutes of no use. You never have to start a server.
 - When something goes wrong, ask your agent to run `screen-spec status` and `screen-spec logs`, or run them yourself with the full path above.
 - All commands, and how to remove Screen-spec completely: [`apps/cli/README.md`](../apps/cli/README.md).
+
+## A server for your team
+
+When several people work on the same specs, one person sets up a team server: a Linux server with systemd, a domain like `spec.example.com`, and a GitHub OAuth App for sign-in. The `serve` wizard does the rest (HTTPS, database, a service that survives reboots):
+
+```bash
+npm install --prefix ~/.screen-spec/runtime screen-spec@latest
+~/.screen-spec/runtime/node_modules/.bin/screen-spec serve --domain spec.example.com
+```
+
+With the agent kit installed, you can instead ask your agent to set up a Screen-spec team server; its `screen-spec-server` skill checks the server with you step by step. The full guide, with nginx (`--behind-proxy`), Docker for HTML designs, backups and upgrades: [deployment.md](./deployment.md#fastest-screen-spec-serve).
+
+Then each member signs in on the server's web address, creates an API key in **Settings → API Keys**, and asks their agent "Set up Screen-spec for this repo", answering **your team's server**. Once their key is in its environment variable, the agent lists the server's projects to pick from.
 
 ## Run from source (contributors, custom deployments)
 

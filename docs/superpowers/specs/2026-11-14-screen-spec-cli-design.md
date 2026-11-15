@@ -318,6 +318,26 @@ Quyết định của Claude sau builder check: plugin hiện ghi cứng URL ser
 - Dịch vụ systemd, Caddy (kèm binary hay tải lúc `serve`).
 - Thông báo lỗi người thường đọc được ở mọi chỗ hỏng: tải thất bại, cổng bị chiếm, thiếu Node.
 
+### Đã quyết ở giai đoạn 2
+
+- **D1 Backup định dạng 2 là xuất logic, không dùng `pg_dump`:** mỗi bảng một file `COPY` kèm danh sách cột, đọc trong một snapshot `REPEATABLE READ`; vì Postgres nhúng không có `pg_dump` và bản dump Postgres 18 không đọc được bằng `pg_restore` 17. `instance:import` đọc định dạng 1 và 2, CLI chỉ đọc 2.
+- **D2 Caddy do `serve` tải về, không đóng kèm:** một phiên bản Caddy 2 cố định, `linux-amd64`/`linux-arm64`, SHA-512 ghi sẵn trong source, cất ở `<home>/bin/caddy-<version>/caddy`.
+- **D3 Chế độ team là cùng thư mục data cộng `team.json`:** dịch vụ systemd chạy bằng chính user đó, có `CAP_NET_BIND_SERVICE` để Caddy nghe 80/443; có `team.json` thì các lệnh chỉ dành cho local từ chối.
+- **D4 `serve` chỉ chạy trên Linux có systemd;** nơi khác từ chối bằng một câu.
+- **D5 Image renderer** `ghcr.io/phucnguyen113/screen-spec-renderer:<phiên bản CLI>`, build từ `apps/renderer` khi phát hành; tag trùng phiên bản CLI vì client và server Playwright phải khớp đúng; `team.json.rendererImage` ghi đè được.
+- **D6 Restore cần server đã dừng** và giữ khóa launcher suốt lúc chạy, để không server nào bật giữa chừng.
+- **D7 Client secret GitHub OAuth không bao giờ là tham số dòng lệnh** (argv ai trên máy cũng đọc được): nhập ẩn trên terminal hoặc `--github-client-secret-file <path>`.
+- **D8 Cổng phía trước của team cố định** (`team.json.port`, mặc định 3911) vì Caddy/nginx trỏ vào nó; cổng bị chiếm là lỗi, không lùi sang cổng khác.
+- **D9 `serve` tự cài vào `<home>/runtime`** khi chạy từ chỗ khác (ví dụ `npx`) rồi chạy lại từ đó, để dịch vụ không trỏ vào cache của npx.
+- Caddy chuyển `Host` không kèm cổng (`header_up Host {host}`), vì front proxy từ chối `Host` có cổng.
+- Chạy lại `serve` giữ proxy đang dùng; `--caddy` / `--behind-proxy` để đổi.
+- Các kiểm tra không có tác dụng phụ chạy trước bước tự cài, để máy không nhận được `serve` thì không phải chạy npm.
+- Caddy hết giờ chờ health: wizard thử loopback; nếu server khỏe thì thoát 0 kèm cảnh báo domain không trả lời từ chính server.
+- Có `--database-url-file` vì argv thì user khác trên máy nhìn thấy được.
+- Renderer của team chỉ kéo image khi máy chưa có (tag là phiên bản CLI, không đổi nội dung).
+- Workflow phát hành từ chối tag không khớp `package.json` hoặc phiên bản đã có trên npm.
+- Không có Docker dùng được thì design HTML tắt (trạng thái renderer `disabled`), phần còn lại chạy bình thường.
+
 ## 12. Kiểm thử bắt buộc
 
 - Chạy package đã đóng gói (không phải từ repo) trên mỗi nền tảng ở mục 10: khởi động nguội, harness
