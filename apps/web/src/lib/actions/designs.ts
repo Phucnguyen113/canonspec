@@ -3,11 +3,12 @@
 import { revalidatePath } from 'next/cache';
 import { unlink } from 'node:fs/promises';
 import { Prisma } from '@/generated/prisma/client';
+import { removeUnusedHtml } from '@/lib/design-ingest/html/unused-source';
 import { authorize } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';
 import { publishScreenChange } from '@/lib/realtime/publish-screen';
 import { assertScreenEditable } from '@/lib/screen-editable';
-import { designHtmlPath, designImagePath } from '@/lib/uploads';
+import { designImagePath } from '@/lib/uploads';
 import { withUsage } from '@/lib/usage/with-usage';
 
 type ActionResult<T> = { success: true; data: T } | { success: false; error: string };
@@ -41,16 +42,8 @@ export const deleteDesign = withUsage('deleteDesign', async (designId: string): 
       console.error(`[deleteDesign] failed to unlink background image for ${designId}:`, err);
     });
     // The HTML file behind an html design is shared by every design made from the same upload
-    // on this screen (uploads/<screenId>/html/<sha256>.html): it goes with the last of them.
-    if (design.source === 'html' && design.sourceHash) {
-      const sourceHash = design.sourceHash;
-      const stillUsed = await prisma.design.count({ where: { screenId: design.screenId, sourceHash } });
-      if (stillUsed === 0) {
-        await unlink(designHtmlPath(design.screenId, sourceHash)).catch((err) => {
-          console.error(`[deleteDesign] failed to unlink HTML source ${sourceHash} of screen ${design.screenId}:`, err);
-        });
-      }
-    }
+    // on this screen and by their revisions: it goes with the last of them.
+    if (design.source === 'html') await removeUnusedHtml(design.screenId, [design.sourceHash]);
 
     revalidatePath('/', 'layout');
     return { success: true, data: { id: designId, unanchoredCount } };

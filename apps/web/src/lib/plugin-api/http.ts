@@ -65,6 +65,7 @@ const FROM_INGEST: Record<IngestErrorCode, PluginErrorCode> = {
   replace_no_match: 'invalid_request',
   replace_duplicate_label: 'invalid_request',
   source_changed: 'pool_changed',
+  invalid: 'invalid_request',
 };
 
 // The plugin UI runs in an iframe whose origin is "null", so no origin list could match it. `*`

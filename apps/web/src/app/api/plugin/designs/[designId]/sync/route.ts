@@ -25,6 +25,7 @@ export const POST = pluginRoute<{ designId: string }>('plugin_sync_design', asyn
 
   const result = await resyncDesignFromFrame({
     actor: { userId: user.id, via: 'ui' },
+    via: 'plugin',
     designId: design.id,
     prepared,
     image: upload.image,

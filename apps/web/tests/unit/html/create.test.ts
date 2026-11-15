@@ -524,6 +524,8 @@ describe('the stored HTML source', () => {
     const first = await createDesignsFromHtml(input, fakeRender());
     const second = await createDesignsFromHtml(input, fakeRender());
     expect(await prisma.design.count({ where: { screenId: screen.id } })).toBe(4);
+    // Revisions referencing the file keep it too (tests/unit/design-revisions); this is about designs.
+    await prisma.designRevision.deleteMany({ where: { screenId: screen.id } });
     expect(await htmlFiles()).toEqual([htmlFile]);
 
     const ids = [...first.designs, ...second.designs].map((d) => d.id);
@@ -542,6 +544,7 @@ describe('the stored HTML source', () => {
     const b = await setup();
     const one = await createDesignsFromHtml({ actor: ui(), target: a.target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: [0] }, fakeRender());
     await createDesignsFromHtml({ actor: ui(), target: b.target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: [0] }, fakeRender());
+    await prisma.designRevision.deleteMany({ where: { screenId: a.screen.id } });
 
     expect(await deleteDesign(one.designs[0].id)).toMatchObject({ success: true });
 

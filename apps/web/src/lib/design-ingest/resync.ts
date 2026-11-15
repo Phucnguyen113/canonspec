@@ -1,10 +1,10 @@
 // Re-sync APPLY: replace a design's pool + background + dims from a frame already in hand, and
-// reconcile every anchored Node against the new pool (packages/shared/reconcile.ts). Moved out of
-// lib/actions/design-resync.ts.
+// reconcile every anchored Node against the new pool (packages/shared/reconcile.ts). A resync
+// that changes the design records its lazy baseline and a 'resynced' revision (design history).
+// Moved out of lib/actions/design-resync.ts.
 import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, rename, unlink, writeFile } from 'node:fs/promises';
-import path from 'node:path';
+import { rename } from 'node:fs/promises';
 import {
   reconcileDesign,
   type FrameHashes,
@@ -12,17 +12,21 @@ import {
   type ReconcilePoolCandidate,
 } from '@screen-spec/shared';
 import { Prisma } from '@/generated/prisma/client';
+import { poolOf, recordOverwriteInTx, settleRevisionImages, stageBaselineImage, stageRevisionImage, type RecordedRevision, type RevisionVia } from '@/lib/design-history/record';
 import { prisma } from '@/lib/prisma';
 import { publishScreenEvent } from '@/lib/realtime/publish';
 import type { ActorRef } from '@/lib/realtime/protocol';
 import { assertScreenEditable } from '@/lib/screen-editable';
-import { uploadsRoot } from '@/lib/uploads';
+import { designImagePath } from '@/lib/uploads';
 import { IngestError } from './errors';
+import { writeFilesThenTransact } from './persist';
 import { candidateRows, type PreparedFrame } from './prepare';
 
 export interface ResyncDesignInput {
   /** Who is resyncing; attributed on the realtime events. */
   actor: ActorRef;
+  /** Recorded on the design's revision; default actor.via (the plugin sync route passes 'plugin'). */
+  via?: RevisionVia;
   designId: string;
   prepared: PreparedFrame;
   image: Buffer;
@@ -59,20 +63,15 @@ export async function resyncDesignFromFrame(input: ResyncDesignInput): Promise<R
   const snapshot = design.figmaSnapshot;
   if (!snapshot) throw new IngestError('not_found', 'This design was not imported from Figma -- nothing to resync.');
 
-  // FILE (tmp) -- written BEFORE the transaction: a transaction failure after this only orphans a
-  // tmp file (cleaned up below); the reverse order risks a committed design whose
-  // width/height/candidates don't match what's on disk.
-  const screenDir = path.join(uploadsRoot(), design.screenId);
-  await mkdir(screenDir, { recursive: true });
-  const tmpPath = path.join(screenDir, `${designId}.${randomUUID()}.tmp.png`);
-  const finalPath = path.join(screenDir, `${designId}.png`);
-  try {
-    await writeFile(tmpPath, image);
-  } catch (err) {
-    // A failed or partial write can still leave the file behind.
-    await unlink(tmpPath).catch(() => {});
-    throw err;
-  }
+  // FILES (tmp) -- written BEFORE the transaction, removed again if it fails: a transaction
+  // failure after this leaves nothing behind; the reverse order risks a committed design whose
+  // width/height/candidates don't match what's on disk. The revision images (the new one, and the
+  // current image as the lazy baseline) are staged with it.
+  const finalPath = designImagePath(design.screenId, designId);
+  const tmpPath = `${finalPath}.${randomUUID()}.tmp.png`;
+  const revisionImage = stageRevisionImage(design.screenId, image);
+  const baseline = await stageBaselineImage(design.screenId, designId);
+  const staged = baseline ? [revisionImage, baseline] : [revisionImage];
 
   const newPool: ReconcilePoolCandidate[] = candidates.map((c) => ({
     figmaNodeId: c.figmaNodeId,
@@ -82,9 +81,9 @@ export async function resyncDesignFromFrame(input: ResyncDesignInput): Promise<R
   }));
 
   const [lockKey1, lockKey2] = advisoryLockKeys(designId);
-  let counts: Omit<ResyncDesignResult, 'candidateCount'>;
+  let outcome: Omit<ResyncDesignResult, 'candidateCount'> & { revisions: RecordedRevision[] };
   try {
-    counts = await prisma.$transaction(async (tx) => {
+    outcome = await writeFilesThenTransact([{ path: tmpPath, data: image }, ...staged], async (tx) => {
       const [{ acquired }] = await tx.$queryRaw<[{ acquired: boolean }]>`
         SELECT pg_try_advisory_xact_lock(${lockKey1}, ${lockKey2}) AS acquired
       `;
@@ -100,6 +99,27 @@ export async function resyncDesignFromFrame(input: ResyncDesignInput): Promise<R
           throw new IngestError('pool_changed', 'This design was updated after the preview -- preview it again.');
         }
       }
+
+      // Before the pool and size are overwritten: a baseline records the pre-resync state.
+      const revisions = await recordOverwriteInTx(
+        tx,
+        {
+          designId,
+          screenId: design.screenId,
+          label: design.label,
+          kind: 'resynced',
+          via: input.via ?? actor.via,
+          actorId: actor.userId,
+          width: prepared.width,
+          height: prepared.height,
+          sourceHash: null,
+          sectionLabel: null,
+          renderWidth: null,
+          pool: poolOf(candidates),
+          image: revisionImage,
+        },
+        baseline,
+      );
 
       const anchoredNodeRows = await tx.node.findMany({
         where: { designId },
@@ -169,13 +189,15 @@ export async function resyncDesignFromFrame(input: ResyncDesignInput): Promise<R
         await publishScreenEvent(tx, { projectId: screen.projectId, screenId: design.screenId, kind: 'nodes.bulk', actor });
       }
 
-      return { bboxUpdated, rematchedToSuggested, stale: staleIds.length, checkedAt };
-    }, { timeout: 20_000 });
+      return { bboxUpdated, rematchedToSuggested, stale: staleIds.length, checkedAt, revisions };
+    });
   } catch (err) {
-    await unlink(tmpPath).catch(() => {});
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw new IngestError('busy', BUSY);
     throw err;
   }
+
+  const { revisions, ...counts } = outcome;
+  await settleRevisionImages(staged, revisions);
 
   // FILE (final) -- rename only after commit. If it fails, the tmp file is the only place the new
   // image bytes exist (the DB already expects them at finalPath), so it is NOT deleted.

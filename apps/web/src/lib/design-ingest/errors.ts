@@ -24,7 +24,9 @@ export type IngestErrorCode =
   | 'rate_limited'
   | 'replace_no_match'
   | 'replace_duplicate_label'
-  | 'source_changed';
+  | 'source_changed'
+  /** A request field out of bounds (e.g. a replace note over 500 characters). */
+  | 'invalid';
 
 export class IngestError extends Error {
   constructor(readonly code: IngestErrorCode, message: string, readonly details?: string[]) {

@@ -4,7 +4,8 @@
 // writeFilesThenTransact removes it on rollback) and renamed into place after commit.
 //
 //   before:  stageRevisionImage / stageBaselineImage -> pass the image to writeFilesThenTransact
-//   in tx:   recordRevisionInTx / ensureBaselineRevisionInTx (null = nothing recorded)
+//   in tx:   recordRevisionInTx / ensureBaselineRevisionInTx (null = nothing recorded), or
+//            recordOverwriteInTx for a change that overwrites an existing design
 //   after:   settleRevisionImages(staged, recorded) -- rename, drop unused tmps, unlink pruned
 import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
@@ -55,6 +56,17 @@ export interface RecordedRevision {
   number: number;
   /** Image files of the revisions pruned in the same transaction: unlinked after commit. */
   prunedImagePaths: string[];
+  /** HTML source hashes the pruned revisions referenced: their files may now be unused. */
+  prunedSourceHashes: string[];
+}
+
+/** What a revision compares by: two states with equal content are one revision. */
+interface RevisionContent {
+  width: number;
+  height: number;
+  imageHash: string;
+  /** Sorted by poolOf. */
+  pool: RevisionPoolElement[];
 }
 
 interface PoolSource {
@@ -112,13 +124,7 @@ export async function recordRevisionInTx(tx: PrismaTx, input: RevisionInput): Pr
     orderBy: { number: 'desc' },
     select: { number: true, width: true, height: true, imageHash: true, pool: true },
   });
-  if (
-    newest &&
-    newest.width === input.width &&
-    newest.height === input.height &&
-    newest.imageHash === image.imageHash &&
-    JSON.stringify(poolOf(newest.pool as unknown as PoolSource[])) === JSON.stringify(pool)
-  ) {
+  if (newest && sameContent({ ...newest, pool: poolOf(newest.pool as unknown as PoolSource[]) }, { ...input, imageHash: image.imageHash, pool })) {
     return null;
   }
   const number = (newest?.number ?? 0) + 1;
@@ -143,7 +149,29 @@ export async function recordRevisionInTx(tx: PrismaTx, input: RevisionInput): Pr
       pool: pool as unknown as Prisma.InputJsonValue,
     },
   });
-  return { revisionId: image.revisionId, number, prunedImagePaths: await pruneInTx(tx, input.designId) };
+  return { revisionId: image.revisionId, number, ...(await pruneInTx(tx, input.designId)) };
+}
+
+/** A change that overwrites an existing design (replace, resync): its lazy baseline (`baseline`,
+ * from stageBaselineImage) then the new revision. Call it BEFORE the transaction overwrites the
+ * design, so the baseline reads the pre-overwrite size and pool. Records nothing when the new
+ * content equals the newest revision -- or, for a design with no revision yet, its current image,
+ * size and pool. Pass the result to settleRevisionImages. */
+export async function recordOverwriteInTx(tx: PrismaTx, input: RevisionInput, baseline: RevisionImage | null): Promise<RecordedRevision[]> {
+  const hasRevision = (await tx.designRevision.findFirst({ where: { designId: input.designId }, select: { id: true } })) !== null;
+  if (!hasRevision && baseline) {
+    const current = await tx.design.findUniqueOrThrow({
+      where: { id: input.designId },
+      select: { width: true, height: true, figmaSnapshot: { select: { candidates: true } } },
+    });
+    const unchanged = sameContent(
+      { width: current.width, height: current.height, imageHash: baseline.imageHash, pool: poolOf(current.figmaSnapshot?.candidates ?? []) },
+      { width: input.width, height: input.height, imageHash: input.image.imageHash, pool: poolOf(input.pool) },
+    );
+    if (unchanged) return [];
+  }
+  const recorded = [await ensureBaselineRevisionInTx(tx, input.designId, hasRevision ? null : baseline), await recordRevisionInTx(tx, input)];
+  return recorded.filter((r): r is RecordedRevision => r !== null);
 }
 
 /** Lazy backfill: a design with no revision gets revision 1 (via 'backfill') from its current
@@ -180,7 +208,7 @@ export async function ensureBaselineRevisionInTx(tx: PrismaTx, designId: string,
       ...(approved ? { pinned: true, pinnedAt: approved.createdAt, pinnedEventId: approved.id } : {}),
     },
   });
-  return { revisionId: image.revisionId, number: 1, prunedImagePaths: [] };
+  return { revisionId: image.revisionId, number: 1, prunedImagePaths: [], prunedSourceHashes: [] };
 }
 
 /** After commit: moves each recorded revision's image into place, removes the tmp of every staged
@@ -205,17 +233,23 @@ export async function settleRevisionImages(staged: readonly RevisionImage[], rec
 }
 
 /** Keeps the DESIGN_REVISION_KEEP newest unpinned revisions (the newest revision, just written,
- * is the first of them) and every pinned one. Returns the pruned revisions' image paths. */
-async function pruneInTx(tx: PrismaTx, designId: string): Promise<string[]> {
+ * is the first of them) and every pinned one. Returns what the pruned revisions leave behind. */
+async function pruneInTx(tx: PrismaTx, designId: string): Promise<Pick<RecordedRevision, 'prunedImagePaths' | 'prunedSourceHashes'>> {
   const unpinned = await tx.designRevision.findMany({
     where: { designId, pinned: false },
     orderBy: { number: 'desc' },
-    select: { id: true, screenId: true },
+    select: { id: true, screenId: true, sourceHash: true },
   });
   const doomed = unpinned.slice(DESIGN_REVISION_KEEP);
-  if (doomed.length === 0) return [];
-  await tx.designRevision.deleteMany({ where: { id: { in: doomed.map((r) => r.id) } } });
-  return doomed.map((r) => designRevisionImagePath(r.screenId, r.id));
+  if (doomed.length > 0) await tx.designRevision.deleteMany({ where: { id: { in: doomed.map((r) => r.id) } } });
+  return {
+    prunedImagePaths: doomed.map((r) => designRevisionImagePath(r.screenId, r.id)),
+    prunedSourceHashes: [...new Set(doomed.flatMap((r) => (r.sourceHash ? [r.sourceHash] : [])))],
+  };
+}
+
+function sameContent(a: RevisionContent, b: RevisionContent): boolean {
+  return a.width === b.width && a.height === b.height && a.imageHash === b.imageHash && JSON.stringify(a.pool) === JSON.stringify(b.pool);
 }
 
 function sha256(bytes: Buffer): string {

@@ -54,6 +54,7 @@ const STATUS: Record<IngestErrorCode, number> = {
   replace_no_match: 422,
   replace_duplicate_label: 422,
   source_changed: 409,
+  invalid: 422,
 };
 
 export function jsonError(status: number, body: Record<string, unknown>, headers?: Record<string, string>): Response {

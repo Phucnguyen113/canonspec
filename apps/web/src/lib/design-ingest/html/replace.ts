@@ -4,14 +4,16 @@
 // (reconcileHtmlDesign); items named by data-spec-id that nothing anchors yet are auto-anchored.
 // Sections matching nothing become new designs. All or nothing.
 //
-//   width -> screen pre-check -> match (refuse before render) -> render -> files (tmp PNGs,
-//   new PNGs, new HTML) -> one transaction (screen lock, design locks, plan, writes) -> rename
-//   tmp PNGs -> remove HTML files no design uses any more
+//   width, note -> screen pre-check -> match (refuse before render) -> render -> files (tmp PNGs,
+//   new PNGs, new HTML, revision PNGs) -> one transaction (screen lock, design locks, plan,
+//   revisions, writes) -> rename tmp PNGs -> remove HTML files nothing references any more
 //
-// A dry run does the same reads and planning without the locks and writes nothing.
+// Every replaced design that changed gets a 'replaced' revision (after its lazy baseline); a
+// created one its 'created' revision. A dry run does the same reads and planning without the
+// locks and writes nothing.
 import 'server-only';
 import { randomUUID } from 'node:crypto';
-import { rename, unlink } from 'node:fs/promises';
+import { rename } from 'node:fs/promises';
 import {
   isPositionalHtmlId,
   planAutoAnchor,
@@ -23,7 +25,15 @@ import {
 } from '@screen-spec/shared';
 import type { Prisma } from '@/generated/prisma/client';
 import { screenFingerprint, type PrismaClientOrTx } from '@/lib/agent-spec/build-input';
-import { settleRevisionImages, stageRevisionImage, type RecordedRevision, type RevisionImage } from '@/lib/design-history/record';
+import {
+  poolOf,
+  recordOverwriteInTx,
+  settleRevisionImages,
+  stageBaselineImage,
+  stageRevisionImage,
+  type RecordedRevision,
+  type RevisionImage,
+} from '@/lib/design-history/record';
 import { prisma, type PrismaTx } from '@/lib/prisma';
 import { publishScreenEvent } from '@/lib/realtime/publish';
 import type { ActorRef } from '@/lib/realtime/protocol';
@@ -37,6 +47,7 @@ import { autoAnchorInTx, type AutoAnchorResult } from './auto-anchor';
 import { assertHtmlWidth, renderHtmlForScreen, type CreateHtmlDesignsInput, type PreparedDesign } from './create';
 import type { renderHtmlSections } from './render';
 import { matchSectionsToDesigns, type SectionMatch } from './replace-match';
+import { removeUnusedHtml } from './unused-source';
 
 export interface ReplaceHtmlDesignsInput extends Omit<CreateHtmlDesignsInput, 'target'> {
   screenId: string;
@@ -46,7 +57,11 @@ export interface ReplaceHtmlDesignsInput extends Omit<CreateHtmlDesignsInput, 't
   map?: Record<string, string>;
   /** Plan and render only: nothing is written. */
   dryRun?: boolean;
+  /** Stored on each replaced design's revision: trimmed, empty = none, at most NOTE_MAX characters. */
+  note?: string;
 }
+
+export const NOTE_MAX = 500;
 
 export interface DesignReconcile {
   designId: string;
@@ -90,6 +105,7 @@ const BUSY = 'One of these designs is being replaced or resynced right now. Try 
 
 export async function replaceDesignsFromHtml(input: ReplaceHtmlDesignsInput, deps: Deps = {}): Promise<ReplaceHtmlDesignsResult> {
   assertHtmlWidth(input.width);
+  const note = noteOf(input.note);
   // Refuses an approved screen before any render; the transaction checks again.
   const { screenId } = await resolveTarget({ kind: 'existing', screenId: input.screenId });
   const existing = await designsOf(prisma, screenId);
@@ -124,8 +140,11 @@ export async function replaceDesignsFromHtml(input: ReplaceHtmlDesignsInput, dep
   // A failed transaction removes every file written here.
   const tmpPaths = new Map<string, string>();
   const files: StagedFile[] = [{ path: designHtmlPath(screenId, sourceHash), data: input.html, shared: true }];
-  // Created designs' 'created' revisions (by prepared design id).
+  // Created designs' 'created' revisions (by prepared design id); replaced designs' 'replaced'
+  // revisions and lazy baselines (by design id; a baseline copies the current image, so it is
+  // staged before the new image is renamed over it).
   const revisionImages = new Map<string, RevisionImage>();
+  const overwrites = new Map<string, { image: RevisionImage; baseline: RevisionImage | null }>();
   for (const { sectionAt, designId } of expected.pairs) {
     const d = designs[sectionAt];
     if (designId === null) {
@@ -137,6 +156,9 @@ export async function replaceDesignsFromHtml(input: ReplaceHtmlDesignsInput, dep
       const tmp = `${designImagePath(screenId, designId)}.${randomUUID()}.tmp.png`;
       tmpPaths.set(designId, tmp);
       files.push({ path: tmp, data: d.png });
+      const staged = { image: stageRevisionImage(screenId, d.png), baseline: await stageBaselineImage(screenId, designId) };
+      overwrites.set(designId, staged);
+      files.push(staged.image, ...(staged.baseline ? [staged.baseline] : []));
     }
   }
 
@@ -144,7 +166,10 @@ export async function replaceDesignsFromHtml(input: ReplaceHtmlDesignsInput, dep
     await assertScreenEditable(tx, screenId);
     const { projectId } = await tx.screen.findUniqueOrThrow({ where: { id: screenId }, select: { projectId: true } });
     const plan = await planReplace(tx, { ...options, lock: (ids) => lockDesigns(tx, ids) });
-    const { changed: nodesChanged, revisions } = await applyPlan(tx, screenId, plan, sourceHash, { actor: input.actor, images: revisionImages });
+    // Before applyPlan overwrites them: a baseline records the pre-replace state.
+    const overwritten = await recordReplacedInTx(tx, screenId, plan, sourceHash, { actor: input.actor, note, images: overwrites });
+    const { changed: nodesChanged, revisions: created } = await applyPlan(tx, screenId, plan, sourceHash, { actor: input.actor, images: revisionImages });
+    const revisions = [...overwritten, ...created];
     const anchoring = await autoAnchorInTx(tx, screenId, plan.autoDesigns, plan.requestedIds, plan.skipNodeIds);
     // Last in the transaction: listeners hear of the change only if it commits.
     await publishScreenEvent(tx, { projectId, screenId, kind: 'design.changed', actor: input.actor });
@@ -154,7 +179,8 @@ export async function replaceDesignsFromHtml(input: ReplaceHtmlDesignsInput, dep
     const newFingerprint = await screenFingerprint(screenId, tx, { record: true });
     return { plan, anchoring, newFingerprint, revisions };
   });
-  await settleRevisionImages([...revisionImages.values()], revisions);
+  const stagedRevisionImages = [...revisionImages.values(), ...[...overwrites.values()].flatMap((o) => (o.baseline ? [o.image, o.baseline] : [o.image]))];
+  await settleRevisionImages(stagedRevisionImages, revisions);
 
   // After commit. A failed rename leaves the tmp file as the only copy of the new image (the DB
   // already describes it), so it is not deleted.
@@ -168,7 +194,8 @@ export async function replaceDesignsFromHtml(input: ReplaceHtmlDesignsInput, dep
       console.error(`[html-replace] swapping in the new image of design ${designId} failed`, err);
     }
   }
-  await removeUnusedHtml(screenId, plan.entries.map((e) => e.row?.sourceHash ?? null), sourceHash);
+  // The replaced designs' old files, and those of revisions pruned just now.
+  await removeUnusedHtml(screenId, [...plan.entries.map((e) => e.row?.sourceHash ?? null), ...revisions.flatMap((r) => r?.prunedSourceHashes ?? [])]);
   if (swapFailed) throw new IngestError('image_swap_failed', 'The designs were replaced, but swapping in a new image failed.');
 
   return resultOf(plan, anchoring, newFingerprint, warnings);
@@ -379,6 +406,46 @@ async function lockDesigns(tx: PrismaTx, designIds: string[]): Promise<void> {
 
 // ---- writing ----
 
+function noteOf(note: string | undefined): string | null {
+  const trimmed = note?.trim() ?? '';
+  if (trimmed.length > NOTE_MAX) throw new IngestError('invalid', `The note is ${trimmed.length} characters long; keep it to ${NOTE_MAX}.`);
+  return trimmed === '' ? null : trimmed;
+}
+
+/** Each replaced design's lazy baseline and 'replaced' revision (images by design id). Runs before
+ * applyPlan, while the design rows still hold the pre-replace size and pool. */
+async function recordReplacedInTx(
+  tx: PrismaTx,
+  screenId: string,
+  plan: ReplacePlan,
+  sourceHash: string,
+  opts: { actor: ActorRef; note: string | null; images: Map<string, { image: RevisionImage; baseline: RevisionImage | null }> },
+): Promise<RecordedRevision[]> {
+  const recorded: RecordedRevision[] = [];
+  for (const { prepared, row } of plan.entries) {
+    if (!row) continue;
+    const { image, baseline } = opts.images.get(row.id)!;
+    const input = {
+      designId: row.id,
+      screenId,
+      label: row.label,
+      kind: 'replaced' as const,
+      via: opts.actor.via,
+      actorId: opts.actor.userId,
+      width: prepared.width,
+      height: prepared.height,
+      sourceHash,
+      sectionLabel: prepared.sectionLabel,
+      renderWidth: prepared.renderWidth,
+      note: opts.note,
+      pool: poolOf(prepared.candidates),
+      image,
+    };
+    recorded.push(...(await recordOverwriteInTx(tx, input, baseline)));
+  }
+  return recorded;
+}
+
 /** Pools first, then anchors (a node may move onto a candidate another node is leaving), then
  * the created designs (each with its 'created' revision, image from `created.images` by prepared
  * id). Fills in autoDesigns' snapshot ids. `changed`: an anchor changed. */
@@ -476,17 +543,6 @@ async function applyPlan(
     }
   }
   return { changed, revisions };
-}
-
-/** An HTML file goes with the last design of the screen that uses it (as in deleteDesign). */
-async function removeUnusedHtml(screenId: string, oldHashes: (string | null)[], current: string): Promise<void> {
-  for (const hash of new Set(oldHashes)) {
-    if (hash === null || hash === current) continue;
-    if ((await prisma.design.count({ where: { screenId, sourceHash: hash } })) > 0) continue;
-    await unlink(designHtmlPath(screenId, hash)).catch((err) => {
-      console.error(`[html-replace] failed to unlink HTML source ${hash} of screen ${screenId}:`, err);
-    });
-  }
 }
 
 function resultOf(plan: ReplacePlan, anchoring: AutoAnchorResult, newFingerprint: string | null, warnings: string[]): ReplaceHtmlDesignsResult {

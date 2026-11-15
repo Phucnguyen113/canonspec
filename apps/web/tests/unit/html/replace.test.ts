@@ -525,7 +525,7 @@ describe('replaceDesignsFromHtml', () => {
   });
 
   describe('the stored HTML source', () => {
-    it('old html file removed when unused', async () => {
+    it('old html file removed when no design or revision uses it', async () => {
       const { screen } = await setup();
       const v1 = file(['Home', 'Cart']);
       await create(screen.id, v1, {});
@@ -538,7 +538,9 @@ describe('replaceDesignsFromHtml', () => {
 
       const v3 = file(['Home', 'Cart'], 'v3');
       await replace(screen.id, v3, {});
-      expect(await htmlFiles()).toEqual([`html/${sha256(v3)}.html`]);
+      // v2 goes. v1 stays: the designs' 'created' revisions reference it (the renders are the same,
+      // so the replaces recorded no revision referencing v2 or v3).
+      expect(await htmlFiles()).toEqual([`html/${sha256(v1)}.html`, `html/${sha256(v3)}.html`].sort());
     });
   });
 
