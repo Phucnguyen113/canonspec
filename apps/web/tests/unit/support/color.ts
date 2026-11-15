@@ -83,3 +83,33 @@ export function hue(color: string): number {
   const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
   return (h * 60 + 360) % 360;
 }
+
+/** True when `value` is a colour this module can parse (#rrggbb, rgb(), rgba()) or `transparent`. */
+export function isColor(value: string): boolean {
+  if (norm(value) === 'transparent') return true;
+  try {
+    parse(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The two arguments of every `light-dark(...)` call inside `value`, nested parentheses respected. */
+export function lightDarkArgs(value: string): [string, string][] {
+  const out: [string, string][] = [];
+  let from = 0;
+  for (;;) {
+    const start = value.indexOf('light-dark(', from);
+    if (start < 0) return out;
+    let depth = 0;
+    let end = start + 'light-dark('.length - 1;
+    for (; end < value.length; end++) {
+      if (value[end] === '(') depth++;
+      else if (value[end] === ')' && --depth === 0) break;
+    }
+    const [a, b] = splitTopLevel(value.slice(start + 'light-dark('.length, end));
+    out.push([a.trim(), b.trim()]);
+    from = end + 1;
+  }
+}

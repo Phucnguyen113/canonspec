@@ -46,15 +46,27 @@ describe('navigateWithTransition', () => {
     expect(await settled(started[0])).toBe(true);
   });
 
-  it('gives up waiting after 1000 ms so a stalled route never freezes the page', async () => {
+  // The browser stops rendering while it waits, so the cap is how long a slow route can freeze
+  // the page before it simply appears without the crossfade.
+  it('gives up waiting after 500 ms so a slow route never freezes the page for long', async () => {
     vi.useFakeTimers();
     const { doc, started } = fakeDoc();
     navigateWithTransition(vi.fn(), { doc, reducedMotion: false });
     let done = false;
     void started[0].then(() => (done = true));
-    await vi.advanceTimersByTimeAsync(999);
+    await vi.advanceTimersByTimeAsync(499);
     expect(done).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(done).toBe(true);
+  });
+
+  // Clicking the tab you are already on never changes the pathname, so the route signal would
+  // never come and the page would sit frozen for the whole wait.
+  it('navigates directly when the target is the current page', () => {
+    const { doc } = fakeDoc();
+    const navigate = vi.fn();
+    navigateWithTransition(navigate, { doc, reducedMotion: false, samePage: true });
+    expect(navigate).toHaveBeenCalledOnce();
+    expect(doc.startViewTransition).not.toHaveBeenCalled();
   });
 });

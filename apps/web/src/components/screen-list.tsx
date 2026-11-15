@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { specLanguageLabel, type ScreenCompletenessCounts } from '@screen-spec/shared';
 import { Link, useRouter } from '@/i18n/navigation';
@@ -21,7 +21,7 @@ import { Popover } from '@/components/ui/popover';
 import { RowMenu } from '@/components/ui/row-menu';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { ScreenPresence } from '@/components/realtime/screen-presence';
-import { entranceFor } from '@/lib/motion';
+import { ENTRANCE_SETTLE_MS, entranceFor } from '@/lib/motion';
 
 // scaleX rather than `width`: animating width relayouts the row every frame. The rounding
 // and clipping stay on the parent, so scaling the child cannot distort the corners. Must
@@ -83,8 +83,15 @@ export function ScreenList({ projectId, rows, canEdit }: { projectId: string; ro
   const ts = useTranslations('ScreenStatus');
   const tabsT = useTranslations('ScreenTabs');
   const router = useRouter();
-  // Rows present on first render get the entrance; rows a realtime refresh adds later do not.
-  const [initialIds] = useState(() => new Set(rows.map((row) => row.id)));
+  // The entrance belongs to the first render only (lib/motion.ts entranceFor): each row keeps the
+  // index it had then, and after ENTRANCE_SETTLE_MS nothing animates, whatever search, sort or a
+  // realtime refresh does to the list.
+  const [firstRender] = useState(() => new Map(rows.map((row, i) => [row.id, i])));
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(true), ENTRANCE_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, []);
   const [filter, setFilter] = useState<ScreenFilterState>(EMPTY_FILTER);
   // Union with whatever is currently selected: `rows` refreshes after any bulk action, so the
   // last `review` screen becoming `approved` would otherwise remove the `review` chip while
@@ -215,10 +222,10 @@ export function ScreenList({ projectId, rows, canEdit }: { projectId: string; ro
         <p className="empty-state">{t('filterNoResults')}</p>
       ) : (
         <ul className="list">
-          {visible.map((row, index) => {
+          {visible.map((row) => {
             const base = `/projects/${projectId}/screens/${row.id}`;
             const links = screenRowLinks({ projectId, screenId: row.id, canEdit, designCount: row.designCount, nodeCount: row.nodeCount });
-            const entrance = entranceFor(row.id, index, initialIds);
+            const entrance = entranceFor(row.id, firstRender, settled);
             return (
               <li
                 key={row.id}

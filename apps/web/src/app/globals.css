@@ -19,7 +19,7 @@
 @theme {
   /* Type — set by next/font in the locale layout; fallbacks cover ja glyphs. */
   --font-sans: var(--font-sans-base), ui-sans-serif, system-ui, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
-  --font-mono: var(--font-mono-base), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-mono: var(--font-mono-base), ui-monospace, SFMono-Regular, Menlo, "Hiragino Kaku Gothic ProN", "Noto Sans JP", monospace;
   /* Headings. Falls through to the body chain, so ja headings use the same Japanese faces as
      the text under them instead of a mismatched system default. */
   --font-display: var(--font-display-base), var(--font-sans);
@@ -94,8 +94,11 @@
     0 12px 32px -12px light-dark(rgba(17, 17, 26, 0.22), rgba(0, 0, 0, 0.6));
 
   /* The one place the accent glows: the primary action and progress. In dark it is a halo;
-     on a light page a halo reads as a smudge, so the light side is a soft tinted drop instead. */
-  --shadow-glow: light-dark(0 6px 16px -8px rgba(4, 120, 87, 0.5), 0 0 18px -4px rgba(16, 185, 129, 0.65));
+     on a light page a halo reads as a smudge, so the light side is a soft tinted drop instead.
+     Two shadows, each switched off on one side by a transparent colour: light-dark() takes
+     colours only, and a whole shadow list inside it makes box-shadow compute to none. */
+  --shadow-glow: 0 6px 16px -8px light-dark(rgba(4, 120, 87, 0.5), transparent),
+    0 0 18px -4px light-dark(transparent, rgba(16, 185, 129, 0.65));
 }
 
 @layer base {

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { contrast, hue, over, readTokens } from './support/color';
+import { contrast, hue, isColor, lightDarkArgs, over, readTokens } from './support/color';
 
 // The colour contract of docs/design-system.md, measured instead of trusted: every pair that
 // carries text clears its floor in BOTH themes, the three text tiers stay ordered, and nothing
@@ -52,6 +52,25 @@ describe('colour tokens', () => {
       });
     });
   }
+
+  // light-dark() takes colours only. Wrapping whole shadow lists in it makes the declaration
+  // invalid at computed-value time, and box-shadow silently falls back to none.
+  it('every light-dark() in a shadow token takes colours only', () => {
+    const shadows = [...globalsCss.matchAll(/--shadow-[a-z-]+\s*:\s*([^;]+);/g)].map((m) => m[1]);
+    expect(shadows.length).toBeGreaterThan(0);
+    const bad = shadows.flatMap((v) => lightDarkArgs(v).flat().filter((arg) => !isColor(arg)));
+    expect(bad).toEqual([]);
+  });
+
+  // Tags and eyebrows are mono; without Japanese faces in the chain a ja label falls to the
+  // system's monospace CJK font (MS Gothic, Osaka-Mono) next to Hiragino / Noto body text.
+  it('every font stack carries the Japanese faces before its generic family', () => {
+    for (const name of ['sans', 'mono']) {
+      const stack = new RegExp(`--font-${name}:([^;]+);`).exec(globalsCss)?.[1] ?? '';
+      expect(stack, name).toContain('"Hiragino Kaku Gothic ProN"');
+      expect(stack, name).toContain('"Noto Sans JP"');
+    }
+  });
 
   it('the dark canvas is zinc-950', () => {
     expect(t.canvas.dark).toBe('#09090b');

@@ -1,7 +1,7 @@
 'use client';
 
 import type { ComponentProps } from 'react';
-import { Link, useRouter } from '@/i18n/navigation';
+import { Link, usePathname, useRouter } from '@/i18n/navigation';
 import { navigateWithTransition } from '@/lib/view-transition';
 
 /**
@@ -11,13 +11,14 @@ import { navigateWithTransition } from '@/lib/view-transition';
  */
 export function ScreenTabLink({ href, ...props }: Omit<ComponentProps<typeof Link>, 'href'> & { href: string }) {
   const router = useRouter();
+  const pathname = usePathname();
   return (
     <Link
       {...props}
       href={href}
       onNavigate={(event) => {
         event.preventDefault();
-        navigateWithTransition(() => router.push(href));
+        navigateWithTransition(() => router.push(href), { samePage: href === pathname });
       }}
     />
   );

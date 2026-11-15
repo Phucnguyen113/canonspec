@@ -37,11 +37,18 @@ export function rafThrottle<A extends unknown[]>(
   };
 }
 
+/** How long after mount a live list keeps its entrance classes (the last stagger plus the run). */
+export const ENTRANCE_SETTLE_MS = 1000;
+
 /**
- * `entranceStyle` for a row of a live list, gated on the row having been there on first render
- * (`initialIds`, captured once with `useState(() => new Set(...))`). A row that a realtime
- * refresh adds later just appears: the entrance is for the page arriving, not for every update.
+ * `entranceStyle` for a row of a live list (search, sort, realtime). The entrance is for the
+ * page arriving, not for every update, so it keys off the index the row had on the FIRST render
+ * (`firstRender`, captured once with `useState`), never its current position -- otherwise a
+ * search that moves row 14 to row 3 would re-add the class and blur a mounted row in again.
+ * A row added after mount is not in `firstRender`; once `settled` (ENTRANCE_SETTLE_MS after
+ * mount) no row animates, so rows a filter brings back just appear.
  */
-export function entranceFor(id: string, index: number, initialIds: ReadonlySet<string>) {
-  return initialIds.has(id) ? entranceStyle(index) : null;
+export function entranceFor(id: string, firstRender: ReadonlyMap<string, number>, settled: boolean) {
+  const index = firstRender.get(id);
+  return settled || index === undefined ? null : entranceStyle(index);
 }
