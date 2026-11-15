@@ -1384,8 +1384,8 @@ export function AuthoringBoard({
       <li
         key={it.id}
         data-item-id={it.id}
-        // Two fixed tiers at any panel width: code + name and the row's actions on the first
-        // line, every tag on the second (wrapping only within it). Before, the tags shared the
+        // Two fixed tiers at any panel width: code + name and the ⋯ menu on the first line; every
+        // tag, then the row's work buttons, on the second (wrapping only within it). Before, the tags shared the
         // name's line and wrapped wherever they ran out of room, so neighbouring rows broke at
         // different points.
         className={`grid ${hasCheckbox ? 'grid-cols-[auto_minmax(0,1fr)_auto]' : 'grid-cols-[minmax(0,1fr)_auto]'} items-center gap-x-2 gap-y-1 px-2 py-1.5 transition-colors duration-150 ${
@@ -1417,17 +1417,6 @@ export function AuthoringBoard({
           </span>
         </button>
         <div data-testid="item-row-actions" className="flex shrink-0 items-center gap-1">
-          {agentConfirmed && canMutate && design && (
-            <button
-              type="button"
-              disabled={scopeBusy}
-              onClick={() => void acknowledgeAgent([it.id])}
-              className="btn btn-sm btn-outline shrink-0"
-            >
-              {labels.acknowledgeButton}
-            </button>
-          )}
-          {extraActions}
           {/* Behind the row menu and a confirmation: a red Delete on every one of 40-odd rows was
               both the loudest thing in the list and one stray click from losing a written spec. */}
           {canMutate && (
@@ -1491,6 +1480,24 @@ export function AuthoringBoard({
             </Link>
           )}
           <PresenceDots presence={presence} tone="list" someone={realtimeT('someone')} />
+          {/* The row's work buttons sit at the end of tier 2, not beside the name: two of them
+              (Confirm + Re-anchor) need ~190px, which a 300px pane cannot spare on the name's
+              line without drawing the name under them. Here they wrap instead. */}
+          {((agentConfirmed && canMutate && design) || extraActions) && (
+            <div data-testid="item-row-work" onClick={(e) => e.stopPropagation()} className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1">
+              {agentConfirmed && canMutate && design && (
+                <button
+                  type="button"
+                  disabled={scopeBusy}
+                  onClick={() => void acknowledgeAgent([it.id])}
+                  className="btn btn-sm btn-outline shrink-0"
+                >
+                  {labels.acknowledgeButton}
+                </button>
+              )}
+              {extraActions}
+            </div>
+          )}
         </div>
         {agentNoteOpen && (
           <div className="col-span-full rounded-xs bg-surface-2 px-2 py-1.5 text-xs" data-testid="agent-review-note">
