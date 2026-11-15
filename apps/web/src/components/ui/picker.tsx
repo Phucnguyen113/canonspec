@@ -92,9 +92,11 @@ export function Picker({
                 } else if (e.key === 'ArrowUp') {
                   e.preventDefault();
                   setActive((i) => Math.max(i - 1, 0));
-                } else if (e.key === 'Enter' && filtered[active]) {
+                } else if (e.key === 'Enter') {
+                  // Always swallowed: the panel renders inline, so inside a <form> an Enter with
+                  // no match would otherwise submit that form (the create-project form does).
                   e.preventDefault();
-                  pick(filtered[active].id);
+                  if (filtered[active]) pick(filtered[active].id);
                 }
               }}
             />
