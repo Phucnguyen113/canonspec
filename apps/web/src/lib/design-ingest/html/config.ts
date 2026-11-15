@@ -3,7 +3,7 @@
 //   HTML_DESIGN_ALLOWED_HOSTS      comma-separated hosts a design may load over https (exact match)
 //   RENDERER_WS_URL                Playwright server in the renderer container
 //   HTML_DESIGN_RENDER_TIMEOUT_MS  budget for one whole render pass
-//   RENDERER_STATUS_FILE           packaged CLI only: file holding downloading | ready | failed
+//   RENDERER_STATUS_FILE           packaged CLI only: file holding downloading | ready | failed | disabled
 import { readFileSync } from 'node:fs';
 import { HOST } from './csp';
 import { HTML_RENDER_TIMEOUT_MS } from './limits';
@@ -65,7 +65,9 @@ function timeoutMs(raw: string | undefined): number {
 export const RENDERER_DOWNLOADING_MESSAGE = 'The design renderer is still downloading (first run). Try again in a few minutes.';
 export const RENDERER_FAILED_MESSAGE = 'The design renderer could not be downloaded or started. Run "screen-spec logs" to see why; it retries on the next start.';
 
-export type RendererStatus = 'downloading' | 'ready' | 'failed';
+export const RENDERER_DISABLED_MESSAGE = 'HTML designs are turned off on this server: it has no isolated renderer (Docker). Ask the person who runs the server to install Docker.';
+
+export type RendererStatus = 'downloading' | 'ready' | 'failed' | 'disabled';
 
 /** The packaged CLI's renderer download state (first word of the status file); null when the env
  * is unset, the file is unreadable or holds anything else. */
@@ -73,7 +75,7 @@ export function readRendererStatus(file: string | undefined = process.env.RENDER
   if (!file?.trim()) return null;
   try {
     const word = readFileSync(file, 'utf8').trim().split(/\s+/)[0];
-    return word === 'downloading' || word === 'ready' || word === 'failed' ? word : null;
+    return word === 'downloading' || word === 'ready' || word === 'failed' || word === 'disabled' ? word : null;
   } catch {
     return null;
   }

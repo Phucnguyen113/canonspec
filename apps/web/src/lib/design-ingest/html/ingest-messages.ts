@@ -3,7 +3,7 @@
 // the server log only. Shared by the web routes (web-route.ts) and the MCP tool.
 import 'server-only';
 import type { IngestError, IngestErrorCode } from '../errors';
-import { RENDERER_DOWNLOADING_MESSAGE, RENDERER_FAILED_MESSAGE } from './config';
+import { RENDERER_DISABLED_MESSAGE, RENDERER_DOWNLOADING_MESSAGE, RENDERER_FAILED_MESSAGE } from './config';
 
 const RENDERER_MESSAGES: Partial<Record<IngestErrorCode, string>> = {
   renderer_unavailable: 'The design renderer is unavailable. Try again later.',
@@ -12,11 +12,12 @@ const RENDERER_MESSAGES: Partial<Record<IngestErrorCode, string>> = {
 };
 
 /** The packaged CLI's renderer download state, when that is why the renderer cannot be reached:
- * these two sentences carry no internals, so they are shown as they are. */
-export function rendererDownloadReason(error: IngestError): 'downloading' | 'failed' | null {
+ * these sentences carry no internals, so they are shown as they are. */
+export function rendererDownloadReason(error: IngestError): 'downloading' | 'failed' | 'disabled' | null {
   if (error.code !== 'renderer_unavailable') return null;
   if (error.message === RENDERER_DOWNLOADING_MESSAGE) return 'downloading';
   if (error.message === RENDERER_FAILED_MESSAGE) return 'failed';
+  if (error.message === RENDERER_DISABLED_MESSAGE) return 'disabled';
   return null;
 }
 

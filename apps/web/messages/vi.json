@@ -1276,6 +1276,7 @@
       "errorRendererBusy": "Bộ render thiết kế đang bận. Thử lại sau giây lát.",
       "errorRendererDownloading": "Bộ render thiết kế vẫn đang được tải về (lần chạy đầu tiên). Hãy thử lại sau vài phút.",
       "errorRendererFailed": "Không tải hoặc khởi động được bộ render thiết kế. Chạy \"screen-spec logs\" để xem lý do; ứng dụng sẽ thử tải lại ở lần khởi động tiếp theo.",
+      "errorRendererDisabled": "Design HTML đang tắt trên server này vì chưa có renderer cách ly (Docker). Hãy nhờ người quản lý server cài Docker.",
       "errorTooLarge": "File quá lớn.",
       "errorGeneric": "Đã xảy ra lỗi. Hãy thử lại."
     }

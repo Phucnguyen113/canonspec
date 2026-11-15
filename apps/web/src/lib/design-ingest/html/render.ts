@@ -38,7 +38,7 @@ import { chromium, type Browser, type BrowserContext, type CDPSession, type Page
 import type { HtmlRawElement, HtmlRect } from '@screen-spec/shared';
 import { IngestError } from '../errors';
 import { COLLECTOR_SOURCE, type CollectInput } from './collect';
-import { htmlDesignConfig, readRendererStatus, RENDERER_DOWNLOADING_MESSAGE, RENDERER_FAILED_MESSAGE } from './config';
+import { htmlDesignConfig, readRendererStatus, RENDERER_DISABLED_MESSAGE, RENDERER_DOWNLOADING_MESSAGE, RENDERER_FAILED_MESSAGE } from './config';
 import { buildCsp, injectCsp } from './csp';
 import { FetchRefused, fetchAllowed } from './fetch-allowed';
 import { FetchBudget } from './fetch-budget';
@@ -65,6 +65,8 @@ function rendererUnavailableMessage(): string {
       return RENDERER_DOWNLOADING_MESSAGE;
     case 'failed':
       return RENDERER_FAILED_MESSAGE;
+    case 'disabled':
+      return RENDERER_DISABLED_MESSAGE;
     default:
       return 'The design renderer is not available. Try again later.';
   }
@@ -117,6 +119,8 @@ export async function renderHtmlSections(
   sections: readonly RenderSectionRequest[],
   opts: Partial<RenderOptions> = {},
 ): Promise<RenderedSection[]> {
+  // A team server without Docker has nothing to connect to: refuse before queueing or connecting.
+  if (readRendererStatus() === 'disabled') throw new IngestError('renderer_unavailable', RENDERER_DISABLED_MESSAGE);
   const config = htmlDesignConfig();
   const options: RenderOptions = {
     allowedHosts: opts.allowedHosts ?? config.allowedHosts,

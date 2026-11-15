@@ -1276,6 +1276,7 @@
       "errorRendererBusy": "デザインのレンダラーが混み合っています。少し待ってからお試しください。",
       "errorRendererDownloading": "デザインのレンダラーをダウンロード中です（初回のみ）。数分後にもう一度お試しください。",
       "errorRendererFailed": "デザインのレンダラーをダウンロードまたは起動できませんでした。\"screen-spec logs\" で原因を確認してください。次回の起動時に再試行されます。",
+      "errorRendererDisabled": "このサーバーには分離されたレンダラー（Docker）がないため、HTML デザインは無効です。サーバー管理者に Docker のインストールを依頼してください。",
       "errorTooLarge": "ファイルが大きすぎます。",
       "errorGeneric": "問題が発生しました。もう一度お試しください。"
     }

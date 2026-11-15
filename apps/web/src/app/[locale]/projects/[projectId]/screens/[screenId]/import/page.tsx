@@ -60,6 +60,7 @@ export default async function ImportScreenPage({ params }: Props) {
     errorRendererBusy: sourceT('errors.errorRendererBusy'),
     errorRendererDownloading: sourceT('errors.errorRendererDownloading'),
     errorRendererFailed: sourceT('errors.errorRendererFailed'),
+    errorRendererDisabled: sourceT('errors.errorRendererDisabled'),
     errorTooLarge: sourceT('errors.errorTooLarge'),
     errorGeneric: sourceT('errors.errorGeneric'),
   };

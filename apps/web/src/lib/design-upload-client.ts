@@ -7,6 +7,7 @@ export type UploadLabels = {
   errorRendererBusy: string;
   errorRendererDownloading: string;
   errorRendererFailed: string;
+  errorRendererDisabled: string;
   errorTooLarge: string;
   errorGeneric: string;
 };
@@ -39,6 +40,7 @@ export function uploadErrorText(res: UploadResponse, labels: UploadLabels, forma
   }
   if (res.status === 503 && res.body?.rendererReason === 'downloading') return labels.errorRendererDownloading;
   if (res.status === 503 && res.body?.rendererReason === 'failed') return labels.errorRendererFailed;
+  if (res.status === 503 && res.body?.rendererReason === 'disabled') return labels.errorRendererDisabled;
   if (res.status === 503) return code === 'renderer_busy' ? labels.errorRendererBusy : labels.errorRendererUnavailable;
   if (res.status === 422 && typeof res.body?.message === 'string') return res.body.message;
   if (typeof res.body?.message === 'string' && res.status !== 500 && res.status !== 0) return res.body.message;
