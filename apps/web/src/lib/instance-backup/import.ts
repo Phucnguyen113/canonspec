@@ -19,7 +19,7 @@ import {
 } from './db-checks';
 import { BackupError, step } from './errors';
 import { installUploads, isEmptyDir, listImageFiles, missingDesignImages, moveAside, verifyImages } from './images';
-import { diffRowCounts, findUnknownMigrations, parseManifest, type Manifest } from './manifest';
+import { diffRowCounts, findUnknownMigrations, parseManifest, type ManifestV1 } from './manifest';
 import { assertDumpReadable, assertPgToolVersion, parseDatabaseUrl, runPgRestore, type PgTarget } from './pg-tools';
 
 const execFileAsync = promisify(execFile);
@@ -44,17 +44,23 @@ export const POST_IMPORT_CHECKLIST: string[] = [
   '`pnpm build` (nếu chưa) rồi `sudo systemctl start screen-spec`.',
 ];
 
-async function readManifest(dir: string): Promise<Manifest> {
+async function readManifest(dir: string): Promise<ManifestV1> {
   let json: string;
   try {
     json = await fs.readFile(path.join(dir, 'manifest.json'), 'utf8');
   } catch {
     throw new BackupError('The archive has no manifest.json: it is not a Screen-Spec backup.');
   }
-  return parseManifest(json);
+  const manifest = parseManifest(json);
+  if (manifest.formatVersion !== 1) {
+    throw new BackupError(
+      `This import reads backup formatVersion 1 only; the archive is version ${manifest.formatVersion}. Use a matching Screen-Spec release to import it.`,
+    );
+  }
+  return manifest;
 }
 
-async function verifyDump(dir: string, expected: Manifest['dbDump']): Promise<void> {
+async function verifyDump(dir: string, expected: ManifestV1['dbDump']): Promise<void> {
   const got = await sha256File(path.join(dir, 'db.dump')).catch(() => null);
   if (!got) throw new BackupError('The archive has no db.dump: it is incomplete. Re-copy the backup file and retry.');
   if (got.bytes !== expected.bytes || got.sha256 !== expected.sha256) {

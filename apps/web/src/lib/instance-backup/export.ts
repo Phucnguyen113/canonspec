@@ -7,7 +7,7 @@ import { packDir, sha256File } from './archive';
 import { listDesigns, otherConnectionCount, serverVersion, snapshotStats, withClient } from './db-checks';
 import { BackupError, step } from './errors';
 import { copyAndHash, listImageFiles, missingDesignImages } from './images';
-import { MANIFEST_FORMAT_VERSION, backupFileName, type Manifest } from './manifest';
+import { backupFileName, type ManifestV1 } from './manifest';
 import { assertPgToolVersion, parseDatabaseUrl, runPgDump, type PgTarget } from './pg-tools';
 
 export type ExportOptions = {
@@ -72,8 +72,8 @@ export async function exportInstance(o: ExportOptions): Promise<ExportResult> {
     log('Export 7/8: writing the manifest and packing the archive');
     const file = path.resolve(o.outDir, backupFileName(now));
     await step('Export step 7 (write archive)', async () => {
-      const manifest: Manifest = {
-        formatVersion: MANIFEST_FORMAT_VERSION,
+      const manifest: ManifestV1 = {
+        formatVersion: 1,
         createdAt: now.toISOString(),
         postgresServerVersion: server.full,
         liveExport,

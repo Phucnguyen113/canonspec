@@ -3,25 +3,58 @@
 import { z } from 'zod';
 import { BackupError } from './errors';
 
-export const MANIFEST_FORMAT_VERSION = 1;
+/** The format export writes. Import reads every format in SUPPORTED_FORMAT_VERSIONS. */
+export const MANIFEST_FORMAT_VERSION = 2;
+const SUPPORTED_FORMAT_VERSIONS = [1, 2];
 
 const sha256 = z.string().regex(/^[0-9a-f]{64}$/);
 const bytes = z.number().int().nonnegative();
+const count = z.number().int().nonnegative();
+const manifestFile = z.object({ path: z.string(), sha256, bytes });
 
-export const manifestSchema = z.object({
-  formatVersion: z.literal(MANIFEST_FORMAT_VERSION),
+// Format 1: one `pg_dump -Fc` file (db.dump).
+const manifestV1Schema = z.object({
+  formatVersion: z.literal(1),
   createdAt: z.string(),
   postgresServerVersion: z.string(),
   liveExport: z.boolean(),
   migrations: z.array(z.string()),
-  rowCounts: z.record(z.string(), z.number().int().nonnegative()),
+  rowCounts: z.record(z.string(), count),
   dbDump: z.object({ sha256, bytes }),
-  uploads: z.array(z.object({ path: z.string(), sha256, bytes })),
+  uploads: z.array(manifestFile),
   warnings: z.array(z.string()),
 });
 
-export type Manifest = z.infer<typeof manifestSchema>;
-export type ManifestFile = Manifest['uploads'][number];
+// Format 2: one COPY text file per table, data/<name>.copy, read in one snapshot. The table name
+// becomes a file name on import, so it may not hold a path separator or be `.`/`..`.
+const tableEntry = z
+  .object({
+    name: z.string().regex(/^[^/\\\0]+$/).refine((n) => n !== '.' && n !== '..', 'not a file name'),
+    columns: z.array(z.string()),
+    rows: count,
+    file: z.string(),
+    sha256,
+    bytes,
+  })
+  .refine((t) => t.file === `data/${t.name}.copy`, { message: 'file must be data/<name>.copy', path: ['file'] });
+
+const manifestV2Schema = z.object({
+  formatVersion: z.literal(2),
+  createdAt: z.string(),
+  postgresServerVersion: z.string(),
+  migrations: z.array(z.string()),
+  tables: z.array(tableEntry),
+  uploads: z.array(manifestFile),
+  warnings: z.array(z.string()),
+});
+
+const manifestSchema = z.discriminatedUnion('formatVersion', [manifestV1Schema, manifestV2Schema]);
+
+export type ManifestV1 = z.infer<typeof manifestV1Schema>;
+export type ManifestV2 = z.infer<typeof manifestV2Schema>;
+export type Manifest = ManifestV1 | ManifestV2;
+export type ManifestFile = z.infer<typeof manifestFile>;
+export type TableEntry = z.infer<typeof tableEntry>;
 
 export function parseManifest(json: string): Manifest {
   let raw: unknown;
@@ -32,10 +65,10 @@ export function parseManifest(json: string): Manifest {
   }
   if (
     typeof raw === 'object' && raw !== null && 'formatVersion' in raw &&
-    raw.formatVersion !== MANIFEST_FORMAT_VERSION
+    !SUPPORTED_FORMAT_VERSIONS.includes(raw.formatVersion as number)
   ) {
     throw new BackupError(
-      `Unsupported backup formatVersion ${String(raw.formatVersion)}: this tool supports only version ${MANIFEST_FORMAT_VERSION}. Use a matching Screen-Spec release to import it.`,
+      `Unsupported backup formatVersion ${String(raw.formatVersion)}: this tool supports versions ${SUPPORTED_FORMAT_VERSIONS.join(' and ')}. Use a matching Screen-Spec release to import it.`,
     );
   }
   const parsed = manifestSchema.safeParse(raw);
