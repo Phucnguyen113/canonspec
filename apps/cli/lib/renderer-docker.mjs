@@ -80,20 +80,26 @@ export async function startDockerRenderer(paths, { image, port, run = runAsync, 
     return new Error(message);
   };
   writeStatus(paths, 'downloading');
-  mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
-  const logFd = openSync(join(paths.logs, 'renderer.log'), 'a');
-  let pull;
-  try {
-    pull = await run('docker', ['pull', image], {
-      stdio: ['ignore', logFd, logFd],
-      env: dockerEnv(),
-      timeout: PULL_TIMEOUT_MS,
-    });
-  } finally {
-    closeSync(logFd);
-  }
-  if (pull.error || pull.status !== 0) {
-    throw fail(`docker pull ${image} failed (${pull.error?.message ?? `exit ${pull.status ?? pull.signal}`}); see logs/renderer.log`);
+  // Pulled only when missing (compose's pull_policy: missing): the default tag is the CLI version,
+  // so an image already here is the right one. A restart then needs no registry, and an image
+  // built or loaded on the server (team.json rendererImage) runs without one.
+  const inspect = await run('docker', ['image', 'inspect', image], { stdio: 'ignore', env: dockerEnv() });
+  if (inspect.error || inspect.status !== 0) {
+    mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
+    const logFd = openSync(join(paths.logs, 'renderer.log'), 'a');
+    let pull;
+    try {
+      pull = await run('docker', ['pull', image], {
+        stdio: ['ignore', logFd, logFd],
+        env: dockerEnv(),
+        timeout: PULL_TIMEOUT_MS,
+      });
+    } finally {
+      closeSync(logFd);
+    }
+    if (pull.error || pull.status !== 0) {
+      throw fail(`docker pull ${image} failed (${pull.error?.message ?? `exit ${pull.status ?? pull.signal}`}); see logs/renderer.log`);
+    }
   }
   await run('docker', ['rm', '-f', CONTAINER_NAME], { stdio: 'ignore', env: dockerEnv() });
   const proc = spawnProc(paths, 'renderer', 'docker', dockerRunArgs({ image, port }), dockerEnv(), {

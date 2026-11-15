@@ -54,11 +54,13 @@ test('dockerUsable explains each failure', () => {
   assert.equal(seen[2].timeout, 10_000);
 });
 
-function fakes(port, { pullStatus = 0 } = {}) {
+// `present`: whether `docker image inspect` finds the image on this machine.
+function fakes(port, { pullStatus = 0, present = false } = {}) {
   const calls = [];
   const spawned = {};
   const run = (cmd, args, opts) => {
     calls.push([cmd, ...args]);
+    if (args[0] === 'image') return { status: present ? 0 : 1 };
     return { status: args[0] === 'pull' ? pullStatus : 0 };
   };
   let server;
@@ -79,7 +81,7 @@ function fakes(port, { pullStatus = 0 } = {}) {
   return { calls, spawned, run, spawnProc };
 }
 
-test('startDockerRenderer pulls, clears, runs, waits, and goes downloading then ready', async () => {
+test('startDockerRenderer pulls a missing image, clears, runs, waits, and goes downloading then ready', async () => {
   const paths = tmpPaths();
   const port = await freePort();
   const f = fakes(port);
@@ -89,8 +91,9 @@ test('startDockerRenderer pulls, clears, runs, waits, and goes downloading then 
     return f.run(cmd, args, opts);
   };
   const r = await startDockerRenderer(paths, { image: 'img:1', port, run, spawnProc: f.spawnProc });
-  assert.deepEqual(seen, ['downloading', 'downloading']);
+  assert.deepEqual(seen, ['downloading', 'downloading', 'downloading']);
   assert.deepEqual(f.calls, [
+    ['docker', 'image', 'inspect', 'img:1'],
     ['docker', 'pull', 'img:1'],
     ['docker', 'rm', '-f', 'screen-spec-renderer'],
     ['docker', ...dockerRunArgs({ image: 'img:1', port })],
@@ -108,7 +111,24 @@ test('a failed pull writes failed, logs why and throws', async () => {
   await assert.rejects(startDockerRenderer(paths, { image: 'img:1', port: 1, run: f.run, spawnProc: f.spawnProc }), /pull/);
   assert.equal(status(paths), 'failed');
   assert.match(readFileSync(join(paths.logs, 'renderer.log'), 'utf8'), /docker pull img:1 failed/);
-  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls.length, 2);
+});
+
+// The tag is the CLI version, so an image already here is the right one: a restart works offline
+// or while the registry is down, and an image built or loaded on the server (rendererImage) runs
+// without a registry at all.
+test('an image already on this machine is not pulled again', async () => {
+  const paths = tmpPaths();
+  const port = await freePort();
+  const f = fakes(port, { present: true, pullStatus: 1 });
+  const r = await startDockerRenderer(paths, { image: 'local/renderer:smoke', port, run: f.run, spawnProc: f.spawnProc });
+  assert.deepEqual(f.calls, [
+    ['docker', 'image', 'inspect', 'local/renderer:smoke'],
+    ['docker', 'rm', '-f', 'screen-spec-renderer'],
+    ['docker', ...dockerRunArgs({ image: 'local/renderer:smoke', port })],
+  ]);
+  assert.equal(status(paths), 'ready');
+  await r.stop();
 });
 
 test('a container that dies before listening writes failed and throws', async () => {
