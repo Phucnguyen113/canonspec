@@ -356,6 +356,35 @@ test('__serve without team.json says how to set one up', () => {
   assert.equal(existsSync(paths.lockFile), false);
 });
 
+test('serve refuses the client secret on the command line without printing it', () => {
+  const paths = homePaths(mkdtempSync(join(tmpdir(), 'ss-serve-')));
+  for (const argv of [
+    ['serve', '--domain', 'spec.example.com', '--github-client-secret=s3cr3t-value'],
+    ['serve', '--domain', 'spec.example.com', '--github-client-secret', 's3cr3t-value'],
+  ]) {
+    const r = runIn(paths, ...argv);
+    assert.equal(r.status, 1);
+    assert.equal(
+      r.stderr,
+      'screen-spec: Pass --github-client-secret-file <path>: the client secret is never accepted on the command line.\n',
+    );
+    assert.ok(!r.stdout.includes('s3cr3t') && !r.stderr.includes('s3cr3t'));
+  }
+  assert.equal(existsSync(paths.teamFile), false);
+});
+
+test('serve is not refused on a team server (it reconfigures one)', { skip: process.platform === 'linux' ? 'needs a machine without systemd' : false }, () => {
+  const r = runIn(teamHome(), 'serve', '--domain', 'spec.example.com');
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, 'screen-spec: screen-spec serve runs on a Linux server with systemd.\n');
+});
+
+test('usage lists serve', () => {
+  const r = run('frobnicate');
+  assert.match(r.stderr, /serve --domain <name>/);
+  assert.match(r.stderr, /--behind-proxy/);
+});
+
 test('backup on a team server whose service is stopped says how to start it', () => {
   const paths = teamHome();
   const r = runIn(paths, 'backup', '--out', paths.home);

@@ -6,13 +6,13 @@
 // hidden `__serve`: the commands that start, stop or sign in to a local server refuse there.
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, isAbsolute } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureServer, runBridge, sseMessages } from './bridge.mjs';
 import { homePaths, screenSpecHome } from './paths.mjs';
 import { serverStatus, stopServer } from './server-control.mjs';
-import { packageVersion, readState } from './state.mjs';
+import { installedUnder, packageVersion, readState } from './state.mjs';
 import { readTeamConfig } from './team-config.mjs';
 
 const LOOPBACK = '127.0.0.1';
@@ -32,6 +32,10 @@ const USAGE = `Usage: screen-spec <command>
   project list [--json]               List projects
   project create <name> [--json]      Create a project
   upgrade                             Install the latest screen-spec
+  serve --domain <name>               Set up this Linux server as the team's Screen-spec (HTTPS, systemd)
+      [--behind-proxy]                  Keep your own nginx in front instead of Caddy
+      [--admin <login,...>] [--github-client-id <id>] [--github-client-secret-file <path>]
+      [--database-url <url>] [--port <n>]
   version                             Print the version
 `;
 
@@ -133,16 +137,6 @@ export async function runUi({ paths, version, open, ensure = ensureServer, spawn
   }
   openBrowser(writeUiRedirect(paths, url), spawner);
   print(`Opened Screen-spec (${urlOf(port)}) in your browser, signed in.`);
-}
-
-// Whether this file sits inside the machine-wide install under paths.runtime.
-function installedUnder(runtime) {
-  try {
-    const rel = relative(realpathSync(runtime), realpathSync(here));
-    return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
-  } catch {
-    return false;
-  }
 }
 
 const npmInstall = (args) => spawnSync('npm', args, { stdio: 'inherit' });
@@ -255,6 +249,15 @@ const commands = {
     await runRestore({ paths, archive: args[0], force: Boolean(flags.force), distDir, team: readTeamConfig(paths) });
   },
 
+  // Sets up (or reconfigures) the team server; never refused on one, it is how one is changed.
+  async serve({ paths, flags, args, argv, version }) {
+    const { checkServeFlags, runServeSetup } = await import('./serve-setup.mjs');
+    checkServeFlags(flags, args);
+    const { createPrompt } = await import('./prompt.mjs');
+    const code = await runServeSetup({ paths, flags, version, argv, prompt: createPrompt() });
+    if (code) process.exitCode = code;
+  },
+
   async upgrade({ paths, version }) {
     await runUpgrade({ paths, version });
   },
@@ -337,7 +340,7 @@ export async function main(argv) {
       const team = readTeamConfig(paths);
       if (team) throw new Error(teamRefusal(team));
     }
-    await command({ paths, flags, args, version: packageVersion() });
+    await command({ paths, flags, args, argv, version: packageVersion() });
   } catch (err) {
     if (err instanceof UsageError) process.stderr.write(`${err.message ? `screen-spec: ${err.message}\n` : ''}${USAGE}`);
     else process.stderr.write(`screen-spec: ${err?.message ?? err}\n`);

@@ -14,6 +14,9 @@ const FIELDS = new Set([
 ]);
 const TEST_FIELDS = new Set(['tls', 'httpPort', 'httpsPort']);
 
+/** Whether `login` has the shape of a GitHub login (an admin in adminLogins). */
+export const isGithubLogin = (login) => typeof login === 'string' && GITHUB_LOGIN.test(login);
+
 /**
  * The domain the team opens Screen-spec at, as the proxy and NEXTAUTH_URL need it: lowercase, no
  * scheme, no trailing slash or dot. Throws one sentence, naming the input and saying what to type,
@@ -84,7 +87,7 @@ export function validateTeamConfig(raw) {
   if (!Array.isArray(raw.adminLogins) || raw.adminLogins.length === 0) {
     throw new Error('adminLogins must list at least one GitHub login');
   }
-  const badLogin = raw.adminLogins.find((l) => typeof l !== 'string' || !GITHUB_LOGIN.test(l));
+  const badLogin = raw.adminLogins.find((l) => !isGithubLogin(l));
   if (badLogin !== undefined) throw new Error(`adminLogins has ${JSON.stringify(badLogin)}, which is not a GitHub login`);
 
   if (!nonEmpty(raw.githubClientId)) throw new Error('githubClientId must be a non-empty string');

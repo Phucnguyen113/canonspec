@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { readFileSync, writeFileSync, mkdirSync, chmodSync, linkSync, unlinkSync, renameSync, statSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readFileSync, writeFileSync, mkdirSync, chmodSync, linkSync, unlinkSync, realpathSync, renameSync, statSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export function readState(paths) {
@@ -222,6 +222,19 @@ export function acquireLock(paths) {
     try {
       unlinkSync(mine);
     } catch {}
+  }
+}
+
+const libDir = dirname(fileURLToPath(import.meta.url));
+
+/** Whether this copy of the CLI (its lib/ directory, or `dir`) sits inside the machine-wide
+ * install under `runtime` (paths.runtime). */
+export function installedUnder(runtime, dir = libDir) {
+  try {
+    const rel = relative(realpathSync(runtime), realpathSync(dir));
+    return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+  } catch {
+    return false;
   }
 }
 
