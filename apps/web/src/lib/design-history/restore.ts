@@ -18,6 +18,33 @@ import { designHtmlPath } from '@/lib/uploads-path';
 const NOT_RESTORABLE = 'This version was recorded before history kept its render settings; it can be compared but not restored.';
 const SOURCE_MISSING = 'The HTML file of this version is missing on the server; it cannot be restored.';
 
+/** A revision keeps what a restore needs (section, render width, source file hash); one recorded
+ * before history kept them (a backfill) does not. */
+function hasRestoreFacts<T extends { sectionLabel: string | null; renderWidth: number | null; sourceHash: string | null }>(
+  r: T,
+): r is T & { sectionLabel: string; renderWidth: number; sourceHash: string } {
+  return !!r.sectionLabel && r.renderWidth !== null && !!r.sourceHash;
+}
+
+/** Per html design: the revision numbers the web offers "Restore" on -- every one but the newest
+ * that kept its render settings. A cheap pre-filter: the restore itself still refuses a missing
+ * file, a section the file no longer has, or content equal to the newest. */
+export async function restorableRevisionNumbers(designs: { id: string; source: string }[]): Promise<Record<string, number[]>> {
+  const html = designs.filter((d) => d.source === 'html');
+  const out: Record<string, number[]> = {};
+  if (html.length === 0) return out;
+  const revisions = await prisma.designRevision.findMany({
+    where: { designId: { in: html.map((d) => d.id) } },
+    orderBy: { number: 'desc' },
+    select: { designId: true, number: true, sectionLabel: true, renderWidth: true, sourceHash: true },
+  });
+  for (const design of html) {
+    const own = revisions.filter((r) => r.designId === design.id);
+    out[design.id] = own.slice(1).filter(hasRestoreFacts).map((r) => r.number);
+  }
+  return out;
+}
+
 export async function restoreDesignRevision(
   input: { actor: ActorRef & { userId: string }; designId: string; number: number; expectedSourceHash?: string; dryRun?: boolean; beforeRender?: () => void },
   deps: { render?: typeof renderHtmlSections } = {},
@@ -40,8 +67,8 @@ export async function restoreDesignRevision(
     revision.height === newest.height &&
     JSON.stringify(poolOf(revision.pool as never)) === JSON.stringify(poolOf(newest.pool as never));
   if (sameAsNewest) throw new IngestError('revision_is_current', `This design already looks like version ${revision.number}.`);
+  if (!hasRestoreFacts(revision)) throw new IngestError('revision_not_restorable', NOT_RESTORABLE);
   const { sectionLabel, renderWidth, sourceHash } = revision;
-  if (!sectionLabel || renderWidth === null || !sourceHash) throw new IngestError('revision_not_restorable', NOT_RESTORABLE);
 
   let html: Buffer;
   try {

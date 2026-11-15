@@ -1348,6 +1348,16 @@
       "countUncomparable": "比較不可 {count}",
       "imageOnly": "要素の変更なし（画像のみ）"
     },
-    "modeLabel": "表示方法"
+    "modeLabel": "表示方法",
+    "restore": "このバージョンに戻す",
+    "restoreTitle": "バージョン {number} に戻す",
+    "restoreApply": "復元",
+    "restoreRefusal": {
+      "revision_not_restorable": "このバージョンは履歴がレンダリング設定を保存する前に記録されたため、比較はできますが復元できません。",
+      "revision_is_current": "このバージョンはすでに現在のデザインです。復元するものはありません。",
+      "source_missing": "このバージョンの HTML ファイルがサーバーにないため、復元できません。",
+      "revision_not_found": "このバージョンはもう存在しません。",
+      "not_html": "HTML から作成したデザインのみ復元できます。"
+    }
   }
 }

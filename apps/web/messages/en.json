@@ -1348,6 +1348,16 @@
       "countUncomparable": "{count} not comparable",
       "imageOnly": "no element changes (image only)"
     },
-    "modeLabel": "View mode"
+    "modeLabel": "View mode",
+    "restore": "Restore this version",
+    "restoreTitle": "Restore version {number}",
+    "restoreApply": "Restore",
+    "restoreRefusal": {
+      "revision_not_restorable": "This version was recorded before history kept its render settings; it can be compared but not restored.",
+      "revision_is_current": "This version is already the current design; there is nothing to restore.",
+      "source_missing": "The HTML file of this version is missing on the server; it cannot be restored.",
+      "revision_not_found": "This version no longer exists.",
+      "not_html": "Only designs made from HTML can be restored."
+    }
   }
 }

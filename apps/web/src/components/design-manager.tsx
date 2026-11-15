@@ -86,6 +86,7 @@ export function DesignManager({
   projectId,
   screenId,
   history,
+  restorable,
   canMutate,
   canReplace,
   labels,
@@ -96,6 +97,9 @@ export function DesignManager({
   // Versions per design id, newest first (design history). Read from the prop, not merged into
   // the row state, so a refresh after a replace shows the new version.
   history: Record<string, RevisionListEntry[]>;
+  // Version numbers per design id that "Restore this version" is offered on; decided on the
+  // server and empty unless the viewer may replace on this (not approved) screen.
+  restorable: Record<string, number[]>;
   // Reviewer role (Phase 4): hides rename/delete/move/check/resync -- the underlying actions
   // are the real gate (requireRole), this only keeps a reviewer from being offered controls
   // that would just fail server-side.
@@ -434,6 +438,10 @@ export function DesignManager({
                 <DesignHistoryList
                   compareHref={`/projects/${projectId}/screens/${screenId}/designs/${design.id}/compare`}
                   entries={history[design.id]}
+                  screenId={screenId}
+                  designId={design.id}
+                  restorable={restorable[design.id] ?? []}
+                  replaceLabels={labels.replace}
                 />
               )}
 

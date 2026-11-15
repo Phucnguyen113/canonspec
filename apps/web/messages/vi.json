@@ -1348,6 +1348,16 @@
       "countUncomparable": "{count} element không so được",
       "imageOnly": "không đổi element nào (chỉ ảnh)"
     },
-    "modeLabel": "Cách xem"
+    "modeLabel": "Cách xem",
+    "restore": "Khôi phục bản này",
+    "restoreTitle": "Khôi phục bản {number}",
+    "restoreApply": "Khôi phục",
+    "restoreRefusal": {
+      "revision_not_restorable": "Bản này được ghi trước khi lịch sử lưu cài đặt render; có thể so sánh nhưng không khôi phục được.",
+      "revision_is_current": "Bản này đã là design hiện tại; không có gì để khôi phục.",
+      "source_missing": "Không còn file HTML của bản này trên máy chủ; không thể khôi phục.",
+      "revision_not_found": "Bản này không còn tồn tại.",
+      "not_html": "Chỉ khôi phục được design tạo từ HTML."
+    }
   }
 }

@@ -28,6 +28,17 @@ export async function postDesignForm(path: string, form: FormData): Promise<Uplo
   }
 }
 
+/** POST a JSON body to a design route. Network failure resolves as status 0. */
+export async function postDesignJson(path: string, payload: Record<string, unknown>): Promise<UploadResponse> {
+  try {
+    const res = await fetch(withBasePath(path), { method: 'POST', body: JSON.stringify(payload), headers: { 'content-type': 'application/json' } });
+    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    return { status: res.status, body };
+  } catch {
+    return { status: 0, body: null };
+  }
+}
+
 /** Localized text for a failed upload. Falls back to the server's own message for the 422
  * refusals (they say what to fix) and to a generic line for everything unexpected. */
 export function uploadErrorText(res: UploadResponse, labels: UploadLabels, formatMessage: (t: string, v: Record<string, string | number>) => string): string {
