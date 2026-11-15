@@ -1,13 +1,14 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runUpgrade } from '../lib/commands.mjs';
+import { runUi, runUpgrade } from '../lib/commands.mjs';
 import { homePaths } from '../lib/paths.mjs';
 import { serverStatus } from '../lib/server-control.mjs';
+import { ensurePrivateDirs, writeState } from '../lib/state.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const bin = join(here, '..', 'bin', 'screen-spec.mjs');
@@ -165,4 +166,69 @@ test('upgrade outside the machine-wide install only prints the command', async (
     print: (line) => printed.push(line),
   });
   assert.match(printed.join('\n'), new RegExp(`npm install --prefix ${paths.runtime} screen-spec@latest`));
+});
+
+// ---- ui (in-process, server and browser stubbed) -------------------------------------------------
+
+const UI_TOKEN = 'ui-token-commands-test-0123456789abcdefABCDEF';
+
+function uiHome() {
+  const paths = homePaths(mkdtempSync(join(tmpdir(), 'ss-ui-')));
+  ensurePrivateDirs(paths);
+  writeState(paths, { uiToken: UI_TOKEN });
+  return paths;
+}
+
+async function ui(paths, open) {
+  const printed = [];
+  const spawned = [];
+  await runUi({
+    paths,
+    version: '0.9.0',
+    open,
+    ensure: async () => ({ port: 4567 }),
+    spawner: (command, args) => {
+      spawned.push([command, ...args]);
+      return { on() { return this; }, unref() {} };
+    },
+    print: (line) => printed.push(line),
+  });
+  return { printed: printed.join('\n'), spawned };
+}
+
+const tokenUrl = `http://127.0.0.1:4567/api/local-session?token=${UI_TOKEN}`;
+
+test('ui prints the token link and opens nothing', async () => {
+  const { printed, spawned } = await ui(uiHome(), false);
+  assert.equal(printed, tokenUrl);
+  assert.deepEqual(spawned, []);
+});
+
+// Another OS user can read any process's argv (ps, /proc/<pid>/cmdline) for as long as the browser
+// runs, and the agent's transcript gets stdout: the token goes through a private file instead.
+test('ui --open opens a private redirect file; no argv and no stdout carry the token', async () => {
+  const paths = uiHome();
+  const file = join(paths.home, 'open-ui.html');
+  const { printed, spawned } = await ui(paths, true);
+  assert.deepEqual(spawned, [[process.platform === 'darwin' ? 'open' : 'xdg-open', file]]);
+  assert.ok(!spawned.flat().join(' ').includes(UI_TOKEN));
+  assert.ok(!printed.includes(UI_TOKEN), printed);
+  assert.match(printed, /http:\/\/127\.0\.0\.1:4567\//);
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  const html = readFileSync(file, 'utf8');
+  assert.ok(html.includes(`<meta http-equiv="refresh" content="0;url=${tokenUrl}">`), html);
+  assert.ok(html.includes(`location.replace(${JSON.stringify(tokenUrl)})`), html);
+  assert.ok(html.includes(`<a href="${tokenUrl}">`), html);
+});
+
+test('ui --open replaces a world-readable redirect file instead of rewriting it in place', async () => {
+  const paths = uiHome();
+  const file = join(paths.home, 'open-ui.html');
+  writeFileSync(file, 'old');
+  chmodSync(file, 0o644);
+  const before = statSync(file).ino;
+  await ui(paths, true);
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.notEqual(statSync(file).ino, before);
+  assert.ok(readFileSync(file, 'utf8').includes(tokenUrl));
 });

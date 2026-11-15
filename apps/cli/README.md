@@ -12,7 +12,7 @@ Supports macOS and Linux with Node 22.12 or newer.
 | `screen-spec mcp` | Run the stdio MCP bridge; point your agent harness at this |
 | `screen-spec start` / `stop` | Start or stop the local server |
 | `screen-spec status [--json]` | Show whether the server runs, and where |
-| `screen-spec ui [--open]` | Print the link that opens the web UI signed in; `--open` opens it in a browser |
+| `screen-spec ui [--open]` | Print the link that opens the web UI signed in (it holds a secret token: don't share it); `--open` opens the browser signed in instead and prints only the plain address |
 | `screen-spec logs` | Last 200 lines of `logs/server.log` and `logs/renderer.log` |
 | `screen-spec project list [--json]` | List projects |
 | `screen-spec project create <name> [--json]` | Create a project |
@@ -25,7 +25,7 @@ The server stops by itself after 30 minutes with no requests; the next MCP call 
 
 ## Where data lives
 
-Everything is under `~/.screen-spec/`: the database (`pgdata`), uploads, logs, the Chromium download (`browsers`), the machine-wide install (`runtime`) and `server.json`, which holds the keys and passwords the app generated for this machine (mode 0600). The directory and what it keeps are readable by your user only (mode 0700), and the web UI signs in only a browser that opened the link `screen-spec ui` prints, so other people with an account on the same computer cannot see your specs.
+Everything is under `~/.screen-spec/`: the database (`pgdata`), uploads, logs, the Chromium download (`browsers`), the machine-wide install (`runtime`) and `server.json`, which holds the keys and passwords the app generated for this machine (mode 0600). The directory and what it keeps are readable by your user only (mode 0700), and the web UI signs in only a browser that `screen-spec ui --open` opened or that opened the link `screen-spec ui` prints, so other people with an account on the same computer cannot see your specs.
 
 To remove Screen-spec completely:
 

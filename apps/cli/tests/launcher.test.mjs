@@ -2,7 +2,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import * as nodeModule from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -13,6 +13,8 @@ import { homePaths } from '../lib/paths.mjs';
 import { processIdentity, readState, writeState } from '../lib/state.mjs';
 import { ensureSecrets } from '../lib/launcher.mjs';
 import { serverStatus, stopServer } from '../lib/server-control.mjs';
+import { writeUiRedirect } from '../lib/commands.mjs';
+import { headlessShellDir } from '../lib/renderer.mjs';
 
 // The import probe (fixtures/import-probe.mjs) needs module.registerHooks, Node 22.15 and newer.
 const noRegisterHooks = typeof nodeModule.registerHooks === 'function' ? false : `module.registerHooks needs Node 22.15+ (this is ${process.version})`;
@@ -299,11 +301,14 @@ test('starts, serves the sign-in redirect and MCP, then stops on SIGTERM', { ski
   // A full page render signed in: Next runs without the build's stripped Server Actions key.
   assert.equal(page.status, 200, page.body.slice(0, 500));
   assert.match(page.body, /<html/i);
-  const crossSite = await fetch(`http://127.0.0.1:${state.port}/api/local-session?token=${state.uiToken}`, {
+  // Another site's <img src> with the right token still mints nothing.
+  const embedded = await fetch(`http://127.0.0.1:${state.port}/api/local-session?token=${state.uiToken}`, {
     redirect: 'manual',
-    headers: { 'sec-fetch-site': 'cross-site' },
+    headers: { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'image' },
   });
-  assert.equal(crossSite.status, 403);
+  assert.equal(embedded.status, 303);
+  assert.equal(embedded.headers.get('location'), '/signin');
+  assert.equal(embedded.headers.get('set-cookie'), null);
 
   const { tools } = await mcpCall(state.port, state.key, 'tools/list', {});
   assert.ok(tools.some((t) => t.name === 'list_projects'), tools.map((t) => t.name).join(','));
@@ -455,4 +460,35 @@ test('serverStatus reports the running server and stopServer stops it', { skip: 
   assert.equal(existsSync(paths.lockFile), false);
   assert.equal(await exitsWithin(launcher, 5_000), 0, launcher.output());
   assert.deepEqual(await serverStatus(paths), { running: false });
+});
+
+// The headless shell a developer machine already has in Playwright's default cache, if any.
+const cachedBrowsers = [join(homedir(), 'Library', 'Caches', 'ms-playwright'), join(homedir(), '.cache', 'ms-playwright')]
+  .find((dir) => existsSync(join(headlessShellDir(dir), 'INSTALLATION_COMPLETE')));
+
+// `screen-spec ui --open` hands the browser a local file, never the token link; the file's
+// redirect is a cross-site top-level navigation the route must still accept.
+test('the redirect file ui --open writes signs a real browser in', {
+  skip: needsDist || (cachedBrowsers ? false : 'no chromium-headless-shell for this playwright-core in the Playwright cache'),
+}, async () => {
+  const paths = tmpPaths();
+  const launcher = spawnLauncher(paths, { preferredPort: 0 });
+  const state = await waitUntilServing(launcher);
+  const file = writeUiRedirect(paths, `http://127.0.0.1:${state.port}/api/local-session?token=${state.uiToken}`);
+  process.env.PLAYWRIGHT_BROWSERS_PATH = cachedBrowsers;
+  const { chromium } = await import('playwright-core');
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.goto(pathToFileURL(file).href);
+    await page.waitForURL((url) => url.protocol === 'http:' && !url.pathname.startsWith('/api/'), { timeout: 30_000 });
+    assert.doesNotMatch(new URL(page.url()).pathname, /\/signin$/, page.url());
+    const cookies = await context.cookies(`http://127.0.0.1:${state.port}`);
+    assert.ok(cookies.some((c) => c.name === 'next-auth.session-token'), JSON.stringify(cookies.map((c) => c.name)));
+  } finally {
+    await browser.close();
+  }
+  launcher.child.kill('SIGTERM');
+  assert.equal(await exitsWithin(launcher, 20_000), 0, launcher.output());
 });

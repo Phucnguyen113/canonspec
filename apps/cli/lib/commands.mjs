@@ -1,7 +1,8 @@
 // The screen-spec command line. Commands that only look at the server (status, stop, ui, mcp,
 // version) load nothing of the database stack; launcher.mjs is imported by `__launcher` alone.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureServer, runBridge, sseMessages } from './bridge.mjs';
@@ -19,7 +20,7 @@ const USAGE = `Usage: screen-spec <command>
   mcp                                 Run the stdio MCP bridge (for an agent harness)
   start | stop                        Start or stop the local server
   status [--json]                     Show whether the server is running
-  ui [--open]                         Print the link that opens the web UI signed in, optionally open it
+  ui [--open]                         Print the link that opens the web UI signed in, or open it
   logs                                Show the end of the server and renderer logs
   project list [--json]               List projects
   project create <name> [--json]      Create a project
@@ -63,11 +64,60 @@ function tail(file) {
   return readFileSync(file, 'utf8').split('\n').slice(-LOG_LINES - 1).join('\n').trimEnd();
 }
 
-function openBrowser(url) {
+// Opens a file or URL in the default browser. Whatever is passed here sits in the opener's (and
+// on Linux possibly the browser's) argv, which every user of the machine can read: never a URL
+// with the UI token.
+function openBrowser(target, spawner = spawn) {
   const opener = process.platform === 'darwin' ? 'open' : 'xdg-open';
-  spawn(opener, [url], { detached: true, stdio: 'ignore' })
-    .on('error', () => process.stderr.write(`screen-spec: could not open a browser; open ${url} yourself\n`))
+  spawner(opener, [target], { detached: true, stdio: 'ignore' })
+    .on('error', () => process.stderr.write(`screen-spec: could not open a browser; open ${target} yourself\n`))
     .unref();
+}
+
+const escapeHtml = (text) =>
+  text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+/** Writes <home>/open-ui.html, mode 0600, which sends the browser on to `url`. A fresh private
+ * file renamed over the old one: an existing file is never rewritten in place, so one left
+ * readable by others never holds the token. It stays (the next run replaces it): removing it
+ * right after the opener starts would race the browser reading it. */
+export function writeUiRedirect(paths, url) {
+  const file = join(paths.home, 'open-ui.html');
+  const tmp = `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+  const attr = escapeHtml(url);
+  const script = JSON.stringify(url).replace(/</g, '\\u003c');
+  const html =
+    '<!doctype html>\n<html><head><meta charset="utf-8">' +
+    `<meta http-equiv="refresh" content="0;url=${attr}">` +
+    '<title>Screen-spec</title></head>\n' +
+    `<body><script>location.replace(${script})</script>` +
+    `<p>Opening Screen-spec&hellip; <a href="${attr}">Open it</a> if nothing happens.</p></body></html>\n`;
+  mkdirSync(paths.home, { recursive: true, mode: 0o700 });
+  writeFileSync(tmp, html, { mode: 0o600, flag: 'wx' });
+  try {
+    renameSync(tmp, file);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
+  return file;
+}
+
+/** `screen-spec ui`: prints the link that signs a browser in (it carries the install's UI token,
+ * from server.json, readable by this user only). With `open`, opens it through the private
+ * redirect file instead and prints only the plain address: stdout often ends up in an agent's
+ * transcript. */
+export async function runUi({ paths, version, open, ensure = ensureServer, spawner = spawn, print = console.log }) {
+  const { port } = await ensure(paths, { version });
+  const { uiToken } = readState(paths) ?? {};
+  if (!uiToken) throw new Error('server.json has no UI token');
+  const url = `http://${LOOPBACK}:${port}/api/local-session?token=${encodeURIComponent(uiToken)}`;
+  if (!open) {
+    print(url);
+    return;
+  }
+  openBrowser(writeUiRedirect(paths, url), spawner);
+  print(`Opened Screen-spec (${urlOf(port)}) in your browser, signed in.`);
 }
 
 // Whether this file sits inside the machine-wide install under paths.runtime.
@@ -128,15 +178,8 @@ const commands = {
     );
   },
 
-  // The link carries the install's UI token (server.json, readable by this user only): the web
-  // UI signs in no one who cannot read it.
   async ui({ paths, flags, version }) {
-    const { port } = await ensureServer(paths, { version });
-    const { uiToken } = readState(paths) ?? {};
-    if (!uiToken) throw new Error('server.json has no UI token');
-    const url = `http://${LOOPBACK}:${port}/api/local-session?token=${encodeURIComponent(uiToken)}`;
-    console.log(url);
-    if (flags.open) openBrowser(url);
+    await runUi({ paths, version, open: Boolean(flags.open) });
   },
 
   async logs({ paths }) {

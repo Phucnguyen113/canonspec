@@ -59,7 +59,7 @@ It downloads several hundred MB (the app, an embedded Postgres, image and browse
 ~/.screen-spec/runtime/node_modules/.bin/screen-spec init --json
 ```
 
-It prints `{ "url": "...", "version": "..." }`. The first run sets up `~/.screen-spec/` and takes tens of seconds; let it finish. That `url` alone does not sign anyone in. To open the web UI, where the developer sees and edits the spec, run `screen-spec ui --open` (it opens a link that signs their browser in), or run `screen-spec ui` and give them the link it prints. Tell them they can run `screen-spec ui --open` themselves whenever they want the UI again.
+It prints `{ "url": "...", "version": "..." }`. The first run sets up `~/.screen-spec/` and takes tens of seconds; let it finish. That `url` alone does not sign anyone in. To open the web UI, where the developer sees and edits the spec, run `screen-spec ui --open`: it opens their browser signed in and prints only the plain address. Plain `screen-spec ui` prints a sign-in link with a secret token: never run it for the developer and never put that link in the chat. If `--open` cannot open a browser (a remote or headless machine), tell the developer to run `screen-spec ui` in their own terminal and open the link it prints. Tell them they can run `screen-spec ui --open` themselves whenever they want the UI again.
 
 Tell them: after the first `init`, a headless Chromium downloads in the background. Until it is done, HTML design tools may answer that the renderer is still downloading. That is expected for a few minutes; everything else works meanwhile.
 

@@ -41,22 +41,27 @@ function hostMatches(request: Request): boolean {
   }
 }
 
-// Browsers mark a request another site started (a link, an <img src>, a form); such a request
-// never signs anyone in. A missing header (curl, an old browser) is judged by the token alone.
-function fromAnotherSite(request: Request): boolean {
+// Something another site embeds or fetches (an <img src>, an iframe, a fetch) never signs anyone
+// in, token or not. A top-level navigation from another site may: `screen-spec ui --open` opens a
+// local file that redirects to the token link, and browsers mark that navigation cross-site (a
+// file: page is another site); the token alone decides it. A missing header (curl, an old
+// browser) is judged by the token alone too.
+function embeddedByAnotherSite(request: Request): boolean {
   const site = request.headers.get('sec-fetch-site');
-  return site === 'cross-site' || site === 'same-site';
+  if (site !== 'cross-site' && site !== 'same-site') return false;
+  const topLevel =
+    request.headers.get('sec-fetch-mode') === 'navigate' && request.headers.get('sec-fetch-dest') === 'document';
+  return !topLevel;
 }
 
 export async function GET(request: Request) {
   if (!localModeEnabled() || !hostMatches(request)) return new NextResponse(null, { status: 404 });
-  if (fromAnotherSite(request)) return new NextResponse(null, { status: 403 });
 
+  // Refused requests land on the sign-in page, which says to run `screen-spec ui`.
   const basePath = process.env.NEXT_PUBLIC_BASE_PATH;
+  const toSignIn = () => new NextResponse(null, { status: 303, headers: { Location: `${basePath ?? ''}/signin` } });
   const params = new URL(request.url).searchParams;
-  if (!localUiTokenMatches(params.get('token'))) {
-    return new NextResponse(null, { status: 303, headers: { Location: `${basePath ?? ''}/signin` } });
-  }
+  if (embeddedByAnotherSite(request) || !localUiTokenMatches(params.get('token'))) return toSignIn();
 
   await ensureLocalUser();
   const { sessionToken, expires } = await createLocalSession();

@@ -81,11 +81,35 @@ describe('GET /api/local-session', () => {
     expect(await prisma.session.count()).toBe(0);
   });
 
-  // An <img src> or link on another site must not mint sessions, even one that knew the token.
-  it.each(['cross-site', 'same-site'])('answers 403 to a %s request and creates no session', async (site) => {
-    const res = await call(withToken(), '127.0.0.1:3911', { 'sec-fetch-site': site });
-    expect(res.status).toBe(403);
+  // An <img src>, an iframe or a fetch from another site never mints a session, even with the
+  // token; a user who followed such a link lands on the page that says to run screen-spec ui.
+  it.each([
+    ['cross-site', { 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'image' }],
+    ['cross-site', { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' }],
+    ['cross-site', { 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' }],
+    ['cross-site', {}],
+    ['same-site', { 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'image' }],
+    ['same-site', {}],
+  ])('sends a %s request %o to the sign-in page and creates no session', async (site, more) => {
+    const res = await call(withToken(), '127.0.0.1:3911', { 'sec-fetch-site': site, ...more });
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe('/signin');
+    expect(res.headers.get('set-cookie')).toBeNull();
     expect(await prisma.session.count()).toBe(0);
+  });
+
+  // `screen-spec ui --open` opens a local file that redirects to the token link, so the browser
+  // marks that top-level navigation cross-site (a file: page is another site).
+  it('signs in a cross-site top-level navigation that carries the token', async () => {
+    const res = await call(withToken(), '127.0.0.1:3911', {
+      'sec-fetch-site': 'cross-site',
+      'sec-fetch-mode': 'navigate',
+      'sec-fetch-dest': 'document',
+    });
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe('/');
+    expect(res.headers.get('set-cookie')).toMatch(/^next-auth\.session-token=/);
+    expect(await prisma.session.count()).toBe(1);
   });
 
   it.each(['none', 'same-origin'])('signs in a request with Sec-Fetch-Site %s', async (site) => {

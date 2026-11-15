@@ -171,6 +171,7 @@ test('screen-spec-setup runs the config script, has a local branch, verifies wit
     'screen-spec init --json',
     'mode": "local"',
     'screen-spec ui --open',
+    'never put that link in the chat',
     'screen-spec supports macOS and Linux with Node 22.12 or newer.',
   ]) {
     assert.ok(text.includes(phrase), `screen-spec-setup is missing "${phrase}"`);
