@@ -17,7 +17,8 @@ import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import sharp from 'sharp';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { designImagePath } from '@/lib/uploads-path';
+import { designImagePath, designRevisionImagePath } from '@/lib/uploads-path';
+import { findRevision, type RevisionRow } from '@/lib/design-history/mcp-read';
 import { buildAgentSpecInput } from '@/lib/agent-spec/build-input';
 import { appUrlBase } from '@/lib/app-url';
 import type { SessionUser } from '@/lib/auth-guard';
@@ -503,8 +504,16 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
 
 // ---- get_design_image -----------------------------------------------------------------------
 
+const revisionParam = z
+  .number()
+  .int()
+  .min(1)
+  .optional()
+  .describe('A revision number from list_design_revisions: returns that older version of the image instead of the current one. Omit for the current image.');
+
 const getDesignImageInputSchema = z.object({
   designDbId: idSchema.describe("A design id from get_screen_spec's designs[].id (list_screens does not return design ids)."),
+  revision: revisionParam,
 });
 
 // Imports render Figma frames at 2x scale, so raw PNGs can reach several megabytes -- both
@@ -594,15 +603,26 @@ export async function buildDimensionText(raw: Buffer, encoded: EncodedImage): Pr
 // Shared by both image tools: resolve the row, then read its PNG. Returns the pair on success
 // or the ready-made business error on failure, so the two tools can never drift apart on which
 // failure maps to which message.
-export type DesignImageLookup = { design: { id: string; screenId: string; label: string }; raw: Buffer } | { error: CallToolResult };
+export type DesignImageLookup = { design: { id: string; screenId: string; label: string }; raw: Buffer; revision?: RevisionRow } | { error: CallToolResult };
 
-export async function lookupDesignImage(designDbId: string): Promise<DesignImageLookup> {
+export async function lookupDesignImage(designDbId: string, revisionNumber?: number): Promise<DesignImageLookup> {
   // findUnique + explicit null check, never findUniqueOrThrow. The file path is built
   // exclusively from this looked-up row's own screenId/id -- never from the raw
   // `designDbId` input directly, so a request can never point the path formula anywhere
   // request input didn't already prove exists as a real Design row.
   const design = await prisma.design.findUnique({ where: { id: designDbId } });
   if (!design) return { error: businessError('unknown design id') };
+
+  if (revisionNumber !== undefined) {
+    const found = await findRevision(design.id, revisionNumber);
+    if (!found.ok) return { error: businessError(found.message) };
+    try {
+      const raw = await readFile(designRevisionImagePath(design.screenId, found.revision.id));
+      return { design, raw, revision: found.revision };
+    } catch {
+      return { error: businessError('image unavailable') };
+    }
+  }
 
   try {
     // Same helper as the writers and the background route, so UPLOADS_DIR (set by the CLI) is honoured.
@@ -631,7 +651,8 @@ function registerGetDesignImage(server: McpServer, guard: ToolGuard, actor: Sess
         'If the item you are anchoring already has a bbox from get_screen_spec, reuse that ' +
         'fraction directly -- do not re-measure. For a NEW anchor, measure pixels on THIS image ' +
         "and divide by the dimensions the text part reports, never by get_screen_spec's " +
-        'designs[].width/height.',
+        'designs[].width/height. ' +
+        'Pass `revision` (from list_design_revisions) to see an older version of the image; a third text part then says which revision it is.',
       inputSchema: getDesignImageInputSchema,
     },
     async (input) =>
@@ -640,7 +661,7 @@ function registerGetDesignImage(server: McpServer, guard: ToolGuard, actor: Sess
         if (!gate.ok) return gate.result;
 
         const { designDbId } = input;
-        const lookup = await lookupDesignImage(designDbId);
+        const lookup = await lookupDesignImage(designDbId, input.revision);
         if ('error' in lookup) return lookup.error;
 
         const encoded = await encodeImageForAgent(lookup.raw);
@@ -649,6 +670,7 @@ function registerGetDesignImage(server: McpServer, guard: ToolGuard, actor: Sess
           content: [
             { type: 'image', data: encoded.base64, mimeType: 'image/png' },
             { type: 'text', text: dimensionText },
+            ...(lookup.revision ? [{ type: 'text' as const, text: `This is revision ${lookup.revision.number} of the design, not the current image.` }] : []),
           ],
         };
       }),
@@ -665,6 +687,7 @@ function registerGetDesignImage(server: McpServer, guard: ToolGuard, actor: Sess
 
 const getDesignImageAnnotatedInputSchema = z.object({
   designDbId: idSchema.describe("A design id from get_screen_spec's designs[].id (list_screens does not return design ids)."),
+  revision: revisionParam,
   highlightNodeIds: z
     .array(idSchema)
     .max(200)
@@ -703,6 +726,8 @@ function registerGetDesignImageAnnotated(server: McpServer, guard: ToolGuard, ac
         'take the bbox from list_design_candidates instead of measuring; only when the design ' +
         'has no pool (or the region is not a layer) measure on THIS image and divide by the ' +
         'dimensions that second text part reports, never by designs[].width/height. ' +
+        'With `revision` (from list_design_revisions) it shows that older image and draws the items anchored on this design NOW whose element exists in that revision, at the box it had then ' +
+        '(items whose element was not in that revision, or whose anchor has no stable element id, are not drawn); the text says which revision it shows. ' +
         'This tool writes nothing, whatever you pass it.',
       inputSchema: getDesignImageAnnotatedInputSchema,
     },
@@ -711,10 +736,10 @@ function registerGetDesignImageAnnotated(server: McpServer, guard: ToolGuard, ac
         const gate = await mcpAuthorize(actor, { designId: input.designDbId }, [], 'unknown design id');
         if (!gate.ok) return gate.result;
 
-        const { designDbId, highlightNodeIds, previewBbox } = input;
-        const lookup = await lookupDesignImage(designDbId);
+        const { designDbId, highlightNodeIds, previewBbox, revision: revisionNumber } = input;
+        const lookup = await lookupDesignImage(designDbId, revisionNumber);
         if ('error' in lookup) return lookup.error;
-        const { design, raw } = lookup;
+        const { design, raw, revision } = lookup;
 
         // Deliberately the same builder get_screen_spec uses, not a narrower query: it carries
         // the `include: true` filter, the badgeNumber ordering, and the malformed-bbox guard,
@@ -735,13 +760,30 @@ function registerGetDesignImageAnnotated(server: McpServer, guard: ToolGuard, ac
         // them", which is what makes a previewBbox legible on a dense screen.
         const highlightFilter = highlightNodeIds ? new Set(highlightNodeIds) : null;
 
+        // An older revision draws each item at the box its element had in that revision's pool.
+        // The element is found by `html:node:<itemId>` or by the item's Figma node id.
+        const poolBoxes = new Map<string, DesignOverlayItem['bbox']>();
+        const figmaIdOf = new Map<string, string>();
+        if (revision) {
+          for (const element of revision.pool) poolBoxes.set(element.figmaNodeId, element.bbox);
+          const anchored = await prisma.node.findMany({ where: { screenId: design.screenId, designId: design.id, figmaNodeId: { not: null } }, select: { id: true, figmaNodeId: true } });
+          for (const n of anchored) figmaIdOf.set(n.id, n.figmaNodeId!);
+        }
+
         const drawableIds = new Set<string>();
         const items: DesignOverlayItem[] = [];
         for (const item of agentInput.items) {
           if (item.designId !== design.id || !item.bbox) continue;
+          let box = item.bbox;
+          if (revision) {
+            const figmaId = figmaIdOf.get(item.id);
+            const then = poolBoxes.get(`html:node:${item.id}`) ?? (figmaId ? poolBoxes.get(figmaId) : undefined);
+            if (!then) continue;
+            box = then;
+          }
           drawableIds.add(item.id);
           if (highlightFilter && !highlightFilter.has(item.id)) continue;
-          items.push({ badge: item.badge, bbox: item.bbox });
+          items.push({ badge: item.badge, bbox: box });
         }
         const omitted = agentInput.items.length - items.length;
         // A highlight id that matches nothing drawable on this design is counted and reported
@@ -773,10 +815,13 @@ function registerGetDesignImageAnnotated(server: McpServer, guard: ToolGuard, ac
         const previewNote = previewBbox
           ? ' The dashed blue box is the previewBbox you passed: it is NOT stored anywhere -- nothing was written by this call. Anchor it with anchor_spec_item if it looks right.'
           : '';
+        const revisionNote = revision
+          ? ` This image is revision ${revision.number} of the design, not the current one; boxes are where each item's element was in that revision.`
+          : '';
         const summary =
           `Design "${design.label}" (${design.id}): ${items.length} of the screen's ${agentInput.items.length} spec items drawn, ` +
           `${omitted} omitted (not anchored to this design, or filtered out). Numbers match get_screen_spec's #N and may repeat.` +
-          `${filterNote}${previewNote}` +
+          `${revisionNote}${filterNote}${previewNote}` +
           " For an item that already has a bbox, reuse get_screen_spec's stored fraction -- do not re-measure. " +
           'To propose a NEW anchor, prefer list_design_candidates on a Figma-imported design; otherwise measure on ' +
           'this image and divide by the dimensions reported above.';

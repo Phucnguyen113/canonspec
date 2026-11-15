@@ -236,7 +236,7 @@ The `draft_acceptance_criteria` prompt (argument: `screen`) walks the model thro
 
 ## Tools Reference
 
-The MCP endpoint exposes 18 read tools and 27 write tools. All IDs are opaque strings — never assume a format or construct them yourself. Always obtain IDs from a prior tool call.
+The MCP endpoint exposes 20 read tools and 27 write tools. All IDs are opaque strings — never assume a format or construct them yourself. Always obtain IDs from a prior tool call.
 
 ### `list_projects()`
 
@@ -373,12 +373,13 @@ Returns only what changed on a screen since a baseline, instead of the whole scr
 
 **`note`:** text is compared in one `locale`. An edit made only in another language, or in a field this view does not show, gives `unchanged: false`, zero counts and a `note`. Read `get_screen_spec` with the other locale if needed.
 
-### `get_design_image(designDbId)`
+### `get_design_image(designDbId, revision?)`
 
 Gets the background image for a design.
 
 **Parameters:**
 - `designDbId` (string, required): From `get_screen_spec().designs[].id`
+- `revision` (integer, optional): a revision number from `list_design_revisions`. Returns that older version of the image; a third text part says which revision it is. Unknown number: a business error listing the numbers that exist.
 
 **Response:**
 Two content parts, `[image, text]`. The image is always `content[0]`.
@@ -393,13 +394,14 @@ Business failures: `unknown design id` or `image unavailable` (never a file path
 
 The image is **unannotated**. Prefer it when you are proposing a *new* anchor — a pre-marked image biases the choice toward regions that are already claimed.
 
-### `get_design_image_annotated(designDbId, highlightNodeIds?, previewBbox?)`
+### `get_design_image_annotated(designDbId, highlightNodeIds?, previewBbox?, revision?)`
 
 Gets the same background image with every spec item **anchored to that design** drawn on it: a rectangle at the item's stored `bbox`, labelled with the same `#N` badge `get_screen_spec` prints. Optionally narrows the drawing to specific items, and optionally draws one box you are still only *considering*.
 
 **Parameters:**
 - `designDbId` (string, required): From `get_screen_spec().designs[].id`
 - `highlightNodeIds` (string[], optional): From `get_screen_spec().items[].id`. Omit to draw everything anchored to this design. Pass a list to draw only those — the difference between one legible box and seventy. An **empty array** means *draw none of the stored items*, which is not the same as omitting the parameter; ids that match nothing anchored to this design are counted and reported in the summary rather than silently ignored.
+- `revision` (integer, optional): a revision number from `list_design_revisions`. Shows that older image and draws the items anchored on this design **now** whose element (`html:node:<itemId>` or its Figma layer id) is in that revision's pool, at the box it had then; others are not drawn. The summary text names the revision.
 - `previewBbox` (`{x, y, w, h}`, optional): a bbox you are **considering**, drawn dashed and in a different colour (blue) from the stored anchors (solid red), with no badge chip. Same unit as `anchor_spec_item`: fractions of the design frame, unclamped. **Nothing is written** — this is the dry run that used to require spending a real `anchor_spec_item` call and a fingerprint just to see where a box lands.
 
 **Response:**
@@ -437,24 +439,44 @@ get_design_image({ designDbId })                    # measure pixels, divide by 
   → get_design_image_annotated({ designDbId, highlightNodeIds: [nodeId] })   # confirm what landed
 ```
 
-### `get_design_html(designId)`
+### `get_design_html(designId, revision?)`
 
 Reads back the exact HTML an HTML design was rendered from (the file that was uploaded or pushed, byte for byte).
 
 **Parameters:**
 - `designId` (string, required): From `get_screen_spec().designs[].id`
+- `revision` (integer, optional): a revision number from `list_design_revisions`; returns that version's HTML (`revision` echoed, `designs` = designs whose current file is that one, often none). A revision that was not made from HTML, or whose file is gone, is a business error. There is no revert tool: read the old HTML, show the developer, then push it with `replace_design_html`.
 
 **Response:** `{ html, sourceHash, designs }`. `sourceHash` (64 hex) is what you pass as `expectedSourceHash` to `replace_design_html`. One file can back several designs: `designs` lists every design on the screen made from the same file (`id`, `label`), in order.
 
 Business failures: `unknown design id`, a design that is not an HTML design (Figma and image designs have no HTML), or a file missing on disk. Any role on the project may read it.
 
-### `replace_design_html(screenId, html, width?, sections?, expectedSourceHash?, map?)`
+### `list_design_revisions(designId)`
+
+Lists the saved versions of one design, newest first. Any role on the project may read it.
+
+**Response:** `{ revisions: [{ number, kind, revertedFrom, note, via, actorName, createdAt, pinned, pinnedAt, width, height, sourceHash }] }`. `kind` is `created`, `replaced`, `resynced` or `reverted`; `revertedFrom` is the number a restore copied; `via` is `ui`, `agent`, `plugin` or `backfill`; `actorName` is the user's name (else GitHub login), null when unknown, never an email; `pinned` marks the version a screen approval froze. A design with no saved version yet (made before design history, never overwritten) returns one entry `{ number: null, kind: "current", ... }`. Revisions of a deleted design are reachable only through the review banner in the web app, not by `designId`.
+
+Business failure: `unknown design id`.
+
+### `diff_design_revisions(designId, from?, to?)`
+
+Compares two versions of one design element by element (no images). Any role on the project may read it.
+
+**Defaults:** `from` = the version the screen's latest approval froze; if the design is not in that approval (or the screen was never approved), the version before the newest. `to` = the newest version. Pass `from` / `to` (revision numbers) to compare others.
+
+**Response:** `{ designId, from, to, changes, counts, uncomparable }`. `changes[]`: `figmaNodeId`, `kinds` (`added`, `removed`, `textChanged`, `typeChanged`, `moved`), `name`, `before` / `after` facts (`text`, `itemType`, `bbox`) and, when a spec item is anchored to the element, `nodeId` and `itemName` (in the project's primary language). `counts` is per kind. `uncomparable` (`{ from, to }`) counts elements with a position-based id that cannot be matched across versions and are not in `changes`.
+
+Business failures: `unknown design id`; an unknown revision number (the error lists the numbers that exist); a design with only one version and no approval pin: "This design has only one version; there is nothing to compare."
+
+### `replace_design_html(screenId, html, width?, sections?, expectedSourceHash?, map?, note?)`
 
 Replaces existing HTML designs with a new version of their file, in place: same design id, label and order, new image, size, source and candidates. Needs the project `editor` role, is refused on an `approved` screen, is all or nothing, and renders count against the `html_render` rate limit. Use it only after the developer approved the new version; never delete and re-create a design instead.
 
 **Parameters:** `screenId`, `html`, `width?` and `sections?` as in `create_design_from_html`, plus:
 - `expectedSourceHash` (64 hex, optional): the `sourceHash` from `get_design_html`. If a design to replace no longer has it, the call is refused.
 - `map` (object, optional): `{ "<section label>": "<design id>" }`, which design each section replaces. Wins over label matching.
+- `note` (string, optional): one line saying what changed, stored on the new revision of each replaced design (at most 500 characters; longer is refused before rendering).
 
 **Response:** `{ designs, untouched, reconcile, anchoring, newFingerprint, warnings }`.
 - `designs[]`: `id`, `label`, `action` (`replaced` | `created`), `width`, `height`, `candidateCount`. A section matching no design becomes a new one.
@@ -655,6 +677,8 @@ An agent whose API key belongs to a user holding the **`editor` role on a projec
 | `create_screen` | Create a new, empty screen | project `editor` | n/a (returns one so the next write can chain) |
 | `create_design_from_html` | Create designs on a screen from HTML you generated (one file -> many designs via `data-design`). Refused on an approved screen; renders are rate limited — see "Designs from HTML" | project `editor` | n/a (adds designs, no item content) |
 | `get_design_html` | Read-only: the exact HTML an HTML design was rendered from, plus `sourceHash` and the sibling designs of the same file — see "Designs from HTML" | any role on the project (viewer is enough) | n/a (takes `designId`, writes nothing) |
+| `list_design_revisions` | Read-only: the saved versions of a design (number, kind, note, who, when, pinned) — see its entry in Tools Reference | any role on the project (viewer is enough) | n/a (takes `designId`, writes nothing) |
+| `diff_design_revisions` | Read-only: what changed between two versions of a design, element by element — see its entry in Tools Reference | any role on the project (viewer is enough) | n/a (takes `designId`, writes nothing) |
 | `replace_design_html` | Replace existing HTML designs with a new version of their file, keeping anchors (reported in `reconcile`). Refused on an approved screen; renders are rate limited — see "Designs from HTML" | project `editor` | n/a (returns `newFingerprint` to chain the next write) |
 | `preview_design_html` | Render HTML as create or replace would and return images and the planned anchoring, writing nothing. Costs a render (same rate limit) — see "Designs from HTML" | project `editor` | n/a (writes nothing) |
 | `add_node_comment` | Comment on a spec item | any role on the project (viewer is enough) | n/a (comments aren't hashed) |
