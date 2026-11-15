@@ -2078,8 +2078,8 @@ export function AuthoringBoard({
       </div>
 
       {pendingScopeChange && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4" role="dialog" aria-modal="true">
-          <div className="w-full max-w-md rounded-md bg-surface p-4 shadow-lg">
+        <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4" role="dialog" aria-modal="true">
+          <div className="animate-dialog-in w-full max-w-md rounded-md bg-surface p-4 shadow-pop">
             <h2 className="mb-2 text-sm font-semibold">{labels.convertConfirmTitle}</h2>
             <p className="mb-2 text-sm text-ink-muted">
               {formatMessage(

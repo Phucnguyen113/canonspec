@@ -116,8 +116,8 @@ export function AppSidebar() {
 
       {open && (
         <div className="fixed inset-0 z-50 md:hidden">
-          <button type="button" aria-label={t('menuClose')} className="absolute inset-0 bg-scrim" onClick={() => setOpen(false)} />
-          <aside id={panelId} className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-line bg-surface">
+          <button type="button" aria-label={t('menuClose')} className="animate-fade-in absolute inset-0 bg-scrim" onClick={() => setOpen(false)} />
+          <aside id={panelId} className="animate-slide-in-left absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-line bg-surface">
             <SidebarBody nav={nav} pathname={pathname} activeProjectId={activeProjectId} rail={false} onClose={() => setOpen(false)} />
           </aside>
         </div>

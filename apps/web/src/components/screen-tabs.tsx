@@ -18,8 +18,8 @@ export async function ScreenTabs(props: { projectId: string; screenId: string; c
           key={tab.key}
           href={tab.href}
           aria-current={tab.active ? 'page' : undefined}
-          className={`rounded-sm px-3 py-1 transition-colors duration-150 ${
-            tab.active ? 'bg-accent-soft font-medium text-accent-text' : 'text-ink-muted hover:bg-surface-2 hover:text-ink'
+          className={`rounded-sm px-3 py-1 transition-[background-color,color,box-shadow] duration-200 ${
+            tab.active ? 'bg-accent-soft font-medium text-accent-text shadow-glow' : 'text-ink-muted hover:bg-surface-2 hover:text-ink'
           }`}
         >
           {t(tab.key)}

@@ -80,8 +80,8 @@ export function SharedSpecCreate({
       <button type="button" disabled className="btn btn-primary">
         {labels.openButton}
       </button>
-      <div className="fixed inset-0 z-[60] flex items-center justify-center bg-scrim p-4" role="dialog" aria-modal="true" onClick={close}>
-        <div className="w-full max-w-lg rounded-md bg-surface p-4 shadow-pop" onClick={(e) => e.stopPropagation()}>
+      <div className="animate-fade-in fixed inset-0 z-[60] flex items-center justify-center bg-scrim p-4" role="dialog" aria-modal="true" onClick={close}>
+        <div className="animate-dialog-in w-full max-w-lg rounded-md bg-surface p-4 shadow-pop" onClick={(e) => e.stopPropagation()}>
           <h2 className="mb-3 text-sm font-semibold">{labels.dialogTitle}</h2>
 
           <SharedSpecFormFields

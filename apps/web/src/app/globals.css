@@ -312,6 +312,57 @@
     animation-delay: min(calc(var(--i, 0) * 50ms), 400ms);
   }
 
+  /* Front-screen entrance (lib/motion.ts entranceStyle): fades in from a blur, staggered by
+     `--i`, capped so row 12 waits at most ~0.45s. Only the first MAX_STAGGERED rows get it. */
+  @keyframes blur-in {
+    from {
+      opacity: 0;
+      filter: blur(8px);
+      transform: translate3d(0, 6px, 0);
+    }
+  }
+  .animate-blur-in {
+    animation: blur-in 0.5s cubic-bezier(0.22, 0.9, 0.24, 1) backwards;
+    animation-delay: min(calc(var(--i, 0) * 40ms), 440ms);
+  }
+
+  /* Work-screen motion: short (150–250ms) and only on things that appear -- a popover, a
+     dialog and its scrim, a toast, the mobile sidebar. Nothing loops. */
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+  .animate-pop-in {
+    animation: pop-in 160ms cubic-bezier(0.22, 0.9, 0.24, 1) backwards;
+  }
+  @keyframes dialog-in {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 8px, 0) scale(0.98);
+    }
+  }
+  .animate-dialog-in {
+    animation: dialog-in 200ms cubic-bezier(0.22, 0.9, 0.24, 1) backwards;
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  .animate-fade-in {
+    animation: fade-in 150ms ease-out backwards;
+  }
+  @keyframes slide-in-left {
+    from {
+      transform: translate3d(-100%, 0, 0);
+    }
+  }
+  .animate-slide-in-left {
+    animation: slide-in-left 220ms cubic-bezier(0.22, 0.9, 0.24, 1) backwards;
+  }
+
   /* Progress bars grow with scaleX, never `width`: animating width relayouts the row on
      every frame. The rounded corners and clipping live on the PARENT, so scaling this
      child cannot distort them. */
@@ -334,7 +385,8 @@
     @apply transition-[transform,border-color,box-shadow] duration-200;
   }
   .card-interactive:hover {
-    @apply -translate-y-0.5 border-accent shadow-pop;
+    @apply -translate-y-0.5 border-accent;
+    box-shadow: var(--shadow-pop), var(--shadow-glow);
   }
 
   /* Surfaces --------------------------------------------------------------- */
