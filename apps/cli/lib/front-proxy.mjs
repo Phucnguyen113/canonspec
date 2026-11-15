@@ -14,16 +14,24 @@ const LOOPBACK = '127.0.0.1';
  * activeSockets() counts open upgraded WebSockets plus in-flight HTTP
  * requests (so a long-lived SSE response to /api/mcp keeps the server alive).
  * Health checks are never activity.
+ *
+ * With `publicHost` (team mode, behind Caddy or nginx): `Host` must be that domain (any case, no
+ * port) or the canonical `127.0.0.1:<port>` (health checks); there is no localhost redirect, and
+ * everything else, upgrades included, is 403.
  */
-export async function createFrontProxy({ port, nextPort, realtimePort, version, onActivity = () => {} }) {
+export async function createFrontProxy({ port, nextPort, realtimePort, version, publicHost = null, onActivity = () => {} }) {
   let boundPort = 0;
   let inflight = 0;
   const upgraded = new Set();
   const sockets = new Set();
 
   const hostOf = (req) => String(req.headers.host ?? '').toLowerCase();
-  const isCanonical = (req) => hostOf(req) === `${LOOPBACK}:${boundPort}`;
-  const isLocalhost = (req) => hostOf(req) === `localhost:${boundPort}`;
+  const publicName = publicHost ? String(publicHost).toLowerCase() : null;
+  const isAllowed = (req) => {
+    const host = hostOf(req);
+    return host === `${LOOPBACK}:${boundPort}` || (publicName !== null && host === publicName);
+  };
+  const isLocalhost = (req) => publicName === null && hostOf(req) === `localhost:${boundPort}`;
 
   const server = http.createServer((req, res) => {
     if (isLocalhost(req)) {
@@ -31,7 +39,7 @@ export async function createFrontProxy({ port, nextPort, realtimePort, version, 
       res.end();
       return;
     }
-    if (!isCanonical(req)) {
+    if (!isAllowed(req)) {
       res.writeHead(403, { 'content-type': 'text/plain' });
       res.end('Forbidden: unexpected Host header');
       return;
@@ -78,7 +86,7 @@ export async function createFrontProxy({ port, nextPort, realtimePort, version, 
     // Node detaches the server's error listener on upgrade; an unhandled reset would crash the process.
     client.on('error', () => client.destroy());
     const refuse = (line) => { client.end(`HTTP/1.1 ${line}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); };
-    if (!isCanonical(req)) return refuse('403 Forbidden');
+    if (!isAllowed(req)) return refuse('403 Forbidden');
     if (req.url.split('?')[0] !== '/realtime') return refuse('404 Not Found');
 
     onActivity();

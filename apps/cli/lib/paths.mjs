@@ -16,5 +16,9 @@ export function homePaths(home) {
     stateFile: join(home, 'server.json'),
     lockFile: join(home, 'launcher.lock'),
     rendererStatusFile: join(home, 'renderer-status'),
+    // Team mode: its presence is what makes this home a team server (`screen-spec serve`).
+    teamFile: join(home, 'team.json'),
+    caddy: join(home, 'caddy'),
+    bin: join(home, 'bin'),
   };
 }

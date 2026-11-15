@@ -15,13 +15,13 @@ import { randomBytes } from 'node:crypto';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { join } from 'node:path';
+import { appEnvironment } from './app-env.mjs';
 import { relinkExternals } from './externals.mjs';
 import { createFrontProxy } from './front-proxy.mjs';
 import { ensureChromium, probeChromium, startRenderer } from './renderer.mjs';
 import { acquireLock, ensurePrivateDirs, readState, writeState } from './state.mjs';
 
 const LOOPBACK = '127.0.0.1';
-const PLUGIN_BUILD_ORIGIN = 'http://screen-spec-origin.invalid';
 const CHILD_READY_TIMEOUT_MS = 60_000;
 const CHILD_STOP_GRACE_MS = 10_000;
 // Preloaded into Next and realtime: they exit when the launcher's IPC channel closes, which also
@@ -208,31 +208,16 @@ export async function runLauncher({ paths, distDir, version, idleMs = 30 * 60_00
     cleanups.push(() => front.close());
 
     const base = { PATH: process.env.PATH, HOME: process.env.HOME };
-    const appEnv = {
-      ...base,
-      NODE_ENV: 'production',
-      HOSTNAME: LOOPBACK,
-      DATABASE_URL: postgres.databaseUrl,
-      NEXTAUTH_URL: `http://${LOOPBACK}:${front.port}`,
-      NEXTAUTH_SECRET: secrets.nextauthSecret,
-      FIGMA_TOKEN_ENCRYPTION_KEY: secrets.figmaKey,
-      SCREEN_SPEC_LOCAL: '1',
-      UPLOADS_DIR: paths.uploads,
-      RENDERER_WS_URL: `ws://${LOOPBACK}:${rendererPort}`,
-      RENDERER_STATUS_FILE: paths.rendererStatusFile,
-      FIGMA_PLUGIN_DIST_DIR: join(distDir, 'figma-plugin'),
-      FIGMA_PLUGIN_BUILD_ORIGIN: PLUGIN_BUILD_ORIGIN,
-      REALTIME_PORT: realtimePort,
-    };
+    const env = appEnvironment({
+      paths,
+      distDir,
+      secrets,
+      ports: { front: front.port, next: nextPort, realtime: realtimePort, renderer: rendererPort },
+      databaseUrl: postgres.databaseUrl,
+    });
     const children = [
-      spawnChild(paths, 'realtime', join(distDir, 'realtime.mjs'), appEnv),
-      spawnChild(paths, 'next', join(distDir, 'app', 'apps', 'web', 'server.js'), {
-        ...appEnv,
-        PORT: nextPort,
-        NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: secrets.actionsKey,
-        // Next alone signs browsers in (/api/local-session); realtime never needs it.
-        SCREEN_SPEC_UI_TOKEN: secrets.uiToken,
-      }),
+      spawnChild(paths, 'realtime', join(distDir, 'realtime.mjs'), env.realtime),
+      spawnChild(paths, 'next', join(distDir, 'app', 'apps', 'web', 'server.js'), env.next),
     ];
     cleanups.push(() => Promise.all(children.map((c) => c.stop())));
     for (const c of children) c.exited.then((code) => requestStop(`${c.name} exited (${code})`));

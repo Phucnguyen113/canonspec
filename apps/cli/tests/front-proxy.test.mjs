@@ -177,3 +177,60 @@ test('a client resetting a refused upgrade does not crash the proxy', async () =
     assert.equal(res.status, 200);
   } finally { await t.stop(); }
 });
+
+// Team mode: Caddy or nginx in front forwards the public Host.
+function upgrade(port, host) {
+  return new Promise((resolve) => {
+    const sock = net.connect(port, '127.0.0.1');
+    let data = '';
+    const done = () => { sock.destroy(); resolve(data); };
+    sock.on('data', (d) => { data += d; if (data.includes('hello')) done(); });
+    sock.on('close', done);
+    sock.write(`GET /realtime HTTP/1.1\r\nHost: ${host}\r\nOrigin: https://${host}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`);
+  });
+}
+
+test('publicHost: the domain is proxied, in any case', async () => {
+  const t = await setup({ publicHost: 'spec.example.com' });
+  try {
+    for (const host of ['spec.example.com', 'SPEC.example.com']) {
+      const res = await raw(t.proxy.port, { path: '/vi', host });
+      assert.equal(res.status, 200, host);
+      assert.equal(res.body, 'next:/vi');
+    }
+    assert.deepEqual(t.seen.next.map((r) => r.host), ['spec.example.com', 'SPEC.example.com']);
+  } finally { await t.stop(); }
+});
+
+test('publicHost: other hosts get 403 and localhost is not redirected', async () => {
+  const t = await setup({ publicHost: 'spec.example.com' });
+  try {
+    for (const host of ['evil.example.com', `localhost:${t.proxy.port}`, 'spec.example.com:443', `spec.example.com:${t.proxy.port}`, 'example.com']) {
+      const res = await raw(t.proxy.port, { host });
+      assert.equal(res.status, 403, host);
+      assert.equal(res.headers.location, undefined, host);
+    }
+    assert.equal(t.seen.next.length, 0);
+  } finally { await t.stop(); }
+});
+
+test('publicHost: /realtime upgrades with the domain are proxied, other hosts refused', async () => {
+  const t = await setup({ publicHost: 'spec.example.com' });
+  try {
+    const ok = await upgrade(t.proxy.port, 'spec.example.com');
+    assert.match(ok, /^HTTP\/1\.1 101/);
+    assert.equal(t.seen.realtime[0].host, 'spec.example.com');
+    const refused = await upgrade(t.proxy.port, 'evil.example.com');
+    assert.match(refused, /^HTTP\/1\.1 403/);
+    assert.equal(t.seen.realtime.length, 1);
+  } finally { await t.stop(); }
+});
+
+test('publicHost: health with the canonical host is 200', async () => {
+  const t = await setup({ publicHost: 'spec.example.com' });
+  try {
+    const res = await raw(t.proxy.port, { path: '/__screen-spec/health', host: `127.0.0.1:${t.proxy.port}` });
+    assert.equal(res.status, 200);
+    assert.deepEqual(JSON.parse(res.body), { version: '9.9.9' });
+  } finally { await t.stop(); }
+});
