@@ -7,6 +7,12 @@ Screen-spec on your own machine, or as your team's server. This package runs the
 
 Supports macOS and Linux with Node 22.12 or newer; `serve` needs Linux with systemd.
 
+`sspec` is a shorter name for the same command: `sspec status` is `screen-spec status`. The machine-wide install puts both in `~/.screen-spec/runtime/node_modules/.bin/`, which is not on your `PATH`. To type the short name, add an alias to your shell profile yourself:
+
+```sh
+alias sspec=~/.screen-spec/runtime/node_modules/.bin/sspec
+```
+
 ## Commands
 
 | Command | Does |
