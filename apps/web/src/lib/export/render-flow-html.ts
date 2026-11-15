@@ -109,18 +109,18 @@ export interface ExportFlowModel {
 
 const FLOW_CSS = `<style>
 .back{display:inline-block;margin:0 0 16px;font-size:13px}
-h1 .code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#a5a2bd;margin-right:8px}
+h1 .code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#a1a1aa;margin-right:8px}
 .status{margin:0 0 20px}
 .steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
-.step{display:flex;gap:16px;padding:14px 16px;border:1px solid #242438;border-radius:10px;background:#131320}
+.step{display:flex;gap:16px;padding:14px 16px;border:1px solid #27272a;border-radius:10px;background:#111114}
 .step-head{flex:0 0 120px;display:flex;flex-direction:column;gap:6px;font-size:13px}
 .step-n{font-weight:600}
 .step-body{flex:1;min-width:0}
 .target{margin:0 0 6px;font-weight:600}
 .tag.broken{background:rgba(239,68,68,.14);color:#f87171}
-.tag.actor{background:rgba(139,92,246,.16);color:#c4b5fd}
+.tag.actor{background:rgba(16,185,129,.12);color:#34d399}
 @media (max-width:600px){.step{flex-direction:column;gap:8px}.step-head{flex:none;flex-direction:row;align-items:center}}
-@media print{.step{background:#fff;border-color:#e6e6ec}.tag.broken{background:#fdecec;color:#a11d1d}.tag.actor{background:#f1edfd;color:#4c2fa3}}
+@media print{.step{background:#fff;border-color:#e4e4e7}.tag.broken{background:#fdecec;color:#a11d1d}.tag.actor{background:#ecfdf5;color:#047857}}
 </style>
 `;
 

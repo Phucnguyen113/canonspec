@@ -76,3 +76,34 @@ it('no component puts white text on an accent fill', () => {
   }
   expect(offenders).toEqual([]);
 });
+
+// The viewer (packages/viewer/src/styles.ts) carries its own copy of the palette by value: the
+// exported HTML has no app stylesheet to var() into. A copy drifts unless something compares it.
+describe('viewer and export palette', () => {
+  const REPO = path.resolve(WEB, '../..');
+  const stylesTs = fs.readFileSync(path.join(REPO, 'packages/viewer/src/styles.ts'), 'utf8');
+
+  it('viewer tokens mirror the app tokens by value', () => {
+    const sv = readTokens(stylesTs, '--sv-');
+    const mirrored = ['surface', 'surface-2', 'ink', 'ink-muted', 'ink-faint', 'line', 'line-strong',
+      'accent', 'accent-strong', 'accent-text', 'accent-soft', 'on-accent'];
+    for (const k of mirrored) expect(sv[k], `--sv-${k}`).toEqual(t[k]);
+  });
+
+  it('the viewer chip fallback takes white text at 4.5:1', () => {
+    const sv = readTokens(stylesTs, '--sv-');
+    expect(contrast('#ffffff', sv['accent-chip'].dark)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('no violet-era colour is left in the viewer or the export chrome', () => {
+    const OLD = ['#0a0a0f', '#131320', '#1e1e30', '#242438', '#383852', '#ecebf5', '#a5a2bd', '#6e6b88',
+      '#c4b5fd', '#5b4ccc', '#6655d8', '#b3a8f5', 'rgba(139,92,246', 'rgba(124, 108, 232'];
+    const files = ['packages/viewer/src/styles.ts', 'apps/web/src/lib/export/render-html.ts',
+      'apps/web/src/lib/export/render-index-html.ts', 'apps/web/src/lib/export/render-flow-html.ts'];
+    const found = files.flatMap((f) => {
+      const src = fs.readFileSync(path.join(REPO, f), 'utf8').toLowerCase();
+      return OLD.filter((c) => src.includes(c)).map((c) => `${f}: ${c}`);
+    });
+    expect(found).toEqual([]);
+  });
+});

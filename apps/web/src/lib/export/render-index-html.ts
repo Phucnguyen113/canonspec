@@ -92,35 +92,35 @@ export interface IndexModel {
 // dark screen pages -- the bundle looked like two different products stitched together.
 export const INDEX_CSS = `<style>
 :root{color-scheme:dark}
-body{margin:0;padding:32px 20px;background:#0a0a0f;color:#ecebf5;font:15px/1.55 -apple-system,"Segoe UI",Roboto,sans-serif}
+body{margin:0;padding:32px 20px;background:#09090b;color:#f4f4f5;font:15px/1.55 -apple-system,"Segoe UI",Roboto,sans-serif}
 .wrap{max-width:920px;margin:0 auto}
 h1{margin:0 0 4px;font-size:22px}
 h2{margin:32px 0 8px;font-size:16px}
 h3{margin:16px 0 6px;font-size:14px}
-.meta{margin:0 0 24px;color:#a5a2bd;font-size:13px}
-.meta span+span::before{content:"·";margin:0 8px;color:#6e6b88}
+.meta{margin:0 0 24px;color:#a1a1aa;font-size:13px}
+.meta span+span::before{content:"·";margin:0 8px;color:#71717a}
 table{width:100%;border-collapse:collapse}
-th,td{padding:9px 10px;text-align:left;border-bottom:1px solid #242438;vertical-align:top}
-th{font-size:12px;font-weight:600;color:#a5a2bd;text-transform:uppercase;letter-spacing:.03em}
+th,td{padding:9px 10px;text-align:left;border-bottom:1px solid #27272a;vertical-align:top}
+th{font-size:12px;font-weight:600;color:#a1a1aa;text-transform:uppercase;letter-spacing:.03em}
 td.id,td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
-td.id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;color:#6e6b88}
+td.id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;color:#71717a}
 td.num{text-align:right}
-a{color:#c4b5fd;text-decoration:none}
+a{color:#34d399;text-decoration:none}
 a:hover{text-decoration:underline}
-.tag{display:inline-block;padding:1px 7px;border-radius:999px;background:#1e1e30;color:#a5a2bd;font-size:12px}
-.tag.approved{background:rgba(16,185,129,.14);color:#4ade80}
+.tag{display:inline-block;padding:1px 7px;border-radius:999px;background:#18181b;color:#a1a1aa;font-size:12px}
+.tag.approved{background:rgba(56,189,248,.14);color:#38bdf8}
 .tag.review{background:rgba(245,158,11,.14);color:#fbbf24}
-.note,.empty{color:#a5a2bd;font-size:13px}
+.note,.empty{color:#a1a1aa;font-size:13px}
 .empty{padding:24px 0}
-.skipped td{color:#6e6b88}
+.skipped td{color:#71717a}
 .prose p,.prose ul,.prose ol{margin:0 0 8px}
 .prose ul,.prose ol{padding-left:22px}
-.prose code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;background:#1e1e30;padding:0 4px;border-radius:4px}
-.ref{color:#c4b5fd}
-span.ref{color:#a5a2bd}
+.prose code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;background:#18181b;padding:0 4px;border-radius:4px}
+.ref{color:#34d399}
+span.ref{color:#a1a1aa}
 .actors{margin:0;padding-left:20px}
 .actors li{margin:0 0 6px}
-@media print{body{padding:0;background:#fff;color:#1b1b22}.meta,th,td.id,.note,.empty,.skipped td{color:#6d6d7b}th,td{border-color:#e6e6ec}a{color:#1b1b22}.tag{background:#f1f1f4;color:#6d6d7b}.tag.approved{background:#e7f6ec;color:#1c7a3f}.tag.review{background:#fdf1dd;color:#8a5a11}}
+@media print{body{padding:0;background:#fff;color:#18181b}.meta,th,td.id,.note,.empty,.skipped td{color:#52525b}th,td{border-color:#e4e4e7}a{color:#18181b}.tag{background:#f4f4f5;color:#52525b}.tag.approved{background:#f0f9ff;color:#0369a1}.tag.review{background:#fdf1dd;color:#8a5a11}}
 </style>
 `;
 

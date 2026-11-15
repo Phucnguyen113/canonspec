@@ -81,8 +81,8 @@ test.describe('renderExportHtml without nav', () => {
       // relying on the viewer, which only sets it on .sv-root and so covers nothing outside itself.
       '<style>\n' +
       ':root{color-scheme:dark}\n' +
-      'body{margin:0;padding:16px;background:#0a0a0f;color:#ecebf5;font:14px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif}\n' +
-      '@media print{body{padding:0;background:#fff;color:#1b1b22}}\n' +
+      'body{margin:0;padding:16px;background:#09090b;color:#f4f4f5;font:14px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif}\n' +
+      '@media print{body{padding:0;background:#fff;color:#18181b}}\n' +
       '</style>\n' +
       '</head>\n' +
       '<body>\n' +

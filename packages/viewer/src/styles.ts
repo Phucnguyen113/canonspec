@@ -24,19 +24,25 @@ export const CSS = `
      Inside the app the opposite is true -- the viewer is one panel on a themed page and
      must follow it -- so the app opts out via \`.sv-host-themed\` below. Two contexts, two
      defaults, and the export is the one that stays untouched. */
-  --sv-surface: light-dark(#ffffff, #131320);
-  --sv-surface-2: light-dark(#f1f1f4, #1e1e30);
-  --sv-ink: light-dark(#1b1b22, #ecebf5);
-  --sv-ink-muted: light-dark(#6d6d7b, #a5a2bd);
-  /* Light branch raised from #9c9ca8 (2.54:1 on the light canvas, under AA and under the 3:1
-     large-text floor) to match --color-ink-faint in globals.css. */
-  --sv-ink-faint: light-dark(#7c7c8a, #6e6b88);
-  --sv-line: light-dark(#e6e6ec, #242438);
-  --sv-line-strong: light-dark(#d2d2dc, #383852);
-  --sv-accent: light-dark(#5b4ccc, #6655d8);
-  --sv-accent-text: light-dark(#5141c2, #b3a8f5);
-  --sv-accent-soft: light-dark(#efedfb, rgba(124, 108, 232, 0.16));
-  /* Darker than the app canvas (#0a0a0f) on purpose: the stage should recede behind the
+  --sv-surface: light-dark(#ffffff, #111114);
+  --sv-surface-2: light-dark(#f4f4f5, #18181b);
+  --sv-ink: light-dark(#18181b, #f4f4f5);
+  --sv-ink-muted: light-dark(#52525b, #a1a1aa);
+  --sv-ink-faint: light-dark(#71717a, #71717a);
+  --sv-line: light-dark(#e4e4e7, #27272a);
+  --sv-line-strong: light-dark(#d4d4d8, #3f3f46);
+  --sv-accent: light-dark(#047857, #10b981);
+  --sv-accent-strong: light-dark(#065f46, #34d399);
+  --sv-accent-text: light-dark(#047857, #34d399);
+  --sv-accent-soft: light-dark(#ecfdf5, rgba(16, 185, 129, 0.12));
+  /* Text on an accent fill. The dark accent is a bright emerald and white on it is 2.5:1, so
+     filled tabs and the tour button use this, never #fff. */
+  --sv-on-accent: light-dark(#ffffff, #022c22);
+  /* Viewer-only: the chip fill a hotspot badge falls back to before its hue is known. The
+     badges are always white-on-fill, so this is the deep emerald (white 5.5:1) in both schemes
+     rather than the bright dark-scheme accent. */
+  --sv-accent-chip: #047857;
+  /* Darker than the app canvas (#09090b) on purpose: the stage should recede behind the
      design image rather than sit level with the page around it. */
   --sv-stage-bg: light-dark(#e9e9ee, #000);
   /* Pop-out lift factor. The sharp layer, the spot frame, and every hotspot sitting on
@@ -62,12 +68,12 @@ export const CSS = `
      win at every ordinary window size. */
   --sv-stage-h: min(72vh, 900px);
   /* The callout connector is the one place a second hue is used. Everything else in the
-     viewer is the single violet accent (docs/design-system.md); this line has to be picked
+     viewer is the single emerald accent (docs/design-system.md); this line has to be picked
      out from a dimmed screenshot along its whole length, and a two-stop run reads as one
      deliberate thread rather than another UI element in the accent colour.
-     Amber-to-cyan, not the violet-to-cyan it used to be: the accent itself became violet,
-     so the old start stop WAS the accent and the line lost the contrast it exists for.
-     Both stops sit far from violet/fuchsia on the wheel and stay saturated enough to read
+     Amber-to-cyan. It ran violet-to-cyan until the accent became violet and the start stop
+     WAS the accent; amber sits far from the emerald accent on the wheel and both stops stay
+     saturated enough to read
      over a dimmed screenshot. Light-scheme stops are darker because the line still crosses
      a mid-grey dimmed surround. */
   --sv-callout-from: light-dark(#d97706, #fbbf24);
@@ -103,7 +109,7 @@ export const CSS = `
   transition: background-color .15s ease, color .15s ease, border-color .15s ease;
 }
 .sv-btn:hover { background: var(--sv-surface-2); color: var(--sv-ink); }
-.sv-btn.active { background: var(--sv-accent); color: #fff; border-color: var(--sv-accent); }
+.sv-btn.active { background: var(--sv-accent); color: var(--sv-on-accent); border-color: var(--sv-accent); }
 /* How many spec items sit on this design. Labels repeat across designs in real files, so
    this number is often the only thing distinguishing two identically-named tabs. */
 .sv-tab-count {
@@ -111,9 +117,9 @@ export const CSS = `
   background: var(--sv-surface-2); color: var(--sv-ink-muted);
   font-size: 11px; font-weight: 700; line-height: 17px; text-align: center;
 }
-/* The active tab fills with the accent and flips its text to white -- the muted pill would
-   vanish into it, so it gets its own translucent-on-accent treatment rather than inheriting. */
-.sv-btn.active .sv-tab-count { background: rgba(255,255,255,.24); color: #fff; }
+/* The active tab fills with the accent and flips its text to --sv-on-accent -- the muted pill
+   would vanish into it, so it gets its own translucent-on-accent treatment rather than inheriting. */
+.sv-btn.active .sv-tab-count { background: color-mix(in srgb, var(--sv-on-accent) 16%, transparent); color: var(--sv-on-accent); }
 /* A design nobody has specced yet. Kept visible, not hidden: "this design exists and has
    nothing on it" is real information, and hiding the tab would conceal the missing work. */
 .sv-btn.empty { opacity: .5; }
@@ -219,7 +225,7 @@ export const CSS = `
      the colour the reader followed while browsing is the colour that marks it once open, on
      the frame, its tag and the pulse alike. Falls back to the accent before hues are known. */
   --sv-focus-line: var(--sv-hue-line, light-dark(rgba(79,70,229,.75), rgba(165,180,252,.85)));
-  --sv-focus-fill: var(--sv-hue-chip, var(--sv-accent));
+  --sv-focus-fill: var(--sv-hue-chip, var(--sv-accent-chip));
   border: 1.5px solid var(--sv-focus-line); border-radius: min(14px, 22%);
   z-index: 1;
   /* Hue halo + drop elevation + faint inner highlight -- the lift reads through the
@@ -298,8 +304,8 @@ export const CSS = `
 .sv-focus-tag.below.right, .sv-focus-tag.inside.right { transform-origin: right top; }
 
 /* Per-anchor hues (badge-hues.ts assigns them; BADGE_HUE_COUNT there must match the
-   number of rules here). The one deliberate exception to the single-violet-accent rule in
-   docs/design-system.md: on a dense design every chip and border in the same violet left
+   number of rules here). The one deliberate exception to the single-accent rule in
+   docs/design-system.md: on a dense design every chip and border in the one accent colour left
    the NUMBER as the only thing telling anchors apart, and a chip centred on the seam
    between two stacked rows could belong to either. Each box, its chip and its leader now
    share one hue that no nearby box uses. The open node keeps its hue on its spot-frame, tag and pulse.
@@ -377,7 +383,7 @@ export const CSS = `
    set inline per badge. */
 .sv-badge {
   position: absolute; top: -9px; left: -9px; width: 18px; height: 18px; border-radius: 50%;
-  background: var(--sv-hue-chip, var(--sv-accent)); color: #fff; font-size: 10px; font-weight: 700;
+  background: var(--sv-hue-chip, var(--sv-accent-chip)); color: #fff; font-size: 10px; font-weight: 700;
   display: flex; align-items: center; justify-content: center; pointer-events: none;
 }
 /* A visible chip takes the pointer, so hovering or clicking #25 acts on node 25 -- the
@@ -407,7 +413,7 @@ export const CSS = `
 }
 .sv-tip-num {
   flex: none; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px;
-  background: var(--sv-hue-chip, var(--sv-accent)); color: #fff;
+  background: var(--sv-hue-chip, var(--sv-accent-chip)); color: #fff;
   font-size: 9.5px; font-weight: 700; line-height: 15px; text-align: center;
 }
 
@@ -497,7 +503,7 @@ export const CSS = `
 .sv-callout-card h2 { font-size: 15px; margin: 0 0 3px; padding-right: 22px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
 .sv-callout-card .sv-num {
   flex: none; display: inline-flex; align-items: center; justify-content: center;
-  width: 19px; height: 19px; border-radius: 50%; background: var(--sv-hue-chip, var(--sv-accent)); color: #fff;
+  width: 19px; height: 19px; border-radius: 50%; background: var(--sv-hue-chip, var(--sv-accent-chip)); color: #fff;
   font-size: 11px; font-weight: 800;
 }
 .sv-callout-card .sv-meta { color: var(--sv-ink-muted); font-size: 11.5px; margin: 0 0 0 27px; }
@@ -530,15 +536,15 @@ export const CSS = `
   transition: background-color .15s ease, border-color .15s ease, color .15s ease;
 }
 .sv-tour-btn:hover:not(:disabled) { background: var(--sv-surface-2); }
-.sv-tour-btn.primary { background: var(--sv-accent); border-color: var(--sv-accent); color: #fff; }
+.sv-tour-btn.primary { background: var(--sv-accent); border-color: var(--sv-accent); color: var(--sv-on-accent); }
 /* The filled button has to restate its background on hover, and at matching specificity.
    The generic hover rule above is three (class + :hover + :not(:disabled)) against this
    button's two (class + class), so it otherwise wins and swaps in the pale surface colour
-   while the white text stays -- leaving white on near-white, i.e. an invisible button. */
+   while the light text stays -- leaving light on near-white, i.e. an invisible button. */
 .sv-tour-btn.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--sv-accent) 86%, #000);
-  border-color: color-mix(in srgb, var(--sv-accent) 86%, #000);
-  color: #fff;
+  background: var(--sv-accent-strong);
+  border-color: var(--sv-accent-strong);
+  color: var(--sv-on-accent);
 }
 /* Kept visible rather than hidden at the ends of a design: a control that vanishes moves the
    other button under the cursor mid-tour. Dimmed says "this is the end" without shifting. */
