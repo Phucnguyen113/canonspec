@@ -72,6 +72,7 @@ test('caddyfile: domain to the loopback front port, Host without the port', () =
       'spec.example.com {\n' +
       '\treverse_proxy 127.0.0.1:3911 {\n' +
       '\t\theader_up Host {host}\n' +
+      '\t\theader_up X-Real-IP {remote_host}\n' +
       '\t}\n' +
       '}\n',
   );
@@ -92,6 +93,7 @@ test('caddyfile with test: unprivileged ports and the internal CA', () => {
       'spec.example.com {\n' +
       '\treverse_proxy 127.0.0.1:4100 {\n' +
       '\t\theader_up Host {host}\n' +
+      '\t\theader_up X-Real-IP {remote_host}\n' +
       '\t}\n' +
       '}\n',
   );

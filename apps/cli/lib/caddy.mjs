@@ -93,7 +93,8 @@ export async function ensureCaddy(
 }
 
 /** The Caddyfile for a team config: the domain, proxied to the front proxy on loopback. Host goes
- * up without a port, since the front proxy accepts the bare domain only. */
+ * up without a port, since the front proxy accepts the bare domain only; X-Real-IP is the client's
+ * address (set, never passed through), which the app's rate limiter keys on. */
 export function caddyfile(team) {
   const global = ['\tadmin off', '\tpersist_config off'];
   if (team.test) {
@@ -108,6 +109,7 @@ export function caddyfile(team) {
     `${team.domain} {`,
     `\treverse_proxy 127.0.0.1:${team.port} {`,
     '\t\theader_up Host {host}',
+    '\t\theader_up X-Real-IP {remote_host}',
     '\t}',
     '}',
     '',

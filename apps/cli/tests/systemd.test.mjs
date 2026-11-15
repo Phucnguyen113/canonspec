@@ -147,6 +147,8 @@ test('nginxSnippet proxies the domain to the front port with WebSocket, SSE and 
   assert.match(s, /location \/ \{/);
   assert.match(s, /proxy_pass http:\/\/127\.0\.0\.1:3911;/);
   assert.match(s, /proxy_set_header Host \$host;/);
+  // The app's rate limiter keys failed API-key attempts on X-Real-IP (apps/web/src/lib/rate-limit.ts).
+  assert.ok(s.includes('proxy_set_header X-Real-IP $remote_addr;'));
   assert.ok(s.includes('proxy_set_header X-Forwarded-Proto $scheme;'));
   assert.doesNotMatch(s, /proxy_add_x_forwarded_for|X-Forwarded-Proto \$http_x_forwarded_proto/);
   assert.match(s, /proxy_http_version 1\.1;/);
