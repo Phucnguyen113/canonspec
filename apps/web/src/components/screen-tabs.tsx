@@ -1,5 +1,5 @@
 import { getTranslations } from 'next-intl/server';
-import { Link } from '@/i18n/navigation';
+import { ScreenTabLink } from '@/components/screen-tab-link';
 import { screenTabs, type ScreenTabKey } from '@/lib/screen-links';
 
 /**
@@ -14,7 +14,7 @@ export async function ScreenTabs(props: { projectId: string; screenId: string; c
   return (
     <nav aria-label={t('label')} className="mb-4 inline-flex rounded-md border border-line bg-surface p-0.5 text-sm">
       {tabs.map((tab) => (
-        <Link
+        <ScreenTabLink
           key={tab.key}
           href={tab.href}
           aria-current={tab.active ? 'page' : undefined}
@@ -23,7 +23,7 @@ export async function ScreenTabs(props: { projectId: string; screenId: string; c
           }`}
         >
           {t(tab.key)}
-        </Link>
+        </ScreenTabLink>
       ))}
     </nav>
   );

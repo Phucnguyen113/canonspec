@@ -127,7 +127,7 @@ export function AppSidebar() {
           <html data-sidebar>, never React state: the attribute is set before first paint, React
           is not, and a JS-driven rail would render expanded content into the narrow column on
           every full page load until hydration caught up. */}
-      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-200 md:flex collapsed:w-14">
+      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-200 [view-transition-name:app-sidebar] md:flex collapsed:w-14">
         <SidebarBody nav={nav} pathname={pathname} activeProjectId={activeProjectId} rail />
       </aside>
     </>

@@ -511,6 +511,16 @@
   }
 }
 
+/* Curate | View page change (lib/view-transition.ts): a short crossfade of the page. The desktop
+   sidebar has its own view-transition-name, so it stays put instead of fading with the page. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+}
+::view-transition-group(app-sidebar) {
+  animation: none;
+}
+
 /* Last in the file so it outranks every animation declared above it.
    Durations collapse to ~0 rather than `animation: none`: an entrance animation with
    `backwards` fill would otherwise be cancelled at its FIRST frame, leaving the element

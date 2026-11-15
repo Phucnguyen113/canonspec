@@ -1,9 +1,10 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { usePathname } from '@/i18n/navigation';
 import { AppSidebar } from '@/components/app-sidebar';
 import { ToastProvider } from '@/components/ui/toast';
+import { signalRouteChange } from '@/lib/view-transition';
 
 /**
  * Sidebar + content. Sign-in is the one page without the sidebar: there is nothing to navigate
@@ -12,6 +13,12 @@ import { ToastProvider } from '@/components/ui/toast';
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+
+  // Tells a pending Curate | View view transition (lib/view-transition.ts) that the new route
+  // has rendered, so the browser can animate to it. An effect, so it runs after the commit.
+  useEffect(() => {
+    signalRouteChange();
+  }, [pathname]);
 
   if (pathname === '/signin') {
     return <main className="flex min-h-dvh flex-col">{children}</main>;
