@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import Script from 'next/script';
 import { Be_Vietnam_Pro, IBM_Plex_Mono } from 'next/font/google';
 import { hasLocale, NextIntlClientProvider } from 'next-intl';
 import { setRequestLocale } from 'next-intl/server';
@@ -72,18 +71,18 @@ export default async function LocaleLayout({ children, params }: Props) {
     // hydrates, so the server's markup and the client's DOM legitimately differ by those.
     // Without it React logs a mismatch on every load for a difference we caused on purpose.
     <html lang={locale} data-theme="dark" className={`${sans.variable} ${mono.variable}`} suppressHydrationWarning>
+      <head>
+        {/* A plain inline <script> in <head>, not next/script. `strategy="beforeInteractive"`
+            does not do what its name says in the App Router: Next serialises it into a
+            `self.__next_s` queue that its client runtime drains once the JS bundle has loaded,
+            so the page painted first -- a reader who chose Light watched the dark default
+            flash before it (measured: `data-theme` still "dark" at DOMContentLoaded). A
+            parser-blocking script in <head> runs before <body> exists, so before any paint.
+            Soft navigations do not re-run it and need not: `data-theme` lives on <html>,
+            which a route change never replaces. */}
+        <script id="theme-init" dangerouslySetInnerHTML={{ __html: `${THEME_INIT_SCRIPT}\n${SIDEBAR_INIT_SCRIPT}` }} />
+      </head>
       <body>
-        {/* Inside <body>, but it does NOT run here: `beforeInteractive` scripts are always
-            hoisted into the initial HTML's <head> by Next regardless of where they sit in the
-            tree, and execute before any Next.js module or hydration. Writing it as a child of
-            <html> instead -- which is where it visually belongs -- makes React render a
-            <script> directly inside <html>, which is invalid HTML and a hydration error.
-            It has to run before first paint: a bundled or deferred script runs after the
-            browser has painted, so a reader whose OS is light would watch the dark theme flash
-            white. That flash is the whole reason this tag exists.
-            `id` is required for Next to track an inline script. Soft navigations do not re-run
-            it and need not: `data-theme` lives on <html>, which a route change never replaces. */}
-        <Script id="theme-init" strategy="beforeInteractive" dangerouslySetInnerHTML={{ __html: `${THEME_INIT_SCRIPT}\n${SIDEBAR_INIT_SCRIPT}` }} />
         <NextIntlClientProvider>
           <AuthProvider>
             {/* `.shell` deliberately lives on each page, not here: the viewer page needs to

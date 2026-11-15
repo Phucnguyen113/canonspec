@@ -12,7 +12,7 @@ export function readTokens(css: string, prefix: '--color-' | '--sv-'): Record<st
   const re = new RegExp(`${prefix.replace(/-/g, '\\-')}([a-z0-9-]+)\\s*:\\s*([^;]+);`, 'g');
   for (const [, name, raw] of css.matchAll(re)) {
     const value = raw.trim();
-    const ld = /^light-dark\((.*)\)$/s.exec(value);
+    const ld = /^light-dark\(([\s\S]*)\)$/.exec(value);
     if (ld) {
       const [light, dark] = splitTopLevel(ld[1]);
       out[name] = { light: norm(light), dark: norm(dark) };
