@@ -7,9 +7,14 @@
 //   in tx:   recordRevisionInTx / ensureBaselineRevisionInTx (null = nothing recorded), or
 //            recordOverwriteInTx for a change that overwrites an existing design
 //   after:   settleRevisionImages(staged, recorded) -- rename, drop unused tmps, unlink pruned
+//
+// Approval runs inside the review core's own transaction, so its baselines are staged AND written
+// to their tmp paths up front (stageApprovalBaselines), pinned in that transaction
+// (pinApprovalInTx), and settled after it -- with no recorded revisions when it failed.
 import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
-import { readFile, rename, unlink } from 'node:fs/promises';
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import type { BBoxPercent, RevisionPoolElement } from '@screen-spec/shared';
 import type { Prisma } from '@/generated/prisma/client';
 import type { StagedFile } from '@/lib/design-ingest/persist';
@@ -209,6 +214,56 @@ export async function ensureBaselineRevisionInTx(tx: PrismaTx, designId: string,
     },
   });
   return { revisionId: image.revisionId, number: 1, prunedImagePaths: [], prunedSourceHashes: [] };
+}
+
+/** Before the approve transaction: a baseline copy for each design of the screen with no revision
+ * yet, written to its tmp path (by design id). A design whose copy cannot be written gets none
+ * and is left unpinned. Pass the map to pinApprovalInTx, then its values to settleRevisionImages
+ * -- with no recorded revisions when the approval failed, so the tmp files go. */
+export async function stageApprovalBaselines(screenId: string): Promise<Map<string, RevisionImage>> {
+  const designs = await prisma.design.findMany({ where: { screenId, revisions: { none: {} } }, select: { id: true } });
+  const staged = new Map<string, RevisionImage>();
+  try {
+    for (const { id } of designs) {
+      const image = await stageBaselineImage(screenId, id);
+      if (!image) continue;
+      try {
+        await mkdir(path.dirname(image.path), { recursive: true });
+        await writeFile(image.path, image.data);
+        staged.set(id, image);
+      } catch (err) {
+        await unlink(image.path).catch(() => {});
+        console.error(`[design-history] no baseline for design ${id}: writing its copy failed`, err);
+      }
+    }
+  } catch (err) {
+    await settleRevisionImages([...staged.values()], []);
+    throw err;
+  }
+  return staged;
+}
+
+/** Approve (spec §2), in its transaction after the event is written: backfills each design of the
+ * screen that has no revision (from `baselines`, see stageApprovalBaselines) and pins the newest
+ * revision of every design to `event`. A revision pinned by an earlier approval that is still
+ * the newest moves to this one. Returns the backfilled revisions for settleRevisionImages. */
+export async function pinApprovalInTx(
+  tx: PrismaTx,
+  screenId: string,
+  event: { id: string; createdAt: Date },
+  baselines: ReadonlyMap<string, RevisionImage>,
+): Promise<RecordedRevision[]> {
+  const designs = await tx.design.findMany({ where: { screenId }, select: { id: true } });
+  const recorded: RecordedRevision[] = [];
+  for (const { id } of designs) {
+    const baseline = await ensureBaselineRevisionInTx(tx, id, baselines.get(id) ?? null);
+    if (baseline) recorded.push(baseline);
+    const newest = await tx.designRevision.findFirst({ where: { designId: id }, orderBy: { number: 'desc' }, select: { id: true } });
+    if (newest) {
+      await tx.designRevision.update({ where: { id: newest.id }, data: { pinned: true, pinnedAt: event.createdAt, pinnedEventId: event.id } });
+    }
+  }
+  return recorded;
 }
 
 /** After commit: moves each recorded revision's image into place, removes the tmp of every staged

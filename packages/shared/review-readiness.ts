@@ -15,13 +15,16 @@ export interface SubmitReadiness {
   unassignedSection: number;
   // Informational: anchors an agent confirmed that no person has checked. Never affects verdict.
   agentConfirmedAnchors: number;
+  // Informational: designs changed, removed or added since the screen's latest approval (design
+  // history). Shown to the submitter and reviewer; never affects verdict.
+  designsChangedSinceApproval: number;
 }
 
 // Error tokens, same shape as 'stale_fingerprint': the core returns them, each surface maps them.
 export const SUBMIT_BLOCKED_ERROR = 'submit_blocked';
 export const SUBMIT_NEEDS_ACK_ERROR = 'submit_needs_ack';
 
-export function assessSubmitReadiness(counts: ScreenCompletenessCounts, agentConfirmedAnchors = 0): SubmitReadiness {
+export function assessSubmitReadiness(counts: ScreenCompletenessCounts, agentConfirmedAnchors = 0, designsChangedSinceApproval = 0): SubmitReadiness {
   const base = {
     totalItems: counts.totalItems,
     completeItems: counts.completeItems,
@@ -29,6 +32,7 @@ export function assessSubmitReadiness(counts: ScreenCompletenessCounts, agentCon
     notAnchorConfirmed: counts.notAnchorConfirmed,
     unassignedSection: counts.unassignedSection,
     agentConfirmedAnchors,
+    designsChangedSinceApproval,
   };
   // Nothing to review: a reviewer approving this would lock an empty screen.
   if (counts.totalItems === 0 || counts.notWritten === counts.totalItems) return { verdict: 'blocked', ...base };

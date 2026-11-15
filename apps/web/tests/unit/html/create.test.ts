@@ -524,8 +524,6 @@ describe('the stored HTML source', () => {
     const first = await createDesignsFromHtml(input, fakeRender());
     const second = await createDesignsFromHtml(input, fakeRender());
     expect(await prisma.design.count({ where: { screenId: screen.id } })).toBe(4);
-    // Revisions referencing the file keep it too (tests/unit/design-revisions); this is about designs.
-    await prisma.designRevision.deleteMany({ where: { screenId: screen.id } });
     expect(await htmlFiles()).toEqual([htmlFile]);
 
     const ids = [...first.designs, ...second.designs].map((d) => d.id);
@@ -535,8 +533,9 @@ describe('the stored HTML source', () => {
     }
     expect(await deleteDesign(ids[3])).toMatchObject({ success: true });
     expect(await htmlFiles()).toEqual([]);
-    // Revision images are not deleteDesign's business here (tests/unit/design-revisions).
-    expect((await filesIn(screen.id)).filter((f) => !f.startsWith('rev/'))).toEqual([]);
+    // The designs' unpinned revisions, and their images, went with them.
+    expect(await prisma.designRevision.count({ where: { screenId: screen.id } })).toBe(0);
+    expect(await filesIn(screen.id)).toEqual([]);
   });
 
   it('counts only the designs of the same screen', async () => {
@@ -544,11 +543,10 @@ describe('the stored HTML source', () => {
     const b = await setup();
     const one = await createDesignsFromHtml({ actor: ui(), target: a.target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: [0] }, fakeRender());
     await createDesignsFromHtml({ actor: ui(), target: b.target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: [0] }, fakeRender());
-    await prisma.designRevision.deleteMany({ where: { screenId: a.screen.id } });
 
     expect(await deleteDesign(one.designs[0].id)).toMatchObject({ success: true });
 
-    expect((await filesIn(a.screen.id)).filter((f) => !f.startsWith('rev/'))).toEqual([]);
+    expect(await filesIn(a.screen.id)).toEqual([]);
     expect((await filesIn(b.screen.id)).filter((f) => f.startsWith('html/'))).toEqual([`html/${sha256(THREE_SECTIONS)}.html`]);
   });
 });

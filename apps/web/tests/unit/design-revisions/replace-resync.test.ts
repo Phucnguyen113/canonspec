@@ -2,7 +2,7 @@
 // pre-overwrite state of a design with no revision yet) then their own revision, nothing when the
 // content did not change, nothing on a dry run; HTML files stay while any revision references them.
 import { createHash } from 'node:crypto';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -322,6 +322,46 @@ describe('resync', () => {
   });
 });
 
+describe('failed overwrite', () => {
+  it('a failed replace or resync of a legacy design leaves no rev file', async () => {
+    const { screen } = await setup();
+    const v1 = file(['Home']);
+    const [home] = (await createHtml(screen.id, v1, { Home: ['Go'] })).designs;
+    await makeLegacy(screen.id, home.id);
+    const figma = await createDesignFromFrame({
+      actor: actor(),
+      target: { kind: 'existing', screenId: screen.id },
+      fileKey: FIGMA_FILE_KEY,
+      prepared: prepareFrame(loginFrame()),
+      image: Buffer.from('figma-png'),
+      label: '',
+      hashes: null,
+    });
+    await makeLegacy(screen.id, figma.designId);
+    const { poolVersion } = await prisma.figmaSnapshot.findUniqueOrThrow({ where: { designId: figma.designId } });
+
+    // Both would record a baseline and a revision; both fail in the transaction.
+    const replaceError = await replaceDesignsFromHtml(
+      { actor: actor(), screenId: screen.id, html: file(['Home'], 'v2'), fileName: null, width: 390, sectionIndexes: null, expectedSourceHash: 'f'.repeat(64) },
+      { render: fakeRender({ Home: ['Go', 'More'] }).render },
+    ).catch((e: unknown) => e);
+    expect(replaceError).toBeInstanceOf(IngestError);
+    expect(replaceError).toMatchObject({ code: 'source_changed' });
+    const resyncError = await resyncDesignFromFrame({
+      actor: actor(),
+      designId: figma.designId,
+      prepared: prepareFrame(loginFrame()),
+      image: Buffer.from('figma-png-2'),
+      hashes: null,
+      expectedPoolVersion: new Date(poolVersion.getTime() - 1000),
+    }).catch((e: unknown) => e);
+    expect(resyncError).toMatchObject({ code: 'pool_changed' });
+
+    expect(await prisma.designRevision.count({ where: { screenId: screen.id } })).toBe(0);
+    expect(await revFiles(screen.id)).toEqual([]);
+  });
+});
+
 describe('HTML file cleanup', () => {
   it('old html kept while a revision references it', async () => {
     const { screen } = await setup();
@@ -351,6 +391,9 @@ describe('HTML file cleanup', () => {
       pool: [],
     }));
     await prisma.designRevision.createMany({ data: filler });
+    for (const r of await prisma.designRevision.findMany({ where: { designId: home.id, imageHash: 'f'.repeat(64) } })) {
+      await writeFile(designRevisionImagePath(screen.id, r.id), 'filler');
+    }
     const first = (await revisionsOf(home.id))[0];
     expect(first.sourceHash).toBe(sha256(v1));
 
@@ -365,8 +408,12 @@ describe('HTML file cleanup', () => {
     expect(await htmlFiles(screen.id)).toEqual([v2, v3].map((v) => `${sha256(v)}.html`).sort());
     expect(await revFiles(screen.id)).not.toContain(`${first.id}.png`);
 
-    // Deleting the design keeps every file its revisions still reference.
+    // Deleting the design deletes its unpinned revisions; a pinned one keeps its HTML and image.
+    const kept = (await revisionsOf(home.id)).find((r) => r.sourceHash === sha256(v2))!;
+    await prisma.designRevision.update({ where: { id: kept.id }, data: { pinned: true, pinnedAt: new Date() } });
     expect(await deleteDesign(home.id)).toMatchObject({ success: true });
-    expect(await htmlFiles(screen.id)).toEqual([v2, v3].map((v) => `${sha256(v)}.html`).sort());
+    expect(await prisma.designRevision.findMany({ where: { screenId: screen.id }, select: { id: true, designId: true } })).toEqual([{ id: kept.id, designId: null }]);
+    expect(await htmlFiles(screen.id)).toEqual([`${sha256(v2)}.html`]);
+    expect(await revFiles(screen.id)).toEqual([`${kept.id}.png`]);
   });
 });

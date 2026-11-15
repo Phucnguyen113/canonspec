@@ -9,13 +9,20 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HtmlRawElement, HtmlRect } from '@screen-spec/shared';
 
+const actorRef: { current: { id: string; role: string; githubLogin: string | null } | null } = { current: null };
 vi.mock('next/cache', () => ({ revalidatePath: () => {} }));
+vi.mock('@/lib/auth-guard', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth-guard')>()),
+  requireSession: async () => actorRef.current!,
+  getOptionalSession: async () => actorRef.current,
+}));
 
 const { prisma } = await import('@/lib/prisma');
 const { createDesignsFromHtml, replaceDesignsFromHtml, previewCreateFromHtml, IngestError } = await import('@/lib/design-ingest');
 const { HTML_DEVICE_SCALE } = await import('@/lib/design-ingest/html/limits');
 const { ScreenLockedError } = await import('@/lib/screen-editable');
-const { createTestDesign, createTestNode, createTestProject, createTestScreen, createTestUser } = await import('../support/fixtures');
+const { deleteDesign } = await import('@/lib/actions/designs');
+const { actorFor, createTestDesign, createTestNode, createTestProject, createTestScreen, createTestUser } = await import('../support/fixtures');
 const { resetUnitTestDb } = await import('../support/reset-db');
 
 type RenderFn = NonNullable<NonNullable<Parameters<typeof createDesignsFromHtml>[1]>['render']>;
@@ -34,7 +41,9 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await resetUnitTestDb();
-  userId = (await createTestUser({ role: 'admin' })).id;
+  const user = await createTestUser({ role: 'admin' });
+  userId = user.id;
+  actorRef.current = actorFor(user);
 });
 
 const actor = () => ({ userId, via: 'ui' as const });
@@ -541,6 +550,12 @@ describe('replaceDesignsFromHtml', () => {
       // v2 goes. v1 stays: the designs' 'created' revisions reference it (the renders are the same,
       // so the replaces recorded no revision referencing v2 or v3).
       expect(await htmlFiles()).toEqual([`html/${sha256(v1)}.html`, `html/${sha256(v3)}.html`].sort());
+
+      // Deleting the designs deletes their unpinned revisions: nothing references either file.
+      for (const d of await prisma.design.findMany({ where: { screenId: screen.id } })) {
+        expect(await deleteDesign(d.id)).toMatchObject({ success: true });
+      }
+      expect(await htmlFiles()).toEqual([]);
     });
   });
 

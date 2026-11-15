@@ -43,6 +43,7 @@ describe('assessSubmitReadiness', () => {
       notAnchorConfirmed: 2,
       unassignedSection: 1,
       agentConfirmedAnchors: 0,
+      designsChangedSinceApproval: 0,
     });
   });
 
@@ -51,6 +52,12 @@ describe('assessSubmitReadiness', () => {
     expect(assessSubmitReadiness(counts({ completeItems: 9 }), 3)).toMatchObject({ verdict: 'needs-ack', agentConfirmedAnchors: 3 });
     expect(assessSubmitReadiness(counts({ totalItems: 0, completeItems: 0 }), 3)).toMatchObject({ verdict: 'blocked', agentConfirmedAnchors: 3 });
     expect(assessSubmitReadiness(counts({})).agentConfirmedAnchors).toBe(0);
+  });
+
+  it('reports designs changed since approval without changing the verdict', () => {
+    expect(assessSubmitReadiness(counts({}), 0, 2)).toMatchObject({ verdict: 'ready', designsChangedSinceApproval: 2 });
+    expect(assessSubmitReadiness(counts({ completeItems: 9 }), 0, 2)).toMatchObject({ verdict: 'needs-ack', designsChangedSinceApproval: 2 });
+    expect(assessSubmitReadiness(counts({})).designsChangedSinceApproval).toBe(0);
   });
 
   it('needs acknowledgement even when only anchors are missing', () => {

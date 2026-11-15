@@ -8,7 +8,7 @@ import { authorize } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';
 import { publishScreenChange } from '@/lib/realtime/publish-screen';
 import { assertScreenEditable } from '@/lib/screen-editable';
-import { designImagePath } from '@/lib/uploads';
+import { designImagePath, designRevisionImagePath } from '@/lib/uploads';
 import { withUsage } from '@/lib/usage/with-usage';
 
 type ActionResult<T> = { success: true; data: T } | { success: false; error: string };
@@ -24,16 +24,20 @@ export const deleteDesign = withUsage('deleteDesign', async (designId: string): 
 
     const design = await prisma.design.findUniqueOrThrow({ where: { id: designId } });
 
-    const { unanchoredCount } = await prisma.$transaction(async (tx) => {
+    const { unanchoredCount, deletedRevisions } = await prisma.$transaction(async (tx) => {
       await assertScreenEditable(tx, design.screenId);
       const { count } = await tx.node.updateMany({
         where: { designId },
         data: { bbox: Prisma.DbNull, designId: null, anchorStatus: 'none', anchorConfirmedVia: null, anchorReviewNote: null },
       });
+      // Design history (spec §2): unpinned revisions go with the design; pinned ones stay, their
+      // designId nulled by the FK, so the next review still sees the approved design was deleted.
+      const deletedRevisions = await tx.designRevision.findMany({ where: { designId, pinned: false }, select: { id: true, sourceHash: true } });
+      await tx.designRevision.deleteMany({ where: { id: { in: deletedRevisions.map((r) => r.id) } } });
       await tx.design.delete({ where: { id: designId } });
       await publishScreenChange(tx, design.screenId, 'design.changed', { userId: user.id, via: 'ui' });
       if (count > 0) await publishScreenChange(tx, design.screenId, 'nodes.bulk', { userId: user.id, via: 'ui' });
-      return { unanchoredCount: count };
+      return { unanchoredCount: count, deletedRevisions };
     });
 
     // Best-effort: a leftover file is a harmless orphan (DB is the source of truth for
@@ -41,9 +45,14 @@ export const deleteDesign = withUsage('deleteDesign', async (designId: string): 
     await unlink(designImagePath(design.screenId, designId)).catch((err) => {
       console.error(`[deleteDesign] failed to unlink background image for ${designId}:`, err);
     });
+    for (const { id } of deletedRevisions) {
+      await unlink(designRevisionImagePath(design.screenId, id)).catch((err) => {
+        console.error(`[deleteDesign] failed to unlink revision image ${id} of design ${designId}:`, err);
+      });
+    }
     // The HTML file behind an html design is shared by every design made from the same upload
     // on this screen and by their revisions: it goes with the last of them.
-    if (design.source === 'html') await removeUnusedHtml(design.screenId, [design.sourceHash]);
+    await removeUnusedHtml(design.screenId, [design.sourceHash, ...deletedRevisions.map((r) => r.sourceHash)]);
 
     revalidatePath('/', 'layout');
     return { success: true, data: { id: designId, unanchoredCount } };

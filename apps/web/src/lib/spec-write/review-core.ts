@@ -24,6 +24,7 @@ import { BusinessError, classifySpecWriteError } from './errors';
 import { runFingerprintGatedMutation } from './fingerprint-gate';
 import { buildAgentSpecInput } from '@/lib/agent-spec/build-input';
 import { recordScreenSnapshot } from '@/lib/agent-spec/snapshots';
+import { pinApprovalInTx, settleRevisionImages, stageApprovalBaselines, type RecordedRevision, type RevisionImage } from '@/lib/design-history/record';
 import { viaOf } from '@/lib/realtime/publish';
 import { loadSubmitReadiness } from './submit-readiness';
 import { transitionReviewSubject, type ReviewSubject } from './review-subject-core';
@@ -42,12 +43,18 @@ export async function transitionScreenStatusCore(
   options: { expectedFingerprint?: string; acknowledgeIncomplete?: boolean; via?: 'ui' | 'agent' } = {},
 ): Promise<ActionResult<TransitionScreenStatusCoreData>> {
   let target: { projectId: string } | null;
+  // Approve pins every design's newest revision (design history, spec §2). A design with none gets
+  // a baseline copy of its image, which -- like every revision image -- is on disk before the
+  // transaction and settled after it.
+  let baselines = new Map<string, RevisionImage>();
   try {
     target = await prisma.screen.findUnique({ where: { id: screenId }, select: { projectId: true } });
+    if (target && action === 'approve') baselines = await stageApprovalBaselines(screenId);
   } catch (err) {
     return { success: false, error: classifySpecWriteError(err, 'transitionScreenStatusCore') };
   }
   if (!target) return { success: false, error: 'Screen not found' };
+  let backfilled: RecordedRevision[] = [];
   const subject: ReviewSubject = {
     projectId: target.projectId,
     screenId,
@@ -78,9 +85,13 @@ export async function transitionScreenStatusCore(
         await tx.node.updateMany({ where: { screenId, anchorConfirmedVia: 'agent' }, data: { anchorConfirmedVia: 'human' } });
         const input = await buildAgentSpecInput(screenId, tx);
         if (input) await recordScreenSnapshot(tx, input, { pinned: true });
+        backfilled = await pinApprovalInTx(tx, screenId, event, baselines);
       }
       return toReviewEventDTO(event);
     },
   };
-  return transitionReviewSubject(actor, subject, action, note, { acknowledgeIncomplete: options.acknowledgeIncomplete, via: viaOf(options) });
+  const result = await transitionReviewSubject(actor, subject, action, note, { acknowledgeIncomplete: options.acknowledgeIncomplete, via: viaOf(options) });
+  // A failed transition rolled the backfill back: its staged copies are only removed.
+  if (baselines.size > 0) await settleRevisionImages([...baselines.values()], result.success ? backfilled : []);
+  return result;
 }

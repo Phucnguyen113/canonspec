@@ -4,6 +4,7 @@
 import 'server-only';
 import { assessSubmitReadiness, screenCompleteness, type LocMap, type SubmitReadiness } from '@screen-spec/shared';
 import { prisma, type PrismaClientExtended, type PrismaTx } from '@/lib/prisma';
+import { designChangesSinceApproval } from '@/lib/design-history/since-approval';
 
 export async function loadSubmitReadiness(
   screenId: string,
@@ -46,5 +47,6 @@ export async function loadSubmitReadiness(
   const agentConfirmed = screen.nodes.filter(
     (n) => n.anchorStatus === 'confirmed' && n.anchorConfirmedVia === 'agent',
   ).length;
-  return assessSubmitReadiness(counts, agentConfirmed);
+  const sinceApproval = await designChangesSinceApproval(screenId, client);
+  return assessSubmitReadiness(counts, agentConfirmed, sinceApproval?.changes.length ?? 0);
 }
