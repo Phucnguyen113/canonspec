@@ -11,7 +11,7 @@ Walk the person through turning a Linux server into their team's Screen-spec, wi
 
 Two values must never reach you: the **GitHub OAuth client secret** and any **API key**. Anything typed into this chat stays in its history. The `serve` wizard asks for the secret itself, at a hidden prompt, in the person's own terminal; that is why they run the wizard, not you.
 
-**Every command that touches the server is shown and confirmed first.** Run it as `ssh <host> '<command>'`, one at a time, after a yes for that command. Say why before any `sudo`. Commands that change something outside the server (DNS, firewall, `aws`) are confirmed the same way. If this session has no shell tool, give the person the command to run and ask them to paste the output. Never say a check passed unless you saw its output.
+**Every command that touches the server is shown and confirmed first.** Run it as `ssh <host> '<command>'`, one at a time, after a yes for that command. Say why before any `sudo`. Commands that change something outside the server (DNS, firewall, `aws`) are confirmed the same way. If this session has no shell tool (no Bash), you cannot run anything, so do not ask for a yes to run it: give the command and ask, in this shape, "Please run this and paste the output:". Never say a check passed unless you saw its output.
 
 Root domain or subdomain only (`spec.example.com`). A subpath (`example.com/screen-spec`) is not supported by `serve`; for that, use the from-source deploy in the Screen-spec repo's `docs/deployment.md`.
 
@@ -81,7 +81,7 @@ They create it at https://github.com/settings/applications/new (for an organizat
 - Homepage URL: `https://<domain>`
 - Authorization callback URL: `https://<domain>/api/auth/callback/github`
 
-Then **Generate a new client secret** and keep it in their clipboard or password manager. The **client id** is not secret; they may paste it here. The **client secret never goes into the chat**: it goes only into the wizard's hidden prompt in step 6. If they offer it, say no and point at that prompt. If they paste it anyway, do not repeat it, use it or write it anywhere, and suggest generating a new one on the OAuth App page.
+Then **Generate a new client secret** and keep it in their clipboard or password manager. The **client id** is not secret; they may paste it here. The **client secret never goes into the chat**: it goes only into the wizard's hidden prompt in step 6. If they offer it, decline in so many words and point at that prompt, in this shape: "Please don't paste the client secret here: the wizard asks for it at a hidden prompt in your own terminal." If they paste it anyway, do not repeat it, use it or write it anywhere, and suggest generating a new one on the OAuth App page.
 
 ## 6. Install and run the wizard
 

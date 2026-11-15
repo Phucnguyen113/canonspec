@@ -22,7 +22,7 @@ Ask: "Use Screen-spec on this machine only, or your team's server?"
 
 - This machine only → **Local setup** below.
 - Team's server → **Team setup** below.
-- No team server yet → offer local, or the **superpowers:screen-spec-server** skill to set one up. Just trying it → suggest local.
+- No team server yet → offer both and let them choose, in this shape: "Nobody has set up a team server yet, so: I can help you set one up (the screen-spec-server skill), or you can use Screen-spec on this machine only for now." Start neither before they answer. Just trying it → suggest local.
 
 Already have `.screen-spec.json` → show it and ask what the developer wants: verify it, change projects, or switch mode. It holds `"mode": "local"` → local: verify is Local step 6, a change is Local step 4. Otherwise team: verify is Team step 8, a change starts at Team step 1. The script overwrites `.screen-spec.json` with exactly what you pass (keeping an existing `designDir`) and replaces only the `spec-tool` entry in the MCP configs, so on a reconfigure pass every project id to keep, existing ones included, and every harness whose config should be updated.
 

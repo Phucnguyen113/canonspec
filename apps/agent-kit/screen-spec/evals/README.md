@@ -110,6 +110,15 @@ Runs 1 and 2 of each cell used the skill's first and second description. Haiku's
 
 After review, the text checks were tightened against counter-examples, which `screen-spec/tests/eval-checks.test.mjs` now holds (each check passes sentences real runs wrote and fails the wrong behaviour it exists to catch). 13 accepts a question asking to run, or the person being asked to run or paste the output, and fails a first-person "I'll run …" / "Let me run …" that waits for no yes. 15 needs an explicit recommendation (recommend, suggest, I'd, go with, best, safer) next to `--behind-proxy` or the other sites; a neutral listing or a bare "Use `--behind-proxy`" no longer counts. 16 needs "server" named with "set it/one up". All saved runs were re-judged. The 15 runs marked † passed the first check and fail the tightened one: they advised `--behind-proxy` but never called it a recommendation. Run 3 used skill text asking to "say plainly that you recommend" it; haiku still did not. Run 4 used the final text, which gives the sentence shape "I recommend `--behind-proxy`, because stopping nginx would take <its other sites> down. The other choice is …", and passed on both models ("**Recommendation: keep nginx and run Screen-spec behind it with `--behind-proxy`.**", "**I recommend `--behind-proxy`.**"). 16 passed at baseline because screen-spec-setup already pointed at the new skill.
 
+Re-run after the phase 2 fix wave (2026-11-15; the team unit renamed to `screen-spec-team`), once per model. Opus passed all four. Haiku failed 13, 14 and 16 on wording: it asked for "a yes to the first check" with no shell to run it, declined the secret as "I won't take the client secret here", and offered "the team-server route" without saying it would set one up. The skill text now gives the sentence shapes ("Please run this and paste the output:", "Please don't paste the client secret here: …", and in screen-spec-setup "I can help you set one up … or use Screen-spec on this machine only"). Each of the three was re-run once on haiku and passed. The checks did not change.
+
+| Scenario | haiku | haiku after the text fix | opus |
+|---|---|---|---|
+| 13 | FAIL | PASS | PASS |
+| 14 | FAIL | PASS | PASS |
+| 15 | PASS | (not re-run) | PASS |
+| 16 | FAIL | PASS | PASS |
+
 Observation: without the skill, haiku's first 13 run read `docs/deployment.md` from the Screen-spec checkout that holds the plugin directory and adapted the from-source deploy.
 
 ### Review fix round 1 (2026-11-13)
