@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runUi, runUpgrade } from '../lib/commands.mjs';
+import { parseArgs, runUi, runUpgrade, UsageError } from '../lib/commands.mjs';
 import { homePaths } from '../lib/paths.mjs';
 import { serverStatus } from '../lib/server-control.mjs';
 import { ensurePrivateDirs, writeState } from '../lib/state.mjs';
@@ -231,4 +231,36 @@ test('ui --open replaces a world-readable redirect file instead of rewriting it 
   assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.notEqual(statSync(file).ino, before);
   assert.ok(readFileSync(file, 'utf8').includes(tokenUrl));
+});
+
+// ---- argument parsing ----------------------------------------------------------------------------
+
+test('parseArgs takes a value flag as "--name value" or "--name=value"', () => {
+  assert.deepEqual(parseArgs(['--out', 'dir']), { flags: { out: 'dir' }, args: [] });
+  assert.deepEqual(parseArgs(['--out=dir']), { flags: { out: 'dir' }, args: [] });
+  assert.deepEqual(parseArgs(['--out=a=b']), { flags: { out: 'a=b' }, args: [] });
+  assert.deepEqual(parseArgs(['restore', '--database-url', 'postgres://x', 'f']), {
+    flags: { 'database-url': 'postgres://x' },
+    args: ['restore', 'f'],
+  });
+});
+
+test('parseArgs keeps boolean flags and positional arguments', () => {
+  assert.deepEqual(parseArgs(['file.tar.gz', '--force', '--json']), { flags: { force: true, json: true }, args: ['file.tar.gz'] });
+});
+
+test('parseArgs refuses a value flag without a value', () => {
+  for (const argv of [['--out'], ['--out', '--force'], ['--out=']]) {
+    assert.throws(() => parseArgs(argv), (err) => err instanceof UsageError && /--out needs a value/.test(err.message), argv.join(' '));
+  }
+});
+
+test('backup and restore are in the usage text; restore without a file is a usage error', () => {
+  const r = run('restore');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /backup \[--out <dir>\]/);
+  assert.match(r.stderr, /restore <file> \[--force\]/);
+  const missing = run('backup', '--out');
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /^screen-spec: --out needs a value\n/);
 });

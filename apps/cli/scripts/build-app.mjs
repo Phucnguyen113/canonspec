@@ -1,11 +1,13 @@
 // Builds everything the screen-spec package runs into apps/cli/dist/, so users never build:
 //   app/               Next standalone server of apps/web (+ .next/static, public/), externals.json
 //   realtime.mjs       apps/web/realtime/server.ts bundled
+//   backup.mjs         apps/web instance backup library bundled (screen-spec backup / restore)
 //   migrations/        apps/web/prisma/migrations
 //   renderer/          apps/renderer server.mjs + flags.mjs
 //   figma-plugin/      plugin dist built for the placeholder origin the local server rewrites
 //   build.json         { version, builtAt }
-//   THIRD_PARTY_NOTICES licences of the npm packages whose code is in app/ and realtime.mjs
+//   THIRD_PARTY_NOTICES licences of the npm packages whose code is in app/, realtime.mjs and
+//                      backup.mjs
 // Run with `pnpm --filter screen-spec build`. Nothing platform-specific may stay in dist/: the
 // release builds once on Linux and the tarball installs on macOS and Linux.
 import { execFileSync } from 'node:child_process';
@@ -14,6 +16,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { captureLinks, MANIFEST } from '../lib/externals.mjs';
+import { bundleBackup } from './bundle-backup.mjs';
 import { assertNoActionKey, assertNoSecrets, assertThirdPartyNotices, gitIgnoredPaths, stripActionKey } from './dist-guard.mjs';
 import { collectNotices, formatNotices } from './third-party-notices.mjs';
 
@@ -156,7 +159,8 @@ pruneApp();
 const actionKey = removeActionKey();
 writeExternals();
 const realtimeInputs = await buildRealtime();
-writeThirdPartyNotices(realtimeInputs);
+const backupInputs = await bundleBackup(join(DIST, 'backup.mjs'));
+writeThirdPartyNotices([...realtimeInputs, ...backupInputs]);
 copyMigrations();
 copyRenderer();
 buildFigmaPlugin();

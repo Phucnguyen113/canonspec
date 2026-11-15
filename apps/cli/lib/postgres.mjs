@@ -4,9 +4,7 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import EmbeddedPostgres from 'embedded-postgres';
 import pg from 'pg';
-
-const DB_NAME = 'screenspec';
-const DB_USER = 'screenspec';
+import { DB_NAME, DB_USER, embeddedDatabaseUrl } from './db-url.mjs';
 // What every install used before each got its own password (server.json dbPassword). The server
 // listens on loopback, where any other OS user of the machine can reach it, so an install still
 // on this one is moved to its own password on start.
@@ -210,7 +208,7 @@ export async function startPostgres(paths, { port, password } = {}) {
 
   return {
     port: usePort,
-    databaseUrl: `postgresql://${DB_USER}:${encodeURIComponent(password)}@127.0.0.1:${usePort}/${DB_NAME}`,
+    databaseUrl: embeddedDatabaseUrl(usePort, password),
     stop: () => server.stop(),
   };
 }

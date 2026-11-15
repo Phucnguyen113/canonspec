@@ -50,6 +50,8 @@ export type ImportOptions = {
   formats?: BackupFormat[];
   /** Applies the migrations newer than the backup's; default `prisma migrate deploy` in webRoot. */
   finishMigrations?: () => Promise<void>;
+  /** What to do when the backup has migrations this code lacks (default: `git pull`). */
+  newerCodeHint?: string;
   now?: Date;
   log?: (m: string) => void;
 };
@@ -61,6 +63,8 @@ export const POST_IMPORT_CHECKLIST: string[] = [
   'Domain đổi → cập nhật callback URL của GitHub OAuth App, `NEXTAUTH_URL`, `MCP_ALLOWED_HOSTS`, và build lại Figma plugin với `FIGMA_PLUGIN_SERVER_URL` mới.',
   '`pnpm build` (nếu chưa) rồi `sudo systemctl start screen-spec`.',
 ];
+
+const NEWER_CODE_HINT = 'Run `git pull` on this server first, then retry.';
 
 const FORMAT_1_EXCLUDED =
   'This backup is format 1 (made with pg_dump by an older Screen-spec). Update the old server\'s code, run "pnpm instance:export" there again, and restore the new file.';
@@ -361,7 +365,7 @@ export async function importInstance(o: ImportOptions): Promise<ImportResult> {
       const unknown = findUnknownMigrations(manifest.migrations, await migrationNames(o.migrationsDir));
       if (unknown.length > 0) {
         throw new BackupError(
-          `the backup was made by newer code; it has migrations this code lacks: ${unknown.join(', ')}. Run \`git pull\` on this server first, then retry.`,
+          `the backup was made by newer code; it has migrations this code lacks: ${unknown.join(', ')}. ${o.newerCodeHint ?? NEWER_CODE_HINT}`,
         );
       }
     });

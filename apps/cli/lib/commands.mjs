@@ -1,5 +1,6 @@
 // The screen-spec command line. Commands that only look at the server (status, stop, ui, mcp,
-// version) load nothing of the database stack; launcher.mjs is imported by `__launcher` alone.
+// version) load nothing of the database stack; launcher.mjs is imported by `__launcher`,
+// `backup` and `restore` alone (through backup.mjs).
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -22,6 +23,8 @@ const USAGE = `Usage: screen-spec <command>
   status [--json]                     Show whether the server is running
   ui [--open]                         Print the link that opens the web UI signed in, or open it
   logs                                Show the end of the server and renderer logs
+  backup [--out <dir>]                Write a backup file of all data (default: this directory)
+  restore <file> [--force]            Replace all data with a backup (stop the server first)
   project list [--json]               List projects
   project create <name> [--json]      Create a project
   upgrade                             Install the latest screen-spec
@@ -210,6 +213,18 @@ const commands = {
     throw new UsageError();
   },
 
+  async backup({ paths, flags, args, version }) {
+    if (args.length) throw new UsageError();
+    const { runBackup } = await import('./backup.mjs');
+    await runBackup({ paths, outDir: flags.out ?? process.cwd(), team: null, version });
+  },
+
+  async restore({ paths, flags, args }) {
+    if (args.length !== 1) throw new UsageError();
+    const { runRestore } = await import('./backup.mjs');
+    await runRestore({ paths, archive: args[0], force: Boolean(flags.force), distDir: join(here, '..', 'dist'), team: null });
+  },
+
   async upgrade({ paths, version }) {
     await runUpgrade({ paths, version });
   },
@@ -231,14 +246,33 @@ const commands = {
   },
 };
 
-class UsageError extends Error {}
+/** A command line this program does not take; main prints its message (if any) and the usage. */
+export class UsageError extends Error {}
 
-function parseArgs(argv) {
+// Flags that take a value, as `--name value` or `--name=value`. Every other flag is a boolean.
+const VALUE_FLAGS = ['out', 'domain', 'admin', 'github-client-id', 'github-client-secret-file', 'database-url', 'port'];
+
+export function parseArgs(argv) {
   const flags = {};
   const args = [];
-  for (const arg of argv) {
-    if (arg.startsWith('--')) flags[arg.slice(2)] = true;
-    else args.push(arg);
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (!arg.startsWith('--')) {
+      args.push(arg);
+      continue;
+    }
+    const eq = arg.indexOf('=');
+    const name = eq === -1 ? arg.slice(2) : arg.slice(2, eq);
+    if (!VALUE_FLAGS.includes(name)) {
+      flags[arg.slice(2)] = true;
+      continue;
+    }
+    const value = eq === -1 ? argv[i + 1] : arg.slice(eq + 1);
+    if (value === undefined || value === '' || (eq === -1 && value.startsWith('--'))) {
+      throw new UsageError(`--${name} needs a value`);
+    }
+    flags[name] = value;
+    if (eq === -1) i++;
   }
   return { flags, args };
 }
@@ -251,12 +285,12 @@ export async function main(argv) {
     process.exitCode = 1;
     return;
   }
-  const { flags, args } = parseArgs(rest);
   const paths = homePaths(screenSpecHome());
   try {
+    const { flags, args } = parseArgs(rest);
     await command({ paths, flags, args, version: packageVersion() });
   } catch (err) {
-    if (err instanceof UsageError) process.stderr.write(USAGE);
+    if (err instanceof UsageError) process.stderr.write(`${err.message ? `screen-spec: ${err.message}\n` : ''}${USAGE}`);
     else process.stderr.write(`screen-spec: ${err?.message ?? err}\n`);
     process.exitCode = 1;
   }
