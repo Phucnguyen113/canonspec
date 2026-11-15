@@ -1367,5 +1367,11 @@
       "revision_not_found": "このバージョンはもう存在しません。",
       "not_html": "HTML から作成したデザインのみ復元できます。"
     }
+  },
+  "ScreenTabs": {
+    "label": "画面の表示切替",
+    "curate": "キュレート",
+    "view": "表示",
+    "viewRow": "表示 ↗"
   }
 }

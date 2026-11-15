@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { ScreenTabs } from '@/components/screen-tabs';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { Link } from '@/i18n/navigation';
 import { requireProjectPage } from '@/lib/project-access';
@@ -84,6 +85,7 @@ export default async function ViewScreenPage({ params, searchParams }: Props) {
   return (
     <div className="shell-wide">
       <ProjectBreadcrumbs projectId={projectId} screen={{ name: screen.name }} current={t('title')} />
+      <ScreenTabs projectId={projectId} screenId={screenId} canEdit={access.roles.has('editor')} active={'view'} />
 
       {/* `.page-header` / `.page-actions` rather than a hand-rolled `flex justify-between`:
           the old row had no `flex-wrap` and pinned `shrink-0` on the action cluster, so at

@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { ScreenTabs } from '@/components/screen-tabs';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { Link } from '@/i18n/navigation';
 import { prisma } from '@/lib/prisma';
@@ -110,6 +111,7 @@ export default async function ImportScreenPage({ params }: Props) {
   return (
     <div className="shell">
       <ProjectBreadcrumbs projectId={projectId} screen={{ name: screen.name, href: `/projects/${projectId}/screens/${screenId}/curate` }} current={t('title')} />
+      <ScreenTabs projectId={projectId} screenId={screenId} canEdit={access.roles.has('editor')} active={null} />
 
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">

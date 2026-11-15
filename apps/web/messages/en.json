@@ -1367,5 +1367,11 @@
       "revision_not_found": "This version no longer exists.",
       "not_html": "Only designs made from HTML can be restored."
     }
+  },
+  "ScreenTabs": {
+    "label": "Screen views",
+    "curate": "Curate",
+    "view": "View",
+    "viewRow": "View ↗"
   }
 }

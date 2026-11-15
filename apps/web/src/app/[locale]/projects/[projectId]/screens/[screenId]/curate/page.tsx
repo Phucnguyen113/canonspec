@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { ScreenTabs } from '@/components/screen-tabs';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { Link } from '@/i18n/navigation';
 import { requireProjectPage } from '@/lib/project-access';
@@ -244,6 +245,7 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
     <ScreenRealtime screenId={screen.id} selfUserId={userId} nodeLabels={nodeLabels}>
     <div className="shell-wide">
       <Breadcrumbs items={[{ label: screen.project.name, href: `/projects/${projectId}` }, { label: screen.name }, { label: t('crumbCurate') }]} />
+      <ScreenTabs projectId={projectId} screenId={screenId} canEdit={access.roles.has('editor')} active={'curate'} />
 
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-3">

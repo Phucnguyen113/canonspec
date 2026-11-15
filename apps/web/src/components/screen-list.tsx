@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { specLanguageLabel, type ScreenCompletenessCounts } from '@screen-spec/shared';
 import { Link, useRouter } from '@/i18n/navigation';
+import { screenRowLinks } from '@/lib/screen-links';
 import {
   DEFAULT_SORT,
   sortScreens,
@@ -79,6 +80,7 @@ function toggle<T>(list: T[], value: T): T[] {
 export function ScreenList({ projectId, rows, canEdit }: { projectId: string; rows: ScreenListRow[]; canEdit: boolean }) {
   const t = useTranslations('ScreensPage');
   const ts = useTranslations('ScreenStatus');
+  const tabsT = useTranslations('ScreenTabs');
   const router = useRouter();
   const [filter, setFilter] = useState<ScreenFilterState>(EMPTY_FILTER);
   // Union with whatever is currently selected: `rows` refreshes after any bulk action, so the
@@ -112,11 +114,6 @@ export function ScreenList({ projectId, rows, canEdit }: { projectId: string; ro
     { kind: 'anchor', label: t('filterNeedsAnchor') },
   ];
 
-  const primaryHref = (row: ScreenListRow) => {
-    const base = `/projects/${projectId}/screens/${row.id}`;
-    if (!canEdit) return `${base}/view`;
-    return row.designCount > 0 ? `${base}/curate` : `${base}/import`;
-  };
 
   return (
     <>
@@ -217,6 +214,7 @@ export function ScreenList({ projectId, rows, canEdit }: { projectId: string; ro
         <ul className="list">
           {visible.map((row, index) => {
             const base = `/projects/${projectId}/screens/${row.id}`;
+            const links = screenRowLinks({ projectId, screenId: row.id, canEdit, designCount: row.designCount, nodeCount: row.nodeCount });
             return (
               <li
                 key={row.id}
@@ -236,7 +234,7 @@ export function ScreenList({ projectId, rows, canEdit }: { projectId: string; ro
                     {/* Stretched link: the whole row is the target, while the `⋯` menu above it
                         stays its own button (a button nested in a link is invalid HTML). */}
                     <Link
-                      href={primaryHref(row)}
+                      href={links.primary}
                       className="min-w-0 font-medium break-words after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-md focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent"
                     >
                       {row.name}
@@ -258,6 +256,16 @@ export function ScreenList({ projectId, rows, canEdit }: { projectId: string; ro
                 </div>
                 <ScreenPresence screenId={row.id} />
                 <StatusBadge status={row.status} />
+                {/* Above the stretched link like the ⋯ menu. Hidden until the row is hovered or
+                    focused; always shown where there is no hover (touch). */}
+                {links.view && (
+                  <Link
+                    href={links.view}
+                    className="btn btn-sm btn-ghost relative z-10 shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+                  >
+                    {tabsT('viewRow')}
+                  </Link>
+                )}
                 <div className="relative z-10">
                   <RowMenu
                     items={[

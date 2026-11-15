@@ -1367,5 +1367,11 @@
       "revision_not_found": "Bản này không còn tồn tại.",
       "not_html": "Chỉ khôi phục được design tạo từ HTML."
     }
+  },
+  "ScreenTabs": {
+    "label": "Chế độ xem màn hình",
+    "curate": "Curate",
+    "view": "Xem",
+    "viewRow": "Xem ↗"
   }
 }
