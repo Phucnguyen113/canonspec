@@ -5,21 +5,12 @@
 import 'server-only';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { prisma } from '@/lib/prisma';
+import { LOCAL_USER_ID } from '@/lib/local-mode-core';
 
-export const LOCAL_USER_ID = 'local-user';
+export { LOCAL_USER_ID, localModeEnabled, localUserAllowed } from '@/lib/local-mode-core';
 
 const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 export const LOCAL_SESSION_MAX_AGE = SESSION_MAX_AGE_SECONDS;
-
-export function localModeEnabled(env: Record<string, string | undefined> = process.env): boolean {
-  if (env.SCREEN_SPEC_LOCAL !== '1') return false;
-  try {
-    const { hostname } = new URL(env.NEXTAUTH_URL ?? '');
-    return hostname === '127.0.0.1' || hostname === 'localhost';
-  } catch {
-    return false;
-  }
-}
 
 // Hashed first so the comparison takes the same time whatever the lengths.
 const digest = (value: string) => createHash('sha256').update(value, 'utf8').digest();

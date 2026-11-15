@@ -15,6 +15,7 @@ import { getServerSession } from 'next-auth';
 import { hasRole, parseBearerToken, type Role } from '@screen-spec/shared';
 import { authOptions } from '@/lib/auth';
 import { hashApiKey } from '@/lib/api-key';
+import { localUserAllowed } from '@/lib/local-mode-core';
 import { prisma } from '@/lib/prisma';
 import { assertNotLockedOut, clientIp, noteAuthFailure } from '@/lib/rate-limit';
 
@@ -81,6 +82,9 @@ async function resolveSessionUserUncached(): Promise<SessionUser | null> {
     // created in the same instant, must not outlive it. Signed out -- and never the dev
     // fallback either.
     if (session.user.deactivated) return null;
+    // The local user's session (CLI local mode) signs nobody in outside local mode, e.g. on a
+    // team server that restored a local backup.
+    if (!localUserAllowed(session.user.id)) return null;
     return {
       id: session.user.id,
       role: session.user.role,
@@ -163,6 +167,9 @@ export async function requirePageSession(): Promise<SessionUser> {
  * against -- without this, a key minted under the fallback would keep working under
  * `next start` on the same database. Keyed on the fixed id, never on `githubLogin == null`,
  * which is a normal value on real (pre-added) rows too.
+ *
+ * Likewise a key owned by the local user (CLI local mode) is refused unless local mode holds:
+ * a local backup restored onto a team server would otherwise keep that admin's keys working.
  */
 export async function requireApiKey(request: Request): Promise<SessionUser> {
   // An address that keeps sending bad keys is locked out before the lookup (lib/rate-limit.ts),
@@ -190,7 +197,7 @@ async function resolveApiKey(request: Request): Promise<SessionUser> {
 
   const { user } = apiKey;
   const devFallbackKeyOutsideDev = user.id === DEV_FALLBACK_USER_ID && !devFallbackAllowed();
-  if (user.deactivatedAt || devFallbackKeyOutsideDev) throw new UnauthorizedError();
+  if (user.deactivatedAt || devFallbackKeyOutsideDev || !localUserAllowed(user.id)) throw new UnauthorizedError();
 
   // Fire-and-forget bookkeeping. Never awaited and always caught -- an unhandled
   // rejection on a bare Prisma promise crashes the Node 22 process, and a `lastUsedAt`
