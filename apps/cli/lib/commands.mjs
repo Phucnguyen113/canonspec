@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { ensureServer, runBridge, sseMessages } from './bridge.mjs';
 import { homePaths, screenSpecHome } from './paths.mjs';
 import { serverStatus, stopServer } from './server-control.mjs';
+import { linkCommands, linkMessages } from './shortcuts.mjs';
 import { installedUnder, packageVersion, readState } from './state.mjs';
 import { readTeamConfig } from './team-config.mjs';
 
@@ -139,6 +140,21 @@ export async function runUi({ paths, version, open, ensure = ensureServer, spawn
   print(`Opened Screen-spec (${urlOf(port)}) in your browser, signed in.`);
 }
 
+/** `screen-spec init` and `start`: starts the local server, then links `screen-spec` and `sspec`
+ * into a directory on PATH (see shortcuts.mjs; only the machine-wide install does). Prints the
+ * address, plus a line when a link was made or could not be; `--json` adds the result as
+ * `commands`. Never `mcp`: its stdout is the MCP stream. */
+export async function runStart({ paths, flags, version, ensure = ensureServer, link = linkCommands, print = console.log }) {
+  const { port } = await ensure(paths, { version });
+  const commands = link({ paths });
+  if (flags.json) {
+    print(JSON.stringify({ url: urlOf(port), version, commands }));
+    return;
+  }
+  print(`screen-spec ${version} is running at ${urlOf(port)}`);
+  for (const line of linkMessages(commands)) print(line);
+}
+
 const npmInstall = (args) => spawnSync('npm', args, { stdio: 'inherit' });
 
 /** `screen-spec upgrade`: installs the latest version into paths.runtime when this copy is that
@@ -199,8 +215,7 @@ export async function runUpgrade({
 
 const commands = {
   async init({ paths, flags, version }) {
-    const { port } = await ensureServer(paths, { version });
-    printResult(flags, { url: urlOf(port), version }, `screen-spec ${version} is running at ${urlOf(port)}`);
+    await runStart({ paths, flags, version });
   },
 
   async mcp({ paths, version }) {
@@ -208,8 +223,7 @@ const commands = {
   },
 
   async start({ paths, flags, version }) {
-    const { port } = await ensureServer(paths, { version });
-    printResult(flags, { url: urlOf(port), version }, `screen-spec ${version} is running at ${urlOf(port)}`);
+    await runStart({ paths, flags, version });
   },
 
   async stop({ paths, flags }) {

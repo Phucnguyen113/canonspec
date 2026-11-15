@@ -30,8 +30,10 @@ Your agent can now read and write specs and designs. Right after the first setup
 To see and edit specs in a browser:
 
 ```bash
-~/.screen-spec/runtime/node_modules/.bin/screen-spec ui --open
+sspec ui --open
 ```
+
+`sspec` is the short name of the `screen-spec` command; setup puts both on your `PATH`. If your terminal says `sspec` is not found, open a new terminal, or use the full path: `~/.screen-spec/runtime/node_modules/.bin/screen-spec ui --open`.
 
 It opens a link that signs this browser in; there is no password. Your agent's edits show up live. If you open the plain address later (from a bookmark, say), Screen-spec asks you to run `screen-spec ui` again: only that command signs a browser in, so other people who use this computer can't open your specs. (`screen-spec ui` without `--open` prints the sign-in link instead; it holds a secret token, so don't paste it anywhere.)
 
@@ -39,7 +41,7 @@ Good to know:
 
 - Everything stays on your computer, in `~/.screen-spec/`. Nothing listens beyond your own machine.
 - Screen-spec starts by itself when your agent needs it and stops after 30 minutes of no use. You never have to start a server.
-- When something goes wrong, ask your agent to run `screen-spec status` and `screen-spec logs`, or run them yourself with the full path above.
+- When something goes wrong, ask your agent to run `screen-spec status` and `screen-spec logs`, or run them yourself with `sspec` as above.
 - All commands, and how to remove Screen-spec completely: [`apps/cli/README.md`](../apps/cli/README.md).
 
 ## A server for your team

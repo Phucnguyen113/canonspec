@@ -41,6 +41,8 @@ npm install --prefix ~/.screen-spec/runtime screen-spec@latest
 
 (`npx screen-spec serve ...` works too: it first installs itself into `~/.screen-spec/runtime`, so the service never runs from npm's cache.)
 
+Once the service is installed, the wizard also puts the commands on your `PATH` as `screen-spec` and the short `sspec`, in the first of `~/.local/bin`, `~/bin`, Node's directory, `/opt/homebrew/bin` or `/usr/local/bin` that is on your `PATH` and writable by you (it never overwrites another program). The commands below use `sspec`; where it is not found, use the full path `~/.screen-spec/runtime/node_modules/.bin/screen-spec`.
+
 The wizard asks for the client secret at a hidden prompt, and for anything you left out. Then it:
 
 1. checks the machine: Linux with systemd, not root, ports 80 and 443 free;
@@ -121,7 +123,7 @@ Each member signs in at `https://<domain>` and creates an API key in **Settings 
 ### Back up
 
 ```bash
-~/.screen-spec/runtime/node_modules/.bin/screen-spec backup --out ~/screen-spec-backups
+sspec backup --out ~/screen-spec-backups
 ```
 
 This writes one file (`screenspec-backup-<date>-<time>.tar.gz`) with every spec, design image and sign-in record, while the server keeps running. Keep it private. The wizard printed a `crontab` line for a nightly backup at 03:00; add it with `crontab -e`. Copy backups off the server now and then.
@@ -132,7 +134,7 @@ Restoring replaces all data on this server with the backup's:
 
 ```bash
 sudo systemctl stop screen-spec-team
-~/.screen-spec/runtime/node_modules/.bin/screen-spec restore ~/screen-spec-backups/screenspec-backup-<date>-<time>.tar.gz --force
+sspec restore ~/screen-spec-backups/screenspec-backup-<date>-<time>.tar.gz --force
 sudo systemctl start screen-spec-team
 ```
 
@@ -143,10 +145,10 @@ The backup file is the same kind that `pnpm instance:export` writes on a server 
 ### Upgrade, status, logs
 
 ```bash
-~/.screen-spec/runtime/node_modules/.bin/screen-spec upgrade   # install the latest version and restart the service (sudo)
-~/.screen-spec/runtime/node_modules/.bin/screen-spec status    # the version it serves, and the renderer state
-~/.screen-spec/runtime/node_modules/.bin/screen-spec logs      # the end of the server and renderer logs
-sudo journalctl -u screen-spec-team -n 50                      # the service's own log
+sspec upgrade                               # install the latest version and restart the service (sudo)
+sspec status                                # the version it serves, and the renderer state
+sspec logs                                  # the end of the server and renderer logs
+sudo journalctl -u screen-spec-team -n 50   # the service's own log
 ```
 
 Back up before you upgrade. `upgrade` waits until the new version answers; the database is migrated when the new version starts. Start, stop or restart the server with `sudo systemctl start|stop|restart screen-spec-team`. The commands for a local server (`init`, `start`, `stop`, `ui`, `mcp`, `project`) refuse to run on a team server.

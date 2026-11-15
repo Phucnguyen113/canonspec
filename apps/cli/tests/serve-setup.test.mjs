@@ -99,6 +99,7 @@ function setup({ flags = {}, run, prompt, home, ...rest } = {}) {
     stopLocalServer: async () => false,
     loopbackHealthy: async () => false,
     readUnit: () => null,
+    linkCommands: () => ({ dir: null, linked: [], skipped: [], hint: null }),
     print: (line = '') => out.push(...String(line).split('\n')),
     ...rest,
   };
@@ -312,6 +313,34 @@ test('the unit runs the runtime install as this user with this home', async () =
     unit,
     new RegExp(`^ExecStart=/usr/bin/node ${join(s.paths.runtime, 'node_modules', 'screen-spec', 'bin', 'screen-spec.mjs')} __serve$`, 'm'),
   );
+});
+
+test('puts screen-spec and sspec on PATH once the service is installed, and says so', async () => {
+  const s = setup({ flags: fullFlags() });
+  withCaddy(s.paths);
+  const linkArgs = [];
+  s.options.linkCommands = (args) => {
+    linkArgs.push(args);
+    s.calls.push({ cmd: 'linkCommands' });
+    return { dir: '/home/alice/.local/bin', linked: ['screen-spec', 'sspec'], skipped: [], hint: null };
+  };
+  assert.equal(await runServeSetup(s.options), 0);
+  assert.equal(linkArgs.length, 1);
+  assert.equal(linkArgs[0].paths, s.paths);
+  const order = s.calls.map((c) => (c.cmd === 'sudo' ? `sudo ${c.args.slice(0, 2).join(' ')}` : c.cmd));
+  const linkedAt = order.indexOf('linkCommands');
+  const lastSudo = order.findLastIndex((c) => c.startsWith('sudo '));
+  assert.ok(lastSudo !== -1 && linkedAt > lastSudo, `the service is installed first: ${order.join(', ')}`);
+  assert.ok(s.out.some((l) => /"sspec" \(short for screen-spec\)/.test(l)), s.out.join('\n'));
+});
+
+test('serve: a link that cannot be made never stops the setup', async () => {
+  const s = setup({ flags: fullFlags() });
+  withCaddy(s.paths);
+  s.options.linkCommands = () => {
+    throw new Error('EACCES');
+  };
+  assert.equal(await runServeSetup(s.options), 0);
 });
 
 test('prompts for what no flag gives, and asks the secret hidden', async () => {

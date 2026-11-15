@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { caddyAssetUrl, ensureCaddy } from './caddy.mjs';
 import { ensureSecrets } from './launcher.mjs';
 import { stopServer } from './server-control.mjs';
+import { COMMAND_NAMES, linkCommands as linkCommandsOnPath, linkMessages } from './shortcuts.mjs';
 import { ensurePrivateDirs, installedUnder, readState } from './state.mjs';
 import { SERVICE, checkExistingUnit, checkUnitPaths, installService, nginxSnippet, readInstalledUnit, unitFile } from './systemd.mjs';
 import { isGithubLogin, normalizeDomain, readTeamConfig, writeTeamConfig } from './team-config.mjs';
@@ -185,7 +186,7 @@ function parsePort(flag, fallback) {
  * did not within 3 minutes (the service stays installed), or the code of the copy under
  * <home>/runtime when this one installed and ran it. Refusals throw one sentence.
  * `run` is spawnSync's shape; `arch`, `fromRuntime`, `lookup`, `checkDatabase`, `stopLocalServer`,
- * `loopbackHealthy`, `readUnit` and `print` are for tests.
+ * `loopbackHealthy`, `readUnit`, `linkCommands` and `print` are for tests.
  */
 export async function runServeSetup({
   paths,
@@ -207,6 +208,7 @@ export async function runServeSetup({
   stopLocalServer = stopServer,
   loopbackHealthy = isLoopbackHealthy,
   readUnit = readInstalledUnit,
+  linkCommands = linkCommandsOnPath,
   print = console.log,
 }) {
   // Preflight: everything that can refuse without side effects, before even the self-install,
@@ -387,6 +389,14 @@ export async function runServeSetup({
   if ((readState(paths)?.mode ?? 'local') === 'local') await stopLocalServer(paths);
   print(`Installing the systemd service "${SERVICE}" (sudo may ask for your password)...`);
   installService({ unit: unitFile({ user: userName, home: paths.home, nodePath, entry }), run, readUnit });
+  // Operators type commands on the server too: screen-spec and sspec on PATH, never fatal.
+  let links;
+  try {
+    links = linkCommands({ paths });
+  } catch (err) {
+    links = { skipped: COMMAND_NAMES.map((name) => ({ name, reason: `could not link it (${err?.message ?? err})` })) };
+  }
+  for (const line of linkMessages(links)) print(line);
 
   // 10. Wait for it.
   const url = `https://${domain}`;

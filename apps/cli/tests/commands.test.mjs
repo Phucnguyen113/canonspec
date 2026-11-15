@@ -1,12 +1,12 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CADDY_VERSION } from '../lib/caddy.mjs';
-import { parseArgs, runUi, runUpgrade, UsageError } from '../lib/commands.mjs';
+import { parseArgs, runStart, runUi, runUpgrade, UsageError } from '../lib/commands.mjs';
 import { homePaths } from '../lib/paths.mjs';
 import { serverStatus } from '../lib/server-control.mjs';
 import { acquireLock, ensurePrivateDirs, writeState } from '../lib/state.mjs';
@@ -73,6 +73,8 @@ test('init --json prints url and version and is idempotent', { skip: skipBuilt }
   const first = json(run('init', '--json'));
   assert.match(first.url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
   assert.match(first.version, /^\d+\.\d+\.\d+/);
+  // A checkout is not the machine-wide install: it links nothing anywhere.
+  assert.deepEqual(first.commands, { dir: null, linked: [], skipped: [], hint: null });
   const second = json(run('init', '--json'));
   assert.deepEqual(second, first);
 });
@@ -339,6 +341,99 @@ test('ui --open replaces a world-readable redirect file instead of rewriting it 
   assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.notEqual(statSync(file).ino, before);
   assert.ok(readFileSync(file, 'utf8').includes(tokenUrl));
+});
+
+// ---- init / start: the commands on PATH (in-process, server and linking stubbed) ----------------
+
+async function start(flags, linkResult) {
+  const printed = [];
+  const linkCalls = [];
+  await runStart({
+    paths: homePaths('/nonexistent-ss-home'),
+    flags,
+    version: '0.9.0',
+    ensure: async () => ({ port: 4567 }),
+    link: (args) => {
+      linkCalls.push(args);
+      return linkResult;
+    },
+    print: (line) => printed.push(line),
+  });
+  return { printed, linkCalls };
+}
+
+const NOTHING = { dir: null, linked: [], skipped: [], hint: null };
+const LINKED = { dir: '/home/u/.local/bin', linked: ['screen-spec', 'sspec'], skipped: [], hint: null };
+const IN_PLACE = { dir: '/home/u/.local/bin', linked: [], skipped: [], hint: null };
+
+test('init/start text: one line about sspec when links were made, none when they were in place', async () => {
+  const made = await start({}, LINKED);
+  assert.equal(made.linkCalls.length, 1);
+  assert.equal(made.printed[0], 'screen-spec 0.9.0 is running at http://127.0.0.1:4567/');
+  assert.equal(made.printed.length, 2);
+  assert.match(made.printed[1], /"sspec" \(short for screen-spec\)/);
+
+  for (const result of [IN_PLACE, NOTHING]) {
+    const quiet = await start({}, result);
+    assert.deepEqual(quiet.printed, ['screen-spec 0.9.0 is running at http://127.0.0.1:4567/']);
+  }
+
+  const hint = await start({}, { ...NOTHING, hint: "echo 'alias sspec=x' >> ~/.zshrc" });
+  assert.deepEqual(hint.printed.slice(1), ["To type \"sspec\" anywhere, run this once: echo 'alias sspec=x' >> ~/.zshrc"]);
+});
+
+test('init/start --json add "commands" and keep url and version', async () => {
+  const { printed } = await start({ json: true }, LINKED);
+  assert.equal(printed.length, 1);
+  assert.deepEqual(JSON.parse(printed[0]), {
+    url: 'http://127.0.0.1:4567/',
+    version: '0.9.0',
+    commands: LINKED,
+  });
+});
+
+// A copy of this package laid out as the machine-wide install: <home>/.screen-spec/runtime.
+function fakeRuntime() {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'ss-rt-')));
+  const userHome = join(root, 'home');
+  const paths = homePaths(join(userHome, '.screen-spec'));
+  const pkg = join(paths.runtime, 'node_modules', 'screen-spec');
+  for (const part of ['bin', 'lib', 'package.json']) cpSync(join(here, '..', part), join(pkg, part), { recursive: true });
+  const binDir = join(paths.runtime, 'node_modules', '.bin');
+  mkdirSync(binDir, { recursive: true });
+  symlinkSync('../screen-spec/bin/screen-spec.mjs', join(binDir, 'screen-spec'));
+  symlinkSync('../screen-spec/bin/screen-spec.mjs', join(binDir, 'sspec'));
+  const localBin = join(userHome, '.local', 'bin');
+  mkdirSync(localBin, { recursive: true });
+  const env = { HOME: userHome, PATH: localBin, SCREEN_SPEC_HOME: paths.home, SHELL: '/bin/zsh' };
+  return { root, pkg, paths, localBin, env };
+}
+
+test('mcp from the machine-wide install prints nothing on stdout and links nothing', () => {
+  const rt = fakeRuntime();
+  try {
+    const r = spawnSync(process.execPath, [join(rt.pkg, 'bin', 'screen-spec.mjs'), 'mcp'], {
+      env: rt.env,
+      input: '',
+      encoding: 'utf8',
+      timeout: 20_000,
+    });
+    assert.equal(r.stdout, '');
+    assert.deepEqual(readdirSync(rt.localBin), []);
+    // The same copy, asked directly, would link: the check above is not empty.
+    const probe = spawnSync(
+      process.execPath,
+      ['--input-type=module', '-e', `const { linkCommands } = await import(${JSON.stringify(join(rt.pkg, 'lib', 'shortcuts.mjs'))});
+const { homePaths } = await import(${JSON.stringify(join(rt.pkg, 'lib', 'paths.mjs'))});
+console.log(JSON.stringify(linkCommands({ paths: homePaths(process.env.SCREEN_SPEC_HOME) })));`],
+      { env: rt.env, encoding: 'utf8' },
+    );
+    assert.equal(probe.status, 0, probe.stderr);
+    assert.deepEqual(JSON.parse(probe.stdout).linked, ['screen-spec', 'sspec']);
+    assert.deepEqual(readdirSync(rt.localBin).sort(), ['screen-spec', 'sspec']);
+  } finally {
+    rmSync(rt.root, { recursive: true, force: true });
+  }
 });
 
 // ---- argument parsing ----------------------------------------------------------------------------

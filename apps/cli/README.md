@@ -7,11 +7,7 @@ Screen-spec on your own machine, or as your team's server. This package runs the
 
 Supports macOS and Linux with Node 22.12 or newer; `serve` needs Linux with systemd.
 
-`sspec` is a shorter name for the same command: `sspec status` is `screen-spec status`. The machine-wide install puts both in `~/.screen-spec/runtime/node_modules/.bin/`, which is not on your `PATH`. To type the short name, add an alias to your shell profile yourself:
-
-```sh
-alias sspec=~/.screen-spec/runtime/node_modules/.bin/sspec
-```
+`sspec` is a shorter name for the same command: `sspec status` is `screen-spec status`. The machine-wide install keeps both in `~/.screen-spec/runtime/node_modules/.bin/`, which no shell searches, so `init`, `start` and `serve` link `screen-spec` and `sspec` into the first of `~/.local/bin`, `~/bin`, Node's own directory, `/opt/homebrew/bin` and `/usr/local/bin` that is already on your `PATH` and writable by you. They never create a directory or edit your shell profile, and never overwrite a file that is not one of their own links (an `npm install -g screen-spec`, another tool called `sspec`): they say which one they left alone. When no directory fits, they print a one-line command you can run yourself to add an alias; until then, use the full path `~/.screen-spec/runtime/node_modules/.bin/screen-spec`.
 
 ## Commands
 
@@ -43,9 +39,10 @@ Everything is under `~/.screen-spec/`: the database (`pgdata`), uploads, logs, t
 
 To remove Screen-spec completely:
 
-1. Run `screen-spec stop`, then delete the directory:
+1. Run `screen-spec stop`. Find the two links `init` put on your `PATH`: `ls -l $(command -v sspec) $(command -v screen-spec)` shows them (usually in `~/.local/bin`). Delete them if they point into `~/.screen-spec/runtime`, then delete the directory:
 
    ```sh
+   rm ~/.local/bin/sspec ~/.local/bin/screen-spec
    rm -rf ~/.screen-spec
    ```
 
