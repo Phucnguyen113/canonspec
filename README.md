@@ -63,7 +63,7 @@ cd ../..
 pnpm dev
 ```
 
-**Access the app:** `http://localhost:3000/vi` (Vietnamese, default locale)
+**Access the app:** `http://localhost:3000` — it redirects to your browser's language if it is Vietnamese or Japanese, otherwise to `/en` (the default locale)
 
 **Configure auth:** Set `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET`/`ADMIN_GITHUB_LOGINS` in `apps/web/.env` (see `docs/getting-started.md` for details).
 

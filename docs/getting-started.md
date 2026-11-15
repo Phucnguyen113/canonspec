@@ -189,8 +189,8 @@ runs exactly as before. Health check (200 once it is listening to Postgres):
 when the base path is empty.
 
 The app runs at `http://localhost:3000` with locale routing:
-- `http://localhost:3000/vi` — Vietnamese (default)
-- `http://localhost:3000/en` — English
+- `http://localhost:3000/en` — English (default; used when the browser asks for none of these)
+- `http://localhost:3000/vi` — Vietnamese
 - `http://localhost:3000/ja` — Japanese
 
 Switch locales using the dropdown in the top-right.
