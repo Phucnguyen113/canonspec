@@ -1373,5 +1373,14 @@
     "curate": "Curate",
     "view": "View",
     "viewRow": "View ↗"
+  },
+  "Eyebrow": {
+    "projects": "projects",
+    "teams": "teams",
+    "screens": "screens",
+    "guide": "overview",
+    "flows": "flows",
+    "sharedSpecs": "shared specs",
+    "settings": "settings"
   }
 }

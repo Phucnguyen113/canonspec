@@ -149,7 +149,7 @@ function Brand({ rail }: { rail: boolean }) {
         <rect x="1.5" y="1.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" strokeWidth="2" />
         <rect x="6" y="6" width="8" height="8" rx="1.5" fill="currentColor" />
       </svg>
-      <span className={`truncate ${rc(rail, 'collapsed:sr-only')}`}>{t('appName')}</span>
+      <span className={`truncate font-[family-name:var(--font-display)] font-extrabold [font-stretch:112%] ${rc(rail, 'collapsed:sr-only')}`}>{t('appName')}</span>
     </Link>
   );
 }
@@ -291,7 +291,7 @@ function SidebarBody({ nav, pathname, activeProjectId, rail, onClose }: BodyProp
 function SectionLabel({ rail, children }: { rail: boolean; children: ReactNode }) {
   return (
     <>
-      <p className={`px-2.5 pb-1 text-xs font-medium text-ink-faint ${rc(rail, 'collapsed:hidden')}`}>{children}</p>
+      <p className={`eyebrow px-2.5 pb-1 ${rc(rail, 'collapsed:hidden')}`}>{children}</p>
       {rail && <span aria-hidden className="mx-auto mb-1 hidden h-px w-6 bg-line collapsed:block" />}
     </>
   );
@@ -321,7 +321,7 @@ function NavItem({ href, label, rail, active = false, emphasis = false, compact 
         compact ? 'py-1' : 'py-1.5'
       } ${rc(rail, 'collapsed:h-9 collapsed:justify-center collapsed:px-0 collapsed:py-0')} ${
         active
-          ? 'bg-accent-soft font-medium text-accent-text'
+          ? 'nav-active'
           : emphasis
             ? 'font-medium text-ink hover:bg-surface-2'
             : 'text-ink-muted hover:bg-surface-2 hover:text-ink'

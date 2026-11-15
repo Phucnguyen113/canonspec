@@ -45,6 +45,8 @@ export default async function ProjectSettingsPage({ params, searchParams }: Prop
   await recordPageView('project-settings', { projectId });
 
   const t = await getTranslations('ProjectSettingsPage');
+
+  const eyebrow = await getTranslations('Eyebrow');
   const nav = await getTranslations('Nav');
   const { tab: rawTab } = await searchParams;
   const tab: Tab = TABS.includes(rawTab as Tab) ? (rawTab as Tab) : 'members';
@@ -99,7 +101,8 @@ export default async function ProjectSettingsPage({ params, searchParams }: Prop
     <div className="shell">
       <div className="max-w-4xl">
         <Breadcrumbs items={[{ label: project.name, href: `/projects/${projectId}` }, { label: nav('projectSettings') }]} />
-        <h1 className="text-2xl font-semibold sm:text-3xl">{t('title')}</h1>
+        <p className="eyebrow mb-1.5">{eyebrow('settings')}</p>
+        <h1 className="text-2xl font-extrabold sm:text-3xl">{t('title')}</h1>
 
         <nav aria-label={t('tabsLabel')} className="mt-6 mb-8 flex gap-6 border-b border-line">
           {TABS.map((key) => (

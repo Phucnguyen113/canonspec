@@ -58,7 +58,7 @@ export default async function SignInPage({ params, searchParams }: Props) {
             <rect x="1.5" y="1.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" strokeWidth="2" />
             <rect x="6" y="6" width="8" height="8" rx="1.5" fill="currentColor" />
           </svg>
-          <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">
+          <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl">
             {nav('appName')}
           </h1>
 
@@ -102,7 +102,7 @@ async function LocalSignIn() {
     <div className="flex flex-1 items-center py-16">
       <div className="shell">
         <div className="max-w-xl">
-          <h1 className="text-4xl font-semibold tracking-tight">{nav('appName')}</h1>
+          <h1 className="text-4xl font-extrabold tracking-tight">{nav('appName')}</h1>
           <h2 className="mt-6 text-xl font-semibold">{t('localTitle')}</h2>
           <p className="mt-3 leading-relaxed text-ink-muted">{t('localBody')}</p>
           <pre className="mt-5 overflow-x-auto rounded-md bg-surface-2 px-3.5 py-2.5 text-sm">

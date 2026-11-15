@@ -104,7 +104,7 @@ export function TeamHeader({ teamId, name: initialName, summary, isAdmin }: { te
           </form>
         ) : (
           <div className="group flex items-center gap-2">
-            <h1 className="truncate text-2xl font-semibold sm:text-3xl">{name}</h1>
+            <h1 className="truncate text-2xl font-extrabold sm:text-3xl">{name}</h1>
             {isAdmin && (
               <button
                 type="button"

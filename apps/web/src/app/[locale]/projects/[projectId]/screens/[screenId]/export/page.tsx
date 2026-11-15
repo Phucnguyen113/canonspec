@@ -55,7 +55,7 @@ export default async function ExportScreenPage({ params }: Props) {
         <ProjectBreadcrumbs projectId={projectId} screen={{ name: screen.name, href: `/projects/${projectId}/screens/${screenId}/view` }} current={t('title')} />
         <ScreenTabs projectId={projectId} screenId={screenId} canEdit={access.roles.has('editor')} active={null} />
 
-        <h1 className="mb-6 text-2xl font-semibold">
+        <h1 className="mb-6 text-2xl font-extrabold">
           {t('title')} <span className="font-normal text-ink-faint">&mdash; {screen.name}</span>
         </h1>
 

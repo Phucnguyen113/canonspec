@@ -26,6 +26,8 @@ export default async function ScreensPage({ params }: Props) {
 
   const t = await getTranslations('ScreensPage');
 
+  const eyebrow = await getTranslations('Eyebrow');
+
   const project = await prisma.project.findUnique({
     where: { id: projectId },
     include: {
@@ -116,7 +118,8 @@ export default async function ScreensPage({ params }: Props) {
           the sidebar under this project; the header keeps only the one action that starts work. */}
       <div className="page-header">
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold sm:text-3xl">{project.name}</h1>
+          <p className="eyebrow mb-1.5">{eyebrow('screens')}</p>
+          <h1 className="text-2xl font-extrabold sm:text-3xl">{project.name}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-ink-muted">
             <span>{t('screensCount', { count: project.screens.length })}</span>
             {/* Labelled as the project total, so it keeps counting the whole project even while

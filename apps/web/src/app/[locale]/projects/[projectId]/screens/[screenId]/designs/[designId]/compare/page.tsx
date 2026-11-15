@@ -93,7 +93,7 @@ export default async function DesignComparePage({ params, searchParams }: Props)
       <ProjectBreadcrumbs projectId={projectId} screen={{ name: design.screen.name, href: `/projects/${projectId}/screens/${screenId}/curate` }} current={t('pageTitle')} />
 
       <div className="page-header">
-        <h1 className="text-xl font-semibold sm:text-2xl">
+        <h1 className="text-xl font-extrabold sm:text-2xl">
           {t('pageTitle')} <span className="font-normal text-ink-faint">&mdash; {design.label}</span>
         </h1>
         <div className="page-actions">

@@ -114,7 +114,7 @@ export default async function ImportScreenPage({ params }: Props) {
       <ScreenTabs projectId={projectId} screenId={screenId} canEdit={access.roles.has('editor')} active={null} />
 
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">
+        <h1 className="text-2xl font-extrabold">
           {t('title')} <span className="font-normal text-ink-faint">&mdash; {screen.name}</span>
         </h1>
         {/* The form's success state also links to curate, but that link is gone the moment the

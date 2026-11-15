@@ -34,6 +34,7 @@ export default async function SharedSpecsPage({ params }: Props) {
   const { access } = await requireProjectPage(projectId);
   await recordPageView('project-shared-specs', { projectId });
   const t = await getTranslations('SharedSpecsPage');
+  const eyebrow = await getTranslations('Eyebrow');
   const nav = await getTranslations('Nav');
   // The edit dialog is shared with the authoring board, so its strings stay in the SharedSpec
   // namespace rather than being duplicated into this page's own.
@@ -66,9 +67,12 @@ export default async function SharedSpecsPage({ params }: Props) {
         <ProjectBreadcrumbs projectId={projectId} current={nav('sharedSpecs')} />
 
         <div className="page-header">
-          <h1 className="text-xl font-semibold sm:text-2xl">
-            {t('title')} <span className="font-normal text-ink-faint">&mdash; {project.name}</span>
-          </h1>
+          <div>
+            <p className="eyebrow mb-1.5">{eyebrow('sharedSpecs')}</p>
+            <h1 className="text-xl font-extrabold sm:text-2xl">
+              {t('title')} <span className="font-normal text-ink-faint">&mdash; {project.name}</span>
+            </h1>
+          </div>
           {/* Only shown with the project editor role -- createSharedSpec authorizes per project itself. */}
           {access.roles.has('editor') && (
             <SharedSpecCreate

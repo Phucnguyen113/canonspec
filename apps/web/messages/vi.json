@@ -1373,5 +1373,14 @@
     "curate": "Curate",
     "view": "Xem",
     "viewRow": "Xem ↗"
+  },
+  "Eyebrow": {
+    "projects": "dự án",
+    "teams": "nhóm",
+    "screens": "màn hình",
+    "guide": "tổng quan",
+    "flows": "luồng",
+    "sharedSpecs": "spec dùng chung",
+    "settings": "cài đặt"
   }
 }

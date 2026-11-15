@@ -32,6 +32,7 @@ export default async function GuidePage({ params, searchParams }: Props) {
   const data = await loadGuide(projectId);
   if (!data) notFound();
   const t = await getTranslations('Guide');
+  const eyebrow = await getTranslations('Eyebrow');
   const ts = await getTranslations('SharedSpec');
   const { project, overview, flows } = data;
   const canEdit = access.roles.has('editor');
@@ -62,9 +63,12 @@ export default async function GuidePage({ params, searchParams }: Props) {
       >
         <ProjectBreadcrumbs projectId={projectId} current={t('title')} />
         <div className="page-header">
-          <h1 className="text-xl font-semibold sm:text-2xl">
-            {t('title')} <span className="font-normal text-ink-faint">&mdash; {project.name}</span>
-          </h1>
+          <div>
+            <p className="eyebrow mb-1.5">{eyebrow('guide')}</p>
+            <h1 className="text-xl font-extrabold sm:text-2xl">
+              {t('title')} <span className="font-normal text-ink-faint">&mdash; {project.name}</span>
+            </h1>
+          </div>
         </div>
 
         {!overview && flows.length === 0 ? (

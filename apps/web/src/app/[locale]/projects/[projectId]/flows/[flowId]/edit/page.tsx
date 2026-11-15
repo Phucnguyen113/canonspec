@@ -76,7 +76,7 @@ export default async function FlowEditPage({ params }: Props) {
       <SpecRefProvider surface="view" projectId={projectId} locale={locale as UiLocale} languages={data.project.languages} primaryLanguage={data.project.primaryLanguage} initialTargets={{}} resolvedKeys={[]}>
         <ProjectBreadcrumbs projectId={projectId} current={`${nav('flows')} / ${data.flow.code}`} />
         <div className="page-header">
-          <h1>{data.flow.code}</h1>
+          <h1 className="font-mono text-2xl font-extrabold sm:text-3xl">{data.flow.code}</h1>
           <div className="page-actions">
             <Link className="btn btn-sm btn-ghost" href={`/projects/${projectId}/flows`}>
               {t('backToFlows')}

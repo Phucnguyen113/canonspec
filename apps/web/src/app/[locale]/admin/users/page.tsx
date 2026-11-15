@@ -51,7 +51,7 @@ export default async function AdminUsersPage({ params }: Props) {
     <div className="shell">
       <div className="page-header">
         <div>
-          <h1 className="text-2xl font-semibold sm:text-3xl">{t('title')}</h1>
+          <h1 className="text-2xl font-extrabold sm:text-3xl">{t('title')}</h1>
           <p className="mt-1.5 max-w-2xl text-sm text-ink-muted">{t('roleNote')}</p>
         </div>
       </div>

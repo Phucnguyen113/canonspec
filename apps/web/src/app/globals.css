@@ -20,6 +20,9 @@
   /* Type — set by next/font in the locale layout; fallbacks cover ja glyphs. */
   --font-sans: var(--font-sans-base), ui-sans-serif, system-ui, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
   --font-mono: var(--font-mono-base), ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Headings. Falls through to the body chain, so ja headings use the same Japanese faces as
+     the text under them instead of a mismatched system default. */
+  --font-display: var(--font-display-base), var(--font-sans);
 
   /* Neutrals — zinc, untinted, so the one emerald accent is the only colour on the page.
      The dark side is the default theme (Pest-like direction, spec 2026-11-15 step 3). */
@@ -147,6 +150,8 @@
   h1,
   h2,
   h3 {
+    font-family: var(--font-display);
+    font-stretch: 112%;
     letter-spacing: -0.02em;
     text-wrap: balance;
   }
@@ -320,6 +325,7 @@
     transform-origin: left;
     animation: fill 0.6s cubic-bezier(0.22, 0.9, 0.24, 1) backwards;
     animation-delay: 0.15s;
+    box-shadow: var(--shadow-glow);
   }
 
   /* Only for cards that are actually links. A static card that lifts under the cursor is
@@ -352,17 +358,38 @@
   }
 
   /* Tags ------------------------------------------------------------------- */
+  /* Mono, 4px corners and a hairline in the tag's own colour -- the Pest-like label look. */
   .tag {
-    @apply inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-px text-xs font-medium;
+    @apply inline-flex shrink-0 items-center gap-1 rounded border border-current/20 px-1.5 py-px font-mono text-[11px] font-medium;
   }
   .tag-neutral {
-    @apply bg-surface-2 text-ink-muted;
+    @apply border-line bg-surface-2 text-ink-muted;
   }
   .tag-accent {
     @apply bg-accent-soft text-accent-text;
   }
   .tag-positive {
     @apply bg-positive-soft text-positive-text;
+  }
+  /* "Approved" never rests on hue alone. The empty alt text keeps the glyph out of the
+     accessible name: the tag's own word already says it. */
+  .tag-positive::before {
+    content: '✓' / '';
+  }
+
+  /* Labels --------------------------------------------------------------- */
+  /* The mono `// screens` line above a page title and over each sidebar group. The slashes are
+     decoration (alt text ''), so a screen reader reads just the word. */
+  .eyebrow {
+    @apply font-mono text-xs text-ink-faint lowercase;
+  }
+  .eyebrow::before {
+    content: '// ' / '';
+    color: var(--color-accent-text);
+  }
+  /* The current page in the sidebar: a raised fill and an accent bar on the left edge. */
+  .nav-active {
+    @apply bg-surface-2 font-medium text-ink shadow-[inset_2px_0_0_var(--color-accent)];
   }
   .tag-warning {
     @apply bg-warning-soft text-warning-text;

@@ -92,7 +92,7 @@ export default async function ViewScreenPage({ params, searchParams }: Props) {
           390px the four links ran straight off the side and took the whole document with
           them — a 536px scroll width inside a 390px viewport. */}
       <div className="page-header">
-        <h1 className="text-xl font-semibold sm:text-2xl">
+        <h1 className="text-xl font-extrabold sm:text-2xl">
           {t('title')} <span className="font-normal text-ink-faint">&mdash; {screen.name}</span>
         </h1>
         <div className="page-actions">

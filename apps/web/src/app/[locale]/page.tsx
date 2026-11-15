@@ -44,6 +44,8 @@ export default async function ProjectsPage({ params }: Props) {
   await recordPageView('home');
 
   const t = await getTranslations('ProjectsPage');
+
+  const eyebrow = await getTranslations('Eyebrow');
   const format = await getFormatter();
   // Screen *statuses* only -- deliberately not the nodes+specs that screenCompleteness()
   // needs. That rollup is affordable on one project's detail page; running it for every
@@ -182,7 +184,8 @@ export default async function ProjectsPage({ params }: Props) {
     <div className="shell">
       <div className="page-header">
         <div>
-          <h1 className="text-2xl font-semibold sm:text-3xl">{t('title')}</h1>
+          <p className="eyebrow mb-1.5">{eyebrow('projects')}</p>
+          <h1 className="text-2xl font-extrabold sm:text-3xl">{t('title')}</h1>
           {/* Inline under the title rather than three big numbers floating at the far edge of
               the header, where they read as a dashboard that never arrived. */}
           <p className="mt-1.5 text-sm text-ink-muted tabular-nums">

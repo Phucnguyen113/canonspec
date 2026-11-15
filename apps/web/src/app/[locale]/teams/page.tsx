@@ -23,6 +23,7 @@ export default async function TeamsPage({ params }: Props) {
   const user = await requirePageSession();
   await recordPageView('teams');
   const t = await getTranslations('TeamsPage');
+  const eyebrow = await getTranslations('Eyebrow');
 
   const isAdmin = user.role === 'admin';
   const teams = await prisma.team.findMany({
@@ -45,7 +46,8 @@ export default async function TeamsPage({ params }: Props) {
       <div className="max-w-4xl">
         <div className="page-header">
           <div>
-            <h1 className="text-2xl font-semibold sm:text-3xl">{t('title')}</h1>
+            <p className="eyebrow mb-1.5">{eyebrow('teams')}</p>
+            <h1 className="text-2xl font-extrabold sm:text-3xl">{t('title')}</h1>
             <p className="mt-1.5 max-w-2xl text-sm text-ink-muted">{t('intro')}</p>
           </div>
           {isAdmin && <CreateTeamButton />}

@@ -1373,5 +1373,14 @@
     "curate": "キュレート",
     "view": "表示",
     "viewRow": "表示 ↗"
+  },
+  "Eyebrow": {
+    "projects": "プロジェクト",
+    "teams": "チーム",
+    "screens": "画面",
+    "guide": "概要",
+    "flows": "フロー",
+    "sharedSpecs": "共有スペック",
+    "settings": "設定"
   }
 }

@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Be_Vietnam_Pro, IBM_Plex_Mono } from 'next/font/google';
+import { Archivo, Be_Vietnam_Pro, JetBrains_Mono } from 'next/font/google';
 import { hasLocale, NextIntlClientProvider } from 'next-intl';
 import { setRequestLocale } from 'next-intl/server';
 import { notFound } from 'next/navigation';
@@ -19,7 +19,16 @@ const sans = Be_Vietnam_Pro({
   variable: '--font-sans-base',
 });
 
-const mono = IBM_Plex_Mono({
+// Headings: Archivo, widened to 112% on its `wdth` axis (the Pest-like display face). A variable
+// font, so no weight list -- every weight up to 900 comes in the one file. Has `vietnamese`.
+const display = Archivo({
+  subsets: ['latin', 'vietnamese'],
+  axes: ['wdth'],
+  variable: '--font-display-base',
+});
+
+// Screen codes, numbers, the `// label` eyebrows and tags. Has `vietnamese`.
+const mono = JetBrains_Mono({
   subsets: ['latin', 'vietnamese'],
   weight: ['400', '500'],
   variable: '--font-mono-base',
@@ -70,7 +79,7 @@ export default async function LocaleLayout({ children, params }: Props) {
     // inline script below writes `data-theme` and `data-sidebar` onto <html> before React
     // hydrates, so the server's markup and the client's DOM legitimately differ by those.
     // Without it React logs a mismatch on every load for a difference we caused on purpose.
-    <html lang={locale} data-theme="dark" className={`${sans.variable} ${mono.variable}`} suppressHydrationWarning>
+    <html lang={locale} data-theme="dark" className={`${sans.variable} ${display.variable} ${mono.variable}`} suppressHydrationWarning>
       <head>
         {/* A plain inline <script> in <head>, not next/script. `strategy="beforeInteractive"`
             does not do what its name says in the App Router: Next serialises it into a

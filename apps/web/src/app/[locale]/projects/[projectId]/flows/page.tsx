@@ -28,6 +28,7 @@ export default async function FlowsPage({ params }: Props) {
   const data = await loadFlowsPage(projectId);
   if (!data) notFound();
   const t = await getTranslations('FlowsPage');
+  const eyebrow = await getTranslations('Eyebrow');
   const nav = await getTranslations('Nav');
   const reviewT = await getTranslations('ReviewGate');
   const ts = await getTranslations('SharedSpec');
@@ -41,7 +42,10 @@ export default async function FlowsPage({ params }: Props) {
       <SpecRefProvider surface="view" projectId={projectId} locale={locale as UiLocale} languages={data.project.languages} primaryLanguage={data.project.primaryLanguage} initialTargets={{}} resolvedKeys={[]}>
         <ProjectBreadcrumbs projectId={projectId} current={nav('flows')} />
         <div className="page-header">
-          <h1>{t('title')}</h1>
+          <div>
+            <p className="eyebrow mb-1.5">{eyebrow('flows')}</p>
+            <h1 className="text-2xl font-extrabold sm:text-3xl">{t('title')}</h1>
+          </div>
         </div>
         <section className="mb-10 flex flex-col gap-4">
           <h2 className="section-head">{t('tabOverview')}</h2>

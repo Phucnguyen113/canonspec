@@ -47,7 +47,7 @@ export default async function FlowViewPage({ params }: Props) {
       >
         <ProjectBreadcrumbs projectId={projectId} current={`${nav('flows')} / ${flow.code}`} />
         <div className="page-header">
-          <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold sm:text-2xl">
+          <h1 className="flex flex-wrap items-center gap-2 text-xl font-extrabold sm:text-2xl">
             <span className="font-mono text-ink-muted">{flow.code}</span>
             <span>{name.kind === 'empty' ? '' : stripMarkdown(name.text)}</span>
             {name.kind === 'fallback' && <span className="tag tag-warning">{t('untranslated')}</span>}
