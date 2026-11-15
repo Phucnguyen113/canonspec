@@ -154,6 +154,10 @@ test('readInstalledVersion: the version in runtime/, or null', () => {
   const pkgDir = join(paths.runtime, 'node_modules', 'screen-spec');
   mkdirSync(pkgDir, { recursive: true });
   writeFileSync(join(pkgDir, 'package.json'), JSON.stringify({ name: 'screen-spec', version: '0.4.0' }));
+  // A package without its command (a broken install) counts as not installed, so npm runs again.
+  assert.equal(readInstalledVersion(paths), null);
+  mkdirSync(dirname(binOf(paths)), { recursive: true });
+  writeFileSync(binOf(paths), '');
   assert.equal(readInstalledVersion(paths), '0.4.0');
 });
 

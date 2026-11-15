@@ -2,7 +2,7 @@
 // unit and the PATH links (shortcuts.mjs) point. A copy run from elsewhere (npx, `npm -g`)
 // installs that one with npm and hands over to it: `serve` always, `init` when it is an npm copy.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +27,8 @@ export function isNpmPackage(dir = libDir) {
 
 /** The version installed under paths.runtime, or null when there is none. */
 export function readInstalledVersion(paths) {
+  // A package whose command is missing is a broken install: report none, so npm runs again.
+  if (!existsSync(join(paths.runtime, 'node_modules', '.bin', 'screen-spec'))) return null;
   try {
     const pkg = JSON.parse(readFileSync(join(paths.runtime, 'node_modules', 'screen-spec', 'package.json'), 'utf8'));
     return typeof pkg.version === 'string' ? pkg.version : null;
