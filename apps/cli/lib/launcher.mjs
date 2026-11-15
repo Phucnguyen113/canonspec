@@ -10,24 +10,18 @@
 // server.json contract: `pid` names the launcher from the moment it holds the lock until it stops.
 // `port` is cleared while starting and on stop, and written only once Next and realtime answer,
 // so a reader that finds a port can use it (the front proxy answers health before that).
-import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { join } from 'node:path';
 import { appEnvironment } from './app-env.mjs';
+import { spawnChild, waitForPort } from './child.mjs';
 import { relinkExternals } from './externals.mjs';
 import { createFrontProxy } from './front-proxy.mjs';
 import { ensureChromium, probeChromium, startRenderer } from './renderer.mjs';
 import { acquireLock, ensurePrivateDirs, readState, writeState } from './state.mjs';
 
 const LOOPBACK = '127.0.0.1';
-const CHILD_READY_TIMEOUT_MS = 60_000;
-const CHILD_STOP_GRACE_MS = 10_000;
-// Preloaded into Next and realtime: they exit when the launcher's IPC channel closes, which also
-// happens when the launcher is SIGKILLed, so no orphan keeps a port or a database connection.
-const EXIT_WITH_LAUNCHER =
-  "data:text/javascript,process.channel?.unref();process.on('disconnect',()=>process.exit(0))";
 
 function log(paths, message) {
   try {
@@ -81,53 +75,6 @@ async function listenFrontProxy(preferredPort, options) {
     if (err.code !== 'EADDRINUSE') throw err;
     return createFrontProxy({ ...options, port: 0 });
   }
-}
-
-function onlyDefined(env) {
-  return Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]));
-}
-
-function spawnChild(paths, name, script, env) {
-  const logFd = openSync(join(paths.logs, 'server.log'), 'a');
-  const child = spawn(process.execPath, ['--import', EXIT_WITH_LAUNCHER, script], {
-    env: onlyDefined(env),
-    stdio: ['ignore', logFd, logFd, 'ipc'],
-  });
-  closeSync(logFd);
-  const exited = new Promise((resolve) => {
-    child.once('exit', (code, signal) => resolve(code ?? signal));
-    child.once('error', (err) => resolve(err.message));
-  });
-  return {
-    name,
-    child,
-    exited,
-    running: () => child.exitCode === null && child.signalCode === null,
-    async stop() {
-      if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return;
-      child.kill('SIGTERM');
-      const timer = setTimeout(() => child.kill('SIGKILL'), CHILD_STOP_GRACE_MS);
-      await exited;
-      clearTimeout(timer);
-    },
-  };
-}
-
-const connects = (port) =>
-  new Promise((resolve) => {
-    const sock = net.connect(port, LOOPBACK);
-    sock.once('connect', () => { sock.destroy(); resolve(true); });
-    sock.once('error', () => resolve(false));
-  });
-
-async function waitForPort(proc, port) {
-  const deadline = Date.now() + CHILD_READY_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    if (!proc.running()) throw new Error(`${proc.name} exited before listening (${await proc.exited}); see logs/server.log`);
-    if (await connects(port)) return;
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error(`${proc.name} did not listen within ${CHILD_READY_TIMEOUT_MS / 1000} s; see logs/server.log`);
 }
 
 /** Runs the local server in the foreground until it is told to stop, then cleans up. Returns at
