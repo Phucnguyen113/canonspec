@@ -128,6 +128,7 @@ describe('restore route', () => {
     const pending = await prisma.node.count({ where: { designId: design.id, anchorStatus: { in: ['suggested', 'stale'] } } });
     expect(pending).toBeGreaterThanOrEqual(1);
     expect(body.pendingReview).toBe(pending);
+    expect(dry.pendingReview).toBe(body.pendingReview);
   });
 
   it('pendingReview is 0 when no anchor on the design waits', async () => {

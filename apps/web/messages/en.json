@@ -427,7 +427,7 @@
       "movedLine": "{name}: moved to its data-spec-id element",
       "demotedHint": "Check these items on the curate page.",
       "nothingToReview": "Nothing needs review.",
-      "pendingReviewLine": "{count} items still wait for anchor confirmation.",
+      "pendingReviewLine": "{count} item(s) still wait for anchor confirmation.",
       "appliedHeading": "Design replaced.",
       "errorSourceChanged": "Someone replaced this design while you were previewing. Reload the page and try again."
     }
@@ -1315,7 +1315,7 @@
     "onlyOneVersion": "This design has only one version, so there is nothing to compare yet.",
     "unknownRevision": "There is no version {number}. Available versions: {available}.",
     "noRevisions": "none",
-    "uncomparable": "{count} elements have no data-spec-id, so they can only be compared by image",
+    "uncomparable": "{count, plural, one {# element has} other {# elements have}} no data-spec-id, so {count, plural, one {it} other {they}} can only be compared by image",
     "changesHeading": "{count, plural, one {# change} other {# changes}}",
     "noChanges": "No element changes.",
     "clickHint": "Click a row to highlight it on the images.",

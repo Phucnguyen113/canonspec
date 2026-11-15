@@ -130,7 +130,7 @@ model DesignRevision {
   (vẫn có `screenId`, `label`) để lần duyệt lại còn thấy "design X đã bị xoá từ lần duyệt trước".
   Xoá màn → xoá hết (cascade theo `screenId`) + file.
 - **Design đã đổi từ lần duyệt** được tính theo màn, so tập bản ghim của lần approve gần nhất với
-  design hiện tại: design còn đó mà bản hiện tại ≠ bản ghim → "đã đổi"; bản ghim mà design đã bị xoá
+  design hiện tại: design còn đó mà bản hiện tại ≠ bản ghim → "đã đổi" (so theo nội dung: imageHash, width, height, pool, không theo id bản; đổi sau lần kiểm tra trên trình duyệt, để khôi phục bản đã duyệt xoá cảnh báo); bản ghim mà design đã bị xoá
   → "đã xoá"; design hiện tại không có bản ghim của lần approve đó → "mới". Cùng cách này áp cho
   banner, readiness và MCP.
 - Backup instance (`apps/web/src/lib/instance-backup/`) phải mang theo ảnh của bản (kiểm tra

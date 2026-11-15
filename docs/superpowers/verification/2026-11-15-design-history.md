@@ -74,7 +74,7 @@ Screenshots are in
    server restarted, the colours were correct. Nothing to fix in the branch. Any earlier manual check
    that ran on a reused `.next/dev` may have seen colourless frames.
 
-No defect in this branch's code was found, so no fixes were committed.
+No defect in this branch's code was found, so no fixes were committed in the run itself. The rulings below were fixed afterwards.
 
 ### Behaviour that needs a ruling (not fixed)
 
@@ -124,3 +124,19 @@ No defect in this branch's code was found, so no fixes were committed.
 - `apps/web/.next/dev` (the stale cache) was removed; the next `next dev` rebuilds it.
 - `~/php/kit-trials/iter-new/.screen-spec.json` was left pointing at 3300 and the new project. The
   original is in the scratchpad backup.
+
+## Rulings and follow-up (92fc356)
+
+The controller ruled on findings 2 to 4 and the fixes landed in 92fc356. They were verified by unit and
+route tests only (approval, replace-summary, replace and restore routes, i18n), not re-checked in the
+browser.
+
+- **Finding 2 (restore of the approved version shows "changed"):** "changed since approval" now compares
+  content (imageHash, width, height, pool, the same comparison record.ts uses), not revision ids.
+  Restoring the approved version clears the banner and the readiness count. Spec section 2 amended.
+- **Finding 3 (uncomparable line blames an old design):** the copy now reads "N element không có
+  data-spec-id nên chỉ so được bằng ảnh" (en, ja equivalents). Spec section 4 amended.
+- **Finding 4 (restore does not bring a demoted anchor back):** rule B stays (anchors are never
+  auto-confirmed). The replace and restore routes, dry runs included, now return `pendingReview`, the
+  count of anchors on the touched designs still suggested or stale. The panel says "nothing needs
+  review" only when it is 0, else "N mục vẫn chờ xác nhận neo".
