@@ -128,6 +128,29 @@ test('an image already on this machine is not pulled again', async () => {
     ['docker', ...dockerRunArgs({ image: 'local/renderer:smoke', port })],
   ]);
   assert.equal(status(paths), 'ready');
+  assert.match(readFileSync(join(paths.logs, 'renderer.log'), 'utf8'), /using the local image local\/renderer:smoke \(not pulled\)/);
+  await r.stop();
+});
+
+// A Docker daemon that hangs must not hold the renderer at "downloading" forever: the presence
+// check has a timeout, and a timed-out check goes on to the pull like any other failure.
+test('the presence check has a timeout; a timed-out check falls through to the pull', async () => {
+  const paths = tmpPaths();
+  const port = await freePort();
+  const f = fakes(port);
+  let inspectOpts;
+  const run = (cmd, args, opts) => {
+    if (args[0] === 'image') {
+      inspectOpts = opts;
+      f.calls.push([cmd, ...args]);
+      return { status: null, signal: 'SIGTERM', error: Object.assign(new Error('spawnSync docker ETIMEDOUT'), { code: 'ETIMEDOUT' }) };
+    }
+    return f.run(cmd, args, opts);
+  };
+  const r = await startDockerRenderer(paths, { image: 'img:1', port, run, spawnProc: f.spawnProc });
+  assert.equal(inspectOpts.timeout, 30_000);
+  assert.deepEqual(f.calls.slice(0, 2), [['docker', 'image', 'inspect', 'img:1'], ['docker', 'pull', 'img:1']]);
+  assert.equal(status(paths), 'ready');
   await r.stop();
 });
 

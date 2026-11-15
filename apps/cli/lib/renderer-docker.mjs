@@ -9,6 +9,7 @@ import { spawnLogged } from './child.mjs';
 export const RENDERER_IMAGE_REPO = 'ghcr.io/phucnguyen113/screen-spec-renderer';
 export const CONTAINER_NAME = 'screen-spec-renderer';
 const DOCKER_INFO_TIMEOUT_MS = 10_000;
+const INSPECT_TIMEOUT_MS = 30_000;
 const PULL_TIMEOUT_MS = 15 * 60_000;
 const READY_TIMEOUT_MS = 60_000;
 
@@ -82,9 +83,16 @@ export async function startDockerRenderer(paths, { image, port, run = runAsync, 
   writeStatus(paths, 'downloading');
   // Pulled only when missing (compose's pull_policy: missing): the default tag is the CLI version,
   // so an image already here is the right one. A restart then needs no registry, and an image
-  // built or loaded on the server (team.json rendererImage) runs without one.
-  const inspect = await run('docker', ['image', 'inspect', image], { stdio: 'ignore', env: dockerEnv() });
-  if (inspect.error || inspect.status !== 0) {
+  // built or loaded on the server (team.json rendererImage) runs without one. A check that fails
+  // or times out goes on to the pull.
+  const inspect = await run('docker', ['image', 'inspect', image], {
+    stdio: 'ignore',
+    env: dockerEnv(),
+    timeout: INSPECT_TIMEOUT_MS,
+  });
+  if (!inspect.error && inspect.status === 0) {
+    logLine(paths, 'renderer.log', `using the local image ${image} (not pulled)`);
+  } else {
     mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
     const logFd = openSync(join(paths.logs, 'renderer.log'), 'a');
     let pull;

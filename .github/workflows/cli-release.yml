@@ -76,7 +76,32 @@ jobs:
 
       - name: Image name
         id: name
-        run: echo "image=ghcr.io/phucnguyen113/screen-spec-renderer:$(node -p "require('./apps/cli/package.json').version")" >> "$GITHUB_OUTPUT"
+        run: |
+          version="$(node -p "require('./apps/cli/package.json').version")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/phucnguyen113/screen-spec-renderer:$version" >> "$GITHUB_OUTPUT"
+
+      # The image tag is the package version, so a release must never push a version that does
+      # not match its tag or that has already shipped: that would overwrite the image servers on
+      # that version pull. publish needs this job, so it stops too.
+      - name: Check the tag names an unreleased version
+        if: github.event_name == 'push'
+        env:
+          VERSION: ${{ steps.name.outputs.version }}
+        run: |
+          if [ "${GITHUB_REF_NAME#cli-v}" != "$VERSION" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match apps/cli/package.json version $VERSION. Tag cli-v$VERSION, or set the version and tag again. Nothing was pushed or published."
+            exit 1
+          fi
+          if out="$(npm view "screen-spec@$VERSION" version 2>&1)"; then
+            if [ "$out" = "$VERSION" ]; then
+              echo "::error::screen-spec $VERSION is already on npm, so its renderer image has shipped and is not overwritten. Bump apps/cli/package.json and tag again. Nothing was pushed or published."
+              exit 1
+            fi
+          elif ! printf '%s' "$out" | grep -q E404; then
+            echo "::error::Could not ask npm whether screen-spec $VERSION is published; nothing was pushed or published. npm said: $out"
+            exit 1
+          fi
 
       - uses: docker/setup-qemu-action@v4
 
