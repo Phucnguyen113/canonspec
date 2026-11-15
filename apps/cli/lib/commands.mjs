@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureServer, runBridge, sseMessages } from './bridge.mjs';
 import { homePaths, screenSpecHome } from './paths.mjs';
+import { selfInstallForInit } from './self-install.mjs';
 import { serverStatus, stopServer } from './server-control.mjs';
 import { linkCommands, linkMessages } from './shortcuts.mjs';
 import { installedUnder, packageVersion, readState } from './state.mjs';
@@ -215,7 +216,13 @@ export async function runUpgrade({
 }
 
 const commands = {
-  async init({ paths, flags, version }) {
+  async init({ paths, flags, argv, version }) {
+    // `npx screen-spec init`: install the machine-wide copy, then let it do the rest.
+    const code = selfInstallForInit({ paths, version, argv, json: Boolean(flags.json) });
+    if (code !== null) {
+      if (code) process.exitCode = code;
+      return;
+    }
     await runStart({ paths, flags, version, command: 'init' });
   },
 

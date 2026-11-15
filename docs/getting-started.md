@@ -44,6 +44,14 @@ Good to know:
 - When something goes wrong, ask your agent to run `screen-spec status` and `screen-spec logs`, or run them yourself with `sspec` as above.
 - All commands, and how to remove Screen-spec completely: [`apps/cli/README.md`](../apps/cli/README.md).
 
+Without the agent kit, you can install and start Screen-spec yourself:
+
+```bash
+npx screen-spec init
+```
+
+The first run installs it into `~/.screen-spec/runtime` (a few minutes), starts it and prints its address. Then, in a new terminal, use `sspec`, e.g. `sspec ui --open`. To install it by hand instead: `npm install --prefix ~/.screen-spec/runtime screen-spec@latest`, then `~/.screen-spec/runtime/node_modules/.bin/screen-spec init`.
+
 ## A server for your team
 
 When several people work on the same specs, one person sets up a team server: a Linux server with systemd, a domain like `spec.example.com`, and a GitHub OAuth App for sign-in. The `serve` wizard does the rest (HTTPS, database, a service that survives reboots):

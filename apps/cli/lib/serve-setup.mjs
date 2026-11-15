@@ -8,13 +8,14 @@
 // prompt or a file and goes only into team.json (0600).
 import { spawnSync } from 'node:child_process';
 import { promises as dns } from 'node:dns';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { caddyAssetUrl, ensureCaddy } from './caddy.mjs';
 import { ensureSecrets } from './launcher.mjs';
 import { stopServer } from './server-control.mjs';
+import { installIntoRuntime, runInstalled } from './self-install.mjs';
 import { COMMAND_NAMES, linkCommands as linkCommandsOnPath, linkMessages } from './shortcuts.mjs';
 import { ensurePrivateDirs, installedUnder, readState } from './state.mjs';
 import { SERVICE, checkExistingUnit, checkUnitPaths, installService, nginxSnippet, readInstalledUnit, unitFile } from './systemd.mjs';
@@ -252,19 +253,14 @@ export async function runServeSetup({
 
   // 2. The unit must not point into an npx cache: install into <home>/runtime and run from there.
   if (!fromRuntime) {
-    const npmArgs = ['install', '--prefix', paths.runtime, `screen-spec@${version}`];
     print(`Installing screen-spec ${version} into ${paths.runtime} for the service to run...`);
-    mkdirSync(paths.home, { recursive: true, mode: 0o700 });
-    const npm = run('npm', npmArgs, { stdio: 'inherit' });
-    if (!ok(npm)) {
-      throw new Error(`"npm ${npmArgs.join(' ')}" failed (${npm.error?.message ?? `exit ${npm.status}`}); fix what npm printed and run again.`);
-    }
-    const child = run(join(paths.runtime, 'node_modules', '.bin', 'screen-spec'), argv, {
-      stdio: 'inherit',
-      env: { ...process.env, SCREEN_SPEC_HOME: paths.home },
+    installIntoRuntime({
+      paths,
+      version,
+      run,
+      failure: ({ command, why }) => `"${command}" failed (${why}); fix what npm printed and run again.`,
     });
-    if (child.error) throw new Error(`Could not run the screen-spec installed in ${paths.runtime}: ${child.error.message}`);
-    return child.status ?? 1;
+    return runInstalled({ paths, argv, run });
   }
 
   // 4. Domain.

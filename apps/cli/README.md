@@ -9,11 +9,28 @@ Supports macOS and Linux with Node 22.12 or newer; `serve` needs Linux with syst
 
 `sspec` is a shorter name for the same command: `sspec status` is `screen-spec status`. The machine-wide install keeps both in `~/.screen-spec/runtime/node_modules/.bin/`, which no shell searches, so `init`, `start` and `serve` link `screen-spec` and `sspec` into the first of `~/.local/bin`, `~/bin`, Node's own directory, `/opt/homebrew/bin` and `/usr/local/bin` that is already on your `PATH` and writable by you. They never create a directory, edit your shell profile or run as root, and never overwrite anything but your own links to a screen-spec install (not an `npm install -g screen-spec`, another tool called `sspec`, or another user's link): `init` says which one it left alone. When no directory fits, `init` prints a one-line command you can run yourself to add an alias; until then, use the full path `~/.screen-spec/runtime/node_modules/.bin/screen-spec`.
 
+## Quick start
+
+```sh
+npx screen-spec init
+```
+
+The first time, this installs screen-spec for your user in `~/.screen-spec/runtime` (a few hundred MB, so it can take a few minutes), starts the server and prints its address. Then open a new terminal and use the short name, e.g. `sspec ui --open` or `sspec status`. Running `npx screen-spec init` again reuses that install (it never replaces a newer one with an older one).
+
+To install it yourself instead:
+
+```sh
+npm install --prefix ~/.screen-spec/runtime screen-spec@latest
+~/.screen-spec/runtime/node_modules/.bin/screen-spec init
+```
+
+To connect a coding agent, use the agent kit's `screen-spec-setup` skill (see [`docs/getting-started.md`](../../docs/getting-started.md)); it does all of this for you.
+
 ## Commands
 
 | Command | Does |
 |---|---|
-| `screen-spec init [--json]` | Start the server (first run sets up the data home) and print its URL |
+| `screen-spec init [--json]` | Start the server (first run sets up the data home) and print its URL; run through `npx`, it first installs screen-spec into `~/.screen-spec/runtime` and runs from there |
 | `screen-spec mcp` | Run the stdio MCP bridge; point your agent harness at this |
 | `screen-spec start` / `stop` | Start or stop the local server |
 | `screen-spec status [--json]` | Show whether the server runs, and where |
