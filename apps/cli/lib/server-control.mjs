@@ -29,17 +29,18 @@ function rendererStatus(paths) {
   }
 }
 
-/** Whether a server answers on the port server.json names, and what it reports. Only while the
- * launcher server.json names is alive and holds the lock: a SIGKILLed launcher leaves its port
- * behind, and whatever answers there later is not this server. */
+/** Whether a server answers on the port server.json names, and what it reports; `mode` is the
+ * launcher's profile, "local" or "team". Only while the launcher server.json names is alive and
+ * holds the lock: a SIGKILLed launcher leaves its port behind, and whatever answers there later
+ * is not this server. */
 export async function serverStatus(paths) {
-  const { pid, port } = readState(paths) ?? {};
+  const { pid, port, mode = 'local' } = readState(paths) ?? {};
   if (!port || !pid || liveLockHolder(paths) !== pid) return { running: false };
   try {
     const res = await fetch(`http://${LOOPBACK}:${port}/__screen-spec/health`, { signal: AbortSignal.timeout(2000) });
     if (!res.ok) return { running: false };
     const { version } = await res.json();
-    return { running: true, port, version, renderer: rendererStatus(paths) };
+    return { running: true, port, version, renderer: rendererStatus(paths), mode };
   } catch {
     return { running: false };
   }

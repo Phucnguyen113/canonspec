@@ -22,6 +22,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const distDir = join(here, '..', 'dist');
 const launcherUrl = pathToFileURL(join(here, '..', 'lib', 'launcher.mjs')).href;
 const pathsUrl = pathToFileURL(join(here, '..', 'lib', 'paths.mjs')).href;
+const stubsUrl = pathToFileURL(join(here, 'fixtures', 'team-stubs.mjs')).href;
 const VERSION = '0.0.0-launcher-test';
 const needsDist = existsSync(join(distDir, 'build.json'))
   ? false
@@ -37,13 +38,31 @@ const deadline = (ms, value) => new Promise((r) => setTimeout(() => r(value), ms
 const started = [];
 
 // The launcher runs in its own process (it owns SIGTERM handling). Chromium is stubbed to
-// "failed" through SCREEN_SPEC_SKIP_BROWSER, which ensureChromium honours.
+// "failed" through SCREEN_SPEC_SKIP_BROWSER, which ensureChromium honours. Options that are not
+// JSON: `dockerResult` is what the `docker` check returns; `stubs` swaps Docker and Caddy for
+// fixtures/team-stubs.mjs. The process prints "[probe] embedded-postgres loaded" if it loads it.
 function spawnLauncher(paths, opts = {}) {
   const script = `
-    import { runLauncher } from ${JSON.stringify(launcherUrl)};
-    import { homePaths } from ${JSON.stringify(pathsUrl)};
-    const opts = JSON.parse(process.env.LAUNCHER_TEST_OPTS);
-    await runLauncher({ paths: homePaths(process.env.SCREEN_SPEC_HOME), ...opts });
+    import * as nodeModule from 'node:module';
+    nodeModule.registerHooks?.({
+      resolve(specifier, context, nextResolve) {
+        const resolved = nextResolve(specifier, context);
+        if (resolved.url.includes('/node_modules/embedded-postgres/')) process.stderr.write('[probe] embedded-postgres loaded\\n');
+        return resolved;
+      },
+    });
+    const { runLauncher } = await import(${JSON.stringify(launcherUrl)});
+    const { homePaths } = await import(${JSON.stringify(pathsUrl)});
+    const { dockerResult, stubs, ...opts } = JSON.parse(process.env.LAUNCHER_TEST_OPTS);
+    const paths = homePaths(process.env.SCREEN_SPEC_HOME);
+    if (dockerResult) opts.docker = () => dockerResult;
+    if (stubs) Object.assign(opts, (await import(${JSON.stringify(stubsUrl)})).teamStubs(paths));
+    try {
+      await runLauncher({ paths, ...opts });
+    } catch (err) {
+      process.stderr.write(\`launcher failed: \${err.message}\\n\`);
+      process.exitCode = 1;
+    }
   `;
   const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
     env: {
@@ -242,7 +261,10 @@ test('serverStatus counts a health answer only while the launcher named in serve
     writeFileSync(paths.lockFile, String(process.pid));
     assert.deepEqual(await serverStatus(paths), { running: false });
     writeState(paths, { pid: process.pid });
-    assert.deepEqual(await serverStatus(paths), { running: true, port, version: VERSION, renderer: undefined });
+    assert.deepEqual(await serverStatus(paths), { running: true, port, version: VERSION, renderer: undefined, mode: 'local' });
+    // What a team launcher wrote.
+    writeState(paths, { mode: 'team' });
+    assert.equal((await serverStatus(paths)).mode, 'team');
     // The pid is alive, but it is not the process that wrote the lock: a reused pid.
     const scheme = processIdentity(process.pid).split(':')[0];
     writeFileSync(paths.lockFile, `${process.pid}\n${scheme}:someone-else\n`);
@@ -279,6 +301,7 @@ test('starts, serves the sign-in redirect and MCP, then stops on SIGTERM', { ski
   assert.equal(state.port, preferredPort);
   assert.equal(state.version, VERSION);
   assert.equal(state.pid, launcher.child.pid);
+  assert.equal(state.mode, 'local');
   assert.ok(state.pgPort);
   // Other OS users of the machine can open nothing of the data home.
   for (const dir of [paths.home, paths.logs, paths.uploads, paths.browsers, paths.pgData]) {
@@ -455,7 +478,7 @@ test('serverStatus reports the running server and stopServer stops it', { skip: 
   assert.equal(await stopServer(paths), false);
   const launcher = spawnLauncher(paths, { preferredPort: 0 });
   const state = await waitUntilServing(launcher);
-  assert.deepEqual(await serverStatus(paths), { running: true, port: state.port, version: VERSION, renderer: 'failed' });
+  assert.deepEqual(await serverStatus(paths), { running: true, port: state.port, version: VERSION, renderer: 'failed', mode: 'local' });
   assert.equal(await stopServer(paths), true);
   assert.equal(existsSync(paths.lockFile), false);
   assert.equal(await exitsWithin(launcher, 5_000), 0, launcher.output());
@@ -491,4 +514,168 @@ test('the redirect file ui --open writes signs a real browser in', {
   }
   launcher.child.kill('SIGTERM');
   assert.equal(await exitsWithin(launcher, 20_000), 0, launcher.output());
+});
+
+// ---- Team profile against dist/ (Docker and Caddy stubbed) -----------------------------------------
+
+const DOMAIN = 'spec.example.com';
+const freePort = () =>
+  new Promise((resolve) => {
+    const s = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = s.address();
+      s.close(() => resolve(port));
+    });
+  });
+const teamConfig = (port, extra = {}) => ({
+  version: 1,
+  domain: DOMAIN,
+  proxy: 'external',
+  port,
+  adminLogins: ['octocat'],
+  githubClientId: 'team-test-client-id',
+  githubClientSecret: 'team-test-client-secret',
+  ...extra,
+});
+
+// A request with a Host header of our choosing (fetch does not let the caller set Host).
+function hostGet(port, path, host) {
+  return new Promise((resolve, reject) => {
+    const req = http.get({ host: '127.0.0.1', port, path, headers: { host } }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => (body += c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+    });
+    req.once('error', reject);
+  });
+}
+
+const stubEvents = (paths) => {
+  const file = join(paths.home, 'stub-events');
+  return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n') : [];
+};
+
+test('team profile: serves the domain, never signs in locally, never stops when idle, stops on SIGTERM', { skip: needsDist }, async () => {
+  const paths = tmpPaths();
+  const port = await freePort();
+  const launcher = spawnLauncher(paths, {
+    team: teamConfig(port),
+    idleMs: 1500,
+    dockerResult: { ok: false, reason: 'Docker is not installed' },
+  });
+  const state = await waitUntilServing(launcher);
+  assert.equal(state.port, port);
+  assert.equal(state.mode, 'team');
+  assert.ok(state.pgPort);
+
+  const viaDomain = await hostGet(port, '/__screen-spec/health', DOMAIN);
+  assert.equal(viaDomain.status, 200);
+  assert.deepEqual(JSON.parse(viaDomain.body), { version: VERSION });
+  assert.equal((await hostGet(port, '/__screen-spec/health', `127.0.0.1:${port}`)).status, 200);
+  assert.equal((await hostGet(port, '/__screen-spec/health', 'elsewhere.example.com')).status, 403);
+
+  // No local sign-in on a team server, whatever token is offered.
+  const session = await hostGet(port, '/api/local-session?token=x', DOMAIN);
+  assert.equal(session.headers['set-cookie'], undefined, JSON.stringify(session.headers));
+  assert.ok(session.status >= 300, `status ${session.status}`);
+  assert.ok(!(session.status < 400 && session.headers.location === '/'), `redirected to ${session.headers.location}`);
+
+  // The children run without the local-mode switch and with the domain as MCP host.
+  const ps = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,command='], { encoding: 'utf8' });
+  const realtime = ps.split('\n').map((l) => l.trim().split(/\s+/)).find(
+    ([, ppid, ...cmd]) => Number(ppid) === launcher.child.pid && cmd.join(' ').includes('realtime.mjs'),
+  );
+  assert.ok(realtime, ps);
+  const names = startEnvNames(Number(realtime[0]));
+  assert.ok(!names.includes('SCREEN_SPEC_LOCAL'), names.join(','));
+  assert.ok(names.includes('MCP_ALLOWED_HOSTS'), names.join(','));
+
+  // Well past idleMs: a team server keeps serving.
+  assert.equal(await exitsWithin(launcher, 5000), 'still running', launcher.output());
+  assert.equal((await health(port))?.version, VERSION);
+  // HTML design is reported off. Chromium was never looked for: with SCREEN_SPEC_SKIP_BROWSER
+  // ensureChromium would have written "failed".
+  assert.equal(readFileSync(paths.rendererStatusFile, 'utf8'), 'disabled\n');
+  assert.match(serverLog(paths), /HTML design is off: Docker is not installed/);
+
+  launcher.child.kill('SIGTERM');
+  assert.equal(await exitsWithin(launcher, 20_000), 0, launcher.output());
+  assert.equal(existsSync(paths.lockFile), false);
+  assert.equal(existsSync(join(paths.pgData, 'postmaster.pid')), false);
+  assert.equal(readState(paths).pid, undefined);
+  assert.ok(await portRefused(port));
+});
+
+test('team profile: a taken team port is an error, never another port', { skip: needsDist }, async () => {
+  const blocker = net.createServer();
+  await new Promise((resolve) => blocker.listen(0, '127.0.0.1', resolve));
+  const { port } = blocker.address();
+  try {
+    const paths = tmpPaths();
+    const launcher = spawnLauncher(paths, { team: teamConfig(port), dockerResult: { ok: false, reason: 'Docker is not running' } });
+    assert.equal(await exitsWithin(launcher, 90_000), 1, launcher.output());
+    assert.match(launcher.output(), new RegExp(`launcher failed: Port ${port} is in use; screen-spec serve needs it \\(team\\.json "port"\\)\\.\\n`));
+    assert.equal(existsSync(paths.lockFile), false);
+    assert.equal(existsSync(join(paths.pgData, 'postmaster.pid')), false);
+  } finally {
+    blocker.close();
+  }
+});
+
+test('team profile with Caddy and Docker: a team databaseUrl starts no Postgres; SIGTERM stops Caddy and the renderer first', { skip: needsDist }, async () => {
+  // A local launcher's database stands in for the team's own Postgres.
+  const local = spawnLauncher(tmpPaths(), { preferredPort: 0 });
+  const db = await waitUntilServing(local);
+  if (!noRegisterHooks) assert.match(local.output(), /\[probe\] embedded-postgres loaded/);
+  const databaseUrl = `postgresql://screenspec:${encodeURIComponent(db.dbPassword)}@127.0.0.1:${db.pgPort}/screenspec`;
+
+  const paths = tmpPaths();
+  const port = await freePort();
+  const launcher = spawnLauncher(paths, { team: teamConfig(port, { proxy: 'caddy', databaseUrl }), stubs: true });
+  const state = await waitUntilServing(launcher);
+  assert.equal(state.mode, 'team');
+  assert.equal(state.pgPort, undefined);
+  assert.equal(existsSync(paths.pgData), false);
+  if (!noRegisterHooks) assert.doesNotMatch(launcher.output(), /embedded-postgres/);
+
+  // The renderer is the Docker image of this version; Caddy proxies the domain.
+  for (let i = 0; i < 100 && stubEvents(paths).length < 3; i++) await sleep(100);
+  const events = stubEvents(paths);
+  assert.equal(events.length, 3, events.join('\n'));
+  assert.ok(events.some((e) => /^renderer:start \S+ \d+$/.test(e) && e.split(' ')[1] === `ghcr.io/phucnguyen113/screen-spec-renderer:${VERSION}`), events.join('\n'));
+  assert.equal(events.filter((e) => e === 'caddy:ensure').length, 1);
+  assert.ok(events.indexOf('caddy:ensure') < events.findIndex((e) => e.startsWith(`caddy:start ${DOMAIN} `)), events.join('\n'));
+  assert.equal(readFileSync(paths.rendererStatusFile, 'utf8'), 'ready\n');
+
+  launcher.child.kill('SIGTERM');
+  assert.equal(await exitsWithin(launcher, 20_000), 0, launcher.output());
+  assert.deepEqual(stubEvents(paths).slice(3), ['caddy:stop postgres-down', 'renderer:stop postgres-down']);
+  assert.equal(existsSync(paths.lockFile), false);
+  // The team's database is the operator's: still up.
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  await client.end();
+
+  local.child.kill('SIGTERM');
+  assert.equal(await exitsWithin(local, 20_000), 0, local.output());
+});
+
+test('team profile: Caddy exiting stops the launcher with a failure, after the renderer and before Postgres', { skip: needsDist }, async () => {
+  const paths = tmpPaths();
+  const launcher = spawnLauncher(paths, { team: teamConfig(await freePort(), { proxy: 'caddy' }), stubs: true });
+  await waitUntilServing(launcher);
+  let caddy;
+  for (let i = 0; i < 100 && !caddy; i++) {
+    caddy = stubEvents(paths).find((e) => e.startsWith('caddy:start '));
+    if (!caddy) await sleep(100);
+  }
+  assert.ok(caddy, stubEvents(paths).join('\n'));
+  for (let i = 0; i < 100 && !stubEvents(paths).some((e) => e.startsWith('renderer:start ')); i++) await sleep(100);
+  process.kill(Number(caddy.split(' ').at(-1)), 'SIGKILL');
+  // systemd restarts the service only when it fails (Restart=on-failure).
+  assert.equal(await exitsWithin(launcher, 20_000), 1, launcher.output());
+  assert.match(launcher.output(), /launcher failed: caddy exited \(SIGKILL\)/);
+  assert.deepEqual(stubEvents(paths).filter((e) => e.includes(':stop')), ['caddy:stop postgres-up', 'renderer:stop postgres-up']);
+  assert.equal(existsSync(join(paths.pgData, 'postmaster.pid')), false);
+  assert.equal(existsSync(paths.lockFile), false);
 });

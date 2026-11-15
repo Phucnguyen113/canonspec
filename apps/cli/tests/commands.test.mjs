@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs, runUi, runUpgrade, UsageError } from '../lib/commands.mjs';
 import { homePaths } from '../lib/paths.mjs';
 import { serverStatus } from '../lib/server-control.mjs';
-import { ensurePrivateDirs, writeState } from '../lib/state.mjs';
+import { acquireLock, ensurePrivateDirs, writeState } from '../lib/state.mjs';
+import { writeTeamConfig } from '../lib/team-config.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const bin = join(here, '..', 'bin', 'screen-spec.mjs');
@@ -263,4 +264,118 @@ test('backup and restore are in the usage text; restore without a file is a usag
   const missing = run('backup', '--out');
   assert.equal(missing.status, 1);
   assert.match(missing.stderr, /^screen-spec: --out needs a value\n/);
+});
+
+// ---- team mode (a home with team.json) -----------------------------------------------------------
+
+function teamHome() {
+  const paths = homePaths(mkdtempSync(join(tmpdir(), 'ss-team-')));
+  ensurePrivateDirs(paths);
+  writeTeamConfig(paths, {
+    version: 1,
+    domain: 'spec.example.com',
+    proxy: 'external',
+    port: 3911,
+    adminLogins: ['octocat'],
+    githubClientId: 'client-id',
+    githubClientSecret: 'client-secret-never-printed',
+  });
+  return paths;
+}
+const runIn = (paths, ...args) =>
+  spawnSync(process.execPath, [bin, ...args], { env: { ...env, SCREEN_SPEC_HOME: paths.home }, encoding: 'utf8', timeout: 30_000 });
+
+const TEAM_REFUSAL =
+  'screen-spec: This machine runs a Screen-spec team server (https://spec.example.com). ' +
+  'Manage it with: sudo systemctl status|restart|stop screen-spec\n';
+
+test('local-only commands refuse on a team server', () => {
+  const paths = teamHome();
+  for (const argv of [['init'], ['start'], ['stop'], ['mcp'], ['ui'], ['project', 'list'], ['project', 'create', 'x'], ['__launcher']]) {
+    const r = runIn(paths, ...argv);
+    assert.equal(r.status, 1, argv.join(' '));
+    assert.equal(r.stderr, TEAM_REFUSAL, argv.join(' '));
+    assert.equal(r.stdout, '', argv.join(' '));
+  }
+  // Nothing was started: no launcher took the lock or wrote a server.json.
+  assert.equal(existsSync(paths.lockFile), false);
+  assert.equal(existsSync(paths.stateFile), false);
+});
+
+test('status on a team server reports the domain and the renderer', async () => {
+  const paths = teamHome();
+  assert.deepEqual(json(runIn(paths, 'status', '--json')), { running: false, mode: 'team', url: 'https://spec.example.com/' });
+  const down = runIn(paths, 'status');
+  assert.equal(down.status, 0, down.stderr);
+  assert.equal(down.stdout, 'The team server is not running. Start it: sudo systemctl start screen-spec\n');
+
+  const child = spawn(process.execPath, [join(here, 'fixtures', 'fake-launcher.mjs')], {
+    env: { PATH: process.env.PATH, SCREEN_SPEC_HOME: paths.home, FAKE_VERSION: '0.9.0', FAKE_BOOT_MS: '0' },
+    stdio: 'ignore',
+  });
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  try {
+    for (let i = 0; i < 200 && !(await serverStatus(paths)).running; i++) await new Promise((r) => setTimeout(r, 50));
+    writeFileSync(paths.rendererStatusFile, 'disabled\n');
+    // spawnSync would block the fake launcher's answer to the health check: run the CLI async.
+    const runAsync = (...args) =>
+      new Promise((resolve) => {
+        const c = spawn(process.execPath, [bin, ...args], { env: { ...env, SCREEN_SPEC_HOME: paths.home } });
+        let stdout = '';
+        let stderr = '';
+        c.stdout.on('data', (d) => (stdout += d));
+        c.stderr.on('data', (d) => (stderr += d));
+        c.once('exit', (status) => resolve({ status, stdout, stderr }));
+      });
+    const up = await runAsync('status', '--json');
+    assert.equal(up.status, 0, up.stderr);
+    assert.deepEqual(JSON.parse(up.stdout), {
+      running: true, mode: 'team', url: 'https://spec.example.com/', version: '0.9.0', renderer: 'disabled',
+    });
+    const text = await runAsync('status');
+    assert.equal(text.stdout, 'screen-spec 0.9.0 serves https://spec.example.com (renderer: disabled)\n');
+  } finally {
+    child.kill('SIGTERM');
+    await exited;
+  }
+});
+
+test('logs on a team server points at the service log too', () => {
+  const r = runIn(teamHome(), 'logs');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /==> server\.log <==\n\(no log yet\)\n==> renderer\.log <==\n\(no log yet\)\n/);
+  assert.ok(r.stdout.endsWith('Service log: journalctl -u screen-spec\n'), r.stdout);
+  assert.doesNotMatch(runIn(homePaths(mkdtempSync(join(tmpdir(), 'ss-loc-'))), 'logs').stdout, /journalctl/);
+});
+
+test('__serve without team.json says how to set one up', () => {
+  const paths = homePaths(mkdtempSync(join(tmpdir(), 'ss-serve-')));
+  const r = runIn(paths, '__serve');
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, `screen-spec: No team.json in ${paths.home}: run "screen-spec serve --domain <name>" first.\n`);
+  assert.equal(existsSync(paths.lockFile), false);
+});
+
+test('backup on a team server whose service is stopped says how to start it', () => {
+  const paths = teamHome();
+  const r = runIn(paths, 'backup', '--out', paths.home);
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, 'screen-spec: The team server is not running. Start it: sudo systemctl start screen-spec\n');
+  // It never starts a local server in its place.
+  assert.equal(existsSync(paths.stateFile), false);
+});
+
+test('restore on a team server while the server holds the lock says how to stop it', () => {
+  const paths = teamHome();
+  const archive = join(paths.home, 'backup.tar.gz');
+  writeFileSync(archive, 'not read');
+  const lock = acquireLock(paths);
+  assert.ok(lock);
+  try {
+    const r = runIn(paths, 'restore', archive);
+    assert.equal(r.status, 1);
+    assert.equal(r.stderr, 'screen-spec: Stop the server first: sudo systemctl stop screen-spec\n');
+  } finally {
+    lock.release();
+  }
 });

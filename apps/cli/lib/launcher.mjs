@@ -3,6 +3,11 @@
 // when any child exits, or after idleMs with no traffic. serverStatus/stopServer, for other
 // processes, live in server-control.mjs.
 //
+// The team profile (`team`, from team.json; run by systemd through `screen-spec __serve`) differs
+// in: the front proxy on team.json's port and domain, the team's own database when it names one,
+// the renderer as the Docker image (never Chromium on the host), Caddy in front when asked, no idle
+// stop, and a child exiting is a failure, so systemd (Restart=on-failure) starts it again.
+//
 // The database stack (embedded-postgres, pg) is imported inside runLauncher, never at module
 // load: embedded-postgres installs exit-hook, which takes over SIGINT, SIGTERM and beforeExit in
 // any process that merely imports it.
@@ -15,9 +20,11 @@ import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { join } from 'node:path';
 import { appEnvironment } from './app-env.mjs';
+import { ensureCaddy, startCaddy } from './caddy.mjs';
 import { spawnChild, waitForPort } from './child.mjs';
 import { relinkExternals } from './externals.mjs';
 import { createFrontProxy } from './front-proxy.mjs';
+import { dockerUsable, markRendererDisabled, rendererImage, startDockerRenderer } from './renderer-docker.mjs';
 import { ensureChromium, probeChromium, startRenderer } from './renderer.mjs';
 import { acquireLock, ensurePrivateDirs, readState, writeState } from './state.mjs';
 
@@ -77,24 +84,49 @@ async function listenFrontProxy(preferredPort, options) {
   }
 }
 
-/** Runs the local server in the foreground until it is told to stop, then cleans up. Returns at
- * once when another launcher holds the lock. */
-export async function runLauncher({ paths, distDir, version, idleMs = 30 * 60_000, preferredPort = 3911 }) {
+// Caddy or the operator's nginx points at team.json's port: a taken port is an error, never a
+// fallback.
+async function listenTeamFrontProxy(team, options) {
+  try {
+    return await createFrontProxy({ ...options, port: team.port, publicHost: team.domain });
+  } catch (err) {
+    if (err.code !== 'EADDRINUSE') throw err;
+    throw new Error(`Port ${team.port} is in use; screen-spec serve needs it (team.json "port").`);
+  }
+}
+
+/** Runs the local server, or with `team` the team server, in the foreground until it is told to
+ * stop, then cleans up. Returns at once when another launcher holds the lock (local), or throws
+ * (team: systemd tries again). `docker`, `dockerRenderer` and `caddy` are for tests. */
+export async function runLauncher({
+  paths,
+  distDir,
+  version,
+  team = null,
+  idleMs = 30 * 60_000,
+  preferredPort = 3911,
+  docker = dockerUsable,
+  dockerRenderer = startDockerRenderer,
+  caddy = { ensureCaddy, startCaddy },
+}) {
   // First of all: importing embedded-postgres installs exit-hook's signal handlers, which the
-  // launcher sets aside below while it runs.
-  const [{ startPostgres, stopOrphanedPostgres }, { migrate }, { ensureLocalUserAndKey }] = await Promise.all([
-    import('./postgres.mjs'),
+  // launcher sets aside below while it runs. A team with its own database never loads it.
+  const embedded = !team?.databaseUrl;
+  const [postgresStack, { migrate }, localUser] = await Promise.all([
+    embedded ? import('./postgres.mjs') : null,
     import('./migrate.mjs'),
-    import('./local-user.mjs'),
+    team ? null : import('./local-user.mjs'),
   ]);
   ensurePrivateDirs(paths);
   const lock = acquireLock(paths);
   if (!lock) {
     log(paths, 'another launcher is running; exiting');
+    if (team) throw new Error(`Another screen-spec process (a server or a restore) is using ${paths.home}.`);
     return;
   }
 
   let stopReason = null;
+  let crash = null; // team: why a child's exit stopped the server
   let wake;
   const stopRequested = new Promise((resolve) => (wake = resolve));
   const requestStop = (reason) => {
@@ -102,6 +134,12 @@ export async function runLauncher({ paths, distDir, version, idleMs = 30 * 60_00
     stopReason = reason;
     log(paths, `stopping: ${reason}`);
     wake();
+  };
+  // A child that exits on its own stops the server; for a team server that is a failure.
+  const childExited = (name, code) => {
+    const reason = `${name} exited (${code})`;
+    if (team && !stopReason) crash = reason;
+    requestStop(reason);
   };
   const checkpoint = () => {
     if (stopReason) throw new Error(`stopped while starting: ${stopReason}`);
@@ -127,17 +165,24 @@ export async function runLauncher({ paths, distDir, version, idleMs = 30 * 60_00
     // Before anything spawns Next, and under the lock: relinking removes and recreates links.
     relinkExternals(join(distDir, 'app'));
 
-    if (await stopOrphanedPostgres(paths)) log(paths, 'stopped the Postgres a killed launcher left running');
-    const postgres = await startPostgres(paths, { password: secrets.dbPassword }).catch((err) => {
-      // embedded-postgres rejects with undefined when the server will not start.
-      throw err instanceof Error ? err : new Error(`Postgres did not start; see ${join(paths.logs, 'postgres.log')}`);
-    });
-    cleanups.push(() => postgres.stop());
-    checkpoint();
-    // migrate has no advisory lock of its own; the launcher lock makes it single-writer.
-    const { applied } = await migrate(postgres.databaseUrl, join(distDir, 'migrations'));
+    let postgres = null;
+    if (embedded) {
+      const { startPostgres, stopOrphanedPostgres } = postgresStack;
+      if (await stopOrphanedPostgres(paths)) log(paths, 'stopped the Postgres a killed launcher left running');
+      postgres = await startPostgres(paths, { password: secrets.dbPassword }).catch((err) => {
+        // embedded-postgres rejects with undefined when the server will not start.
+        throw err instanceof Error ? err : new Error(`Postgres did not start; see ${join(paths.logs, 'postgres.log')}`);
+      });
+      cleanups.push(() => postgres.stop());
+      checkpoint();
+    }
+    const databaseUrl = postgres ? postgres.databaseUrl : team.databaseUrl;
+    // migrate has no advisory lock of its own; the launcher lock makes it single-writer (a team
+    // database is this server's alone).
+    const { applied } = await migrate(databaseUrl, join(distDir, 'migrations'));
     if (applied.length) log(paths, `applied ${applied.length} migration(s)`);
-    await ensureLocalUserAndKey(postgres.databaseUrl, secrets.key);
+    // A team signs in with GitHub and makes its keys in the web UI: no local user.
+    if (!team) await localUser.ensureLocalUserAndKey(databaseUrl, secrets.key);
     checkpoint();
 
     // NEXTAUTH_URL must name the front port Next is reached on (the local sign-in route and
@@ -146,12 +191,13 @@ export async function runLauncher({ paths, distDir, version, idleMs = 30 * 60_00
     // the children start with that port in their env.
     const [nextPort, realtimePort, rendererPort] = await reservePorts(3);
     let lastActivity = Date.now();
-    const front = await listenFrontProxy(preferredPort, {
+    const proxyOptions = {
       nextPort,
       realtimePort,
       version,
       onActivity: () => { lastActivity = Date.now(); },
-    });
+    };
+    const front = team ? await listenTeamFrontProxy(team, proxyOptions) : await listenFrontProxy(preferredPort, proxyOptions);
     cleanups.push(() => front.close());
 
     const base = { PATH: process.env.PATH, HOME: process.env.HOME };
@@ -160,47 +206,72 @@ export async function runLauncher({ paths, distDir, version, idleMs = 30 * 60_00
       distDir,
       secrets,
       ports: { front: front.port, next: nextPort, realtime: realtimePort, renderer: rendererPort },
-      databaseUrl: postgres.databaseUrl,
+      databaseUrl,
+      team,
     });
     const children = [
       spawnChild(paths, 'realtime', join(distDir, 'realtime.mjs'), env.realtime),
       spawnChild(paths, 'next', join(distDir, 'app', 'apps', 'web', 'server.js'), env.next),
     ];
     cleanups.push(() => Promise.all(children.map((c) => c.stop())));
-    for (const c of children) c.exited.then((code) => requestStop(`${c.name} exited (${code})`));
+    for (const c of children) c.exited.then((code) => childExited(c.name, code));
     await Promise.all([waitForPort(children[0], realtimePort), waitForPort(children[1], nextPort)]);
     checkpoint();
 
-    writeState(paths, { pid: process.pid, port: front.port, pgPort: postgres.port, version });
-    log(paths, `serving on http://${LOOPBACK}:${front.port}`);
+    writeState(paths, {
+      pid: process.pid,
+      port: front.port,
+      pgPort: postgres?.port,
+      version,
+      mode: team ? 'team' : 'local',
+    });
+    log(paths, `serving on http://${LOOPBACK}:${front.port}${team ? ` for https://${team.domain}` : ''}`);
 
     // The renderer comes up whenever Chromium is there and starts; Next already knows its fixed
     // URL. A renderer that dies later only marks itself failed (startRenderer): the rest of the
     // app keeps serving.
     let renderer = null;
     cleanups.push(() => renderer?.stop());
-    const rendererDir = join(distDir, 'renderer');
-    ensureChromium(paths)
-      .then(async (status) => {
-        if (status !== 'ready' || stopReason) return;
-        if (!(await probeChromium(paths, rendererDir, { env: base }))) {
-          log(paths, 'Chromium did not start; see logs/renderer.log');
-          return;
-        }
-        if (stopReason) return;
-        renderer = await startRenderer(paths, rendererDir, { port: rendererPort, env: base });
-        if (stopReason) await renderer.stop();
-      })
-      .catch((err) => {
-        log(paths, `renderer failed: ${err?.message ?? err}`);
-        try { writeFileSync(paths.rendererStatusFile, 'failed\n'); } catch {}
+    if (team) {
+      startTeamRenderer({
+        paths, team, version, port: rendererPort, docker, dockerRenderer,
+        stopping: () => stopReason,
+        started: (r) => { renderer = r; },
       });
+      // Caddy last: it is the door from the internet, so it opens once the app answers, and
+      // closes first.
+      if (team.proxy === 'caddy') {
+        const binary = await caddy.ensureCaddy(paths);
+        checkpoint();
+        const proxy = caddy.startCaddy(paths, { binary, team });
+        cleanups.push(() => proxy.stop());
+        proxy.exited.then((code) => childExited('caddy', code));
+        log(paths, `caddy serves https://${team.domain}`);
+      }
+    } else {
+      const rendererDir = join(distDir, 'renderer');
+      ensureChromium(paths)
+        .then(async (status) => {
+          if (status !== 'ready' || stopReason) return;
+          if (!(await probeChromium(paths, rendererDir, { env: base }))) {
+            log(paths, 'Chromium did not start; see logs/renderer.log');
+            return;
+          }
+          if (stopReason) return;
+          renderer = await startRenderer(paths, rendererDir, { port: rendererPort, env: base });
+          if (stopReason) await renderer.stop();
+        })
+        .catch((err) => {
+          log(paths, `renderer failed: ${err?.message ?? err}`);
+          try { writeFileSync(paths.rendererStatusFile, 'failed\n'); } catch {}
+        });
 
-    lastActivity = Date.now();
-    const idleTimer = setInterval(() => {
-      if (Date.now() - lastActivity >= idleMs && front.activeSockets() === 0) requestStop('idle');
-    }, Math.max(100, Math.min(idleMs / 4, 60_000)));
-    cleanups.push(() => clearInterval(idleTimer));
+      lastActivity = Date.now();
+      const idleTimer = setInterval(() => {
+        if (Date.now() - lastActivity >= idleMs && front.activeSockets() === 0) requestStop('idle');
+      }, Math.max(100, Math.min(idleMs / 4, 60_000)));
+      cleanups.push(() => clearInterval(idleTimer));
+    }
 
     await stopRequested;
   } catch (err) {
@@ -226,4 +297,25 @@ export async function runLauncher({ paths, distDir, version, idleMs = 30 * 60_00
     log(paths, 'stopped');
   }
   if (failed) throw failure;
+  if (crash) throw new Error(crash);
+}
+
+/** The team renderer: the Docker image on loopback when Docker is usable, else HTML design is
+ * reported off. Never rejects: a renderer that fails leaves the app serving (startDockerRenderer
+ * marks it failed). `started` gets the running renderer unless the launcher is stopping by then. */
+async function startTeamRenderer({ paths, team, version, port, docker, dockerRenderer, stopping, started }) {
+  try {
+    const usable = await docker();
+    if (!usable.ok) {
+      markRendererDisabled(paths, usable.reason);
+      return;
+    }
+    if (stopping()) return;
+    const renderer = await dockerRenderer(paths, { image: rendererImage(version, team), port });
+    // Stopping while the image was pulled: the cleanup may have run already and found nothing.
+    if (stopping()) await renderer.stop();
+    else started(renderer);
+  } catch (err) {
+    log(paths, `renderer failed: ${err?.message ?? err}`);
+  }
 }

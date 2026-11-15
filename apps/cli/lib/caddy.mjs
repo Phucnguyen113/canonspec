@@ -97,7 +97,8 @@ export async function ensureCaddy(
 export function caddyfile(team) {
   const global = ['\tadmin off', '\tpersist_config off'];
   if (team.test) {
-    global.push(`\thttp_port ${team.test.httpPort}`, `\thttps_port ${team.test.httpsPort}`, '\tlocal_certs');
+    // skip_install_trust: the smoke run's internal CA stays out of the machine's trust store.
+    global.push(`\thttp_port ${team.test.httpPort}`, `\thttps_port ${team.test.httpsPort}`, '\tlocal_certs', '\tskip_install_trust');
   }
   return [
     '{',

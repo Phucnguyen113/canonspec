@@ -1,6 +1,9 @@
 // The screen-spec command line. Commands that only look at the server (status, stop, ui, mcp,
 // version) load nothing of the database stack; launcher.mjs is imported by `__launcher`,
-// `backup` and `restore` alone (through backup.mjs).
+// `__serve`, `backup` and `restore` alone (through backup.mjs).
+//
+// A home with team.json is a team server (`screen-spec serve`), which systemd runs through the
+// hidden `__serve`: the commands that start, stop or sign in to a local server refuse there.
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,6 +13,7 @@ import { ensureServer, runBridge, sseMessages } from './bridge.mjs';
 import { homePaths, screenSpecHome } from './paths.mjs';
 import { serverStatus, stopServer } from './server-control.mjs';
 import { packageVersion, readState } from './state.mjs';
+import { readTeamConfig } from './team-config.mjs';
 
 const LOOPBACK = '127.0.0.1';
 const LOG_LINES = 200;
@@ -32,6 +36,14 @@ const USAGE = `Usage: screen-spec <command>
 `;
 
 const urlOf = (port) => `http://${LOOPBACK}:${port}/`;
+const distDir = join(here, '..', 'dist');
+
+// Commands for the local server only, refused on a team server. `__launcher` too: it would serve
+// the team's data in local mode, signed in without GitHub.
+const LOCAL_ONLY = new Set(['init', 'start', 'stop', 'mcp', 'ui', 'project', '__launcher']);
+const teamRefusal = (team) =>
+  `This machine runs a Screen-spec team server (https://${team.domain}). ` +
+  'Manage it with: sudo systemctl status|restart|stop screen-spec';
 
 function printResult(flags, object, text) {
   console.log(flags.json ? JSON.stringify(object) : text);
@@ -171,12 +183,29 @@ const commands = {
   },
 
   async status({ paths, flags }) {
+    const team = readTeamConfig(paths);
     const status = await serverStatus(paths);
+    if (team) {
+      const url = `https://${team.domain}/`;
+      if (!status.running) {
+        return printResult(
+          flags,
+          { running: false, mode: 'team', url },
+          'The team server is not running. Start it: sudo systemctl start screen-spec',
+        );
+      }
+      const { version, renderer } = status;
+      return printResult(
+        flags,
+        { running: true, mode: 'team', url, version, renderer },
+        `screen-spec ${version} serves https://${team.domain}${renderer ? ` (renderer: ${renderer})` : ''}`,
+      );
+    }
     if (!status.running) return printResult(flags, { running: false }, 'screen-spec is not running');
     const { port, version, renderer } = status;
     printResult(
       flags,
-      { running: true, url: urlOf(port), port, version, renderer },
+      { running: true, mode: 'local', url: urlOf(port), port, version, renderer },
       `screen-spec ${version} is running at ${urlOf(port)}${renderer ? ` (renderer: ${renderer})` : ''}`,
     );
   },
@@ -191,6 +220,7 @@ const commands = {
       console.log(`==> ${name} <==`);
       console.log(text ?? '(no log yet)');
     }
+    if (readTeamConfig(paths)) console.log('Service log: journalctl -u screen-spec');
   },
 
   async project({ paths, args, flags, version }) {
@@ -216,13 +246,13 @@ const commands = {
   async backup({ paths, flags, args, version }) {
     if (args.length) throw new UsageError();
     const { runBackup } = await import('./backup.mjs');
-    await runBackup({ paths, outDir: flags.out ?? process.cwd(), team: null, version });
+    await runBackup({ paths, outDir: flags.out ?? process.cwd(), team: readTeamConfig(paths), version });
   },
 
   async restore({ paths, flags, args }) {
     if (args.length !== 1) throw new UsageError();
     const { runRestore } = await import('./backup.mjs');
-    await runRestore({ paths, archive: args[0], force: Boolean(flags.force), distDir: join(here, '..', 'dist'), team: null });
+    await runRestore({ paths, archive: args[0], force: Boolean(flags.force), distDir, team: readTeamConfig(paths) });
   },
 
   async upgrade({ paths, version }) {
@@ -238,7 +268,22 @@ const commands = {
     // No process.exit: embedded-postgres's exit hook prints a termination notice, and the bridge
     // reads this process's exit code (0 when another launcher already held the lock).
     try {
-      await runLauncher({ paths, distDir: join(here, '..', 'dist'), version });
+      await runLauncher({ paths, distDir, version });
+    } catch (err) {
+      process.stderr.write(`screen-spec: ${err?.message ?? err}\n`);
+      process.exitCode = 1;
+    }
+  },
+
+  // The team server, as the systemd unit runs it (screen-spec serve writes the unit).
+  async __serve({ paths, version }) {
+    const team = readTeamConfig(paths);
+    if (!team) throw new Error(`No team.json in ${paths.home}: run "screen-spec serve --domain <name>" first.`);
+    const { runLauncher } = await import('./launcher.mjs');
+    // No process.exit, as for __launcher. A failure exits 1, so systemd (Restart=on-failure)
+    // starts the server again.
+    try {
+      await runLauncher({ paths, distDir, version, team });
     } catch (err) {
       process.stderr.write(`screen-spec: ${err?.message ?? err}\n`);
       process.exitCode = 1;
@@ -288,6 +333,10 @@ export async function main(argv) {
   const paths = homePaths(screenSpecHome());
   try {
     const { flags, args } = parseArgs(rest);
+    if (LOCAL_ONLY.has(name)) {
+      const team = readTeamConfig(paths);
+      if (team) throw new Error(teamRefusal(team));
+    }
     await command({ paths, flags, args, version: packageVersion() });
   } catch (err) {
     if (err instanceof UsageError) process.stderr.write(`${err.message ? `screen-spec: ${err.message}\n` : ''}${USAGE}`);

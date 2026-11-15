@@ -13,6 +13,7 @@ import {
   dockerUsable,
   markRendererDisabled,
   rendererImage,
+  runAsync,
   startDockerRenderer,
 } from '../lib/renderer-docker.mjs';
 
@@ -163,4 +164,35 @@ test('a container that dies after ready marks failed; stop() does not', async ()
       assert.match(readFileSync(join(paths.logs, 'server.log'), 'utf8'), /renderer container exited \(137\)/);
     }
   }
+});
+
+// The launcher's front proxy shares the event loop with the renderer start: a pull that takes
+// minutes must not stop it from answering.
+test('the pull runs asynchronously: the event loop keeps turning while it lasts', async () => {
+  const paths = tmpPaths();
+  const port = await freePort();
+  const f = fakes(port);
+  let ticks = 0;
+  const ticker = setInterval(() => ticks++, 10);
+  const run = (cmd, args, opts) =>
+    args[0] === 'pull'
+      ? new Promise((resolve) => setTimeout(() => resolve(f.run(cmd, args, opts)), 300))
+      : f.run(cmd, args, opts);
+  try {
+    const r = await startDockerRenderer(paths, { image: 'img:1', port, run, spawnProc: f.spawnProc });
+    assert.ok(ticks >= 10, `only ${ticks} ticks during the pull`);
+    assert.equal(status(paths), 'ready');
+    await r.stop();
+  } finally {
+    clearInterval(ticker);
+  }
+});
+
+test('runAsync resolves like spawnSync: exit status, or the spawn error', async () => {
+  assert.deepEqual(await runAsync(process.execPath, ['-e', 'process.exit(3)'], { stdio: 'ignore' }), { status: 3, signal: null });
+  const missing = await runAsync('screen-spec-no-such-command', [], { stdio: 'ignore' });
+  assert.equal(missing.error?.code, 'ENOENT');
+  const slow = await runAsync(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], { stdio: 'ignore', timeout: 200 });
+  assert.equal(slow.status, null);
+  assert.equal(slow.signal, 'SIGTERM');
 });

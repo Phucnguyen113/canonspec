@@ -1,6 +1,6 @@
 // Team servers never run Chromium on the host: the renderer is the isolated Docker image on
 // loopback (flags mirror docker-compose.yml `renderer:`), or HTML design is reported as disabled.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
 import { appendFileSync, closeSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -61,8 +61,19 @@ export function markRendererDisabled(paths, reason) {
   logLine(paths, 'server.log', `HTML design is off: ${reason}`);
 }
 
-/** Pulls and runs the renderer image published on 127.0.0.1:<port>; resolves once it listens. */
-export async function startDockerRenderer(paths, { image, port, run = spawnSync, spawnProc = spawnLogged }) {
+/** spawnSync's `{ status, signal }` or `{ error }`, without blocking: the launcher's front proxy
+ * shares this event loop, and a pull can take minutes. */
+export function runAsync(command, args, { stdio = 'ignore', env, timeout } = {}) {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { stdio, env, timeout });
+    child.once('error', (error) => resolve({ status: null, signal: null, error }));
+    child.once('exit', (status, signal) => resolve({ status, signal }));
+  });
+}
+
+/** Pulls and runs the renderer image published on 127.0.0.1:<port>; resolves once it listens.
+ * `run` may return a result or a promise of one. */
+export async function startDockerRenderer(paths, { image, port, run = runAsync, spawnProc = spawnLogged }) {
   const fail = (message) => {
     logLine(paths, 'renderer.log', message);
     try { writeStatus(paths, 'failed'); } catch (err) { logLine(paths, 'renderer.log', `could not write renderer status: ${err.message}`); }
@@ -73,7 +84,7 @@ export async function startDockerRenderer(paths, { image, port, run = spawnSync,
   const logFd = openSync(join(paths.logs, 'renderer.log'), 'a');
   let pull;
   try {
-    pull = run('docker', ['pull', image], {
+    pull = await run('docker', ['pull', image], {
       stdio: ['ignore', logFd, logFd],
       env: dockerEnv(),
       timeout: PULL_TIMEOUT_MS,
@@ -82,9 +93,9 @@ export async function startDockerRenderer(paths, { image, port, run = spawnSync,
     closeSync(logFd);
   }
   if (pull.error || pull.status !== 0) {
-    throw fail(`docker pull ${image} failed (${pull.error?.message ?? `exit ${pull.status}`}); see logs/renderer.log`);
+    throw fail(`docker pull ${image} failed (${pull.error?.message ?? `exit ${pull.status ?? pull.signal}`}); see logs/renderer.log`);
   }
-  run('docker', ['rm', '-f', CONTAINER_NAME], { stdio: 'ignore', env: dockerEnv() });
+  await run('docker', ['rm', '-f', CONTAINER_NAME], { stdio: 'ignore', env: dockerEnv() });
   const proc = spawnProc(paths, 'renderer', 'docker', dockerRunArgs({ image, port }), dockerEnv(), {
     logFile: 'renderer.log',
   });
@@ -130,6 +141,6 @@ async function waitForHttp(proc, port) {
 }
 
 async function stopContainer(run, proc) {
-  run('docker', ['stop', '-t', '10', CONTAINER_NAME], { stdio: 'ignore', env: dockerEnv() });
+  await run('docker', ['stop', '-t', '10', CONTAINER_NAME], { stdio: 'ignore', env: dockerEnv() });
   await proc.stop();
 }

@@ -86,6 +86,7 @@ test('caddyfile with test: unprivileged ports and the internal CA', () => {
       '\thttp_port 18080\n' +
       '\thttps_port 18443\n' +
       '\tlocal_certs\n' +
+      '\tskip_install_trust\n' +
       '}\n' +
       '\n' +
       'spec.example.com {\n' +
