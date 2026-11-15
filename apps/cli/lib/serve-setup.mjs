@@ -107,6 +107,21 @@ export async function waitForHealth({
   }
 }
 
+/** Polls the front port on loopback (with `Host: <domain>`) until it reports a version, which is
+ * returned, or `timeoutMs` passes (null). After a restart the old process is gone, so the first
+ * version reported is the new server's. */
+export async function waitForAnyVersion({ team, timeoutMs = HEALTH_TIMEOUT_MS, intervalMs = 2000 }) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      const body = await loopbackHealth(team.port, team.domain, Math.max(1, Math.min(5000, deadline - Date.now())));
+      if (typeof body?.version === 'string') return body.version;
+    } catch {}
+    if (Date.now() + intervalMs >= deadline) return null;
+    await sleep(intervalMs);
+  }
+}
+
 /** One check of the front port on loopback (with `Host: <domain>`): whether it reports `version`. */
 export async function isLoopbackHealthy({ team, version, timeoutMs = 5000 }) {
   try {

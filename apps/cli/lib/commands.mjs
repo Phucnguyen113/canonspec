@@ -142,18 +142,50 @@ export async function runUi({ paths, version, open, ensure = ensureServer, spawn
 const npmInstall = (args) => spawnSync('npm', args, { stdio: 'inherit' });
 
 /** `screen-spec upgrade`: installs the latest version into paths.runtime when this copy is that
- * install, then stops the running server so the next start runs the new version. A bridge of the
- * old version still running in a harness session uses the newer server (see ensureServer). */
-export async function runUpgrade({ paths, version, install = npmInstall, print = console.log }) {
+ * install. Locally it then stops the running server so the next start runs the new version (a
+ * bridge of the old version still running in a harness session uses the newer server, see
+ * ensureServer). On a team server (team.json) it restarts the systemd service and waits for the new
+ * version to answer. Returns the exit code. `run` is spawnSync's shape (stdio inherited so sudo can
+ * prompt); `waitHealthy({ team, oldVersion })` resolves to the version reported, or null. */
+export async function runUpgrade({
+  paths,
+  version,
+  install = npmInstall,
+  run = (cmd, args) => spawnSync(cmd, args, { stdio: 'inherit' }),
+  waitHealthy,
+  print = console.log,
+}) {
   const args = ['install', '--prefix', paths.runtime, 'screen-spec@latest'];
   if (!installedUnder(paths.runtime)) {
     print(`This copy is not the one under ${paths.runtime}. To upgrade that install, run:\n  npm ${args.join(' ')}`);
-    return;
+    return 0;
   }
+  const team = readTeamConfig(paths);
   const npm = install(args);
-  if (npm.status !== 0) throw new Error(`npm install failed (${npm.status ?? npm.error?.message}); the server was left running`);
-  await stopServer(paths);
-  print(`Upgraded from ${version}. The next "screen-spec start" or MCP call runs the new version.`);
+  if (npm.status !== 0) {
+    throw new Error(`npm install failed (${npm.status ?? npm.error?.message}); the server was left running`);
+  }
+  if (!team) {
+    await stopServer(paths);
+    print(`Upgraded from ${version}. The next "screen-spec start" or MCP call runs the new version.`);
+    return 0;
+  }
+  const restart = run('sudo', ['systemctl', 'restart', 'screen-spec']);
+  if (restart.error || restart.status !== 0) {
+    throw new Error(`sudo systemctl restart screen-spec failed (${restart.status ?? restart.error?.message})`);
+  }
+  const wait = waitHealthy ?? (await import('./serve-setup.mjs')).waitForAnyVersion;
+  const now = await wait({ team, oldVersion: version });
+  if (!now) {
+    print('The server did not answer within 3 minutes. See: journalctl -u screen-spec -n 50');
+    return 1;
+  }
+  print(
+    now === version
+      ? `Already on ${version}; the server restarted.`
+      : `Upgraded from ${version} to ${now}; the server restarted and migrated its database.`,
+  );
+  return 0;
 }
 
 const commands = {
@@ -259,7 +291,8 @@ const commands = {
   },
 
   async upgrade({ paths, version }) {
-    await runUpgrade({ paths, version });
+    const code = await runUpgrade({ paths, version });
+    if (code) process.exitCode = code;
   },
 
   async version() {

@@ -169,6 +169,74 @@ test('upgrade outside the machine-wide install only prints the command', async (
   assert.match(printed.join('\n'), new RegExp(`npm install --prefix ${paths.runtime} screen-spec@latest`));
 });
 
+// A team home whose runtime is this checkout, so the install step is reached.
+function teamUpgrade(overrides = {}) {
+  const log = [];
+  const printed = [];
+  const paths = asInstalled(teamHome());
+  const opts = {
+    paths,
+    version: '0.9.0',
+    install: (args) => (log.push(['npm', ...args]), { status: 0 }),
+    run: (cmd, args) => (log.push([cmd, ...args]), { status: 0 }),
+    waitHealthy: async ({ team, oldVersion }) => (log.push(['health', team.domain, oldVersion]), '1.0.0'),
+    print: (line) => printed.push(line),
+    ...overrides,
+  };
+  return { opts, log, printed };
+}
+
+test('team upgrade installs, restarts the service, waits for health, then reports', async () => {
+  const { opts, log, printed } = teamUpgrade();
+  const code = await runUpgrade(opts);
+  assert.equal(code, 0);
+  assert.deepEqual(log, [
+    ['npm', 'install', '--prefix', opts.paths.runtime, 'screen-spec@latest'],
+    ['sudo', 'systemctl', 'restart', 'screen-spec'],
+    ['health', 'spec.example.com', '0.9.0'],
+  ]);
+  assert.deepEqual(printed, ['Upgraded from 0.9.0 to 1.0.0; the server restarted and migrated its database.']);
+});
+
+test('team upgrade that finds the same version says so and exits 0', async () => {
+  const { opts, printed } = teamUpgrade({ waitHealthy: async () => '0.9.0' });
+  assert.equal(await runUpgrade(opts), 0);
+  assert.deepEqual(printed, ['Already on 0.9.0; the server restarted.']);
+});
+
+test('team upgrade: npm failure does not restart the service', async () => {
+  const { opts, log } = teamUpgrade({ install: () => ({ status: 1 }) });
+  await assert.rejects(runUpgrade(opts), /npm install failed \(1\)/);
+  assert.deepEqual(log, []);
+});
+
+test('team upgrade: a failing restart throws naming the command', async () => {
+  const { opts } = teamUpgrade({
+    run: () => ({ status: 5 }),
+    waitHealthy: async () => assert.fail('must not wait'),
+  });
+  await assert.rejects(runUpgrade(opts), /sudo systemctl restart screen-spec failed \(5\)/);
+});
+
+test('team upgrade: a server that never answers exits 1 with the journalctl hint', async () => {
+  const { opts, printed } = teamUpgrade({ waitHealthy: async () => null });
+  assert.equal(await runUpgrade(opts), 1);
+  assert.match(printed.join('\n'), /journalctl -u screen-spec -n 50/);
+});
+
+test('team upgrade outside the machine-wide install only prints the command', async () => {
+  const paths = teamHome();
+  const printed = [];
+  await runUpgrade({
+    paths,
+    version: '0.9.0',
+    install: () => assert.fail('must not run npm'),
+    run: () => assert.fail('must not restart'),
+    print: (line) => printed.push(line),
+  });
+  assert.match(printed.join('\n'), /npm install --prefix/);
+});
+
 // ---- ui (in-process, server and browser stubbed) -------------------------------------------------
 
 const UI_TOKEN = 'ui-token-commands-test-0123456789abcdefABCDEF';
