@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diffDesignRevisions, type RevisionPoolElement, type RevisionSide } from '../design-revision-diff';
+import { DESIGN_IMAGE_SCALE, diffDesignRevisions, type RevisionPoolElement, type RevisionSide } from '../design-revision-diff';
 
 function el(id: string, o: Partial<RevisionPoolElement> = {}): RevisionPoolElement {
   return {
@@ -50,20 +50,29 @@ describe('diffDesignRevisions', () => {
     const d = diffDesignRevisions(side([el('f1')]), side([el('f1', { itemType: 'button' })]));
     expect(d.changes[0].kinds).toEqual(['typeChanged']);
   });
-  it('moved beyond 4px', () => {
-    // from 1000px wide: x=100px; to 500px wide: x=105px (5px) with the same width and y
+  it('moved beyond 4 CSS px (images are stored at DESIGN_IMAGE_SCALE 2)', () => {
+    // from 1000 image px wide: x=100; to 500 wide: x=109 (9 image px = 4.5 CSS px), same width and y
     const d = diffDesignRevisions(
       side([el('f1', { bbox: { x: 0.1, y: 0.1, w: 0.2, h: 0.1 } })], 1000, 1000),
-      side([el('f1', { bbox: { x: 105 / 500, y: 0.1, w: 200 / 500, h: 0.1 } })], 500, 1000),
+      side([el('f1', { bbox: { x: 109 / 500, y: 0.1, w: 200 / 500, h: 0.1 } })], 500, 1000),
     );
     expect(d.changes[0].kinds).toEqual(['moved']);
   });
-  it('not moved at 3px', () => {
+  it('not moved at 3.5 CSS px (7 image px)', () => {
     const d = diffDesignRevisions(
       side([el('f1', { bbox: { x: 0.1, y: 0.1, w: 0.2, h: 0.1 } })], 1000, 1000),
-      side([el('f1', { bbox: { x: 103 / 500, y: 0.1, w: 200 / 500, h: 0.1 } })], 500, 1000),
+      side([el('f1', { bbox: { x: 107 / 500, y: 0.1, w: 200 / 500, h: 0.1 } })], 500, 1000),
     );
     expect(d.changes).toEqual([]);
+  });
+  it('the threshold is in CSS px: 4 CSS px at scale 2 is 8 image px', () => {
+    expect(DESIGN_IMAGE_SCALE).toBe(2);
+    const at = (dx: number) =>
+      diffDesignRevisions(
+        side([el('f1', { bbox: { x: 100 / 1000, y: 0.1, w: 0.2, h: 0.1 } })], 1000, 1000),
+        side([el('f1', { bbox: { x: (100 + dx) / 1000, y: 0.1, w: 0.2, h: 0.1 } })], 1000, 1000),
+      ).counts.moved;
+    expect([at(5), at(8), at(9)]).toEqual([0, 0, 1]);
   });
   it('text and move together', () => {
     const d = diffDesignRevisions(

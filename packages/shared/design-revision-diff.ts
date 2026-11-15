@@ -5,7 +5,12 @@ import type { BBoxPercent } from './specbundle.schema';
 import { htmlSigDisplayText, normHtmlText } from './html-extract';
 import { isPositionalHtmlId } from './reconcile-html';
 
+/** How far (CSS px) an edge may shift before the element counts as moved. */
 export const DESIGN_MOVE_THRESHOLD_PX = 4;
+/** Image px per CSS px of a stored design image: HTML renders at device scale 2 (web
+ * HTML_DEVICE_SCALE), Figma REST imports and the Figma plugin export at scale 2. Image uploads have
+ * no element pool, so they never reach the move check. */
+export const DESIGN_IMAGE_SCALE = 2;
 
 export interface RevisionPoolElement {
   figmaNodeId: string;
@@ -51,10 +56,13 @@ function textChanged(a: RevisionPoolElement, b: RevisionPoolElement): boolean {
   return normHtmlText(a.textContent) !== normHtmlText(b.textContent);
 }
 
+/** The bbox's edges in CSS px: the fraction times the image size, over the image scale. */
 function edges(b: BBoxPercent, side: RevisionSide): number[] {
-  const x = b.x * side.width;
-  const y = b.y * side.height;
-  return [x, y, x + b.w * side.width, y + b.h * side.height];
+  const w = side.width / DESIGN_IMAGE_SCALE;
+  const h = side.height / DESIGN_IMAGE_SCALE;
+  const x = b.x * w;
+  const y = b.y * h;
+  return [x, y, x + b.w * w, y + b.h * h];
 }
 
 function moved(a: RevisionPoolElement, from: RevisionSide, b: RevisionPoolElement, to: RevisionSide): boolean {
