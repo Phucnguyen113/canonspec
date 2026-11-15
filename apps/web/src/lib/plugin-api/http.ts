@@ -65,6 +65,9 @@ const FROM_INGEST: Record<IngestErrorCode, PluginErrorCode> = {
   replace_no_match: 'invalid_request',
   replace_duplicate_label: 'invalid_request',
   source_changed: 'pool_changed',
+  revision_not_found: 'not_found',
+  revision_not_restorable: 'invalid_request',
+  revision_is_current: 'invalid_request',
   invalid: 'invalid_request',
 };
 

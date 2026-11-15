@@ -25,6 +25,9 @@ export type IngestErrorCode =
   | 'replace_no_match'
   | 'replace_duplicate_label'
   | 'source_changed'
+  | 'revision_not_found'
+  | 'revision_not_restorable'
+  | 'revision_is_current'
   /** A request field out of bounds (e.g. a replace note over 500 characters). */
   | 'invalid';
 

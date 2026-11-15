@@ -54,6 +54,9 @@ const STATUS: Record<IngestErrorCode, number> = {
   replace_no_match: 422,
   replace_duplicate_label: 422,
   source_changed: 409,
+  revision_not_found: 404,
+  revision_not_restorable: 409,
+  revision_is_current: 409,
   invalid: 422,
 };
 

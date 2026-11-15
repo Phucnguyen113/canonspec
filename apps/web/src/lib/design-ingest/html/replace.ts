@@ -59,6 +59,8 @@ export interface ReplaceHtmlDesignsInput extends Omit<CreateHtmlDesignsInput, 't
   dryRun?: boolean;
   /** Stored on each replaced design's revision: trimmed, empty = none, at most NOTE_MAX characters. */
   note?: string;
+  /** Restore only (design-history/restore.ts): records the replaced design's revision as a revert. */
+  revision?: { kind: 'reverted'; revertedFrom: number };
 }
 
 export const NOTE_MAX = 500;
@@ -167,7 +169,7 @@ export async function replaceDesignsFromHtml(input: ReplaceHtmlDesignsInput, dep
     const { projectId } = await tx.screen.findUniqueOrThrow({ where: { id: screenId }, select: { projectId: true } });
     const plan = await planReplace(tx, { ...options, lock: (ids) => lockDesigns(tx, ids) });
     // Before applyPlan overwrites them: a baseline records the pre-replace state.
-    const overwritten = await recordReplacedInTx(tx, screenId, plan, sourceHash, { actor: input.actor, note, images: overwrites });
+    const overwritten = await recordReplacedInTx(tx, screenId, plan, sourceHash, { actor: input.actor, note, revision: input.revision, images: overwrites });
     const { changed: nodesChanged, revisions: created } = await applyPlan(tx, screenId, plan, sourceHash, { actor: input.actor, images: revisionImages });
     const revisions = [...overwritten, ...created];
     const anchoring = await autoAnchorInTx(tx, screenId, plan.autoDesigns, plan.requestedIds, plan.skipNodeIds);
@@ -419,7 +421,7 @@ async function recordReplacedInTx(
   screenId: string,
   plan: ReplacePlan,
   sourceHash: string,
-  opts: { actor: ActorRef; note: string | null; images: Map<string, { image: RevisionImage; baseline: RevisionImage | null }> },
+  opts: { actor: ActorRef; note: string | null; revision?: ReplaceHtmlDesignsInput['revision']; images: Map<string, { image: RevisionImage; baseline: RevisionImage | null }> },
 ): Promise<RecordedRevision[]> {
   const recorded: RecordedRevision[] = [];
   for (const { prepared, row } of plan.entries) {
@@ -429,7 +431,8 @@ async function recordReplacedInTx(
       designId: row.id,
       screenId,
       label: row.label,
-      kind: 'replaced' as const,
+      kind: opts.revision?.kind ?? ('replaced' as const),
+      revertedFrom: opts.revision?.revertedFrom ?? null,
       via: opts.actor.via,
       actorId: opts.actor.userId,
       width: prepared.width,

@@ -237,7 +237,7 @@ function sectionRequests(analysis: OkAnalysis, input: { fileName: string | null;
 }
 
 /** <title>, else the file name without its extension, else HTML_DESIGN_FALLBACK_LABEL. */
-function wholePageLabel(title: string | null, fileName: string | null): string {
+export function wholePageLabel(title: string | null, fileName: string | null): string {
   const base = (fileName ?? '').split(/[\\/]/).pop() ?? '';
   const stem = base.replace(/\.[^.]*$/, '').trim();
   return capLabel(title?.trim() || stem || HTML_DESIGN_FALLBACK_LABEL);
