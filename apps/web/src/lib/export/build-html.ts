@@ -2,19 +2,15 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { BundleRefsOptions, SpecBundle, SpecDesign } from '@screen-spec/shared';
 import { buildBundle } from '@/lib/build-bundle';
+import { designImagePath } from '@/lib/uploads-path';
 import { loadProjectSpecGraph } from '@/lib/spec-graph/load-graph';
 import { renderExportHtml, type ExportNav } from './render-html';
-
-// Mirrors UPLOADS_ROOT in the background route and lib/actions/{figma-import,designs}.ts --
-// the export builder reads the same on-disk PNGs directly (it already runs server-side) instead
-// of round-tripping through that HTTP route.
-const UPLOADS_ROOT = path.join(process.cwd(), 'uploads');
 
 // process.cwd()-relative, not require.resolve('@screen-spec/viewer/iife') -- keeps this file
 // free of any require/import.meta resolution trick tied to a specific module system.
 // Not traced by Next's file-tracing (it's a runtime fs.readFile on a computed path, invisible
 // to static analysis) -- fine today since next.config.ts has no `output: 'standalone'`, but if
-// that ever gets added, this path (and UPLOADS_ROOT above) would need an explicit
+// that ever gets added, this path would need an explicit
 // outputFileTracingIncludes entry or this will silently start failing in production only.
 const VIEWER_IIFE_PATH = path.join(process.cwd(), 'node_modules', '@screen-spec', 'viewer', 'dist', 'viewer.iife.js');
 
@@ -44,7 +40,9 @@ async function inlineDesignImages(designs: SpecDesign[], screenId: string): Prom
     designs.map(async (design) => {
       // design.id is the on-disk filename (see lib/actions/figma-import.ts) -- imageUrl is the
       // app's HTTP route path and isn't usable as a filesystem path.
-      const buffer = await readFile(path.join(UPLOADS_ROOT, screenId, `${design.id}.png`));
+      // Reads the same on-disk PNG the background route serves (designImagePath honours
+      // UPLOADS_DIR, which the CLI sets) instead of round-tripping through that HTTP route.
+      const buffer = await readFile(designImagePath(screenId, design.id));
       return { ...design, imageUrl: `data:image/png;base64,${buffer.toString('base64')}` };
     }),
   );

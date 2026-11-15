@@ -13,11 +13,11 @@
 // validator would reject half of the app's own real ids.
 import 'server-only';
 import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import sharp from 'sharp';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
+import { designImagePath } from '@/lib/uploads-path';
 import { buildAgentSpecInput } from '@/lib/agent-spec/build-input';
 import { appUrlBase } from '@/lib/app-url';
 import type { SessionUser } from '@/lib/auth-guard';
@@ -58,13 +58,6 @@ import {
   type Loc,
   type LocMap,
 } from '@screen-spec/shared';
-
-// Outside `public/` on purpose, same posture as the background-image route (see
-// app/api/screens/[screenId]/designs/[designId]/background/route.ts) -- this constant is
-// re-declared here (not imported from that route module) because a route.ts file's only
-// contract is its exported HTTP method handlers; a lib module importing from it would be
-// reaching into a file that isn't meant to expose anything else. Same expression, same value.
-const UPLOADS_ROOT = path.join(process.cwd(), 'uploads');
 
 // ---- list_projects -------------------------------------------------------------------------
 
@@ -601,9 +594,9 @@ export async function buildDimensionText(raw: Buffer, encoded: EncodedImage): Pr
 // Shared by both image tools: resolve the row, then read its PNG. Returns the pair on success
 // or the ready-made business error on failure, so the two tools can never drift apart on which
 // failure maps to which message.
-type DesignImageLookup = { design: { id: string; screenId: string; label: string }; raw: Buffer } | { error: CallToolResult };
+export type DesignImageLookup = { design: { id: string; screenId: string; label: string }; raw: Buffer } | { error: CallToolResult };
 
-async function lookupDesignImage(designDbId: string): Promise<DesignImageLookup> {
+export async function lookupDesignImage(designDbId: string): Promise<DesignImageLookup> {
   // findUnique + explicit null check, never findUniqueOrThrow. The file path is built
   // exclusively from this looked-up row's own screenId/id -- never from the raw
   // `designDbId` input directly, so a request can never point the path formula anywhere
@@ -612,7 +605,8 @@ async function lookupDesignImage(designDbId: string): Promise<DesignImageLookup>
   if (!design) return { error: businessError('unknown design id') };
 
   try {
-    const raw = await readFile(path.join(UPLOADS_ROOT, design.screenId, `${design.id}.png`));
+    // Same helper as the writers and the background route, so UPLOADS_DIR (set by the CLI) is honoured.
+    const raw = await readFile(designImagePath(design.screenId, design.id));
     return { design, raw };
   } catch {
     // Never leak ENOENT text or the absolute path -- `"image unavailable"` covers both
