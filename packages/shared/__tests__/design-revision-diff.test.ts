@@ -54,14 +54,14 @@ describe('diffDesignRevisions', () => {
     // from 1000px wide: x=100px; to 500px wide: x=105px (5px) with the same width and y
     const d = diffDesignRevisions(
       side([el('f1', { bbox: { x: 0.1, y: 0.1, w: 0.2, h: 0.1 } })], 1000, 1000),
-      side([el('f1', { bbox: { x: 105 / 500, y: 0.1, w: 100 / 500, h: 0.1 } })], 500, 1000),
+      side([el('f1', { bbox: { x: 105 / 500, y: 0.1, w: 200 / 500, h: 0.1 } })], 500, 1000),
     );
     expect(d.changes[0].kinds).toEqual(['moved']);
   });
   it('not moved at 3px', () => {
     const d = diffDesignRevisions(
       side([el('f1', { bbox: { x: 0.1, y: 0.1, w: 0.2, h: 0.1 } })], 1000, 1000),
-      side([el('f1', { bbox: { x: 103 / 500, y: 0.1, w: 100 / 500, h: 0.1 } })], 500, 1000),
+      side([el('f1', { bbox: { x: 103 / 500, y: 0.1, w: 200 / 500, h: 0.1 } })], 500, 1000),
     );
     expect(d.changes).toEqual([]);
   });
