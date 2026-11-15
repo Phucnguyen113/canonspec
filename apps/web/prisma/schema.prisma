@@ -198,6 +198,7 @@ model Screen {
   acceptanceCriteria AcceptanceCriterion[]
   fixture            ScreenFixture?
   snapshots          ScreenSnapshot[]
+  designRevisions    DesignRevision[]
 
   @@unique([projectId, screenId])
 }
@@ -208,14 +209,15 @@ model Screen {
 // the status it explains. `note` is required for reject (server-validated), optional
 // otherwise.
 model ReviewEvent {
-  id        String   @id @default(cuid())
-  screenId  String
-  actorId   String
-  action    String // submit | approve | reject | reopen
-  note      String?
-  createdAt DateTime @default(now())
-  screen    Screen   @relation(fields: [screenId], references: [id], onDelete: Cascade)
-  actor     User     @relation(fields: [actorId], references: [id])
+  id              String           @id @default(cuid())
+  screenId        String
+  actorId         String
+  action          String // submit | approve | reject | reopen
+  note            String?
+  createdAt       DateTime         @default(now())
+  screen          Screen           @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  actor           User             @relation(fields: [actorId], references: [id])
+  pinnedRevisions DesignRevision[]
 
   @@index([screenId])
 }
@@ -225,7 +227,7 @@ model ReviewEvent {
 // background image + candidate pool. `order` 0 is the primary design (viewer/curate
 // default); reordering only ever swaps two adjacent orders (see designs.ts moveDesign).
 model Design {
-  id              String         @id @default(cuid())
+  id              String           @id @default(cuid())
   screenId        String
   label           String
   order           Int
@@ -233,7 +235,7 @@ model Design {
   figmaNodeId     String?
   // Where the image came from: 'figma' (frame import / plugin), 'html' (rendered HTML file) or
   // 'image' (plain upload). Every Figma-only path (drift, resync, plugin sync) gates on 'figma'.
-  source          String         @default("figma")
+  source          String           @default("figma")
   // sha256 of the uploaded HTML bytes; null for figma/image.
   sourceHash      String?
   backgroundImage String // "/api/screens/{screenId}/designs/{id}/background"
@@ -242,11 +244,12 @@ model Design {
   // Phase 1 aspect-ratio bug both depend on the real image dimensions being known.
   width           Int
   height          Int
-  createdAt       DateTime       @default(now())
-  screen          Screen         @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  createdAt       DateTime         @default(now())
+  screen          Screen           @relation(fields: [screenId], references: [id], onDelete: Cascade)
   figmaSnapshot   FigmaSnapshot?
-  nodes           Node[]         @relation("NodeAnchorDesign")
+  nodes           Node[]           @relation("NodeAnchorDesign")
   flowSteps       FlowStep[]
+  revisions       DesignRevision[]
 
   // Guard import trùng frame trên cùng màn (thay guard 1-snapshot-per-screen cũ);
   // Postgres coi NULL là distinct nên không cản design manual-upload tương lai.
@@ -758,4 +761,40 @@ model ScreenSnapshot {
 
   @@unique([screenId, fingerprint])
   @@index([screenId, pinned, createdAt])
+}
+
+// Append-only history of a design's image + candidate pool (design-history spec). One row per
+// create/replace/resync; pinned rows are captured at approval and outlive the design
+// (designId SetNull) so an approved version stays comparable. `imageHash` = sha256 hex of the
+// PNG bytes (change detection). `pool` = [{ figmaNodeId, figmaName, itemType, textContent,
+// contentSig, bbox }]. `actorId` is deliberately not a FK so deleting a user never touches history.
+model DesignRevision {
+  id            String       @id @default(cuid())
+  designId      String?
+  screenId      String
+  label         String
+  sectionLabel  String?
+  renderWidth   Int?
+  number        Int
+  kind          String // create | replace | resync | revert ...
+  revertedFrom  Int?
+  note          String?
+  actorId       String?
+  via           String
+  width         Int
+  height        Int
+  sourceHash    String?
+  imageHash     String
+  pool          Json
+  pinned        Boolean      @default(false)
+  pinnedAt      DateTime?
+  pinnedEventId String?
+  createdAt     DateTime     @default(now())
+  design        Design?      @relation(fields: [designId], references: [id], onDelete: SetNull)
+  screen        Screen       @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  pinnedEvent   ReviewEvent? @relation(fields: [pinnedEventId], references: [id], onDelete: SetNull)
+
+  @@unique([designId, number])
+  @@index([designId, pinned, createdAt])
+  @@index([screenId, pinnedEventId])
 }
