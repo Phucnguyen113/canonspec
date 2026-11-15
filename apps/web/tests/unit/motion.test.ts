@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { entranceStyle, MAX_STAGGERED, rafThrottle } from '@/lib/motion';
+import { entranceFor, entranceStyle, MAX_STAGGERED, rafThrottle } from '@/lib/motion';
 
 describe('entranceStyle', () => {
   it('staggers the first 12 rows and leaves the rest still', () => {
@@ -29,5 +29,15 @@ describe('rafThrottle', () => {
     expect(fn).toHaveBeenCalledExactlyOnceWith(3);
     throttled(4);
     expect(frames).toHaveLength(2);
+  });
+});
+
+describe('entranceFor', () => {
+  it('animates only rows that were there on first render', () => {
+    const initial = new Set(['a', 'b']);
+    expect(entranceFor('a', 0, initial)).toEqual(entranceStyle(0));
+    // A row a realtime refresh added after mount renders still, even at a low index.
+    expect(entranceFor('new', 0, initial)).toBeNull();
+    expect(entranceFor('b', 12, initial)).toBeNull();
   });
 });

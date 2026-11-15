@@ -21,6 +21,7 @@ import { Popover } from '@/components/ui/popover';
 import { RowMenu } from '@/components/ui/row-menu';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { ScreenPresence } from '@/components/realtime/screen-presence';
+import { entranceFor } from '@/lib/motion';
 
 // scaleX rather than `width`: animating width relayouts the row every frame. The rounding
 // and clipping stay on the parent, so scaling the child cannot distort the corners. Must
@@ -82,6 +83,8 @@ export function ScreenList({ projectId, rows, canEdit }: { projectId: string; ro
   const ts = useTranslations('ScreenStatus');
   const tabsT = useTranslations('ScreenTabs');
   const router = useRouter();
+  // Rows present on first render get the entrance; rows a realtime refresh adds later do not.
+  const [initialIds] = useState(() => new Set(rows.map((row) => row.id)));
   const [filter, setFilter] = useState<ScreenFilterState>(EMPTY_FILTER);
   // Union with whatever is currently selected: `rows` refreshes after any bulk action, so the
   // last `review` screen becoming `approved` would otherwise remove the `review` chip while
@@ -215,11 +218,12 @@ export function ScreenList({ projectId, rows, canEdit }: { projectId: string; ro
           {visible.map((row, index) => {
             const base = `/projects/${projectId}/screens/${row.id}`;
             const links = screenRowLinks({ projectId, screenId: row.id, canEdit, designCount: row.designCount, nodeCount: row.nodeCount });
+            const entrance = entranceFor(row.id, index, initialIds);
             return (
               <li
                 key={row.id}
-                style={{ '--i': index } as React.CSSProperties}
-                className="animate-rise group relative flex items-center gap-4 px-4 py-3 transition-colors duration-150 hover:bg-surface-2"
+                style={entrance?.style}
+                className={`${entrance?.className ?? ''} group relative flex items-center gap-4 px-4 py-3 transition-colors duration-150 hover:bg-surface-2`}
               >
                 <div className="hidden h-12 w-[4.5rem] shrink-0 overflow-hidden rounded-md border border-line bg-surface-2 sm:block">
                   {row.thumbnail ? (

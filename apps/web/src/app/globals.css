@@ -296,22 +296,9 @@
 
   /* Motion ----------------------------------------------------------------- */
   /* Staggered entrance without JS: the index rides in on a custom property set in markup
-     (`style={{ '--i': index }}`), so a Server Component stays a Server Component.
-     `backwards` matters — without it the element paints in full during its delay and then
-     snaps back to the start frame, which reads as a flash.
-     The delay is capped: a project with 30 screens should not make its last row wait a
-     second and a half. */
-  @keyframes rise {
-    from {
-      opacity: 0;
-      transform: translate3d(0, 12px, 0);
-    }
-  }
-  .animate-rise {
-    animation: rise 0.4s cubic-bezier(0.22, 0.9, 0.24, 1) backwards;
-    animation-delay: min(calc(var(--i, 0) * 50ms), 400ms);
-  }
-
+     (`--i`, via lib/motion.ts entranceStyle), so a Server Component stays a Server Component.
+     `backwards` matters -- without it the element paints in full during its delay and then
+     snaps back to the start frame, which reads as a flash. */
   /* Front-screen entrance (lib/motion.ts entranceStyle): fades in from a blur, staggered by
      `--i`, capped so row 12 waits at most ~0.45s. Only the first MAX_STAGGERED rows get it. */
   @keyframes blur-in {
@@ -363,6 +350,72 @@
     animation: slide-in-left 220ms cubic-bezier(0.22, 0.9, 0.24, 1) backwards;
   }
 
+  /* Front-screen backdrop (components/fx-backdrop.tsx) ------------------- */
+  /* Only on sign-in, the project and team lists, the screen-list header and Start here. Never
+     on a work screen. All of it sits behind content in an `isolate` parent. */
+  .fx-backdrop {
+    @apply pointer-events-none absolute inset-0 -z-10 overflow-hidden;
+  }
+  /* Behind a page title the header row alone is too short to read as a surface, so the backdrop
+     bleeds up over the top padding and a little below. Vertical only: a horizontal bleed would
+     scroll the page sideways on a phone. */
+  .page-header > .fx-backdrop {
+    top: -4rem;
+    bottom: -1.5rem;
+  }
+  /* 1px lines every 40px, fading out from the top so the grid never reaches the content below. */
+  .fx-grid {
+    background-image:
+      linear-gradient(to right, var(--color-line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--color-line) 1px, transparent 1px);
+    background-size: 40px 40px;
+    @apply absolute inset-0;
+    mask-image: radial-gradient(ellipse 80% 70% at 50% 0%, #000 30%, transparent 75%);
+  }
+  /* Starts off-screen (-200px) until the pointer moves; FxBackdrop sets --spot-x/y in px. */
+  .fx-spot {
+    @apply absolute inset-0;
+    background: radial-gradient(240px circle at var(--spot-x, 50%) var(--spot-y, -200px), var(--color-accent-soft), transparent 70%);
+  }
+  /* A short gradient dash sliding along one grid line (--line × 40px), each beam on its own
+     timing. Transform-only animation: no layout, no paint of the grid itself. */
+  .fx-beam {
+    @apply absolute;
+    animation: var(--beam) var(--dur, 8s) linear var(--delay, 0s) infinite backwards;
+  }
+  .fx-beam-y {
+    --beam: beam-y;
+    left: calc(var(--line) * 40px);
+    top: 0;
+    width: 1px;
+    height: 80px;
+    background: linear-gradient(to bottom, transparent, var(--color-accent), transparent);
+  }
+  .fx-beam-x {
+    --beam: beam-x;
+    top: calc(var(--line) * 40px);
+    left: 0;
+    width: 80px;
+    height: 1px;
+    background: linear-gradient(to right, transparent, var(--color-accent), transparent);
+  }
+  @keyframes beam-y {
+    from {
+      transform: translate3d(0, -80px, 0);
+    }
+    to {
+      transform: translate3d(0, 420px, 0);
+    }
+  }
+  @keyframes beam-x {
+    from {
+      transform: translate3d(-80px, 0, 0);
+    }
+    to {
+      transform: translate3d(1200px, 0, 0);
+    }
+  }
+
   /* Progress bars grow with scaleX, never `width`: animating width relayouts the row on
      every frame. The rounded corners and clipping live on the PARENT, so scaling this
      child cannot distort them. */
@@ -405,8 +458,14 @@
   .card {
     @apply rounded-lg border border-line bg-surface;
   }
+  /* A static grid behind "nothing here yet" -- the front-screen texture without any motion. */
   .empty-state {
     @apply rounded-lg border border-dashed border-line-strong px-4 py-8 text-center text-sm text-ink-muted;
+    background-image:
+      linear-gradient(to right, color-mix(in srgb, var(--color-line) 60%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in srgb, var(--color-line) 60%, transparent) 1px, transparent 1px);
+    background-size: 24px 24px;
+    background-position: center;
   }
 
   /* Tags ------------------------------------------------------------------- */
@@ -456,6 +515,10 @@
    `backwards` fill would otherwise be cancelled at its FIRST frame, leaving the element
    invisible. Near-zero duration runs it to completion instantly instead. */
 @media (prefers-reduced-motion: reduce) {
+  /* Beams loop forever; the near-zero duration below would just make them flicker. */
+  .fx-beam {
+    display: none;
+  }
   *,
   *::before,
   *::after {

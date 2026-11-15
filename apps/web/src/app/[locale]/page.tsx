@@ -9,6 +9,8 @@ import { NewProjectLanguagesField } from '@/components/new-project-languages-fie
 import { ProjectRow, type ProjectRowStats } from '@/components/project-row';
 import { withBasePath } from '@/lib/base-path';
 import { recordPageView } from '@/lib/usage/record';
+import { FxBackdrop } from '@/components/fx-backdrop';
+import { entranceStyle } from '@/lib/motion';
 
 // Reads live Project rows -- force dynamic rendering rather than relying on the
 // Server Actions' revalidatePath calls to keep an otherwise-static page fresh.
@@ -182,8 +184,9 @@ export default async function ProjectsPage({ params }: Props) {
 
   return (
     <div className="shell">
-      <div className="page-header">
-        <div>
+      <div className="page-header relative isolate">
+        <FxBackdrop />
+        <div className="animate-blur-in">
           <p className="eyebrow mb-1.5">{eyebrow('projects')}</p>
           <h1 className="text-2xl font-extrabold sm:text-3xl">{t('title')}</h1>
           {/* Inline under the title rather than three big numbers floating at the far edge of
@@ -252,7 +255,7 @@ export default async function ProjectsPage({ params }: Props) {
                 };
 
                 return (
-                  <div key={project.id} className="animate-rise" style={{ '--i': index } as React.CSSProperties}>
+                  <div key={project.id} {...entranceStyle(index)}>
                     <ProjectRow name={project.name} href={`/projects/${project.id}`} stats={stats} labels={rowLabels} />
                   </div>
                 );
@@ -268,7 +271,7 @@ export default async function ProjectsPage({ params }: Props) {
                   const thumbnail = thumbnails.get(screen.id);
                   const status = statusTag[screen.status] ?? statusTag.draft;
                   return (
-                    <li key={screen.id} className="animate-rise" style={{ '--i': index + projects.length } as React.CSSProperties}>
+                    <li key={screen.id} {...entranceStyle(index + projects.length)}>
                       <Link
                         href={`/projects/${screen.projectId}/screens/${screen.id}/view`}
                         className="card card-interactive group block overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"

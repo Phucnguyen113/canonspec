@@ -12,6 +12,7 @@ import { SpecMarkdownField } from '@/components/spec-markdown-field';
 import { LocPreview } from '@/components/loc-preview';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { GuideFlowFilter } from '@/components/flows/guide-flow-filter';
+import { FxBackdrop } from '@/components/fx-backdrop';
 
 type Props = {
   params: Promise<{ locale: string; projectId: string }>;
@@ -62,8 +63,9 @@ export default async function GuidePage({ params, searchParams }: Props) {
         resolvedKeys={refKeys}
       >
         <ProjectBreadcrumbs projectId={projectId} current={t('title')} />
-        <div className="page-header">
-          <div>
+        <div className="page-header relative isolate">
+          <FxBackdrop />
+          <div className="animate-blur-in">
             <p className="eyebrow mb-1.5">{eyebrow('guide')}</p>
             <h1 className="text-xl font-extrabold sm:text-2xl">
               {t('title')} <span className="font-normal text-ink-faint">&mdash; {project.name}</span>

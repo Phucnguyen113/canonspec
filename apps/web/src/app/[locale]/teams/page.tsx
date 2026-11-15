@@ -5,6 +5,8 @@ import { prisma } from '@/lib/prisma';
 import { CreateTeamButton } from '@/components/create-team-button';
 import { Avatar } from '@/components/ui/person';
 import { recordPageView } from '@/lib/usage/record';
+import { FxBackdrop } from '@/components/fx-backdrop';
+import { entranceStyle } from '@/lib/motion';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,8 +46,9 @@ export default async function TeamsPage({ params }: Props) {
     // list that ends at 900px, reads as belonging to nothing.
     <div className="shell">
       <div className="max-w-4xl">
-        <div className="page-header">
-          <div>
+        <div className="page-header relative isolate">
+          <FxBackdrop />
+          <div className="animate-blur-in">
             <p className="eyebrow mb-1.5">{eyebrow('teams')}</p>
             <h1 className="text-2xl font-extrabold sm:text-3xl">{t('title')}</h1>
             <p className="mt-1.5 max-w-2xl text-sm text-ink-muted">{t('intro')}</p>
@@ -61,7 +64,7 @@ export default async function TeamsPage({ params }: Props) {
               const leads = team.members.filter((m) => m.isLead).map((m) => who(m.user));
               const projects = team.projectGrants.map((g) => g.project.name);
               return (
-                <li key={team.id} className="animate-rise" style={{ '--i': index } as React.CSSProperties}>
+                <li key={team.id} {...entranceStyle(index)}>
                   <Link
                     href={`/teams/${team.id}`}
                     className="group flex items-center gap-4 px-4 py-4 transition-colors duration-150 hover:bg-surface-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:px-5"

@@ -36,3 +36,12 @@ export function rafThrottle<A extends unknown[]>(
     });
   };
 }
+
+/**
+ * `entranceStyle` for a row of a live list, gated on the row having been there on first render
+ * (`initialIds`, captured once with `useState(() => new Set(...))`). A row that a realtime
+ * refresh adds later just appears: the entrance is for the page arriving, not for every update.
+ */
+export function entranceFor(id: string, index: number, initialIds: ReadonlySet<string>) {
+  return initialIds.has(id) ? entranceStyle(index) : null;
+}
