@@ -7,9 +7,10 @@ The web app's visual system is defined in one place: `apps/web/src/app/globals.c
 Set in `apps/web/src/app/[locale]/layout.tsx` via `next/font`:
 
 - **Be Vietnam Pro** (`--font-sans-base`) — UI text. Chosen for full Vietnamese diacritic coverage (the app is en (default)/vi/ja; Geist/Inter lack the `vietnamese` subset). Japanese glyphs fall through to the system stack declared in `globals.css`.
-- **IBM Plex Mono** (`--font-mono-base`) — screen IDs, badge numbers, zoom percentages. Pair numeric UI text with `tabular-nums`.
+- **Archivo** (`--font-display-base`, used through `--font-display`) — h1–h3 and the brand name, widened to `font-stretch: 112%` on its `wdth` axis (the base layer sets both on `h1, h2, h3`). Variable font with the `vietnamese` subset; `--font-display` falls through to the body chain, so ja headings use the same Japanese faces as the text under them.
+- **JetBrains Mono** (`--font-mono-base`) — screen IDs, badge numbers, zoom percentages, tags and the `//` eyebrows. Pair numeric UI text with `tabular-nums`.
 
-Page titles are `text-2xl font-semibold`; `h1–h3` get tight tracking and `text-wrap: balance` from the base layer.
+Page titles are `text-2xl font-extrabold sm:text-3xl`; `h1–h3` get Archivo, tight tracking and `text-wrap: balance` from the base layer. h2/h3 keep their own (lighter) class weights: an 800-weight small label reads as shouting.
 
 ## Color tokens
 
@@ -50,11 +51,14 @@ The **bbox overlays** are the one place a hue outside the accent is allowed in t
 
 ## Component classes
 
-- Buttons: `btn` + one of `btn-primary` / `btn-outline` / `btn-ghost` / `btn-danger`; add `btn-sm` for compact contexts. Hover, active-press scale, focus ring, and disabled states are built in. `btn-primary` is a flat `accent` fill that darkens to `accent-strong` on hover.
-- Type: page titles are plain `ink` at `text-3xl font-bold` (the sign-in hero goes larger). There is no gradient-text utility.
+- Buttons: `btn` + one of `btn-primary` / `btn-outline` / `btn-ghost` / `btn-danger`; add `btn-sm` for compact contexts. Hover, active-press scale, focus ring, and disabled states are built in. `btn-primary` is a flat `accent` fill with `on-accent` text that moves to `accent-strong` and picks up `--shadow-glow` on hover.
+- Type: page titles are plain `ink` in Archivo at `font-extrabold` (the sign-in hero goes larger). There is no gradient-text utility.
 - Links: `link`.
 - Forms: `label.field` wrapping the caption text and an `input`/`select`/`textarea` with `.input` (add `.input-sm` when space is tight).
 - Surfaces: `card` for bordered panels, `empty-state` for dashed "nothing here yet" placeholders.
+- Labels: `eyebrow` is the mono, lowercase `// screens` line above a page title and over each sidebar group; the `//` is a `::before` with empty alt text, so a screen reader reads only the word. Page eyebrows come from the `Eyebrow` message namespace.
+- Navigation: `nav-active` marks the current sidebar item — `surface-2` fill plus a 2px accent bar on the left edge.
+- Tags: `tag` + a tone (`tag-neutral` / `tag-accent` / `tag-positive` / `tag-warning` / `tag-danger`). Mono 11px, 4px corners, a hairline in the tag's own colour. `tag-positive` adds a ✓ so "approved" never rests on hue alone.
 - Badges: `tag` + `tag-neutral` / `tag-accent` / `tag-positive` / `tag-warning`.
 - Lists: `list` (one bordered panel, hairline-divided, deliberately no `overflow: hidden` so row popovers escape it) + `list-row`; `section-head` for a section's title-and-add-action row. Management pages (project settings, teams, users) use lists, not tables with an "Actions" column.
 - Danger fill: `btn-danger-solid` (`danger` / `danger-strong`, one value in both schemes) for the confirm step of a destructive action only.
