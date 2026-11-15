@@ -3,7 +3,8 @@
 //
 // Usage (from the repo root, with apps/web/.env in place and the app stopped):
 //   pnpm instance:import <archive.tar.gz>                          # restore into the empty target
-//   pnpm instance:import <archive.tar.gz> --docker-container <name> # run pg_restore inside the Postgres container
+//   pnpm instance:import <archive.tar.gz> --docker-container <name> # format 1 backups (pg_dump, older releases) only:
+//                                                                  # run pg_restore inside the Postgres container
 //   pnpm instance:import <archive.tar.gz> --force                  # target not empty: reset the DB schema,
 //                                                                  # move the existing uploads/ aside (kept, not deleted)
 //
@@ -19,7 +20,7 @@ import { POST_IMPORT_CHECKLIST, importInstance } from '../src/lib/instance-backu
 import { uploadsRoot } from '../src/lib/uploads-path';
 
 const USAGE = `Usage: pnpm instance:import <archive.tar.gz> [--docker-container <name>] [--force]
-  --docker-container <name>   run pg_restore inside this Postgres container (see \`docker ps\`)
+  --docker-container <name>   format 1 backups only: run pg_restore inside this Postgres container (see \`docker ps\`)
   --force                     reset a non-empty target (existing uploads/ is moved aside, not deleted)`;
 
 async function main() {

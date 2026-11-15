@@ -1,5 +1,6 @@
 // Instance backup (2026-10-08-instance-backup-restore-design): writes one
-// screenspec-backup-YYYYMMDD-HHmmss.tar.gz holding the database dump and every design image.
+// screenspec-backup-YYYYMMDD-HHmmss.tar.gz holding every database table (backup format 2) and
+// every design image.
 //
 // Usage (from the repo root, with apps/web/.env in place):
 //   pnpm instance:export                                          # archive goes to the directory pnpm was run from
@@ -7,10 +8,10 @@
 //
 // Relative paths resolve from the directory pnpm was invoked in (the repo root when using the
 // root alias), not apps/web.
-//   pnpm instance:export --docker-container <name>                # run pg_dump inside the Postgres container
 //
-// Stop the app first for an exact snapshot; a running app can add rows or images mid-export.
-// Never prints DATABASE_URL or any password. Use `docker ps` to find the container name.
+// Needs no Postgres client tools; the tables are read from one snapshot, so the app can keep
+// running. --docker-container is still accepted (older instructions pass it) and ignored.
+// Never prints DATABASE_URL or any password.
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadWebEnv, resolveFromInvocation } from '../src/lib/instance-backup/cli';
@@ -18,9 +19,8 @@ import { BackupError } from '../src/lib/instance-backup/errors';
 import { exportInstance } from '../src/lib/instance-backup/export';
 import { uploadsRoot } from '../src/lib/uploads-path';
 
-const USAGE = `Usage: pnpm instance:export [--out <dir>] [--docker-container <name>]
-  --out <dir>                 directory for the archive (default: the directory pnpm was run from)
-  --docker-container <name>   run pg_dump inside this Postgres container (see \`docker ps\`)`;
+const USAGE = `Usage: pnpm instance:export [--out <dir>]
+  --out <dir>   directory for the archive (default: the directory pnpm was run from)`;
 
 async function main() {
   try {
@@ -39,12 +39,13 @@ async function main() {
     loadWebEnv(path.join(import.meta.dirname, '..', '.env'));
     const databaseUrl = process.env.DATABASE_URL;
     if (!databaseUrl) throw new BackupError('DATABASE_URL is not set. Put it in apps/web/.env and retry.');
-    const container = values['docker-container'];
+    if (values['docker-container'] !== undefined) {
+      console.log('--docker-container is no longer needed for export; ignoring it.');
+    }
     const result = await exportInstance({
       databaseUrl,
       uploadsRoot: uploadsRoot(),
       outDir: resolveFromInvocation(values.out),
-      pg: container ? { mode: 'docker', container } : { mode: 'local' },
       log: (m) => console.log(m),
     });
     console.log(`\nBackup written: ${result.file}`);
@@ -53,11 +54,6 @@ async function main() {
     if (result.warnings.length > 0) {
       console.log('Warnings:');
       for (const w of result.warnings) console.log(`  ${w}`);
-    }
-    if (result.liveExport) {
-      console.log(
-        '\nNote: the app was running during this export, so images or rows written while it ran may be missing. Stop the app first for an exact snapshot.',
-      );
     }
   } catch (err) {
     console.error(err instanceof BackupError ? err.message : err);

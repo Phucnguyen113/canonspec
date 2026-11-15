@@ -101,9 +101,14 @@ export async function loadTables(client: Client, dataDir: string, tables: TableE
     await client.query('COMMIT');
   } catch (err) {
     await client.query('ROLLBACK').catch(() => undefined);
+    // Only a data error (class 22) or a broken constraint (class 23) means the backup's rows are
+    // at fault; anything else (a lost connection, a full disk) is not fixed by re-copying it.
+    const badData = err instanceof pg.DatabaseError && /^2[23]/.test(err.code ?? '');
     throw new BackupError(
-      `Loading the backup data failed while ${doing}: ${describeError(err)}. Nothing was loaded. ` +
-        'The backup does not match its own schema; re-copy the backup file (or re-run the export) and retry.',
+      `Loading the backup data failed while ${doing}: ${describeError(err)}. Nothing was loaded.` +
+        (badData
+          ? ' The backup does not match its own schema; re-copy the backup file (or re-run the export) and retry.'
+          : ''),
     );
   }
 }
