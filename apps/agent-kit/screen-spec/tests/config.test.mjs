@@ -451,3 +451,197 @@ test("a missing claude binary is skipped with the manual command", async () => {
   assert.match(r.skipped[0].snippet, /--scope local/);
   assert.equal(r.written.length, 1);
 });
+
+// ---- list-projects: the key stays in the environment, never in the agent's output ----
+
+const SCRIPT = fileURLToPath(new URL("../../skills/screen-spec-setup/scripts/config.mjs", import.meta.url));
+const KEY = "ssk_live_SECRET_test_key_value_9f3a";
+const KEY_ENV = "SS_LIST_TEST_KEY";
+
+// A fake team server. `answer(req, body)` returns { status, type, body }.
+async function fakeServer(answer) {
+  const http = await import("node:http");
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      requests.push({ method: req.method, url: req.url, headers: req.headers, body: body ? JSON.parse(body) : null });
+      const a = answer(req, body);
+      res.writeHead(a.status ?? 200, { "content-type": a.type ?? "application/json" });
+      res.end(a.body);
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  return { url, requests, close: () => new Promise((r) => server.close(r)) };
+}
+
+// Runs the script asynchronously (the fake server lives in this process). Never throws.
+// `{ key: undefined }` leaves the variable unset.
+async function runList(args, opts = {}) {
+  const { execFile } = await import("node:child_process");
+  const key = "key" in opts ? opts.key : KEY;
+  const env = { ...process.env };
+  delete env[KEY_ENV];
+  if (key !== undefined) env[KEY_ENV] = key;
+  return new Promise((resolve) => {
+    execFile(process.execPath, [SCRIPT, "list-projects", ...args], { env, encoding: "utf8" }, (err, stdout, stderr) => {
+      resolve({ code: err ? err.code : 0, stdout, stderr });
+    });
+  });
+}
+
+const toolResult = (projects) => ({
+  jsonrpc: "2.0",
+  id: 1,
+  result: {
+    content: [{ type: "text", text: JSON.stringify({ projects }) }],
+    structuredContent: { projects },
+  },
+});
+const PROJECTS = [
+  { id: "p_admin", name: "Admin app", screenCount: 3, languages: ["en"], primaryLanguage: "en" },
+  { id: "p_user", name: "User app", screenCount: 0, languages: ["en"], primaryLanguage: "en" },
+];
+
+function assertNoKey(r) {
+  assert.ok(!r.stdout.includes(KEY), "stdout must not contain the key");
+  assert.ok(!r.stderr.includes(KEY), "stderr must not contain the key");
+}
+
+test("list-projects posts one stateless tools/call with the key from the env var and prints id  name", async () => {
+  const srv = await fakeServer(() => ({ body: JSON.stringify(toolResult(PROJECTS)) }));
+  try {
+    const r = await runList(["--server", `${srv.url}/`, "--key-env", KEY_ENV]);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stdout, "p_admin  Admin app\np_user  User app\n");
+    assertNoKey(r);
+    assert.equal(srv.requests.length, 1, "no initialize handshake: one request only");
+    const [req] = srv.requests;
+    assert.equal(req.method, "POST");
+    assert.equal(req.url, "/api/mcp");
+    assert.equal(req.headers.authorization, `Bearer ${KEY}`);
+    assert.equal(req.headers.accept, "application/json, text/event-stream");
+    assert.match(req.headers["content-type"], /^application\/json/);
+    assert.equal(req.body.method, "tools/call");
+    assert.equal(req.body.params.name, "list_projects");
+  } finally {
+    await srv.close();
+  }
+});
+
+test("list-projects parses an SSE reply and prints JSON with --json", async () => {
+  const sse =
+    `event: message\ndata: {"jsonrpc":"2.0","method":"notifications/message","params":{}}\n\n` +
+    `event: message\ndata: ${JSON.stringify(toolResult(PROJECTS))}\n\n`;
+  const srv = await fakeServer(() => ({ type: "text/event-stream", body: sse }));
+  try {
+    const r = await runList(["--server", srv.url, "--key-env", KEY_ENV, "--json"]);
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout), {
+      projects: [
+        { id: "p_admin", name: "Admin app" },
+        { id: "p_user", name: "User app" },
+      ],
+    });
+    assertNoKey(r);
+  } finally {
+    await srv.close();
+  }
+});
+
+test("list-projects prints No projects yet for an empty list (SSE, CRLF)", async () => {
+  const sse = `event: message\r\ndata: ${JSON.stringify(toolResult([]))}\r\n\r\n`;
+  const srv = await fakeServer(() => ({ type: "text/event-stream; charset=utf-8", body: sse }));
+  try {
+    const r = await runList(["--server", srv.url, "--key-env", KEY_ENV]);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stdout, "No projects yet\n");
+  } finally {
+    await srv.close();
+  }
+});
+
+test("list-projects with the env var unset (or empty) says so, exits 1 and calls nothing", async () => {
+  const srv = await fakeServer(() => assert.fail("no request expected"));
+  try {
+    for (const key of [undefined, ""]) {
+      const r = await runList(["--server", srv.url, "--key-env", KEY_ENV], { key });
+      assert.equal(r.code, 1);
+      assert.equal(r.stdout, "");
+      assert.equal(
+        r.stderr.trim(),
+        `Environment variable ${KEY_ENV} is not set in this shell. Set it, restart the agent, and try again.`,
+      );
+    }
+    assert.equal(srv.requests.length, 0);
+  } finally {
+    await srv.close();
+  }
+});
+
+test("list-projects reports a refused key without printing it", async () => {
+  const srv = await fakeServer(() => ({ status: 401, body: JSON.stringify({ error: `bad key ${KEY}` }) }));
+  try {
+    const r = await runList(["--server", srv.url, "--key-env", KEY_ENV]);
+    assert.equal(r.code, 1);
+    assert.equal(r.stderr.trim(), `The server refused the key in ${KEY_ENV}.`);
+    assertNoKey(r);
+  } finally {
+    await srv.close();
+  }
+});
+
+test("list-projects reports another HTTP error with its status and 200 chars of the body, key redacted", async () => {
+  const body = `upstream said: Bearer ${KEY} is weird ` + "x".repeat(400);
+  const srv = await fakeServer(() => ({ status: 502, type: "text/plain", body }));
+  try {
+    const r = await runList(["--server", srv.url, "--key-env", KEY_ENV]);
+    assert.equal(r.code, 1);
+    assertNoKey(r);
+    const msg = r.stderr.trim();
+    assert.match(msg, /502/);
+    assert.ok(msg.includes("upstream said: Bearer *** is weird"), msg);
+    const echoed = body.replaceAll(KEY, "***").slice(0, 200);
+    assert.ok(msg.includes(echoed), msg);
+    assert.ok(!msg.includes(body.replaceAll(KEY, "***").slice(0, 201)), "body cut to 200 chars");
+  } finally {
+    await srv.close();
+  }
+});
+
+test("list-projects reports a tool error or JSON-RPC error with the key redacted", async () => {
+  const replies = [
+    { jsonrpc: "2.0", id: 1, error: { code: -32603, message: `boom ${KEY}` } },
+    { jsonrpc: "2.0", id: 1, result: { isError: true, content: [{ type: "text", text: `denied ${KEY}` }] } },
+  ];
+  for (const reply of replies) {
+    const srv = await fakeServer(() => ({ body: JSON.stringify(reply) }));
+    try {
+      const r = await runList(["--server", srv.url, "--key-env", KEY_ENV]);
+      assert.equal(r.code, 1);
+      assertNoKey(r);
+      assert.match(r.stderr, /(boom|denied) \*\*\*/);
+    } finally {
+      await srv.close();
+    }
+  }
+});
+
+test("list-projects reports an unreachable server and validates its arguments", async () => {
+  const srv = await fakeServer(() => ({ body: "{}" }));
+  const url = srv.url;
+  await srv.close();
+  const down = await runList(["--server", url, "--key-env", KEY_ENV]);
+  assert.equal(down.code, 1);
+  assert.match(down.stderr, /Could not reach/);
+  assertNoKey(down);
+
+  const badEnv = await runList(["--server", url, "--key-env", "lower-case"]);
+  assert.equal(badEnv.code, 1);
+  assert.match(badEnv.stderr, /keyEnv/);
+  const noServer = await runList(["--key-env", KEY_ENV]);
+  assert.equal(noServer.code, 1);
+  assert.match(noServer.stderr, /server/);
+});

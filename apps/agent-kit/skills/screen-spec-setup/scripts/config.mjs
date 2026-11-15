@@ -320,6 +320,88 @@ export function writeMcpConfigs(repoDir, { server, keyEnv = DEFAULT_KEY_ENV, har
   return { written, skipped };
 }
 
+// ---- list-projects: read the projects a team server's key can see ---------------------------
+// The key is read from the environment by this process and only ever sent to the server: it is
+// never printed, and any server text echoed back has it replaced by ***.
+
+const REPLY_TIMEOUT_MS = 30_000;
+const ECHO_LIMIT = 200;
+
+function redact(text, key) {
+  return String(text).replaceAll(key, "***");
+}
+
+// The JSON-RPC messages of a text/event-stream body: each event's data lines joined.
+function sseMessages(text) {
+  const out = [];
+  let data = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (line === "") {
+      if (data.length) out.push(JSON.parse(data.join("\n")));
+      data = [];
+    } else if (line.startsWith("data:")) {
+      data.push(line.slice(line[5] === " " ? 6 : 5));
+    }
+  }
+  if (data.length) out.push(JSON.parse(data.join("\n")));
+  return out;
+}
+
+// One stateless tools/call (no initialize handshake). Returns [{ id, name }].
+export async function listProjects({ server, keyEnv = DEFAULT_KEY_ENV, env = process.env, fetchImpl = globalThis.fetch }) {
+  const base = normalizeServer(server);
+  checkKeyEnv(keyEnv);
+  const key = env[keyEnv];
+  if (!key) throw new Error(`Environment variable ${keyEnv} is not set in this shell. Set it, restart the agent, and try again.`);
+  const fail = (text) => new Error(redact(text, key));
+  let res;
+  let body;
+  try {
+    res = await fetchImpl(`${base}/api/mcp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        Authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_projects", arguments: {} } }),
+      signal: AbortSignal.timeout(REPLY_TIMEOUT_MS),
+    });
+    body = await res.text();
+  } catch (e) {
+    const why = e.name === "TimeoutError" ? `no answer within ${REPLY_TIMEOUT_MS / 1000} seconds` : e.cause?.code ?? e.message;
+    throw fail(`Could not reach ${base}: ${why}`);
+  }
+  if (res.status === 401) throw new Error(`The server refused the key in ${keyEnv}.`);
+  if (!res.ok) throw fail(`The server answered ${res.status}: ${redact(body.trim(), key).slice(0, ECHO_LIMIT)}`);
+  let reply;
+  try {
+    const sse = (res.headers.get("content-type") ?? "").startsWith("text/event-stream");
+    reply = sse ? sseMessages(body).find((m) => m && m.id === 1) : JSON.parse(body);
+  } catch {
+    throw fail(`The server's answer was not JSON: ${redact(body.trim(), key).slice(0, ECHO_LIMIT)}`);
+  }
+  if (!reply) throw new Error("The server ended the response without answering.");
+  if (reply.error) throw fail(`The server answered an error: ${redact(reply.error.message ?? JSON.stringify(reply.error), key).slice(0, ECHO_LIMIT)}`);
+  const result = reply.result ?? {};
+  if (result.isError) {
+    const text = (result.content ?? []).map((c) => c.text).join(" ") || "list_projects failed";
+    throw fail(`list_projects failed: ${redact(text, key).slice(0, ECHO_LIMIT)}`);
+  }
+  let projects;
+  try {
+    projects = (result.structuredContent ?? JSON.parse(result.content[0].text)).projects;
+  } catch {}
+  if (!Array.isArray(projects)) throw new Error("The server's answer has no project list.");
+  return projects.map((p) => ({ id: String(p.id), name: String(p.name) }));
+}
+
+async function mainListProjects(a) {
+  const projects = await listProjects({ server: a.server, keyEnv: a.keyEnv ?? DEFAULT_KEY_ENV });
+  if (a.json) console.log(JSON.stringify({ projects }));
+  else console.log(projects.length ? projects.map((p) => `${p.id}  ${p.name}`).join("\n") : "No projects yet");
+}
+
 function isMain() {
   try {
     return fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1]);
@@ -341,6 +423,7 @@ function parseArgs(argv) {
     else if (a === "--key-env") out.keyEnv = val();
     else if (a === "--harness") out.harness = val();
     else if (a === "--cli") out.cli = val();
+    else if (a === "--json") out.json = true;
     else throw new Error(`unknown argument: ${a}`);
   }
   return out;
@@ -363,15 +446,18 @@ function mainLocal(a) {
   }
 }
 
-function main(argv) {
+async function main(argv) {
   const [cmd, ...rest] = argv;
-  if (cmd !== "init" && cmd !== "init-local") {
+  if (cmd !== "init" && cmd !== "init-local" && cmd !== "list-projects") {
     throw new Error(
       "usage: config.mjs init --server <url> --project <id> [--project <id>...] [--key-env NAME] [--harness claude,codex,opencode]\n" +
-        "       config.mjs init-local --cli <path> --project <id> [--project <id>...] [--harness claude,codex,opencode]",
+        "       config.mjs init-local --cli <path> --project <id> [--project <id>...] [--harness claude,codex,opencode]\n" +
+        "       config.mjs list-projects --server <url> [--key-env NAME] [--json]",
     );
   }
   const a = parseArgs(rest);
+  if (cmd === "list-projects") return mainListProjects(a);
+  if (a.json) throw new Error("unknown argument: --json");
   if (cmd === "init-local") return mainLocal(a);
   const keyEnv = a.keyEnv ?? DEFAULT_KEY_ENV;
   const harnesses = a.harness.split(",").map((s) => s.trim()).filter(Boolean);
@@ -395,7 +481,7 @@ function main(argv) {
 
 if (isMain()) {
   try {
-    main(process.argv.slice(2));
+    await main(process.argv.slice(2));
   } catch (e) {
     console.error(e.message);
     process.exit(1);

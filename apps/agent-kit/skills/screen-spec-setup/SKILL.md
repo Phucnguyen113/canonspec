@@ -22,7 +22,7 @@ Ask: "Use Screen-spec on this machine only, or your team's server?"
 
 - This machine only → **Local setup** below.
 - Team's server → **Team setup** below.
-- No team server yet, or just trying it → suggest local.
+- No team server yet → offer local, or the **superpowers:screen-spec-server** skill to set one up. Just trying it → suggest local.
 
 Already have `.screen-spec.json` → show it and ask what the developer wants: verify it, change projects, or switch mode. It holds `"mode": "local"` → local: verify is Local step 6, a change is Local step 4. Otherwise team: verify is Team step 8, a change starts at Team step 1. The script overwrites `.screen-spec.json` with exactly what you pass (keeping an existing `designDir`) and replaces only the `spec-tool` entry in the MCP configs, so on a reconfigure pass every project id to keep, existing ones included, and every harness whose config should be updated.
 
@@ -136,7 +136,7 @@ If `spec-tool` is already connected in this session, you may use `listProjects` 
 
 Ask for the server's URL, e.g. `https://spec.example.com`, including any subpath (`https://example.com/screen-spec`). The script adds `/api/mcp` itself.
 
-No server yet → go back to the first question and choose local.
+No server yet → go back to the first question.
 
 ### 2. API key and env var name
 
@@ -148,7 +148,17 @@ If the developer pastes a key into the chat anyway: do not repeat it, do not use
 
 ### 3. Projects
 
-Ask for the project id(s). The id is in the web app's URL when a project is open: `…/projects/<projectId>`. A repository may list several projects (e.g. a monorepo with an admin app and a user app); grounding searches all of them.
+List the projects the key can see. This works when the developer set the key's env var before starting this session:
+
+```bash
+node <this skill's directory>/scripts/config.mjs list-projects --server <url> [--key-env <NAME>]
+```
+
+The script reads the key from the env var itself and prints `<id>  <name>` lines. Show the names and let the developer pick one or more. A new project → create it in the web app now and run the list again, or call `create_project` after the restart (step 7) and rerun step 5 with its id.
+
+It says the env var is not set → do not ask the developer to set it now; ask for the project id(s) instead. The id is in the web app's URL when a project is open: `…/projects/<projectId>`. It says the server refused the key → the key is wrong or revoked (step 8's `401` row); ask for the ids meanwhile. Could not reach the server → check the URL from step 1.
+
+A repository may list several projects (e.g. a monorepo with an admin app and a user app); grounding searches all of them.
 
 ### 4. Harnesses
 
@@ -203,7 +213,7 @@ All ids present → tell the developer setup is done: grounding, the drift gate 
 | "I'll ask for the key so I can put it in the config" | Never ask for it, never write the key. Configs name the env var only. Local mode has no key to ask for. |
 | "No `--harness` needed, the default is fine" | The default is `claude` only. Always pass every harness the repo uses. |
 | "I'll add the export line to their ~/.zshrc for them" | The developer sets the env var. No file gets the key, shell profiles included. |
-| "I'll call `listProjects` so they can pick" | On a first team setup it is not connected yet. Ask for the ids; verify with it after the restart. Locally, use `screen-spec project list --json` instead. |
+| "I'll call `listProjects` so they can pick" | On a first team setup it is not connected yet. Run `config.mjs list-projects` (the key stays in the env var), or ask for the ids when the var is not set; verify with `listProjects` after the restart. Locally, use `screen-spec project list --json` instead. |
 | "The script skipped `.mcp.json`, I'll rewrite it" | Skipped files stay untouched. Give the developer the snippet. |
 | "Script printed `written`, setup is done" | Done only after `listProjects` returns every configured id. |
 | "A local `.screen-spec.json` should be committed so the team has it" | It points at a server only this machine has. It stays in `.git/info/exclude`. |
