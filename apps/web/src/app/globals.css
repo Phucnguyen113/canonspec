@@ -21,41 +21,35 @@
   --font-sans: var(--font-sans-base), ui-sans-serif, system-ui, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
   --font-mono: var(--font-mono-base), ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Neutrals — one cool gray family, violet-tinted to sit with the accent. */
-  --color-canvas: light-dark(#f7f7f8, #0a0a0f);
-  --color-surface: light-dark(#ffffff, #131320);
-  --color-surface-2: light-dark(#f1f1f4, #1e1e30);
-  --color-ink: light-dark(#1b1b22, #ecebf5);
-  /* ink-muted and ink-faint run one step brighter than they need to on a laptop:
-     meeting-room projectors crush the dark end of the range, and secondary text at
-     the "correct" value disappears entirely on one. Legibility on the projector wins
-     over refinement on the screen. */
-  --color-ink-muted: light-dark(#6d6d7b, #a5a2bd);
-  /* The light branch was #9c9ca8, which measured 2.54:1 on the canvas -- under AA for body
-     text AND under the 3:1 large-text floor. It had never been rendered while the app was
-     dark-only, so nothing caught it. #7c7c8a puts it at 3.84:1 on canvas and 4.11:1 on
-     surface, which matches the dark branch's 3.88 / 3.61 almost exactly.
-     Matching the dark branch, rather than pushing light to a clean AA 4.5, is deliberate:
-     ink-faint is the third tier (screen IDs, inactive language percentages, the "404" label)
-     and it has to stay visibly quieter than ink-muted above it. Raising only the light side
-     to 4.5 would collapse the two tiers into each other in light mode and leave the app with
-     a different number of type tiers depending on the theme. */
-  --color-ink-faint: light-dark(#7c7c8a, #6e6b88);
-  --color-line: light-dark(#e6e6ec, #242438);
-  --color-line-strong: light-dark(#d2d2dc, #383852);
+  /* Neutrals — zinc, untinted, so the one emerald accent is the only colour on the page.
+     The dark side is the default theme (Pest-like direction, spec 2026-11-15 step 3). */
+  --color-canvas: light-dark(#fafafa, #09090b);
+  --color-surface: light-dark(#ffffff, #111114);
+  --color-surface-2: light-dark(#f4f4f5, #18181b);
+  --color-ink: light-dark(#18181b, #f4f4f5);
+  /* Three text tiers in both themes: ink > ink-muted > ink-faint by contrast. ink-faint is the
+     third tier (screen IDs, the "404" label) and has to stay visibly quieter than ink-muted, so it
+     is held near 4:1 rather than pushed to the same AA 4.5 as muted. tests/unit/design-tokens.test.ts
+     measures every floor in this block. */
+  --color-ink-muted: light-dark(#52525b, #a1a1aa);
+  --color-ink-faint: light-dark(#71717a, #71717a);
+  --color-line: light-dark(#e4e4e7, #27272a);
+  --color-line-strong: light-dark(#d4d4d8, #3f3f46);
 
-  /* Accent — one flat violet (shared with the SpecViewer stage). Pulled back from the old
-     #4f46e5 / #7c3aed pair, which sat near full saturation and, paired with a fuchsia
-     gradient, read as decoration rather than as "this is the thing to press". Both fills
-     keep white button text above 4.5:1. */
-  --color-accent: light-dark(#5b4ccc, #6655d8);
-  --color-accent-strong: light-dark(#4c3eb6, #5847c4);
-  --color-accent-text: light-dark(#5141c2, #b3a8f5);
-  --color-accent-soft: light-dark(#efedfb, rgba(124, 108, 232, 0.16));
+  /* Accent — one emerald. Dark: the bright #10b981 fill with near-black text on it (white on it
+     is 2.5:1). Light: the deeper #047857, which keeps white text at 5.5:1 -- #059669 would only
+     reach 3.8:1. Text sitting ON the fill always uses --color-on-accent, never white. */
+  --color-accent: light-dark(#047857, #10b981);
+  --color-accent-strong: light-dark(#065f46, #34d399);
+  --color-accent-text: light-dark(#047857, #34d399);
+  --color-accent-soft: light-dark(#ecfdf5, rgba(16, 185, 129, 0.12));
+  --color-on-accent: light-dark(#ffffff, #022c22);
 
   /* Status — soft fill + readable text pairs, never used as accents. */
-  --color-positive-text: light-dark(#047857, #4ade80);
-  --color-positive-soft: light-dark(#ecfdf5, rgba(16, 185, 129, 0.14));
+  /* Positive is sky, not green: an emerald "approved" would read as the accent. Tags in this
+     tone also carry a ✓ so the state never rests on hue alone. */
+  --color-positive-text: light-dark(#0369a1, #38bdf8);
+  --color-positive-soft: light-dark(#f0f9ff, rgba(56, 189, 248, 0.14));
   --color-warning-text: light-dark(#b45309, #fbbf24);
   --color-warning-soft: light-dark(#fffbeb, rgba(245, 158, 11, 0.14));
   --color-danger-text: light-dark(#dc2626, #fb7185);
@@ -78,7 +72,7 @@
      branches run darker and more saturated because the same overlay that reads clearly
      over a dark canvas washes out over a white one. */
   --color-bbox-active: light-dark(#c026d3, #e879f9);
-  --color-bbox-anchored: light-dark(#059669, #34d399);
+  --color-bbox-anchored: light-dark(#0284c7, #38bdf8);
   --color-bbox-pending: light-dark(#d97706, #fbbf24);
 
   /* Design history compare (spec §4): added green, removed red (drawn dashed), text or type
@@ -95,6 +89,10 @@
      look lit up, and it stopped meaning anything. */
   --shadow-pop: 0 0 0 1px light-dark(rgba(17, 17, 26, 0.08), rgba(255, 255, 255, 0.06)),
     0 12px 32px -12px light-dark(rgba(17, 17, 26, 0.22), rgba(0, 0, 0, 0.6));
+
+  /* The one place the accent glows: the primary action and progress. In dark it is a halo;
+     on a light page a halo reads as a smudge, so the light side is a soft tinted drop instead. */
+  --shadow-glow: light-dark(0 6px 16px -8px rgba(4, 120, 87, 0.5), 0 0 18px -4px rgba(16, 185, 129, 0.65));
 }
 
 @layer base {
@@ -170,7 +168,7 @@
     @apply gap-1 rounded px-2 py-1 text-xs;
   }
   .btn-primary {
-    @apply bg-accent text-white hover:bg-accent-strong;
+    @apply bg-accent text-on-accent hover:bg-accent-strong hover:shadow-glow;
   }
   .btn-outline {
     @apply border border-line-strong bg-surface text-ink hover:bg-surface-2;

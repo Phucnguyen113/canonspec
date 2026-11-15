@@ -338,7 +338,7 @@ function ProjectMark({ name, active }: { name: string; active: boolean }) {
     <span
       aria-hidden
       className={`grid h-5 w-5 shrink-0 place-items-center rounded text-[11px] leading-none font-semibold uppercase ${
-        active ? 'bg-accent text-white' : 'bg-surface-2 text-ink-muted group-hover:text-ink'
+        active ? 'bg-accent text-on-accent' : 'bg-surface-2 text-ink-muted group-hover:text-ink'
       }`}
     >
       {name.trim().slice(0, 1) || '·'}

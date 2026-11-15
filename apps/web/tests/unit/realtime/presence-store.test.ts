@@ -84,7 +84,7 @@ describe('userColor', () => {
     expect(new Set(USER_COLORS).size).toBe(12);
     for (const c of USER_COLORS) {
       expect(ratio(c, '#ffffff'), c).toBeGreaterThanOrEqual(3);
-      expect(ratio(c, '#131320'), c).toBeGreaterThanOrEqual(3);
+      expect(ratio(c, '#111114'), c).toBeGreaterThanOrEqual(3);
     }
   });
 });

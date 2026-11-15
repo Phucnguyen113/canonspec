@@ -29,27 +29,24 @@ Three states, and "system" is a real one rather than a synonym for whichever bra
 
 | Token | Role | Light value | Dark value |
 | --- | --- | --- | --- |
-| `canvas` / `surface` / `surface-2` | page background / cards & popovers / hover fills | `#f7f7f8` / `#ffffff` / `#f1f1f4` | `#0a0a0f` / `#131320` / `#1e1e30` |
-| `ink` / `ink-muted` / `ink-faint` | primary / secondary / tertiary text | `#1b1b22` / `#6d6d7b` / `#7c7c8a` | `#ecebf5` / `#a5a2bd` / `#6e6b88` |
-| `line` / `line-strong` | hairline borders / input & control borders | `#e6e6ec` / `#d2d2dc` | `#242438` / `#383852` |
-| `accent`, `accent-strong`, `accent-text`, `accent-soft` | the one accent (violet — shared with the SpecViewer engine); fill / hover fill / text on canvas / selected-state background. The SpecViewer callout connector is the single documented exception, see below | `#5b4ccc` / `#4c3eb6` / `#5141c2` / `#efedfb` | `#6655d8` / `#5847c4` / `#b3a8f5` / `rgba(124,108,232,.16)` |
-| `positive-*`, `warning-*`, `danger-*` | status pairs (`-soft` background + `-text` foreground), never used as accents | `#047857` / `#b45309` / `#dc2626` | `#4ade80` / `#fbbf24` / `#fb7185` |
+| `canvas` / `surface` / `surface-2` | page background / cards & popovers / hover fills | `#fafafa` / `#ffffff` / `#f4f4f5` | `#09090b` / `#111114` / `#18181b` |
+| `ink` / `ink-muted` / `ink-faint` | primary / secondary / tertiary text | `#18181b` / `#52525b` / `#71717a` | `#f4f4f5` / `#a1a1aa` / `#71717a` |
+| `line` / `line-strong` | hairline borders / input & control borders | `#e4e4e7` / `#d4d4d8` | `#27272a` / `#3f3f46` |
+| `accent`, `accent-strong`, `accent-text`, `accent-soft` | the one accent (emerald — shared with the SpecViewer engine); fill / hover fill / text on canvas / selected-state background | `#047857` / `#065f46` / `#047857` / `#ecfdf5` | `#10b981` / `#34d399` / `#34d399` / `rgba(16,185,129,.12)` |
+| `on-accent` | text and icons sitting on an `accent` fill | `#ffffff` | `#022c22` |
+| `positive-*`, `warning-*`, `danger-*` | status pairs (`-soft` background + `-text` foreground), never used as accents. Positive is **sky**, not green, so "approved" never reads as the accent; `.tag-positive` also carries a ✓ | `#0369a1` / `#b45309` / `#dc2626` | `#38bdf8` / `#fbbf24` / `#fb7185` |
 | `scrim` | modal backdrop | `rgba(27,27,34,.32)` | `rgba(0,0,0,.5)` |
-| `bbox-active` / `bbox-anchored` / `bbox-pending` | authoring-canvas bbox overlays | `#c026d3` / `#059669` / `#d97706` | `#e879f9` / `#34d399` / `#fbbf24` |
+| `bbox-active` / `bbox-anchored` / `bbox-pending` | authoring-canvas bbox overlays | `#c026d3` / `#0284c7` / `#d97706` | `#e879f9` / `#38bdf8` / `#fbbf24` |
 
-In dark, `ink-muted` and `ink-faint` run one step brighter than they need to on a laptop. Meeting-room projectors crush the dark end of the range, and secondary text at the "correct" value disappears entirely on one; legibility on the projector wins over refinement on the screen.
-
-Measured contrast on the canvas: `ink` 16.0 light / 15.6 dark, `ink-muted` 4.76 / 8.0, `ink-faint` 3.84 / 3.88. `ink-faint` sits below AA 4.5 in **both** schemes by design — it is the third tier (screen IDs, inactive language percentages) and has to stay visibly quieter than `ink-muted`. Its light value was `#9c9ca8` while the app was dark-only, which measured 2.54 and was under even the 3:1 large-text floor; nothing caught it because it had never been rendered. It was raised to `#7c7c8a` to match the dark branch, not to a clean 4.5, so that the app has the same number of type tiers in both themes.
+Measured contrast on the canvas: `ink` 17.0 light / 18.1 dark, `ink-muted` 7.4 / 7.8, `ink-faint` 4.6 / 4.1. `ink-faint` is the third tier (screen IDs, inactive language percentages) and has to stay visibly quieter than `ink-muted`, so the app has the same three tiers in both themes. `apps/web/tests/unit/design-tokens.test.ts` measures every floor in this section — change a value and the test tells you which pair broke.
 
 The **bbox overlays** are the one place a hue outside the accent is allowed in the app (the viewer's callout connector is the other, below). They sit on a Figma screenshot whose colours the app neither controls nor knows, so they have to stay legible over anything; the light branches run darker and more saturated because an overlay tuned for a dark canvas washes out over a white one. The badge chip on each bbox (`bg-black/70` + white text) is the single element in the app that does **not** theme, for the same reason: a themed chip would follow the page instead of the thing it labels.
 
-**There is no brand gradient.** `--gradient-brand` (violet → fuchsia) used to fill `.btn-primary`, with an accent glow under it and two drifting glow orbs behind the sign-in hero. Together they read as "student project": a gradient on every primary button, a halo under every popover, and colour spent on decoration rather than on "this is the thing to press". The accent is now one flat violet, desaturated from the old near-full-saturation pair, and nothing in the app draws a gradient (the viewer's callout connector, below, is a line, not a surface). Headings stay plain `ink`; weight and scale carry hierarchy.
+**One flat emerald, and it glows in one place.** The direction (2026-11, modelled on pestphp.com) is a zinc page with a single emerald accent. Nothing draws a gradient surface. `--shadow-glow` is a halo in dark and a soft tinted drop in light; it belongs to the primary action on hover, the active Curate | View tab and the progress fill — spent anywhere else it stops meaning "this is the thing to press". Headings stay plain `ink`; weight and scale carry hierarchy.
 
-**Anything white text sits on must clear 4.5:1.** White on `accent` measures 6.27:1 light / 5.45:1 dark, and on `accent-strong` (hover) 7.86 / 6.75. Lighter violets look fine at a glance and fail: white on violet-500 `#8b5cf6` is 4.23:1. `accent-text` (`#b3a8f5`) is the opposite direction — light violet *on* the dark canvas — and is not bound by this. `apps/web/src/lib/export/__tests__/stage-navigation.test.ts` enforces the rule on the viewer's filled tour button; it is the reason the regression was caught rather than shipped.
+**Text on the accent fill uses `on-accent`, never white.** The dark accent is a bright `#10b981`, and white on it measures 2.54:1; `on-accent` (`#022c22`) measures 5.97 on it and 7.88 on the hover fill. The light accent is the deeper `#047857` so that white clears 5.48 (`#059669` would only reach 3.77). `design-tokens.test.ts` also scans every component for `bg-accent` paired with `text-white`.
 
 `--shadow-pop` is for things that float over the page (popovers, dialogs, the slide-over): a hairline edge — dark on light, a faint white highlight on dark, where a black shadow on near-black renders nothing — plus a neutral low-opacity drop. It no longer carries an accent glow.
-
-Canvas annotation overlays in the authoring board (saved = `emerald-500`, selection = `fuchsia-500`) are deliberately theme-independent because they sit on top of design screenshots.
 
 ## Component classes
 
