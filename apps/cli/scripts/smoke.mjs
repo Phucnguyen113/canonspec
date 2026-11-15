@@ -18,10 +18,10 @@
 // removed at the end, pass or fail.
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const argv = process.argv.slice(2);
@@ -38,11 +38,18 @@ if (teamMode && process.platform !== 'linux') {
 }
 
 const root = mkdtempSync(join(tmpdir(), 'screen-spec-smoke-'));
-const runtime = join(root, 'runtime');
+const home = join(root, 'home');
+// Installed where the docs install it, so `init` runs as the machine-wide install: anywhere else
+// it would install itself again from npm (which the release being tested is not on yet).
+const runtime = join(home, 'runtime');
 const bin = join(runtime, 'node_modules', '.bin', 'screen-spec');
 const pkgDir = join(runtime, 'node_modules', 'screen-spec');
-const home = join(root, 'home');
-const env = { ...process.env, SCREEN_SPEC_HOME: home };
+// A HOME of its own with ~/.local/bin first on PATH: init links screen-spec and sspec there, never
+// on the PATH of the user running the smoke.
+const userHome = join(root, 'user');
+const userBin = join(userHome, '.local', 'bin');
+mkdirSync(userBin, { recursive: true });
+const env = { ...process.env, HOME: userHome, PATH: `${userBin}${delimiter}${process.env.PATH ?? ''}`, SCREEN_SPEC_HOME: home };
 const withBrowser = process.env.SCREEN_SPEC_SKIP_BROWSER !== '1';
 const MCP_TIMEOUT_MS = 120_000; // cold start: Postgres initdb ~5 s, Next ~2 s, slower on CI runners
 const RENDERER_TIMEOUT_MS = 600_000; // the Chromium download (~100 MB), or the renderer image pull
@@ -235,13 +242,18 @@ function onlyFile(dir, what) {
 async function localSmoke() {
   const home2 = join(root, 'home2');
   // The second home never needs Chromium: it only has to start and list the restored project.
-  const env2 = { ...process.env, SCREEN_SPEC_HOME: home2, SCREEN_SPEC_SKIP_BROWSER: '1' };
+  const env2 = { ...env, SCREEN_SPEC_HOME: home2, SCREEN_SPEC_SKIP_BROWSER: '1' };
   try {
     install();
 
     const initOut = JSON.parse(run(['init', '--json'], 'init --json'));
     expect(initOut && typeof initOut === 'object', 'init --json did not print an object');
-    pass('2 init --json');
+    expect(initOut.commands?.dir === userBin, `init linked its commands into ${initOut.commands?.dir}, not ${userBin}`);
+    for (const name of ['screen-spec', 'sspec']) {
+      const to = readlinkSync(join(userBin, name));
+      expect(to === bin, `${name} links to ${to}, not ${bin}`);
+    }
+    pass('2 init --json (screen-spec and sspec linked into ~/.local/bin)');
 
     const first = await mcpSession([
       ...init,
