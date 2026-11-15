@@ -382,7 +382,12 @@ test('serve is not refused on a team server (it reconfigures one)', { skip: proc
 test('usage lists serve', () => {
   const r = run('frobnicate');
   assert.match(r.stderr, /serve --domain <name>/);
-  assert.match(r.stderr, /--behind-proxy/);
+  assert.match(r.stderr, /--behind-proxy \| --caddy/);
+  assert.match(r.stderr, /--database-url-file <path>/);
+  assert.deepEqual(parseArgs(['serve', '--database-url-file', '/x', '--caddy']), {
+    flags: { 'database-url-file': '/x', caddy: true },
+    args: ['serve'],
+  });
 });
 
 test('backup on a team server whose service is stopped says how to start it', () => {

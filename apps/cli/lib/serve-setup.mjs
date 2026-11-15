@@ -31,8 +31,14 @@ const PORTS_IN_USE =
   'Ports 80/443 are in use (another web server, e.g. nginx). Stop it, or run again with --behind-proxy to keep it in front of Screen-spec.';
 const SECRET_FILE_ONLY = 'Pass --github-client-secret-file <path>: the client secret is never accepted on the command line.';
 
+const BOTH_PROXIES = 'Pass either --caddy or --behind-proxy, not both.';
+const BOTH_DATABASE_URLS = 'Pass either --database-url or --database-url-file, not both.';
+const DATABASE_URL_IN_ARGV =
+  'The database password in --database-url is visible to other users of this machine while setup runs; --database-url-file avoids that.';
+
 const SERVE_FLAGS = new Set([
-  'domain', 'behind-proxy', 'admin', 'github-client-id', 'github-client-secret-file', 'database-url', 'port',
+  'domain', 'behind-proxy', 'caddy', 'admin', 'github-client-id', 'github-client-secret-file', 'database-url',
+  'database-url-file', 'port',
 ]);
 
 /** Refuses what `serve` does not take. A flag is named without anything after its `=`, and a
@@ -101,6 +107,15 @@ export async function waitForHealth({
   }
 }
 
+/** One check of the front port on loopback (with `Host: <domain>`): whether it reports `version`. */
+export async function isLoopbackHealthy({ team, version, timeoutMs = 5000 }) {
+  try {
+    return (await loopbackHealth(team.port, team.domain, timeoutMs))?.version === version;
+  } catch {
+    return false;
+  }
+}
+
 // Opens the --database-url database and runs SELECT 1, giving up after 5 s.
 async function connectDatabase(url) {
   const { default: pg } = await import('pg');
@@ -154,8 +169,8 @@ function parsePort(flag, fallback) {
  * Sets this machine up as the team server and returns the exit code: 0 once it answers, 1 when it
  * did not within 3 minutes (the service stays installed), or the code of the copy under
  * <home>/runtime when this one installed and ran it. Refusals throw one sentence.
- * `run` is spawnSync's shape; `arch`, `fromRuntime`, `lookup`, `checkDatabase`, `stopLocalServer`
- * and `print` are for tests.
+ * `run` is spawnSync's shape; `arch`, `fromRuntime`, `lookup`, `checkDatabase`, `stopLocalServer`,
+ * `loopbackHealthy` and `print` are for tests.
  */
 export async function runServeSetup({
   paths,
@@ -175,13 +190,45 @@ export async function runServeSetup({
   checkDatabase = connectDatabase,
   fromRuntime = installedUnder(paths.runtime),
   stopLocalServer = stopServer,
+  loopbackHealthy = isLoopbackHealthy,
   print = console.log,
 }) {
+  // Preflight: everything that can refuse without side effects, before even the self-install,
+  // so `npx screen-spec serve` on a machine that cannot take it never runs npm. The copy under
+  // runtime/ repeats it.
   // 1. Linux with systemd, as a normal user, at paths a unit can hold.
   if (platform !== 'linux' || !ok(run('systemctl', ['--version'], QUIET))) throw new Error(LINUX_ONLY);
   if (uid === 0) throw new Error(NOT_ROOT);
   const entry = join(paths.runtime, 'node_modules', 'screen-spec', 'bin', 'screen-spec.mjs');
   checkUnitPaths({ user: userName, home: paths.home, nodePath, entry });
+
+  // 3. A team.json from an earlier run gives the defaults.
+  const existing = readTeamConfig(paths);
+  const domainFlag = flags.domain !== undefined ? normalizeDomain(flags.domain) : undefined;
+  const port = parsePort(flags.port, existing?.port ?? DEFAULT_PORT);
+
+  // 5. Who terminates HTTPS: Caddy (needs 80/443) or the operator's own proxy; a rerun keeps the
+  // earlier choice unless a flag changes it.
+  if (flags.caddy && flags['behind-proxy']) throw new Error(BOTH_PROXIES);
+  if (flags['database-url'] !== undefined && flags['database-url-file'] !== undefined) throw new Error(BOTH_DATABASE_URLS);
+  const proxy = flags['behind-proxy'] ? 'external' : flags.caddy ? 'caddy' : (existing?.proxy ?? 'caddy');
+  if (proxy === 'caddy') {
+    try {
+      caddyAssetUrl(platform, arch);
+    } catch {
+      throw new Error(
+        `Caddy is downloaded for x64 and arm64 only; on this ${arch} machine run again with --behind-proxy and put your own nginx in front.`,
+      );
+    }
+    const ss = run('ss', ['-Hltn', '( sport = :80 or sport = :443 )'], QUIET);
+    if (!ok(ss)) {
+      print('Could not run ss (from iproute2), so ports 80/443 were not checked.');
+    } else if (String(ss.stdout ?? '').trim()) {
+      // A rerun on a running Caddy server finds its own Caddy there.
+      const ours = existing?.proxy === 'caddy' && ok(run('systemctl', ['is-active', '--quiet', SERVICE], QUIET));
+      if (!ours) throw new Error(PORTS_IN_USE);
+    }
+  }
 
   // 2. The unit must not point into an npx cache: install into <home>/runtime and run from there.
   if (!fromRuntime) {
@@ -200,18 +247,16 @@ export async function runServeSetup({
     return child.status ?? 1;
   }
 
-  // 3. A team.json from an earlier run gives the defaults.
-  const existing = readTeamConfig(paths);
-
   // 4. Domain.
-  const domain = normalizeDomain(
-    await value(prompt, {
-      flag: flags.domain,
-      question: 'Domain your team will open (like spec.example.com)',
-      defaultValue: existing?.domain,
-      missing: 'Pass --domain <name>, like --domain spec.example.com.',
-    }),
-  );
+  const domain =
+    domainFlag ??
+    normalizeDomain(
+      await value(prompt, {
+        question: 'Domain your team will open (like spec.example.com)',
+        defaultValue: existing?.domain,
+        missing: 'Pass --domain <name>, like --domain spec.example.com.',
+      }),
+    );
   let addresses = [];
   try {
     addresses = [...new Set((await lookup(domain, { all: true })).map((a) => a.address))];
@@ -220,27 +265,6 @@ export async function runServeSetup({
     print(`${domain} resolves to ${addresses.join(', ')}; that should be this server's public address.`);
   } else {
     print(`${domain} does not resolve yet; HTTPS starts working once its DNS points at this server.`);
-  }
-
-  // 5. Who terminates HTTPS: Caddy (needs 80/443) or the operator's own proxy.
-  const proxy = flags['behind-proxy'] ? 'external' : 'caddy';
-  const port = parsePort(flags.port, existing?.port ?? DEFAULT_PORT);
-  if (proxy === 'caddy') {
-    try {
-      caddyAssetUrl(platform, arch);
-    } catch {
-      throw new Error(
-        `Caddy is downloaded for x64 and arm64 only; on this ${arch} machine run again with --behind-proxy and put your own nginx in front.`,
-      );
-    }
-    const ss = run('ss', ['-Hltn', '( sport = :80 or sport = :443 )'], QUIET);
-    if (!ok(ss)) {
-      print('Could not run ss (from iproute2), so ports 80/443 were not checked.');
-    } else if (String(ss.stdout ?? '').trim()) {
-      // A rerun on a running Caddy server finds its own Caddy there.
-      const ours = existing?.proxy === 'caddy' && ok(run('systemctl', ['is-active', '--quiet', SERVICE], QUIET));
-      if (!ours) throw new Error(PORTS_IN_USE);
-    }
   }
 
   // 6. GitHub sign-in.
@@ -262,10 +286,13 @@ export async function runServeSetup({
     try {
       text = readFileSync(secretFile, 'utf8');
     } catch (err) {
-      throw new Error(`Cannot read the --github-client-secret-file ${secretFile} (${err.code ?? err.message}); check the path and run again.`);
+      // Never the path itself: it may be the secret, typed where the path belongs.
+      throw new Error(`Cannot read the file given to --github-client-secret-file (${err.code ?? 'unreadable'}).`);
     }
     githubClientSecret = text.trim();
-    if (!githubClientSecret) throw new Error(`${secretFile} is empty; put the GitHub OAuth App client secret in it and run again.`);
+    if (!githubClientSecret) {
+      throw new Error('The file given to --github-client-secret-file is empty; put the GitHub OAuth App client secret in it and run again.');
+    }
   } else if (prompt.isTTY) {
     const question = existing
       ? 'GitHub OAuth App client secret (hidden; Enter keeps the current one)'
@@ -294,15 +321,26 @@ export async function runServeSetup({
   }
 
   // 7. An outside database must answer before anything is written.
-  const databaseUrl = flags['database-url'] ?? existing?.databaseUrl;
-  if (databaseUrl !== undefined) {
-    let protocol = null;
+  let databaseUrl = flags['database-url'] ?? existing?.databaseUrl;
+  let source = '--database-url';
+  if (flags['database-url-file'] !== undefined) {
+    source = '--database-url-file';
     try {
-      protocol = new URL(databaseUrl).protocol;
-    } catch {}
-    if (protocol !== 'postgres:' && protocol !== 'postgresql:') {
-      throw new Error('--database-url must be a postgres:// or postgresql:// URL.');
+      databaseUrl = readFileSync(flags['database-url-file'], 'utf8').trim();
+    } catch (err) {
+      throw new Error(`Cannot read the file given to --database-url-file (${err.code ?? 'unreadable'}).`);
     }
+    if (!databaseUrl) throw new Error('The file given to --database-url-file is empty; put the database URL in it and run again.');
+  }
+  if (databaseUrl !== undefined) {
+    let parsed = null;
+    try {
+      parsed = new URL(databaseUrl);
+    } catch {}
+    if (parsed?.protocol !== 'postgres:' && parsed?.protocol !== 'postgresql:') {
+      throw new Error(`${source} must be a postgres:// or postgresql:// URL.`);
+    }
+    if (flags['database-url'] !== undefined && parsed.password) print(DATABASE_URL_IN_ARGV);
     try {
       await checkDatabase(databaseUrl);
     } catch (err) {
@@ -341,13 +379,22 @@ export async function runServeSetup({
       : `Waiting for the server on ${where} to answer (up to 3 minutes)...`,
   );
   if (!(await waitHealthy({ team, version, fetchImpl }))) {
-    print(`The server did not answer at ${where} within 3 minutes. The service stays installed and keeps trying. To see why:`);
-    print('  screen-spec logs');
-    print(`  journalctl -u ${SERVICE} -n 50`);
-    if (proxy === 'caddy' && !addresses.length) {
-      print(`${domain} does not resolve yet: HTTPS starts once its DNS points at this server, and the service keeps retrying.`);
+    // Caddy's HTTPS may be unreachable from this server itself (no hairpin NAT, say) while the
+    // team reaches it fine: the server answering on loopback counts as running.
+    if (proxy === 'caddy' && (await loopbackHealthy({ team, version }))) {
+      print(
+        `Screen-spec is running, but ${url} did not answer from this server itself (DNS, firewall, or a network that blocks this). ` +
+          'Open it from your own computer to check.',
+      );
+    } else {
+      print(`The server did not answer at ${where} within 3 minutes. The service stays installed and keeps trying. To see why:`);
+      print('  screen-spec logs');
+      print(`  journalctl -u ${SERVICE} -n 50`);
+      if (proxy === 'caddy' && !addresses.length) {
+        print(`${domain} does not resolve yet: HTTPS starts once its DNS points at this server, and the service keeps retrying.`);
+      }
+      return 1;
     }
-    return 1;
   }
 
   // 11. What to do next.

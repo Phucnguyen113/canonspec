@@ -9,7 +9,7 @@ import { homePaths } from '../lib/paths.mjs';
 import { createPrompt } from '../lib/prompt.mjs';
 import { CADDY_VERSION } from '../lib/caddy.mjs';
 import { ensureSecrets } from '../lib/launcher.mjs';
-import { checkServeFlags, runServeSetup, waitForHealth } from '../lib/serve-setup.mjs';
+import { checkServeFlags, isLoopbackHealthy, runServeSetup, waitForHealth } from '../lib/serve-setup.mjs';
 import { writeTeamConfig } from '../lib/team-config.mjs';
 
 const SECRET = 'gh-secret-0123456789abcdef';
@@ -97,6 +97,7 @@ function setup({ flags = {}, run, prompt, home, ...rest } = {}) {
       return true;
     },
     stopLocalServer: async () => false,
+    loopbackHealthy: async () => false,
     print: (line = '') => out.push(...String(line).split('\n')),
     ...rest,
   };
@@ -478,7 +479,7 @@ test('checkServeFlags refuses the secret as a flag without echoing it, and unkno
   assert.throws(() => checkServeFlags({ frob: true }, []), /--frob/);
   assert.throws(() => checkServeFlags({ 'frob=xyz': true }, []), (err) => !err.message.includes('xyz'));
   assert.throws(() => checkServeFlags({ domain: 'a.example.com' }, ['extra']));
-  checkServeFlags(fullFlags({ 'behind-proxy': true, port: '3911', 'database-url': 'postgres://x/y' }), []);
+  checkServeFlags(fullFlags({ 'behind-proxy': true, caddy: true, port: '3911', 'database-url': 'postgres://x/y', 'database-url-file': '/x' }), []);
 });
 
 test('waitForHealth (external) asks the front port with Host set to the domain', async () => {
@@ -546,4 +547,166 @@ test('createPrompt: ask returns the default on an empty answer; askSecret does n
   assert.ok(!written.includes(SECRET), 'the secret is not echoed');
 
   assert.equal(createPrompt({ input: new PassThrough(), output: new PassThrough() }).isTTY, false);
+});
+
+// ---- fix round 1 ---------------------------------------------------------------------------------
+
+const externalTeam = {
+  version: 1, domain: 'spec.example.com', proxy: 'external', port: 3911, adminLogins: ['alice'],
+  githubClientId: 'Iv1.kept', githubClientSecret: 'kept-secret',
+};
+
+test('a rerun of an external server with only --admin keeps it external: no port check, no Caddy', async () => {
+  const fetched = [];
+  const s = setup({
+    flags: { admin: 'alice,bob' },
+    run: fakeRun({ ssOut: 'LISTEN 0 511 0.0.0.0:80 0.0.0.0:*\n' }),
+    fetchImpl: async (url) => {
+      fetched.push(url);
+      throw new Error('no network in tests');
+    },
+  });
+  writeTeamConfig(s.paths, externalTeam);
+  assert.equal(await runServeSetup(s.options), 0);
+  const team = JSON.parse(readFileSync(s.paths.teamFile, 'utf8'));
+  assert.equal(team.proxy, 'external');
+  assert.deepEqual(team.adminLogins, ['alice', 'bob']);
+  assert.equal(s.calls.some((c) => c.cmd === 'ss'), false);
+  assert.equal(fetched.length, 0);
+  assert.equal(existsSync(s.paths.bin), false);
+});
+
+test('--caddy switches an external server to Caddy', async () => {
+  const s = setup({ flags: { caddy: true } });
+  withCaddy(s.paths);
+  writeTeamConfig(s.paths, externalTeam);
+  assert.equal(await runServeSetup(s.options), 0);
+  assert.equal(JSON.parse(readFileSync(s.paths.teamFile, 'utf8')).proxy, 'caddy');
+  assert.ok(s.calls.some((c) => c.cmd === 'ss'));
+});
+
+test('--caddy and --behind-proxy together are refused', async () => {
+  const s = setup({ flags: fullFlags({ caddy: true, 'behind-proxy': true }) });
+  await assert.rejects(runServeSetup(s.options), { message: 'Pass either --caddy or --behind-proxy, not both.' });
+  assertNothingWritten(s);
+});
+
+test('not under runtime: ports in use are refused before npm runs', async () => {
+  const s = setup({ flags: fullFlags(), run: fakeRun({ ssOut: 'LISTEN 0 511 0.0.0.0:443 0.0.0.0:*\n' }) });
+  delete s.options.fromRuntime;
+  await assert.rejects(runServeSetup(s.options), { message: /^Ports 80\/443 are in use/ });
+  assert.equal(s.calls.some((c) => c.cmd === 'npm'), false);
+  assertNothingWritten(s);
+});
+
+test('not under runtime: a bad --port or --domain is refused before npm runs', async () => {
+  for (const flags of [{ port: 'x' }, { domain: '10.0.0.1' }]) {
+    const s = setup({ flags: fullFlags(flags) });
+    delete s.options.fromRuntime;
+    await assert.rejects(runServeSetup(s.options));
+    assert.equal(s.calls.some((c) => c.cmd === 'npm'), false, JSON.stringify(flags));
+  }
+});
+
+test('an unreadable --github-client-secret-file is refused without printing its path', async () => {
+  const s = setup({ flags: fullFlags({ 'github-client-secret-file': SECRET }) });
+  await assert.rejects(runServeSetup(s.options), (err) => {
+    assert.equal(err.message, 'Cannot read the file given to --github-client-secret-file (ENOENT).');
+    return true;
+  });
+  for (const line of s.out) assert.ok(!line.includes(SECRET), line);
+});
+
+test('Caddy HTTPS not answering from the server itself while loopback answers counts as running', async () => {
+  const checked = [];
+  const s = setup({
+    flags: fullFlags(),
+    waitHealthy: async () => false,
+    loopbackHealthy: async (args) => {
+      checked.push(args);
+      return true;
+    },
+  });
+  withCaddy(s.paths);
+  assert.equal(await runServeSetup(s.options), 0);
+  assert.equal(checked[0].team.domain, 'spec.example.com');
+  assert.equal(checked[0].version, VERSION);
+  assert.ok(
+    s.out.includes(
+      'Screen-spec is running, but https://spec.example.com did not answer from this server itself ' +
+        '(DNS, firewall, or a network that blocks this). Open it from your own computer to check.',
+    ),
+    s.out.join('\n'),
+  );
+  assert.equal(s.out.some((l) => l.includes('journalctl')), false);
+});
+
+test('Caddy HTTPS and loopback both silent: the timeout hints and exit 1', async () => {
+  const s = setup({ flags: fullFlags(), waitHealthy: async () => false, loopbackHealthy: async () => false });
+  withCaddy(s.paths);
+  assert.equal(await runServeSetup(s.options), 1);
+  assert.ok(s.out.some((l) => l.includes('journalctl -u screen-spec -n 50')));
+  assert.equal(s.out.some((l) => l.startsWith('Screen-spec is running')), false);
+});
+
+test('isLoopbackHealthy asks the front port once with Host set to the domain', async () => {
+  const hosts = [];
+  const server = http.createServer((req, res) => {
+    hosts.push(req.headers.host);
+    res.end(JSON.stringify({ version: VERSION }));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const team = { domain: 'spec.example.com', port: server.address().port };
+    assert.equal(await isLoopbackHealthy({ team, version: VERSION }), true);
+    assert.equal(await isLoopbackHealthy({ team, version: '0.0.1' }), false);
+    assert.deepEqual(hosts, ['spec.example.com', 'spec.example.com']);
+  } finally {
+    server.close();
+  }
+  assert.equal(await isLoopbackHealthy({ team: { domain: 'x.example.com', port: 1 }, version: VERSION, timeoutMs: 500 }), false);
+});
+
+const WARNING =
+  'The database password in --database-url is visible to other users of this machine while setup runs; --database-url-file avoids that.';
+
+test('--database-url with a password prints the argv warning; without one it does not', async () => {
+  for (const [url, warned] of [
+    ['postgres://app:pw@db.internal:5432/spec', true],
+    ['postgres://app@db.internal:5432/spec', false],
+  ]) {
+    const s = setup({ flags: fullFlags({ 'database-url': url }), checkDatabase: async () => {} });
+    withCaddy(s.paths);
+    assert.equal(await runServeSetup(s.options), 0);
+    assert.equal(s.out.includes(WARNING), warned, url);
+  }
+});
+
+test('--database-url-file is read, trimmed, checked and saved, with no warning', async () => {
+  const url = 'postgresql://app:pw@db.internal:5432/spec';
+  const file = join(tempDir('ss-db-'), 'url');
+  writeFileSync(file, `${url}\n`, { mode: 0o600 });
+  const checked = [];
+  const s = setup({ flags: fullFlags({ 'database-url-file': file }), checkDatabase: async (u) => checked.push(u) });
+  withCaddy(s.paths);
+  assert.equal(await runServeSetup(s.options), 0);
+  assert.deepEqual(checked, [url]);
+  assert.equal(JSON.parse(readFileSync(s.paths.teamFile, 'utf8')).databaseUrl, url);
+  assert.equal(s.out.includes(WARNING), false);
+  for (const line of s.out) assert.ok(!line.includes('pw@'), line);
+});
+
+test('--database-url-file: a bad path, bad content or both flags stop with one sentence', async () => {
+  const notUrl = join(tempDir('ss-db-'), 'url');
+  writeFileSync(notUrl, 'mysql://x/y\n');
+  const cases = [
+    [{ 'database-url-file': '/nope/postgres://app:pw@h/db' }, 'Cannot read the file given to --database-url-file (ENOENT).'],
+    [{ 'database-url-file': notUrl }, '--database-url-file must be a postgres:// or postgresql:// URL.'],
+    [{ 'database-url-file': notUrl, 'database-url': 'postgres://h/db' }, 'Pass either --database-url or --database-url-file, not both.'],
+  ];
+  for (const [flags, message] of cases) {
+    const s = setup({ flags: fullFlags(flags), checkDatabase: async () => {} });
+    await assert.rejects(runServeSetup(s.options), { message });
+    assert.equal(existsSync(s.paths.teamFile), false);
+  }
 });

@@ -1,6 +1,6 @@
 // The screen-spec command line. Commands that only look at the server (status, stop, ui, mcp,
 // version) load nothing of the database stack; launcher.mjs is imported by `__launcher`,
-// `__serve`, `backup` and `restore` alone (through backup.mjs).
+// `__serve`, `serve` (through serve-setup.mjs), `backup` and `restore` (through backup.mjs) alone.
 //
 // A home with team.json is a team server (`screen-spec serve`), which systemd runs through the
 // hidden `__serve`: the commands that start, stop or sign in to a local server refuse there.
@@ -33,9 +33,9 @@ const USAGE = `Usage: screen-spec <command>
   project create <name> [--json]      Create a project
   upgrade                             Install the latest screen-spec
   serve --domain <name>               Set up this Linux server as the team's Screen-spec (HTTPS, systemd)
-      [--behind-proxy]                  Keep your own nginx in front instead of Caddy
+      [--behind-proxy | --caddy]        Keep your own nginx in front, or let Caddy do HTTPS (default)
       [--admin <login,...>] [--github-client-id <id>] [--github-client-secret-file <path>]
-      [--database-url <url>] [--port <n>]
+      [--database-url <url> | --database-url-file <path>] [--port <n>]
   version                             Print the version
 `;
 
@@ -298,7 +298,9 @@ const commands = {
 export class UsageError extends Error {}
 
 // Flags that take a value, as `--name value` or `--name=value`. Every other flag is a boolean.
-const VALUE_FLAGS = ['out', 'domain', 'admin', 'github-client-id', 'github-client-secret-file', 'database-url', 'port'];
+const VALUE_FLAGS = [
+  'out', 'domain', 'admin', 'github-client-id', 'github-client-secret-file', 'database-url', 'database-url-file', 'port',
+];
 
 export function parseArgs(argv) {
   const flags = {};
