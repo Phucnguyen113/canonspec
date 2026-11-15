@@ -66,8 +66,12 @@ Người dùng chọn **A**.
 
 - `routing.ts`: `defaultLocale: 'en'`. Thứ tự `locales` để `en` đứng đầu (ảnh hưởng thứ tự trong
   language switcher).
-- Prisma: `languages @default(["en"])`, `primaryLanguage @default("en")`, kèm migration chỉ đổi default
-  (không đụng hàng cũ). Mọi đường tạo project đều qua `createProjectCore`
+- Mặc định cho project mới đặt trong **`createProjectCore`** (hằng `NEW_PROJECT_SPEC_LANGUAGES = ['en']`,
+  `NEW_PROJECT_PRIMARY_SPEC_LANGUAGE = 'en'` trong `packages/shared/spec-languages.ts`), **không** đổi
+  default của cột Prisma. Lý do (phát hiện khi lập kế hoạch): fixture `createTestProject` mà ~94 file test
+  dùng tạo project thẳng bằng Prisma và dựa vào default `vi/en/ja`; đổi default DB làm vỡ hàng loạt test
+  mà không thay đổi gì cho người dùng, vì mọi đường tạo project thật đều qua `createProjectCore`
+  (`apps/web/src/lib/spec-write/projects-core.ts`)
   (`apps/web/src/lib/spec-write/projects-core.ts`): server action của form web
   (`apps/web/src/lib/actions/projects.ts`), MCP `create_project` (`write-tools.ts:621`), CLI
   `project create` (gọi tool MCP). MCP và CLI giữ mặc định DB (tiếng Anh) — đợt này chỉ phủ web app.
