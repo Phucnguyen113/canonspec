@@ -1364,6 +1364,12 @@ export function AuthoringBoard({
         if (!next.delete(it.id)) next.add(it.id);
         return next;
       });
+    const hasCheckbox = Boolean(options.selectable && canMutate);
+    const selectRow = () => {
+      setPicker(null);
+      setAnchoringItemId(null);
+      setSelectedItemId(it.id);
+    };
     const statusTag =
       it.specScope === 'screen'
         ? { cls: 'tag-neutral', text: labels.scopeLogicTag }
@@ -1378,13 +1384,17 @@ export function AuthoringBoard({
       <li
         key={it.id}
         data-item-id={it.id}
-        className={`flex items-center gap-2 px-2 py-1.5 transition-colors duration-150 ${agentNoteOpen ? 'flex-wrap' : ''} ${
+        // Two fixed tiers at any panel width: code + name and the row's actions on the first
+        // line, every tag on the second (wrapping only within it). Before, the tags shared the
+        // name's line and wrapped wherever they ran out of room, so neighbouring rows broke at
+        // different points.
+        className={`grid ${hasCheckbox ? 'grid-cols-[auto_minmax(0,1fr)_auto]' : 'grid-cols-[minmax(0,1fr)_auto]'} items-center gap-x-2 gap-y-1 px-2 py-1.5 transition-colors duration-150 ${
           it.id === selectedItemId || it.id === anchoringItemId ? 'bg-accent-soft' : ''
         }`}
         // Someone else on this row: a hairline in their colour when selected, thicker while editing.
         style={outline ? { outline: `${outline.thick ? 2 : 1}px solid ${outline.color}`, outlineOffset: -1 } : undefined}
       >
-        {options.selectable && canMutate && (
+        {hasCheckbox && (
           <input
             type="checkbox"
             checked={selectedForScope.has(it.id)}
@@ -1395,25 +1405,51 @@ export function AuthoringBoard({
         )}
         <button
           type="button"
-          onClick={() => {
-            setPicker(null);
-            setAnchoringItemId(null);
-            setSelectedItemId(it.id);
-          }}
-          // flex-wrap: khi hết chỗ, các tag xuống dòng thay vì ép tên về 0px.
-          className="flex min-w-0 flex-1 cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 rounded-xs text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          onClick={selectRow}
+          className="flex min-w-0 cursor-pointer items-center gap-2 rounded-xs text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           <span className="w-14 shrink-0 font-mono text-xs text-ink-faint">
             {itemCodeLabel({ specScope: it.specScope, badge: it.badgeNumber, ruleNumber: it.ruleNumber })}
           </span>
-          {/* Tên là thứ người dùng dùng để nhận ra dòng: luôn giữ ít nhất 6rem, tag nhường chỗ trước. */}
-          <span
-            data-testid="board-item-name"
-            title={it.itemName[locale] || it.figmaName || it.id}
-            className="min-w-24 flex-[1_1_8rem] truncate"
-          >
+          {/* The name is what a reader recognises the row by: one line, never under 6rem. */}
+          <span data-testid="board-item-name" title={it.itemName[locale] || it.figmaName || it.id} className="min-w-24 flex-1 truncate">
             {it.itemName[locale] || it.figmaName || it.id}
           </span>
+        </button>
+        <div data-testid="item-row-actions" className="flex shrink-0 items-center gap-1">
+          {agentConfirmed && canMutate && design && (
+            <button
+              type="button"
+              disabled={scopeBusy}
+              onClick={() => void acknowledgeAgent([it.id])}
+              className="btn btn-sm btn-outline shrink-0"
+            >
+              {labels.acknowledgeButton}
+            </button>
+          )}
+          {extraActions}
+          {/* Behind the row menu and a confirmation: a red Delete on every one of 40-odd rows was
+              both the loudest thing in the list and one stray click from losing a written spec. */}
+          {canMutate && (
+            <RowMenu
+              items={[
+                {
+                  label: boardT('deleteItem'),
+                  tone: 'danger',
+                  confirm: { title: boardT('deleteItemConfirm', { name: it.itemName[locale] || it.figmaName || it.id }), confirmLabel: labels.deleteButton },
+                  onSelect: () => void handleDelete(it.id),
+                },
+              ]}
+            />
+          )}
+        </div>
+        {/* Indented to start under the name. A click on its empty space selects the row like the
+            name does (mouse convenience; keyboard users have the name button). */}
+        <div
+          data-testid="item-row-tags"
+          onClick={selectRow}
+          className={`${hasCheckbox ? 'col-start-2' : 'col-start-1'} col-end-[-1] flex min-w-0 cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 pl-16`}
+        >
           <span className="tag tag-neutral shrink-0">{it.itemType}</span>
           <span className={`tag ${statusTag.cls} shrink-0`}>{statusTag.text}</span>
           {!completeness.isWritten ? (
@@ -1428,57 +1464,36 @@ export function AuthoringBoard({
           )}
           {brokenRefCount > 0 && <span className="tag tag-danger shrink-0">{refsT('brokenTag', { count: brokenRefCount })}</span>}
           {presence.editing.length > 0 && <span className="tag tag-warning shrink-0">{editingTag(presence.editing.map(nameOf))}</span>}
+          {(agentConfirmed || keptNote) && (
+            // Its own button, not inside the name button (a button inside a button is invalid
+            // and screen readers flatten it). Clicking it never selects the row.
+            <button
+              type="button"
+              aria-expanded={agentNoteOpen}
+              data-testid={agentConfirmed ? 'agent-confirmed-tag' : 'review-note-tag'}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleAgentNote();
+              }}
+              className={`tag ${agentConfirmed ? 'tag-warning' : 'tag-neutral'} shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
+            >
+              {agentConfirmed ? labels.agentConfirmedTag : labels.reviewNoteTag}
+            </button>
+          )}
+          {it.bbox && it.designId && it.designId !== activeDesignId && (
+            <Link
+              href={`?design=${it.designId}`}
+              title={labels.anchoredElsewhereHint}
+              onClick={(e) => e.stopPropagation()}
+              className="tag tag-accent max-w-full truncate hover:underline"
+            >
+              {designLabelById.get(it.designId) ?? it.designId}
+            </Link>
+          )}
           <PresenceDots presence={presence} tone="list" someone={realtimeT('someone')} />
-        </button>
-        {(agentConfirmed || keptNote) && (
-          // A sibling of the row button, not a child: a button inside a button is invalid and
-          // screen readers flatten it. Clicking it never selects the row.
-          <button
-            type="button"
-            aria-expanded={agentNoteOpen}
-            data-testid={agentConfirmed ? 'agent-confirmed-tag' : 'review-note-tag'}
-            onClick={toggleAgentNote}
-            className={`tag ${agentConfirmed ? 'tag-warning' : 'tag-neutral'} shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
-          >
-            {agentConfirmed ? labels.agentConfirmedTag : labels.reviewNoteTag}
-          </button>
-        )}
-        {it.bbox && it.designId && it.designId !== activeDesignId && (
-          <Link
-            href={`?design=${it.designId}`}
-            title={labels.anchoredElsewhereHint}
-            className="tag tag-accent truncate hover:underline"
-          >
-            {designLabelById.get(it.designId) ?? it.designId}
-          </Link>
-        )}
-        {agentConfirmed && canMutate && design && (
-          <button
-            type="button"
-            disabled={scopeBusy}
-            onClick={() => void acknowledgeAgent([it.id])}
-            className="btn btn-sm btn-outline shrink-0"
-          >
-            {labels.acknowledgeButton}
-          </button>
-        )}
-        {extraActions}
-        {/* Behind the row menu and a confirmation: a red Delete on every one of 40-odd rows was
-            both the loudest thing in the list and one stray click from losing a written spec. */}
-        {canMutate && (
-          <RowMenu
-            items={[
-              {
-                label: boardT('deleteItem'),
-                tone: 'danger',
-                confirm: { title: boardT('deleteItemConfirm', { name: it.itemName[locale] || it.figmaName || it.id }), confirmLabel: labels.deleteButton },
-                onSelect: () => void handleDelete(it.id),
-              },
-            ]}
-          />
-        )}
+        </div>
         {agentNoteOpen && (
-          <div className="basis-full rounded-xs bg-surface-2 px-2 py-1.5 text-xs" data-testid="agent-review-note">
+          <div className="col-span-full rounded-xs bg-surface-2 px-2 py-1.5 text-xs" data-testid="agent-review-note">
             <p className="font-medium text-ink-muted">{labels.agentReviewNoteTitle}</p>
             <p className="whitespace-pre-wrap text-ink">{it.anchorReviewNote || '—'}</p>
           </div>
