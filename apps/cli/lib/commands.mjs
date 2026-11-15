@@ -145,13 +145,14 @@ const npmInstall = (args) => spawnSync('npm', args, { stdio: 'inherit' });
  * install. Locally it then stops the running server so the next start runs the new version (a
  * bridge of the old version still running in a harness session uses the newer server, see
  * ensureServer). On a team server (team.json) it restarts the systemd service and waits for the new
- * version to answer. Returns the exit code. `run` is spawnSync's shape (stdio inherited so sudo can
- * prompt); `waitHealthy({ team, oldVersion })` resolves to the version reported, or null. */
+ * version to answer; with Caddy, the new version first downloads the Caddy it pins, so the restart
+ * never waits on GitHub. Returns the exit code. `run` is spawnSync's shape (stdio inherited so sudo
+ * can prompt); `waitHealthy({ team, oldVersion })` resolves to the version reported, or null. */
 export async function runUpgrade({
   paths,
   version,
   install = npmInstall,
-  run = (cmd, args) => spawnSync(cmd, args, { stdio: 'inherit' }),
+  run = (cmd, args, opts = {}) => spawnSync(cmd, args, { stdio: 'inherit', ...opts }),
   waitHealthy,
   print = console.log,
 }) {
@@ -169,6 +170,14 @@ export async function runUpgrade({
     await stopServer(paths);
     print(`Upgraded from ${version}. The next "screen-spec start" or MCP call runs the new version.`);
     return 0;
+  }
+  if (team.proxy === 'caddy') {
+    // The installed copy's own pinned Caddy version, which may be newer than this copy's.
+    const installed = join(paths.runtime, 'node_modules', '.bin', 'screen-spec');
+    const caddy = run(installed, ['__ensure-caddy'], { env: { ...process.env, SCREEN_SPEC_HOME: paths.home } });
+    if (caddy.error || caddy.status !== 0) {
+      throw new Error(`Getting Caddy for the new version failed (${caddy.status ?? caddy.error?.message}); the server was left running, not restarted: run upgrade again once github.com is reachable`);
+    }
   }
   const restart = run('sudo', ['systemctl', 'restart', 'screen-spec-team']);
   if (restart.error || restart.status !== 0) {
@@ -309,6 +318,13 @@ const commands = {
       process.stderr.write(`screen-spec: ${err?.message ?? err}\n`);
       process.exitCode = 1;
     }
+  },
+
+  // Downloads the Caddy this version pins (if missing); `upgrade` runs it from the newly installed
+  // copy before restarting the service.
+  async ['__ensure-caddy']({ paths }) {
+    const { ensureCaddy } = await import('./caddy.mjs');
+    await ensureCaddy(paths);
   },
 
   // The team server, as the systemd unit runs it (screen-spec serve writes the unit).

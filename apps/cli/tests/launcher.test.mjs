@@ -56,7 +56,7 @@ function spawnLauncher(paths, opts = {}) {
     const { dockerResult, stubs, ...opts } = JSON.parse(process.env.LAUNCHER_TEST_OPTS);
     const paths = homePaths(process.env.SCREEN_SPEC_HOME);
     if (dockerResult) opts.docker = () => dockerResult;
-    if (stubs) Object.assign(opts, (await import(${JSON.stringify(stubsUrl)})).teamStubs(paths));
+    if (stubs) Object.assign(opts, (await import(${JSON.stringify(stubsUrl)})).teamStubs(paths, stubs === true ? {} : stubs));
     try {
       await runLauncher({ paths, ...opts });
     } catch (err) {
@@ -678,4 +678,21 @@ test('team profile: Caddy exiting stops the launcher with a failure, after the r
   assert.deepEqual(stubEvents(paths).filter((e) => e.includes(':stop')), ['caddy:stop postgres-up', 'renderer:stop postgres-up']);
   assert.equal(existsSync(join(paths.pgData, 'postmaster.pid')), false);
   assert.equal(existsSync(paths.lockFile), false);
+});
+
+test('team profile: a Caddy that cannot be set up fails the launcher, and a renderer that comes up afterwards is stopped', { skip: needsDist }, async () => {
+  const paths = tmpPaths();
+  // ensureCaddy rejects while the renderer's pull is still running; the renderer then starts a
+  // real process. Unstopped, that process would keep __serve alive and systemd would never retry.
+  const launcher = spawnLauncher(paths, { team: teamConfig(await freePort(), { proxy: 'caddy' }), stubs: { caddyFails: true } });
+  assert.equal(await exitsWithin(launcher, 60_000), 1, launcher.output());
+  assert.match(launcher.output(), /launcher failed: Downloading Caddy failed: HTTP 503/);
+  const events = stubEvents(paths);
+  assert.deepEqual(
+    events.map((e) => e.split(' ')[0]),
+    ['caddy:ensure', 'renderer:pull', 'renderer:start', 'renderer:stop'],
+    events.join('\n'),
+  );
+  assert.equal(existsSync(paths.lockFile), false);
+  assert.equal(existsSync(join(paths.pgData, 'postmaster.pid')), false);
 });

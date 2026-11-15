@@ -80,7 +80,7 @@ On a team server:
 
 - `status` and `logs` report on the service (also `journalctl -u screen-spec-team`).
 - `backup` reads the running server; `restore` needs it stopped first (`sudo systemctl stop screen-spec-team`, then `sudo systemctl start screen-spec-team` after).
-- `upgrade` installs the latest version, restarts the service with sudo and waits until the new version answers; the database is migrated on start.
+- `upgrade` installs the latest version, downloads the Caddy it pins (with Caddy in front), restarts the service with sudo and waits until the new version answers; the database is migrated on start.
 - `init`, `start`, `stop`, `ui`, `mcp` and `project` refuse: they are for a local server. Use `sudo systemctl start|stop|restart screen-spec-team`.
 
 ## Building from source (contributors)

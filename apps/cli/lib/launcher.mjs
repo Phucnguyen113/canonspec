@@ -235,7 +235,10 @@ export async function runLauncher({
     if (team) {
       startTeamRenderer({
         paths, team, version, port: rendererPort, docker, dockerRenderer,
-        stopping: () => stopReason,
+        // A failure (Caddy, say) sets no stopReason: a renderer that comes up after it, its
+        // cleanup already run, must be stopped too, or it would keep this process alive and
+        // systemd would never start the service again.
+        stopping: () => stopReason || failed,
         started: (r) => { renderer = r; },
       });
       // Caddy last: it is the door from the internet, so it opens once the app answers, and

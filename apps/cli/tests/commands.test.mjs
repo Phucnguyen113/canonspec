@@ -1,10 +1,11 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CADDY_VERSION } from '../lib/caddy.mjs';
 import { parseArgs, runUi, runUpgrade, UsageError } from '../lib/commands.mjs';
 import { homePaths } from '../lib/paths.mjs';
 import { serverStatus } from '../lib/server-control.mjs';
@@ -170,20 +171,21 @@ test('upgrade outside the machine-wide install only prints the command', async (
 });
 
 // A team home whose runtime is this checkout, so the install step is reached.
-function teamUpgrade(overrides = {}) {
+function teamUpgrade(overrides = {}, { proxy } = {}) {
   const log = [];
   const printed = [];
-  const paths = asInstalled(teamHome());
+  const runOpts = [];
+  const paths = asInstalled(teamHome({ proxy }));
   const opts = {
     paths,
     version: '0.9.0',
     install: (args) => (log.push(['npm', ...args]), { status: 0 }),
-    run: (cmd, args) => (log.push([cmd, ...args]), { status: 0 }),
+    run: (cmd, args, o) => (log.push([cmd, ...args]), runOpts.push(o), { status: 0 }),
     waitHealthy: async ({ team, oldVersion }) => (log.push(['health', team.domain, oldVersion]), '1.0.0'),
     print: (line) => printed.push(line),
     ...overrides,
   };
-  return { opts, log, printed };
+  return { opts, log, printed, runOpts };
 }
 
 test('team upgrade installs, restarts the service, waits for health, then reports', async () => {
@@ -196,6 +198,43 @@ test('team upgrade installs, restarts the service, waits for health, then report
     ['health', 'spec.example.com', '0.9.0'],
   ]);
   assert.deepEqual(printed, ['Upgraded from 0.9.0 to 1.0.0; the server restarted and migrated its database.']);
+});
+
+test('team upgrade with Caddy gets the new version\'s Caddy before the restart', async () => {
+  const { opts, log, runOpts } = teamUpgrade({}, { proxy: 'caddy' });
+  assert.equal(await runUpgrade(opts), 0);
+  const installed = join(opts.paths.runtime, 'node_modules', '.bin', 'screen-spec');
+  assert.deepEqual(log, [
+    ['npm', 'install', '--prefix', opts.paths.runtime, 'screen-spec@latest'],
+    [installed, '__ensure-caddy'],
+    ['sudo', 'systemctl', 'restart', 'screen-spec-team'],
+    ['health', 'spec.example.com', '0.9.0'],
+  ]);
+  assert.equal(runOpts[0].env.SCREEN_SPEC_HOME, opts.paths.home);
+});
+
+test('team upgrade: a Caddy that cannot be downloaded leaves the server running, not restarted', async () => {
+  const { opts, log } = teamUpgrade(
+    {
+      run: (cmd, args) => (log.push([cmd, ...args]), { status: cmd === 'sudo' ? 0 : 1 }),
+      waitHealthy: async () => assert.fail('must not wait'),
+    },
+    { proxy: 'caddy' },
+  );
+  await assert.rejects(runUpgrade(opts), /Caddy .*failed \(1\); the server was left running/);
+  assert.equal(log.some(([cmd]) => cmd === 'sudo'), false);
+});
+
+test('__ensure-caddy is hidden and leaves a Caddy already in place alone', () => {
+  const paths = teamHome({ proxy: 'caddy' });
+  const binary = join(paths.bin, `caddy-${CADDY_VERSION}`, 'caddy');
+  mkdirSync(dirname(binary), { recursive: true });
+  writeFileSync(binary, '#!/bin/sh\n', { mode: 0o755 });
+  const r = runIn(paths, '__ensure-caddy');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, '');
+  assert.equal(readFileSync(binary, 'utf8'), '#!/bin/sh\n');
+  assert.doesNotMatch(runIn(paths, 'help').stderr, /__ensure-caddy/);
 });
 
 test('team upgrade that finds the same version says so and exits 0', async () => {
@@ -336,13 +375,13 @@ test('backup and restore are in the usage text; restore without a file is a usag
 
 // ---- team mode (a home with team.json) -----------------------------------------------------------
 
-function teamHome() {
+function teamHome({ proxy = 'external' } = {}) {
   const paths = homePaths(mkdtempSync(join(tmpdir(), 'ss-team-')));
   ensurePrivateDirs(paths);
   writeTeamConfig(paths, {
     version: 1,
     domain: 'spec.example.com',
-    proxy: 'external',
+    proxy,
     port: 3911,
     adminLogins: ['octocat'],
     githubClientId: 'client-id',
