@@ -5,16 +5,16 @@ import { useTranslations } from 'next-intl';
 import { THEME_STORAGE_KEY } from '@/lib/init-scripts';
 
 /**
- * Three states, not two. "Light" and "Dark" are explicit choices the reader has made and
- * we must not second-guess; "System" is the absence of a choice, and it is a real state
- * rather than a synonym for whichever branch the OS currently sits on -- a reader on
- * System who crosses their OS's sunset schedule expects the app to follow them across it.
+ * Three states, not two, cycled Dark → Light → System. Dark is the default for a reader who
+ * has never touched the control (the server renders `data-theme="dark"`). "System" is a stored
+ * choice and a real state rather than a synonym for whichever branch the OS currently sits on
+ * -- a reader on System who crosses their OS's sunset schedule expects the app to follow them.
  *
  * Collapsing this to a two-way toggle would delete System permanently the first time
  * anyone touched the control, which is the usual reason apps that "support" the OS setting
  * quietly stop following it.
  */
-export const THEMES = ['system', 'light', 'dark'] as const;
+export const THEMES = ['dark', 'light', 'system'] as const;
 export type Theme = (typeof THEMES)[number];
 
 // THEME_INIT_SCRIPT runs before first paint, inlined into <head> by the locale layout. Anything
@@ -31,12 +31,10 @@ function applyTheme(theme: Theme) {
     root.dataset.theme = theme;
   }
 
+  // Every choice is stored, System included: nothing stored now means the dark default, so
+  // removing the key would send a System reader back to dark on the next load.
   try {
-    if (theme === 'system') {
-      localStorage.removeItem(THEME_STORAGE_KEY);
-    } else {
-      localStorage.setItem(THEME_STORAGE_KEY, theme);
-    }
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
   } catch {
     // Private browsing, or storage disabled by policy. The theme still applies for this
     // page view; it just will not survive a reload. Losing persistence is not a reason to
@@ -68,12 +66,12 @@ function getSnapshot(): Theme {
   return value === 'light' || value === 'dark' ? value : 'system';
 }
 
-// The server has no <html> to read and no localStorage, so it renders the no-explicit-choice
-// state. This is the value React also uses for the first client render, which is what keeps
+// The server has no localStorage, so it renders the default: dark, the same value it writes
+// onto <html>. This is the value React also uses for the first client render, which is what keeps
 // hydration consistent -- and it costs nothing visually, because which glyph is VISIBLE is
 // decided in CSS off the attribute the inline script already set, not by this value.
 function getServerSnapshot(): Theme {
-  return 'system';
+  return 'dark';
 }
 
 export function ThemeToggle() {

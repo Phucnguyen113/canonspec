@@ -71,7 +71,7 @@ export default async function LocaleLayout({ children, params }: Props) {
     // inline script below writes `data-theme` and `data-sidebar` onto <html> before React
     // hydrates, so the server's markup and the client's DOM legitimately differ by those.
     // Without it React logs a mismatch on every load for a difference we caused on purpose.
-    <html lang={locale} className={`${sans.variable} ${mono.variable}`} suppressHydrationWarning>
+    <html lang={locale} data-theme="dark" className={`${sans.variable} ${mono.variable}`} suppressHydrationWarning>
       <body>
         {/* Inside <body>, but it does NOT run here: `beforeInteractive` scripts are always
             hoisted into the initial HTML's <head> by Next regardless of where they sit in the

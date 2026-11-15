@@ -7,13 +7,17 @@ export const THEME_STORAGE_KEY = 'screen-spec-theme';
 export const SIDEBAR_STORAGE_KEY = 'screen-spec-sidebar';
 
 /**
- * Theme: absence of `data-theme` means "system" -- the CSS falls through to `color-scheme:
- * light dark`. So an unset or corrupt value writes nothing rather than guessing a side.
+ * Theme: the server renders `<html data-theme="dark">` -- dark is the default for a reader who
+ * has not chosen. This script only moves the page off dark when a different choice is stored:
+ * `'light'` sets light, `'system'` removes the attribute so the CSS falls through to
+ * `color-scheme: light dark` and follows the OS. Anything else (nothing stored, a corrupt value,
+ * storage that throws) leaves the server's dark in place.
  */
 export const THEME_INIT_SCRIPT = `
 try {
   var t = localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});
-  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+  if (t === 'light') document.documentElement.dataset.theme = 'light';
+  else if (t === 'system') delete document.documentElement.dataset.theme;
 } catch (e) {}
 `.trim();
 

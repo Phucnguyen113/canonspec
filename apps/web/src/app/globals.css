@@ -97,9 +97,10 @@
 
 @layer base {
   :root {
-    /* Follows the OS by default; `data-theme` on <html> wins when the reader has picked
-       a side. The attribute is set by the inline script in the locale layout BEFORE
-       first paint — set it any later and the page flashes the OS theme first.
+    /* The server renders `data-theme="dark"` on <html>, so a reader who has not chosen gets
+       dark from the very first byte. The inline script in the locale layout switches it to
+       `light`, or removes it for a stored "System" choice, BEFORE first paint. With no
+       attribute this `light dark` follows the OS.
        `color-scheme` (not a class) is what drives `light-dark()`, and it also themes the
        things CSS cannot reach: form controls, scrollbars, and the canvas behind an
        overscroll bounce. */
@@ -107,9 +108,9 @@
 
   }
 
-  /* The explicit override. Written as two attribute rules rather than one `:root:not(...)`
-     so that an unrecognised attribute value falls back to the OS setting instead of to
-     whichever branch happened to be written last. */
+  /* The two sides. Written as two attribute rules rather than one `:root:not(...)` so that an
+     unrecognised attribute value falls back to the OS setting instead of to whichever branch
+     happened to be written last. */
   :root[data-theme='light'] {
     color-scheme: light;
   }
@@ -121,8 +122,8 @@
      `data-theme` attribute the inline <head> script sets before first paint. Picking the
      icon in JS instead would mean the button renders one glyph on the server and corrects
      it after hydration — a visible pop in the header on every page load.
-     No `data-theme` at all means System, so the system glyph is matched with :not()
-     rather than an explicit value: the attribute is only ever written for an explicit pick.
+     No `data-theme` at all means System (the server always writes `dark`; only a stored
+     System choice removes it), so the system glyph is matched with :not().
      These live in the base layer beside the rules they depend on, and not in `@layer
      components` with the rest of the component classes, because Tailwind drops them from
      that layer — `.page-actions` and `.progress-fill` survive there but these did not, and
