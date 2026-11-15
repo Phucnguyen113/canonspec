@@ -81,6 +81,13 @@
   --color-bbox-anchored: light-dark(#059669, #34d399);
   --color-bbox-pending: light-dark(#d97706, #fbbf24);
 
+  /* Design history compare (spec §4): added green, removed red (drawn dashed), text or type
+     changed amber, moved blue. Same reasoning as the bbox overlays: they sit on screenshots. */
+  --color-diff-added: light-dark(#16a34a, #4ade80);
+  --color-diff-removed: light-dark(#dc2626, #f87171);
+  --color-diff-changed: light-dark(#d97706, #fbbf24);
+  --color-diff-moved: light-dark(#2563eb, #60a5fa);
+
   /* Elevation for things that float over the page (popovers, dialogs, the slide-over).
      A hairline carries the edge -- dark on light, a faint white highlight on dark, where a
      black shadow on a near-black canvas renders nothing -- and a neutral, low-opacity drop

@@ -41,7 +41,8 @@ export type ReviewGateLabels = Record<
   | 'errorSubmitBlocked'
   | 'errorSubmitNeedsAck'
   | 'brokenRefsWarning'
-  | 'agentConfirmedNote',
+  | 'agentConfirmedNote'
+  | 'designsChangedNote',
   string
 >;
 
@@ -235,6 +236,13 @@ export function ReviewGatePanel({
       )}
       {availableActions.includes('submit') && (brokenRefCount ?? 0) > 0 && (
         <p className="text-sm text-warning-text">{formatMessage(labels.brokenRefsWarning, { count: brokenRefCount ?? 0 })}</p>
+      )}
+
+      {/* Informational, never a block: the review banner shows the same designs to the reviewer. */}
+      {availableActions.includes('submit') && (submitReadiness?.designsChangedSinceApproval ?? 0) > 0 && (
+        <p className="text-sm text-ink-muted">
+          {formatMessage(labels.designsChangedNote, { count: submitReadiness!.designsChangedSinceApproval })}
+        </p>
       )}
 
       {(submitReadiness?.agentConfirmedAnchors ?? 0) > 0 && (

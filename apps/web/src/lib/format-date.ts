@@ -6,3 +6,8 @@
 export function formatDateTime(value: string | number | Date, locale: string): string {
   return new Date(value).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
 }
+
+/** A date without the time, in the app's locale (approval dates in design history). */
+export function formatDate(value: string | number | Date, locale: string): string {
+  return new Date(value).toLocaleDateString(locale, { dateStyle: 'medium' });
+}

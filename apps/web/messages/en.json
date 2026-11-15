@@ -495,7 +495,8 @@
     "overviewBlocked": "Write the overview and every user name in the primary language before submitting.",
     "flowBlocked": "Add at least one step and write the name, purpose and every step note in the primary language before submitting.",
     "narrativeAckLabel": "I understand and want to submit anyway",
-    "narrativeErrorBlocked": "Cannot submit yet: content is missing in the primary language."
+    "narrativeErrorBlocked": "Cannot submit yet: content is missing in the primary language.",
+    "designsChangedNote": "Designs changed since the last approval: {count}. Reviewers will see a warning with a comparison; you can still submit."
   },
   "Comments": {
     "title": "Comments",
@@ -1279,6 +1280,73 @@
       "errorRendererDisabled": "HTML designs are turned off on this server: it has no isolated renderer (Docker). Ask the person who runs the server to install Docker.",
       "errorTooLarge": "The file is too large.",
       "errorGeneric": "Something went wrong. Try again."
+    }
+  },
+  "DesignHistory": {
+    "historyButton": "History ({count})",
+    "historyTitle": "Versions of this design",
+    "version": "Version {number}",
+    "current": "Current version — history starts with the next change",
+    "currentTag": "current",
+    "approvedTag": "Approved {date}",
+    "byActor": "by {name}",
+    "compare": "Compare",
+    "compareTwo": "Compare two versions",
+    "kind": {
+      "created": "Created",
+      "replaced": "HTML replaced",
+      "resynced": "Updated from Figma",
+      "reverted": "Restored from version {from}",
+      "backfill": "Recorded from the existing design"
+    },
+    "via": {
+      "agent": "via agent",
+      "plugin": "via Figma plugin"
+    },
+    "pageTitle": "Compare design versions",
+    "backToDesigns": "Designs",
+    "fromLabel": "Older",
+    "toLabel": "Newer",
+    "modeSide": "Side by side",
+    "modeSlider": "Slider",
+    "swappedNote": "The two versions were swapped so the older one is on the left.",
+    "sameVersion": "Both sides are the same version ({number}). Pick two different versions to compare.",
+    "onlyOneVersion": "This design has only one version, so there is nothing to compare yet.",
+    "unknownRevision": "There is no version {number}. Available versions: {available}.",
+    "noRevisions": "none",
+    "uncomparable": "{count, plural, one {# element} other {# elements}} could not be compared element by element (the older design has no data-spec-id) — compare the images",
+    "changesHeading": "{count, plural, one {# change} other {# changes}}",
+    "noChanges": "No element changes.",
+    "clickHint": "Click a row to highlight it on the images.",
+    "sliderHint": "Left of the handle: version {from} · right: version {to}",
+    "sliderLabel": "Slider position",
+    "change": {
+      "added": "new",
+      "removed": "removed",
+      "textChanged": "text changed",
+      "typeChanged": "type changed {before} → {after}",
+      "moved": "moved"
+    },
+    "legend": {
+      "added": "Added",
+      "removed": "Removed",
+      "changed": "Text / type changed",
+      "moved": "Moved"
+    },
+    "banner": {
+      "changed": "Design \"{label}\" changed since the approval on {date} (version {from} → version {to})",
+      "removed": "Design \"{label}\" was deleted since the approval on {date}",
+      "added": "Design \"{label}\" is new since the approval on {date}",
+      "unrecorded": "Design \"{label}\": the version approved on {date} was not recorded (history started later) — compare not available",
+      "viewCompare": "View comparison",
+      "viewApprovedImage": "View the approved image",
+      "countAdded": "{count} added",
+      "countRemoved": "{count} removed",
+      "countTextChanged": "{count} text changed",
+      "countTypeChanged": "{count} type changed",
+      "countMoved": "{count} moved",
+      "countUncomparable": "{count} not comparable",
+      "imageOnly": "no element changes (image only)"
     }
   }
 }

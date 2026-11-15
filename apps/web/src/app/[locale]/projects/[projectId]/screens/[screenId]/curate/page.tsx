@@ -11,6 +11,7 @@ import { buildReviewGateLabels } from '@/lib/review-gate-labels';
 import { loadSubmitReadiness } from '@/lib/spec-write/submit-readiness';
 import { AuthoringBoard } from '@/components/authoring-board';
 import { ReviewGatePanel } from '@/components/review-gate-panel';
+import { DesignChangesBanner } from '@/components/design-changes-banner';
 import { itemCodeLabel, locTextOrAny, refKeysIn, type LocMap, type UiLocale } from '@screen-spec/shared';
 import { countBrokenRefsOnScreen, loadRefTargets } from '@/lib/spec-graph/load-graph';
 import { SpecRefProvider } from '@/components/spec-ref-context';
@@ -275,6 +276,11 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
           submitReadiness={submitReadiness}
           brokenRefCount={brokenRefCount}
         />
+        {screen.status === 'review' && (
+          <div className="mt-3">
+            <DesignChangesBanner projectId={projectId} screenId={screen.id} locale={locale} />
+          </div>
+        )}
       </div>
       )}
 

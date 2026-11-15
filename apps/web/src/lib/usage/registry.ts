@@ -203,6 +203,7 @@ export const PAGE_ROUTES = {
   '[locale]/projects/[projectId]/screens/[screenId]/import/page.tsx': 'screen-import-figma',
   '[locale]/projects/[projectId]/screens/[screenId]/import-excel/page.tsx': 'screen-import-excel',
   '[locale]/projects/[projectId]/screens/[screenId]/export/page.tsx': 'screen-export',
+  '[locale]/projects/[projectId]/screens/[screenId]/designs/[designId]/compare/page.tsx': 'screen-design-compare',
 } as const satisfies Record<string, string>;
 
 export const PAGE_NAMES = Object.values(PAGE_ROUTES);

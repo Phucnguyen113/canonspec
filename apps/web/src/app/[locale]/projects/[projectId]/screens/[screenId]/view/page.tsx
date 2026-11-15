@@ -10,6 +10,7 @@ import { loadSubmitReadiness } from '@/lib/spec-write/submit-readiness';
 import { countBrokenRefsOnScreen, loadProjectSpecGraph } from '@/lib/spec-graph/load-graph';
 import { ViewerMount } from '@/components/viewer-mount';
 import { ReviewGatePanel } from '@/components/review-gate-panel';
+import { DesignChangesBanner } from '@/components/design-changes-banner';
 import { refTargetPath, type UiLocale } from '@screen-spec/shared';
 import { withBasePath } from '@/lib/base-path';
 import { recordPageView } from '@/lib/usage/record';
@@ -128,6 +129,11 @@ export default async function ViewScreenPage({ params, searchParams }: Props) {
           submitReadiness={submitReadiness}
           brokenRefCount={brokenRefCount}
         />
+        {screen.status === 'review' && (
+          <div className="mt-3">
+            <DesignChangesBanner projectId={projectId} screenId={screen.id} locale={locale} />
+          </div>
+        )}
       </div>
 
       <ScreenFlowsPanel

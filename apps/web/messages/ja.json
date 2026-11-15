@@ -495,7 +495,8 @@
     "overviewBlocked": "提出する前に、概要と全利用者の名前を主言語で記入してください。",
     "flowBlocked": "提出する前に、ステップを1つ以上追加し、名前・目的・全ステップのメモを主言語で記入してください。",
     "narrativeAckLabel": "理解した上で提出します",
-    "narrativeErrorBlocked": "まだ提出できません：主言語の内容が不足しています。"
+    "narrativeErrorBlocked": "まだ提出できません：主言語の内容が不足しています。",
+    "designsChangedNote": "前回の承認以降に {count} 件のデザインが変更されています。レビュアーには比較付きの警告が表示されます。提出はできます。"
   },
   "Comments": {
     "title": "コメント",
@@ -1279,6 +1280,73 @@
       "errorRendererDisabled": "このサーバーには分離されたレンダラー（Docker）がないため、HTML デザインは無効です。サーバー管理者に Docker のインストールを依頼してください。",
       "errorTooLarge": "ファイルが大きすぎます。",
       "errorGeneric": "問題が発生しました。もう一度お試しください。"
+    }
+  },
+  "DesignHistory": {
+    "historyButton": "履歴（{count}）",
+    "historyTitle": "このデザインのバージョン",
+    "version": "バージョン {number}",
+    "current": "現在のバージョン — 履歴は次の変更から記録されます",
+    "currentTag": "現在",
+    "approvedTag": "{date} 承認",
+    "byActor": "{name}",
+    "compare": "比較",
+    "compareTwo": "2つのバージョンを比較",
+    "kind": {
+      "created": "作成",
+      "replaced": "HTML 差し替え",
+      "resynced": "Figma から更新",
+      "reverted": "バージョン {from} から復元",
+      "backfill": "既存のデザインから記録"
+    },
+    "via": {
+      "agent": "エージェント経由",
+      "plugin": "Figma プラグイン経由"
+    },
+    "pageTitle": "デザインのバージョン比較",
+    "backToDesigns": "デザイン一覧",
+    "fromLabel": "旧",
+    "toLabel": "新",
+    "modeSide": "並べて表示",
+    "modeSlider": "スライダー",
+    "swappedNote": "古いバージョンが左になるよう、2つを入れ替えました。",
+    "sameVersion": "両側が同じバージョン（{number}）です。比較するには異なるバージョンを選んでください。",
+    "onlyOneVersion": "このデザインにはバージョンが1つしかないため、まだ比較できません。",
+    "unknownRevision": "バージョン {number} はありません。存在するバージョン: {available}。",
+    "noRevisions": "なし",
+    "uncomparable": "{count} 個の要素は要素単位で比較できません（古いデザインに data-spec-id がありません）— 画像で確認してください",
+    "changesHeading": "{count} 件の変更",
+    "noChanges": "要素の変更はありません。",
+    "clickHint": "行をクリックすると画像上で強調表示します。",
+    "sliderHint": "ハンドルの左: バージョン {from}・右: バージョン {to}",
+    "sliderLabel": "スライダーの位置",
+    "change": {
+      "added": "追加",
+      "removed": "削除",
+      "textChanged": "テキスト変更",
+      "typeChanged": "種類変更 {before} → {after}",
+      "moved": "移動"
+    },
+    "legend": {
+      "added": "追加",
+      "removed": "削除",
+      "changed": "テキスト・種類の変更",
+      "moved": "移動"
+    },
+    "banner": {
+      "changed": "デザイン「{label}」は {date} の承認以降に変更されました（バージョン {from} → {to}）",
+      "removed": "デザイン「{label}」は {date} の承認以降に削除されました",
+      "added": "デザイン「{label}」は {date} の承認以降に追加されました",
+      "unrecorded": "デザイン「{label}」: {date} に承認されたバージョンは記録されていません（履歴はその後に開始）— 比較できません",
+      "viewCompare": "比較を見る",
+      "viewApprovedImage": "承認時の画像を見る",
+      "countAdded": "追加 {count}",
+      "countRemoved": "削除 {count}",
+      "countTextChanged": "テキスト変更 {count}",
+      "countTypeChanged": "種類変更 {count}",
+      "countMoved": "移動 {count}",
+      "countUncomparable": "比較不可 {count}",
+      "imageOnly": "要素の変更なし（画像のみ）"
     }
   }
 }

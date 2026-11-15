@@ -15,6 +15,8 @@ import { withBasePath } from '@/lib/base-path';
 import { formatDateTime } from '@/lib/format-date';
 import { mergeDesignRows } from '@/lib/design-row';
 import { HtmlReplacePanel, type ReplaceLabels } from '@/components/html-replace-panel';
+import { DesignHistoryList } from '@/components/design-history-list';
+import type { RevisionListEntry } from '@/lib/design-history/mcp-read';
 import { HTML_DEVICE_SCALE } from '@/lib/design-ingest/html/limits';
 
 export interface DesignRow {
@@ -81,13 +83,19 @@ function driftTotal(summary: DriftSummary): number {
 
 export function DesignManager({
   designs: initialDesigns,
+  projectId,
   screenId,
+  history,
   canMutate,
   canReplace,
   labels,
 }: {
   designs: DesignRow[];
+  projectId: string;
   screenId: string;
+  // Versions per design id, newest first (design history). Read from the prop, not merged into
+  // the row state, so a refresh after a replace shows the new version.
+  history: Record<string, RevisionListEntry[]>;
   // Reviewer role (Phase 4): hides rename/delete/move/check/resync -- the underlying actions
   // are the real gate (requireRole), this only keeps a reviewer from being offered controls
   // that would just fail server-side.
@@ -98,6 +106,7 @@ export function DesignManager({
 }) {
   const appLocale = useLocale();
   const refsT = useTranslations('SpecRefs');
+  const historyT = useTranslations('DesignHistory');
   const locale = useLocale() as UiLocale;
   const [designs, setDesigns] = useState(initialDesigns);
   // Adjust-state-on-prop-change: after an upload the page refreshes and passes new rows; merge
@@ -120,6 +129,8 @@ export function DesignManager({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   // The row whose "replace from a new HTML file" panel is open (the replace itself targets the screen).
   const [replaceOpenId, setReplaceOpenId] = useState<string | null>(null);
+  // The row whose version history is open.
+  const [historyOpenId, setHistoryOpenId] = useState<string | null>(null);
   // Which design's expanded panel (if any) is showing the drift report as a resync
   // confirmation step rather than a plain read-only "Check for updates" preview.
   const [pendingResyncId, setPendingResyncId] = useState<string | null>(null);
@@ -372,6 +383,16 @@ export function DesignManager({
                     menu. Six buttons on every row (check, update, up, down, rename, delete) made
                     the list read as a toolbar. Delete keeps its own confirm dialog, which also
                     lists the spec items that link to this design. */}
+                {history[design.id] && (
+                  <button
+                    type="button"
+                    onClick={() => setHistoryOpenId(historyOpenId === design.id ? null : design.id)}
+                    aria-expanded={historyOpenId === design.id}
+                    className="btn btn-sm btn-ghost shrink-0"
+                  >
+                    {historyT('historyButton', { count: history[design.id].length })}
+                  </button>
+                )}
                 {design.source === 'html' && (
                   // A plain link to the stored file; the route sends it as an attachment.
                   <a href={withBasePath(`/api/screens/${screenId}/designs/${design.id}/html`)} download className="btn btn-sm btn-ghost shrink-0">
@@ -408,6 +429,13 @@ export function DesignManager({
                   </div>
                 )}
               </div>
+
+              {historyOpenId === design.id && history[design.id] && (
+                <DesignHistoryList
+                  compareHref={`/projects/${projectId}/screens/${screenId}/designs/${design.id}/compare`}
+                  entries={history[design.id]}
+                />
+              )}
 
               {replaceOpenId === design.id && (
                 <HtmlReplacePanel

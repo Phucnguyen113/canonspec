@@ -495,7 +495,8 @@
     "overviewBlocked": "Cần viết nội dung tổng quan và tên mọi người dùng ở ngôn ngữ chính trước khi gửi duyệt.",
     "flowBlocked": "Cần ít nhất một bước, và tên, mục đích, ghi chú mọi bước ở ngôn ngữ chính trước khi gửi duyệt.",
     "narrativeAckLabel": "Tôi hiểu và vẫn muốn gửi duyệt",
-    "narrativeErrorBlocked": "Chưa thể gửi duyệt: nội dung còn thiếu ở ngôn ngữ chính."
+    "narrativeErrorBlocked": "Chưa thể gửi duyệt: nội dung còn thiếu ở ngôn ngữ chính.",
+    "designsChangedNote": "{count} design đã đổi so với lần duyệt trước — reviewer sẽ thấy cảnh báo kèm so sánh. Vẫn gửi duyệt được."
   },
   "Comments": {
     "title": "Bình luận",
@@ -1279,6 +1280,73 @@
       "errorRendererDisabled": "Design HTML đang tắt trên server này vì chưa có renderer cách ly (Docker). Hãy nhờ người quản lý server cài Docker.",
       "errorTooLarge": "File quá lớn.",
       "errorGeneric": "Đã xảy ra lỗi. Hãy thử lại."
+    }
+  },
+  "DesignHistory": {
+    "historyButton": "Lịch sử ({count})",
+    "historyTitle": "Các bản của design",
+    "version": "Bản {number}",
+    "current": "Bản hiện tại — lịch sử bắt đầu từ lần đổi tiếp theo",
+    "currentTag": "hiện tại",
+    "approvedTag": "Đã duyệt {date}",
+    "byActor": "bởi {name}",
+    "compare": "So sánh",
+    "compareTwo": "So sánh hai bản",
+    "kind": {
+      "created": "Tạo",
+      "replaced": "Thay HTML",
+      "resynced": "Cập nhật từ Figma",
+      "reverted": "Khôi phục từ bản {from}",
+      "backfill": "Ghi lại từ design có sẵn"
+    },
+    "via": {
+      "agent": "qua agent",
+      "plugin": "qua plugin Figma"
+    },
+    "pageTitle": "So sánh bản design",
+    "backToDesigns": "Danh sách design",
+    "fromLabel": "Bản cũ",
+    "toLabel": "Bản mới",
+    "modeSide": "Cạnh nhau",
+    "modeSlider": "Thanh trượt",
+    "swappedNote": "Đã đổi chỗ hai bản để bản cũ hơn nằm bên trái.",
+    "sameVersion": "Hai bên đang là cùng một bản ({number}). Chọn hai bản khác nhau để so sánh.",
+    "onlyOneVersion": "Design này mới có một bản, chưa có gì để so sánh.",
+    "unknownRevision": "Không có bản {number}. Các bản hiện có: {available}.",
+    "noRevisions": "chưa có",
+    "uncomparable": "{count} element không so được theo element (design cũ chưa có data-spec-id) — xem bằng ảnh",
+    "changesHeading": "{count} thay đổi",
+    "noChanges": "Không có thay đổi nào theo element.",
+    "clickHint": "Bấm một dòng để tô khung trên ảnh.",
+    "sliderHint": "Trái thanh trượt: bản {from} · phải: bản {to}",
+    "sliderLabel": "Vị trí thanh trượt",
+    "change": {
+      "added": "mới",
+      "removed": "bỏ",
+      "textChanged": "đổi chữ",
+      "typeChanged": "đổi loại {before} → {after}",
+      "moved": "dịch chuyển"
+    },
+    "legend": {
+      "added": "Thêm",
+      "removed": "Bỏ",
+      "changed": "Đổi chữ / loại",
+      "moved": "Dịch chuyển"
+    },
+    "banner": {
+      "changed": "Design \"{label}\" đã đổi từ lần duyệt {date} (bản {from} → bản {to})",
+      "removed": "Design \"{label}\" đã bị xoá từ lần duyệt {date}",
+      "added": "Design \"{label}\" mới thêm từ lần duyệt {date}",
+      "unrecorded": "Design \"{label}\": bản được duyệt ngày {date} chưa được lưu (lịch sử bắt đầu sau đó) — không so sánh được",
+      "viewCompare": "Xem so sánh",
+      "viewApprovedImage": "Xem ảnh bản đã duyệt",
+      "countAdded": "{count} thêm",
+      "countRemoved": "{count} bỏ",
+      "countTextChanged": "{count} đổi chữ",
+      "countTypeChanged": "{count} đổi loại",
+      "countMoved": "{count} dịch chuyển",
+      "countUncomparable": "{count} element không so được",
+      "imageOnly": "không đổi element nào (chỉ ảnh)"
     }
   }
 }

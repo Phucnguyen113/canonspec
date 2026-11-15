@@ -34,5 +34,6 @@ export function buildReviewGateLabels(t: Awaited<ReturnType<typeof getTranslatio
     errorSubmitNeedsAck: t('errorSubmitNeedsAck'),
     brokenRefsWarning: t.raw('brokenRefsWarning'),
     agentConfirmedNote: t.raw('agentConfirmedNote'),
+    designsChangedNote: t.raw('designsChangedNote'),
   };
 }

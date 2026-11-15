@@ -9,6 +9,7 @@ import { DesignSourceTabs } from '@/components/design-source-tabs';
 import { HtmlDesignForm } from '@/components/html-design-form';
 import { ImageDesignForm } from '@/components/image-design-form';
 import { toDesignRow } from '@/lib/design-row';
+import { listRevisionsForDesigns } from '@/lib/design-history/mcp-read';
 import { recordPageView } from '@/lib/usage/record';
 import { ProjectBreadcrumbs } from '@/components/project-breadcrumbs';
 
@@ -51,6 +52,7 @@ export default async function ImportScreenPage({ params }: Props) {
     },
   });
   const designRows = designs.map(toDesignRow);
+  const history = Object.fromEntries(await listRevisionsForDesigns(designs));
   const curateHref = `/projects/${projectId}/screens/${screenId}/curate`;
 
   const uploadErrors = {
@@ -122,7 +124,9 @@ export default async function ImportScreenPage({ params }: Props) {
       <div className="mb-8">
         <DesignManager
           designs={designRows}
+          projectId={projectId}
           screenId={screen.id}
+          history={history}
           canMutate={canMutate}
           canReplace={canMutate && screen.status !== 'approved'}
           labels={{
