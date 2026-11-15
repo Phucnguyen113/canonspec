@@ -142,9 +142,10 @@ export async function runUi({ paths, version, open, ensure = ensureServer, spawn
 
 /** `screen-spec init` and `start`: starts the local server, then links `screen-spec` and `sspec`
  * into a directory on PATH (see shortcuts.mjs; only the machine-wide install does). Prints the
- * address, plus a line when a link was made or could not be; `--json` adds the result as
- * `commands`. Never `mcp`: its stdout is the MCP stream. */
-export async function runStart({ paths, flags, version, ensure = ensureServer, link = linkCommands, print = console.log }) {
+ * address, plus a line when a link was made; `init` also says which names it left alone, or the
+ * command to run when no directory fits. `--json` adds the result as `commands`. Never `mcp`: its
+ * stdout is the MCP stream. */
+export async function runStart({ paths, flags, version, command = 'start', ensure = ensureServer, link = linkCommands, print = console.log }) {
   const { port } = await ensure(paths, { version });
   const commands = link({ paths });
   if (flags.json) {
@@ -152,7 +153,7 @@ export async function runStart({ paths, flags, version, ensure = ensureServer, l
     return;
   }
   print(`screen-spec ${version} is running at ${urlOf(port)}`);
-  for (const line of linkMessages(commands)) print(line);
+  for (const line of linkMessages(commands, { setup: command === 'init' })) print(line);
 }
 
 const npmInstall = (args) => spawnSync('npm', args, { stdio: 'inherit' });
@@ -215,7 +216,7 @@ export async function runUpgrade({
 
 const commands = {
   async init({ paths, flags, version }) {
-    await runStart({ paths, flags, version });
+    await runStart({ paths, flags, version, command: 'init' });
   },
 
   async mcp({ paths, version }) {

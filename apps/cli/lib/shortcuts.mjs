@@ -2,16 +2,22 @@
 // <runtime>/node_modules/.bin, which no shell searches; init, start and serve link both names into
 // a directory that is already on this user's PATH, so they can be typed right after setup.
 //
-// It never creates a directory, never writes outside PATH, never edits a shell profile, and never
-// replaces a file that is not one of its own links (an `npm -g` screen-spec, another tool called
-// sspec). When no directory fits, it returns a line the user can run themselves.
+// It never creates a directory, never writes outside PATH, never edits a shell profile, never runs
+// as root, and never replaces a file that is not one of this user's screen-spec links (an `npm -g`
+// screen-spec, another tool called sspec, another user's link). When no directory fits, it returns
+// a line the user can run themselves.
 import * as nodeFs from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { installedUnder } from './state.mjs';
 
 export const COMMAND_NAMES = ['screen-spec', 'sspec'];
-const OLD_RUNTIME = `${sep}.screen-spec${sep}runtime${sep}`;
+// A machine-wide install's link, whatever its SCREEN_SPEC_HOME: by the link's own text
+// (<home>/runtime/node_modules/.bin/<name>), or by the file it leads to. An `npm -g` install leads
+// to <prefix>/lib/node_modules/screen-spec/..., without the runtime directory: not ours.
+const RUNTIME_LINK = /\/runtime\/node_modules\/\.bin\/(screen-spec|sspec)$/;
+const RUNTIME_SCRIPT = /\/runtime\/node_modules\/screen-spec\/bin\/screen-spec\.mjs$/;
+const DANGLING = new Set(['ENOENT', 'ENOTDIR']);
 
 const shQuote = (text) => `'${text.replace(/'/g, `'\\''`)}'`;
 const errorText = (err) => err?.code ?? err?.message ?? String(err);
@@ -32,6 +38,10 @@ function aliasHint({ target, home, env, platform }) {
  * env.PATH, exists and is writable. Only the machine-wide install does this (`fromRuntime`, for
  * tests, stands in for that check); any other copy (npx, a checkout) touches nothing.
  *
+ * A link already there is replaced only when it is this user's (`uid`) and either dangling or a
+ * link to a machine-wide install (an older or another SCREEN_SPEC_HOME). As root (uid 0) it does
+ * nothing at all: links made by `sudo` would be root's.
+ *
  * Returns { dir, linked, skipped, hint }: the directory used (null if none), the names linked or
  * re-linked in this run, the names left alone with a plain reason, and a command for the user to
  * run when no directory fits. Never throws: a filesystem error is a `skipped` entry.
@@ -43,11 +53,12 @@ export function linkCommands({
   home = homedir(),
   platform = process.platform,
   fs = nodeFs,
+  uid = process.getuid?.(),
   fromRuntime,
 } = {}) {
   const result = { dir: null, linked: [], skipped: [], hint: null };
   try {
-    if (!(fromRuntime ?? installedUnder(paths.runtime))) return result;
+    if (uid === 0 || !(fromRuntime ?? installedUnder(paths.runtime))) return result;
     const real = (p) => {
       try {
         return fs.realpathSync(p);
@@ -79,41 +90,64 @@ export function linkCommands({
     result.dir = dir;
 
     const realTarget = real(target);
+    // What is at `link` now: 'absent', 'in-place', 'replace', or a reason to leave it alone.
+    const examine = (link) => {
+      let stat;
+      try {
+        stat = fs.lstatSync(link);
+      } catch (err) {
+        if (err.code === 'ENOENT') return 'absent';
+        throw err;
+      }
+      if (!stat.isSymbolicLink()) return `${link} is another program, not a link to this install; left as is`;
+      const pointsTo = resolve(dir, fs.readlinkSync(link));
+      let realLink = null;
+      let realError = null;
+      try {
+        realLink = fs.realpathSync(link);
+      } catch (err) {
+        realError = err;
+      }
+      if (pointsTo === target || (realLink && realLink === realTarget)) return 'in-place';
+      if (realError && !DANGLING.has(realError.code)) {
+        return `cannot see where ${link} leads (${errorText(realError)}); left as is`;
+      }
+      const ours = RUNTIME_LINK.test(pointsTo) || (realLink !== null && RUNTIME_SCRIPT.test(realLink));
+      if (realLink && !ours) return `${link} points to ${pointsTo}, not to a screen-spec install; left as is`;
+      if (stat.uid !== uid) return `${link} belongs to another user; left as is`;
+      return 'replace';
+    };
+
     for (const name of COMMAND_NAMES) {
       const link = join(dir, name);
       try {
-        let stat = null;
-        try {
-          stat = fs.lstatSync(link);
-        } catch (err) {
-          if (err.code !== 'ENOENT') throw err;
-        }
-        if (!stat) {
-          fs.symlinkSync(target, link);
-          result.linked.push(name);
-          continue;
-        }
-        if (!stat.isSymbolicLink()) {
-          result.skipped.push({ name, reason: `${link} is another program, not a link to this install; left as is` });
-          continue;
-        }
-        const pointsTo = resolve(dir, fs.readlinkSync(link));
-        const realLink = real(link);
-        if (pointsTo === target || (realLink && realLink === realTarget)) continue; // in place
-        if (realLink && !pointsTo.includes(OLD_RUNTIME)) {
-          result.skipped.push({ name, reason: `${link} points to ${pointsTo}, not to this install; left as is` });
-          continue;
-        }
-        // Dangling, or an older install's: swap in a new link in one rename.
-        const tmp = join(dir, `.${name}.${process.pid}.${Date.now()}.tmp`);
-        try {
-          fs.symlinkSync(target, tmp);
-          fs.renameSync(tmp, link);
-        } catch (err) {
+        const found = examine(link);
+        if (found === 'in-place') continue;
+        if (found === 'absent') {
           try {
-            fs.unlinkSync(tmp);
-          } catch {}
-          throw err;
+            fs.symlinkSync(target, link);
+          } catch (err) {
+            if (err.code !== 'EEXIST') throw err;
+            // Another run (another terminal, the agent) linked it first.
+            const now = examine(link);
+            if (now === 'in-place') continue;
+            throw err;
+          }
+        } else if (found === 'replace') {
+          // Dangling, or an older install's: swap in a new link in one rename.
+          const tmp = join(dir, `.${name}.${process.pid}.${Date.now()}.tmp`);
+          try {
+            fs.symlinkSync(target, tmp);
+            fs.renameSync(tmp, link);
+          } catch (err) {
+            try {
+              fs.unlinkSync(tmp);
+            } catch {}
+            throw err;
+          }
+        } else {
+          result.skipped.push({ name, reason: found });
+          continue;
         }
         result.linked.push(name);
       } catch (err) {
@@ -130,20 +164,24 @@ export function linkCommands({
   }
 }
 
-/** What to tell the user about linkCommands' result: nothing when everything was already in place. */
-export function linkMessages({ linked = [], skipped = [], hint = null } = {}) {
+/** What to tell the user about linkCommands' result: nothing when everything was already in place.
+ * Without `setup` (a plain `start`), only what was linked: skipped names and the hint are for the
+ * setup commands (init, serve), not repeated on every start. */
+export function linkMessages({ linked = [], skipped = [], hint = null } = {}, { setup = true } = {}) {
   const lines = [];
   if (linked.includes('sspec')) {
     lines.push('You can now type "sspec" (short for screen-spec) in a terminal, e.g. "sspec status".');
   } else if (linked.length) {
     lines.push('You can now type "screen-spec" in a terminal, e.g. "screen-spec status".');
   }
+  if (!setup) return lines;
   for (const { name, reason } of skipped) lines.push(`Did not add "${name}": ${reason}.`);
   if (hint) {
+    // The command comes last, alone, so copying to the end of the line copies only it.
     lines.push(
       hint.startsWith('echo ')
-        ? `To type "sspec" anywhere, run this once: ${hint}`
-        : `To type "sspec" anywhere, add this line to your shell's startup file: ${hint}`,
+        ? `To type "sspec" anywhere, run this once, then open a new terminal: ${hint}`
+        : `To type "sspec" anywhere, add this line to your shell's startup file, then open a new terminal: ${hint}`,
     );
   }
   return lines;

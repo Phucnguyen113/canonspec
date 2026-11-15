@@ -345,13 +345,14 @@ test('ui --open replaces a world-readable redirect file instead of rewriting it 
 
 // ---- init / start: the commands on PATH (in-process, server and linking stubbed) ----------------
 
-async function start(flags, linkResult) {
+async function start(flags, linkResult, command = 'start') {
   const printed = [];
   const linkCalls = [];
   await runStart({
     paths: homePaths('/nonexistent-ss-home'),
     flags,
     version: '0.9.0',
+    command,
     ensure: async () => ({ port: 4567 }),
     link: (args) => {
       linkCalls.push(args);
@@ -365,31 +366,39 @@ async function start(flags, linkResult) {
 const NOTHING = { dir: null, linked: [], skipped: [], hint: null };
 const LINKED = { dir: '/home/u/.local/bin', linked: ['screen-spec', 'sspec'], skipped: [], hint: null };
 const IN_PLACE = { dir: '/home/u/.local/bin', linked: [], skipped: [], hint: null };
+const HINT = { ...NOTHING, hint: "echo 'alias sspec=x' >> ~/.zshrc" };
+const SKIPPED = { ...IN_PLACE, skipped: [{ name: 'sspec', reason: '/home/u/.local/bin/sspec is another program' }] };
+const RUNNING = 'screen-spec 0.9.0 is running at http://127.0.0.1:4567/';
 
 test('init/start text: one line about sspec when links were made, none when they were in place', async () => {
-  const made = await start({}, LINKED);
-  assert.equal(made.linkCalls.length, 1);
-  assert.equal(made.printed[0], 'screen-spec 0.9.0 is running at http://127.0.0.1:4567/');
-  assert.equal(made.printed.length, 2);
-  assert.match(made.printed[1], /"sspec" \(short for screen-spec\)/);
-
-  for (const result of [IN_PLACE, NOTHING]) {
-    const quiet = await start({}, result);
-    assert.deepEqual(quiet.printed, ['screen-spec 0.9.0 is running at http://127.0.0.1:4567/']);
+  for (const command of ['init', 'start']) {
+    const made = await start({}, LINKED, command);
+    assert.equal(made.linkCalls.length, 1);
+    assert.equal(made.printed[0], RUNNING);
+    assert.equal(made.printed.length, 2);
+    assert.match(made.printed[1], /"sspec" \(short for screen-spec\)/);
+    for (const result of [IN_PLACE, NOTHING]) assert.deepEqual((await start({}, result, command)).printed, [RUNNING]);
   }
+});
 
-  const hint = await start({}, { ...NOTHING, hint: "echo 'alias sspec=x' >> ~/.zshrc" });
-  assert.deepEqual(hint.printed.slice(1), ["To type \"sspec\" anywhere, run this once: echo 'alias sspec=x' >> ~/.zshrc"]);
+test('the hint and the skipped names print on init only, never on start', async () => {
+  assert.deepEqual((await start({}, HINT, 'init')).printed, [
+    RUNNING,
+    "To type \"sspec\" anywhere, run this once, then open a new terminal: echo 'alias sspec=x' >> ~/.zshrc",
+  ]);
+  assert.equal((await start({}, SKIPPED, 'init')).printed.length, 2);
+  assert.deepEqual((await start({}, HINT, 'start')).printed, [RUNNING]);
+  assert.deepEqual((await start({}, SKIPPED, 'start')).printed, [RUNNING]);
 });
 
 test('init/start --json add "commands" and keep url and version', async () => {
-  const { printed } = await start({ json: true }, LINKED);
-  assert.equal(printed.length, 1);
-  assert.deepEqual(JSON.parse(printed[0]), {
-    url: 'http://127.0.0.1:4567/',
-    version: '0.9.0',
-    commands: LINKED,
-  });
+  for (const command of ['init', 'start']) {
+    for (const result of [LINKED, HINT, SKIPPED]) {
+      const { printed } = await start({ json: true }, result, command);
+      assert.equal(printed.length, 1);
+      assert.deepEqual(JSON.parse(printed[0]), { url: 'http://127.0.0.1:4567/', version: '0.9.0', commands: result });
+    }
+  }
 });
 
 // A copy of this package laid out as the machine-wide install: <home>/.screen-spec/runtime.
