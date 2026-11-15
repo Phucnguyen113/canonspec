@@ -403,6 +403,9 @@ test('spec-design iterates on an html design in place: repo file, preview, repla
     assert.match(driver, new RegExp(`\\| \`${op}\` \\| \`${tool}\` \\|`), `spec-driver does not map ${op} to ${tool}`);
   }
   assert.match(driver, /`replaceDesign`[^\n]*only after the developer approves this exact version[^\n]*`expectedSourceHash`/i);
+  for (const [op, tool] of [['listDesignRevisions', 'list_design_revisions'], ['diffDesignRevisions', 'diff_design_revisions']]) {
+    assert.match(driver, new RegExp(`\\| \`${op}\` \\| \`${tool}\` \\|`), `spec-driver does not map ${op} to ${tool}`);
+  }
 
   const design = read('skills/spec-design/SKILL.md');
   for (const phrase of [
@@ -423,6 +426,8 @@ test('spec-design iterates on an html design in place: repo file, preview, repla
   ]) {
     assert.ok(design.includes(phrase), `spec-design is missing "${phrase}"`);
   }
+
+  assert.match(design, /`replaceDesign` with `screenId`, the `html`, `expectedSourceHash` and a one-line `note` saying what changed/);
 
   const rules = read('skills/spec-design/references/html-design-rules.md');
   for (const phrase of ['data-spec-id', 'html:node:', '64', 'expectedSourceHash', 'demoted', 'stale']) {

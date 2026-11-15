@@ -71,6 +71,8 @@ Read the server's tool list once. A missing tool disables only the operation tha
 | `readDesignHtml` | `get_design_html` | The HTML an `html` design was made from, its `sourceHash`, and the other designs made from the same file. Other designs are refused. |
 | `previewDesign` | `preview_design_html` | Renders as `createDesign` (`mode: "create"`) or `replaceDesign` (`mode: "replace"`) would, returns images and the planned anchors, and writes nothing. |
 | `replaceDesign` | `replace_design_html` | Only after the developer approves this exact version, only on a `draft` screen; pass `expectedSourceHash`. Replaces in place, keeps the anchors it can, and reports them in `reconcile`. |
+| `listDesignRevisions` | `list_design_revisions` | The saved versions of a design, newest first: `number`, `kind`, `note`, `via`, `createdAt`. |
+| `diffDesignRevisions` | `diff_design_revisions` | What changed between two versions of a design, element by element; with no `from` / `to`, the approved version against the newest. |
 | `listDesignCandidates` | `list_design_candidates` | Gives each element's `bbox` and `figmaNodeId`. |
 | `anchorItem` | `anchor_spec_item`, `unanchor_spec_item` | Pass `designDbId`, the candidate's `bbox` and `figmaNodeId` (e.g. `html:0.3.1`), and the `poolVersion` returned by `list_design_candidates`. Anchors land `suggested`. Calling it on an anchored item moves the anchor; `unanchor_spec_item({ nodeId })` removes it. |
 | `confirmAnchors` | `confirm_anchors` | Moves `suggested` anchors to confirmed, recorded as confirmed by an agent. Only through the review procedure in superpowers:spec-design §7, never on your own judgment. |

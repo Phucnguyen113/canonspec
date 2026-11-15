@@ -204,10 +204,32 @@ const TOOLS = [
       'Replaces existing HTML designs on a screen with a new version of their file, keeping the spec items anchored to them where it can. ' +
       REPLACE_HOW +
       'Use it only after the developer approved the new version (try preview_design_html first); never delete and re-create a design instead. ' +
+      'Each replace saves the previous version as a revision (see list_design_revisions); pass `note` with a one-line summary of the change. ' +
       'Refused on an approved screen. Needs the editor role. Renders are rate limited. ' +
       'If the transport fails after this call, the designs may already be replaced -- read the screen again with get_screen_spec and get_design_html before calling again, never retry blindly. ' +
       'Returns `designs` (id, label, action replaced|created, width, height, candidateCount), `untouched`, `reconcile` per replaced design (kept, stale and rematched as node ids; demoted as { nodeId, before, after }; upgraded as { nodeId, anchorStatus } plus before/after when it became suggested because its text or type changed), `anchoring`, `newFingerprint` for your next write, and warnings.',
-    inputSchema: obj(REPLACE_INPUT, ['screenId', 'html']),
+    inputSchema: obj({ ...REPLACE_INPUT, note: { type: 'string', maxLength: 5000, description: 'One line saying what changed, stored on the new revision of each replaced design and shown in list_design_revisions and the web history (at most 500 characters; longer is refused before rendering).' } }, ['screenId', 'html']),
+  },
+  {
+    name: 'list_design_revisions',
+    description:
+      'Lists the saved versions (revisions) of one design, newest first: `number`, `kind` (created, replaced, resynced, reverted), `revertedFrom`, `note`, `via`, `actorName`, `createdAt`, `pinned` / `pinnedAt`, `width`, `height` and `sourceHash`. ' +
+      'A design with no saved version yet returns one entry with `number: null` and `kind: "current"`. ' +
+      'Pass a `number` to diff_design_revisions as `from` or `to`. Any role with access to the project may read it. (This fake keeps no pins and no actors.)',
+    inputSchema: obj({ designId: id('A design id from get_screen_spec designs[].id.') }, ['designId']),
+  },
+  {
+    name: 'diff_design_revisions',
+    description:
+      'Compares two versions of one design element by element (no images). Default: `from` is the version before the newest (this fake has no approval pins), `to` is the newest. ' +
+      'Pass `from` and/or `to` (numbers from list_design_revisions) to compare others. ' +
+      'Returns `designId`, `from`, `to`, `changes` (each: `figmaNodeId`, `kinds` of added, removed, textChanged, typeChanged, moved, `name`, `before` / `after` facts, and `nodeId` and `itemName` when a spec item is anchored to that element), `counts` per kind, and `uncomparable`: how many elements with a position-based id could not be matched across versions and are not in `changes`. ' +
+      'A design with only one version has nothing to compare and returns an error saying so.',
+    inputSchema: obj({
+      designId: id('A design id from get_screen_spec designs[].id.'),
+      from: { type: 'integer', minimum: 1, description: 'The older revision number. Default: the one before the newest.' },
+      to: { type: 'integer', minimum: 1, description: 'The newer revision number. Default: the newest.' },
+    }, ['designId']),
   },
   {
     name: 'preview_design_html',
@@ -465,6 +487,57 @@ function matchSections(parsed, designs, map = {}) {
   return { targets, untouched: htmlDesigns.filter((d) => !targets.includes(d)).map(({ id: did, label }) => ({ id: did, label })) };
 }
 
+// ---- design history -------------------------------------------------------------------------------
+// Each design keeps `revisions` (oldest first, with the pool it had). A design with none yet stands
+// for one made before design history: a replace saves its old version as revision 1 first (the
+// server does this lazily too), then the new one.
+const design0 = (width) => ({ width, height: 900 });
+const revisionOf = (number, kind, note, via, size, pool, sourceHash) => ({
+  number, kind, revertedFrom: null, note, via, actorName: null, createdAt: new Date().toISOString(), pinned: false, pinnedAt: null,
+  width: size.width, height: size.height, sourceHash, pool,
+});
+function saveRevisions(design, oldPool, next, note) {
+  design.revisions ??= [];
+  if (design.revisions.length === 0) design.revisions.push({ ...revisionOf(1, 'created', null, 'backfill', design, oldPool, design.sourceHash), createdAt: new Date(0).toISOString() });
+  design.revisions.push(revisionOf(design.revisions.length + 1, 'replaced', note ?? null, 'agent', design0(next.width), next.pool, next.sourceHash));
+}
+const publicRevision = ({ pool, ...r }) => r;
+const unknownRevision = (n, revisions) =>
+  `Unknown revision ${n}. ${revisions.length === 0 ? 'This design has no recorded revisions yet.' : `Available revisions: ${revisions.map((r) => r.number).join(', ')}.`}`;
+const ONLY_ONE_VERSION = 'This design has only one version; there is nothing to compare.';
+const MOVE_EPSILON = 0.004;
+const bboxOf = (c) => ({ x: c.bbox.x, y: c.bbox.y, w: c.bbox.w, h: c.bbox.h });
+
+// By figmaNodeId; position-based ids (html:<section>.<n>) cannot be matched across versions.
+function diffPools(fromPool, toPool, items) {
+  const stable = (c) => !isPositional(c.figmaNodeId);
+  const before = new Map(fromPool.filter(stable).map((c) => [c.figmaNodeId, c]));
+  const after = new Map(toPool.filter(stable).map((c) => [c.figmaNodeId, c]));
+  const changes = [];
+  const push = (id, kinds, a, b) => {
+    const c = b ?? a;
+    const item = id.startsWith(STABLE) ? items.find((i) => i.id === id.slice(STABLE.length)) : null;
+    changes.push({
+      figmaNodeId: id, kinds, name: c.figmaName,
+      before: a ? { ...facts(a), bbox: bboxOf(a) } : null, after: b ? { ...facts(b), bbox: bboxOf(b) } : null,
+      ...(item ? { nodeId: item.id, itemName: item.name } : {}),
+    });
+  };
+  for (const [id, b] of after) {
+    const a = before.get(id);
+    if (!a) { push(id, ['added'], null, b); continue; }
+    const kinds = [];
+    if (a.itemType !== b.itemType) kinds.push('typeChanged');
+    if (facts(a).text !== facts(b).text) kinds.push('textChanged');
+    if (['x', 'y', 'w', 'h'].some((k) => Math.abs(a.bbox[k] - b.bbox[k]) > MOVE_EPSILON)) kinds.push('moved');
+    if (kinds.length) push(id, kinds, a, b);
+  }
+  for (const [id, a] of before) if (!after.has(id)) push(id, ['removed'], a, null);
+  const counts = {};
+  for (const c of changes) for (const k of c.kinds) counts[k] = (counts[k] ?? 0) + 1;
+  return { changes, counts, uncomparable: { from: fromPool.length - before.size, to: toPool.length - after.size } };
+}
+
 // Create (every section a new design) or replace, then anchor data-spec-id items nothing anchors.
 // Mutates `screen` and `pools`; preview passes copies.
 function applyHtml(screen, pools, input, mode, newId) {
@@ -498,9 +571,10 @@ function applyHtml(screen, pools, input, mode, newId) {
       const anchored = screen.items.filter((i) => i.designId === design.id);
       for (const i of anchored) handled.add(i.id);
       reconcile.push(reconcileHtml(design.id, anchored, pools[design.id] ?? [], pool));
+      saveRevisions(design, pools[design.id] ?? [], { width, pool, sourceHash, html: input.html }, input.note);
       Object.assign(design, { width, height: 900, poolVersion, html: input.html, sourceHash });
     } else {
-      design = { id: newId('des'), label: sec.label, width, height: 900, order: screen.designs.length, source: 'html', poolVersion, html: input.html, sourceHash };
+      design = { id: newId('des'), label: sec.label, width, height: 900, order: screen.designs.length, source: 'html', poolVersion, html: input.html, sourceHash, revisions: [revisionOf(1, 'created', null, 'agent', design0(width), pool, sourceHash)] };
       screen.designs.push(design);
     }
     pools[design.id] = pool;
@@ -814,9 +888,35 @@ function makeHandlers(state) {
       const s = screenById(input.screenId);
       if (!s) return err('unknown screen id');
       if (s.status === 'approved') return err(LOCKED);
+      if (input.note !== undefined && input.note.length > 500) return err('note is too long: at most 500 characters.');
       const r = applyHtml(s, state.candidates, input, 'replace', nextId);
       if (r.error) return err(r.error);
       return ok({ designs: r.designs, untouched: r.untouched, reconcile: r.reconcile, anchoring: r.anchoring, newFingerprint: r.anchorsChanged ? bump(s) : fp(s), warnings: [] });
+    },
+
+    list_design_revisions: ({ designId }) => {
+      const s = state.screens.find((x) => x.designs.some((d) => d.id === designId));
+      if (!s) return err('unknown design id');
+      const d = s.designs.find((x) => x.id === designId);
+      const revisions = d.revisions?.length
+        ? [...d.revisions].reverse().map(publicRevision)
+        : [{ number: null, kind: 'current', revertedFrom: null, note: null, via: null, actorName: null, createdAt: new Date(0).toISOString(), pinned: false, pinnedAt: null, width: d.width, height: d.height, sourceHash: d.sourceHash ?? null }];
+      return ok({ revisions });
+    },
+
+    diff_design_revisions: ({ designId, from, to }) => {
+      const s = state.screens.find((x) => x.designs.some((d) => d.id === designId));
+      if (!s) return err('unknown design id');
+      const revs = s.designs.find((x) => x.id === designId).revisions ?? [];
+      if (from === undefined && to === undefined && revs.length < 2) return err(ONLY_ONE_VERSION);
+      const pick = (n) => revs.find((r) => r.number === n);
+      const newest = revs.at(-1);
+      const target = to === undefined ? newest : pick(to);
+      if (!target) return err(unknownRevision(to, revs));
+      const source = from === undefined ? revs.filter((r) => r.number < target.number).at(-1) : pick(from);
+      if (from !== undefined && !source) return err(unknownRevision(from, revs));
+      if (!source) return err(ONLY_ONE_VERSION);
+      return ok({ designId, from: source.number, to: target.number, ...diffPools(source.pool, target.pool, s.items) });
     },
 
     preview_design_html: (input) => {

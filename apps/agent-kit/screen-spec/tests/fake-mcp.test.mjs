@@ -34,21 +34,21 @@ async function withServer(opts, fn) {
   }
 }
 
-test('tools/list returns the 21 tools', async () => {
+test('tools/list returns the 23 tools', async () => {
   await withServer({}, async ({ url }) => {
     const init = await rpc(url, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } });
     assert.ok(init.capabilities.tools);
     const { tools } = await rpc(url, 'tools/list', {});
     assert.deepEqual(tools.map((t) => t.name).sort(), [...TOOL_NAMES].sort());
-    assert.equal(tools.length, 21);
-    for (const name of ['get_design_html', 'preview_design_html', 'replace_design_html', 'confirm_anchors']) assert.ok(TOOL_NAMES.includes(name), name);
+    assert.equal(tools.length, 23);
+    for (const name of ['get_design_html', 'preview_design_html', 'replace_design_html', 'confirm_anchors', 'list_design_revisions', 'diff_design_revisions']) assert.ok(TOOL_NAMES.includes(name), name);
   });
 });
 
 test('no-design-tool flag drops create_design_from_html', async () => {
   await withServer({ noDesignTool: true }, async ({ url }) => {
     const { tools } = await rpc(url, 'tools/list', {});
-    assert.equal(tools.length, 20);
+    assert.equal(tools.length, 22);
     assert.ok(!tools.some((t) => t.name === 'create_design_from_html'));
   });
 });
@@ -259,6 +259,57 @@ test('a demotion shows the placeholder when the element has no text', async () =
     assert.deepEqual(r.structuredContent.reconcile[0].demoted, [
       { nodeId: 'n_sign_email', before: { text: 'you@example.com', itemType: 'Textbox' }, after: { text: 'Phone number', itemType: 'Textbox' } },
     ]);
+  });
+});
+
+// ---- design history ----------------------------------------------------------------------------------
+
+test('a design with no saved version lists one current entry; diff has nothing to compare', async () => {
+  await withServer({}, async ({ url }) => {
+    const list = (await call(url, 'list_design_revisions', { designId: 'des_sign01' })).structuredContent.revisions;
+    assert.equal(list.length, 1);
+    assert.equal(list[0].number, null);
+    assert.equal(list[0].kind, 'current');
+    const diff = await call(url, 'diff_design_revisions', { designId: 'des_sign01' }, 2);
+    assert.equal(diff.isError, true);
+    assert.equal(diff.content[0].text, 'This design has only one version; there is nothing to compare.');
+    assert.equal((await call(url, 'list_design_revisions', { designId: 'nope' }, 3)).content[0].text, 'unknown design id');
+  });
+});
+
+test('replace stores the note on a new revision; list is newest first; diff compares the last two', async () => {
+  await withServer({}, async ({ url }) => {
+    const { html } = (await call(url, 'get_design_html', { designId: 'des_sign01' })).structuredContent;
+    const edited = html.replace('>Sign in</button>', '>Continue</button>');
+    const r = await call(url, 'replace_design_html', { screenId: 'scr_sign01', html: edited, note: 'Rename the button' }, 2);
+    assert.equal(r.isError, undefined);
+    const list = (await call(url, 'list_design_revisions', { designId: 'des_sign01' }, 3)).structuredContent.revisions;
+    assert.deepEqual(list.map((x) => [x.number, x.kind, x.note, x.via]), [[2, 'replaced', 'Rename the button', 'agent'], [1, 'created', null, 'backfill']]);
+    assert.equal(list[0].sourceHash, sha256(edited));
+    assert.equal(list[1].sourceHash, sha256(html));
+    assert.ok(!('pool' in list[0]));
+    const diff = (await call(url, 'diff_design_revisions', { designId: 'des_sign01' }, 4)).structuredContent;
+    assert.equal(diff.designId, 'des_sign01');
+    assert.deepEqual([diff.from, diff.to], [1, 2]);
+    assert.equal(diff.counts.textChanged, 1);
+    const change = diff.changes.find((c) => c.kinds.includes('textChanged'));
+    assert.equal(change.before.text, 'Sign in');
+    assert.equal(change.after.text, 'Continue');
+    assert.ok(change.nodeId && change.itemName, 'an anchored element names its spec item');
+  });
+});
+
+test('diff_design_revisions: explicit from/to, unknown numbers list the ones that exist; long notes are refused', async () => {
+  await withServer({}, async ({ url }) => {
+    const { html } = (await call(url, 'get_design_html', { designId: 'des_sign01' })).structuredContent;
+    await call(url, 'replace_design_html', { screenId: 'scr_sign01', html: html.replace('>Sign in</button>', '>Go</button>') }, 2);
+    const same = (await call(url, 'diff_design_revisions', { designId: 'des_sign01', from: 2, to: 2 }, 3)).structuredContent;
+    assert.deepEqual(same.changes, []);
+    const bad = await call(url, 'diff_design_revisions', { designId: 'des_sign01', from: 9 }, 4);
+    assert.equal(bad.content[0].text, 'Unknown revision 9. Available revisions: 1, 2.');
+    const long = await call(url, 'replace_design_html', { screenId: 'scr_sign01', html, note: 'x'.repeat(501) }, 5);
+    assert.equal(long.isError, true);
+    assert.equal((await call(url, 'list_design_revisions', { designId: 'des_sign01' }, 6)).structuredContent.revisions.length, 2);
   });
 });
 

@@ -66,7 +66,7 @@ Then show the developer: the preview images, and the file in brainstorming's vis
 Push only after the dev says yes to this exact version. Re-check `screenState` right before: it must still be `draft`. Send the file's content unchanged, so its sha256 stays equal to the server's `sourceHash`.
 
 - No HTML design on the screen yet → `createDesign` with `screenId`, the `html`, and `width` if the sections need one other than the default. Pass `sections` only to push some of the states.
-- The screen has the HTML design you started from → `replaceDesign` with `screenId`, the `html` and `expectedSourceHash`. A new section becomes a new design; the others replace theirs in place. Never delete and re-create a design: its anchors would be lost.
+- The screen has the HTML design you started from → `replaceDesign` with `screenId`, the `html`, `expectedSourceHash` and a one-line `note` saying what changed. A new section becomes a new design; the others replace theirs in place. Never delete and re-create a design: its anchors would be lost.
 - Success → note each design's `id`, `label`, `candidateCount` (and `action` after a replace), and pass any `warnings` on to the developer.
 - `businessError` that lists problems in the HTML → fix exactly those, keep everything else, and call again. At most two retries; still refused → stop and show the developer the reasons. A fix that changes what the developer saw → show them again before pushing.
 - Replace refused because the design changed meanwhile → someone replaced it: `readDesignHtml` again, tell the developer, and go back to step 2. Refused because no section matches → the error lists the screen's HTML designs; restore the labels, or ask the developer which design each section replaces and pass `map`.
