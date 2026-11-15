@@ -28,6 +28,8 @@ export interface ReviewSubject {
   readinessVerdict(tx: PrismaTx): Promise<SubmitVerdict | null>;
   setStatus(tx: PrismaTx, from: string, to: string): Promise<number>;
   recordEvent(tx: PrismaTx, actorId: string, action: ReviewAction, note: string | null): Promise<ReviewEventDTO>;
+  /** Interactive-transaction timeout (ms) when recordEvent does per-design work; Prisma's 5 s default otherwise. */
+  transactionTimeoutMs?: number;
 }
 
 export interface ReviewTransitionData {
@@ -72,7 +74,7 @@ export async function transitionReviewSubject(
         return { status: rule.to, event };
       };
       return subject.wrap ? subject.wrap(tx, body) : { data: await body() };
-    });
+    }, subject.transactionTimeoutMs !== undefined ? { timeout: subject.transactionTimeoutMs } : undefined);
     return { success: true, data: { ...data, newFingerprint } };
   } catch (err) {
     if (err instanceof SubmitGateError || err instanceof StaleTransitionError) return { success: false, error: err.message };

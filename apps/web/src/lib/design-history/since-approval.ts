@@ -17,7 +17,7 @@ import {
   type RevisionPoolElement,
 } from '@screen-spec/shared';
 import { prisma, type PrismaClientExtended, type PrismaTx } from '@/lib/prisma';
-import { sameContent } from './record';
+import { sameImage, samePool } from './record';
 
 type Client = PrismaTx | PrismaClientExtended;
 
@@ -43,15 +43,8 @@ export const CHANGED_SINCE_APPROVAL: readonly DesignChangeStatus[] = ['changed',
 const HTML_NODE_PREFIX = 'html:node:';
 
 const revisionSelect = { id: true, number: true } as const;
-const contentSelect = { width: true, height: true, imageHash: true, pool: true } as const;
-
-// Both pools are stored already sorted (poolOf), so they compare as they are.
-const contentOf = (r: { width: number; height: number; imageHash: string; pool: unknown }) => ({
-  width: r.width,
-  height: r.height,
-  imageHash: r.imageHash,
-  pool: r.pool as RevisionPoolElement[],
-});
+// No pool: pools are read only for the pairs whose size and image match (samePoolPairs).
+const imageSelect = { width: true, height: true, imageHash: true } as const;
 
 /** Null when the screen was never approved. `withDiffs: false` skips the element diff of changed
  * designs (no `counts` / `uncomparable`) for callers that only need the statuses. */
@@ -70,14 +63,25 @@ export async function designChangesSinceApproval(
   const pinnedSet = await client.designRevision.findMany({
     where: { screenId, pinnedEventId: approval.id },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    select: { ...revisionSelect, ...contentSelect, designId: true, label: true },
+    select: { ...revisionSelect, ...imageSelect, designId: true, label: true },
   });
   const pinnedByDesign = new Map(pinnedSet.flatMap((r) => (r.designId ? [[r.designId, r] as const] : [])));
   const designs = await client.design.findMany({
     where: { screenId },
     orderBy: [{ order: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
-    select: { id: true, label: true, createdAt: true, revisions: { orderBy: { number: 'desc' }, take: 1, select: { ...revisionSelect, ...contentSelect } } },
+    select: { id: true, label: true, createdAt: true, revisions: { orderBy: { number: 'desc' }, take: 1, select: { ...revisionSelect, ...imageSelect } } },
   });
+
+  // Content, not ids: restoring the approved version makes a new revision with the approved content.
+  // Same size and image -> the pools decide, read for those pairs only.
+  const samePools = await samePoolPairs(
+    client,
+    designs.flatMap((design) => {
+      const pinned = pinnedByDesign.get(design.id);
+      const newest = design.revisions[0];
+      return pinned && newest && newest.id !== pinned.id && sameImage(newest, pinned) ? [[pinned.id, newest.id] as const] : [];
+    }),
+  );
 
   const changes: DesignChangeSinceApproval[] = [];
   for (const design of designs) {
@@ -93,8 +97,7 @@ export async function designChangesSinceApproval(
       continue;
     }
     // The pinned revision is the design's, so the design has a newest revision.
-    // Content, not ids: restoring the approved version makes a new revision with the approved content.
-    if (!newest || newest.id === pinned.id || sameContent(contentOf(newest), contentOf(pinned))) continue;
+    if (!newest || newest.id === pinned.id || samePools.has(newest.id)) continue;
     changes.push({
       status: 'changed',
       designId: design.id,
@@ -116,6 +119,15 @@ export async function designChangesSinceApproval(
 export async function countDesignChangesSinceApproval(screenId: string, client: Client = prisma): Promise<number> {
   const result = await designChangesSinceApproval(screenId, client, { withDiffs: false });
   return result?.changes.filter((c) => CHANGED_SINCE_APPROVAL.includes(c.status)).length ?? 0;
+}
+
+/** The `to` ids of the [from, to] revision pairs whose pools are equal, in one query. */
+async function samePoolPairs(client: Client, pairs: (readonly [string, string])[]): Promise<Set<string>> {
+  if (pairs.length === 0) return new Set();
+  const rows = await client.designRevision.findMany({ where: { id: { in: pairs.flat() } }, select: { id: true, pool: true } });
+  // Stored pools are already sorted (poolOf), so they compare as they are.
+  const pools = new Map(rows.map((r) => [r.id, r.pool as unknown as RevisionPoolElement[]]));
+  return new Set(pairs.flatMap(([from, to]) => (samePool(pools.get(from)!, pools.get(to)!) ? [to] : [])));
 }
 
 /** Fills counts / uncomparable of the changed designs, reading only their two revisions' pools. */

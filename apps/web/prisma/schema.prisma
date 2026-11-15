@@ -776,7 +776,7 @@ model DesignRevision {
   sectionLabel  String?
   renderWidth   Int?
   number        Int
-  kind          String // create | replace | resync | revert ...
+  kind          String // created | replaced | resynced | reverted ...
   revertedFrom  Int?
   note          String?
   actorId       String?

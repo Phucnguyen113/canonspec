@@ -10,7 +10,19 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { HtmlRawElement, HtmlRect } from '@screen-spec/shared';
 
 const actorRef: { current: { id: string; role: string; githubLogin: string | null } | null } = { current: null };
+const publishFailure = vi.hoisted(() => ({ on: false }));
 vi.mock('next/cache', () => ({ revalidatePath: () => {} }));
+// Lets a test fail a review transition inside its transaction, after the event is written.
+vi.mock('@/lib/realtime/publish', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/realtime/publish')>();
+  return {
+    ...actual,
+    publishScreenEvent: (...args: Parameters<typeof actual.publishScreenEvent>) => {
+      if (publishFailure.on) throw new Error('publish failed');
+      return actual.publishScreenEvent(...args);
+    },
+  };
+});
 vi.mock('@/lib/auth-guard', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/auth-guard')>()),
   requireSession: async () => actorRef.current!,
@@ -24,7 +36,10 @@ const { DESIGN_REVISION_KEEP, poolOf } = await import('@/lib/design-history/reco
 const { designImagePath, designRevisionImagePath } = await import('@/lib/uploads');
 const { deleteDesign } = await import('@/lib/actions/designs');
 const sync = await import('@/app/api/plugin/designs/[designId]/sync/route');
-const { actorFor, createTestProject, createTestScreen, createTestUser } = await import('../support/fixtures');
+const { transitionScreenStatusCore } = await import('@/lib/spec-write/review-core');
+const { designChangesSinceApproval } = await import('@/lib/design-history/since-approval');
+const { loadSubmitReadiness } = await import('@/lib/spec-write/submit-readiness');
+const { actorFor, createTestNode, createTestProject, createTestScreen, createTestUser, loc } = await import('../support/fixtures');
 const { resetUnitTestDb } = await import('../support/reset-db');
 const { FIGMA_FILE_KEY, expectedDims, fakePng, loginFrame, toPluginTree } = await import('../support/figma-fixtures');
 const { createPluginActor, pluginRequest, routeContext } = await import('../support/plugin-api');
@@ -43,6 +58,7 @@ afterAll(async () => {
   await rm(uploads, { recursive: true, force: true });
 });
 beforeEach(async () => {
+  publishFailure.on = false;
   await resetUnitTestDb();
   const user = await createTestUser({ role: 'admin' });
   userId = user.id;
@@ -358,6 +374,99 @@ describe('failed overwrite', () => {
     expect(resyncError).toMatchObject({ code: 'pool_changed' });
 
     expect(await prisma.designRevision.count({ where: { screenId: screen.id } })).toBe(0);
+    expect(await revFiles(screen.id)).toEqual([]);
+  });
+});
+
+describe('reopen of a screen approved before design history', () => {
+  /** Two HTML designs with no revision, approved by an approval that pinned nothing. */
+  async function legacyApprovedScreen() {
+    const { screen } = await setup();
+    const [home, cart] = (await createHtml(screen.id, file(['Home', 'Cart']), { Home: ['Go'], Cart: ['Pay'] })).designs;
+    await makeLegacy(screen.id, home.id);
+    await makeLegacy(screen.id, cart.id);
+    const section = await prisma.section.create({ data: { screenId: screen.id, code: 'S1', name: loc('S') as unknown as object, order: 0 } });
+    const node = await createTestNode(screen.id, { sectionId: section.id, anchorStatus: 'confirmed' });
+    await prisma.spec.create({ data: { nodeId: node.id, required: false, logic: loc('rule') as unknown as object } });
+    await prisma.screen.update({ where: { id: screen.id }, data: { status: 'approved' } });
+    const approval = await prisma.reviewEvent.create({ data: { screenId: screen.id, actorId: userId, action: 'approve', createdAt: new Date(Date.now() + 1000) } });
+    return { screen, home, cart, approval };
+  }
+  const transition = (screenId: string, action: 'reopen' | 'submit') => transitionScreenStatusCore(actorRef.current!, screenId, action, undefined);
+
+  it('reopen pins the current designs to the approval, so the first replace after it is compared', async () => {
+    const { screen, home, cart, approval } = await legacyApprovedScreen();
+    const homePng = await readFile(designImagePath(screen.id, home.id));
+    expect((await designChangesSinceApproval(screen.id))!.changes.map((c) => c.status)).toEqual(['unrecorded', 'unrecorded']);
+
+    expect(await transition(screen.id, 'reopen')).toMatchObject({ success: true });
+
+    for (const design of [home, cart]) {
+      const [baseline, ...rest] = await revisionsOf(design.id);
+      expect(rest).toEqual([]);
+      expect(baseline).toMatchObject({ number: 1, kind: 'created', via: 'backfill', pinned: true, pinnedAt: approval.createdAt, pinnedEventId: approval.id });
+    }
+    const [homeBaseline] = await revisionsOf(home.id);
+    expect(homeBaseline.imageHash).toBe(sha256(homePng));
+    expect((await readFile(designRevisionImagePath(screen.id, homeBaseline.id))).equals(homePng)).toBe(true);
+    expect(await designChangesSinceApproval(screen.id)).toEqual({ approvedAt: approval.createdAt, changes: [] });
+
+    await replace(screen.id, file(['Home'], 'v2'), { Home: ['Go', 'More'] }, { height: 400 });
+    expect(await transition(screen.id, 'submit')).toMatchObject({ success: true });
+
+    const [, replaced] = await revisionsOf(home.id);
+    expect(await designChangesSinceApproval(screen.id)).toEqual({
+      approvedAt: approval.createdAt,
+      changes: [
+        {
+          status: 'changed',
+          designId: home.id,
+          label: 'Home',
+          pinned: { revisionId: homeBaseline.id, number: 1 },
+          current: { revisionId: replaced.id, number: 2 },
+          counts: { added: 0, removed: 0, textChanged: 0, typeChanged: 0, moved: 0 },
+          uncomparable: { from: 1, to: 2 },
+        },
+      ],
+    });
+    expect(await loadSubmitReadiness(screen.id)).toMatchObject({ designsChangedSinceApproval: 1 });
+    const revisionIds = (await prisma.designRevision.findMany({ where: { screenId: screen.id } })).map((r) => `${r.id}.png`);
+    expect((await revFiles(screen.id)).sort()).toEqual(revisionIds.sort());
+  });
+
+  it('reopen leaves a design that already has revisions as it is', async () => {
+    const { screen, home, cart, approval } = await legacyApprovedScreen();
+    // A design with history that the approval did not pin (as if its pin was lost): left alone.
+    await prisma.screen.update({ where: { id: screen.id }, data: { status: 'draft' } });
+    const [recorded] = (await createHtml(screen.id, file(['Later']), { Later: ['New'] })).designs;
+    await prisma.screen.update({ where: { id: screen.id }, data: { status: 'approved' } });
+    const before = await revisionsOf(recorded.id);
+
+    expect(await transition(screen.id, 'reopen')).toMatchObject({ success: true });
+
+    expect(await revisionsOf(recorded.id)).toEqual(before);
+    expect(before.every((r) => !r.pinned)).toBe(true);
+    for (const design of [home, cart]) expect(await revisionsOf(design.id)).toMatchObject([{ pinnedEventId: approval.id }]);
+  });
+
+  it('a failed reopen leaves no revision rows and no files', async () => {
+    const { screen } = await legacyApprovedScreen();
+
+    // Fails before the transaction writes anything: the screen is no longer approved.
+    await prisma.screen.update({ where: { id: screen.id }, data: { status: 'draft' } });
+    expect(await transition(screen.id, 'reopen')).toMatchObject({ success: false });
+    expect(await prisma.designRevision.count({ where: { screenId: screen.id } })).toBe(0);
+    expect(await revFiles(screen.id)).toEqual([]);
+
+    // Fails inside the transaction after the backfill and the event were written.
+    await prisma.screen.update({ where: { id: screen.id }, data: { status: 'approved' } });
+    publishFailure.on = true;
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await transition(screen.id, 'reopen')).toMatchObject({ success: false });
+    expect(logged).toHaveBeenCalled();
+    logged.mockRestore();
+    expect(await prisma.designRevision.count({ where: { screenId: screen.id } })).toBe(0);
+    expect(await prisma.reviewEvent.count({ where: { screenId: screen.id, action: 'reopen' } })).toBe(0);
     expect(await revFiles(screen.id)).toEqual([]);
   });
 });

@@ -10,7 +10,8 @@
 //
 // Approval runs inside the review core's own transaction, so its baselines are staged AND written
 // to their tmp paths up front (stageApprovalBaselines), pinned in that transaction
-// (pinApprovalInTx), and settled after it -- with no recorded revisions when it failed.
+// (pinApprovalInTx), and settled after it -- with no recorded revisions when it failed. Reopen
+// does the same with backfillApprovedInTx, for designs approved before design history.
 import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
@@ -65,13 +66,12 @@ export interface RecordedRevision {
   prunedSourceHashes: string[];
 }
 
-/** What a revision compares by: two states with equal content are one revision. */
-interface RevisionContent {
+/** The cheap half of what a revision compares by: two states with equal image facts AND equal
+ * pools (samePool) are one revision. Compare these first and read a pool only when they match. */
+export interface RevisionImageFacts {
   width: number;
   height: number;
   imageHash: string;
-  /** Sorted by poolOf. */
-  pool: RevisionPoolElement[];
 }
 
 interface PoolSource {
@@ -127,10 +127,12 @@ export async function recordRevisionInTx(tx: PrismaTx, input: RevisionInput): Pr
   const newest = await tx.designRevision.findFirst({
     where: { designId: input.designId },
     orderBy: { number: 'desc' },
-    select: { number: true, width: true, height: true, imageHash: true, pool: true },
+    select: { id: true, number: true, width: true, height: true, imageHash: true },
   });
-  if (newest && sameContent({ ...newest, pool: poolOf(newest.pool as unknown as PoolSource[]) }, { ...input, imageHash: image.imageHash, pool })) {
-    return null;
+  // The pool is read only when size and image already match.
+  if (newest && sameImage(newest, { ...input, imageHash: image.imageHash })) {
+    const { pool: newestPool } = await tx.designRevision.findUniqueOrThrow({ where: { id: newest.id }, select: { pool: true } });
+    if (samePool(poolOf(newestPool as unknown as PoolSource[]), pool)) return null;
   }
   const number = (newest?.number ?? 0) + 1;
   await tx.designRevision.create({
@@ -165,15 +167,12 @@ export async function recordRevisionInTx(tx: PrismaTx, input: RevisionInput): Pr
 export async function recordOverwriteInTx(tx: PrismaTx, input: RevisionInput, baseline: RevisionImage | null): Promise<RecordedRevision[]> {
   const hasRevision = (await tx.designRevision.findFirst({ where: { designId: input.designId }, select: { id: true } })) !== null;
   if (!hasRevision && baseline) {
-    const current = await tx.design.findUniqueOrThrow({
-      where: { id: input.designId },
-      select: { width: true, height: true, figmaSnapshot: { select: { candidates: true } } },
-    });
-    const unchanged = sameContent(
-      { width: current.width, height: current.height, imageHash: baseline.imageHash, pool: poolOf(current.figmaSnapshot?.candidates ?? []) },
-      { width: input.width, height: input.height, imageHash: input.image.imageHash, pool: poolOf(input.pool) },
-    );
-    if (unchanged) return [];
+    const current = await tx.design.findUniqueOrThrow({ where: { id: input.designId }, select: { width: true, height: true } });
+    // The candidate pool is read only when size and image already match.
+    if (sameImage({ ...current, imageHash: baseline.imageHash }, { width: input.width, height: input.height, imageHash: input.image.imageHash })) {
+      const candidates = await tx.figmaCandidate.findMany({ where: { snapshot: { designId: input.designId } } });
+      if (samePool(poolOf(candidates), poolOf(input.pool))) return [];
+    }
   }
   const recorded = [await ensureBaselineRevisionInTx(tx, input.designId, hasRevision ? null : baseline), await recordRevisionInTx(tx, input)];
   return recorded.filter((r): r is RecordedRevision => r !== null);
@@ -266,6 +265,23 @@ export async function pinApprovalInTx(
   return recorded;
 }
 
+/** Reopen, in its transaction BEFORE the reopen event is written: each design of the screen
+ * with no revision gets its baseline (from `baselines`, see stageApprovalBaselines), pinned to the
+ * approval being reopened -- the screen was locked since, so its current designs are the approved
+ * versions. Without this, a screen approved before design history has nothing to compare its first
+ * change with. A design that already has revisions is left as it is. Returns the backfilled
+ * revisions for settleRevisionImages. */
+export async function backfillApprovedInTx(tx: PrismaTx, screenId: string, baselines: ReadonlyMap<string, RevisionImage>): Promise<RecordedRevision[]> {
+  const designs = await tx.design.findMany({ where: { screenId }, select: { id: true } });
+  const recorded: RecordedRevision[] = [];
+  for (const { id } of designs) {
+    // The screen's latest event is still the approve: ensureBaselineRevisionInTx pins to it.
+    const baseline = await ensureBaselineRevisionInTx(tx, id, baselines.get(id) ?? null);
+    if (baseline) recorded.push(baseline);
+  }
+  return recorded;
+}
+
 /** After commit: moves each recorded revision's image into place, removes the tmp of every staged
  * image that recorded nothing, and unlinks pruned images. Failures are logged, never thrown -- the
  * change they belong to has committed. A failed rename leaves the tmp file as the only copy. */
@@ -303,8 +319,13 @@ async function pruneInTx(tx: PrismaTx, designId: string): Promise<Pick<RecordedR
   };
 }
 
-export function sameContent(a: RevisionContent, b: RevisionContent): boolean {
-  return a.width === b.width && a.height === b.height && a.imageHash === b.imageHash && JSON.stringify(a.pool) === JSON.stringify(b.pool);
+export function sameImage(a: RevisionImageFacts, b: RevisionImageFacts): boolean {
+  return a.width === b.width && a.height === b.height && a.imageHash === b.imageHash;
+}
+
+/** Both pools sorted by poolOf (stored pools already are). */
+export function samePool(a: readonly RevisionPoolElement[], b: readonly RevisionPoolElement[]): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 function sha256(bytes: Buffer): string {

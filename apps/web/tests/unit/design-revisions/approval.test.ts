@@ -151,6 +151,27 @@ describe('approve', () => {
   });
 });
 
+describe('transaction timeout', () => {
+  it('approve and reopen run with the 20 s transaction timeout of design ingest', async () => {
+    const screen = await reviewScreen();
+    // Recorded by hand: vi.spyOn's restore leaves the extended client without $transaction.
+    const original = prisma.$transaction;
+    const options: unknown[] = [];
+    const set = (value: unknown) => Object.defineProperty(prisma, '$transaction', { configurable: true, writable: true, value });
+    set((...args: unknown[]) => {
+      options.push(args[1]);
+      return (original as (...a: unknown[]) => unknown).apply(prisma, args);
+    });
+    try {
+      await approve(screen.id);
+      expect(await transitionScreenStatusCore(actorRef.current!, screen.id, 'reopen', undefined)).toMatchObject({ success: true });
+      expect(options).toEqual([{ timeout: 20_000 }, { timeout: 20_000 }]);
+    } finally {
+      set(original);
+    }
+  });
+});
+
 describe('deleteDesign', () => {
   it('deleteDesign removes unpinned revisions and files, keeps pinned with designId null', async () => {
     const screen = await reviewScreen();
@@ -243,6 +264,42 @@ describe('designChangesSinceApproval', () => {
     expect((await designChangesSinceApproval(screen.id))!.changes).toEqual([]);
     expect(await countDesignChangesSinceApproval(screen.id)).toBe(0);
     expect(await loadSubmitReadiness(screen.id)).toMatchObject({ designsChangedSinceApproval: 0 });
+  });
+
+  it('changes since approval read pools only for pairs whose size and image match', async () => {
+    const screen = await reviewScreen();
+    const a = await createTestDesign(screen.id, { label: 'A' });
+    const b = await createTestDesign(screen.id, { label: 'B' });
+    await revision(a, 1);
+    const b1 = await revision(b, 1);
+    await approve(screen.id);
+    await reopen(screen.id);
+    // A: a new image (hash differs). B: same image and size as approved, another pool.
+    await revision(a, 2);
+    const b2 = await prisma.designRevision.create({
+      data: { designId: b.id, screenId: screen.id, label: b.label, number: 2, kind: 'replaced', via: 'ui', width: b1.width, height: b1.height, imageHash: b1.imageHash, pool: [el('html:node:x')] as unknown as object },
+    });
+
+    const poolReads: unknown[] = [];
+    const recording = new Proxy(prisma, {
+      get(target, prop, receiver) {
+        if (prop !== 'designRevision') return Reflect.get(target, prop, receiver);
+        return new Proxy(target.designRevision, {
+          get(delegate, method, r) {
+            const fn = Reflect.get(delegate, method, r);
+            if (typeof fn !== 'function') return fn;
+            return (args: { where?: unknown; select?: { pool?: boolean } }) => {
+              if (args?.select?.pool) poolReads.push(args.where);
+              return fn.call(delegate, args);
+            };
+          },
+        });
+      },
+    });
+
+    expect(await countDesignChangesSinceApproval(screen.id, recording)).toBe(2);
+    // One read, of B's pair only: A's image differs, so its pool is never needed.
+    expect(poolReads).toEqual([{ id: { in: [b1.id, b2.id] } }]);
   });
 
   it('changes since approval: a design approved before history is unrecorded', async () => {

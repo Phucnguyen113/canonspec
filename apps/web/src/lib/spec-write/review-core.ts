@@ -24,7 +24,7 @@ import { BusinessError, classifySpecWriteError } from './errors';
 import { runFingerprintGatedMutation } from './fingerprint-gate';
 import { buildAgentSpecInput } from '@/lib/agent-spec/build-input';
 import { recordScreenSnapshot } from '@/lib/agent-spec/snapshots';
-import { pinApprovalInTx, settleRevisionImages, stageApprovalBaselines, type RecordedRevision, type RevisionImage } from '@/lib/design-history/record';
+import { backfillApprovedInTx, pinApprovalInTx, settleRevisionImages, stageApprovalBaselines, type RecordedRevision, type RevisionImage } from '@/lib/design-history/record';
 import { viaOf } from '@/lib/realtime/publish';
 import { loadSubmitReadiness } from './submit-readiness';
 import { transitionReviewSubject, type ReviewSubject } from './review-subject-core';
@@ -45,11 +45,12 @@ export async function transitionScreenStatusCore(
   let target: { projectId: string } | null;
   // Approve pins every design's newest revision (design history, spec §2). A design with none gets
   // a baseline copy of its image, which -- like every revision image -- is on disk before the
-  // transaction and settled after it.
+  // transaction and settled after it. Reopen backfills the same way, pinned to the approval it
+  // reopens, so a screen approved before design history can be compared on its next review.
   let baselines = new Map<string, RevisionImage>();
   try {
     target = await prisma.screen.findUnique({ where: { id: screenId }, select: { projectId: true } });
-    if (target && action === 'approve') baselines = await stageApprovalBaselines(screenId);
+    if (target && (action === 'approve' || action === 'reopen')) baselines = await stageApprovalBaselines(screenId);
   } catch (err) {
     return { success: false, error: classifySpecWriteError(err, 'transitionScreenStatusCore') };
   }
@@ -60,6 +61,8 @@ export async function transitionScreenStatusCore(
     screenId,
     staleMessage: 'This screen’s status has already changed. Reload and try again.',
     logContext: 'transitionScreenStatusCore',
+    // Approve and reopen do per-design work (backfill, pin): same allowance as design ingest.
+    transactionTimeoutMs: 20_000,
     lock:
       options.expectedFingerprint !== undefined
         ? async (tx) => {
@@ -72,6 +75,8 @@ export async function transitionScreenStatusCore(
     readinessVerdict: async (tx) => (await loadSubmitReadiness(screenId, tx))?.verdict ?? null,
     setStatus: async (tx, from, to) => (await tx.screen.updateMany({ where: { id: screenId, status: from }, data: { status: to } })).count,
     recordEvent: async (tx, actorId, act, n) => {
+      // Before the reopen event: the latest event is still the approve the backfill pins to.
+      if (act === 'reopen') backfilled = await backfillApprovedInTx(tx, screenId, baselines);
       const event = await tx.reviewEvent.create({
         data: { screenId, actorId, action: act, note: n },
         include: { actor: { select: { name: true, githubLogin: true } } },

@@ -115,8 +115,10 @@ model DesignRevision {
 - **Backfill lười** (quyết định của người viết doc, sau builder check: script một lần không chạy
   được trên máy người dùng CLI — `apps/cli/lib/migrate.mjs` chỉ chạy SQL): migration chỉ tạo bảng.
   Design chưa có bản nào được tạo bản số 1 (`via: 'backfill'`) từ ảnh + pool hiện tại **ngay trước**
-  thao tác đầu tiên ghi đè nó (replace / resync / plugin sync), và lúc approve. Bản backfill được
-  ghim nếu `ReviewEvent` gần nhất của màn là `approve` (`pinnedAt` = thời điểm đó). Trang lịch sử /
+  thao tác đầu tiên ghi đè nó (replace / resync / plugin sync), lúc approve, và lúc reopen (trong
+  transaction, trước khi ghi event reopen: màn bị khoá từ lần approve nên design hiện tại chính là
+  bản đã duyệt — nhờ vậy màn đã duyệt trước khi có tính năng này vẫn so sánh được ở lần duyệt lại).
+  Bản backfill được ghim nếu `ReviewEvent` gần nhất của màn là `approve` (`pinnedAt` = thời điểm đó). Trang lịch sử /
   so sánh và MCP coi design chưa có bản nào là "1 bản = hiện tại" mà không ghi gì.
 
 ### 2. Ghim và dọn
