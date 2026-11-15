@@ -308,7 +308,7 @@ export async function runLauncher({
  * marks it failed). `started` gets the running renderer unless the launcher is stopping by then. */
 async function startTeamRenderer({ paths, team, version, port, docker, dockerRenderer, stopping, started }) {
   try {
-    const usable = await docker();
+    const usable = await docker({ stopping });
     if (!usable.ok) {
       markRendererDisabled(paths, usable.reason);
       return;

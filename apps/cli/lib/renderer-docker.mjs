@@ -1,6 +1,6 @@
 // Team servers never run Chromium on the host: the renderer is the isolated Docker image on
 // loopback (flags mirror docker-compose.yml `renderer:`), or HTML design is reported as disabled.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import http from 'node:http';
 import { appendFileSync, closeSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -9,6 +9,11 @@ import { spawnLogged } from './child.mjs';
 export const RENDERER_IMAGE_REPO = 'ghcr.io/phucnguyen113/screen-spec-renderer';
 export const CONTAINER_NAME = 'screen-spec-renderer';
 const DOCKER_INFO_TIMEOUT_MS = 10_000;
+// After a reboot the service can start before the Docker daemon answers: "not running" is tried
+// again this many times in all, this far apart, before HTML design is reported off.
+const DOCKER_INFO_ATTEMPTS = 6;
+const DOCKER_INFO_RETRY_MS = 5000;
+const NOT_RUNNING = 'Docker is not running';
 const INSPECT_TIMEOUT_MS = 30_000;
 const PULL_TIMEOUT_MS = 15 * 60_000;
 const READY_TIMEOUT_MS = 60_000;
@@ -17,18 +22,34 @@ export const rendererImage = (version, team) => team?.rendererImage ?? `${RENDER
 
 const dockerEnv = () => ({ PATH: process.env.PATH, HOME: process.env.HOME });
 
-export function dockerUsable({ run = spawnSync } = {}) {
-  const r = run('docker', ['info', '--format', '{{.ServerVersion}}'], {
-    timeout: DOCKER_INFO_TIMEOUT_MS,
-    encoding: 'utf8',
-    env: dockerEnv(),
-  });
+// An unref'd wait: a launcher that is shutting down never stays up for it.
+const idle = (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref());
+
+function dockerInfoResult(r) {
   if (r.error?.code === 'ENOENT') return { ok: false, reason: 'Docker is not installed' };
   if (!r.error && r.status === 0) return { ok: true };
   if (/permission denied/i.test(String(r.stderr ?? ''))) {
     return { ok: false, reason: 'this user cannot use Docker (add it to the docker group, then restart the service)' };
   }
-  return { ok: false, reason: 'Docker is not running' };
+  return { ok: false, reason: NOT_RUNNING };
+}
+
+/** `{ ok: true }`, or `{ ok: false, reason }`. Asynchronous (the front proxy shares this event
+ * loop). A daemon that is not running yet is asked again, DOCKER_INFO_ATTEMPTS times in all,
+ * unless `stopping()`; a missing Docker or a user without access is final at once. */
+export async function dockerUsable({ run = runAsync, sleep = idle, stopping = () => false } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    const result = dockerInfoResult(
+      await run('docker', ['info', '--format', '{{.ServerVersion}}'], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: DOCKER_INFO_TIMEOUT_MS,
+        env: dockerEnv(),
+      }),
+    );
+    if (result.ok || result.reason !== NOT_RUNNING || attempt >= DOCKER_INFO_ATTEMPTS || stopping()) return result;
+    await sleep(DOCKER_INFO_RETRY_MS);
+    if (stopping()) return result;
+  }
 }
 
 export function dockerRunArgs({ image, port }) {
@@ -63,12 +84,16 @@ export function markRendererDisabled(paths, reason) {
 }
 
 /** spawnSync's `{ status, signal }` or `{ error }`, without blocking: the launcher's front proxy
- * shares this event loop, and a pull can take minutes. */
+ * shares this event loop, and a pull can take minutes. With stdout or stderr piped, also what it
+ * printed there (`stdout`, `stderr`), once both are closed. */
 export function runAsync(command, args, { stdio = 'ignore', env, timeout } = {}) {
   return new Promise((resolve) => {
     const child = spawn(command, args, { stdio, env, timeout });
+    const out = { stdout: '', stderr: '' };
+    for (const name of ['stdout', 'stderr']) child[name]?.setEncoding('utf8').on('data', (c) => (out[name] += c));
+    const piped = Boolean(child.stdout || child.stderr);
     child.once('error', (error) => resolve({ status: null, signal: null, error }));
-    child.once('exit', (status, signal) => resolve({ status, signal }));
+    child.once(piped ? 'close' : 'exit', (status, signal) => resolve(piped ? { status, signal, ...out } : { status, signal }));
   });
 }
 

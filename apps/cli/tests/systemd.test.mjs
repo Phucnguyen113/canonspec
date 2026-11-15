@@ -5,7 +5,7 @@ import { SERVICE, UNIT_PATH, checkExistingUnit, installService, nginxSnippet, un
 
 const UNIT = `[Unit]
 Description=Screen-spec team server
-After=network-online.target
+After=network-online.target docker.service
 Wants=network-online.target
 
 [Service]

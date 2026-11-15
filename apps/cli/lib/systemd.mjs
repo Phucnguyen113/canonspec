@@ -36,12 +36,14 @@ export function checkUnitPaths({ user, home, nodePath, entry }) {
   if (typeof user !== 'string' || user === '' || UNSAFE.test(user)) throw new Error('This user name cannot be written into a systemd unit; run this as a user with a plain name.');
 }
 
-/** The unit file: runs `<nodePath> <entry> __serve` as `user` with SCREEN_SPEC_HOME=<home>. */
+/** The unit file: runs `<nodePath> <entry> __serve` as `user` with SCREEN_SPEC_HOME=<home>.
+ * Ordered after docker.service when the machine has one (so after a reboot the renderer check
+ * finds the daemon), but never wanting or requiring it: a server without Docker still starts. */
 export function unitFile({ user, home, nodePath, entry }) {
   checkUnitPaths({ user, home, nodePath, entry });
   return `[Unit]
 Description=Screen-spec team server
-After=network-online.target
+After=network-online.target docker.service
 Wants=network-online.target
 
 [Service]

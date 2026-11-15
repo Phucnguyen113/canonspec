@@ -39,19 +39,75 @@ test('dockerRunArgs mirrors the compose renderer isolation', () => {
   ]);
 });
 
-test('dockerUsable explains each failure', () => {
-  const run = (r) => () => r;
-  assert.deepEqual(dockerUsable({ run: run({ status: 0, stdout: '27.0\n' }) }), { ok: true });
-  assert.match(dockerUsable({ run: run({ error: Object.assign(new Error('x'), { code: 'ENOENT' }) }) }).reason, /^Docker is not installed$/);
+test('dockerUsable explains each failure', async () => {
+  const run = (r) => async () => r;
+  const noSleep = async () => {};
+  assert.deepEqual(await dockerUsable({ run: run({ status: 0, stdout: '27.0\n' }), sleep: noSleep }), { ok: true });
+  assert.match((await dockerUsable({ run: run({ error: Object.assign(new Error('x'), { code: 'ENOENT' }) }), sleep: noSleep })).reason, /^Docker is not installed$/);
   assert.match(
-    dockerUsable({ run: run({ status: 1, stderr: 'permission denied while trying to connect' }) }).reason,
+    (await dockerUsable({ run: run({ status: 1, stderr: 'permission denied while trying to connect' }), sleep: noSleep })).reason,
     /this user cannot use Docker \(add it to the docker group, then restart the service\)/,
   );
-  assert.equal(dockerUsable({ run: run({ status: 1, stderr: 'Cannot connect to the Docker daemon' }) }).reason, 'Docker is not running');
+  assert.equal((await dockerUsable({ run: run({ status: 1, stderr: 'Cannot connect to the Docker daemon' }), sleep: noSleep })).reason, 'Docker is not running');
   let seen;
-  dockerUsable({ run: (cmd, args, opts) => { seen = [cmd, args, opts]; return { status: 0 }; } });
+  await dockerUsable({ run: async (cmd, args, opts) => { seen = [cmd, args, opts]; return { status: 0 }; } });
   assert.deepEqual(seen[1], ['info', '--format', '{{.ServerVersion}}']);
   assert.equal(seen[2].timeout, 10_000);
+  assert.deepEqual(seen[2].stdio, ['ignore', 'pipe', 'pipe'], 'stderr is read for "permission denied"');
+});
+
+// A run that answers from a list, one result per call, recording each call; sleeps are recorded.
+function scripted(results) {
+  const calls = [];
+  const sleeps = [];
+  return {
+    calls,
+    sleeps,
+    run: async (...args) => { calls.push(args); return results[Math.min(calls.length - 1, results.length - 1)]; },
+    sleep: async (ms) => { sleeps.push(ms); },
+  };
+}
+const NOT_RUNNING = { status: 1, stderr: 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock' };
+
+test('dockerUsable waits for a Docker that is still starting (after a reboot): 6 tries, 5 s apart', async () => {
+  const late = scripted([NOT_RUNNING, NOT_RUNNING, { status: 0, stdout: '27.0\n' }]);
+  assert.deepEqual(await dockerUsable({ run: late.run, sleep: late.sleep }), { ok: true });
+  assert.equal(late.calls.length, 3);
+  assert.deepEqual(late.sleeps, [5000, 5000]);
+
+  const never = scripted([NOT_RUNNING]);
+  assert.deepEqual(await dockerUsable({ run: never.run, sleep: never.sleep }), { ok: false, reason: 'Docker is not running' });
+  assert.equal(never.calls.length, 6);
+  assert.deepEqual(never.sleeps, [5000, 5000, 5000, 5000, 5000]);
+});
+
+test('dockerUsable does not retry a missing Docker or a user without access', async () => {
+  for (const result of [
+    { status: null, error: Object.assign(new Error('spawn docker ENOENT'), { code: 'ENOENT' }) },
+    { status: 1, stderr: 'permission denied while trying to connect to the Docker daemon socket' },
+  ]) {
+    const s = scripted([result]);
+    assert.equal((await dockerUsable({ run: s.run, sleep: s.sleep })).ok, false);
+    assert.equal(s.calls.length, 1);
+    assert.deepEqual(s.sleeps, []);
+  }
+});
+
+test('dockerUsable stops retrying once the launcher is stopping', async () => {
+  let stop = false;
+  const s = scripted([NOT_RUNNING]);
+  const sleep = async (ms) => { s.sleeps.push(ms); stop = true; };
+  assert.equal((await dockerUsable({ run: s.run, sleep, stopping: () => stop })).reason, 'Docker is not running');
+  assert.equal(s.calls.length, 1);
+});
+
+test('dockerUsable never blocks the event loop: it is async even when docker hangs', async () => {
+  let ticked = false;
+  setImmediate(() => { ticked = true; });
+  const hung = dockerUsable({ run: () => new Promise((r) => setTimeout(() => r({ status: 0 }), 50)), sleep: async () => {} });
+  assert.ok(hung instanceof Promise);
+  assert.deepEqual(await hung, { ok: true });
+  assert.equal(ticked, true);
 });
 
 // `present`: whether `docker image inspect` finds the image on this machine.
@@ -238,4 +294,11 @@ test('runAsync resolves like spawnSync: exit status, or the spawn error', async 
   const slow = await runAsync(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], { stdio: 'ignore', timeout: 200 });
   assert.equal(slow.status, null);
   assert.equal(slow.signal, 'SIGTERM');
+});
+
+test('runAsync returns what a piped command printed', async () => {
+  const r = await runAsync(process.execPath, ['-e', 'process.stdout.write("out"); process.stderr.write("permission denied"); process.exit(1)'], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  assert.deepEqual(r, { status: 1, signal: null, stdout: 'out', stderr: 'permission denied' });
 });
