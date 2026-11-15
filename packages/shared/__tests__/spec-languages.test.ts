@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PRIMARY_SPEC_LANGUAGE,
   DEFAULT_SPEC_LANGUAGES,
+  NEW_PROJECT_PRIMARY_SPEC_LANGUAGE,
+  NEW_PROJECT_SPEC_LANGUAGES,
   SPEC_LANGUAGES,
   isSpecLanguageCode,
   specLanguageLabel,
@@ -94,5 +96,15 @@ describe('validateProjectLanguages', () => {
     // language is primary is a separate axis, so pinning one to position 0 would silently
     // reorder the UI whenever an admin changed the other.
     expect(validateProjectLanguages({ languages: ['ja', 'vi'], primaryLanguage: 'vi' }).ok).toBe(true);
+  });
+});
+
+describe('new-project defaults', () => {
+  it('new projects start English-only, and that config is valid', () => {
+    expect(NEW_PROJECT_SPEC_LANGUAGES).toEqual(['en']);
+    expect(NEW_PROJECT_PRIMARY_SPEC_LANGUAGE).toBe('en');
+    expect(
+      validateProjectLanguages({ languages: [...NEW_PROJECT_SPEC_LANGUAGES], primaryLanguage: NEW_PROJECT_PRIMARY_SPEC_LANGUAGE }),
+    ).toEqual({ ok: true });
   });
 });

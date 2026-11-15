@@ -3,6 +3,7 @@
 // lead of a team) so the UI action and MCP's create_project cannot drift; grants the creator
 // `editor` + `maintainer` and, for a team project, the team viewer.
 import 'server-only';
+import { NEW_PROJECT_PRIMARY_SPEC_LANGUAGE, NEW_PROJECT_SPEC_LANGUAGES, validateProjectLanguages, type ProjectLanguageConfig } from '@screen-spec/shared';
 import { prisma } from '@/lib/prisma';
 import { lockActiveUser } from '@/lib/org-users-core';
 import type { SessionUser } from '@/lib/auth-guard';
@@ -13,6 +14,10 @@ export interface CreateProjectInput {
   name: string;
   /** The team the project belongs to. Optional for an admin; for a lead of several teams, required. */
   teamId?: string | null;
+  /** Ordered spec languages. Absent: NEW_PROJECT_SPEC_LANGUAGES, or `[primaryLanguage]` when only that is given. */
+  languages?: string[];
+  /** Absent: the first of `languages`, or NEW_PROJECT_PRIMARY_SPEC_LANGUAGE when neither is given. */
+  primaryLanguage?: string;
 }
 
 export const CREATE_PROJECT_ERROR = {
@@ -20,10 +25,17 @@ export const CREATE_PROJECT_ERROR = {
   chooseTeam: 'Choose which of your teams this project belongs to.',
   notYourTeam: 'You can only create projects for a team you lead.',
   unknownTeam: 'That team does not exist.',
+  invalidLanguages: 'Choose at least one supported language, and make the primary language one of them.',
 } as const;
 
 export interface CreateProjectCoreData {
   projectId: string;
+}
+
+function resolveLanguages(input: CreateProjectInput): ProjectLanguageConfig {
+  if (input.languages) return { languages: input.languages, primaryLanguage: input.primaryLanguage ?? input.languages[0] ?? '' };
+  if (input.primaryLanguage) return { languages: [input.primaryLanguage], primaryLanguage: input.primaryLanguage };
+  return { languages: [...NEW_PROJECT_SPEC_LANGUAGES], primaryLanguage: NEW_PROJECT_PRIMARY_SPEC_LANGUAGE };
 }
 
 /** Which team (if any) a new project goes to, or the reason the actor may not create it. */
@@ -45,6 +57,8 @@ export async function createProjectCore(actor: SessionUser, input: CreateProject
     if (!name) {
       return { success: false, error: 'Project name is required' };
     }
+    const languages = resolveLanguages(input);
+    if (!validateProjectLanguages(languages).ok) return { success: false, error: CREATE_PROJECT_ERROR.invalidLanguages };
     const team = await resolveCreationTeam(actor, input.teamId?.trim() || null);
     if (!team.ok) return { success: false, error: team.error };
 
@@ -56,7 +70,7 @@ export async function createProjectCore(actor: SessionUser, input: CreateProject
     // actor gets notAllowed, and a deactivation racing this waits and then removes the grant.
     const project = await prisma.$transaction(async (tx) => {
       if (!(await lockActiveUser(tx, actor.id))) return null;
-      const created = await tx.project.create({ data: { name } });
+      const created = await tx.project.create({ data: { name, languages: languages.languages, primaryLanguage: languages.primaryLanguage } });
       await tx.projectMemberGrant.create({ data: { projectId: created.id, userId: actor.id, roles: ['editor', 'maintainer'] } });
       if (team.teamId) await tx.projectTeamGrant.create({ data: { projectId: created.id, teamId: team.teamId, roles: [] } });
       return created;
