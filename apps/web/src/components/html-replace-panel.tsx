@@ -32,6 +32,7 @@ export type ReplaceLabels = UploadLabels &
     demotedHint: string;
     errorSourceChanged: string;
     nothingToReview: string;
+    pendingReviewLine: string; // "{count}"
     appliedHeading: string;
     warningsHeading: string;
   };
@@ -42,6 +43,8 @@ export type ReplaceSummary = ReplaceReport & {
   names: Record<string, string>;
   warnings: string[];
   sourceHash?: string | null;
+  /** Anchors on the touched designs still suggested or stale after the operation. */
+  pendingReview?: number;
 };
 
 /** "Replace from a new HTML file" for one screen: pick a file, preview what it would do (a dry
@@ -161,7 +164,7 @@ export function HtmlReplacePanel({
 
 /** What a replace (or restore), previewed or done, did to the screen's designs and anchors. */
 export function ReplaceSummaryView({ summary, applied, labels }: { summary: ReplaceSummary; applied: boolean; labels: ReplaceLabels }) {
-  const counts = summarizeReplace(summary);
+  const counts = summarizeReplace(summary, summary.pendingReview ?? 0);
   const named = (action: 'replaced' | 'created') => summary.designs.filter((d) => d.action === action).map((d) => d.label).join(', ');
   return (
     <div className="flex flex-col gap-1">
@@ -193,7 +196,8 @@ export function ReplaceSummaryView({ summary, applied, labels }: { summary: Repl
           </ul>
         </div>
       )}
-      {counts.needsReview ? <p className="text-ink-muted">{labels.demotedHint}</p> : <p className="text-ink-muted">{labels.nothingToReview}</p>}
+      {counts.needsReview ? <p className="text-ink-muted">{labels.demotedHint}</p> : counts.pendingReview === 0 && <p className="text-ink-muted">{labels.nothingToReview}</p>}
+      {counts.pendingReview > 0 && <p className="text-ink-muted">{formatMessage(labels.pendingReviewLine, { count: counts.pendingReview })}</p>}
       {summary.warnings.length > 0 && (
         <div className="rounded bg-warning-soft p-2 text-warning-text">
           <p className="font-medium">{labels.warningsHeading}</p>

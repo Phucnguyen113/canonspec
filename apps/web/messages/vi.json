@@ -427,6 +427,7 @@
       "movedLine": "{name}: chuyển sang phần tử có data-spec-id",
       "demotedHint": "Xem lại các mục này trong trang curate.",
       "nothingToReview": "Không có mục nào cần xem lại.",
+      "pendingReviewLine": "{count} mục vẫn chờ xác nhận neo.",
       "appliedHeading": "Đã thay design.",
       "errorSourceChanged": "Có người đã thay design này trong lúc bạn xem trước. Tải lại trang rồi thử lại."
     }
@@ -1314,7 +1315,7 @@
     "onlyOneVersion": "Design này mới có một bản, chưa có gì để so sánh.",
     "unknownRevision": "Không có bản {number}. Các bản hiện có: {available}.",
     "noRevisions": "chưa có",
-    "uncomparable": "{count} element không so được theo element (design cũ chưa có data-spec-id) — xem bằng ảnh",
+    "uncomparable": "{count} element không có data-spec-id nên chỉ so được bằng ảnh",
     "changesHeading": "{count} thay đổi",
     "noChanges": "Không có thay đổi nào theo element.",
     "clickHint": "Bấm một dòng để tô khung trên ảnh.",

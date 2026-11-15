@@ -427,6 +427,7 @@
       "movedLine": "{name}: data-spec-idの要素に移動",
       "demotedHint": "curateページでこれらの項目を確認してください。",
       "nothingToReview": "確認が必要な項目はありません。",
+      "pendingReviewLine": "アンカーの確認待ちの項目が{count}件あります。",
       "appliedHeading": "デザインを置き換えました。",
       "errorSourceChanged": "プレビュー中に他の人がこのデザインを置き換えました。ページを再読み込みしてやり直してください。"
     }
@@ -1314,7 +1315,7 @@
     "onlyOneVersion": "このデザインにはバージョンが1つしかないため、まだ比較できません。",
     "unknownRevision": "バージョン {number} はありません。存在するバージョン: {available}。",
     "noRevisions": "なし",
-    "uncomparable": "{count} 個の要素は要素単位で比較できません（古いデザインに data-spec-id がありません）— 画像で確認してください",
+    "uncomparable": "{count}個の要素にdata-spec-idがないため、画像でのみ比較できます",
     "changesHeading": "{count} 件の変更",
     "noChanges": "要素の変更はありません。",
     "clickHint": "行をクリックすると画像上で強調表示します。",

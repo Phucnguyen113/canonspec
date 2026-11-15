@@ -35,7 +35,7 @@ const { resetRateLimits } = await import('@/lib/rate-limit');
 const { POST: createHtml } = await import('@/app/api/screens/[screenId]/designs/html/route');
 const { POST: replaceHtml } = await import('@/app/api/screens/[screenId]/designs/html/replace/route');
 const { POST: restore } = await import('@/app/api/screens/[screenId]/designs/[designId]/revisions/[number]/restore/route');
-const { actorFor, createTestProject, createTestScreen, createTestUser, grantProject } = await import('../support/fixtures');
+const { actorFor, createTestNode, createTestProject, createTestScreen, createTestUser, grantProject } = await import('../support/fixtures');
 const { restorableRevisionNumbers } = await import('@/lib/design-history/restore');
 const { resetUnitTestDb } = await import('../support/reset-db');
 
@@ -117,6 +117,24 @@ describe('restore route', () => {
     expect(revisions.map((r) => [r.number, r.kind, r.revertedFrom])).toEqual([[1, 'created', null], [2, 'replaced', null], [3, 'reverted', 1]]);
     expect((await prisma.design.findUniqueOrThrow({ where: { id: design.id } })).sourceHash).toBe(sha(V1));
     expect(revalidatePath).toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it('pendingReview counts anchors still suggested or stale, in the dry run and after apply', async () => {
+    const { screen, design } = await seedTwoVersions();
+    await createTestNode(screen.id, { designId: design.id, anchorStatus: 'suggested', figmaNodeId: 'html:node:x' });
+    const dry = await (await call(screen.id, design.id, 1, { dryRun: true })).json();
+    expect(dry.pendingReview).toBeGreaterThanOrEqual(1);
+    const body = await (await call(screen.id, design.id, 1, { expectedSourceHash: dry.sourceHash })).json();
+    const pending = await prisma.node.count({ where: { designId: design.id, anchorStatus: { in: ['suggested', 'stale'] } } });
+    expect(pending).toBeGreaterThanOrEqual(1);
+    expect(body.pendingReview).toBe(pending);
+  });
+
+  it('pendingReview is 0 when no anchor on the design waits', async () => {
+    const { screen, design } = await seedTwoVersions();
+    const dry = await (await call(screen.id, design.id, 1, { dryRun: true })).json();
+    expect(dry.pendingReview).toBe(0);
+    expect((await (await call(screen.id, design.id, 1, { expectedSourceHash: dry.sourceHash })).json()).pendingReview).toBe(0);
   });
 
   it('an expectedSourceHash that is out of date -> 409 source_changed', async () => {

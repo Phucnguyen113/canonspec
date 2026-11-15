@@ -2,6 +2,7 @@ import { revalidatePath } from 'next/cache';
 import { ForbiddenError, getOptionalSession, type SessionUser } from '@/lib/auth-guard';
 import { logHtmlRejection } from '@/lib/design-ingest/html';
 import { errorResponse, jsonError, refusalReasons } from '@/lib/design-ingest/web-route';
+import { pendingReviewCount } from '@/lib/design-ingest/html/pending-review';
 import { pickUiLocale, reconcileItemNames } from '@/lib/design-ingest/html/replace-names';
 import { restoreDesignRevision } from '@/lib/design-history/restore';
 import { authorizeFor, ProjectNotFoundError } from '@/lib/project-access';
@@ -38,7 +39,8 @@ const run = withUsage('restoreDesignRevision', async (args: { request: Request; 
     });
     if (!dryRun) revalidatePath('/', 'layout');
     const names = await reconcileItemNames(result.reconcile, locale);
-    return Response.json({ ...result, names });
+    const pendingReview = await pendingReviewCount(result, dryRun);
+    return Response.json({ ...result, names, pendingReview });
   } catch (error) {
     if (error instanceof RateLimitedError) {
       log([`render rate limit: retry in ${error.retryAfterSec}s`]);

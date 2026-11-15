@@ -1,5 +1,6 @@
 import { revalidatePath } from 'next/cache';
 import type { UiLocale } from '@screen-spec/shared';
+import { pendingReviewCount } from '@/lib/design-ingest/html/pending-review';
 import { pickUiLocale, reconcileItemNames } from '@/lib/design-ingest/html/replace-names';
 import { logHtmlRejection, replaceDesignsFromHtml } from '@/lib/design-ingest/html';
 import { HTML_MAX_BYTES, HTML_WIDTH_MAX, HTML_WIDTH_MIN } from '@/lib/design-ingest/html/limits';
@@ -43,7 +44,8 @@ export const POST = designUploadRoute('replaceHtmlDesigns', HTML_MAX_BYTES, asyn
     });
     if (!dryRun) revalidatePath('/', 'layout');
     const names = await reconcileItemNames(result.reconcile, locale);
-    return Response.json({ ...result, names });
+    const pendingReview = await pendingReviewCount(result, dryRun);
+    return Response.json({ ...result, names, pendingReview });
   } catch (error) {
     if (error instanceof RateLimitedError) {
       log([`render rate limit: retry in ${error.retryAfterSec}s`]);

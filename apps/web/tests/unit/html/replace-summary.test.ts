@@ -64,3 +64,10 @@ describe('summarizeReplace', () => {
     expect(s.review).toEqual([{ nodeId: 'a', before: '—', after: 'Pay' }]);
   });
 });
+
+describe('summarizeReplace pendingReview', () => {
+  it('carries the server count, 0 by default', () => {
+    expect(summarizeReplace(report([{ kept: ['a'] }])).pendingReview).toBe(0);
+    expect(summarizeReplace(report([{ kept: ['a'] }]), 3).pendingReview).toBe(3);
+  });
+});

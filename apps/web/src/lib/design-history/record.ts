@@ -303,7 +303,7 @@ async function pruneInTx(tx: PrismaTx, designId: string): Promise<Pick<RecordedR
   };
 }
 
-function sameContent(a: RevisionContent, b: RevisionContent): boolean {
+export function sameContent(a: RevisionContent, b: RevisionContent): boolean {
   return a.width === b.width && a.height === b.height && a.imageHash === b.imageHash && JSON.stringify(a.pool) === JSON.stringify(b.pool);
 }
 

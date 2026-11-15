@@ -29,11 +29,13 @@ export interface ReplaceSummaryCounts {
   /** Demoted, and upgraded to suggested. */
   review: ReviewItem[];
   needsReview: boolean;
+  /** Anchors on the touched designs still suggested or stale after the operation (server count). */
+  pendingReview: number;
 }
 
 const shown = (text: string | null) => text ?? '—';
 
-export function summarizeReplace(report: ReplaceReport): ReplaceSummaryCounts {
+export function summarizeReplace(report: ReplaceReport, pendingReview = 0): ReplaceSummaryCounts {
   const all = report.reconcile;
   const count = (pick: (r: ReplaceReport['reconcile'][number]) => unknown[]) => all.reduce((n, r) => n + pick(r).length, 0);
   const upgraded = all.flatMap((r) => r.upgraded);
@@ -54,5 +56,6 @@ export function summarizeReplace(report: ReplaceReport): ReplaceSummaryCounts {
     anchored,
     review,
     needsReview: review.length + stale + rematched + anchored > 0,
+    pendingReview,
   };
 }

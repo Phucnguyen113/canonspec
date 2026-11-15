@@ -204,6 +204,7 @@ export default async function ImportScreenPage({ params }: Props) {
               demotedHint: managerT('replace.demotedHint'),
               errorSourceChanged: managerT('replace.errorSourceChanged'),
               nothingToReview: managerT('replace.nothingToReview'),
+              pendingReviewLine: managerT.raw('replace.pendingReviewLine'),
               appliedHeading: managerT('replace.appliedHeading'),
               warningsHeading: sourceT('html.warningsHeading'),
             },

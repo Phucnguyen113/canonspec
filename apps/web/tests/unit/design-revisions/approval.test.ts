@@ -227,6 +227,24 @@ describe('designChangesSinceApproval', () => {
     expect(bare).toEqual({ status: 'changed', designId: design.id, label: 'Home', pinned: { revisionId: v1.id, number: 1 }, current: { revisionId: v2.id, number: 2 } });
   });
 
+  it('changes since approval compare content, so restoring the approved version clears the change', async () => {
+    const screen = await reviewScreen();
+    const design = await createTestDesign(screen.id, { label: 'Home' });
+    const v1 = await revision(design, 1, [el('html:node:save')]);
+    await approve(screen.id);
+    await reopen(screen.id);
+    await revision(design, 2, [el('html:node:save', { textContent: 'Store' })]);
+    expect((await designChangesSinceApproval(screen.id))!.changes.map((c) => c.status)).toEqual(['changed']);
+    expect(await countDesignChangesSinceApproval(screen.id)).toBe(1);
+
+    // The restore writes a new revision (number 3) carrying the approved content.
+    const { id: _id, number: _number, createdAt: _createdAt, pinnedEventId: _pinned, ...content } = v1;
+    await prisma.designRevision.create({ data: { ...content, number: 3, kind: 'reverted', revertedFrom: 1, pool: content.pool as object } });
+    expect((await designChangesSinceApproval(screen.id))!.changes).toEqual([]);
+    expect(await countDesignChangesSinceApproval(screen.id)).toBe(0);
+    expect(await loadSubmitReadiness(screen.id)).toMatchObject({ designsChangedSinceApproval: 0 });
+  });
+
   it('changes since approval: a design approved before history is unrecorded', async () => {
     const screen = await reviewScreen();
     const old = await createTestDesign(screen.id, { label: 'Old' });

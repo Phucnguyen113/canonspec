@@ -404,6 +404,7 @@ describe('replace HTML designs', () => {
     expect(body.designs.map((d: { label: string; action: string }) => [d.label, d.action])).toEqual([['Home', 'replaced'], ['Cart', 'created']]);
     expect(body.reconcile[0].demoted).toEqual([expect.objectContaining({ nodeId: node.id, before: expect.objectContaining({ text: 'Buy' }), after: expect.objectContaining({ text: 'Buy now' }) })]);
     expect(body.names[node.id]).toBe('Nút mua');
+    expect(body.pendingReview).toBe(1);
     expect(body.rendered).toBeUndefined();
     expect(await snapshot(screen.id)).toBe(before);
     expect(revalidatePath).not.toHaveBeenCalled();
@@ -416,6 +417,7 @@ describe('replace HTML designs', () => {
     expect(res.status).toBe(200);
     expect(body.names[node.id]).toBe('Buy button');
     expect(body.reconcile[0].demoted).toHaveLength(1);
+    expect(body.pendingReview).toBe(1);
     const rows = await prisma.design.findMany({ where: { screenId: screen.id }, orderBy: { order: 'asc' } });
     expect(rows.map((d) => [d.label, d.sourceHash])).toEqual([['Home', sha(V2)], ['Cart', sha(V2)]]);
     expect(revalidatePath).toHaveBeenCalledWith('/', 'layout');

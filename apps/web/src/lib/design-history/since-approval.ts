@@ -1,7 +1,7 @@
 // Which designs of a screen changed since its latest approval (spec §2 "Design đã đổi từ lần
 // duyệt", §4 banner, readiness, MCP). The approval's set is the revisions it pinned
-// (pinnedEventId = its ReviewEvent): a design still there whose newest revision is not its pinned
-// one is 'changed'; a pinned revision whose design was deleted is 'removed'; a design with no
+// (pinnedEventId = its ReviewEvent): a design still there whose newest revision differs from its pinned
+// one in content (image, size, pool; not by id, so restoring the approved version clears it) is 'changed'; a pinned revision whose design was deleted is 'removed'; a design with no
 // revision in the set is 'added' when it was created after the approval, else 'unrecorded' (it
 // existed then, but its approved version was not recorded: approved before design history, or
 // its image was unreadable at approval). mapChangesToItems names the spec items a revision diff
@@ -17,6 +17,7 @@ import {
   type RevisionPoolElement,
 } from '@screen-spec/shared';
 import { prisma, type PrismaClientExtended, type PrismaTx } from '@/lib/prisma';
+import { sameContent } from './record';
 
 type Client = PrismaTx | PrismaClientExtended;
 
@@ -42,6 +43,15 @@ export const CHANGED_SINCE_APPROVAL: readonly DesignChangeStatus[] = ['changed',
 const HTML_NODE_PREFIX = 'html:node:';
 
 const revisionSelect = { id: true, number: true } as const;
+const contentSelect = { width: true, height: true, imageHash: true, pool: true } as const;
+
+// Both pools are stored already sorted (poolOf), so they compare as they are.
+const contentOf = (r: { width: number; height: number; imageHash: string; pool: unknown }) => ({
+  width: r.width,
+  height: r.height,
+  imageHash: r.imageHash,
+  pool: r.pool as RevisionPoolElement[],
+});
 
 /** Null when the screen was never approved. `withDiffs: false` skips the element diff of changed
  * designs (no `counts` / `uncomparable`) for callers that only need the statuses. */
@@ -60,13 +70,13 @@ export async function designChangesSinceApproval(
   const pinnedSet = await client.designRevision.findMany({
     where: { screenId, pinnedEventId: approval.id },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    select: { ...revisionSelect, designId: true, label: true },
+    select: { ...revisionSelect, ...contentSelect, designId: true, label: true },
   });
   const pinnedByDesign = new Map(pinnedSet.flatMap((r) => (r.designId ? [[r.designId, r] as const] : [])));
   const designs = await client.design.findMany({
     where: { screenId },
     orderBy: [{ order: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
-    select: { id: true, label: true, createdAt: true, revisions: { orderBy: { number: 'desc' }, take: 1, select: revisionSelect } },
+    select: { id: true, label: true, createdAt: true, revisions: { orderBy: { number: 'desc' }, take: 1, select: { ...revisionSelect, ...contentSelect } } },
   });
 
   const changes: DesignChangeSinceApproval[] = [];
@@ -83,7 +93,8 @@ export async function designChangesSinceApproval(
       continue;
     }
     // The pinned revision is the design's, so the design has a newest revision.
-    if (!newest || newest.id === pinned.id) continue;
+    // Content, not ids: restoring the approved version makes a new revision with the approved content.
+    if (!newest || newest.id === pinned.id || sameContent(contentOf(newest), contentOf(pinned))) continue;
     changes.push({
       status: 'changed',
       designId: design.id,

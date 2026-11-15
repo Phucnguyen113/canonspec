@@ -163,8 +163,8 @@ Hàm thuần `diffDesignRevisions(a, b)` trong `packages/shared` trên hai `pool
     hai ảnh (thêm: xanh lá, bỏ: đỏ nét đứt, đổi chữ/loại: vàng, dịch chuyển: xanh dương).
   - Chế độ **thanh trượt**: chồng hai ảnh, kéo để lộ bản cũ/mới. Hai bản khác kích thước: căn trái
     trên, nền trong suốt phần dư (quyết định của người viết doc).
-  - Có `uncomparable` → dòng "N element không so được theo element (design cũ chưa có
-    data-spec-id) — xem bằng ảnh".
+  - Có `uncomparable` → dòng "N element không có data-spec-id nên chỉ so được bằng ảnh" (đổi sau lần
+    kiểm tra trên trình duyệt: lý do cũ "design cũ chưa có data-spec-id" không đúng).
 - **Gửi duyệt / duyệt lại**: trên màn đang `review` mà có thay đổi so với lần approve gần nhất (§2:
   đã đổi / đã xoá / mới) → banner, mỗi design một dòng: "Design "<label>" đã đổi từ lần duyệt <ngày>
   (bản a → bản b) · <tóm tắt số đếm> · [Xem so sánh]" / "đã bị xoá" (link xem ảnh bản ghim) / "mới".
