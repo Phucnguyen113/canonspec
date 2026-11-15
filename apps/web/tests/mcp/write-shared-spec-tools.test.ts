@@ -14,7 +14,7 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { FIXTURE, FIXTURE_HANDOFF_PATH, MCP_ENDPOINT_URL, createTestDbClient, localeText, type FixtureHandoff } from './fixtures';
+import { FIXTURE, FIXTURE_HANDOFF_PATH, MCP_ENDPOINT_URL, createTestDbClient, localeText, type FixtureHandoff, useThreeLanguages } from './fixtures';
 
 let handoff: FixtureHandoff;
 let editorClient: Client;
@@ -158,6 +158,7 @@ test('link_shared_spec: copies logic onto the node and writes a SpecRevision wit
 test('link_shared_spec: rejects linking to a SharedSpec from a different project', async () => {
   const otherProject = await editorClient.callTool({ name: 'create_project', arguments: { name: 'Shared Spec Fixture Other Project' } });
   const otherProjectId = (otherProject.structuredContent as { projectId: string }).projectId;
+  await useThreeLanguages(otherProjectId);
   const created = await createThrowawaySharedSpec('cross-project', otherProjectId);
   const nodeId = await createThrowawayNode('cross-project');
 

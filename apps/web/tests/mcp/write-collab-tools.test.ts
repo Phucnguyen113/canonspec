@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { FIXTURE, FIXTURE_HANDOFF_PATH, MCP_ENDPOINT_URL, createTestDbClient, localeText, type FixtureHandoff } from './fixtures';
+import { FIXTURE, FIXTURE_HANDOFF_PATH, MCP_ENDPOINT_URL, createTestDbClient, localeText, type FixtureHandoff, useThreeLanguages } from './fixtures';
 
 let handoff: FixtureHandoff;
 let editorClient: Client;
@@ -220,6 +220,7 @@ test('list_node_comments: screenDbId scope only returns comments on include=true
 test('submit_screen_for_review: draft -> review writes a ReviewEvent with the editor actorId; a stale fingerprint is rejected; re-submitting from review fails', async () => {
   const project = await editorClient.callTool({ name: 'create_project', arguments: { name: uniqueCode('Submit Test Project') } });
   const projectId = (project.structuredContent as { projectId: string }).projectId;
+  await useThreeLanguages(projectId);
   const screen = await editorClient.callTool({ name: 'create_screen', arguments: { projectId, screenCode: uniqueCode('SUB'), name: 'Submit Screen' } });
   const { screenDbId, newFingerprint: fp0 } = screen.structuredContent as { screenDbId: string; newFingerprint: string };
 
@@ -277,6 +278,7 @@ test('submit_screen_for_review: reviewer key is forbidden', async () => {
 test('E2E scaffold flow: create_project -> create_screen -> create_section -> create_spec_item -> update_spec_item -> add_node_comment -> submit, fingerprints chained with zero re-reads', async () => {
   const project = await editorClient.callTool({ name: 'create_project', arguments: { name: uniqueCode('Scaffold Flow Project') } });
   const projectId = (project.structuredContent as { projectId: string }).projectId;
+  await useThreeLanguages(projectId);
 
   const screen = await editorClient.callTool({ name: 'create_screen', arguments: { projectId, screenCode: uniqueCode('FLOW'), name: 'Scaffold Flow Screen' } });
   const screenResult = screen.structuredContent as { screenDbId: string; newFingerprint: string };

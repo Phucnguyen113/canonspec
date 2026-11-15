@@ -213,6 +213,19 @@ export function localeText(text: string): { vi: string; en: string; ja: string }
   return { vi: text, en: text, ja: text };
 }
 
+/**
+ * create_project now gives a project English only. Tests that write `localeText` (vi/en/ja)
+ * into a project they created over MCP widen it back to the three languages they write in.
+ */
+export async function useThreeLanguages(projectId: string): Promise<void> {
+  const db = await createTestDbClient();
+  try {
+    await db.query(`UPDATE "Project" SET languages = ARRAY['vi','en','ja']::TEXT[], "primaryLanguage" = 'vi' WHERE id = $1`, [projectId]);
+  } finally {
+    await db.end();
+  }
+}
+
 // Read-only sweep support: a snapshot of every row this harness seeds, normalized so it can be
 // deep-equal-compared before/after the test suite runs. `ApiKey."lastUsedAt"` is intentionally
 // excluded -- it is the one field `requireApiKey` legitimately writes on every authenticated
