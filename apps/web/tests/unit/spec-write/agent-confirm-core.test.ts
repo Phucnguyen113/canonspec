@@ -137,7 +137,13 @@ describe('human paths around agent-confirmed anchors', () => {
     const { screen, design } = await setup('review');
     const reviewer = await createTestUser({ role: 'reviewer' });
     const agent = await agentConfirmed(screen.id, design.id, 1);
+    // The fixture design has no image file: approve cannot record its baseline and says so.
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const result = await transitionScreenStatusCore(actorFor(reviewer), screen.id, 'approve', undefined);
+    const logged = error.mock.calls.map((call) => call[0]);
+    error.mockRestore();
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatch(/^\[design-history\] no baseline for design .*: its image cannot be read$/);
     expect(result.success).toBe(true);
     expect(await reload(agent.id)).toMatchObject({ anchorConfirmedVia: 'human', anchorReviewNote: 'looks right' });
   });

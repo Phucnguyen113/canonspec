@@ -19,7 +19,7 @@ vi.mock('@/lib/auth-guard', async (importOriginal) => ({
 const { prisma } = await import('@/lib/prisma');
 const { createDesignFromImage, writeFilesThenTransact } = await import('@/lib/design-ingest');
 const { recordRevisionInTx, settleRevisionImages, stageRevisionImage } = await import('@/lib/design-history/record');
-const { designChangesSinceApproval, mapChangesToItems } = await import('@/lib/design-history/since-approval');
+const { countDesignChangesSinceApproval, designChangesSinceApproval, mapChangesToItems } = await import('@/lib/design-history/since-approval');
 const { transitionScreenStatusCore } = await import('@/lib/spec-write/review-core');
 const { loadSubmitReadiness } = await import('@/lib/spec-write/submit-readiness');
 const { deleteDesign } = await import('@/lib/actions/designs');
@@ -222,6 +222,39 @@ describe('designChangesSinceApproval', () => {
         },
       ],
     });
+    // Without diffs: the same statuses, no element counts.
+    const [bare] = (await designChangesSinceApproval(screen.id, prisma, { withDiffs: false }))!.changes;
+    expect(bare).toEqual({ status: 'changed', designId: design.id, label: 'Home', pinned: { revisionId: v1.id, number: 1 }, current: { revisionId: v2.id, number: 2 } });
+  });
+
+  it('changes since approval: a design approved before history is unrecorded', async () => {
+    const screen = await reviewScreen();
+    const old = await createTestDesign(screen.id, { label: 'Old' });
+    const old1 = await revision(old, 1);
+    // An approval from before design history: it pinned nothing.
+    const event = await prisma.reviewEvent.create({ data: { screenId: screen.id, actorId: reviewer.id, action: 'approve', createdAt: new Date(Date.now() + 1000) } });
+    // Created before that approval too, with no revision at all.
+    const bare = await createTestDesign(screen.id, { label: 'Bare' });
+
+    expect(await designChangesSinceApproval(screen.id)).toEqual({
+      approvedAt: event.createdAt,
+      changes: [
+        { status: 'unrecorded', designId: old.id, label: 'Old', current: { revisionId: old1.id, number: 1 } },
+        { status: 'unrecorded', designId: bare.id, label: 'Bare', current: { revisionId: null, number: null } },
+      ],
+    });
+    expect(await countDesignChangesSinceApproval(screen.id)).toBe(0);
+    expect(await loadSubmitReadiness(screen.id)).toMatchObject({ designsChangedSinceApproval: 0 });
+
+    // A design created after that approval is 'added'.
+    const later = await createTestDesign(screen.id, { label: 'Later' });
+    await prisma.design.update({ where: { id: later.id }, data: { createdAt: new Date(event.createdAt.getTime() + 1000), order: 1 } });
+    expect((await designChangesSinceApproval(screen.id))!.changes.map((c) => [c.label, c.status])).toEqual([
+      ['Old', 'unrecorded'],
+      ['Bare', 'unrecorded'],
+      ['Later', 'added'],
+    ]);
+    expect(await loadSubmitReadiness(screen.id)).toMatchObject({ designsChangedSinceApproval: 1 });
   });
 
   it('changes since approval: removed and added designs', async () => {

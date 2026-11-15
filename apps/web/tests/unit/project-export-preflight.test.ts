@@ -187,7 +187,13 @@ describe('preflightProjectExport agent-confirmed anchors', () => {
   it('approved screen contributes no agent-confirmed warning', async () => {
     const { project, screen } = await agentConfirmedScreen('review');
     const reviewer = await createTestUser({ role: 'reviewer' });
+    // The fixture design has no image file: approve cannot record its baseline and says so.
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const result = await transitionScreenStatusCore(actorFor(reviewer), screen.id, 'approve', undefined);
+    const logged = error.mock.calls.map((call) => call[0]);
+    error.mockRestore();
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatch(/^\[design-history\] no baseline for design .*: its image cannot be read$/);
     expect(result.success).toBe(true);
     const preflight = await preflightProjectExport(project.id);
     expect(preflight?.screens[0].coverage.exportedAgentConfirmed).toBe(0);

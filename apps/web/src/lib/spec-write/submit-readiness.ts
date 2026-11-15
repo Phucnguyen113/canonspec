@@ -4,7 +4,7 @@
 import 'server-only';
 import { assessSubmitReadiness, screenCompleteness, type LocMap, type SubmitReadiness } from '@screen-spec/shared';
 import { prisma, type PrismaClientExtended, type PrismaTx } from '@/lib/prisma';
-import { designChangesSinceApproval } from '@/lib/design-history/since-approval';
+import { countDesignChangesSinceApproval } from '@/lib/design-history/since-approval';
 
 export async function loadSubmitReadiness(
   screenId: string,
@@ -47,6 +47,6 @@ export async function loadSubmitReadiness(
   const agentConfirmed = screen.nodes.filter(
     (n) => n.anchorStatus === 'confirmed' && n.anchorConfirmedVia === 'agent',
   ).length;
-  const sinceApproval = await designChangesSinceApproval(screenId, client);
-  return assessSubmitReadiness(counts, agentConfirmed, sinceApproval?.changes.length ?? 0);
+  // Informational too: the number only, so no diff runs (also on the submit gate's path).
+  return assessSubmitReadiness(counts, agentConfirmed, await countDesignChangesSinceApproval(screenId, client));
 }
