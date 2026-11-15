@@ -5,7 +5,7 @@ Spec: `docs/superpowers/specs/2026-11-15-design-history-design.md`
 
 Result: **every flow step passed.** No code defect was found in this branch. One environment problem
 (a stale Turbopack dev cache) hid the diff colours until the cache was cleared. Three UX/behaviour
-points need a ruling (see "Findings").
+points were found; they were ruled and fixed afterwards in 92fc356 (see "Rulings and follow-up (92fc356)").
 
 ## Setup
 
@@ -76,23 +76,23 @@ Screenshots are in
 
 No defect in this branch's code was found, so no fixes were committed in the run itself. The rulings below were fixed afterwards.
 
-### Behaviour that needs a ruling (not fixed)
+### Behaviour found in the browser check (ruled and fixed afterwards)
 
-2. **A restore of the approved version still shows as "changed".** After step 7 the current design
+2. **A restore of the approved version still shows as "changed".** *Resolved in 92fc356: the comparison is by content, so a restore clears it.* After step 7 the current design
    (revision 3) is byte-identical to the pinned revision 1. The review banner still says "đã đổi từ
    lần duyệt … (bản 1 → bản 3) · 3 element không so được · Xem so sánh" (`<shots>/08-view-after-restore.png`).
    This matches the spec's literal rule ("bản hiện tại ≠ bản ghim"), but the reviewer is warned about
    a change that does not exist. The `uncomparable` count is also always non-zero here, so the
    "không đổi element nào (chỉ ảnh)" wording never appears. A possible rule: same `sourceHash` +
    `renderWidth` + `sectionLabel` (or the same image bytes) as the pin counts as unchanged.
-3. **The uncomparable line blames an "old design".** The seed design uses `data-spec-id` on every spec
+3. **The uncomparable line blames an "old design".** *Resolved in 92fc356: the copy now states the real reason.* The seed design uses `data-spec-id` on every spec
    item. The 3 uncomparable elements are the field labels ("Họ tên *", "Email *", "Số điện thoại"),
    which are positional candidates. Yet the line reads "… (design cũ chưa có data-spec-id) — xem bằng
    ảnh", and the banner adds "3 element không so được" each time. Every realistic HTML design has
    unmarked text, so this line will show almost always, and its reason is wrong for new designs. The
    wording comes from spec §4. Suggest "… element không gắn data-spec-id …" or hiding the count when
    no spec item is uncomparable.
-4. **A restore does not bring a demoted anchor back.** Nút Lưu was demoted to `suggested` by the
+4. **A restore does not bring a demoted anchor back.** *Resolved in 92fc356: rule B kept, but the summary now reports `pendingReview` instead of claiming nothing needs review.* Nút Lưu was demoted to `suggested` by the
    replace in step 3 (text "Lưu" → "Lưu khách hàng"). Restoring the version with "Lưu" kept it
    `suggested`, while the dry run says "Không có mục nào cần xem lại". That is consistent with part 1's
    rule B (it never promotes), but a user who restores in order to undo the change still has to
