@@ -6,7 +6,7 @@ The web app's visual system is defined in one place: `apps/web/src/app/globals.c
 
 Set in `apps/web/src/app/[locale]/layout.tsx` via `next/font`:
 
-- **Be Vietnam Pro** (`--font-sans-base`) — UI text. Chosen for full Vietnamese diacritic coverage (the app is vi/en/ja; Geist/Inter lack the `vietnamese` subset). Japanese glyphs fall through to the system stack declared in `globals.css`.
+- **Be Vietnam Pro** (`--font-sans-base`) — UI text. Chosen for full Vietnamese diacritic coverage (the app is en (default)/vi/ja; Geist/Inter lack the `vietnamese` subset). Japanese glyphs fall through to the system stack declared in `globals.css`.
 - **IBM Plex Mono** (`--font-mono-base`) — screen IDs, badge numbers, zoom percentages. Pair numeric UI text with `tabular-nums`.
 
 Page titles are `text-2xl font-semibold`; `h1–h3` get tight tracking and `text-wrap: balance` from the base layer.
