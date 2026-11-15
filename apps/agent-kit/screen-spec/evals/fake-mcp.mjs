@@ -222,8 +222,8 @@ const TOOLS = [
     name: 'diff_design_revisions',
     description:
       'Compares two versions of one design element by element (no images). Default: `from` is the version before the newest (this fake has no approval pins), `to` is the newest. ' +
-      'Pass `from` and/or `to` (numbers from list_design_revisions) to compare others. ' +
-      'Returns `designId`, `from`, `to`, `changes` (each: `figmaNodeId`, `kinds` of added, removed, textChanged, typeChanged, moved, `name`, `before` / `after` facts, and `nodeId` and `itemName` when a spec item is anchored to that element), `counts` per kind, and `uncomparable`: how many elements with a position-based id could not be matched across versions and are not in `changes`. ' +
+      'Pass `from` and/or `to` (numbers from list_design_revisions) to compare others; a `from` newer than `to` is swapped so the older version is always `from`, and `swapped` is true. ' +
+      'Returns `designId`, `from`, `to` (older first), `swapped`, `changes` (each: `figmaNodeId`, `kinds` of added, removed, textChanged, typeChanged, moved, `name`, `before` / `after` facts, and `nodeId` and `itemName` when a spec item is anchored to that element), `counts` per kind, and `uncomparable`: how many elements with a position-based id could not be matched across versions and are not in `changes`. ' +
       'A design with only one version has nothing to compare and returns an error saying so.',
     inputSchema: obj({
       designId: id('A design id from get_screen_spec designs[].id.'),
@@ -916,7 +916,9 @@ function makeHandlers(state) {
       const source = from === undefined ? revs.filter((r) => r.number < target.number).at(-1) : pick(from);
       if (from !== undefined && !source) return err(unknownRevision(from, revs));
       if (!source) return err(ONLY_ONE_VERSION);
-      return ok({ designId, from: source.number, to: target.number, ...diffPools(source.pool, target.pool, s.items) });
+      const swapped = source.number > target.number;
+      const [older, newer] = swapped ? [target, source] : [source, target];
+      return ok({ designId, from: older.number, to: newer.number, swapped, ...diffPools(older.pool, newer.pool, s.items) });
     },
 
     preview_design_html: (input) => {

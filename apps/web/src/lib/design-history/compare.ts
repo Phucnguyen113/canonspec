@@ -4,7 +4,7 @@
 import 'server-only';
 import { diffDesignRevisions, type DesignChange, type DesignChangeKind } from '@screen-spec/shared';
 import { mapChangesToItems } from './since-approval';
-import { resolveRevisionPair } from './mcp-read';
+import { orderRevisionPair, resolveRevisionPair } from './mcp-read';
 
 export interface ComparedSide {
   number: number;
@@ -38,8 +38,7 @@ export async function compareDesignRevisions(
   const pair = await resolveRevisionPair(screenId, designId, opts);
   if (!pair.ok) return pair.reason === 'only-one-version' ? { status: 'only-one-version' } : { status: 'unknown-revision', unknown: pair.unknown, available: pair.available };
   if (pair.from.number === pair.to.number) return { status: 'same-version', number: pair.from.number };
-  const swapped = pair.from.number > pair.to.number;
-  const [from, to] = swapped ? [pair.to, pair.from] : [pair.from, pair.to];
+  const { from, to, swapped } = orderRevisionPair(pair.from, pair.to);
   const diff = diffDesignRevisions(from, to);
   const changes = await mapChangesToItems(screenId, designId, diff, locale);
   const side = (r: typeof from): ComparedSide => ({ number: r.number, width: r.width, height: r.height });

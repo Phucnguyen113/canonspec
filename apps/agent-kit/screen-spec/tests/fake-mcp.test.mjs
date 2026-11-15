@@ -305,6 +305,10 @@ test('diff_design_revisions: explicit from/to, unknown numbers list the ones tha
     await call(url, 'replace_design_html', { screenId: 'scr_sign01', html: html.replace('>Sign in</button>', '>Go</button>') }, 2);
     const same = (await call(url, 'diff_design_revisions', { designId: 'des_sign01', from: 2, to: 2 }, 3)).structuredContent;
     assert.deepEqual(same.changes, []);
+    // A from newer than to is swapped, as the real tool does.
+    const backwards = (await call(url, 'diff_design_revisions', { designId: 'des_sign01', from: 2, to: 1 }, 7)).structuredContent;
+    assert.deepEqual([backwards.from, backwards.to, backwards.swapped], [1, 2, true]);
+    assert.equal(backwards.changes.find((c) => c.kinds.includes('textChanged')).after.text, 'Go');
     const bad = await call(url, 'diff_design_revisions', { designId: 'des_sign01', from: 9 }, 4);
     assert.equal(bad.content[0].text, 'Unknown revision 9. Available revisions: 1, 2.');
     const long = await call(url, 'replace_design_html', { screenId: 'scr_sign01', html, note: 'x'.repeat(501) }, 5);

@@ -463,9 +463,9 @@ Business failure: `unknown design id`.
 
 Compares two versions of one design element by element (no images). Any role on the project may read it.
 
-**Defaults:** `from` = the version the screen's latest approval froze; if the design is not in that approval (or the screen was never approved), the version before the newest. `to` = the newest version. Pass `from` / `to` (revision numbers) to compare others.
+**Defaults:** `from` = the version the screen's latest approval froze; if the design is not in that approval (or the screen was never approved), the version before the newest. `to` = the newest version. Pass `from` / `to` (revision numbers) to compare others. A `from` newer than `to` is swapped so the older version is always `from` (as on the web compare page), and the response says `swapped: true`.
 
-**Response:** `{ designId, from, to, changes, counts, uncomparable }`. `changes[]`: `figmaNodeId`, `kinds` (`added`, `removed`, `textChanged`, `typeChanged`, `moved`), `name`, `before` / `after` facts (`text`, `itemType`, `bbox`) and, when a spec item is anchored to the element, `nodeId` and `itemName` (in the project's primary language). `counts` is per kind. `uncomparable` (`{ from, to }`) counts elements with a position-based id that cannot be matched across versions and are not in `changes`.
+**Response:** `{ designId, from, to, swapped, changes, counts, uncomparable }`. `changes[]`: `figmaNodeId`, `kinds` (`added`, `removed`, `textChanged`, `typeChanged`, `moved`), `name`, `before` / `after` facts (`text`, `itemType`, `bbox`) and, when a spec item is anchored to the element, `nodeId` and `itemName` (in the project's primary language). `counts` is per kind. `uncomparable` (`{ from, to }`) counts elements with a position-based id that cannot be matched across versions and are not in `changes`.
 
 Business failures: `unknown design id`; an unknown revision number (the error lists the numbers that exist); a design with only one version and no approval pin: "This design has only one version; there is nothing to compare."
 

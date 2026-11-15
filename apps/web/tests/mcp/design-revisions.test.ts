@@ -117,7 +117,7 @@ const text = (r: Result) => (r.content?.[0] as { text?: string } | undefined)?.t
 const parts = (r: Result) => (r.content as { type: string; text?: string }[]).filter((c) => c.type === 'text').map((c) => c.text ?? '');
 const call = (client: Client, name: string, args: Record<string, unknown>) => client.callTool({ name, arguments: args });
 type Entry = { number: number | null; kind: string; revertedFrom: number | null; note: string | null; via: string | null; actorName: string | null; pinned: boolean; width: number; sourceHash: string | null };
-type Diff = { from: number; to: number; changes: { figmaNodeId: string; kinds: string[]; nodeId?: string; itemName?: string }[]; counts: Record<string, number>; uncomparable: { from: number; to: number } };
+type Diff = { from: number; to: number; swapped: boolean; changes: { figmaNodeId: string; kinds: string[]; nodeId?: string; itemName?: string }[]; counts: Record<string, number>; uncomparable: { from: number; to: number } };
 
 test('tools/list: registration and descriptions say what the default comparison is', async () => {
   const { tools } = await editorClient.listTools();
@@ -126,7 +126,7 @@ test('tools/list: registration and descriptions say what the default comparison 
   expect(list).toContain('newest first');
   expect(list).toContain('number: null');
   expect(list).toContain('deleted design');
-  for (const needle of ['latest approval', 'newest version', 'only one version', 'deleted']) expect(diff, needle).toContain(needle);
+  for (const needle of ['latest approval', 'newest version', 'only one version', 'deleted', 'swapped']) expect(diff, needle).toContain(needle);
   expect(tools.find((t) => t.name === 'get_design_html')?.description).toContain('revision');
   expect(tools.find((t) => t.name === 'replace_design_html')?.description).toContain('note');
   for (const name of ['get_design_image', 'get_design_image_annotated']) {
@@ -177,8 +177,16 @@ test('diff: explicit numbers', async () => {
   expect([d.from, d.to]).toEqual([1, 2]);
   // The frame grew between rev 1 and 2 (120 -> 400 px wide), so the same fraction is also a move.
   expect(d.changes.map((c) => c.kinds)).toEqual([['textChanged', 'moved']]);
+  expect(d.swapped).toBe(false);
   const onlyTo = (await call(editorClient, 'diff_design_revisions', { designId: ids.x, to: 2 })).structuredContent as Diff;
   expect([onlyTo.from, onlyTo.to]).toEqual([1, 2]);
+});
+
+test('diff: a from newer than to is swapped, as on the web, and says so', async () => {
+  const d = (await call(editorClient, 'diff_design_revisions', { designId: ids.x, from: 2, to: 1 })).structuredContent as Diff;
+  expect([d.from, d.to, d.swapped]).toEqual([1, 2, true]);
+  // Same direction as the ordered call: rev 1 -> rev 2 changed A's text, nothing added or removed.
+  expect(d.changes.map((c) => c.kinds)).toEqual([['textChanged', 'moved']]);
 });
 
 test('diff: one version, or none, is a business error saying so', async () => {

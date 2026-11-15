@@ -517,8 +517,8 @@ function registerDiffDesignRevisions(server: McpServer, actor: SessionUser, guar
       title: 'Compare two versions of a design',
       description:
         'Compares two versions of one design element by element (no images). Default: `from` is the version the screen\'s latest approval froze, or the version before the newest if the screen was never approved or the design is not in that approval; `to` is the newest version. ' +
-        'Pass `from` and/or `to` (numbers from list_design_revisions) to compare others. ' +
-        'Returns `from` and `to` (the numbers compared), `changes` (each: `kinds` of added, removed, textChanged, typeChanged, moved, with before/after facts; `nodeId` and `itemName` when a spec item is anchored to that element, named in the project\'s primary language), `counts` per kind, and `uncomparable`: how many elements with a position-based id (`from`, `to`, per side) could not be matched across versions and are not in `changes`. ' +
+        'Pass `from` and/or `to` (numbers from list_design_revisions) to compare others; a `from` newer than `to` is swapped so the older version is always `from` (as in the web app), and `swapped` is true. ' +
+        'Returns `from` and `to` (the numbers compared, older first), `swapped`, `changes` (each: `kinds` of added, removed, textChanged, typeChanged, moved, with before/after facts; `nodeId` and `itemName` when a spec item is anchored to that element, named in the project\'s primary language), `counts` per kind, and `uncomparable`: how many elements with a position-based id (`from`, `to`, per side) could not be matched across versions and are not in `changes`. ' +
         'A design with only one version has nothing to compare and returns an error saying so. The versions of a deleted design are reachable only through the review banner in the web app, not by designId. Any role with access to the project may read it.',
       inputSchema: z.object({
         designId: idSchema.describe('A design id from get_screen_spec designs[].id.'),
@@ -529,6 +529,7 @@ function registerDiffDesignRevisions(server: McpServer, actor: SessionUser, guar
         designId: z.string(),
         from: z.number(),
         to: z.number(),
+        swapped: z.boolean(),
         changes: z.array(z.object({ figmaNodeId: z.string(), kinds: z.array(z.string()), name: z.string(), nodeId: z.string().optional(), itemName: z.string().optional() }).passthrough()),
         counts: z.record(z.string(), z.number()),
         uncomparable: z.object({ from: z.number(), to: z.number() }),

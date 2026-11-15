@@ -131,7 +131,7 @@ export type RevisionPair =
 
 /** Default pair: from = the design's revision in the latest approval set, else the one before the
  * newest; to = the newest. Either side can be given by number. The pair is not ordered: a `from`
- * newer than `to` comes back as given. */
+ * newer than `to` comes back as given (see orderRevisionPair). */
 export async function resolveRevisionPair(screenId: string, designId: string, opts: { from?: number; to?: number }): Promise<RevisionPair> {
   let to: RevisionRow | null = null;
   if (opts.to !== undefined) {
@@ -161,11 +161,17 @@ export async function resolveRevisionPair(screenId: string, designId: string, op
   return { ok: true, from, to };
 }
 
+/** Older first: a `from` newer than `to` is swapped (and says so), so added / removed never come
+ * out backwards. Shared by the web compare page and diff_design_revisions so the two agree. */
+export function orderRevisionPair(from: RevisionRow, to: RevisionRow): { from: RevisionRow; to: RevisionRow; swapped: boolean } {
+  return from.number > to.number ? { from: to, to: from, swapped: true } : { from, to, swapped: false };
+}
+
 export type DiffResult =
   | { ok: false; message: string }
-  | { ok: true; out: { designId: string; from: number; to: number } & Pick<ReturnType<typeof diffDesignRevisions>, 'counts' | 'uncomparable'> & { changes: Awaited<ReturnType<typeof mapChangesToItems>> } };
+  | { ok: true; out: { designId: string; from: number; to: number; swapped: boolean } & Pick<ReturnType<typeof diffDesignRevisions>, 'counts' | 'uncomparable'> & { changes: Awaited<ReturnType<typeof mapChangesToItems>> } };
 
-/** diff_design_revisions: resolveRevisionPair's pair, diffed and mapped to spec items. */
+/** diff_design_revisions: resolveRevisionPair's pair, put in order, diffed and mapped to spec items. */
 export async function diffRevisionsFor(
   screenId: string,
   designId: string,
@@ -174,8 +180,8 @@ export async function diffRevisionsFor(
 ): Promise<DiffResult> {
   const pair = await resolveRevisionPair(screenId, designId, opts);
   if (!pair.ok) return { ok: false, message: pair.reason === 'only-one-version' ? ONLY_ONE_VERSION : unknownRevisionMessage(pair) };
-  const { from, to } = pair;
+  const { from, to, swapped } = orderRevisionPair(pair.from, pair.to);
   const diff = diffDesignRevisions(from, to);
   const changes = await mapChangesToItems(screenId, designId, diff, locale as 'vi' | 'en' | 'ja');
-  return { ok: true, out: { designId, from: from.number, to: to.number, changes, counts: diff.counts, uncomparable: diff.uncomparable } };
+  return { ok: true, out: { designId, from: from.number, to: to.number, swapped, changes, counts: diff.counts, uncomparable: diff.uncomparable } };
 }
