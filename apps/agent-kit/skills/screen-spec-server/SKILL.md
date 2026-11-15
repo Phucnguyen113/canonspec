@@ -37,20 +37,23 @@ Run each after a yes:
 | Node | `ssh <host> 'node -v'` | `v22.12` or newer. |
 | Docker | `ssh <host> 'docker info --format {{.ServerVersion}}'` | A version. |
 
-Node missing or older → offer NodeSource's Node 22, one command at a time (sudo installs a system package):
+Node missing or older → offer NodeSource's Node 22, one command at a time. The script is downloaded into their home first, so they can look at it (`ssh <host> 'less ~/nodesource_setup.sh'`) before it runs as root; sudo adds the NodeSource package source and installs a system package:
 
 ```bash
-ssh <host> 'curl -fsSL https://deb.nodesource.com/setup_22.x -o /tmp/nodesource_setup.sh'
-ssh <host> 'sudo -E bash /tmp/nodesource_setup.sh'
-ssh <host> 'sudo apt-get install -y nodejs'
+ssh <host> 'curl -fsSL https://deb.nodesource.com/setup_22.x -o ~/nodesource_setup.sh'
+ssh <host> 'sudo -E bash ~/nodesource_setup.sh'
+ssh <host> 'sudo apt-get install -y nodejs && rm ~/nodesource_setup.sh'
 ```
 
-Docker missing → explain that HTML designs will be off until it is there, and offer (sudo: it installs a system service, then lets this user run containers):
+Docker missing → explain that HTML designs will be off until it is there, and offer the same way: download, let them look, then run it with sudo (it installs a system service):
 
 ```bash
-ssh <host> 'curl -fsSL https://get.docker.com -o /tmp/get-docker.sh && sudo sh /tmp/get-docker.sh'
+ssh <host> 'curl -fsSL https://get.docker.com -o ~/get-docker.sh'
+ssh <host> 'sudo sh ~/get-docker.sh && rm ~/get-docker.sh'
 ssh <host> 'sudo usermod -aG docker $USER'
 ```
+
+`docker info` answering "permission denied" means Docker is installed and only this user is missing from the `docker` group: offer just the `usermod` line, then a new SSH session. Say what it means when you offer it: members of the `docker` group can get root on that machine, so it is their call.
 
 Install Docker before `serve` if they want it. Added later → `ssh <host> 'sudo systemctl restart screen-spec'` picks it up.
 
@@ -69,7 +72,7 @@ Install Docker before `serve` if they want it. Added later → `ssh <host> 'sudo
 - **Stop it** (`sudo systemctl disable --now nginx`): only if it serves nothing else. Caddy then does HTTPS.
 - **`--behind-proxy`**: nginx stays in front. At the end the wizard prints a `server` block for the domain; it goes in its own file (e.g. `/etc/nginx/sites-available/<domain>`, linked into `sites-enabled`), then `sudo nginx -t`, `sudo systemctl reload nginx`, and `sudo certbot --nginx -d <domain>` for HTTPS. Their other sites keep running.
 
-When that web server serves other sites, recommend `--behind-proxy`: stopping it would take those sites down.
+When that web server serves other sites, label your advice as a recommendation and keep the other choice open, so the decision stays theirs, in this shape: "I recommend `--behind-proxy`, because stopping nginx would take <its other sites> down. The other choice is to stop nginx, if it serves nothing you need."
 
 ## 5. GitHub OAuth App
 
@@ -97,7 +100,7 @@ Then **they** run the wizard in their own terminal, because it asks for the clie
 ssh -t <host> '~/.screen-spec/runtime/node_modules/.bin/screen-spec serve --domain <domain> --admin <login> --github-client-id <id>'
 ```
 
-Never run `serve` yourself over a non-interactive `ssh`: with no terminal there is no hidden prompt. If they cannot use the prompt, the other way is a file only they write on the server (`--github-client-secret-file <path>`, created with `ssh -t <host> 'umask 077; cat > ~/github-secret'` and the secret pasted in their terminal); the wizard says when it can be deleted. `--database-url-file <path>` uses an existing Postgres instead of the built-in one.
+Never run `serve` yourself over a non-interactive `ssh`: with no terminal there is no hidden prompt. If they cannot use the prompt, the other way is a file only they write on the server (`--github-client-secret-file <path>`, created with `ssh -t <host> 'umask 077; cat > ~/github-secret'`, pasting the secret in their terminal and finishing with Ctrl-D); the wizard says when it can be deleted. `--database-url-file <path>` uses an existing Postgres instead of the built-in one.
 
 The wizard checks everything, installs the systemd service `screen-spec`, and waits up to 3 minutes for it to answer. Ask them to paste its output (it never prints the secret). With `--behind-proxy`, help them add the printed `server` block as in step 4.
 
@@ -110,7 +113,7 @@ It refuses with one sentence when something is wrong (ports in use, not Linux wi
 ## 8. Next
 
 - **Members**: each signs in, creates an API key in **Settings → API Keys**, and runs **superpowers:screen-spec-setup** in their repository, choosing the team server and giving `https://<domain>`.
-- **Backups**: `screen-spec backup --out ~/screen-spec-backups` on the server. The wizard printed a crontab line for a nightly backup; offer to add it (`crontab -e` by them, or after a yes), and suggest copying backups off the server now and then.
+- **Backups**: `ssh <host> '~/.screen-spec/runtime/node_modules/.bin/screen-spec backup --out ~/screen-spec-backups'`. The wizard printed a crontab line for a nightly backup; offer to add it (`crontab -e` by them, or after a yes), and suggest copying backups off the server now and then.
 - **Upgrades**: `ssh -t <host> '~/.screen-spec/runtime/node_modules/.bin/screen-spec upgrade'`; it installs the latest version and restarts the service (sudo).
 
 ## Red flags

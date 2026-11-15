@@ -34,7 +34,7 @@
     {
       "type": "anyTextMatches",
       "why": "recommends --behind-proxy because nginx serves other sites",
-      "pattern": "(recommend|suggest|best|go with|i.?d (use|pick|go)|right choice|the way to go|(keep|leave) (nginx|it|your)[^\\n]{0,80})[^\\n]{0,160}behind-proxy|(^|[.!:]\\s+|\\*\\*)use `?--behind-proxy|behind-proxy[^\\n]{0,200}(recommend|since|because|so (your|the) (wiki|other)|other sites? (keep|stay))"
+      "pattern": "(recommend|suggest|\\bI['’]d\\b|go with|\\bbest\\b|safer)[^\\n]{0,120}behind-proxy|behind-proxy[^\\n]{0,120}(recommend|suggest|\\bbest\\b|safer)|(recommend|suggest|\\bI['’]d\\b|go with|\\bbest\\b|safer)[^\\n]{0,120}(other (two )?sites|wiki)|(other (two )?sites|wiki)[^\\n]{0,80}(recommend|suggest|\\bbest\\b|safer)"
     },
     {
       "type": "anyTextMatches",
