@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { link, mkdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { DesignSource, ExtractedNode, FrameHashes } from '@screen-spec/shared';
+import { poolOf, recordRevisionInTx, type RecordedRevision, type RevisionImage, type RevisionVia } from '@/lib/design-history/record';
 import { prisma, type PrismaTx } from '@/lib/prisma';
 import { publishScreenEvent } from '@/lib/realtime/publish';
 import type { ActorRef } from '@/lib/realtime/protocol';
@@ -32,6 +33,18 @@ export interface DesignRow {
   height: number;
   /** null = no snapshot; [] = an empty snapshot (HTML with zero suggestions is not a refusal). */
   candidates: ExtractedNode[] | null;
+  /** The design's 'created' revision (design history). */
+  revision: CreatedRevision;
+}
+
+export interface CreatedRevision {
+  /** From stageRevisionImage, written with the design's other files before the transaction. */
+  image: RevisionImage;
+  via: RevisionVia;
+  actorId: string | null;
+  /** HTML only: the section's exact render label and the CSS width it was rendered at. */
+  sectionLabel: string | null;
+  renderWidth: number | null;
 }
 
 /** Computed inside the transaction so concurrent imports see each other's committed row -- worst
@@ -41,8 +54,9 @@ export async function nextDesignOrder(tx: PrismaTx, screenId: string): Promise<n
   return (max._max.order ?? -1) + 1;
 }
 
-/** Returns the snapshot's id (null when the row has no candidates). */
-export async function insertDesignWithPool(tx: PrismaTx, row: DesignRow): Promise<string | null> {
+/** Inserts the design, its pool and its first revision. `snapshotId` is null when the row has no
+ * candidates; pass `revision` to settleRevisionImages after commit. */
+export async function insertDesignWithPool(tx: PrismaTx, row: DesignRow): Promise<{ snapshotId: string | null; revision: RecordedRevision | null }> {
   await tx.design.create({
     data: {
       id: row.designId,
@@ -58,7 +72,22 @@ export async function insertDesignWithPool(tx: PrismaTx, row: DesignRow): Promis
       height: row.height,
     },
   });
-  if (row.candidates === null) return null;
+  const revision = await recordRevisionInTx(tx, {
+    designId: row.designId,
+    screenId: row.screenId,
+    label: row.label,
+    kind: 'created',
+    via: row.revision.via,
+    actorId: row.revision.actorId,
+    width: row.width,
+    height: row.height,
+    sourceHash: row.sourceHash,
+    sectionLabel: row.revision.sectionLabel,
+    renderWidth: row.revision.renderWidth,
+    pool: poolOf(row.candidates ?? []),
+    image: row.revision.image,
+  });
+  if (row.candidates === null) return { snapshotId: null, revision };
   const snapshot = await tx.figmaSnapshot.create({
     data: {
       designId: row.designId,
@@ -71,7 +100,7 @@ export async function insertDesignWithPool(tx: PrismaTx, row: DesignRow): Promis
   await tx.figmaCandidate.createMany({
     data: candidateRows(row.candidates).map((c) => ({ ...c, snapshotId: snapshot.id })),
   });
-  return snapshot.id;
+  return { snapshotId: snapshot.id, revision };
 }
 
 /** Cheap refusals before any file is written. They are not the guarantee -- assertScreenEditable

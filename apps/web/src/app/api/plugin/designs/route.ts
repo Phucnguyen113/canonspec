@@ -42,6 +42,7 @@ export const POST = pluginRoute('plugin_create_design', async ({ request, user }
 
   const result = await createDesignFromFrame({
     actor: { userId: user.id, via: 'ui' },
+    via: 'plugin',
     target,
     fileKey: input.fileKey,
     prepared,

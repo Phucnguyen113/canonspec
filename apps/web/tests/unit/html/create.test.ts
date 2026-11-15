@@ -136,6 +136,10 @@ const filesIn = async (dir: string): Promise<string[]> => {
   return out.sort();
 };
 
+/** The image files of the screen's design revisions, as filesIn names them. */
+const revisionFiles = async (screenId: string) =>
+  (await prisma.designRevision.findMany({ where: { screenId }, select: { id: true } })).map((r) => `rev/${r.id}.png`);
+
 async function rejection(promise: Promise<unknown>): Promise<Error> {
   try {
     await promise;
@@ -186,7 +190,9 @@ describe('createDesignsFromHtml', () => {
       expect(d.figmaSnapshot!.candidates.map((c) => c.figmaNodeId).sort()).toEqual(['html:0', 'html:1']);
     }
 
-    expect(await filesIn(screen.id)).toEqual([...designs.map((d) => `${d.id}.png`), `html/${sha256(THREE_SECTIONS)}.html`].sort());
+    expect(await filesIn(screen.id)).toEqual(
+      [...designs.map((d) => `${d.id}.png`), `html/${sha256(THREE_SECTIONS)}.html`, ...(await revisionFiles(screen.id))].sort(),
+    );
     const pngMeta = await sharp(path.join(uploads, screen.id, `${designs[0].id}.png`)).metadata();
     expect([pngMeta.format, pngMeta.width, pngMeta.height]).toEqual(['png', 780, 600]);
   });
@@ -486,7 +492,10 @@ describe('createDesignsFromHtml', () => {
 
       await rejection(createDesignsFromHtml({ actor: ui(), target, html: THREE_SECTIONS, fileName: null, width: 390, sectionIndexes: null }, { render }));
 
-      expect(await filesIn(screen.id)).toEqual([`${first.designs[0].id}.png`, `html/${sha256(THREE_SECTIONS)}.html`].sort());
+      expect(await filesIn(screen.id)).toEqual(
+        [`${first.designs[0].id}.png`, `html/${sha256(THREE_SECTIONS)}.html`, ...(await revisionFiles(screen.id))].sort(),
+      );
+      expect(await revisionFiles(screen.id)).toHaveLength(1);
     });
   });
 
@@ -524,7 +533,8 @@ describe('the stored HTML source', () => {
     }
     expect(await deleteDesign(ids[3])).toMatchObject({ success: true });
     expect(await htmlFiles()).toEqual([]);
-    expect(await filesIn(screen.id)).toEqual([]);
+    // Revision images are not deleteDesign's business here (tests/unit/design-revisions).
+    expect((await filesIn(screen.id)).filter((f) => !f.startsWith('rev/'))).toEqual([]);
   });
 
   it('counts only the designs of the same screen', async () => {
@@ -535,7 +545,7 @@ describe('the stored HTML source', () => {
 
     expect(await deleteDesign(one.designs[0].id)).toMatchObject({ success: true });
 
-    expect(await filesIn(a.screen.id)).toEqual([]);
+    expect((await filesIn(a.screen.id)).filter((f) => !f.startsWith('rev/'))).toEqual([]);
     expect((await filesIn(b.screen.id)).filter((f) => f.startsWith('html/'))).toEqual([`html/${sha256(THREE_SECTIONS)}.html`]);
   });
 });

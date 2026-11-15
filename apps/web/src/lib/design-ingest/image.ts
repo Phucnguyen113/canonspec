@@ -4,6 +4,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { Prisma } from '@/generated/prisma/client';
+import { settleRevisionImages, stageRevisionImage } from '@/lib/design-history/record';
 import { publishScreenEvent } from '@/lib/realtime/publish';
 import type { ActorRef } from '@/lib/realtime/protocol';
 import { designImagePath } from '@/lib/uploads';
@@ -50,10 +51,11 @@ export async function createDesignFromImage(input: CreateImageInput): Promise<{ 
 
   // File first, row second -- same ordering rule as createDesignFromFrame.
   const designId = randomUUID();
+  const revisionImage = stageRevisionImage(screenId, png);
   try {
-    await writeFilesThenTransact([{ path: designImagePath(screenId, designId), data: png }], async (tx) => {
+    const revision = await writeFilesThenTransact([{ path: designImagePath(screenId, designId), data: png }, revisionImage], async (tx) => {
       const { projectId } = await prepareScreenInTx(tx, target, screenId, input.actor);
-      await insertDesignWithPool(tx, {
+      const { revision } = await insertDesignWithPool(tx, {
         designId,
         screenId,
         label: capLabel(input.label.trim()) || 'Image',
@@ -64,9 +66,12 @@ export async function createDesignFromImage(input: CreateImageInput): Promise<{ 
         width,
         height,
         candidates: null,
+        revision: { image: revisionImage, via: input.actor.via, actorId: input.actor.userId, sectionLabel: null, renderWidth: null },
       });
       await publishScreenEvent(tx, { projectId, screenId, kind: 'design.changed', actor: input.actor });
+      return revision;
     });
+    await settleRevisionImages([revisionImage], [revision]);
   } catch (err) {
     // An image design has no uniqueness constraint of its own, so a P2002 is the new screen's code.
     if (target.kind === 'new' && err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {

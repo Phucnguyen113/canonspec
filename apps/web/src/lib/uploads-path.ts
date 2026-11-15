@@ -13,6 +13,11 @@ export function designImagePath(screenId: string, designId: string): string {
   return path.join(uploadsRoot(), screenId, `${designId}.png`);
 }
 
+/** A design revision's PNG (design history): a copy of the design image as it was then. */
+export function designRevisionImagePath(screenId: string, revisionId: string): string {
+  return path.join(uploadsRoot(), screenId, 'rev', `${revisionId}.png`);
+}
+
 /** The original file behind HTML designs, stored once per content (`sha256` hex of its bytes)
  * and per screen. Read back through get_design_html (and the web download of it); the raw path is
  * never served. */

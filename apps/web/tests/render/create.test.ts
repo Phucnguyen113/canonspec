@@ -59,7 +59,9 @@ describe('createDesignsFromHtml (real renderer)', () => {
     expect(button!.figmaNodeId).toMatch(/^html:\d+(\.\d+)*$/);
     expect(candidates.some((c) => c.itemType === 'Text' && c.textContent === 'Your order')).toBe(true);
 
-    expect((await readdir(path.join(uploads, screen.id))).sort()).toEqual([`${created.id}.png`, 'html']);
+    expect((await readdir(path.join(uploads, screen.id))).sort()).toEqual([`${created.id}.png`, 'html', 'rev']);
+    const revision = await prisma.designRevision.findFirstOrThrow({ where: { designId: created.id } });
+    expect(await readdir(path.join(uploads, screen.id, 'rev'))).toEqual([`${revision.id}.png`]);
     expect(await readFile(path.join(uploads, screen.id, 'html', `${sha}.html`))).toEqual(html);
     const png = await sharp(path.join(uploads, screen.id, `${created.id}.png`)).metadata();
     expect([png.format, png.width, png.height]).toEqual(['png', created.width, created.height]);

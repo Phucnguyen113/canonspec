@@ -4,6 +4,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import type { FrameHashes } from '@screen-spec/shared';
 import { Prisma } from '@/generated/prisma/client';
+import { settleRevisionImages, stageRevisionImage, type RevisionVia } from '@/lib/design-history/record';
 import { prisma } from '@/lib/prisma';
 import { publishScreenEvent } from '@/lib/realtime/publish';
 import type { ActorRef } from '@/lib/realtime/protocol';
@@ -23,6 +24,8 @@ import type { PreparedFrame } from './prepare';
 export interface CreateDesignInput {
   /** Who is importing; attributed on the realtime events. */
   actor: ActorRef;
+  /** Recorded on the design's revision; default actor.via (the plugin route passes 'plugin'). */
+  via?: RevisionVia;
   target: CreateDesignTarget;
   fileKey: string;
   prepared: PreparedFrame;
@@ -59,10 +62,11 @@ export async function createDesignFromFrame(input: CreateDesignInput): Promise<C
   // never claim a backgroundImage that doesn't exist on disk yet (a Design row committed with a
   // missing file can't be retried -- the duplicate guard would block the fixing re-attempt).
   const designId = randomUUID();
+  const revisionImage = stageRevisionImage(screenId, image);
   try {
-    await writeFilesThenTransact([{ path: designImagePath(screenId, designId), data: image }], async (tx) => {
+    const revision = await writeFilesThenTransact([{ path: designImagePath(screenId, designId), data: image }, revisionImage], async (tx) => {
       const { projectId } = await prepareScreenInTx(tx, target, screenId, input.actor);
-      await insertDesignWithPool(tx, {
+      const { revision } = await insertDesignWithPool(tx, {
         designId,
         screenId,
         label: input.label || frame.name,
@@ -73,9 +77,12 @@ export async function createDesignFromFrame(input: CreateDesignInput): Promise<C
         width: prepared.width,
         height: prepared.height,
         candidates: prepared.candidates,
+        revision: { image: revisionImage, via: input.via ?? input.actor.via, actorId: input.actor.userId, sectionLabel: null, renderWidth: null },
       });
       await publishScreenEvent(tx, { projectId, screenId, kind: 'design.changed', actor: input.actor });
+      return revision;
     });
+    await settleRevisionImages([revisionImage], [revision]);
   } catch (err) {
     // Design @@unique([screenId, figmaFileKey, figmaNodeId]) / Screen @@unique([projectId, screenId])
     // -- the race the pre-checks above cannot close. A new screen cannot already hold the design,

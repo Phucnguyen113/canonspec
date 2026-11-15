@@ -191,6 +191,11 @@ describe('replaceDesignsFromHtml', () => {
     const settings = await prisma.design.findUniqueOrThrow({ where: { id: r.designs[1].id } });
     expect(settings).toMatchObject({ label: 'Settings', order: 2, source: 'html' });
     expect(await filesIn(screen.id)).toContain(`${settings.id}.png`);
+    // The created design gets its 'created' revision.
+    const revision = await prisma.designRevision.findFirstOrThrow({ where: { designId: settings.id } });
+    expect(revision).toMatchObject({ number: 1, kind: 'created', label: 'Settings', sectionLabel: 'Settings', renderWidth: 390 });
+    expect(await filesIn(screen.id)).toContain(`rev/${revision.id}.png`);
+    expect((await filesIn(screen.id)).filter((f) => f.includes('tmp'))).toEqual([]);
   });
 
   describe('rule B', () => {

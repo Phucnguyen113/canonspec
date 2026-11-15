@@ -259,7 +259,8 @@ describe('resyncDesign (REST)', () => {
     const result = await resyncDesign(design.id);
 
     expect(result).toEqual({ status: 'error', message: SCREEN_LOCKED_MESSAGE });
-    expect(await readdir(path.join(uploads, screen.id))).toEqual([`${design.id}.png`]);
+    // rev/ holds the import's revision image (tests/unit/design-revisions).
+    expect((await readdir(path.join(uploads, screen.id))).filter((f) => f !== 'rev')).toEqual([`${design.id}.png`]);
     expect(await readFile(path.join(uploads, screen.id, `${design.id}.png`), 'utf8')).toBe('png-v1');
   });
 

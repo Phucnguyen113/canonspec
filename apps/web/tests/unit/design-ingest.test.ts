@@ -32,8 +32,9 @@ beforeEach(async () => {
   await resetUnitTestDb();
 });
 
+/** Design images of the screen; revision images (rev/) are covered by tests/unit/design-revisions. */
 async function filesIn(screenId: string): Promise<string[]> {
-  return readdir(path.join(uploads, screenId)).catch(() => []);
+  return (await readdir(path.join(uploads, screenId)).catch(() => [])).filter((f) => f !== 'rev');
 }
 
 function createInput(target: Parameters<typeof createDesignFromFrame>[0]['target']) {

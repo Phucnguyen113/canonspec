@@ -72,6 +72,9 @@ describe('POST /designs', () => {
     const hashes = await computeFrameHashes(tree(), sha);
     expect(snapshot).toMatchObject({ structureHash: hashes.structure, visualHash: hashes.visual, frameNodeId: LOGIN_ROOT_ID });
     expect(await readFile(path.join(uploads, screen.id, `${body.designId}.png`))).toEqual(image);
+    const revision = await prisma.designRevision.findFirstOrThrow({ where: { designId: body.designId } });
+    expect(revision).toMatchObject({ number: 1, kind: 'created', via: 'plugin' });
+    expect(await readFile(path.join(uploads, screen.id, 'rev', `${revision.id}.png`))).toEqual(image);
   });
 
   it('stores the same hashes the plugin computed client-side when nodes carry a populated visual object', async () => {
@@ -161,7 +164,8 @@ describe('POST /designs', () => {
     expect([duplicate.status, (await duplicate.json()).error.code]).toEqual([409, 'duplicate']);
     expect([taken.status, (await taken.json()).error.code]).toEqual([409, 'screen_code_taken']);
     expect([locked.status, (await locked.json()).error.code]).toEqual([423, 'screen_locked']);
-    expect(await readdir(path.join(uploads, screen.id))).toHaveLength(1);
+    expect((await readdir(path.join(uploads, screen.id))).filter((f) => f !== 'rev')).toHaveLength(1);
+    expect(await readdir(path.join(uploads, screen.id, 'rev'))).toHaveLength(1);
   });
 
   it('refuses a screen from another project with 404 and an oversize image with 413', async () => {

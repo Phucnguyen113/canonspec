@@ -26,7 +26,8 @@ beforeEach(async () => {
   await resetUnitTestDb();
 });
 
-const filesIn = (screenId: string) => readdir(path.join(uploads, screenId)).catch(() => [] as string[]);
+/** Design images of the screen; revision images (rev/) are covered by tests/unit/design-revisions. */
+const filesIn = async (screenId: string) => (await readdir(path.join(uploads, screenId)).catch(() => [] as string[])).filter((f) => f !== 'rev');
 const blank = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: '#fff' } });
 
 describe('createDesignFromImage', () => {

@@ -13,6 +13,7 @@ import sharp, { type OutputInfo } from 'sharp';
 import { extractHtmlCandidates, HTML_MAX_CANDIDATES, type ExtractedNode } from '@screen-spec/shared';
 import { Prisma } from '@/generated/prisma/client';
 import { screenFingerprint } from '@/lib/agent-spec/build-input';
+import { settleRevisionImages, stageRevisionImage, type RecordedRevision } from '@/lib/design-history/record';
 import { publishScreenEvent } from '@/lib/realtime/publish';
 import type { ActorRef } from '@/lib/realtime/protocol';
 import { designHtmlPath, designImagePath } from '@/lib/uploads';
@@ -79,18 +80,21 @@ export async function createDesignsFromHtml(
 
   let anchoring: AutoAnchorResult = { anchored: [], skipped: [] };
   let newFingerprint: string | null = null;
+  const revisionImages = designs.map((d) => stageRevisionImage(screenId, d.png));
+  const revisions: (RecordedRevision | null)[] = [];
   try {
     await writeFilesThenTransact(
       [
         { path: designHtmlPath(screenId, sourceHash), data: input.html, shared: true },
         ...designs.map((d) => ({ path: designImagePath(screenId, d.id), data: d.png })),
+        ...revisionImages,
       ],
       async (tx) => {
         const { projectId } = await prepareScreenInTx(tx, target, screenId, input.actor);
         const first = await nextDesignOrder(tx, screenId);
         const snapshotIds: (string | null)[] = [];
         for (const [at, d] of designs.entries()) {
-          snapshotIds.push(await insertDesignWithPool(tx, {
+          const inserted = await insertDesignWithPool(tx, {
             designId: d.id,
             screenId,
             label: d.label,
@@ -101,7 +105,10 @@ export async function createDesignsFromHtml(
             width: d.width,
             height: d.height,
             candidates: d.candidates,
-          }));
+            revision: { image: revisionImages[at], via: input.actor.via, actorId: input.actor.userId, sectionLabel: d.sectionLabel, renderWidth: d.renderWidth },
+          });
+          snapshotIds.push(inserted.snapshotId);
+          revisions.push(inserted.revision);
         }
         // Only the created sections' ids: an id living only in an unchosen section is not asked for.
         const requestedIds = [...new Set(designs.flatMap((d) => [...d.requestedIds]))];
@@ -123,6 +130,7 @@ export async function createDesignsFromHtml(
         newFingerprint = await screenFingerprint(screenId, tx, { record: true });
       },
     );
+    await settleRevisionImages(revisionImages, revisions);
   } catch (err) {
     // HTML designs have no uniqueness constraint of their own, so a P2002 is the new screen's code.
     if (target.kind === 'new' && err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
@@ -197,7 +205,7 @@ export async function renderHtmlForScreen(
   // One at a time: each decode holds a full-size bitmap.
   for (const [at, section] of rendered.entries()) {
     // The renderer checked the exact label; what is stored and shown is capped.
-    const prepared = await prepareSection(section, capLabel(requests[at].label));
+    const prepared = await prepareSection(section, requests[at]);
     designs.push(prepared);
     warnings.push(...prepared.warnings);
   }
@@ -237,7 +245,12 @@ function wholePageLabel(title: string | null, fileName: string | null): string {
 
 export interface PreparedDesign {
   id: string;
+  /** The stored label: sectionLabel capped. */
   label: string;
+  /** The exact label the renderer checked the section by (recorded on the design's revision). */
+  sectionLabel: string;
+  /** Viewport width (CSS px) the section was rendered at. */
+  renderWidth: number;
   png: Buffer;
   width: number;
   height: number;
@@ -247,7 +260,8 @@ export interface PreparedDesign {
   warnings: string[];
 }
 
-async function prepareSection(section: RenderedSection, label: string): Promise<PreparedDesign> {
+async function prepareSection(section: RenderedSection, request: RenderSectionRequest): Promise<PreparedDesign> {
+  const label = capLabel(request.label);
   const { candidates, truncated, unknownSpecTypes, duplicateSpecIds, droppedSpecIds } = extractHtmlCandidates(section.elements, section.rect);
   const { png, width, height } = await reencode(section, label);
   const warnings: string[] = [];
@@ -272,7 +286,7 @@ async function prepareSection(section: RenderedSection, label: string): Promise<
   }
   const requestedIds = new Set(droppedSpecIds.map((d) => d.specId));
   for (const c of candidates) if (c.figmaNodeId.startsWith('html:node:')) requestedIds.add(c.figmaNodeId.slice('html:node:'.length));
-  return { id: randomUUID(), label, png, width, height, candidates, requestedIds, warnings };
+  return { id: randomUUID(), label, sectionLabel: request.label, renderWidth: request.width, png, width, height, candidates, requestedIds, warnings };
 }
 
 /** Decodes Chromium's PNG and encodes it again, so what is stored is sharp's output, and checks

@@ -23,8 +23,10 @@ import {
 } from '@screen-spec/shared';
 import type { Prisma } from '@/generated/prisma/client';
 import { screenFingerprint, type PrismaClientOrTx } from '@/lib/agent-spec/build-input';
+import { settleRevisionImages, stageRevisionImage, type RecordedRevision, type RevisionImage } from '@/lib/design-history/record';
 import { prisma, type PrismaTx } from '@/lib/prisma';
 import { publishScreenEvent } from '@/lib/realtime/publish';
+import type { ActorRef } from '@/lib/realtime/protocol';
 import { assertScreenEditable } from '@/lib/screen-editable';
 import { designHtmlPath, designImagePath } from '@/lib/uploads';
 import { IngestError } from '../errors';
@@ -122,10 +124,15 @@ export async function replaceDesignsFromHtml(input: ReplaceHtmlDesignsInput, dep
   // A failed transaction removes every file written here.
   const tmpPaths = new Map<string, string>();
   const files: StagedFile[] = [{ path: designHtmlPath(screenId, sourceHash), data: input.html, shared: true }];
+  // Created designs' 'created' revisions (by prepared design id).
+  const revisionImages = new Map<string, RevisionImage>();
   for (const { sectionAt, designId } of expected.pairs) {
     const d = designs[sectionAt];
     if (designId === null) {
       files.push({ path: designImagePath(screenId, d.id), data: d.png });
+      const revisionImage = stageRevisionImage(screenId, d.png);
+      revisionImages.set(d.id, revisionImage);
+      files.push(revisionImage);
     } else {
       const tmp = `${designImagePath(screenId, designId)}.${randomUUID()}.tmp.png`;
       tmpPaths.set(designId, tmp);
@@ -133,11 +140,11 @@ export async function replaceDesignsFromHtml(input: ReplaceHtmlDesignsInput, dep
     }
   }
 
-  const { plan, anchoring, newFingerprint } = await writeFilesThenTransact(files, async (tx) => {
+  const { plan, anchoring, newFingerprint, revisions } = await writeFilesThenTransact(files, async (tx) => {
     await assertScreenEditable(tx, screenId);
     const { projectId } = await tx.screen.findUniqueOrThrow({ where: { id: screenId }, select: { projectId: true } });
     const plan = await planReplace(tx, { ...options, lock: (ids) => lockDesigns(tx, ids) });
-    const nodesChanged = await applyPlan(tx, screenId, plan, sourceHash);
+    const { changed: nodesChanged, revisions } = await applyPlan(tx, screenId, plan, sourceHash, { actor: input.actor, images: revisionImages });
     const anchoring = await autoAnchorInTx(tx, screenId, plan.autoDesigns, plan.requestedIds, plan.skipNodeIds);
     // Last in the transaction: listeners hear of the change only if it commits.
     await publishScreenEvent(tx, { projectId, screenId, kind: 'design.changed', actor: input.actor });
@@ -145,8 +152,9 @@ export async function replaceDesignsFromHtml(input: ReplaceHtmlDesignsInput, dep
       await publishScreenEvent(tx, { projectId, screenId, kind: 'nodes.bulk', actor: input.actor });
     }
     const newFingerprint = await screenFingerprint(screenId, tx, { record: true });
-    return { plan, anchoring, newFingerprint };
+    return { plan, anchoring, newFingerprint, revisions };
   });
+  await settleRevisionImages([...revisionImages.values()], revisions);
 
   // After commit. A failed rename leaves the tmp file as the only copy of the new image (the DB
   // already describes it), so it is not deleted.
@@ -372,8 +380,15 @@ async function lockDesigns(tx: PrismaTx, designIds: string[]): Promise<void> {
 // ---- writing ----
 
 /** Pools first, then anchors (a node may move onto a candidate another node is leaving), then
- * the created designs. Fills in autoDesigns' snapshot ids. True when an anchor changed. */
-async function applyPlan(tx: PrismaTx, screenId: string, plan: ReplacePlan, sourceHash: string): Promise<boolean> {
+ * the created designs (each with its 'created' revision, image from `created.images` by prepared
+ * id). Fills in autoDesigns' snapshot ids. `changed`: an anchor changed. */
+async function applyPlan(
+  tx: PrismaTx,
+  screenId: string,
+  plan: ReplacePlan,
+  sourceHash: string,
+  created: { actor: ActorRef; images: Map<string, RevisionImage> },
+): Promise<{ changed: boolean; revisions: (RecordedRevision | null)[] }> {
   const poolVersion = new Date();
   for (const [at, { prepared, row }] of plan.entries.entries()) {
     if (!row) continue;
@@ -432,11 +447,12 @@ async function applyPlan(tx: PrismaTx, screenId: string, plan: ReplacePlan, sour
     }
   }
 
-  const created = plan.entries.flatMap((e, at) => (e.row ? [] : [{ prepared: e.prepared, at }]));
-  if (created.length > 0) {
+  const createdEntries = plan.entries.flatMap((e, at) => (e.row ? [] : [{ prepared: e.prepared, at }]));
+  const revisions: (RecordedRevision | null)[] = [];
+  if (createdEntries.length > 0) {
     const first = await nextDesignOrder(tx, screenId);
-    for (const [n, { prepared, at }] of created.entries()) {
-      plan.autoDesigns[at].snapshotId = (await insertDesignWithPool(tx, {
+    for (const [n, { prepared, at }] of createdEntries.entries()) {
+      const inserted = await insertDesignWithPool(tx, {
         designId: prepared.id,
         screenId,
         label: prepared.label,
@@ -447,10 +463,19 @@ async function applyPlan(tx: PrismaTx, screenId: string, plan: ReplacePlan, sour
         width: prepared.width,
         height: prepared.height,
         candidates: prepared.candidates,
-      }))!;
+        revision: {
+          image: created.images.get(prepared.id)!,
+          via: created.actor.via,
+          actorId: created.actor.userId,
+          sectionLabel: prepared.sectionLabel,
+          renderWidth: prepared.renderWidth,
+        },
+      });
+      plan.autoDesigns[at].snapshotId = inserted.snapshotId!;
+      revisions.push(inserted.revision);
     }
   }
-  return changed;
+  return { changed, revisions };
 }
 
 /** An HTML file goes with the last design of the screen that uses it (as in deleteDesign). */
