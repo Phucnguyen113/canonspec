@@ -1347,6 +1347,7 @@
       "countMoved": "{count} moved",
       "countUncomparable": "{count} not comparable",
       "imageOnly": "no element changes (image only)"
-    }
+    },
+    "modeLabel": "View mode"
   }
 }

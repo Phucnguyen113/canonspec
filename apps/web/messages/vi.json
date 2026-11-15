@@ -1347,6 +1347,7 @@
       "countMoved": "{count} dịch chuyển",
       "countUncomparable": "{count} element không so được",
       "imageOnly": "không đổi element nào (chỉ ảnh)"
-    }
+    },
+    "modeLabel": "Cách xem"
   }
 }

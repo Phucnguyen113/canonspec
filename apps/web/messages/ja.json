@@ -1347,6 +1347,7 @@
       "countMoved": "移動 {count}",
       "countUncomparable": "比較不可 {count}",
       "imageOnly": "要素の変更なし（画像のみ）"
-    }
+    },
+    "modeLabel": "表示方法"
   }
 }

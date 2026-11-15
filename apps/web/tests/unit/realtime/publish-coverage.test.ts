@@ -149,6 +149,7 @@ const NOT_SCREEN_WRITES = new Set<string>([
   'renderHtmlForScreen', // scan + render; writes nothing
   'previewCreateFromHtml', // dry run; writes nothing
   'advisoryLockKeys', // pure helper
+  'wholePageLabel', // pure helper (label of a whole-page html design)
   // --- action wrappers over cores
   'saveSpecDetail', // delegates to saveSpecDetailCore
   'linkPlainRuleCodes', // delegates to linkPlainRuleCodesCore

@@ -29,11 +29,12 @@ const FRAME: Record<Tone, string> = {
   changed: 'border-diff-changed',
   moved: 'border-diff-moved',
 };
+// Outlined like the frames (removed dashed), so the legend explains what the frames mean.
 const SWATCH: Record<Tone, string> = {
-  added: 'bg-diff-added',
-  removed: 'bg-diff-removed',
-  changed: 'bg-diff-changed',
-  moved: 'bg-diff-moved',
+  added: 'border-2 border-diff-added',
+  removed: 'border-2 border-dashed border-diff-removed',
+  changed: 'border-2 border-diff-changed',
+  moved: 'border-2 border-diff-moved',
 };
 
 /** A frame at `bbox` (fractions of one image), drawn in a box whose extent is `scale` times that
@@ -133,7 +134,7 @@ export function DesignCompare({
 
       {result && (
         <>
-          <div className="flex gap-1" role="group">
+          <div className="flex gap-1" role="group" aria-label={t('modeLabel')}>
             {(['side', 'slider'] as const).map((m) => (
               <button
                 key={m}

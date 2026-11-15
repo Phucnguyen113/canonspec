@@ -65,7 +65,7 @@ export default async function DesignComparePage({ params, searchParams }: Props)
   }));
 
   const notices: string[] = [];
-  let selected = requested;
+  let selected: { from?: number; to?: number } = requested;
   switch (comparison.status) {
     case 'ok':
       selected = { from: comparison.from.number, to: comparison.to.number };
@@ -77,9 +77,13 @@ export default async function DesignComparePage({ params, searchParams }: Props)
     case 'only-one-version':
       notices.push(t('onlyOneVersion'));
       break;
-    case 'unknown-revision':
+    case 'unknown-revision': {
       notices.push(t('unknownRevision', { number: comparison.unknown, available: comparison.available.join(', ') || t('noRevisions') }));
+      // The pickers show the default pair, never the number that does not exist.
+      const fallback = await compareDesignRevisions(screenId, designId, contentLanguage, {});
+      selected = fallback.status === 'ok' ? { from: fallback.from.number, to: fallback.to.number } : {};
       break;
+    }
   }
 
   const designsHref = `/projects/${projectId}/screens/${screenId}/import`;

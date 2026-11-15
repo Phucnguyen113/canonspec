@@ -35,13 +35,15 @@ let viewer: Awaited<ReturnType<typeof createTestUser>>;
 
 beforeEach(async () => {
   await resetUnitTestDb();
-  viewer = await createTestUser({ role: 'editor', grantExisting: false });
+  // The least global role: project access comes only from the grant in screenFor.
+  viewer = await createTestUser({ role: 'member', grantExisting: false });
   session.current = actorFor(viewer);
 });
 
 async function screenFor(user: { id: string } | null) {
   const project = await createTestProject({ grantExisting: false });
-  if (user) await grantProject(user.id, project.id, ['viewer']);
+  // An empty grant is the viewer role (viewer is never stored).
+  if (user) await grantProject(user.id, project.id, []);
   return createTestScreen(project.id);
 }
 
