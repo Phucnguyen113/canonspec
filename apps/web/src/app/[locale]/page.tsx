@@ -5,6 +5,7 @@ import { accessibleProjectIds, projectWhere } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';
 import { teamsForProjectCreation } from '@/lib/team-access';
 import { createProject } from '@/lib/actions/projects';
+import { NewProjectLanguagesField } from '@/components/new-project-languages-field';
 import { ProjectRow, type ProjectRowStats } from '@/components/project-row';
 import { withBasePath } from '@/lib/base-path';
 import { recordPageView } from '@/lib/usage/record';
@@ -206,7 +207,7 @@ export default async function ProjectsPage({ params }: Props) {
             </summary>
             <form
               action={createProject}
-              className="absolute right-0 z-30 mt-2 flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-3 rounded-lg border border-line bg-surface p-4 shadow-pop"
+              className="absolute right-0 z-30 mt-2 flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-3 rounded-lg border border-line bg-surface p-4 shadow-pop"
             >
               <input name="name" required autoFocus placeholder={t('newProjectName')} className="input" />
               {(creatableTeams.length > 1 || (user.role === 'admin' && creatableTeams.length > 0)) && (
@@ -218,6 +219,7 @@ export default async function ProjectsPage({ params }: Props) {
                 </select>
               )}
               {creatableTeams.length === 1 && user.role !== 'admin' && <input type="hidden" name="teamId" value={creatableTeams[0].id} />}
+              <NewProjectLanguagesField />
               <button type="submit" className="btn btn-primary">
                 {t('createProject')}
               </button>
