@@ -178,6 +178,18 @@ test('canonspec-setup runs the config script, has a local branch, verifies with 
   }
 });
 
+// An older install is upgraded by `canonspec upgrade`, which stops a running server before npm
+// writes on Windows; `npm install` over it would hit files the server holds open.
+test('canonspec-setup upgrades an older install with canonspec upgrade, npm install only when missing', () => {
+  const text = read('skills/canonspec-setup/SKILL.md');
+  assert.ok(text.includes('~/.canonspec/runtime/node_modules/.bin/canonspec upgrade'));
+  assert.match(text, /Command not found → install it there/);
+  assert.match(text, /do not run `npm install` over it/);
+  const win = read('skills/canonspec-setup/windows.md');
+  assert.match(win, /canonspec\.mjs" upgrade/);
+  assert.doesNotMatch(win, /There is no `\.bin\/canonspec`/);
+});
+
 test('canonspec-server confirms every server command, leaves the secret to the wizard, offers --behind-proxy', () => {
   const path = 'skills/canonspec-server/SKILL.md';
   assert.ok(existsSync(new URL(path, kitRoot)), 'canonspec-server skill missing');

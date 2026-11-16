@@ -45,13 +45,19 @@ node -p "require('<this skill's directory>/../../canonspec/kit.config.json').cli
 
 If `version` prints a message starting with "canonspec needs Node 22.12 or newer", the command is installed but this Node is too old. Show the message, do not reinstall, and stop (Windows: `windows.md`, Node step).
 
-Command not found, or its version lower than `cliVersion` → install it there:
+Command not found → install it there:
 
 ```bash
 npm install --prefix ~/.canonspec/runtime canonspec@latest
 ```
 
-It downloads several hundred MB (the app, an embedded Postgres, image and browser libraries) and can take several minutes. Run it with a long timeout (at least 10 minutes) or in the background, and let it finish; do not stop it at a default 2-minute timeout and retry. Install it only there, not with `npm install -g` or `npx`: the MCP config points at that path.
+Installed, but its version lower than `cliVersion` → do not run `npm install` over it; upgrade it with the command itself, which stops a running server where it must (Windows cannot replace files the server holds open):
+
+```bash
+~/.canonspec/runtime/node_modules/.bin/canonspec upgrade
+```
+
+Either downloads several hundred MB (the app, an embedded Postgres, image and browser libraries) and can take several minutes. Run it with a long timeout (at least 10 minutes) or in the background, and let it finish; do not stop it at a default 2-minute timeout and retry. Install it only there, not with `npm install -g` or `npx`: the MCP config points at that path.
 
 ### 2. Start it
 

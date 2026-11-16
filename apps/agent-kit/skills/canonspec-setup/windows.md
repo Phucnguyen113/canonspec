@@ -44,7 +44,7 @@ A new terminal or harness session finds `node` on its own. Node already on PATH 
 
 ## 3. Install the command
 
-Same as SKILL.md step 1 (long timeout, as there).
+Same as SKILL.md step 1 (long timeout, as there). The commands below are for a missing install only. Installed but older than `cliVersion` → run `upgrade` in the form of step 4 (`... canonspec.mjs" upgrade`), never `npm install` over it: `upgrade` stops the running server first, since Windows cannot replace files it holds open.
 
 PowerShell:
 
@@ -62,7 +62,7 @@ Node already on PATH: `npm.cmd install --prefix "$env:USERPROFILE/.canonspec/run
 
 ## 4. Run the command
 
-There is no `.bin/canonspec` to run. Wherever SKILL.md runs `~/.canonspec/runtime/node_modules/.bin/canonspec <args>`, run:
+Wherever SKILL.md runs `~/.canonspec/runtime/node_modules/.bin/canonspec <args>`, run the package's script through Node instead. npm does create `.bin/canonspec` (an sh script) and `.bin/canonspec.cmd`, but each needs its own shell to run, so the same Node form is used everywhere:
 
 PowerShell:
 
