@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, existsSync, readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { connect } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { homePaths } from '../lib/paths.mjs';
-import { startPostgres } from '../lib/postgres.mjs';
+import { startPostgres, pgCtlArgs, stopWindowsPostgres, stopOrphanedPostgres } from '../lib/postgres.mjs';
 import { migrate } from '../lib/migrate.mjs';
 import { ensureLocalUserAndKey } from '../lib/local-user.mjs';
 
@@ -133,4 +133,51 @@ test('a password the database does not know fails with a message that names serv
   // Nothing is left running: the next start with the right password works.
   const again = await startPostgres(paths, { password: PASSWORD });
   await again.stop();
+});
+
+test('pgCtlArgs keeps a data directory with spaces as one argument', () => {
+  const pgData = 'C:\\Users\\Nguyễn Văn A\\.canonspec\\pgdata';
+  for (const action of ['start', 'stop', 'status']) {
+    assert.equal(pgCtlArgs(action, { pgData, port: 5432, logFile: 'x.log' })[1], '-D');
+    assert.equal(pgCtlArgs(action, { pgData, port: 5432, logFile: 'x.log' })[2], pgData);
+  }
+  assert.deepEqual(pgCtlArgs('start', { pgData: 'd', port: 5433, logFile: 'l' }), [
+    'start', '-D', 'd', '-w', '-t', '60', '-l', 'l', '-o', '-p 5433 -c listen_addresses=127.0.0.1',
+  ]);
+  assert.deepEqual(pgCtlArgs('stop', { pgData: 'd' }), ['stop', '-D', 'd', '-m', 'fast', '-w', '-t', '30']);
+  assert.deepEqual(pgCtlArgs('status', { pgData: 'd' }), ['status', '-D', 'd']);
+});
+
+test('windows Postgres stop falls back to killing the postmaster tree', async () => {
+  const pgData = mkdtempSync(join(tmpdir(), 'ss-pgdata-'));
+  writeFileSync(join(pgData, 'postmaster.pid'), '4242\nC:/data\n');
+  const calls = [];
+  const killed = [];
+  await stopWindowsPostgres({
+    pgData,
+    pgCtl: 'pg_ctl.exe',
+    run: (cmd, args, opts) => { calls.push({ cmd, args, opts }); return { status: 1 }; },
+    killTree: (pid) => killed.push(pid),
+  });
+  assert.equal(calls[0].cmd, 'pg_ctl.exe');
+  assert.equal(calls[0].args[0], 'stop');
+  assert.equal(calls[0].opts.windowsHide, true);
+  assert.deepEqual(killed, [4242]);
+});
+
+test('windows orphan check stops only a running server', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'ss-orphan-'));
+  const paths = homePaths(home);
+  mkdirSync(paths.pgData, { recursive: true });
+  for (const [status, expectStop] of [[3, false], [0, true]]) {
+    const actions = [];
+    const result = await stopOrphanedPostgres(paths, {
+      platform: 'win32',
+      pgCtl: 'pg_ctl.exe',
+      run: (cmd, args) => { actions.push(args[0]); return { status: args[0] === 'status' ? status : 0 }; },
+      killTree: () => assert.fail('no kill expected'),
+    });
+    assert.equal(result, expectStop);
+    assert.deepEqual(actions, expectStop ? ['status', 'stop'] : ['status']);
+  }
 });

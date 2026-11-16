@@ -1,9 +1,12 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { existsSync, readFileSync, readlinkSync, realpathSync, rmSync, mkdirSync, mkdtempSync, appendFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import EmbeddedPostgres from 'embedded-postgres';
 import pg from 'pg';
+import { taskkillTree } from './child.mjs';
 import { DB_NAME, DB_USER, embeddedDatabaseUrl } from './db-url.mjs';
 // The launcher's own clients never use TLS (loopback), whatever PGSSLMODE the shell had.
 const clientOptions = (port, password, database) => ({
@@ -60,7 +63,17 @@ function processCwd(pid) {
  * shutdown, SIGKILL after 15 s). A pid that is not a postmaster in this data directory, such as
  * one the OS reused after a reboot, is left alone.
  */
-export async function stopOrphanedPostgres(paths) {
+export async function stopOrphanedPostgres(
+  paths,
+  { platform = process.platform, run = spawnSync, killTree = taskkillTree, pgCtl } = {},
+) {
+  if (platform === 'win32') {
+    const exe = pgCtl ?? (await windowsPgCtl());
+    const res = run(exe, pgCtlArgs('status', { pgData: paths.pgData }), { windowsHide: true, stdio: 'ignore' });
+    if (res?.status !== 0 || res.error) return false;
+    await stopWindowsPostgres({ pgData: paths.pgData, run, killTree, pgCtl: exe });
+    return true;
+  }
   const file = join(paths.pgData, 'postmaster.pid');
   if (!existsSync(file)) return false;
   const pid = Number(readFileSync(file, 'utf8').split('\n')[0]);
@@ -76,6 +89,36 @@ export async function stopOrphanedPostgres(paths) {
     await new Promise((r) => setTimeout(r, 100));
   }
   return true;
+}
+
+/**
+ * Windows: embedded-postgres hard-kills Postgres with `taskkill /f` and spawns postgres.exe
+ * directly (it refuses an admin token), so start and stop go through pg_ctl, which shuts down
+ * cleanly and drops admin rights itself.
+ */
+export async function windowsPgCtl() {
+  const require = createRequire(createRequire(import.meta.url).resolve('embedded-postgres'));
+  const entry = require.resolve('@embedded-postgres/windows-x64');
+  return (await import(pathToFileURL(entry).href)).pg_ctl;
+}
+
+export function pgCtlArgs(action, { pgData, port, logFile } = {}) {
+  if (action === 'start') {
+    return ['start', '-D', pgData, '-w', '-t', '60', '-l', logFile, '-o', `-p ${port} -c listen_addresses=127.0.0.1`];
+  }
+  if (action === 'stop') return ['stop', '-D', pgData, '-m', 'fast', '-w', '-t', '30'];
+  if (action === 'status') return ['status', '-D', pgData];
+  throw new Error(`unknown pg_ctl action: ${action}`);
+}
+
+export async function stopWindowsPostgres({ pgData, run = spawnSync, killTree = taskkillTree, pgCtl } = {}) {
+  const exe = pgCtl ?? (await windowsPgCtl());
+  const res = run(exe, pgCtlArgs('stop', { pgData }), { windowsHide: true, stdio: 'ignore' });
+  if (res?.status === 0 && !res.error) return;
+  const file = join(pgData, 'postmaster.pid');
+  if (!existsSync(file)) return;
+  const pid = Number(readFileSync(file, 'utf8').split('\n')[0]);
+  if (Number.isInteger(pid) && pid > 0) killTree(pid);
 }
 
 const INVALID_PASSWORD = '28P01';
@@ -129,7 +172,10 @@ async function withEnv(patch, fn) {
  * Starts the embedded Postgres for this data home, initialising it on first use, and makes sure
  * the role's password is `password` (server.json dbPassword) and the database exists.
  */
-export async function startPostgres(paths, { port, password } = {}) {
+export async function startPostgres(
+  paths,
+  { port, password, platform = process.platform, run = spawnSync } = {},
+) {
   if (!password) throw new Error('startPostgres needs the database password');
   mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
   const logFile = join(paths.logs, 'postgres.log');
@@ -159,10 +205,29 @@ export async function startPostgres(paths, { port, password } = {}) {
     mkdirSync(paths.home, { recursive: true, mode: 0o700 });
     const privateTmp = mkdtempSync(join(paths.home, '.initdb-'));
     try {
-      await withEnv({ TMPDIR: privateTmp, LC_ALL: 'C' }, () => server.initialise());
+      await withEnv({ TMPDIR: privateTmp, ...(platform === 'win32' ? { TEMP: privateTmp, TMP: privateTmp } : {}), LC_ALL: 'C' }, () => server.initialise());
     } finally {
       rmSync(privateTmp, { recursive: true, force: true });
     }
+  }
+
+  if (platform === 'win32') {
+    const pgCtl = await windowsPgCtl();
+    const started = run(pgCtl, pgCtlArgs('start', { pgData: paths.pgData, port: usePort, logFile }), {
+      windowsHide: true,
+      stdio: 'ignore',
+    });
+    if (started?.error || started?.status !== 0) {
+      throw new Error(`pg_ctl start failed (${started?.error?.message ?? `exit ${started?.status}`}); see ${logFile}`);
+    }
+    const stop = () => stopWindowsPostgres({ pgData: paths.pgData, run, pgCtl });
+    try {
+      await ensureDatabase(usePort, password);
+    } catch (e) {
+      await stop().catch(() => {});
+      throw e;
+    }
+    return { port: usePort, databaseUrl: embeddedDatabaseUrl(usePort, password), stop };
   }
 
   // After a SIGKILL the orphaned backends can still hold the shared memory
