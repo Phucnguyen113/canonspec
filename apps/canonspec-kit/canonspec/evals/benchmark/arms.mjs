@@ -6,10 +6,11 @@
 //   A, AB: the canonspec-kit add-on (without / with the skill reminder hook) loaded beside a pinned
 //         superpowers checkout.
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { buildDist } from '../../release/build-dist.mjs';
 
 const run = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
@@ -21,6 +22,7 @@ export const ARM_NAMES = ['fork', 'A', 'AB'];
 // Where the kit lived, and the plugin name it built as, at FORK_COMMIT.
 const FORK_KIT_PATH = 'apps/agent-kit';
 const FORK_PLUGIN = 'canonspec-agent@inline';
+const KIT_ROOT = join(here, '..', '..', '..');
 
 const git = (cwd, ...args) => run('git', args, { cwd, maxBuffer: 1 << 26 }).then((r) => r.stdout.trim());
 
@@ -60,17 +62,26 @@ export async function buildForkArm(commit, outDir) {
   return { pluginDirs: [dist], expectPlugins: [FORK_PLUGIN] };
 }
 
-// root: the directory the arms are built in (<root>/fork, …). Returns { [arm]: KitArm }.
-export async function buildArms(root, { forkCommit = FORK_COMMIT, superpowersTag = SUPERPOWERS_TAG, arms = ARM_NAMES } = {}) {
+// Builds the add-on from this worktree into outDir, with or without the skill reminder hook, and
+// pairs it with the superpowers checkout in superpowersDir.
+export async function buildAddonArm(outDir, superpowersDir, { reminder }) {
+  const config = JSON.parse(readFileSync(join(KIT_ROOT, 'canonspec', 'kit.config.json'), 'utf8'));
+  await buildDist(KIT_ROOT, outDir, config, { allowPlaceholder: true, reminder });
+  return { pluginDirs: [superpowersDir, outDir], expectPlugins: ['superpowers@inline', `${config.name}@inline`] };
+}
+
+// root: the directory the arms are built in (<root>/fork, <root>/A, <root>/AB, and the superpowers
+// clone in <root>/cache). Returns { [arm]: KitArm }. superpowersRepo is for tests (a local repository).
+export async function buildArms(root, { forkCommit = FORK_COMMIT, superpowersTag = SUPERPOWERS_TAG, superpowersRepo = SUPERPOWERS_REPO, arms = ARM_NAMES } = {}) {
   const unknown = arms.filter((a) => !ARM_NAMES.includes(a));
   if (unknown.length) throw new Error(`unknown arm(s) ${unknown.join(', ')}; arms are ${ARM_NAMES.join(', ')}`);
-  // Checked before any work, so a run that asks for A or AB fails at once instead of after the fork build.
-  const pending = arms.filter((a) => a !== 'fork');
-  if (pending.length) {
-    throw new Error(`arm(s) ${pending.join(', ')} not built yet: the add-on build (buildDist with { reminder }) beside superpowers ${superpowersTag} is still to come`);
-  }
   const out = {};
   if (arms.includes('fork')) out.fork = await buildForkArm(forkCommit, join(root, 'fork'));
+  const addon = arms.filter((a) => a !== 'fork');
+  if (addon.length) {
+    const superpowersDir = await fetchSuperpowers(superpowersTag, join(root, 'cache'), { repo: superpowersRepo });
+    for (const arm of addon) out[arm] = await buildAddonArm(join(root, arm), superpowersDir, { reminder: arm === 'AB' });
+  }
   return out;
 }
 

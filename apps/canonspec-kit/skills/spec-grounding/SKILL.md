@@ -7,7 +7,7 @@ description: Use when brainstorming or planning work that touches one or more sc
 
 ## Overview
 
-Before brainstorming or planning for a screen, read what the screen spec already decides, ask only about what it leaves open, and record new answers back into Canonspec. Operation names and write rules come from **superpowers:spec-driver**; this skill decides *when* to use them and does not repeat the rules.
+Before brainstorming or planning for a screen, read what the screen spec already decides, ask only about what it leaves open, and record new answers back into Canonspec. Operation names and write rules come from **canonspec-kit:spec-driver**; this skill decides *when* to use them and does not repeat the rules.
 
 ## 1. Opt-in and connection check
 
@@ -48,10 +48,10 @@ Thin = the spec says nothing about the behavior this task touches. Interview the
 A design can come from `figma`, `html` or `image`; any of them counts. Check this for every screen in scope, including screens you create with `create_screen` during the session, not only the ones that existed when you grounded.
 
 A screen with none (and spec-driver's feature detection found `createDesign`):
-- The UI decision (brainstorming) is already made → follow it: design path → **superpowers:spec-design** before its UI is coded; code-first → nothing to do.
+- The UI decision (brainstorming) is already made → follow it: design path → **canonspec-kit:spec-design** before its UI is coded; code-first → nothing to do.
 - Not made yet → ask it now, as brainstorming words it, before any UI code for that screen. The developer decides; record the answer in the design doc (or the plan, outside brainstorming).
 
-A screen that already has a design, on the design path, where the change adds or changes something users see that its designs do not show (a field, column, section, state or dialog) → draw that part with **superpowers:spec-design** (change its HTML design in place, or a new design when it has none in HTML) and get it approved before its UI is coded. The developer asked to just implement it → ask one short question first (draw it first, or code it now?) and do what they answer. A change to something the approved design already shows differently is a drift: **superpowers:spec-drift-guard**.
+A screen that already has a design, on the design path, where the change adds or changes something users see that its designs do not show (a field, column, section, state or dialog) → draw that part with **canonspec-kit:spec-design** (change its HTML design in place, or a new design when it has none in HTML) and get it approved before its UI is coded. The developer asked to just implement it → ask one short question first (draw it first, or code it now?) and do what they answer. A change to something the approved design already shows differently is a drift: **canonspec-kit:spec-drift-guard**.
 
 ## Red flags
 

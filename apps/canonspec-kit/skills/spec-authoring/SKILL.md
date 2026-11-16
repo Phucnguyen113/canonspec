@@ -7,7 +7,7 @@ description: Use when building or extending the spec itself in a repository with
 
 ## Overview
 
-The process for writing the spec, the way brainstorming is the process for building code. Whoever writes it (PM, BrSE, or a developer doing it themselves) goes through the same steps, in order, one at a time. Operation names and write rules come from **superpowers:spec-driver**; screen resolution from **superpowers:spec-grounding** step 2; designs from **superpowers:spec-design**. This skill does not repeat them.
+The process for writing the spec, the way brainstorming is the process for building code. Whoever writes it (PM, BrSE, or a developer doing it themselves) goes through the same steps, in order, one at a time. Operation names and write rules come from **canonspec-kit:spec-driver**; screen resolution from **canonspec-kit:spec-grounding** step 2; designs from **canonspec-kit:spec-design**. This skill does not repeat them.
 
 Use it when:
 - a product or feature has little or no spec yet and the work starts by writing it;

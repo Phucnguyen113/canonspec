@@ -7,9 +7,9 @@ description: Use when finishing work, verifying it, or preparing a review on a b
 
 ## Overview
 
-Compare the code of every screen the branch touched with that screen's spec, and report where they differ. The audit is advisory: it never blocks verification, review, merge or anything else. Each finding goes back to the developer through **superpowers:spec-drift-guard**'s three options; the audit itself never decides who is right and never writes on its own.
+Compare the code of every screen the branch touched with that screen's spec, and report where they differ. The audit is advisory: it never blocks verification, review, merge or anything else. Each finding goes back to the developer through **canonspec-kit:spec-drift-guard**'s three options; the audit itself never decides who is right and never writes on its own.
 
-Operation names and write rules come from **superpowers:spec-driver**. Screen resolution comes from **superpowers:spec-grounding** step 2. The options and the `[spec-drift]` comment format come from spec-drift-guard. This skill does not repeat them.
+Operation names and write rules come from **canonspec-kit:spec-driver**. Screen resolution comes from **canonspec-kit:spec-grounding** step 2. The options and the `[spec-drift]` comment format come from spec-drift-guard. This skill does not repeat them.
 
 ## When to use
 

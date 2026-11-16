@@ -1,20 +1,20 @@
 {
-  "name": "superpowers-dev",
-  "description": "Development marketplace for Superpowers core skills library",
+  "name": "canonspec-kit",
+  "description": "Marketplace for Canonspec Kit",
   "owner": {
-    "name": "Jesse Vincent",
-    "email": "jesse@fsck.com"
+    "name": "Canonspec"
   },
   "plugins": [
     {
-      "name": "superpowers",
-      "description": "Core skills library for Claude Code: TDD, debugging, collaboration patterns, and proven techniques",
-      "version": "7.0.2",
+      "name": "canonspec-kit",
+      "description": "Canonspec for coding agents: ground plans in the spec, stop on drift, audit before merge. Adds Canonspec steps to the superpowers skills, which it needs installed beside it.",
       "source": "./",
       "author": {
-        "name": "Jesse Vincent",
-        "email": "jesse@fsck.com"
-      }
+        "name": "Canonspec"
+      },
+      "homepage": "https://github.com/Phucnguyen113/canonspec-kit",
+      "repository": "https://github.com/Phucnguyen113/canonspec-kit",
+      "license": "MIT"
     }
   ]
 }

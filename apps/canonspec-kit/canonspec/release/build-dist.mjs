@@ -1,31 +1,46 @@
 #!/usr/bin/env node
-// Builds the renamed Canonspec Kit distribution from the pristine upstream copy.
-import { cp, mkdir, readFile, writeFile, readdir, stat, rm } from 'node:fs/promises';
-import { join, relative, extname, resolve, sep } from 'node:path';
+// Builds the canonspec-kit distribution: the add-on plugin that installs beside superpowers.
+// It copies the plugin parts, renders the Canonspec addendum into hooks/addendum-<n>.md and
+// writes hooks/hooks.json with one SessionStart entry per part.
+import { cp, mkdir, readFile, writeFile, readdir, rm, stat } from 'node:fs/promises';
+import { basename, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadAddendum, renderAddendumParts } from '../lib/addendum.mjs';
 
-const SKIP = new Set(['.git', 'dist', 'node_modules', join('canonspec', 'tests'), join('canonspec', 'evals')]);
-const REWRITE_DIRS = ['skills', 'hooks', '.opencode'];
-const REWRITE_EXT = new Set(['.md', '.js', '.json', '']);
-// Skill references: `superpowers:name`, and the bare prefix written as \`superpowers:\` in JS template strings.
-const SKILL_PREFIX = /\bsuperpowers:(?=[a-z]|\\?`)/g;
+// Copied as they are, relative to the kit root. OPTIONAL entries may be missing from the source.
+const COPY = [
+  'skills',
+  'addendum',
+  '.claude-plugin',
+  '.codex-plugin',
+  '.opencode',
+  'LICENSE',
+  'LICENSE.superpowers',
+  'package.json',
+  'canonspec/bin/install.mjs',
+  'canonspec/kit.config.json',
+];
+const OPTIONAL = new Set(['.opencode']);
+const SKIP_NAMES = new Set(['.DS_Store', 'node_modules']);
 const AUTHOR = { name: 'Canonspec' };
-const DESCRIPTION_SUFFIX = ' Powered by superpowers (github.com/obra/superpowers).';
+// Same invocation as superpowers' hooks/hooks.json: the polyglot run-hook.cmd runs the extensionless
+// bash script on Unix and finds Git Bash on Windows.
+const SESSION_MATCHER = 'startup|clear|compact';
 
-async function* walk(dir) {
-  for (const e of await readdir(dir, { withFileTypes: true })) {
-    const p = join(dir, e.name);
-    if (e.isDirectory()) yield* walk(p);
-    else if (e.isFile()) yield p;
-  }
+function hookCommand(args) {
+  const runner = '"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd"';
+  return { type: 'command', command: `${runner} ${args}`, powershell: `& ${runner} ${args}`, shell: 'bash', async: false };
 }
 
-export function creditDescription(text) {
-  const credit = DESCRIPTION_SUFFIX.trim();
-  if (text.endsWith(credit)) return text;
-  const base = text.trimEnd();
-  if (!base) return credit;
-  return (/[.!?]$/.test(base) ? base : `${base}.`) + DESCRIPTION_SUFFIX;
+export function hooksJson(partCount, { reminder }) {
+  const hooks = {
+    SessionStart: Array.from({ length: partCount }, (_, i) => ({
+      matcher: SESSION_MATCHER,
+      hooks: [hookCommand(`session-start ${i + 1}`)],
+    })),
+  };
+  if (reminder) hooks.PostToolUse = [{ matcher: 'Skill', hooks: [hookCommand('skill-reminder')] }];
+  return { hooks };
 }
 
 // Owner/name of a GitHub distRepo URL, for `npx github:<owner>/<name>`.
@@ -59,101 +74,78 @@ async function patchJson(file, patch) {
   await writeFile(file, JSON.stringify(data, null, 2) + '\n');
 }
 
-// allowPlaceholder: local builds (evals) may use the provisional `<org>` distRepo; releases may not.
-export async function buildDist(srcDir, outDir, config, { allowPlaceholder = false } = {}) {
+const exists = (p) => stat(p).then(() => true, () => false);
+const copy = (from, to) => cp(from, to, { recursive: true, filter: (p) => !SKIP_NAMES.has(basename(p)) });
+
+// allowPlaceholder: local builds (evals) may use a provisional `<org>` distRepo; releases may not.
+// reminder: also ship the PostToolUse Skill reminder hook (benchmark arm AB).
+export async function buildDist(srcDir, outDir, config, { allowPlaceholder = false, reminder = config.addendum?.reminder ?? false } = {}) {
   const src = resolve(srcDir);
   const out = resolve(outDir);
   if (!allowPlaceholder && config.distRepo.includes('<')) {
     throw new Error(`distRepo in kit.config.json is still a placeholder (${config.distRepo}); set the real distribution repo before releasing`);
   }
   const slug = repoSlug(config.distRepo);
+  // Render first: an addendum over the size budget fails the build before outDir is touched.
+  const parts = renderAddendumParts(loadAddendum(join(src, 'addendum')));
   await prepareOutDir(src, out, config);
-  // Manual walk: outDir may live inside srcDir (default dist/), which fs.cp rejects.
-  const outRel = relative(src, out);
-  const copyTree = async (dir) => {
-    for (const e of await readdir(dir, { withFileTypes: true })) {
-      const p = join(dir, e.name);
-      const rel = relative(src, p);
-      if (SKIP.has(rel) || rel === outRel) continue;
-      if (e.isDirectory()) {
-        await mkdir(join(out, rel), { recursive: true });
-        await copyTree(p);
-      } else if (e.isFile()) {
-        await cp(p, join(out, rel));
-      }
-    }
-  };
   await mkdir(out, { recursive: true });
-  await copyTree(src);
 
-  // Credit-bearing README replaces the upstream one; the distribution repo comes from the config.
+  for (const rel of COPY) {
+    const from = join(src, rel);
+    if (OPTIONAL.has(rel) && !(await exists(from))) continue;
+    await copy(from, join(out, rel));
+  }
+
+  // hooks/: the scripts, the rendered addendum parts and the generated hooks.json.
+  const scripts = ['run-hook.cmd', 'session-start', ...(reminder ? ['skill-reminder'] : [])];
+  await mkdir(join(out, 'hooks'), { recursive: true });
+  for (const s of scripts) await cp(join(src, 'hooks', s), join(out, 'hooks', s));
+  for (const [i, part] of parts.entries()) await writeFile(join(out, 'hooks', `addendum-${i + 1}.md`), `${part}\n`);
+  await writeFile(join(out, 'hooks', 'hooks.json'), JSON.stringify(hooksJson(parts.length, { reminder }), null, 2) + '\n');
+
+  // README from canonspec/README.md; the distribution repo comes from the config.
   const readme = await readFile(join(src, 'canonspec', 'README.md'), 'utf8');
   await writeFile(
     join(out, 'README.md'),
     readme.replaceAll('{{distRepoSlug}}', slug).replaceAll('{{distRepo}}', config.distRepo),
   );
 
-  // Rewrite skill prefix in text files.
-  for (const d of REWRITE_DIRS) {
-    const root = join(out, d);
-    if (!(await stat(root).catch(() => null))) continue;
-    for await (const f of walk(root)) {
-      if (!REWRITE_EXT.has(extname(f))) continue;
-      const text = await readFile(f, 'utf8');
-      const next = text.replace(SKILL_PREFIX, `${config.name}:`);
-      if (next !== text) await writeFile(f, next);
-    }
-  }
-
   const brand = (o) => {
+    o.name = config.name;
     o.author = { ...AUTHOR };
     o.homepage = config.distRepo;
     o.repository = config.distRepo;
-    appendCredit(o, 'description');
   };
-  const appendCredit = (o, key) => {
-    if (typeof o[key] === 'string') o[key] = creditDescription(o[key]);
-  };
-  const product = (text) => text.replace(/\bSuperpowers\b/g, config.displayName);
-  const rename = (o) => {
-    o.name = config.name;
-    brand(o);
-  };
-
-  // No version in the Claude manifests: every build carries the upstream version, so Claude Code
-  // would treat a new build as already installed. Without one it versions the plugin by git commit.
+  const pkg = JSON.parse(await readFile(join(src, 'package.json'), 'utf8'));
+  // No version in the Claude manifests: without one Claude Code versions the plugin by git commit,
+  // so every release counts as new.
   await patchJson(join(out, '.claude-plugin/plugin.json'), (j) => {
-    rename(j);
+    brand(j);
+    j.displayName = config.displayName;
     delete j.version;
   });
+  await patchJson(join(out, '.claude-plugin/marketplace.json'), (j) => {
+    j.name = config.name;
+    j.owner = { ...AUTHOR };
+    for (const p of j.plugins) {
+      brand(p);
+      delete p.version;
+    }
+  });
   await patchJson(join(out, '.codex-plugin/plugin.json'), (j) => {
-    rename(j);
-    const i = j.interface ?? (j.interface = {});
+    brand(j);
+    j.version = pkg.version;
+    const i = (j.interface ??= {});
     i.displayName = config.displayName;
     i.developerName = AUTHOR.name;
     i.websiteURL = config.distRepo;
-    if (i.shortDescription) i.shortDescription = product(i.shortDescription);
-    if (i.longDescription) i.longDescription = product(i.longDescription);
-    appendCredit(i, 'longDescription');
   });
-  for (const m of ['.claude-plugin/marketplace.json', '.agents/plugins/marketplace.json']) {
-    await patchJson(join(out, m), (j) => {
-      j.name = config.name;
-      if (m.startsWith('.claude-plugin')) j.owner = { ...AUTHOR };
-      else (j.interface ??= {}).displayName = config.displayName;
-      for (const p of j.plugins) {
-        p.description ??= '';
-        rename(p);
-        if (m.startsWith('.claude-plugin')) delete p.version;
-      }
-    });
-  }
   await patchJson(join(out, 'package.json'), (j) => {
-    j.name = config.name;
+    brand(j);
     delete j.private;
     delete j.scripts;
     j.bin = { [config.name]: 'canonspec/bin/install.mjs' };
-    brand(j);
   });
 }
 

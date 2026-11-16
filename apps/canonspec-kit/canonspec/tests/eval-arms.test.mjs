@@ -53,10 +53,33 @@ test('writeArmsFile writes the arms as JSON', () => {
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), arms);
 });
 
-test('buildArms: A and AB are not built yet, unknown arms are refused', async () => {
+// A local repository stands in for upstream superpowers (no network): a plugin manifest at the tag.
+function fakeSuperpowersRepo(tag) {
+  const repo = mkdtempSync(join(tmpdir(), 'cs-arms-sp-'));
+  const g = (...args) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', ...args], { cwd: repo });
+  g('init', '-q', '-b', 'main');
+  mkdirSync(join(repo, '.claude-plugin'));
+  writeFileSync(join(repo, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'superpowers' }));
+  g('add', '-A'); g('commit', '-q', '-m', 'one'); g('tag', tag);
+  return `file://${repo}`;
+}
+
+test('buildArms: A and AB are the add-on dist (without / with the reminder) beside superpowers', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'cs-arms-root-')));
+  const arms = await buildArms(root, { arms: ['A', 'AB'], superpowersTag: 'v7.0.2', superpowersRepo: fakeSuperpowersRepo('v7.0.2') });
+  assert.deepEqual(Object.keys(arms), ['A', 'AB']);
+  const sp = join(root, 'cache', 'superpowers-v7.0.2');
+  for (const arm of ['A', 'AB']) {
+    assert.deepEqual(arms[arm], { pluginDirs: [sp, join(root, arm)], expectPlugins: ['superpowers@inline', 'canonspec-kit@inline'] });
+    assert.equal(JSON.parse(readFileSync(join(root, arm, '.claude-plugin', 'plugin.json'), 'utf8')).name, 'canonspec-kit');
+  }
+  const hooks = (arm) => JSON.parse(readFileSync(join(root, arm, 'hooks', 'hooks.json'), 'utf8')).hooks;
+  assert.equal(hooks('A').PostToolUse, undefined);
+  assert.equal(hooks('AB').PostToolUse[0].matcher, 'Skill');
+});
+
+test('buildArms refuses unknown arms', async () => {
   const root = mkdtempSync(join(tmpdir(), 'cs-arms-root-'));
-  await assert.rejects(buildArms(root, { arms: ['A'] }), /not built yet/);
-  await assert.rejects(buildArms(root, { arms: ['AB'] }), /not built yet/);
   await assert.rejects(buildArms(root, { arms: ['nope'] }), /unknown arm/);
 });
 

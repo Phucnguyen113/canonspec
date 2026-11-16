@@ -7,7 +7,7 @@ description: Use when the developer wants to connect a repository to Canonspec (
 
 ## Overview
 
-Connect this repository to Canonspec: write `.canonspec.json` and the MCP config for each harness, then verify the connection. This is the one canonspec skill that runs in a repository **without** `.canonspec.json`, because it creates the file. Format and connection rules: **superpowers:spec-driver**.
+Connect this repository to Canonspec: write `.canonspec.json` and the MCP config for each harness, then verify the connection. This is the one canonspec skill that runs in a repository **without** `.canonspec.json`, because it creates the file. Format and connection rules: **canonspec-kit:spec-driver**.
 
 Canonspec runs in one of two ways:
 
@@ -16,13 +16,23 @@ Canonspec runs in one of two ways:
 
 **The API key never passes through you.** On a team server the developer creates it and sets the environment variable themselves. Never ask for the key, never echo it, and never write the key into any file, shell profile included. Config files name only the environment variable. Local mode has no key at all.
 
+## Superpowers
+
+Canonspec's grounding, drift gate and audit run from inside the superpowers skills (brainstorming, writing-plans, executing-plans and the rest), so the developer needs superpowers installed beside this kit. Check your available skills: `superpowers:brainstorming` among them → it is installed. Otherwise tell the developer that Canonspec needs superpowers, give them the install for their harness, and carry on with setup:
+
+- Claude Code: `/plugin install superpowers@claude-plugins-official`, then restart.
+- Codex: run `/plugins`, search for `superpowers`, and select Install Plugin.
+- OpenCode: add `"superpowers@git+https://github.com/obra/superpowers.git"` to the `plugin` list in `opencode.json` (`plugins` on OpenCode 2.0.4 or later), then restart.
+
+Never uninstall, disable or edit superpowers.
+
 ## First question: this machine only, or your team's server?
 
 Ask: "Use Canonspec on this machine only, or your team's server?"
 
 - This machine only → **Local setup** below.
 - Team's server → **Team setup** below.
-- No team server yet → offer both, local or the **superpowers:canonspec-server** skill, and let them choose, in this shape: "Nobody has set up a team server yet, so: I can help you set one up (the canonspec-server skill), or you can use Canonspec on this machine only for now." Start neither before they answer. Just trying it → suggest local.
+- No team server yet → offer both, local or the **canonspec-kit:canonspec-server** skill, and let them choose, in this shape: "Nobody has set up a team server yet, so: I can help you set one up (the canonspec-server skill), or you can use Canonspec on this machine only for now." Start neither before they answer. Just trying it → suggest local.
 
 Already have `.canonspec.json` → show it and ask what the developer wants: verify it, change projects, or switch mode. It holds `"mode": "local"` → local: verify is Local step 6, a change is Local step 4. Otherwise team: verify is Team step 8, a change starts at Team step 1. The script overwrites `.canonspec.json` with exactly what you pass (keeping an existing `designDir`) and replaces only the `spec-tool` entry in the MCP configs, so on a reconfigure pass every project id to keep, existing ones included, and every harness whose config should be updated.
 
@@ -112,7 +122,7 @@ Show the developer the script's output:
 - `ran: claude mcp add-json spec-tool ... --scope local`: the Claude Code entry is in place (an existing one was replaced).
 - `skipped: <file or entry> (<reason>). Add this yourself:` followed by a snippet: the script left that config untouched (file not plain JSON, `spec-tool` defined in a form it does not rewrite, or the `claude` command failed). Show the snippet and ask the developer to add it, or to run the `claude mcp` commands it prints. Do not edit the skipped file yourself.
 
-There is no export line and nothing to set. Tell the developer to restart the harness or reconnect its MCP servers (in Claude Code, a restart or `/mcp`), then run this skill again to verify.
+There is no export line and nothing to set. Tell the developer to restart the harness or reconnect its MCP servers (in Claude Code, a restart or `/mcp`), then run this skill again to verify. Prefer a restart: it also loads Canonspec's extensions to the superpowers skills, which start only in a session opened in a repository with `.canonspec.json` (reconnecting the MCP servers does not load them).
 
 ### 6. Verify
 
@@ -197,7 +207,7 @@ Show the developer the script's output:
 
 ### 7. Restart or reconnect
 
-Tell the developer to set the env var in the shell that starts the harness, then restart the harness or reconnect its MCP servers (in Claude Code, a restart or `/mcp`). The new session picks up `spec-tool`. Ask them to run this skill again afterwards to verify.
+Tell the developer to set the env var in the shell that starts the harness, then restart the harness or reconnect its MCP servers (in Claude Code, a restart or `/mcp`). The new session picks up `spec-tool`. Prefer a restart: it also loads Canonspec's extensions to the superpowers skills, which start only in a session opened in a repository with `.canonspec.json` (reconnecting the MCP servers does not load them). Ask them to run this skill again afterwards to verify.
 
 Tell them what the harness may ask on that restart:
 

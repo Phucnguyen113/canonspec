@@ -4,7 +4,7 @@ Powered by [superpowers](https://github.com/obra/superpowers) by Jesse Vincent.
 
 Canonspec's agent workflow, built on superpowers. Needs a Canonspec server (flows whose MCP tools the server lacks turn themselves off); without `.canonspec.json` it behaves like upstream superpowers.
 
-This kit is one part of Canonspec, next to the web app, the Figma plugin and the MCP server. It is a fork of superpowers (MIT, Copyright (c) 2025 Jesse Vincent); upstream's `LICENSE` is kept as is.
+This kit is one part of Canonspec, next to the web app, the Figma plugin and the MCP server. Its hooks are adapted from superpowers (MIT, Copyright (c) 2025 Jesse Vincent); superpowers' license ships as `LICENSE.superpowers`.
 
 ## Install
 
@@ -40,9 +40,9 @@ Claude Code, Codex and OpenCode. Other harnesses that upstream superpowers suppo
 
 Scenario evals run a headless agent against a fake Canonspec server. They are manual, cost model tokens, and are not part of the test suite. See [`canonspec/evals/README.md`](canonspec/evals/README.md) (in the Canonspec monorepo; evals are not shipped in this repo).
 
-## Upstream sync
+## Superpowers version
 
-Which superpowers version this is based on, and how to pull a newer one, is in [`canonspec/UPSTREAM.md`](canonspec/UPSTREAM.md).
+The superpowers release this kit is tested with is `superpowers.testedTag` in [`canonspec/kit.config.json`](canonspec/kit.config.json).
 
 ## Releasing (maintainers)
 

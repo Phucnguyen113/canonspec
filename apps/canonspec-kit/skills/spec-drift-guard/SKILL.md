@@ -9,7 +9,7 @@ description: Use when about to change the behavior of a screen in a repository w
 
 Before code changes how a screen behaves, check the result against the screen's spec. If they disagree, stop and let the developer choose. The developer decides whether the change goes ahead, and BrSE/PM decide the spec through the review gate. The agent never decides that the spec is wrong.
 
-Operation names and write rules come from **superpowers:spec-driver**. Screen resolution comes from **superpowers:spec-grounding**. This skill does not repeat them.
+Operation names and write rules come from **canonspec-kit:spec-driver**. Screen resolution comes from **canonspec-kit:spec-grounding**. This skill does not repeat them.
 
 ## When to use
 

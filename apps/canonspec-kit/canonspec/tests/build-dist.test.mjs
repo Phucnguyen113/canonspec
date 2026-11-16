@@ -2,17 +2,58 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readFileSync, readdirSync, existsSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, basename, dirname } from 'node:path';
+import { join, basename, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildDist, creditDescription } from '../release/build-dist.mjs';
+import { buildDist } from '../release/build-dist.mjs';
+import { loadAddendum, renderAddendumParts } from '../lib/addendum.mjs';
 
 const srcDir = fileURLToPath(new URL('../../', import.meta.url));
 const realConfig = JSON.parse(readFileSync(join(srcDir, 'canonspec/kit.config.json'), 'utf8'));
-// kit.config.json keeps a placeholder distRepo until the real repo exists; releases refuse it.
+// Tests build against a stand-in distRepo so they never depend on the real one.
 const config = { ...realConfig, distRepo: 'https://github.com/acme/canonspec-kit' };
 const CREDIT = 'Powered by [superpowers](https://github.com/obra/superpowers) by Jesse Vincent.';
+
+const CANONSPEC_SKILLS = [
+  'canonspec-server',
+  'canonspec-setup',
+  'spec-audit',
+  'spec-authoring',
+  'spec-design',
+  'spec-drift-guard',
+  'spec-driver',
+  'spec-grounding',
+];
+// The skills superpowers v7.0.2 ships (skills/ at tag v7.0.2 of github.com/obra/superpowers).
+const SUPERPOWERS_V702_SKILLS = [
+  'brainstorming',
+  'diagnosing-superpowers',
+  'dispatching-parallel-agents',
+  'executing-plans',
+  'finishing-a-development-branch',
+  'receiving-code-review',
+  'requesting-code-review',
+  'subagent-driven-development',
+  'systematic-debugging',
+  'test-driven-development',
+  'using-git-worktrees',
+  'using-superpowers',
+  'verification-before-completion',
+  'writing-plans',
+  'writing-skills',
+];
+const ROOT = '${CLAUDE_PLUGIN_ROOT}';
+const hookEntry = (args) => ({
+  type: 'command',
+  command: `"${ROOT}/hooks/run-hook.cmd" ${args}`,
+  powershell: `& "${ROOT}/hooks/run-hook.cmd" ${args}`,
+  shell: 'bash',
+  async: false,
+});
+
 let out;
-const json = (p) => JSON.parse(readFileSync(join(out, p), 'utf8'));
+let outReminder;
+const json = (p, dir = out) => JSON.parse(readFileSync(join(dir, p), 'utf8'));
+const parts = renderAddendumParts(loadAddendum(join(srcDir, 'addendum')));
 
 function* walk(dir) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -21,104 +62,188 @@ function* walk(dir) {
     else yield p;
   }
 }
+const TEXT_EXT = new Set(['.md', '.json', '.mjs', '.js', '.cmd', '.ps1', '']);
+const textFiles = (dir) => [...walk(dir)].filter((f) => TEXT_EXT.has(extname(f)));
 
 before(async () => {
   out = mkdtempSync(join(tmpdir(), 'canonspec-kit-dist-'));
+  outReminder = mkdtempSync(join(tmpdir(), 'canonspec-kit-dist-'));
   await buildDist(srcDir, out, config);
+  await buildDist(srcDir, outReminder, config, { reminder: true });
 });
-after(() => rmSync(out, { recursive: true, force: true }));
+after(() => {
+  rmSync(out, { recursive: true, force: true });
+  rmSync(outReminder, { recursive: true, force: true });
+});
 
-test('no superpowers: skill prefix remains under skills, hooks, .opencode', () => {
-  for (const d of ['skills', 'hooks', '.opencode']) {
-    for (const f of walk(join(out, d))) {
-      const text = readFileSync(f, 'utf8');
-      assert.doesNotMatch(text, /\bsuperpowers:(?=[a-z]|\\?`)/, f);
-    }
-  }
-  assert.match(
-    readFileSync(join(out, 'skills/writing-plans/SKILL.md'), 'utf8'),
-    /canonspec-kit:subagent-driven-development/,
+test('dist has only canonspec-kit skills', () => {
+  assert.deepEqual(readdirSync(join(out, 'skills')).sort(), CANONSPEC_SKILLS);
+});
+
+test('dist holds the plugin parts and nothing from the upstream copy', () => {
+  const expected = [
+    '.claude-plugin',
+    '.codex-plugin',
+    'LICENSE',
+    'LICENSE.superpowers',
+    'README.md',
+    'addendum',
+    'canonspec',
+    'hooks',
+    'package.json',
+    'skills',
+  ];
+  if (existsSync(join(srcDir, '.opencode'))) expected.unshift('.opencode');
+  assert.deepEqual(readdirSync(out).sort(), expected.sort());
+  assert.deepEqual(readdirSync(join(out, 'canonspec')).sort(), ['bin', 'kit.config.json']);
+  assert.deepEqual(readdirSync(join(out, 'canonspec/bin')), ['install.mjs']);
+  assert.ok(statSync(join(out, 'canonspec/kit.config.json')).isFile());
+  assert.deepEqual(readdirSync(join(out, 'addendum')).sort(), readdirSync(join(srcDir, 'addendum')).sort());
+});
+
+test('hooks.json has one SessionStart entry per addendum part', () => {
+  assert.ok(parts.length >= 1);
+  const hooks = json('hooks/hooks.json').hooks;
+  assert.deepEqual(Object.keys(hooks), ['SessionStart']);
+  assert.deepEqual(
+    hooks.SessionStart,
+    parts.map((_, i) => ({ matcher: 'startup|clear|compact', hooks: [hookEntry(`session-start ${i + 1}`)] })),
   );
-});
-
-const SUFFIX = ' Powered by superpowers (github.com/obra/superpowers).';
-const manifests = [
-  ['.claude-plugin/plugin.json', (j) => [j]],
-  ['.codex-plugin/plugin.json', (j) => [j]],
-  ['.claude-plugin/marketplace.json', (j) => j.plugins],
-  ['.agents/plugins/marketplace.json', (j) => j.plugins],
-];
-
-for (const [file, pick] of manifests) {
-  test(`${file} is renamed and rebranded`, () => {
-    const entries = pick(json(file));
-    assert.ok(entries.length > 0);
-    for (const e of entries) {
-      assert.equal(e.name, config.name);
-    }
+  parts.forEach((part, i) => {
+    assert.equal(readFileSync(join(out, `hooks/addendum-${i + 1}.md`), 'utf8').trimEnd(), part, `addendum-${i + 1}.md`);
   });
-}
-
-test('branding fields in plugin manifests and marketplace entries', () => {
-  for (const [file, pick] of manifests) {
-    for (const e of pick(json(file))) {
-      assert.deepEqual(e.author, { name: 'Canonspec' }, file);
-      assert.equal(e.homepage, config.distRepo, file);
-      assert.equal(e.repository, config.distRepo, file);
-      assert.ok(e.description.endsWith(SUFFIX.trim()), file);
-      assert.equal(e.description.split(SUFFIX.trim()).length, 2, file);
+  assert.equal(existsSync(join(out, `hooks/addendum-${parts.length + 1}.md`)), false);
+  const expected = ['hooks.json', 'run-hook.cmd', 'session-start', ...parts.map((_, i) => `addendum-${i + 1}.md`)];
+  assert.deepEqual(readdirSync(join(out, 'hooks')).sort(), expected.sort());
+  if (process.platform !== 'win32') {
+    for (const f of ['run-hook.cmd', 'session-start']) {
+      assert.ok(statSync(join(out, 'hooks', f)).mode & 0o111, `${f} is executable`);
     }
   }
 });
 
-test('no upstream identity in dist manifest names or authorship', () => {
-  const files = [...manifests.map(([f]) => f), 'package.json'];
-  const all = files.map((f) => [f, json(f)]);
-  for (const [f, j] of all) {
-    for (const v of [j.name, j.interface?.displayName]) {
-      if (v !== undefined) assert.doesNotMatch(v, /uperpowers/i, f);
-    }
-    for (const v of [j.author?.name, j.owner?.name, j.interface?.developerName]) {
-      if (v !== undefined) assert.notEqual(v, 'Jesse Vincent', f);
-    }
-    for (const e of j.plugins ?? []) assert.notEqual(e.author?.name, 'Jesse Vincent', f);
+test('reminder flag adds the PostToolUse Skill hook', () => {
+  const hooks = json('hooks/hooks.json', outReminder).hooks;
+  assert.deepEqual(hooks.PostToolUse, [{ matcher: 'Skill', hooks: [hookEntry('skill-reminder')] }]);
+  assert.equal(hooks.SessionStart.length, parts.length);
+  assert.ok(existsSync(join(outReminder, 'hooks/skill-reminder')));
+  assert.equal(existsSync(join(out, 'hooks/skill-reminder')), false, 'no reminder script without the flag');
+  if (process.platform !== 'win32') assert.ok(statSync(join(outReminder, 'hooks/skill-reminder')).mode & 0o111);
+});
+
+test('reminder defaults to kit.config.json addendum.reminder', async () => {
+  assert.equal(typeof realConfig.addendum.reminder, 'boolean');
+  const dir = mkdtempSync(join(tmpdir(), 'canonspec-kit-dist-'));
+  try {
+    await buildDist(srcDir, dir, { ...config, addendum: { reminder: true } });
+    assert.ok(json('hooks/hooks.json', dir).hooks.PostToolUse);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
-  assert.equal(json('.claude-plugin/marketplace.json').name, config.name);
-  assert.deepEqual(json('.claude-plugin/marketplace.json').owner, { name: 'Canonspec' });
-  assert.equal(json('.agents/plugins/marketplace.json').name, config.name);
-  assert.equal(json('.agents/plugins/marketplace.json').interface.displayName, config.displayName);
-  const i = json('.codex-plugin/plugin.json').interface;
+});
+
+test('every canonspec-kit:<name> reference in dist resolves to a dist skill', () => {
+  let seen = 0;
+  for (const f of textFiles(out)) {
+    for (const [, name] of readFileSync(f, 'utf8').matchAll(/\bcanonspec-kit:([a-z][a-z0-9-]*)/g)) {
+      seen++;
+      assert.ok(existsSync(join(out, 'skills', name, 'SKILL.md')), `${f} names canonspec-kit:${name}, which dist does not ship`);
+    }
+  }
+  assert.ok(seen > 0, 'expected canonspec-kit: references in the skills and addendum');
+});
+
+test('every superpowers:<name> reference is a skill present in superpowers v7.0.2', () => {
+  let seen = 0;
+  for (const f of textFiles(out)) {
+    for (const [, name] of readFileSync(f, 'utf8').matchAll(/\bsuperpowers:([a-z][a-z0-9-]*)/g)) {
+      seen++;
+      assert.ok(SUPERPOWERS_V702_SKILLS.includes(name), `${f} names superpowers:${name}, which superpowers v7.0.2 does not have`);
+    }
+  }
+  assert.ok(seen > 0, 'expected superpowers: references in the addendum');
+});
+
+test('LICENSE.superpowers is byte-identical to upstream v7.0.2\'s LICENSE', () => {
+  const source = readFileSync(join(srcDir, 'LICENSE.superpowers'));
+  assert.match(source.toString('utf8'), /Copyright \(c\) 2025 Jesse Vincent/);
+  assert.ok(readFileSync(join(out, 'LICENSE.superpowers')).equals(source));
+});
+
+test('LICENSE is byte-identical to source', () => {
+  assert.ok(readFileSync(join(out, 'LICENSE')).equals(readFileSync(join(srcDir, 'LICENSE'))));
+});
+
+test('Claude plugin manifest names canonspec-kit, Canonspec, the dist repo, no version, no dependencies', () => {
+  const p = json('.claude-plugin/plugin.json');
+  assert.equal(p.name, config.name);
+  assert.equal(p.displayName, config.displayName);
+  assert.deepEqual(p.author, { name: 'Canonspec' });
+  assert.equal(p.homepage, config.distRepo);
+  assert.equal(p.repository, config.distRepo);
+  assert.equal(p.license, 'MIT');
+  assert.equal(typeof p.description, 'string');
+  assert.ok(Array.isArray(p.keywords));
+  // No version: Claude Code then versions the plugin by git commit, so every release is new.
+  assert.equal('version' in p, false);
+  assert.equal('dependencies' in p, false);
+});
+
+test('marketplace lists canonspec-kit with source ./', () => {
+  const m = json('.claude-plugin/marketplace.json');
+  assert.equal(m.name, config.name);
+  assert.deepEqual(m.owner, { name: 'Canonspec' });
+  assert.equal(m.plugins.length, 1);
+  const [p] = m.plugins;
+  assert.equal(p.name, config.name);
+  assert.equal(p.source, './');
+  assert.deepEqual(p.author, { name: 'Canonspec' });
+  assert.equal(p.homepage, config.distRepo);
+  assert.equal('version' in p, false);
+});
+
+test('Codex manifest: canonspec-kit skills only, Canonspec interface', () => {
+  const c = json('.codex-plugin/plugin.json');
+  assert.equal(c.name, config.name);
+  assert.equal(c.version, json('package.json').version);
+  assert.equal(c.skills, './skills/');
+  assert.deepEqual(c.hooks, {}, 'Codex gets its hook from the installer, not from hooks/hooks.json');
+  assert.deepEqual(c.author, { name: 'Canonspec' });
+  assert.equal(c.homepage, config.distRepo);
+  assert.equal(c.repository, config.distRepo);
+  const i = c.interface;
   assert.equal(i.displayName, config.displayName);
   assert.equal(i.developerName, 'Canonspec');
   assert.equal(i.websiteURL, config.distRepo);
-  assert.doesNotMatch(i.shortDescription + i.longDescription, /Superpowers/);
-  assert.ok(i.longDescription.endsWith(SUFFIX.trim()));
+  for (const k of ['shortDescription', 'longDescription', 'category']) assert.equal(typeof i[k], 'string', k);
+  for (const k of ['composerIcon', 'logo']) {
+    if (i[k] !== undefined) assert.ok(existsSync(join(out, i[k])), `${k} points at a file dist ships`);
+  }
 });
 
-test('outDir inside srcDir is not copied into itself', async () => {
-  const inside = join(srcDir, `.tmp-build-${process.pid}`);
-  try {
-    await buildDist(srcDir, inside, config);
-    assert.equal(existsSync(join(inside, basename(inside))), false);
-    assert.ok(existsSync(join(inside, 'skills')));
-  } finally {
-    rmSync(inside, { recursive: true, force: true });
+test('no upstream identity in dist manifests', () => {
+  for (const f of ['.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', '.codex-plugin/plugin.json', 'package.json']) {
+    const text = readFileSync(join(out, f), 'utf8');
+    assert.doesNotMatch(text, /Jesse Vincent|jesse@fsck\.com/, f);
+    const j = JSON.parse(text);
+    for (const v of [j.name, j.displayName, j.interface?.displayName, ...(j.plugins ?? []).map((p) => p.name)]) {
+      if (v !== undefined) assert.doesNotMatch(v, /superpowers/i, f);
+    }
   }
 });
 
 test('package.json is publishable under the dist name', () => {
   const pkg = json('package.json');
   assert.equal(pkg.name, config.name);
+  assert.equal(pkg.version, '0.1.0');
   assert.equal('private' in pkg, false);
+  assert.equal('scripts' in pkg, false);
+  assert.equal('main' in pkg, false);
+  assert.equal('pi' in pkg, false);
   assert.deepEqual(pkg.bin, { [config.name]: 'canonspec/bin/install.mjs' });
   assert.equal(pkg.homepage, config.distRepo);
   assert.equal(pkg.repository, config.distRepo);
   assert.deepEqual(pkg.author, { name: 'Canonspec' });
-  assert.ok(pkg.description.endsWith(SUFFIX));
-});
-
-test('LICENSE is byte-identical to source', () => {
-  assert.ok(readFileSync(join(out, 'LICENSE')).equals(readFileSync(join(srcDir, 'LICENSE'))));
 });
 
 test('README carries the credit line and upstream link', () => {
@@ -126,22 +251,7 @@ test('README carries the credit line and upstream link', () => {
   const lines = readme.split('\n');
   assert.equal(lines[0], `# ${config.displayName}`);
   assert.equal(lines[2], CREDIT);
-  assert.ok(readme.includes(CREDIT));
   assert.ok(readme.includes('https://github.com/obra/superpowers'));
-});
-
-test('dist, node_modules, canonspec/tests and canonspec/evals are not copied', () => {
-  assert.equal(existsSync(join(out, 'dist')), false);
-  assert.equal(existsSync(join(out, 'node_modules')), false);
-  assert.equal(existsSync(join(out, 'canonspec/tests')), false);
-  assert.equal(existsSync(join(out, 'canonspec/evals')), false);
-  assert.ok(statSync(join(out, 'canonspec/kit.config.json')).isFile());
-});
-
-test('backticked superpowers: prefix in the OpenCode plugin is renamed', () => {
-  const text = readFileSync(join(out, '.opencode/plugins/superpowers.js'), 'utf8');
-  assert.doesNotMatch(text, /superpowers:\\?`/);
-  assert.match(text, new RegExp(`${config.name}:\\\\\``));
 });
 
 test('README install line is built from distRepo', () => {
@@ -149,8 +259,9 @@ test('README install line is built from distRepo', () => {
   assert.ok(readme.includes('npx github:acme/canonspec-kit'), readme);
   assert.ok(readme.includes(config.distRepo));
   assert.doesNotMatch(readme, /\{\{|<org>/);
+  assert.doesNotMatch(readme, /UPSTREAM\.md/);
   const source = readFileSync(join(srcDir, 'canonspec/README.md'), 'utf8');
-  // The dist name equals the kit directory name now, so check the repo slug, which only kit.config.json holds.
+  // The dist name equals the kit directory name, so check the repo slug, which only kit.config.json holds.
   assert.ok(!source.includes(realConfig.distRepo.replace('https://github.com/', '')), 'the dist repo lives only in kit.config.json');
 });
 
@@ -161,6 +272,18 @@ test('placeholder distRepo is refused before anything is written', async () => {
     assert.equal(existsSync(join(dir, 'out')), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// outDir guards
+test('outDir inside srcDir is not copied into itself', async () => {
+  const inside = join(srcDir, `.tmp-build-${process.pid}`);
+  try {
+    await buildDist(srcDir, inside, config);
+    assert.equal(existsSync(join(inside, basename(inside))), false);
+    assert.ok(existsSync(join(inside, 'skills')));
+  } finally {
+    rmSync(inside, { recursive: true, force: true });
   }
 });
 
@@ -198,16 +321,13 @@ test('a previous dist in outDir is cleared before building', async () => {
   }
 });
 
-test('credit suffix is separated by a sentence end', () => {
-  const S = SUFFIX.trim();
-  assert.equal(creditDescription('Does things'), `Does things. ${S}`);
-  assert.equal(creditDescription('Does things.'), `Does things. ${S}`);
-  assert.equal(creditDescription('Does things!  '), `Does things! ${S}`);
-  assert.equal(creditDescription(''), S);
-  assert.equal(creditDescription(`Does things. ${S}`), `Does things. ${S}`);
-});
-
-test('Claude manifests carry no version, so each commit is a new plugin version', () => {
-  assert.equal(json('.claude-plugin/plugin.json').version, undefined);
-  for (const p of json('.claude-plugin/marketplace.json').plugins) assert.equal(p.version, undefined);
+test('a source without .opencode builds', async () => {
+  // Task 6 adds the OpenCode plugin; until then the source has none, and a later source may lack it.
+  const dir = mkdtempSync(join(tmpdir(), 'canonspec-kit-dist-'));
+  try {
+    await buildDist(srcDir, dir, config);
+    assert.equal(existsSync(join(dir, '.opencode')), existsSync(join(srcDir, '.opencode')));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

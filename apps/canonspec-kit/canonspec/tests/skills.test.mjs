@@ -77,21 +77,6 @@ test('spec-driver mentions submit_screen_for_review only to forbid it', () => {
   for (const line of lines) assert.match(line, /never/i, `not a "never call" line: ${line}`);
 });
 
-test('using-superpowers has exactly one conditional canonspec block', () => {
-  const text = read('skills/using-superpowers/SKILL.md');
-  assert.equal(text.split('<!-- canonspec:begin -->').length - 1, 1);
-  assert.equal(text.split('<!-- canonspec:end -->').length - 1, 1);
-  const block = text.slice(
-    text.indexOf('<!-- canonspec:begin -->'),
-    text.indexOf('<!-- canonspec:end -->'),
-  );
-  assert.ok(block.length > 0, 'end marker precedes begin marker');
-  assert.ok(block.includes('.canonspec.json'));
-  assert.ok(
-    block.includes('If the repository has no .canonspec.json, ignore this block entirely and do not mention Canonspec.'),
-  );
-});
-
 test('spec-grounding uses spec-driver and encodes the grounding rules', () => {
   const path = 'skills/spec-grounding/SKILL.md';
   assert.ok(existsSync(new URL(path, kitRoot)), 'spec-grounding skill missing');
@@ -211,7 +196,7 @@ test('canonspec-server confirms every server command, leaves the secret to the w
     'aws ec2 authorize-security-group-ingress',
     'canonspec backup --out',
     'canonspec upgrade',
-    'superpowers:canonspec-setup',
+    'canonspec-kit:canonspec-setup',
     'cliVersion',
   ]) {
     assert.ok(text.includes(phrase), `canonspec-server is missing "${phrase}"`);
@@ -219,7 +204,7 @@ test('canonspec-server confirms every server command, leaves the secret to the w
   // The secret is never a command-line argument: only the file flag may appear.
   assert.doesNotMatch(text, /--github-client-secret(?!-file)/);
   // canonspec-setup sends a team without a server here.
-  assert.ok(read('skills/canonspec-setup/SKILL.md').includes('superpowers:canonspec-server'));
+  assert.ok(read('skills/canonspec-setup/SKILL.md').includes('canonspec-kit:canonspec-server'));
 });
 
 test('spec-driver understands the local config and points local failures at the CLI', () => {
@@ -272,32 +257,22 @@ test('spec-design html-design-rules reference holds the server limits and item t
   assert.ok(!/cdnjs|jsdelivr|unpkg/i.test(text), 'html-design-rules must not hard-code the CDN allowlist');
 });
 
-test('upstream workflow skills each carry one conditional canonspec block naming the right skill', () => {
+// The fork carried these as canonspec blocks inside the upstream skills; the add-on carries the same
+// text as addendum sections (addendum.test.mjs proves it equals the fork blocks).
+test('each addendum section names the right canonspec-kit skill', () => {
   const expected = {
-    brainstorming: ['superpowers:spec-grounding', 'superpowers:spec-design', '`createDesign`'],
-    'writing-plans': ['superpowers:spec-driver', '`readScreenSpec`', 'spec items', 'AC', 'superpowers:spec-design'],
-    'executing-plans': ['superpowers:spec-drift-guard', 'superpowers:spec-design'],
-    'subagent-driven-development': ['superpowers:spec-drift-guard', 'unanswered'],
-    'systematic-debugging': ['superpowers:spec-drift-guard'],
-    'verification-before-completion': ['superpowers:spec-audit'],
-    'requesting-code-review': ['superpowers:spec-audit'],
-    'finishing-a-development-branch': ['superpowers:spec-audit'],
+    brainstorming: ['canonspec-kit:spec-grounding', 'canonspec-kit:spec-design', '`createDesign`'],
+    'writing-plans': ['canonspec-kit:spec-driver', '`readScreenSpec`', 'spec items', 'AC', 'canonspec-kit:spec-design'],
+    'executing-plans': ['canonspec-kit:spec-drift-guard', 'canonspec-kit:spec-design'],
+    'subagent-driven-development': ['canonspec-kit:spec-drift-guard', 'unanswered'],
+    'systematic-debugging': ['canonspec-kit:spec-drift-guard'],
+    'verification-before-completion': ['canonspec-kit:spec-audit'],
+    'requesting-code-review': ['canonspec-kit:spec-audit'],
+    'finishing-a-development-branch': ['canonspec-kit:spec-audit'],
   };
-  const begin = '<!-- canonspec:begin -->';
-  const end = '<!-- canonspec:end -->';
   for (const [skill, names] of Object.entries(expected)) {
-    const file = `skills/${skill}/SKILL.md`;
-    const text = read(file);
-    assert.equal(text.split(begin).length - 1, 1, `${file}: expected exactly one begin marker`);
-    assert.equal(text.split(end).length - 1, 1, `${file}: expected exactly one end marker`);
-    const start = text.indexOf(begin) + begin.length;
-    const stop = text.indexOf(end);
-    assert.ok(stop > start, `${file}: end marker precedes begin marker`);
-    const lines = text.slice(start, stop).split('\n').filter((l) => l.trim() !== '');
-    assert.equal(lines[0], 'In a repository with .canonspec.json:', `${file}: block must open with the opt-in line`);
-    for (const name of names) {
-      assert.ok(lines.join('\n').includes(name), `${file}: block does not name ${name}`);
-    }
+    const text = read(`addendum/${skill}.md`);
+    for (const name of names) assert.ok(text.includes(name), `addendum/${skill}.md does not name ${name}`);
   }
 });
 
@@ -322,24 +297,24 @@ test('final-review rules: key never shown, opt-out still serves direct requests,
   assert.match(setup, /approve the servers in a project `\.mcp\.json`/);
   assert.match(setup, /`\.codex\/config\.toml` only for a trusted project/);
 
-  assert.match(read('skills/finishing-a-development-branch/SKILL.md'), /Skip it if spec-audit already ran on this branch/);
+  assert.match(read('addendum/finishing-a-development-branch.md'), /Skip it if spec-audit already ran on this branch/);
   assert.match(read('skills/spec-audit/SKILL.md'), /do not run it again; reuse that result/);
 });
 
 test('design is a step: UI decision asked, design before UI code, built to and audited against', () => {
-  const brain = read('skills/brainstorming/SKILL.md');
+  const brain = read('addendum/brainstorming.md');
   assert.match(brain, /\*\*UI decision\.\*\*/);
   assert.match(brain, /"Only code is delivered", "the tech doesn't matter" or a vague scope do not answer it/);
   assert.match(brain, /visual system \(palette, type, spacing, components\)/);
   assert.match(brain, /including screens created later in the plan/);
 
-  const plans = read('skills/writing-plans/SKILL.md');
-  assert.match(plans, /design task \(superpowers:spec-design\) comes after its spec is written and before any task that codes its UI/);
+  const plans = read('addendum/writing-plans.md');
+  assert.match(plans, /design task \(canonspec-kit:spec-design\) comes after its spec is written and before any task that codes its UI/);
   assert.match(plans, /every screen in scope has a design task or already has a design/);
 
-  const exec = read('skills/executing-plans/SKILL.md');
+  const exec = read('addendum/executing-plans.md');
   assert.match(exec, /Before coding a screen's UI, read its design/);
-  const sdd = read('skills/subagent-driven-development/SKILL.md');
+  const sdd = read('addendum/subagent-driven-development.md');
   assert.match(sdd, /Design tasks run in the main session/);
   assert.match(sdd, /read the design with `readScreenSpec` before writing UI/);
 
@@ -354,7 +329,7 @@ test('design is a step: UI decision asked, design before UI code, built to and a
   const audit = read('skills/spec-audit/SKILL.md');
   assert.match(audit, /\*\*UI differs from the design\*\* → finding/);
 
-  assert.match(read('skills/using-superpowers/SKILL.md'), /ask the UI decision \(brainstorming\), then superpowers:spec-design before UI code/);
+  assert.match(read('addendum/routing.md'), /ask the UI decision \(brainstorming\), then canonspec-kit:spec-design before UI code/);
 });
 
 test('mid-session spec failures stop and ask; spec never moves to a local file silently', () => {
@@ -363,16 +338,16 @@ test('mid-session spec failures stop and ask; spec never moves to a local file s
   assert.match(driver, /never retry a write blindly/);
   assert.match(driver, /Never pick \(b\) yourself/);
   assert.match(driver, /list every pending write in each handoff/);
-  assert.match(read('skills/executing-plans/SKILL.md'), /Never move confirmed spec content into a local file on your own/);
-  assert.match(read('skills/verification-before-completion/SKILL.md'), /Never call the spec side done while any are pending/);
+  assert.match(read('addendum/executing-plans.md'), /Never move confirmed spec content into a local file on your own/);
+  assert.match(read('addendum/verification-before-completion.md'), /Never call the spec side done while any are pending/);
 });
 
 test('spec-authoring: ordered steps, read-back before writes, UI decision alone, one recommendation', () => {
   const text = read('skills/spec-authoring/SKILL.md');
   assert.match(text, /^---\nname: spec-authoring\ndescription: Use when building or extending the spec itself/);
   for (const phrase of [
-    'superpowers:spec-driver',
-    'superpowers:spec-design',
+    'canonspec-kit:spec-driver',
+    'canonspec-kit:spec-design',
     '"Just propose it yourself" hands you the content, not the process.',
     'Write nothing to Canonspec before their yes.',
     '### 4. UI decision, right after the screen list is written',
@@ -386,19 +361,19 @@ test('spec-authoring: ordered steps, read-back before writes, UI decision alone,
   }
   const driver = read('skills/spec-driver/SKILL.md');
   for (const op of ['readOverview', 'writeOverview', 'writeFlow', 'writeAC']) assert.ok(driver.includes(`\`${op}\``), `spec-driver does not define ${op}`);
-  assert.match(read('skills/brainstorming/SKILL.md'), /hand off to superpowers:spec-authoring before writing anything to Canonspec/);
-  assert.match(read('skills/brainstorming/SKILL.md'), /never fold it into a list of next steps/);
-  assert.match(read('skills/using-superpowers/SKILL.md'), /superpowers:spec-authoring/);
+  assert.match(read('addendum/brainstorming.md'), /hand off to canonspec-kit:spec-authoring before writing anything to Canonspec/);
+  assert.match(read('addendum/brainstorming.md'), /never fold it into a list of next steps/);
+  assert.match(read('addendum/routing.md'), /canonspec-kit:spec-authoring/);
 });
 
 test('working context and design-gap rule (validated by experiments/design-context)', () => {
-  const block = read('skills/using-superpowers/SKILL.md');
+  const block = read('addendum/routing.md');
   assert.match(block, /\*\*Working context\.\*\* On the design path/);
   assert.match(block, /even after "just implement it", ask one short question/);
   assert.match(block, /A repository that chose code-first has no design contract/);
   const grounding = read('skills/spec-grounding/SKILL.md');
   assert.match(grounding, /A screen that already has a design, on the design path, where the change adds or changes something users see that its designs do not show/);
-  assert.match(read('skills/brainstorming/SKILL.md'), /a change that adds something visible to a screen whose designs do not show it/);
+  assert.match(read('addendum/brainstorming.md'), /a change that adds something visible to a screen whose designs do not show it/);
 });
 
 test('trial fixes (validated by experiments/trial-fixes)', () => {
@@ -495,7 +470,7 @@ test('agent anchors: confirmed only through a fresh-context review (validated by
   assert.match(design, /\*\*Meaning issue\*\* \([^)]*\) → change nothing\. The item stays `suggested`; add a question for the developer\./);
   assert.match(design, /Unsure whether it is wording or meaning → it is meaning\./);
   // The same-meaning wording fix is the one sanctioned rewrite, and spec-driver says so.
-  assert.match(driver, /Never rewrite or re-translate text that already exists, except the same-meaning wording fix in superpowers:spec-design §7/);
+  assert.match(driver, /Never rewrite or re-translate text that already exists, except the same-meaning wording fix in canonspec-kit:spec-design §7/);
   // After a replace only what the change touched is reviewed: kept anchors are left out.
   assert.match(design, /after a replace the `reconcile` items demoted, rematched or upgraded that are now `suggested`\. Kept anchors were not touched by the change: leave them out\./);
 });
@@ -515,4 +490,29 @@ test('canonspec-setup points Windows users at windows.md', () => {
   ]) {
     assert.ok(win.includes(needle), `windows.md is missing ${needle}`);
   }
+});
+
+// The hook cannot cheaply tell whether superpowers is installed, so setup checks it.
+test('canonspec-setup checks superpowers is installed', () => {
+  const text = read('skills/canonspec-setup/SKILL.md');
+  const section = text.slice(text.indexOf('## Superpowers'), text.indexOf('## First question'));
+  assert.ok(section.length > 0, 'canonspec-setup has no Superpowers section before the first question');
+  assert.ok(section.includes('`superpowers:brainstorming`'), 'the check names a superpowers skill to look for');
+  for (const hint of [
+    '/plugin install superpowers@claude-plugins-official', // Claude Code
+    'search for `superpowers`', // Codex /plugins
+    'superpowers@git+https://github.com/obra/superpowers.git', // OpenCode
+  ]) {
+    assert.ok(section.includes(hint), `canonspec-setup is missing the install hint "${hint}"`);
+  }
+  assert.match(section, /Never uninstall, disable or edit superpowers/);
+});
+
+test('canonspec-setup says restart also loads the superpowers extensions', () => {
+  const text = read('skills/canonspec-setup/SKILL.md');
+  const sentence = "Prefer a restart: it also loads Canonspec's extensions to the superpowers skills, which start only in a session opened in a repository with `.canonspec.json` (reconnecting the MCP servers does not load them).";
+  const local = text.slice(text.indexOf('### 5. Show the result and restart'), text.indexOf('### 6. Verify'));
+  const team = text.slice(text.indexOf('### 7. Restart or reconnect'), text.indexOf('### 8. Verify'));
+  assert.ok(local.includes(sentence), 'local restart step');
+  assert.ok(team.includes(sentence), 'team restart step');
 });

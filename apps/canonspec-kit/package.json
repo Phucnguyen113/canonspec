@@ -1,26 +1,16 @@
 {
   "name": "@canonspec/canonspec-kit",
   "private": true,
-  "version": "7.0.2",
-  "description": "Superpowers skills and runtime bootstrap for coding agents",
+  "version": "0.1.0",
+  "description": "Canonspec skills for coding agents, and Canonspec's extensions to the superpowers skills",
   "type": "module",
-  "main": ".opencode/plugins/superpowers.js",
   "keywords": [
-    "pi-package",
+    "canonspec",
+    "spec",
     "skills",
-    "tdd",
-    "debugging",
-    "collaboration",
+    "superpowers",
     "workflow"
   ],
-  "pi": {
-    "extensions": [
-      "./.pi/extensions/superpowers.ts"
-    ],
-    "skills": [
-      "./skills"
-    ]
-  },
   "scripts": {
     "test": "node --test \"canonspec/tests/**/*.test.mjs\""
   }

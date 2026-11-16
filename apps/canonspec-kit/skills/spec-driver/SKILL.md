@@ -75,7 +75,7 @@ Read the server's tool list once. A missing tool disables only the operation tha
 | `diffDesignRevisions` | `diff_design_revisions` | What changed between two versions of a design, element by element; with no `from` / `to`, the approved version against the newest. |
 | `listDesignCandidates` | `list_design_candidates` | Gives each element's `bbox` and `figmaNodeId`. |
 | `anchorItem` | `anchor_spec_item`, `unanchor_spec_item` | Pass `designDbId`, the candidate's `bbox` and `figmaNodeId` (e.g. `html:0.3.1`), and the `poolVersion` returned by `list_design_candidates`. Anchors land `suggested`. Calling it on an anchored item moves the anchor; `unanchor_spec_item({ nodeId })` removes it. |
-| `confirmAnchors` | `confirm_anchors` | Moves `suggested` anchors to confirmed, recorded as confirmed by an agent. Only through the review procedure in superpowers:spec-design §7, never on your own judgment. |
+| `confirmAnchors` | `confirm_anchors` | Moves `suggested` anchors to confirmed, recorded as confirmed by an agent. Only through the review procedure in canonspec-kit:spec-design §7, never on your own judgment. |
 
 ## Write rules
 
@@ -83,7 +83,7 @@ Read the server's tool list once. A missing tool disables only the operation tha
 - Never call `submit_screen_for_review` or `submit_flow_for_review`; submitting for review is the person's decision.
 - An item linked to a shared spec (it has `sharedSpecId`) is never edited — editing would spread to every screen using that rule. Use `noteDrift` on it.
 - New items are created unanchored. Put each into an existing section that fits; create a section only when none fits. A rule with no place on the design is business logic (`specScope: "screen"`). No screen yet → `create_screen`.
-- Fill every language the project is configured for, as the write tools require (check the tool schema / project). Never rewrite or re-translate text that already exists, except the same-meaning wording fix in superpowers:spec-design §7.
+- Fill every language the project is configured for, as the write tools require (check the tool schema / project). Never rewrite or re-translate text that already exists, except the same-meaning wording fix in canonspec-kit:spec-design §7.
 - Key with only the `viewer` role (writes fail with `forbidden:`) → `writeSpecItem` is unavailable; use `noteDrift`. This is normal, not an error to report.
 
 ## Designs
