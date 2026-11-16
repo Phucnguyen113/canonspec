@@ -332,7 +332,7 @@ async function freePort() {
   return port;
 }
 
-function stopCompanions(repoDir) {
+export function stopCompanions(repoDir) {
   // The brainstorming visual companion may have been started; it records its pid in the repo.
   const base = join(repoDir, '.superpowers', 'brainstorm');
   if (!existsSync(base)) return;

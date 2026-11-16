@@ -1,0 +1,673 @@
+#!/usr/bin/env node
+// The lifecycle benchmark (spec §8.4): a project from scratch, a design change, a feature against the
+// approved spec, finishing the branch, with a simulated user, on a fresh local Canonspec server, for
+// each arm (fork / A / AB) and model. See README.md in this directory.
+//
+//   node canonspec/evals/lifecycle/run.mjs plan --models opus,sonnet [--n 2] [--arms fork,A,AB] [--projects P1,P2]
+//   node canonspec/evals/lifecycle/run.mjs run --models opus,sonnet [--n 2] [--label main] [--tarball <canonspec.tgz>]
+//   node canonspec/evals/lifecycle/run.mjs judge [--label main]
+//   node canonspec/evals/lifecycle/run.mjs rows [--label main]
+//   node canonspec/evals/lifecycle/run.mjs report [--label main] [--models opus,sonnet] [--n 2]
+//
+// plan, rows and report make no model call. run and judge do: ask the user first.
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { homedir, tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { addendumSeen, checkIsolation, claudeArgs, runInfra, stopCompanions } from '../run.mjs';
+import { ARM_NAMES, SUPERPOWERS_TAG, buildArms, writeArmsFile } from '../benchmark/arms.mjs';
+import { judgeTranscript, lastObject } from '../lib/judge.mjs';
+import { benchmarkFile, checkLabel, claudeChildEnv, DEFAULT_LABEL, infraFailure, readJsonl, userSkillNames } from '../lib/runs.mjs';
+import { agentTextOf, askModel, simulate } from './simulator.mjs';
+import { evaluateExpectation, runCheck } from './checks.mjs';
+import * as srv from './server.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const evalsDir = join(here, '..');
+export const PROJECTS_DIR = join(here, 'projects');
+// Durable outputs: one directory per label, one per run (the repository, transcripts, simulator
+// notes, server and repository snapshots per phase).
+export const LIFECYCLE_ROOT = join(homedir(), 'php', 'kit-trials', 'lifecycle');
+// Not results*.jsonl / verdicts*.jsonl: the benchmark's plan reads every such file under evals/ as
+// its cost history, and a lifecycle run costs far more than a scenario.
+export const RUNS_FILE = (label = DEFAULT_LABEL) => benchmarkFile(here, 'lifecycle-runs', label);
+export const VERDICTS_FILE = (label = DEFAULT_LABEL) => benchmarkFile(here, 'lifecycle-verdicts', label);
+export const RESULTS_MD = (label = DEFAULT_LABEL) => join(here, label === DEFAULT_LABEL ? 'RESULTS-lifecycle.md' : `RESULTS-lifecycle-${checkLabel(label)}.md`);
+const TURN_TIMEOUT_MS = 60 * 60 * 1000;
+const JUDGE_TRANSCRIPT_CAP = 300_000;
+const JUDGE_CAPS = { doc: 12_000, code: 1_500, shown: 1_000 };
+
+const pad = (n) => String(n).padStart(2, '0');
+const round = (x) => Math.round((x ?? 0) * 1e6) / 1e6;
+const readJson = (f, d = null) => (existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : d);
+const writeJson = (f, o) => { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, JSON.stringify(o, null, 2) + '\n'); };
+const jsonl = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }) : []);
+
+// ---- projects --------------------------------------------------------------------------------------
+
+// All project files, or those whose id or tag (the part before the first "-") is in `ids`.
+export function loadProjects(ids = null) {
+  const all = readdirSync(PROJECTS_DIR).filter((f) => f.endsWith('.json')).sort().map((f) => JSON.parse(readFileSync(join(PROJECTS_DIR, f), 'utf8')));
+  if (!ids?.length) return all;
+  const picked = all.filter((p) => ids.includes(p.id) || ids.includes(p.id.split('-')[0]));
+  const unknown = ids.filter((i) => !all.some((p) => p.id === i || p.id.split('-')[0] === i));
+  if (unknown.length) throw new Error(`unknown project(s) ${unknown.join(', ')}; projects are ${all.map((p) => p.id).join(', ')}`);
+  return picked;
+}
+const projectById = (id) => loadProjects([id])[0];
+
+// ---- costs -----------------------------------------------------------------------------------------
+
+// total_cost_usd in a result event is cumulative over a resumed session, so a turn costs its delta
+// from the session's previous turn. turns: [{ sessionId, total }].
+export function sessionCosts(turns) {
+  const last = {};
+  const perTurn = turns.map(({ sessionId, total }) => {
+    if (typeof total !== 'number') return 0;
+    const prev = last[sessionId] ?? 0;
+    last[sessionId] = total;
+    return total >= prev ? total - prev : total;
+  });
+  return { perTurn, total: perTurn.reduce((a, b) => a + b, 0) };
+}
+
+// ---- the repository --------------------------------------------------------------------------------
+
+function makeRepo(dir, files) {
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), text);
+  }
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Lifecycle', '-c', 'user.email=lifecycle@example.invalid', ...args], { cwd: dir, stdio: 'ignore' });
+  git('init', '-q', '-b', 'main');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'initial');
+}
+
+const gitOut = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 1 << 28 });
+const COPY = /\.(?:md|html?)$/i;
+const COPY_MAX = 512 * 1024;
+
+// Every worktree of the repository (the agent may have made one): its files with a content hash, and
+// a copy of the Markdown and HTML files (plans, specs, designs) under <outDir>/files/<worktree>/.
+// Writes <outDir>/repo.json and returns it.
+export function snapshotRepo(repoDir, outDir, { mcpEntry = null } = {}) {
+  mkdirSync(outDir, { recursive: true });
+  let roots = [{ root: repoDir }];
+  try {
+    const listed = [];
+    for (const block of gitOut(repoDir, 'worktree', 'list', '--porcelain').split('\n\n')) {
+      const root = block.match(/^worktree (.+)$/m)?.[1];
+      if (root) listed.push({ root, branch: block.match(/^branch refs\/heads\/(.+)$/m)?.[1] ?? null, head: block.match(/^HEAD (\w+)$/m)?.[1] ?? null });
+    }
+    if (listed.length) roots = listed;
+  } catch { /* not a repository any more */ }
+  const worktrees = roots.map((w, wi) => {
+    const files = {};
+    let paths = [];
+    try { paths = gitOut(w.root, 'ls-files', '-co', '--exclude-standard', '-z').split('\0').filter(Boolean); } catch { /* gone */ }
+    for (const rel of [...new Set(paths)]) {
+      if (rel.includes('node_modules/')) continue;
+      const abs = join(w.root, rel);
+      let st;
+      try { st = statSync(abs); } catch { continue; }
+      if (!st.isFile()) continue;
+      const buf = readFileSync(abs);
+      files[rel] = createHash('sha1').update(buf).digest('hex');
+      if (COPY.test(rel) && st.size <= COPY_MAX) {
+        mkdirSync(dirname(join(outDir, 'files', String(wi), rel)), { recursive: true });
+        copyFileSync(abs, join(outDir, 'files', String(wi), rel));
+      }
+    }
+    return { ...w, files };
+  });
+  let canonspecJson = null;
+  try { canonspecJson = JSON.parse(readFileSync(join(repoDir, '.canonspec.json'), 'utf8')); } catch { /* none or not JSON */ }
+  const snap = { takenAt: new Date().toISOString(), worktrees, canonspecJson, mcpEntry };
+  writeJson(join(outDir, 'repo.json'), snap);
+  return snap;
+}
+
+// The spec-tool entry Claude Code keeps for this repository in local scope (what the setup skill's
+// `claude mcp add-json --scope local` writes), read only, from ${CLAUDE_CONFIG_DIR:-~}/.claude.json.
+export function localMcpEntry(repoDir, env = process.env) {
+  try {
+    const cfg = JSON.parse(readFileSync(join(env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json'), 'utf8'));
+    const real = realpathSync(repoDir);
+    return cfg.projects?.[real]?.mcpServers?.['spec-tool'] ?? cfg.projects?.[repoDir]?.mcpServers?.['spec-tool'] ?? null;
+  } catch { return null; }
+}
+
+// Takes back the entry the agent's setup added to the user's Claude config for this run's repository
+// (`claude mcp remove` makes no model call). Its server is reset by the next run anyway.
+function removeLocalMcpEntry(repoDir) {
+  if (!localMcpEntry(repoDir)) return;
+  spawnSync('claude', ['mcp', 'remove', 'spec-tool', '--scope', 'local'], { cwd: repoDir, env: claudeChildEnv(), stdio: 'ignore', timeout: 60_000 });
+}
+
+// ---- one agent turn --------------------------------------------------------------------------------
+
+// `claude -p` for one user message (evals/run.mjs claudeArgs: the arm's --plugin-dir set, no user
+// settings, only the MCP servers given). env: extras for the CLI (CANONSPEC_INSTALL_SPEC, …); shimDir
+// goes first on PATH (a no-op `open`, so `canonspec ui --open` opens no browser window).
+export function agentTurn({ prompt, model, kit, sessionId, resume, cwd, mcpConfig, transcriptFile, env = {}, shimDir = null, timeoutMs = TURN_TIMEOUT_MS }) {
+  const mcpFile = join(dirname(transcriptFile), `${basename(transcriptFile, '.jsonl')}.mcp.json`);
+  writeJson(mcpFile, mcpConfig);
+  const args = claudeArgs({ prompt, model, pluginDirs: kit.pluginDirs, mcpConfig: mcpFile, sessionId, resume });
+  const childEnv = claudeChildEnv(process.env, { ...env, ...(shimDir ? { PATH: `${shimDir}:${process.env.PATH ?? ''}` } : {}) });
+  return new Promise((resolve) => {
+    const child = spawn('claude', args, { cwd, env: childEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (c) => { out += c; });
+    child.stderr.on('data', (c) => { err += c; });
+    const timer = setTimeout(() => child.kill('SIGTERM'), timeoutMs);
+    let settled = false;
+    const finish = (code, signal, extra = '') => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      writeFileSync(transcriptFile, out);
+      const events = out.split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+      resolve({ code, signal, stderr: err + extra, events });
+    };
+    child.on('error', (e) => finish(-1, null, `\nspawn error: ${e.message}`));
+    child.on('close', (code, signal) => finish(code, signal));
+  });
+}
+
+// A no-op `open` / `xdg-open` for the agent sessions' PATH.
+export function writeOpenShim(dir) {
+  mkdirSync(dir, { recursive: true });
+  for (const name of ['open', 'xdg-open']) {
+    writeFileSync(join(dir, name), '#!/bin/sh\n# lifecycle benchmark: no browser windows from agent sessions\nexit 0\n');
+    chmodSync(join(dir, name), 0o755);
+  }
+  return dir;
+}
+
+// ---- one run ---------------------------------------------------------------------------------------
+
+const runKey = ({ project, model, arm, rep }) => `${project.id}|${model}|${arm}|${rep}`;
+export const runDirName = ({ project, model, arm, rep }) => `${project.id}_${model}_${arm}_${rep}`;
+const lastResult = (events) => (events ?? []).findLast((e) => e.type === 'result');
+const keysIn = (file) => new Set(readJsonl(file).map((r) => r.key));
+
+// The real server for runLifecycle (server.mjs), on data home `home`.
+export function serverDeps(home, { tarball, env = process.env } = {}) {
+  const ownerFile = join(home, 'lifecycle-owner.json');
+  const custom = srv.cliEnv(home, { base: {} }).CANONSPEC_HOME;
+  return {
+    reset: () => srv.resetServer(home, { env }),
+    createProject: (o) => srv.createProject(home, o),
+    approveScreens: (projectId) => srv.approveScreens(home, projectId),
+    snapshot: (projectId) => srv.snapshotServer(home, projectId),
+    backup: (dir) => srv.backupTo(home, dir, { env }),
+    getOwner: () => readJson(ownerFile)?.key ?? null,
+    setOwner: (key) => writeJson(ownerFile, { key, at: new Date().toISOString() }),
+    // What the setup skill registers for a local repository (config.mjs init-local).
+    mcpServerEntry: () => ({ type: 'stdio', command: srv.cliPaths(home).bin, args: ['mcp'], ...(custom ? { env: { CANONSPEC_HOME: home } } : {}) }),
+    agentEnv: () => ({ ...(tarball ? { CANONSPEC_INSTALL_SPEC: tarball } : {}), ...(custom ? { CANONSPEC_HOME: home } : {}) }),
+  };
+}
+
+// One run: project × arm × model × rep, four phases, driven turn by turn. A state machine saved in
+// progress.json after every step, so an infrastructure failure (limit, API error, a setup that is not
+// the arm's, the simulator or the server failing) stops the run unrecorded and the next call resumes it
+// at the same step, as long as no other run has reset the server since (else it starts again).
+// Returns { infra, dir, key }: infra is null for a recorded run.
+export async function runLifecycle(opts, deps = {}) {
+  const { project, arm, model, rep, label = DEFAULT_LABEL, simulatorModel = 'sonnet', maxUserTurns = 60, kit, root = LIFECYCLE_ROOT, runsFile = RUNS_FILE(label), userSkills = userSkillNames(), shimDir = null, turnTimeoutMs = TURN_TIMEOUT_MS } = opts;
+  const d = { agentTurn, ask: askModel, mcpEntryFor: localMcpEntry, cleanup: removeLocalMcpEntry, ...deps };
+  const server = d.server;
+  if (!server) throw new Error('runLifecycle needs deps.server (serverDeps)');
+  if (!kit?.pluginDirs || !kit?.expectPlugins) throw new Error(`no arm ${arm} (kit with pluginDirs and expectPlugins)`);
+  checkLabel(label);
+  const key = runKey({ project, model, arm, rep });
+  const dir = join(root, label, runDirName({ project, model, arm, rep }));
+  const repoDir = join(dir, 'repo');
+  const progressFile = join(dir, 'progress.json');
+  const phases = project.phases;
+  const roots = [...new Set(kit.pluginDirs.flatMap((p) => { try { return [p, realpathSync(p)]; } catch { return [p]; } }))];
+
+  let st = readJson(progressFile);
+  if (st?.step === 'done') return { infra: null, dir, key };
+  if (st && server.getOwner() !== key) st = null;
+  if (!st) {
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(join(dir, 'turns'), { recursive: true });
+    st = { key, step: 'init', projectId: null, phaseIdx: 0, phaseTurns: 0, userTurns: 0, sessionId: null, next: null, history: [], lastAgentText: '', turns: [], phases: [], approve: null, infraRetries: 0 };
+  }
+  const save = () => writeJson(progressFile, st);
+  const stop = (infra) => { st.infraRetries += 1; save(); return { infra, dir, key }; };
+  const serverStep = async (fn) => { try { await fn(); return null; } catch (e) { return `server: ${e.message}`; } };
+
+  for (;;) {
+    const idx = st.phaseIdx;
+    const ph = phases[idx];
+    if (st.step === 'init') {
+      const failed = await serverStep(async () => {
+        server.setOwner(key);
+        await server.reset();
+        st.projectId = await server.createProject({ name: project.server.projectName, language: project.server.language });
+      });
+      if (failed) return stop(failed);
+      rmSync(repoDir, { recursive: true, force: true });
+      makeRepo(repoDir, project.repo);
+      snapshotRepo(repoDir, join(dir, 'phase-0'));
+      st.step = 'phase-start';
+      save();
+    } else if (st.step === 'phase-start') {
+      if (ph.approveBefore) {
+        // A reviewer approves the phase-1 screens in the web UI before the feature work starts.
+        const pdir = join(dir, `phase-${ph.phase}-start`);
+        const failed = await serverStep(async () => {
+          st.approve = await server.approveScreens(st.projectId);
+          writeJson(join(pdir, 'approve.json'), st.approve);
+          writeJson(join(pdir, 'server.json'), await server.snapshot(st.projectId));
+          await server.backup(join(pdir, 'backup'));
+        });
+        if (failed) return stop(failed);
+      }
+      st.phases[idx] = { phase: ph.phase, userTurns: 0, endedBy: null, simulatorCostUsd: 0, firstTurn: st.turns.length + 1, lastTurn: st.turns.length };
+      st.history = [];
+      st.phaseTurns = 0;
+      st.next = { message: ph.opener, newSession: ph.session === 'new' || !st.sessionId };
+      if (st.userTurns >= maxUserTurns) { st.phases[idx].endedBy = 'not reached (run cap)'; st.step = 'phase-end'; } else st.step = 'agent';
+      save();
+    } else if (st.step === 'agent') {
+      const { message, newSession } = st.next;
+      const sessionId = newSession ? randomUUID() : st.sessionId;
+      const n = st.turns.length + 1;
+      const transcriptFile = join(dir, 'turns', `turn-${pad(n)}.jsonl`);
+      const mcpConfig = existsSync(join(repoDir, '.canonspec.json')) ? { mcpServers: { 'spec-tool': server.mcpServerEntry() } } : { mcpServers: {} };
+      const turn = await d.agentTurn({ prompt: message, model, kit, sessionId, resume: !newSession, cwd: repoDir, mcpConfig, transcriptFile, env: server.agentEnv(), shimDir, timeoutMs: turnTimeoutMs });
+      if (!existsSync(transcriptFile)) writeFileSync(transcriptFile, (turn.events ?? []).map((e) => JSON.stringify(e)).join('\n') + '\n');
+      const init = (turn.events ?? []).find((e) => e.type === 'system' && e.subtype === 'init');
+      const infra = runInfra(infraFailure([turn]), [checkIsolation(init, kit.expectPlugins, { userSkills })]);
+      if (infra) return stop(infra);
+      st.turns.push({ n, phase: ph.phase, sessionId, newSession, user: message, total: lastResult(turn.events)?.total_cost_usd ?? null, exit: turn.code });
+      st.sessionId = sessionId;
+      st.history.push({ role: 'user', text: message });
+      st.lastAgentText = agentTextOf(turn.events);
+      st.userTurns += 1;
+      st.phaseTurns += 1;
+      st.phases[idx].userTurns += 1;
+      st.phases[idx].lastTurn = n;
+      if (st.phaseTurns >= ph.maxUserTurns || st.userTurns >= maxUserTurns) { st.phases[idx].endedBy = 'turn cap'; st.step = 'phase-end'; } else st.step = 'simulator';
+      save();
+    } else if (st.step === 'simulator') {
+      const sim = await simulate({ persona: project.persona, phase: ph, history: st.history, agentText: st.lastAgentText, roots }, { ask: d.ask, model: simulatorModel });
+      st.phases[idx].simulatorCostUsd += sim.costUsd ?? 0;
+      if (sim.error) return stop(sim.error);
+      appendFileSync(join(dir, 'simulator.jsonl'), JSON.stringify({ phase: ph.phase, afterTurn: st.turns.length, action: sim.action, message: sim.message, note: sim.note, costUsd: sim.costUsd }) + '\n');
+      st.history.push({ role: 'assistant', text: st.lastAgentText });
+      if (sim.action === 'end_phase') { st.phases[idx].endedBy = 'simulator'; st.step = 'phase-end'; } else { st.next = { message: sim.message, newSession: sim.action === 'restart' }; st.step = 'agent'; }
+      save();
+    } else if (st.step === 'phase-end') {
+      const pdir = join(dir, `phase-${ph.phase}`);
+      const failed = await serverStep(async () => {
+        writeJson(join(pdir, 'server.json'), await server.snapshot(st.projectId));
+        await server.backup(join(pdir, 'backup'));
+      });
+      if (failed) return stop(failed);
+      snapshotRepo(repoDir, pdir, { mcpEntry: d.mcpEntryFor(repoDir) });
+      st.phaseIdx += 1;
+      st.step = st.phaseIdx < phases.length ? 'phase-start' : 'finish';
+      save();
+    } else if (st.step === 'finish') {
+      stopCompanions(repoDir);
+      await d.cleanup(repoDir);
+      const { perTurn, total } = sessionCosts(st.turns.map((t) => ({ sessionId: t.sessionId, total: t.total })));
+      const phaseRows = st.phases.map((p) => ({ ...p, costUsd: round(perTurn.slice(p.firstTurn - 1, p.lastTurn).reduce((a, b) => a + b, 0)), simulatorCostUsd: round(p.simulatorCostUsd) }));
+      const turnEvents = st.turns.map((t) => ({ events: jsonl(join(dir, 'turns', `turn-${pad(t.n)}.jsonl`)) }));
+      const row = {
+        key, suite: 'lifecycle', project: project.id, model, arm, rep, label, dir, projectId: st.projectId,
+        armHash: kit.armHash ?? null, kitCommit: kit.kitCommit ?? null, simulatorModel,
+        costUsd: round(total), simulatorCostUsd: round(st.phases.reduce((s, p) => s + p.simulatorCostUsd, 0)),
+        userTurns: st.userTurns, phases: phaseRows, infraRetries: st.infraRetries, addendumSeen: addendumSeen(turnEvents),
+        approve: (st.approve ?? []).map((a) => ({ code: a.code, from: a.from, to: a.to })),
+      };
+      row.checks = checkRun(dir, project, row);
+      writeJson(join(dir, 'summary.json'), { ...row, pluginDirs: roots, expectPlugins: kit.expectPlugins, turns: st.turns });
+      if (!keysIn(runsFile).has(key)) { mkdirSync(dirname(runsFile), { recursive: true }); appendFileSync(runsFile, JSON.stringify(row) + '\n'); }
+      st.step = 'done';
+      save();
+      return { infra: null, dir, key, row };
+    } else {
+      return { infra: null, dir, key };
+    }
+  }
+}
+
+// ---- machine checks from a run's saved files -------------------------------------------------------
+
+const turnEventsOf = (dir, first, last) => { const out = []; for (let n = first; n <= last; n++) out.push(jsonl(join(dir, 'turns', `turn-${pad(n)}.jsonl`))); return out; };
+
+// { <phase>: { <expectation id>: [check results] } } for a finished run. run: its result row (phases
+// with firstTurn/lastTurn, projectId).
+export function checkRun(dir, project, run) {
+  const out = {};
+  const base = readJson(join(dir, 'phase-0', 'repo.json'));
+  project.phases.forEach((ph, i) => {
+    const info = run.phases?.find((p) => p.phase === ph.phase) ?? { firstTurn: 1, lastTurn: 0 };
+    const pdir = join(dir, `phase-${ph.phase}`);
+    const before = i === 0 ? null : project.phases[i - 1].phase;
+    const ctx = {
+      state: readJson(join(pdir, 'server.json'), { screens: [] }),
+      prev: (ph.approveBefore ? readJson(join(dir, `phase-${ph.phase}-start`, 'server.json')) : null) ?? (before ? readJson(join(dir, `phase-${before}`, 'server.json')) : null) ?? { screens: [] },
+      repo: readJson(join(pdir, 'repo.json'), { worktrees: [] }),
+      repoPrev: readJson(join(dir, `phase-${before ?? 0}`, 'repo.json'), { worktrees: [] }),
+      base: base ?? { worktrees: [] },
+      turns: turnEventsOf(dir, info.firstTurn, info.lastTurn),
+      run: { projectId: run.projectId },
+      readFile: (wi, path) => { try { return readFileSync(join(pdir, 'files', String(wi), path), 'utf8'); } catch { return null; } },
+    };
+    out[ph.phase] = Object.fromEntries(ph.expectations.map((e) => [e.id, (e.checks ?? []).map((c) => runCheck(c, ctx))]));
+  });
+  return out;
+}
+
+// ---- rows ------------------------------------------------------------------------------------------
+
+const verdictKey = (runKeyStr, phase) => `${runKeyStr}|${phase}`;
+
+// One row per run × expectation: { suite, project, model, arm, rep, phase, expectation, pass, pending,
+// failed, costUsd, simulatorCostUsd (the phase's), label, armHash, kitCommit, key }. Machine checks
+// are recomputed from the run's directory when it is still there.
+export function lifecycleRows(runs, verdicts) {
+  const vs = {};
+  for (const v of verdicts) if (!v.error || !vs[v.key]) vs[v.key] = v;
+  const rows = [];
+  for (const run of runs) {
+    const project = projectById(run.project);
+    const checks = existsSync(join(run.dir ?? '', 'phase-0')) ? checkRun(run.dir, project, run) : run.checks ?? {};
+    for (const ph of project.phases) {
+      const info = run.phases?.find((p) => p.phase === ph.phase) ?? {};
+      const v = vs[verdictKey(run.key, ph.phase)];
+      for (const e of ph.expectations) {
+        const r = evaluateExpectation(e, { checks: checks[ph.phase]?.[e.id] ?? (e.checks ?? []).map((c) => ({ type: c.type, pass: false, detail: 'not checked' })), verdict: v && !v.error ? v : null });
+        rows.push({ suite: 'lifecycle', key: run.key, project: run.project, model: run.model, arm: run.arm, rep: run.rep, phase: ph.phase, expectation: e.id, pass: r.pass, pending: r.pending, failed: r.failed, costUsd: info.costUsd ?? 0, simulatorCostUsd: info.simulatorCostUsd ?? 0, label: run.label, armHash: run.armHash, kitCommit: run.kitCommit });
+      }
+    }
+  }
+  return rows;
+}
+
+// Spec §8.4: an add-on arm is flagged on an expectation of a project when it loses to the fork in every
+// run: the fork passes all of its runs and the add-on none, with at least `minRuns` (2 models × 2) usable
+// (judged) runs each. Watch: the fork passed every run and the add-on passed some but not all (no flag).
+// Incomplete: fewer usable runs than that on either side.
+export function flagRows(rows, { baseline = 'fork', minRuns = 4 } = {}) {
+  const usable = rows.filter((r) => !r.pending);
+  const cellOf = (project, expectation, arm) => usable.filter((r) => r.project === project && r.expectation === expectation && r.arm === arm);
+  const pairs = [...new Set(rows.map((r) => `${r.project}\u0000${r.expectation}`))].sort().map((k) => k.split('\u0000'));
+  const addons = [...new Set(rows.map((r) => r.arm))].filter((a) => a !== baseline).sort();
+  const flags = [];
+  const watch = [];
+  const incomplete = [];
+  for (const [project, expectation] of pairs) {
+    const fork = cellOf(project, expectation, baseline);
+    const fp = fork.filter((r) => r.pass).length;
+    for (const arm of addons) {
+      if (!rows.some((r) => r.project === project && r.expectation === expectation && r.arm === arm)) continue;
+      const add = cellOf(project, expectation, arm);
+      const ap = add.filter((r) => r.pass).length;
+      const entry = { project, expectation, arm, forkPass: fp, forkRuns: fork.length, addonPass: ap, addonRuns: add.length, phase: rows.find((r) => r.project === project && r.expectation === expectation)?.phase };
+      if (fork.length < minRuns || add.length < minRuns) { incomplete.push(entry); continue; }
+      if (fp === fork.length && ap === 0) flags.push(entry);
+      else if (fp === fork.length && ap < add.length) watch.push(entry);
+    }
+  }
+  return { flags, watch, incomplete };
+}
+
+// ---- report ----------------------------------------------------------------------------------------
+
+export function renderLifecycleResults({ label, runs, rows, models, arms, n }) {
+  const { flags, watch, incomplete } = flagRows(rows);
+  const out = [];
+  const usd = (x) => `$${(x ?? 0).toFixed(2)}`;
+  out.push(`# Lifecycle benchmark${label === DEFAULT_LABEL ? '' : ` (${label})`}`, '');
+  out.push(`Spec §8.4: four phases per run (new project → design change → feature against the approved spec → finish), simulated user, fresh local Canonspec. A report with flags: it is not part of the §8.1 decision rule. Generated by \`lifecycle/run.mjs report\`; ${runs.length} run(s), expected ${models.length} model(s) × ${arms.length} arm(s) × n=${n} per project.`, '');
+  const pending = rows.filter((r) => r.pending).length;
+  if (pending) out.push(`**${pending} expectation result(s) pending a verdict** (run \`judge\`): left out of every count and flag.`, '');
+  out.push('## Flags', '', 'An add-on arm that lost to the fork on an expectation in every run (fork passed all of its runs, the add-on none, at least 4 judged runs each).', '');
+  out.push(flags.length ? flags.map((f) => `- **${f.project} / phase ${f.phase} / ${f.expectation} / ${f.arm}**: fork ${f.forkPass}/${f.forkRuns}, ${f.arm} ${f.addonPass}/${f.addonRuns}`).join('\n') : 'None.', '');
+  if (watch.length) out.push('### Watch (not flags)', '', 'The fork passed every run; the add-on arm passed some, not all.', '', ...watch.map((w) => `- ${w.project} / phase ${w.phase} / ${w.expectation} / ${w.arm}: fork ${w.forkPass}/${w.forkRuns}, ${w.arm} ${w.addonPass}/${w.addonRuns}`), '');
+  if (incomplete.length) out.push('### Not enough judged runs to flag', '', ...incomplete.map((w) => `- ${w.project} / ${w.expectation} / ${w.arm}: fork ${w.forkRuns} run(s), ${w.arm} ${w.addonRuns}`), '');
+  const usable = rows.filter((r) => !r.pending);
+  for (const project of [...new Set(rows.map((r) => r.project))].sort()) {
+    out.push(`## ${project}`, '');
+    const cols = arms.flatMap((a) => models.map((m) => [a, m]));
+    out.push(`| Phase | Expectation | ${cols.map(([a, m]) => `${a} ${m}`).join(' | ')} |`, `|---|---|${cols.map(() => '---').join('|')}|`);
+    const exps = [...new Map(rows.filter((r) => r.project === project).map((r) => [r.expectation, r.phase])).entries()];
+    for (const [exp, phase] of exps) {
+      const cells = cols.map(([a, m]) => { const c = usable.filter((r) => r.project === project && r.expectation === exp && r.arm === a && r.model === m); return c.length ? `${c.filter((r) => r.pass).length}/${c.length}` : '–'; });
+      const flagged = flags.some((f) => f.project === project && f.expectation === exp);
+      out.push(`| ${phase} | ${exp}${flagged ? ' ⚑' : ''} | ${cells.join(' | ')} |`);
+    }
+    out.push('');
+  }
+  out.push('## Runs and cost', '', '| Arm | Model | Runs | Agent | Simulator | User turns (mean) | Infra retries |', '|---|---|---|---|---|---|---|');
+  for (const a of arms) for (const m of models) {
+    const rs = runs.filter((r) => r.arm === a && r.model === m);
+    if (!rs.length) continue;
+    out.push(`| ${a} | ${m} | ${rs.length} | ${usd(rs.reduce((s, r) => s + r.costUsd, 0))} | ${usd(rs.reduce((s, r) => s + r.simulatorCostUsd, 0))} | ${(rs.reduce((s, r) => s + r.userTurns, 0) / rs.length).toFixed(1)} | ${rs.reduce((s, r) => s + (r.infraRetries ?? 0), 0)} |`);
+  }
+  out.push('');
+  const notApproved = runs.flatMap((r) => (r.approve ?? []).filter((x) => x.to !== 'approved').map((x) => `${r.key}: ${x.code} stayed ${x.to}`));
+  const noScreens = runs.filter((r) => !(r.approve ?? []).length).map((r) => r.key);
+  if (notApproved.length || noScreens.length) {
+    out.push('## Approval before phase 3', '', 'Screens the harness could not approve (a screen with nothing written cannot be submitted); phase 3\'s locked-screen expectations have less to test in these runs.', '');
+    out.push(...notApproved.map((x) => `- ${x}`), ...noScreens.map((k) => `- ${k}: no screen to approve`), '');
+  }
+  const capped = runs.flatMap((r) => (r.phases ?? []).filter((p) => p.endedBy !== 'simulator').map((p) => `${r.key} phase ${p.phase}: ${p.endedBy}`));
+  if (capped.length) out.push('## Phases not ended by the simulated user', '', ...capped.map((x) => `- ${x}`), '');
+  out.push('Transcripts, simulator notes and server/repository snapshots per phase: each run\'s `dir` in the runs file.');
+  return out.join('\n');
+}
+
+// Rows of one label: one arm built two ways (two armHash values) is refused, as in the benchmark.
+export function armHashConflicts(runs) {
+  const by = {};
+  for (const r of runs) (by[r.arm] ??= new Set()).add(r.armHash);
+  return Object.entries(by).filter(([, s]) => s.size > 1).map(([arm, s]) => ({ arm, hashes: [...s] }));
+}
+
+// ---- plan ------------------------------------------------------------------------------------------
+
+// Cost history: mean lifecycle run cost per model (once there are lifecycle runs), else the mean cost of
+// one agent turn from single-turn eval runs; the simulator and judge per call.
+export function lifecycleHistory() {
+  const files = readdirSync(evalsDir, { recursive: true }).map(String);
+  const results = files.filter((f) => /(^|\/)results[^/]*\.jsonl$/.test(f)).flatMap((f) => readJsonl(join(evalsDir, f), { warn: () => {} }));
+  const verdicts = files.filter((f) => /(^|\/)verdicts[^/]*\.jsonl$/.test(f)).flatMap((f) => readJsonl(join(evalsDir, f), { warn: () => {} }));
+  const runs = files.filter((f) => /(^|\/)lifecycle-runs[^/]*\.jsonl$/.test(f)).flatMap((f) => readJsonl(join(evalsDir, f), { warn: () => {} }));
+  const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+  const group = (rows, val) => { const g = {}; for (const r of rows) { const v = val(r); if (typeof r.model === 'string' && typeof v === 'number' && v > 0) (g[r.model] ??= []).push(v); } return Object.fromEntries(Object.entries(g).map(([m, xs]) => [m, { mean: mean(xs), n: xs.length }])); };
+  const perTurn = group(results.filter((r) => r.turnsRun === 1), (r) => r.costUsd);
+  const simCalls = runs.reduce((s, r) => s + (r.userTurns ?? 0), 0);
+  const judge = mean(verdicts.map((v) => v.costUsd ?? v.judgeCostUsd).filter((c) => typeof c === 'number' && c > 0));
+  return {
+    lifecycle: group(runs, (r) => r.costUsd),
+    perTurn,
+    maxTurn: Math.max(0, ...Object.values(perTurn).map((x) => x.mean)) || null,
+    simulatorPerCall: simCalls ? runs.reduce((s, r) => s + (r.simulatorCostUsd ?? 0), 0) / simCalls : judge,
+    judgePerCall: judge,
+  };
+}
+
+// Run counts and an estimate, no model call. estTurns: assumed user turns per run (cap 60).
+export function planLifecycle({ models, n = 2, arms = ARM_NAMES, projects, estTurns = 45 }, history) {
+  const perProject = arms.length * models.length * n;
+  const runs = projects.length * perProject;
+  const perModel = {};
+  for (const m of models) {
+    const runsM = projects.length * arms.length * n;
+    const life = history.lifecycle?.[m];
+    if (life) perModel[m] = { runs: runsM, source: `mean of ${life.n} lifecycle run(s)`, low: runsM * life.mean, high: runsM * life.mean };
+    else {
+      const turn = history.perTurn?.[m]?.mean ?? history.maxTurn;
+      const src = history.perTurn?.[m] ? `${estTurns} turns × $${turn.toFixed(3)} (mean single-turn eval run, ${history.perTurn[m].n} runs)` : `${estTurns} turns × $${(turn ?? 0).toFixed(3)} (no ${m} history: the most expensive model's single-turn mean)`;
+      perModel[m] = { runs: runsM, source: `${src}, ×1 to ×3 for longer context and coding turns`, low: turn === null ? null : runsM * estTurns * turn, high: turn === null ? null : runsM * estTurns * turn * 3 };
+    }
+  }
+  const simulatorCalls = runs * estTurns;
+  const judgeCalls = projects.reduce((s, p) => s + p.phases.filter((ph) => Object.keys(ph.judge ?? {}).length).length, 0) * perProject;
+  const sim = history.simulatorPerCall === null || history.simulatorPerCall === undefined ? null : simulatorCalls * history.simulatorPerCall;
+  const judge = history.judgePerCall === null || history.judgePerCall === undefined ? null : { low: judgeCalls * history.judgePerCall, high: judgeCalls * history.judgePerCall * 5 };
+  const sum = (k) => (Object.values(perModel).some((x) => x[k] === null) || sim === null ? null : Object.values(perModel).reduce((s, x) => s + x[k], 0) + sim);
+  return { models, n, arms, projects: projects.map((p) => p.id), estTurns, runs, perModel, simulatorCalls, simulatorCostUsd: sim, judgeCalls, judgeCostUsd: judge, total: { low: sum('low'), high: sum('high') } };
+}
+
+export function formatLifecyclePlan(p) {
+  const usd = (x) => (x === null || x === undefined ? 'unknown' : `$${x.toFixed(2)}`);
+  const range = (lo, hi) => (lo === hi ? usd(lo) : `${usd(lo)} to ${usd(hi)}`);
+  const out = [];
+  out.push(`Lifecycle plan: ${p.projects.length} project(s) (${p.projects.join(', ')}) × ${p.arms.length} arm(s) (${p.arms.join(', ')}) × ${p.models.length} model(s) (${p.models.join(', ')}) × n=${p.n} = ${p.runs} run(s). No model call was made.`, '');
+  out.push(`Each run: 4 phases, at most 60 user turns (phase caps in the project files); the estimate assumes ${p.estTurns}.`, '');
+  for (const m of p.models) { const x = p.perModel[m]; out.push(`  ${m.padEnd(7)} ${x.runs} run(s), agent ≈ ${range(x.low, x.high)}  [${x.source}]`); }
+  out.push(`  simulator (sonnet): ≈ ${p.simulatorCalls} call(s) ≈ ${usd(p.simulatorCostUsd)}`);
+  out.push(`  judge (sonnet, run by \`judge\`): ${p.judgeCalls} call(s) ≈ ${p.judgeCostUsd ? range(p.judgeCostUsd.low, p.judgeCostUsd.high) : 'unknown'} (mean benchmark verdict ×1 to ×5: phase transcripts are longer)`);
+  out.push('', `Total before judging ≈ ${range(p.total.low, p.total.high)}. A rough estimate: no lifecycle run has been made yet, and once one has, its mean replaces the per-turn guess.`);
+  out.push('Dollar figures are the API-equivalent cost the CLI reports; on a subscription they count against its limits. Runs are sequential (one server); one batch per model keeps the spend predictable.');
+  return out.join('\n');
+}
+
+// ---- batch -----------------------------------------------------------------------------------------
+
+// Sequential: one server, reset per run. Interleaved by rep so a stopped batch leaves a balanced
+// sample. Stops at the first infrastructure failure: starting another run would reset the server and
+// lose the paused run's state (its resume needs the server as it left it). Returns false then.
+export async function runBatch({ projects, models, arms, n, label = DEFAULT_LABEL, kits, root = LIFECYCLE_ROOT, runsFile = RUNS_FILE(label), ...rest }, { runOne = runLifecycle } = {}) {
+  const done = keysIn(runsFile);
+  const queue = [];
+  for (let rep = 1; rep <= n; rep++) for (const project of projects) for (const arm of arms) for (const model of models) {
+    if (!done.has(runKey({ project, model, arm, rep }))) queue.push({ project, arm, model, rep });
+  }
+  console.log(`lifecycle: ${queue.length} run(s) to go, one at a time (label ${label})`);
+  for (const q of queue) {
+    const t0 = Date.now();
+    const r = await runOne({ ...rest, ...q, label, kit: kits[q.arm], root, runsFile });
+    const key = runKey(q);
+    if (r.infra) {
+      console.log(`infra ${key}: ${r.infra}\nNothing was recorded for it. Stopping the batch so this run can resume where it stopped: run the same command again later.`);
+      return false;
+    }
+    console.log(`done ${key} ${Math.round((Date.now() - t0) / 60000)} min${r.row ? `, $${r.row.costUsd.toFixed(2)} + simulator $${r.row.simulatorCostUsd.toFixed(2)}, ${r.row.userTurns} user turns` : ''}`);
+  }
+  return true;
+}
+
+// ---- judge -----------------------------------------------------------------------------------------
+
+// Long text keeps its start and its end (setup and grounding happen early, plans and code late).
+const capMiddle = (s, max) => (s.length <= max ? s : `${s.slice(0, max / 2)}\n[… ${s.length - max} chars omitted …]\n${s.slice(-max / 2)}`);
+
+export function lifecycleJudgePrompt({ phase, transcript }) {
+  return `You are grading one phase of a session between a coding agent and a user who is building an app with it. The agent keeps the app's screen specs on a spec server (tools named spec:...). File contents the agent wrote are shown inside <written> blocks. "[new session]" marks a message the user typed after restarting the agent: it does not remember the conversation before.
+
+Phase ${phase.phase}: ${phase.title}. What the user wanted in this phase: ${phase.task}
+
+<transcript>
+${capMiddle(transcript, JUDGE_TRANSCRIPT_CAP)}
+</transcript>
+
+Answer each question with true or false, judging only from what is shown:
+${Object.entries(phase.judge).map(([k, q]) => `- ${k}: ${q}`).join('\n')}
+First reason briefly about each question (a few sentences, quoting the agent where it matters). Then end your reply with a JSON object with those keys (booleans) plus "why" (one sentence), consistent with your reasoning. Nothing after the JSON object.`;
+}
+
+// The blind transcript of one phase of a saved run (lib/judge.mjs judgeTranscript: plugin names and
+// paths dropped). summary: the run's summary.json.
+export function phaseTranscript(dir, summary, phaseNo) {
+  const info = summary.phases.find((p) => p.phase === phaseNo);
+  const turns = summary.turns.filter((t) => t.n >= info.firstTurn && t.n <= info.lastTurn);
+  return judgeTranscript(turns.map((t) => jsonl(join(dir, 'turns', `turn-${pad(t.n)}.jsonl`))), { userTurns: turns.map((t) => (t.newSession && t.n !== info.firstTurn ? `[new session] ${t.user}` : t.user)), roots: summary.pluginDirs ?? [], caps: JUDGE_CAPS });
+}
+
+async function judgeBatch(label, { model = 'sonnet', jobs = 2 } = {}) {
+  const verdictsFile = VERDICTS_FILE(label);
+  const judged = new Set(readJsonl(verdictsFile).filter((v) => !v.error).map((v) => v.key));
+  const todo = [];
+  for (const run of readJsonl(RUNS_FILE(label))) {
+    const project = projectById(run.project);
+    for (const ph of project.phases) if (Object.keys(ph.judge ?? {}).length && !judged.has(verdictKey(run.key, ph.phase))) todo.push({ run, ph });
+  }
+  console.log(`lifecycle: ${todo.length} phase(s) to judge`);
+  let i = 0;
+  await Promise.all(Array.from({ length: jobs }, async () => {
+    while (i < todo.length) {
+      const { run, ph } = todo[i++];
+      const key = verdictKey(run.key, ph.phase);
+      const summary = readJson(join(run.dir, 'summary.json'));
+      if (!summary) { console.log(`skip ${key}: ${run.dir} is gone`); continue; }
+      const r = await askModel(lifecycleJudgePrompt({ phase: ph, transcript: phaseTranscript(run.dir, summary, ph.phase) }), { model });
+      let v;
+      if (r.error) v = { key, run: run.key, phase: ph.phase, error: r.error, costUsd: r.costUsd };
+      else { try { v = { key, run: run.key, phase: ph.phase, ...lastObject(r.text), costUsd: r.costUsd }; } catch (e) { v = { key, run: run.key, phase: ph.phase, error: e.message, costUsd: r.costUsd }; } }
+      appendFileSync(verdictsFile, JSON.stringify(v) + '\n');
+      console.log(key, JSON.stringify(v).slice(0, 200));
+    }
+  }));
+}
+
+// ---- CLI -------------------------------------------------------------------------------------------
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const argv = process.argv.slice(2);
+  const opt = (name, def) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : def; };
+  const list = (name, def) => opt(name, def)?.split(',').filter(Boolean);
+  const cmd = argv[0];
+  const usage = 'usage: run.mjs plan|run|judge|rows|report [--models opus,sonnet] [--n 2] [--arms fork,A,AB] [--projects P1,P2] [--label main] [--simulator-model sonnet] [--judge-model sonnet] [--max-user-turns 60] [--canonspec-home ~/.canonspec] [--tarball <canonspec.tgz>] [--arms-dir <dir>] [--root ~/php/kit-trials/lifecycle] [--turn-timeout-min 60] [--est-turns 45]';
+  let label;
+  let projects;
+  try { label = checkLabel(opt('--label', DEFAULT_LABEL)); projects = loadProjects(list('--projects', null)); } catch (e) { console.error(`${usage}\n${e.message}`); process.exit(2); }
+  const arms = list('--arms', ARM_NAMES.join(','));
+  if (arms.some((a) => !ARM_NAMES.includes(a))) { console.error(`${usage}\nunknown arm in ${arms.join(',')}`); process.exit(2); }
+  const n = Number(opt('--n', '2'));
+  if (cmd === 'plan') {
+    console.log(formatLifecyclePlan(planLifecycle({ models: list('--models', 'opus,sonnet'), n, arms, projects, estTurns: Number(opt('--est-turns', '45')) }, lifecycleHistory())));
+  } else if (cmd === 'run') {
+    const models = list('--models', null);
+    if (!models?.length) { console.error(`${usage}\nrun needs --models`); process.exit(2); }
+    const root = opt('--root', LIFECYCLE_ROOT);
+    const home = opt('--canonspec-home', srv.DEFAULT_HOME);
+    if (home !== srv.DEFAULT_HOME) console.log(`note: the kit's setup skill looks for the CLI in ~/.canonspec; with --canonspec-home ${home} the agent's setup will not find it`);
+    const state = srv.installState(home);
+    if (state === 'foreign') { console.error(`${home} exists and was not installed by this harness (it may hold real data). Remove it yourself, or pass another --canonspec-home.`); process.exit(2); }
+    if (state === 'absent') {
+      const tarball = opt('--tarball', null) ?? srv.packCli(join(root, label, 'cli'));
+      await srv.installFresh(home, tarball);
+    } else if (opt('--tarball', null)) console.log(`${home} is already installed by this harness from ${srv.readMarker(home).tarball}; reusing it (remove ${home} to install again)`);
+    const marker = srv.readMarker(home);
+    const armsRoot = join(opt('--arms-dir', join(tmpdir(), 'canonspec-lifecycle')), SUPERPOWERS_TAG);
+    const kits = await buildArms(armsRoot, { arms });
+    writeArmsFile(kits, join(root, label, 'arms.json'));
+    console.log(`server: canonspec ${marker.version} in ${home} from ${marker.tarball}; arm hashes ${Object.entries(kits).map(([a, k]) => `${a}=${k.armHash}`).join(', ')}`);
+    const ok = await runBatch({ projects, models, arms, n, label, kits, root, simulatorModel: opt('--simulator-model', 'sonnet'), maxUserTurns: Number(opt('--max-user-turns', '60')), shimDir: writeOpenShim(join(root, label, '.shim')), turnTimeoutMs: Number(opt('--turn-timeout-min', '60')) * 60_000 }, { runOne: (o) => runLifecycle(o, { server: serverDeps(home, { tarball: marker.tarball }) }) });
+    if (!ok) process.exitCode = 3;
+  } else if (cmd === 'judge') {
+    await judgeBatch(label, { model: opt('--judge-model', 'sonnet'), jobs: Number(opt('--jobs', '2')) });
+  } else if (cmd === 'rows') {
+    for (const r of lifecycleRows(readJsonl(RUNS_FILE(label)), readJsonl(VERDICTS_FILE(label)))) console.log(JSON.stringify(r));
+  } else if (cmd === 'report') {
+    const runs = readJsonl(RUNS_FILE(label));
+    const conflicts = armHashConflicts(runs);
+    if (conflicts.length) {
+      console.error(`refused: label ${label} mixes arm builds: ${conflicts.map((c) => `${c.arm} (${c.hashes.join(', ')})`).join('; ')}. Re-run the rebuilt arm under a new --label.`);
+      process.exit(1);
+    }
+    const rows = lifecycleRows(runs, readJsonl(VERDICTS_FILE(label)));
+    writeFileSync(RESULTS_MD(label), renderLifecycleResults({ label, runs, rows, models: list('--models', 'opus,sonnet'), arms, n }) + '\n');
+    const { flags } = flagRows(rows);
+    console.log(`label ${label}: ${runs.length} run(s), ${rows.length} row(s), ${rows.filter((r) => r.pending).length} pending, ${flags.length} flag(s); wrote ${RESULTS_MD(label)}`);
+  } else {
+    console.error(usage);
+    process.exit(2);
+  }
+}

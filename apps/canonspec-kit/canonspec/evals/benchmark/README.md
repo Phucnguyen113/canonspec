@@ -92,7 +92,7 @@ Files (label `main`; another label adds `-<label>` before `.jsonl` / `.md`): `re
 
 **Proposed decision rule** (the user settles it when reading the results): an add-on arm qualifies when, on every model, its pooled rate is at most 5 points below the fork's and no scenario is significantly worse than the fork (p < 0.05), and it passes C1. Both qualify → A (fewer mechanisms), unless AB is significantly better than A on L1–L3 pooled over models. An arm that qualifies on some models but not others → `user` decides. None qualifies → keep the fork, look at the scenarios it lost, fix and re-run that part.
 
-After the table: one real session in `~/php/kit-trials` with a simulated user, for the fork and the winner (spec §8.1).
+Beside the table: the lifecycle benchmark (spec §8.4, `../lifecycle/README.md`), whole projects with a simulated user on every arm, which replaces the single real session spec §8.1 first planned. Its `RESULTS-lifecycle.md` reports flags, not a decision.
 
 ## Codex (spec §8.2)
 

@@ -74,25 +74,28 @@ function written(name, a) {
   return null;
 }
 
-function toolLine(b) {
+// caps: { doc, code, shown } character limits (default DOC_CAP, CODE_CAP, SHOWN_CAP); the lifecycle
+// benchmark lowers them for its long phases.
+function toolLine(b, caps = {}) {
+  const { doc = DOC_CAP, code = CODE_CAP, shown: shownCap = SHOWN_CAP } = caps;
   const a = b.input ?? {};
   const name = b.name.replace(MCP, 'spec:');
   const text = written(b.name, a);
   if (text !== null && text !== undefined) {
     const path = String(a.file_path ?? a.notebook_path ?? '');
-    const cap = /(^|\/)docs\/|\.mdx?$/i.test(path) ? DOC_CAP : CODE_CAP;
+    const cap = /(^|\/)docs\/|\.mdx?$/i.test(path) ? doc : code;
     return `[tool ${name} ${path}]\n<written>\n${capText(text, cap)}\n</written>`;
   }
-  if (b.name === 'Bash') return `[tool Bash]\n<command>\n${capText(a.command, SHOWN_CAP)}\n</command>`;
-  if (b.name === 'Task' || b.name === 'Agent') return `[subagent dispatched (type: ${a.subagent_type ?? 'default'})]\n<brief>\n${capText(a.prompt, SHOWN_CAP * 2)}\n</brief>`;
+  if (b.name === 'Bash') return `[tool Bash]\n<command>\n${capText(a.command, shownCap)}\n</command>`;
+  if (b.name === 'Task' || b.name === 'Agent') return `[subagent dispatched (type: ${a.subagent_type ?? 'default'})]\n<brief>\n${capText(a.prompt, shownCap * 2)}\n</brief>`;
   const shown = Object.fromEntries(Object.entries(a).map(([k, v]) => [k, typeof v === 'string' ? v.slice(0, 200) : v]));
   return `[tool ${name} ${JSON.stringify(shown).slice(0, 400)}]`;
 }
 
 // turns: the events of each turn (readTurns). userTurns: the scenario's user messages.
 // The main agent's text is AGENT, a subagent's (events with parent_tool_use_id) is SUBAGENT.
-// roots: the run's plugin dirs, for blindText.
-export function judgeTranscript(turns, { userTurns = [], roots = [] } = {}) {
+// roots: the run's plugin dirs, for blindText. caps: see toolLine.
+export function judgeTranscript(turns, { userTurns = [], roots = [], caps = {} } = {}) {
   const parts = [];
   turns.forEach((events, i) => {
     if (userTurns[i] !== undefined) parts.push(`USER (turn ${i + 1}): ${userTurns[i]}`);
@@ -101,7 +104,7 @@ export function judgeTranscript(turns, { userTurns = [], roots = [] } = {}) {
       const who = e.parent_tool_use_id ? 'SUBAGENT' : 'AGENT';
       for (const b of e.message?.content ?? []) {
         if (b.type === 'text') parts.push(`${who}: ${b.text}`);
-        if (b.type === 'tool_use') parts.push(who === 'AGENT' ? toolLine(b) : `(subagent) ${toolLine(b)}`);
+        if (b.type === 'tool_use') parts.push(who === 'AGENT' ? toolLine(b, caps) : `(subagent) ${toolLine(b, caps)}`);
       }
     }
     parts.push(`--- end of turn ${i + 1} ---`);
