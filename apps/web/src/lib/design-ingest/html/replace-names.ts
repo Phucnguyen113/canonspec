@@ -1,6 +1,6 @@
 // The names a replace summary lists (demoted and upgraded items), so the web answers need no second request.
 import 'server-only';
-import type { UiLocale } from '@screen-spec/shared';
+import type { UiLocale } from '@canonspec/shared';
 import { prisma } from '@/lib/prisma';
 
 export const UI_LOCALES: readonly UiLocale[] = ['vi', 'en', 'ja'];

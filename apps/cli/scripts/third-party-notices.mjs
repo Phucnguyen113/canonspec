@@ -68,8 +68,8 @@ export function collectNotices({ appDir, sourceRoot, bundledInputs = [] }) {
 export function formatNotices(notices) {
   const rule = '-'.repeat(72);
   const head =
-    'Third-party software in the screen-spec package\n\n' +
-    'screen-spec itself is MIT licensed (see LICENSE). dist/ also contains the following\n' +
+    'Third-party software in the canonspec package\n\n' +
+    'canonspec itself is MIT licensed (see LICENSE). dist/ also contains the following\n' +
     'packages, under their own licences:\n';
   const body = notices.map(({ name, version, license, text }) =>
     `${rule}\n${name} ${version}\nLicense: ${license}\n\n${text ?? '(no licence text in the package)'}\n`);

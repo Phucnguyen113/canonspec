@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
-import type { UiLocale } from '@screen-spec/shared';
+import type { UiLocale } from '@canonspec/shared';
 import { Link } from '@/i18n/navigation';
 import { requireProjectPage } from '@/lib/project-access';
 import { recordPageView } from '@/lib/usage/record';

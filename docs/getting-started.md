@@ -1,26 +1,26 @@
 # Getting Started
 
-There are three ways to run Screen-spec:
+There are three ways to run Canonspec:
 
-- **[On your own computer, through your coding agent](#on-your-computer-no-server-to-run)**: for using Screen-spec. One command installs the agent kit; the agent does the rest. No Docker, no database, no `.env`.
-- **[A server for your team](#a-server-for-your-team)**: one shared Screen-spec on a Linux server, set up with one command (`screen-spec serve`).
-- **[Run from source](#run-from-source-contributors-custom-deployments)**: for working on Screen-spec itself, a deployment under a subpath behind your own nginx, or Windows.
+- **[On your own computer, through your coding agent](#on-your-computer-no-server-to-run)**: for using Canonspec. One command installs the agent kit; the agent does the rest. No Docker, no database, no `.env`.
+- **[A server for your team](#a-server-for-your-team)**: one shared Canonspec on a Linux server, set up with one command (`canonspec serve`).
+- **[Run from source](#run-from-source-contributors-custom-deployments)**: for working on Canonspec itself, a deployment under a subpath behind your own nginx, or Windows.
 
 ## On your computer (no server to run)
 
-> This needs the first npm release of the `screen-spec` package and the agent kit release that ships with it. Until they are out, use [Run from source](#run-from-source-contributors-custom-deployments).
+> This needs the first npm release of the `canonspec` package and the agent kit release that ships with it. Until they are out, use [Run from source](#run-from-source-contributors-custom-deployments).
 
 You need macOS or Linux, [Node.js](https://nodejs.org) 22.12 or newer (check with `node --version`), and Claude Code, Codex CLI or OpenCode. Windows is not supported this way yet; use Run from source.
 
 1. Install the agent kit once per computer:
    ```bash
-   npx github:Phucnguyen113/screen-spec-agent
+   npx github:Phucnguyen113/canonspec-agent
    ```
-   It shows what it will install and asks before installing into each agent it finds. Details: [`apps/agent-kit/screen-spec/README.md`](../apps/agent-kit/screen-spec/README.md).
-2. Open your project's folder in your agent and ask: "Set up Screen-spec for this repo." The agent runs the `screen-spec-setup` skill.
+   It shows what it will install and asks before installing into each agent it finds. Details: [`apps/agent-kit/canonspec/README.md`](../apps/agent-kit/canonspec/README.md).
+2. Open your project's folder in your agent and ask: "Set up Canonspec for this repo." The agent runs the `canonspec-setup` skill.
 3. It asks "this machine only, or your team's server?" Answer **this machine only**. Then the agent:
-   - installs the `screen-spec` command into `~/.screen-spec/runtime` (a few hundred MB the first time, so it can take several minutes);
-   - starts it and gives you the web address of your Screen-spec;
+   - installs the `canonspec` command into `~/.canonspec/runtime` (a few hundred MB the first time, so it can take several minutes);
+   - starts it and gives you the web address of your Canonspec;
    - asks you to pick a project or name a new one;
    - connects your agent to it, for this repository and this computer only. Nothing is added to the files you commit.
 4. Restart your agent (in Claude Code: quit and start it again, or run `/mcp`). Then ask it to run the setup again; it checks that the connection works.
@@ -30,40 +30,40 @@ Your agent can now read and write specs and designs. Right after the first setup
 To see and edit specs in a browser:
 
 ```bash
-sspec ui --open
+cspec ui --open
 ```
 
-`sspec` is the short name of the `screen-spec` command; setup puts both on your `PATH`. If your terminal says `sspec` is not found, open a new terminal, or use the full path: `~/.screen-spec/runtime/node_modules/.bin/screen-spec ui --open`.
+`cspec` is the short name of the `canonspec` command; setup puts both on your `PATH`. If your terminal says `cspec` is not found, open a new terminal, or use the full path: `~/.canonspec/runtime/node_modules/.bin/canonspec ui --open`.
 
-It opens a link that signs this browser in; there is no password. Your agent's edits show up live. If you open the plain address later (from a bookmark, say), Screen-spec asks you to run `screen-spec ui` again: only that command signs a browser in, so other people who use this computer can't open your specs. (`screen-spec ui` without `--open` prints the sign-in link instead; it holds a secret token, so don't paste it anywhere.)
+It opens a link that signs this browser in; there is no password. Your agent's edits show up live. If you open the plain address later (from a bookmark, say), Canonspec asks you to run `canonspec ui` again: only that command signs a browser in, so other people who use this computer can't open your specs. (`canonspec ui` without `--open` prints the sign-in link instead; it holds a secret token, so don't paste it anywhere.)
 
 Good to know:
 
-- Everything stays on your computer, in `~/.screen-spec/`. Nothing listens beyond your own machine.
-- Screen-spec starts by itself when your agent needs it and stops after 30 minutes of no use. You never have to start a server.
-- When something goes wrong, ask your agent to run `screen-spec status` and `screen-spec logs`, or run them yourself with `sspec` as above.
-- All commands, and how to remove Screen-spec completely: [`apps/cli/README.md`](../apps/cli/README.md).
+- Everything stays on your computer, in `~/.canonspec/`. Nothing listens beyond your own machine.
+- Canonspec starts by itself when your agent needs it and stops after 30 minutes of no use. You never have to start a server.
+- When something goes wrong, ask your agent to run `canonspec status` and `canonspec logs`, or run them yourself with `cspec` as above.
+- All commands, and how to remove Canonspec completely: [`apps/cli/README.md`](../apps/cli/README.md).
 
-Without the agent kit, you can install and start Screen-spec yourself:
+Without the agent kit, you can install and start Canonspec yourself:
 
 ```bash
-npx screen-spec init
+npx canonspec init
 ```
 
-The first run installs it into `~/.screen-spec/runtime` (a few minutes), starts it and prints its address. Then, in a new terminal, use `sspec`, e.g. `sspec ui --open`. To install it by hand instead: `npm install --prefix ~/.screen-spec/runtime screen-spec@latest`, then `~/.screen-spec/runtime/node_modules/.bin/screen-spec init`.
+The first run installs it into `~/.canonspec/runtime` (a few minutes), starts it and prints its address. Then, in a new terminal, use `cspec`, e.g. `cspec ui --open`. To install it by hand instead: `npm install --prefix ~/.canonspec/runtime canonspec@latest`, then `~/.canonspec/runtime/node_modules/.bin/canonspec init`.
 
 ## A server for your team
 
 When several people work on the same specs, one person sets up a team server: a Linux server with systemd, a domain like `spec.example.com`, and a GitHub OAuth App for sign-in. The `serve` wizard does the rest (HTTPS, database, a service that survives reboots):
 
 ```bash
-npm install --prefix ~/.screen-spec/runtime screen-spec@latest
-~/.screen-spec/runtime/node_modules/.bin/screen-spec serve --domain spec.example.com
+npm install --prefix ~/.canonspec/runtime canonspec@latest
+~/.canonspec/runtime/node_modules/.bin/canonspec serve --domain spec.example.com
 ```
 
-With the agent kit installed, you can instead ask your agent to set up a Screen-spec team server; its `screen-spec-server` skill checks the server with you step by step. The full guide, with nginx (`--behind-proxy`), Docker for HTML designs, backups and upgrades: [deployment.md](./deployment.md#fastest-screen-spec-serve).
+With the agent kit installed, you can instead ask your agent to set up a Canonspec team server; its `canonspec-server` skill checks the server with you step by step. The full guide, with nginx (`--behind-proxy`), Docker for HTML designs, backups and upgrades: [deployment.md](./deployment.md#fastest-canonspec-serve).
 
-Then each member signs in on the server's web address, creates an API key in **Settings → API Keys**, and asks their agent "Set up Screen-spec for this repo", answering **your team's server**. Once their key is in its environment variable, the agent lists the server's projects to pick from.
+Then each member signs in on the server's web address, creates an API key in **Settings → API Keys**, and asks their agent "Set up Canonspec for this repo", answering **your team's server**. Once their key is in its environment variable, the agent lists the server's projects to pick from.
 
 ## Run from source (contributors, custom deployments)
 
@@ -86,7 +86,7 @@ match to your OS). The friction is environmental:
   PowerShell (alias) but not in `cmd.exe` (use `copy`). `openssl` only exists if you installed
   Git for Windows -- see the secret-generation note in step 3 for a Node one-liner instead.
 - **Keep the repo path short.** A pnpm workspace plus `.next` nests deep enough to hit the
-  260-character `MAX_PATH` limit. Clone to something like `C:\dev\x-frame-spec`, not a deep
+  260-character `MAX_PATH` limit. Clone to something like `C:\dev\canonspec`, not a deep
   path under `Documents`, and enable long paths: `git config --system core.longpaths true`.
 - **Not inside OneDrive** (or any synced folder). The sync client fights Next's file watcher --
   expect `EPERM` on `.next` writes and rebuild loops. Also add `node_modules` and `.next` to
@@ -128,12 +128,12 @@ This starts two containers:
 **Postgres 17** — the database the app uses:
 - Host: `localhost`
 - Port: `5432`
-- User: `screenspec`
-- Password: `screenspec`
-- Database: `screenspec`
+- User: `canonspec`
+- Password: `canonspec`
+- Database: `canonspec`
 
 **pgadmin 4** — a browser DB console at `http://localhost:5050`, for looking at the data without a `psql` client:
-- Sign in with `admin@screenspec.dev` / `admin`
+- Sign in with `admin@canonspec.dev` / `admin`
 - Then register the server by hand: host `postgres` (the compose service name, **not** `localhost` — pgadmin connects from inside the Docker network), port `5432`, and the Postgres credentials above
 
 pgadmin is a local convenience only; it is not part of any deployment. Verify both are running: `docker compose ps`
@@ -173,13 +173,13 @@ pnpm prisma db seed
 pnpm dev
 ```
 
-This builds `@screen-spec/viewer` (the Preact SpecViewer engine, a separate build step
+This builds `@canonspec/viewer` (the Preact SpecViewer engine, a separate build step
 since apps/web imports its compiled output, not raw source) and then starts two processes
 side by side: the Next dev server and the realtime presence server (`apps/web/realtime/server.ts`,
 port `REALTIME_PORT`, default 3401; it reads the same `apps/web/.env`).
 
 If you instead run `pnpm --filter web dev` directly, build the viewer package first with
-`pnpm --filter @screen-spec/viewer build` or its import will fail; that starts only the Next
+`pnpm --filter @canonspec/viewer build` or its import will fail; that starts only the Next
 server, not realtime (`pnpm --filter web dev:realtime` starts the realtime server alone).
 
 Realtime is optional: to see who else is on a screen and get live refreshes, set
@@ -275,17 +275,17 @@ pnpm test:mcp
    docker compose up -d
    ```
 
-2. **Dedicated test database:** The test harness creates and uses a database named `screenspec_test` on your existing Postgres instance. It must exist beforehand. The harness will:
+2. **Dedicated test database:** The test harness creates and uses a database named `canonspec_test` on your existing Postgres instance. It must exist beforehand. The harness will:
    - Run `prisma migrate deploy` to set up the schema
    - Seed it with test fixtures
    - Truncate tables before/after each test run
 
    To create the test database once:
    ```bash
-   docker exec <postgres-container-name> psql -U screenspec -c "CREATE DATABASE screenspec_test;"
+   docker exec <postgres-container-name> psql -U canonspec -c "CREATE DATABASE canonspec_test;"
    ```
    
-   (Find the container name with `docker compose ps` — typically `x-frame-spec-postgres-1` or similar.)
+   (Find the container name with `docker compose ps` — typically `canonspec-postgres-1` or similar.)
 
 3. **Run the tests:**
    ```bash
@@ -311,9 +311,9 @@ Test fixtures grant like the phase-1 migration did: `createTestUser` / `createTe
    docker compose up -d
    ```
 
-2. **A separate dedicated database**, `screenspec_unit_test` — this harness truncates tables between test cases, and sharing `screenspec_test` with the Playwright MCP harness would truncate rows out from under that suite's running server mid-request. It must exist before the first run:
+2. **A separate dedicated database**, `canonspec_unit_test` — this harness truncates tables between test cases, and sharing `canonspec_test` with the Playwright MCP harness would truncate rows out from under that suite's running server mid-request. It must exist before the first run:
    ```bash
-   docker exec <postgres-container-name> psql -U screenspec -c "CREATE DATABASE screenspec_unit_test;"
+   docker exec <postgres-container-name> psql -U canonspec -c "CREATE DATABASE canonspec_unit_test;"
    ```
    (Same container as above — find it with `docker compose ps`.)
 
@@ -322,7 +322,7 @@ Test fixtures grant like the phase-1 migration did: `createTestUser` / `createTe
    pnpm test:unit
    ```
 
-   The vitest `globalSetup` runs `prisma migrate deploy` against `screenspec_unit_test` automatically on first run. Like `test:mcp`, this harness refuses to run against any database not ending in `_unit_test`, as a safety guard — and it is NOT wired into root `pnpm test`, which stays database-less by design.
+   The vitest `globalSetup` runs `prisma migrate deploy` against `canonspec_unit_test` automatically on first run. Like `test:mcp`, this harness refuses to run against any database not ending in `_unit_test`, as a safety guard — and it is NOT wired into root `pnpm test`, which stays database-less by design.
 
 #### HTML Design Renderer and Render Tests
 
@@ -334,13 +334,13 @@ docker compose up -d --build renderer   # listens on 127.0.0.1:3100 (RENDERER_WS
 
 Without it the rest of the app works; only HTML designs fail with "renderer unavailable". Keep its port on loopback: the endpoint is unauthenticated (see `apps/renderer/README.md`).
 
-The render suite drives the real container and reuses the `screenspec_unit_test` database above. Some tests load Tailwind and Google Fonts from their CDNs, so it needs the Internet:
+The render suite drives the real container and reuses the `canonspec_unit_test` database above. Some tests load Tailwind and Google Fonts from their CDNs, so it needs the Internet:
 
 ```bash
 pnpm --filter web test:render
 ```
 
-Renderer proxy tests (no Docker, fake browser): `pnpm --filter @screen-spec/renderer test`.
+Renderer proxy tests (no Docker, fake browser): `pnpm --filter @canonspec/renderer test`.
 
 ### Next Steps
 

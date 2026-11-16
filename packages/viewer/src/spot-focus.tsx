@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'preact/hooks';
 import type { RefObject } from 'preact';
-import type { SpecNode } from '@screen-spec/shared';
+import type { SpecNode } from '@canonspec/shared';
 import { focusTagPlacement, withFocusRect, type FocusTagPlacement, type StagePx } from './focus-rect';
 import { toRectPercent } from './scale';
 import type { StageSize } from './use-badge-layout';

@@ -1,4 +1,4 @@
-import type { BadgePlacement } from '@screen-spec/shared';
+import type { BadgePlacement } from '@canonspec/shared';
 import type { StageSize } from './use-badge-layout';
 
 export interface BadgeLeadersProps {

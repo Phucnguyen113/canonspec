@@ -1,24 +1,24 @@
 <div align="center">
 
-<img src="docs/images/readme/logo.svg" width="72" height="72" alt="Logo Screen-spec">
+<img src="docs/images/readme/logo.svg" width="72" height="72" alt="Logo Canonspec">
 
-# Screen-spec
+# Canonspec
 
-**Spec màn hình mà khách hàng bấm vào xem được, và agent lập trình đọc được.**
+**Bản spec sống của sản phẩm, ghim lên từng màn hình, đọc được bởi cả team lẫn coding agent của bạn.**
 
-[![npm](https://img.shields.io/npm/v/screen-spec?color=4f46e5&label=npm)](https://www.npmjs.com/package/screen-spec)
-[![CI](https://github.com/Phucnguyen113/Screen-spec/actions/workflows/ci.yml/badge.svg)](https://github.com/Phucnguyen113/Screen-spec/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-4f46e5)](LICENSE)
+[![npm](https://img.shields.io/npm/v/canonspec?color=10b981&label=npm)](https://www.npmjs.com/package/canonspec)
+[![CI](https://github.com/Phucnguyen113/canonspec/actions/workflows/ci.yml/badge.svg)](https://github.com/Phucnguyen113/canonspec/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-10b981)](LICENSE)
 ![Node 22.12+](https://img.shields.io/badge/node-%E2%89%A522.12-339933)
 ![macOS | Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)
 
-[Vì sao](#vì-sao-có-screen-spec) · [Bắt đầu nhanh](#bắt-đầu-nhanh) · [Cho agent](#với-agent-lập-trình) · [Web app](#trong-web-app) · [Server cho nhóm](#server-cho-nhóm) · [Tài liệu](#tài-liệu) · [English](README.md)
+[Vì sao](#vì-sao-có-canonspec) · [Bắt đầu nhanh](#bắt-đầu-nhanh) · [Cho agent](#với-agent-lập-trình) · [Web app](#trong-web-app) · [Server cho nhóm](#server-cho-nhóm) · [Tài liệu](#tài-liệu) · [English](README.md)
 
 <img src="docs/images/readme/viewer-vi.png" alt="Bấm vào ô mật khẩu của màn đăng ký thì spec của nó hiện ra: bắt buộc, 8 đến 72 ký tự, các thông báo lỗi. Phần còn lại của màn bị làm mờ." width="900">
 
 </div>
 
-## Vì sao có Screen-spec
+## Vì sao có Canonspec
 
 ### superpowers cho agent một quy trình làm việc
 
@@ -40,9 +40,9 @@ superpowers đi theo hướng code-first. Tài liệu thiết kế sau bước b
 
 superpowers không hề biết những tài liệu đó tồn tại. Một tính năng có thể được lên kế hoạch kỹ, test đầy đủ mà vẫn trái với màn hình khách đã duyệt, và người phát hiện đầu tiên là QA hoặc chính khách hàng. Bản thân spec cũng khó đối chiếu. Nó thường nằm trong file Excel để cạnh file thiết kế: dòng 14 ghi "Mật khẩu: bắt buộc, 8 đến 72 ký tự", người đọc phải tự dò xem đó là ô nào trên màn nào, và các bản sao lệch nhau dần mỗi khi spec thay đổi.
 
-### Screen-spec là nơi cả hai bên cùng dùng một bản spec
+### Canonspec là nơi cả hai bên cùng dùng một bản spec
 
-Nhóm viết spec ghim từng mục spec vào đúng phần thiết kế nó mô tả, viết bằng tiếng Việt, tiếng Anh, tiếng Nhật, và duyệt theo từng màn. Khách hàng mở chính bản spec đó dưới dạng file HTML và bấm vào để xem. Agent kit gắn Screen-spec vào từng bước trong quy trình superpowers: agent đọc spec đã duyệt trước khi lên kế hoạch, dừng lại khi một thay đổi sẽ trái với spec, và kiểm tra branch so với spec trước khi bạn merge.
+Nhóm viết spec ghim từng mục spec vào đúng phần thiết kế nó mô tả, viết bằng tiếng Việt, tiếng Anh, tiếng Nhật, và duyệt theo từng màn. Khách hàng mở chính bản spec đó dưới dạng file HTML và bấm vào để xem. Agent kit gắn Canonspec vào từng bước trong quy trình superpowers: agent đọc spec đã duyệt trước khi lên kế hoạch, dừng lại khi một thay đổi sẽ trái với spec, và kiểm tra branch so với spec trước khi bạn merge.
 
 | Người đọc | Nhận được gì |
 |---|---|
@@ -71,7 +71,7 @@ Agent đọc spec của màn trước khi lên kế hoạch, dừng lại trư�
 <td valign="top">
 
 ### 🎨 Không cần designer
-Agent có thể phác thảo một màn bằng file HTML ngay trong repo. Sau khi bạn duyệt, Screen-spec render nó và các mục spec được ghim lên. Khung Figma và ảnh thường cũng dùng được.
+Agent có thể phác thảo một màn bằng file HTML ngay trong repo. Sau khi bạn duyệt, Canonspec render nó và các mục spec được ghim lên. Khung Figma và ảnh thường cũng dùng được.
 
 </td>
 <td valign="top">
@@ -85,13 +85,13 @@ Mỗi file xuất tự mang theo viewer, cả ba ngôn ngữ và ảnh thiết k
 <td valign="top">
 
 ### ⚡ Một lệnh trên máy cá nhân
-Chỉ cần Node.js: không Docker, không phải cài database, không tạo tài khoản. Dữ liệu nằm trong `~/.screen-spec/`, mọi cổng chỉ lắng nghe trên `127.0.0.1`.
+Chỉ cần Node.js: không Docker, không phải cài database, không tạo tài khoản. Dữ liệu nằm trong `~/.canonspec/`, mọi cổng chỉ lắng nghe trên `127.0.0.1`.
 
 </td>
 <td valign="top">
 
 ### 👥 Một lệnh cho server của nhóm
-`screen-spec serve` cài HTTPS, đăng nhập GitHub và service systemd trên một máy Linux, để cả nhóm duyệt và bình luận ở cùng một chỗ.
+`canonspec serve` cài HTTPS, đăng nhập GitHub và service systemd trên một máy Linux, để cả nhóm duyệt và bình luận ở cùng một chỗ.
 
 </td>
 </tr>
@@ -105,7 +105,7 @@ flowchart LR
     S --> R{"Duyệt<br/>nháp → đã duyệt"}
     R --> E["File HTML<br/>gửi khách hàng"]
     R --> M["MCP server"]
-    M <--> A["Agent lập trình<br/>superpowers + skill Screen-spec"]
+    M <--> A["Agent lập trình<br/>superpowers + skill Canonspec"]
     A -. "phác thảo thiết kế HTML,<br/>viết mục spec" .-> S
 ```
 
@@ -116,34 +116,34 @@ Cần macOS hoặc Linux, [Node.js](https://nodejs.org) 22.12 trở lên, và Cl
 **1. Cài agent kit**, mỗi máy một lần. Trình cài đặt cho biết sẽ cài gì và hỏi trước khi cài vào từng agent nó tìm thấy.
 
 ```bash
-npx github:Phucnguyen113/screen-spec-agent
+npx github:Phucnguyen113/canonspec-agent
 ```
 
 **2. Mở dự án trong agent và nhờ:**
 
-> Set up Screen-spec for this repo.
+> Set up Canonspec for this repo.
 
-Khi agent hỏi *"this machine only, or your team's server?"*, trả lời **this machine only** (chỉ máy này). Agent sẽ cài lệnh `screen-spec`, chạy nó, nhờ bạn chọn hoặc đặt tên project, rồi tự kết nối. Lần đầu phải tải vài trăm MB nên sẽ mất vài phút.
+Khi agent hỏi *"this machine only, or your team's server?"*, trả lời **this machine only** (chỉ máy này). Agent sẽ cài lệnh `canonspec`, chạy nó, nhờ bạn chọn hoặc đặt tên project, rồi tự kết nối. Lần đầu phải tải vài trăm MB nên sẽ mất vài phút.
 
 **3. Khởi động lại agent** (với Claude Code: thoát rồi mở lại, hoặc chạy `/mcp`) và nhờ chạy setup thêm lần nữa. Lần này agent kiểm tra kết nối đã hoạt động chưa.
 
 **4. Mở web app:**
 
 ```bash
-sspec ui --open
+cspec ui --open
 ```
 
-`sspec` là tên ngắn của `screen-spec`. Nếu shell chưa tìm thấy lệnh, dùng đường dẫn đầy đủ `~/.screen-spec/runtime/node_modules/.bin/screen-spec`. Link này tự đăng nhập cho trình duyệt, nên không có mật khẩu nào phải nhớ. Screen-spec tự chạy khi agent cần và tự dừng sau 30 phút không dùng.
+`cspec` là tên ngắn của `canonspec`. Nếu shell chưa tìm thấy lệnh, dùng đường dẫn đầy đủ `~/.canonspec/runtime/node_modules/.bin/canonspec`. Link này tự đăng nhập cho trình duyệt, nên không có mật khẩu nào phải nhớ. Canonspec tự chạy khi agent cần và tự dừng sau 30 phút không dùng.
 
-Không muốn dùng agent? Chạy `npx screen-spec init` để cài và khởi động trực tiếp. Toàn bộ lệnh, cách sao lưu và gỡ cài đặt có trong [`apps/cli/README.md`](apps/cli/README.md) (tiếng Anh).
+Không muốn dùng agent? Chạy `npx canonspec init` để cài và khởi động trực tiếp. Toàn bộ lệnh, cách sao lưu và gỡ cài đặt có trong [`apps/cli/README.md`](apps/cli/README.md) (tiếng Anh).
 
 ## Với agent lập trình
 
-Agent kit là superpowers cộng thêm các skill của Screen-spec. Quy trình vẫn như cũ, chỉ là giờ bước nào cũng nhìn vào màn hình. Các skill này bật trong repo có file `.screen-spec.json` (bước setup sẽ tạo file này). Ở những repo khác, kit hoạt động y như superpowers.
+Agent kit là superpowers cộng thêm các skill của Canonspec. Quy trình vẫn như cũ, chỉ là giờ bước nào cũng nhìn vào màn hình. Các skill này bật trong repo có file `.canonspec.json` (bước setup sẽ tạo file này). Ở những repo khác, kit hoạt động y như superpowers.
 
 | Bước trong superpowers | Agent làm thêm gì |
 |---|---|
-| **brainstorming**, **writing-plans** | `spec-grounding` đọc spec của mọi màn mà công việc đụng tới, cho bạn biết spec đã quyết những gì và chỉ hỏi những chỗ còn bỏ ngỏ. Câu trả lời của bạn được ghi lại vào Screen-spec thành mục spec nháp. Chỗ còn thiếu trên màn đang chờ duyệt thì thành bình luận trên mục đó và một rủi ro ghi trong kế hoạch. |
+| **brainstorming**, **writing-plans** | `spec-grounding` đọc spec của mọi màn mà công việc đụng tới, cho bạn biết spec đã quyết những gì và chỉ hỏi những chỗ còn bỏ ngỏ. Câu trả lời của bạn được ghi lại vào Canonspec thành mục spec nháp. Chỗ còn thiếu trên màn đang chờ duyệt thì thành bình luận trên mục đó và một rủi ro ghi trong kế hoạch. |
 | Sản phẩm hoặc tính năng chưa có spec | `spec-authoring` phác thảo phạm vi, actor, luồng và danh sách màn, đọc lại cho bạn và không ghi gì trước khi bạn đồng ý. Sau đó nó hỏi giao diện nên theo thiết kế hay đi code-first. |
 | Màn chưa có thiết kế | `spec-design` viết màn đó thành file HTML trong repo (`design/screens/<mã màn>.html`), cho bạn xem trước, và chỉ đẩy lên khi bạn duyệt. Server ghim các mục spec lên thiết kế, rồi một reviewer với ngữ cảnh mới kiểm tra các vị trí ghim trước khi xác nhận. |
 | **subagent-driven-development**, **test-driven-development**, debug, yêu cầu thường | `spec-drift-guard` chạy trước khi code làm thay đổi hành vi của một màn. Nó so kết quả với spec của màn, và nếu hai bên khác nhau thì dừng lại trước khi sửa bất cứ thứ gì. |
@@ -172,7 +172,7 @@ Developer là người chọn, còn spec do BrSE hoặc PM quyết qua bước d
 
 <br>
 
-Screen-spec cung cấp MCP ở `/api/mcp` trên server nhóm, hoặc qua `screen-spec mcp` trên máy cá nhân. Các tool gồm:
+Canonspec cung cấp MCP ở `/api/mcp` trên server nhóm, hoặc qua `canonspec mcp` trên máy cá nhân. Các tool gồm:
 
 | Nhóm | Tool |
 |---|---|
@@ -189,8 +189,8 @@ Thay thiết kế thì các mục spec vẫn giữ vị trí ghim, và tool báo
 
 | Skill | Làm gì |
 |---|---|
-| `screen-spec-setup` | Kết nối repo với Screen-spec trên máy này hoặc trên server của nhóm |
-| `screen-spec-server` | Hướng dẫn cài server cho nhóm, hiện từng lệnh trước khi chạy |
+| `canonspec-setup` | Kết nối repo với Canonspec trên máy này hoặc trên server của nhóm |
+| `canonspec-server` | Hướng dẫn cài server cho nhóm, hiện từng lệnh trước khi chạy |
 | `spec-grounding` | Đọc spec của các màn mà kế hoạch đụng tới, trước khi brainstorm hay lên kế hoạch |
 | `spec-authoring` | Xây dựng chính bộ spec: tổng quan, actor, luồng, màn, mục spec |
 | `spec-design` | Phác thảo thiết kế HTML cho màn chưa có thiết kế, hoặc cho một trạng thái khác của màn |
@@ -198,7 +198,7 @@ Thay thiết kế thì các mục spec vẫn giữ vị trí ghim, và tool báo
 | `spec-audit` | Kiểm tra các màn mà một branch đã xong có đụng tới, so với spec của chúng |
 | `spec-driver` | Gọi tool MCP thay cho các skill khác |
 
-Kit thay thế superpowers vì tên skill trùng nhau, nên hãy gỡ một bên trước khi dùng bên kia. Tuỳ chọn của trình cài đặt: [`apps/agent-kit/screen-spec/README.md`](apps/agent-kit/screen-spec/README.md) (tiếng Anh).
+Kit thay thế superpowers vì tên skill trùng nhau, nên hãy gỡ một bên trước khi dùng bên kia. Tuỳ chọn của trình cài đặt: [`apps/agent-kit/canonspec/README.md`](apps/agent-kit/canonspec/README.md) (tiếng Anh).
 
 ## Trong web app
 
@@ -233,18 +233,18 @@ Kit thay thế superpowers vì tên skill trùng nhau, nên hãy gỡ một bên
 Một người cài trên máy Linux có systemd và Node.js 22.12+. Cần một domain trỏ về máy đó, mở cổng 80 và 443, và một GitHub OAuth App để đăng nhập. Chạy bằng user thường có `sudo`, không dùng root:
 
 ```bash
-npm install --prefix ~/.screen-spec/runtime screen-spec@latest
-~/.screen-spec/runtime/node_modules/.bin/screen-spec serve --domain spec.example.com
+npm install --prefix ~/.canonspec/runtime canonspec@latest
+~/.canonspec/runtime/node_modules/.bin/canonspec serve --domain spec.example.com
 ```
 
-Trình hướng dẫn cài HTTPS, đăng nhập, database và một service tự chạy lại sau khi khởi động máy. Thiết kế HTML cần có Docker trên server. Bạn cũng có thể nhờ agent làm cùng qua skill `screen-spec-server`; agent không bao giờ hỏi GitHub client secret, bạn tự gõ nó vào trình hướng dẫn.
+Trình hướng dẫn cài HTTPS, đăng nhập, database và một service tự chạy lại sau khi khởi động máy. Thiết kế HTML cần có Docker trên server. Bạn cũng có thể nhờ agent làm cùng qua skill `canonspec-server`; agent không bao giờ hỏi GitHub client secret, bạn tự gõ nó vào trình hướng dẫn.
 
 Sau đó mỗi thành viên làm theo phần [bắt đầu nhanh](#bắt-đầu-nhanh), trả lời **your team's server** và nhập địa chỉ server. Hướng dẫn đầy đủ, kể cả khi chạy sau nginx của bạn: [`docs/deployment.md`](docs/deployment.md) (tiếng Anh).
 
 ## Chạy từ mã nguồn
 
 <details>
-<summary>Dành cho việc phát triển Screen-spec, hoặc cách triển khai mà CLI chưa hỗ trợ (đường dẫn con sau proxy của bạn, server không có systemd)</summary>
+<summary>Dành cho việc phát triển Canonspec, hoặc cách triển khai mà CLI chưa hỗ trợ (đường dẫn con sau proxy của bạn, server không có systemd)</summary>
 
 <br>
 
@@ -273,7 +273,7 @@ Test:
 
 ```bash
 pnpm test        # typecheck, rồi unit test của mọi package (không cần database)
-pnpm test:mcp    # test MCP endpoint (cần Docker và database screenspec_test)
+pnpm test:mcp    # test MCP endpoint (cần Docker và database canonspec_test)
 pnpm test:render # test renderer (cần renderer đang chạy và có Internet)
 pnpm lint
 pnpm build
@@ -288,8 +288,8 @@ Người không chuyên kỹ thuật nên đọc [`docs/huong-dan-cai-dat.md`](d
 | Đường dẫn | Là gì |
 |---|---|
 | [`apps/web`](apps/web) | App Next.js: biên soạn, duyệt, viewer, xuất file, MCP endpoint ở `/api/mcp` |
-| [`apps/cli`](apps/cli) | Package npm `screen-spec`: chế độ chạy trên máy và server cho nhóm |
-| [`apps/agent-kit`](apps/agent-kit) | Agent kit, phát hành ở [screen-spec-agent](https://github.com/Phucnguyen113/screen-spec-agent) |
+| [`apps/cli`](apps/cli) | Package npm `canonspec`: chế độ chạy trên máy và server cho nhóm |
+| [`apps/agent-kit`](apps/agent-kit) | Agent kit, phát hành ở [canonspec-agent](https://github.com/Phucnguyen113/canonspec-agent) |
 | [`apps/renderer`](apps/renderer) | Container Chromium cách ly để render thiết kế HTML |
 | [`apps/figma-plugin`](apps/figma-plugin) | Figma plugin |
 | [`packages/shared`](packages/shared) | Hợp đồng `SpecBundle` và logic spec thuần, có test |
@@ -311,7 +311,7 @@ Tiếng Anh:
 | | |
 |---|---|
 | [Getting started](docs/getting-started.md) | Môi trường phát triển |
-| [Deployment](docs/deployment.md) | Server cho nhóm bằng `screen-spec serve`, hoặc từ mã nguồn |
+| [Deployment](docs/deployment.md) | Server cho nhóm bằng `canonspec serve`, hoặc từ mã nguồn |
 | [Agent access (MCP)](docs/agent-access.md) | Kết nối Claude Code, Codex CLI hoặc OpenCode bằng tay |
 | [System architecture](docs/system-architecture.md) | Cấu trúc code, mô hình dữ liệu, `SpecBundle` |
 | [Codebase summary](docs/codebase-summary.md) · [Code standards](docs/code-standards.md) | File nào ở đâu, code viết theo quy ước nào |
@@ -327,10 +327,10 @@ Tiếng Anh:
 
 | Tag | Phát hành | Cần |
 |---|---|---|
-| `cli-v<version>` | Package npm `screen-spec` và image renderer `ghcr.io/phucnguyen113/screen-spec-renderer:<version>` | `version` trong `apps/cli/package.json` trùng với tag, và secret `NPM_TOKEN` |
+| `cli-v<version>` | Package npm `canonspec` và image renderer `ghcr.io/phucnguyen113/canonspec-renderer:<version>` | `version` trong `apps/cli/package.json` trùng với tag, và secret `NPM_TOKEN` |
 | `agent-kit-v<version>` | Agent kit, push sang repo phân phối kèm tag `v<version>` | Variable `AGENT_KIT_DIST_REPO` và secret `AGENT_KIT_DIST_DEPLOY_KEY` |
 
-`cliVersion` trong `apps/agent-kit/screen-spec/kit.config.json` là phiên bản CLI cũ nhất mà skill setup của kit chấp nhận, nên phải phát hành CLI trước khi phát hành kit có `cliVersion` mới. Từng bước: [CLI](apps/cli/README.md#releasing-maintainers), [agent kit](apps/agent-kit/screen-spec/README.md#releasing-maintainers).
+`cliVersion` trong `apps/agent-kit/canonspec/kit.config.json` là phiên bản CLI cũ nhất mà skill setup của kit chấp nhận, nên phải phát hành CLI trước khi phát hành kit có `cliVersion` mới. Từng bước: [CLI](apps/cli/README.md#releasing-maintainers), [agent kit](apps/agent-kit/canonspec/README.md#releasing-maintainers).
 
 </details>
 
@@ -338,4 +338,4 @@ Tiếng Anh:
 
 Agent kit xây dựng trên [superpowers](https://github.com/obra/superpowers) của Jesse Vincent, theo giấy phép MIT được giữ nguyên ở [`apps/agent-kit/LICENSE`](apps/agent-kit/LICENSE).
 
-Screen-spec phát hành theo [giấy phép MIT](LICENSE).
+Canonspec phát hành theo [giấy phép MIT](LICENSE).

@@ -1,7 +1,7 @@
 // Coverage for one screen's export page -- the same summary the project ZIP preflight carries
 // per screen, loaded on its own because the single-screen page has no preflight.
 import 'server-only';
-import { summarizeExportCoverage, type ExportCoverage } from '@screen-spec/shared';
+import { summarizeExportCoverage, type ExportCoverage } from '@canonspec/shared';
 import { prisma } from '@/lib/prisma';
 import { toExportCoverageInput } from './export-inclusion-input';
 

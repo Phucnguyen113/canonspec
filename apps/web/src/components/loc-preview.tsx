@@ -1,6 +1,6 @@
 'use client';
 
-import { resolveForAuthoring, specLanguageLabel, stripMarkdown, type LocMap } from '@screen-spec/shared';
+import { resolveForAuthoring, specLanguageLabel, stripMarkdown, type LocMap } from '@canonspec/shared';
 
 export type LocPreviewLabels = {
   /** `{language}` is filled with the language actually being shown. */

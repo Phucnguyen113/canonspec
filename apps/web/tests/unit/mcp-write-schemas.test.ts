@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { ITEM_TYPES } from '@screen-spec/shared';
+import { ITEM_TYPES } from '@canonspec/shared';
 import { itemTypeSchema } from '@/lib/mcp/write-schemas';
 
 describe('itemTypeSchema', () => {

@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import type { ProjectRole, ReviewAction, SubmitVerdict } from '@screen-spec/shared';
+import type { ProjectRole, ReviewAction, SubmitVerdict } from '@canonspec/shared';
 import { useRouter } from '@/i18n/navigation';
 import { ReviewGatePanel, type ReviewGateLabels } from '@/components/review-gate-panel';
 import { transitionFlowStatus } from '@/lib/actions/flows';

@@ -1,4 +1,4 @@
-import type { LocMap } from '@screen-spec/shared';
+import type { LocMap } from '@canonspec/shared';
 
 export interface FlowStepDTO {
   id: string;

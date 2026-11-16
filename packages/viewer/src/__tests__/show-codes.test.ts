@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SpecBundle } from '@screen-spec/shared';
+import type { SpecBundle } from '@canonspec/shared';
 import { initialShowCodes, persistShowCodes } from '../show-codes';
 
 const b = (d?: boolean) => ({ ...(d === undefined ? {} : { showCodesDefault: d }) }) as SpecBundle;

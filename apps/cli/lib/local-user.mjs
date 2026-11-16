@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import pg from 'pg';
 
-// The id of the single user of a local (screen-spec CLI) install. Must equal LOCAL_USER_ID in
+// The id of the single user of a local (canonspec CLI) install. Must equal LOCAL_USER_ID in
 // apps/web/src/lib/local-mode.ts (tests/local-user-id.test.mjs checks it).
 export const LOCAL_USER_ID = 'local-user';
 
@@ -24,7 +24,7 @@ export async function ensureLocalUserAndKey(databaseUrl, key) {
       [LOCAL_USER_ID],
     );
     await client.query(
-      `INSERT INTO "ApiKey" (id, "userId", name, "keyHash") VALUES ($1, $2, 'screen-spec bridge', $3)
+      `INSERT INTO "ApiKey" (id, "userId", name, "keyHash") VALUES ($1, $2, 'canonspec bridge', $3)
        ON CONFLICT (id) DO UPDATE SET "userId" = $2, "keyHash" = $3, "revokedAt" = NULL`,
       [BRIDGE_KEY_ID, LOCAL_USER_ID, hashApiKey(key)],
     );

@@ -1,4 +1,4 @@
-import type { DriftSummary, PluginDesignSummary } from '@screen-spec/shared';
+import type { DriftSummary, PluginDesignSummary } from '@canonspec/shared';
 import { PluginApiError, pluginPreflight, pluginRoute } from '@/lib/plugin-api/http';
 import { authorizeFor } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';

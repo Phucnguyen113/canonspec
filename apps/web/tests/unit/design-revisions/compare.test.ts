@@ -2,7 +2,7 @@
 // is pinned; a pair given newest-first is put in order (so added / removed are not reversed) and
 // says it was swapped; the same version twice is not a comparison.
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { RevisionPoolElement } from '@screen-spec/shared';
+import type { RevisionPoolElement } from '@canonspec/shared';
 
 const { prisma } = await import('@/lib/prisma');
 const { compareDesignRevisions, revisionParam } = await import('@/lib/design-history/compare');

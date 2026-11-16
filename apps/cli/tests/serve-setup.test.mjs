@@ -47,7 +47,7 @@ function fakeRun({ ssOut = '', ssMissing = false, systemctlMissing = false, chil
       return { status: 0, stdout: ssOut, stderr: '' };
     }
     if (cmd === 'npm') return { status: 0 };
-    if (cmd.endsWith('/.bin/screen-spec')) return { status: childCode };
+    if (cmd.endsWith('/.bin/canonspec')) return { status: childCode };
     return { status: 0, stdout: '', stderr: '' };
   };
   return { calls, run };
@@ -123,41 +123,41 @@ const fullFlags = (extra = {}) => ({
   ...extra,
 });
 
-test('refuses, before writing anything, when screen-spec-team.service is a unit serve did not install', async () => {
+test('refuses, before writing anything, when canonspec-team.service is a unit serve did not install', async () => {
   const s = setup({
     flags: fullFlags(),
-    readUnit: () => '[Service]\nExecStart=/usr/bin/pnpm --dir /srv/screen-spec start\n',
+    readUnit: () => '[Service]\nExecStart=/usr/bin/pnpm --dir /srv/canonspec start\n',
   });
   await assert.rejects(runServeSetup(s.options), (err) => {
-    assert.match(err.message, /^\/etc\/systemd\/system\/screen-spec-team\.service already exists and does not run "screen-spec __serve"/);
+    assert.match(err.message, /^\/etc\/systemd\/system\/canonspec-team\.service already exists and does not run "canonspec __serve"/);
     return true;
   });
   assertNothingWritten(s);
   assert.equal(sudoCalls(s.calls).length, 0);
 });
 
-test('a rerun replaces the screen-spec-team unit an earlier serve installed', async () => {
+test('a rerun replaces the canonspec-team unit an earlier serve installed', async () => {
   const s = setup({
     flags: fullFlags(),
-    readUnit: () => '[Service]\nExecStart=/usr/bin/node /x/runtime/node_modules/screen-spec/bin/screen-spec.mjs __serve\n',
+    readUnit: () => '[Service]\nExecStart=/usr/bin/node /x/runtime/node_modules/canonspec/bin/canonspec.mjs __serve\n',
   });
   withCaddy(s.paths);
   assert.equal(await runServeSetup(s.options), 0);
   assert.deepEqual(sudoCalls(s.calls).map((c) => c.args.at(-1)), [
-    '/etc/systemd/system/screen-spec-team.service', 'daemon-reload', 'screen-spec-team', 'screen-spec-team',
+    '/etc/systemd/system/canonspec-team.service', 'daemon-reload', 'canonspec-team', 'canonspec-team',
   ]);
 });
 
 test('refuses on darwin', async () => {
   const s = setup({ flags: fullFlags(), platform: 'darwin' });
-  await assert.rejects(runServeSetup(s.options), { message: 'screen-spec serve runs on a Linux server with systemd.' });
+  await assert.rejects(runServeSetup(s.options), { message: 'canonspec serve runs on a Linux server with systemd.' });
   assertNothingWritten(s);
   assert.equal(s.calls.length, 0);
 });
 
 test('refuses without systemd', async () => {
   const s = setup({ flags: fullFlags(), run: fakeRun({ systemctlMissing: true }) });
-  await assert.rejects(runServeSetup(s.options), { message: 'screen-spec serve runs on a Linux server with systemd.' });
+  await assert.rejects(runServeSetup(s.options), { message: 'canonspec serve runs on a Linux server with systemd.' });
   assertNothingWritten(s);
 });
 
@@ -173,7 +173,7 @@ test('refuses as root', async () => {
 test('refuses a data home systemd cannot hold, before asking anything', async () => {
   const home = join(tempDir('ss-serve-'), 'my home');
   const s = setup({ flags: fullFlags(), home });
-  await assert.rejects(runServeSetup(s.options), /SCREEN_SPEC_HOME/);
+  await assert.rejects(runServeSetup(s.options), /CANONSPEC_HOME/);
   assert.equal(existsSync(home), false);
   assert.equal(s.options.prompt.asked.length, 0);
 });
@@ -185,13 +185,13 @@ test('self-installs when not under runtime', async () => {
   const code = await runServeSetup(s.options);
   assert.equal(code, 7);
   const npm = s.calls.find((c) => c.cmd === 'npm');
-  assert.deepEqual(npm.args, ['install', '--prefix', s.paths.runtime, `screen-spec@${VERSION}`]);
+  assert.deepEqual(npm.args, ['install', '--prefix', s.paths.runtime, `canonspec@${VERSION}`]);
   assert.equal(npm.opts.stdio, 'inherit');
   const child = s.calls.at(-1);
-  assert.equal(child.cmd, join(s.paths.runtime, 'node_modules', '.bin', 'screen-spec'));
+  assert.equal(child.cmd, join(s.paths.runtime, 'node_modules', '.bin', 'canonspec'));
   assert.deepEqual(child.args, s.options.argv);
   assert.equal(child.opts.stdio, 'inherit');
-  assert.equal(child.opts.env.SCREEN_SPEC_HOME, s.paths.home);
+  assert.equal(child.opts.env.CANONSPEC_HOME, s.paths.home);
   assert.equal(existsSync(s.paths.teamFile), false);
   assert.equal(sudoCalls(s.calls).length, 0);
 });
@@ -203,14 +203,14 @@ test('self-install stops when npm fails', async () => {
   const s = setup({ flags: fullFlags(), run: runner });
   delete s.options.fromRuntime;
   await assert.rejects(runServeSetup(s.options), /npm install --prefix .* failed/);
-  assert.equal(runner.calls.some((c) => c.cmd.endsWith('/.bin/screen-spec')), false);
+  assert.equal(runner.calls.some((c) => c.cmd.endsWith('/.bin/canonspec')), false);
 });
 
 test('ports in use', async () => {
   const s = setup({ flags: fullFlags(), run: fakeRun({ ssOut: 'LISTEN 0 511 0.0.0.0:80 0.0.0.0:*\n' }) });
   await assert.rejects(runServeSetup(s.options), {
     message:
-      'Ports 80/443 are in use (another web server, e.g. nginx). Stop it, or run again with --behind-proxy to keep it in front of Screen-spec.',
+      'Ports 80/443 are in use (another web server, e.g. nginx). Stop it, or run again with --behind-proxy to keep it in front of Canonspec.',
   });
   const ss = s.calls.find((c) => c.cmd === 'ss');
   assert.deepEqual(ss.args, ['-Hltn', '( sport = :80 or sport = :443 )']);
@@ -290,8 +290,8 @@ test('secret never in argv', async () => {
   assert.ok(text.includes('https://spec.example.com'));
   assert.match(text, /sign in with GitHub as alice/);
   assert.match(text, /API key/);
-  assert.match(text, /screen-spec-setup/);
-  assert.ok(text.includes('Back up regularly: screen-spec backup --out ~/screen-spec-backups'));
+  assert.match(text, /canonspec-setup/);
+  assert.ok(text.includes('Back up regularly: canonspec backup --out ~/canonspec-backups'));
   assert.match(text, /^\s*0 3 \* \* \* .*backup --out/m);
   assert.ok(text.includes(flags['github-client-secret-file']), 'suggests deleting the secret file');
   assert.doesNotMatch(text, /server_name/);
@@ -308,21 +308,21 @@ test('the unit runs the runtime install as this user with this home', async () =
   };
   await runServeSetup(s.options);
   assert.match(unit, /^User=alice$/m);
-  assert.match(unit, new RegExp(`^Environment=SCREEN_SPEC_HOME=${s.paths.home}$`, 'm'));
+  assert.match(unit, new RegExp(`^Environment=CANONSPEC_HOME=${s.paths.home}$`, 'm'));
   assert.match(
     unit,
-    new RegExp(`^ExecStart=/usr/bin/node ${join(s.paths.runtime, 'node_modules', 'screen-spec', 'bin', 'screen-spec.mjs')} __serve$`, 'm'),
+    new RegExp(`^ExecStart=/usr/bin/node ${join(s.paths.runtime, 'node_modules', 'canonspec', 'bin', 'canonspec.mjs')} __serve$`, 'm'),
   );
 });
 
-test('puts screen-spec and sspec on PATH once the service is installed, and says so', async () => {
+test('puts canonspec and cspec on PATH once the service is installed, and says so', async () => {
   const s = setup({ flags: fullFlags() });
   withCaddy(s.paths);
   const linkArgs = [];
   s.options.linkCommands = (args) => {
     linkArgs.push(args);
     s.calls.push({ cmd: 'linkCommands' });
-    return { dir: '/home/alice/.local/bin', linked: ['screen-spec', 'sspec'], skipped: [], hint: null };
+    return { dir: '/home/alice/.local/bin', linked: ['canonspec', 'cspec'], skipped: [], hint: null };
   };
   assert.equal(await runServeSetup(s.options), 0);
   assert.equal(linkArgs.length, 1);
@@ -331,7 +331,7 @@ test('puts screen-spec and sspec on PATH once the service is installed, and says
   const linkedAt = order.indexOf('linkCommands');
   const lastSudo = order.findLastIndex((c) => c.startsWith('sudo '));
   assert.ok(lastSudo !== -1 && linkedAt > lastSudo, `the service is installed first: ${order.join(', ')}`);
-  assert.ok(s.out.some((l) => /"sspec" \(short for screen-spec\)/.test(l)), s.out.join('\n'));
+  assert.ok(s.out.some((l) => /"cspec" \(short for canonspec\)/.test(l)), s.out.join('\n'));
 });
 
 test('serve: a link that cannot be made never stops the setup', async () => {
@@ -497,8 +497,8 @@ test('health timeout', async () => {
   withCaddy(s.paths);
   const code = await runServeSetup(s.options);
   assert.equal(code, 1);
-  assert.ok(s.out.some((l) => l.includes('screen-spec logs')), s.out.join('\n'));
-  assert.ok(s.out.some((l) => l.includes('journalctl -u screen-spec-team -n 50')));
+  assert.ok(s.out.some((l) => l.includes('canonspec logs')), s.out.join('\n'));
+  assert.ok(s.out.some((l) => l.includes('journalctl -u canonspec-team -n 50')));
   assert.ok(existsSync(s.paths.teamFile), 'the setup stays');
   assert.equal(s.out.some((l) => /DNS points at this server/.test(l)), false);
 });
@@ -566,7 +566,7 @@ test('waitForHealth (caddy) fetches https://<domain> with a timeout and gives up
   const ok = await waitForHealth({ team, version: VERSION, fetchImpl, timeoutMs: 60, intervalMs: 10 });
   assert.equal(ok, false);
   assert.ok(seen.length >= 1);
-  assert.equal(seen[0].url, 'https://spec.example.com/__screen-spec/health');
+  assert.equal(seen[0].url, 'https://spec.example.com/__canonspec/health');
   assert.ok(seen[0].init.signal instanceof AbortSignal);
   assert.equal(Object.keys(seen[0].init).some((k) => /reject|tls|dispatcher|agent/i.test(k)), false);
 
@@ -688,7 +688,7 @@ test('Caddy HTTPS not answering from the server itself while loopback answers co
   assert.equal(checked[0].version, VERSION);
   assert.ok(
     s.out.includes(
-      'Screen-spec is running, but https://spec.example.com did not answer from this server itself ' +
+      'Canonspec is running, but https://spec.example.com did not answer from this server itself ' +
         '(DNS, firewall, or a network that blocks this). Open it from your own computer to check.',
     ),
     s.out.join('\n'),
@@ -700,8 +700,8 @@ test('Caddy HTTPS and loopback both silent: the timeout hints and exit 1', async
   const s = setup({ flags: fullFlags(), waitHealthy: async () => false, loopbackHealthy: async () => false });
   withCaddy(s.paths);
   assert.equal(await runServeSetup(s.options), 1);
-  assert.ok(s.out.some((l) => l.includes('journalctl -u screen-spec-team -n 50')));
-  assert.equal(s.out.some((l) => l.startsWith('Screen-spec is running')), false);
+  assert.ok(s.out.some((l) => l.includes('journalctl -u canonspec-team -n 50')));
+  assert.equal(s.out.some((l) => l.startsWith('Canonspec is running')), false);
 });
 
 test('isLoopbackHealthy asks the front port once with Host set to the domain', async () => {

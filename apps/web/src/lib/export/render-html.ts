@@ -1,4 +1,4 @@
-import type { SpecBundle } from '@screen-spec/shared';
+import type { SpecBundle } from '@canonspec/shared';
 
 // Pure, DB-free half of the export (see build-html.ts for the half that reads Prisma/disk) --
 // kept in its own module with no transitive import of @/lib/prisma so the self-containment

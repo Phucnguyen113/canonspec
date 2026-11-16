@@ -166,12 +166,12 @@ test('startCaddy writes the Caddyfile 0600 and runs caddy with its own XDG dirs'
   chmodSync(binary, 0o755);
   const config = team({ test: { tls: 'internal', httpPort: 18080, httpsPort: 18443 } });
 
-  process.env.SCREEN_SPEC_CADDY_LEAK = 'must-not-reach-caddy';
+  process.env.CANONSPEC_CADDY_LEAK = 'must-not-reach-caddy';
   let proc;
   try {
     proc = startCaddy(paths, { binary, team: config });
   } finally {
-    delete process.env.SCREEN_SPEC_CADDY_LEAK;
+    delete process.env.CANONSPEC_CADDY_LEAK;
   }
   assert.equal(proc.name, 'caddy');
   assert.equal(await proc.exited, 0);
@@ -190,5 +190,5 @@ test('startCaddy writes the Caddyfile 0600 and runs caddy with its own XDG dirs'
   assert.equal(env.XDG_CONFIG_HOME, join(paths.caddy, 'config'));
   assert.equal(env.HOME, process.env.HOME);
   assert.equal(env.PATH, process.env.PATH);
-  assert.equal(env.SCREEN_SPEC_CADDY_LEAK, undefined);
+  assert.equal(env.CANONSPEC_CADDY_LEAK, undefined);
 });

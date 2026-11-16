@@ -5,7 +5,7 @@ import { appEnvironment } from '../lib/app-env.mjs';
 import { homePaths } from '../lib/paths.mjs';
 
 const paths = homePaths('/data/home');
-const distDir = '/opt/screen-spec/dist';
+const distDir = '/opt/canonspec/dist';
 const secrets = {
   key: 'xfs_key',
   nextauthSecret: 'nextauth-secret',
@@ -15,7 +15,7 @@ const secrets = {
   uiToken: 'ui-token',
 };
 const ports = { front: 3911, next: 40001, realtime: 40002, renderer: 40003 };
-const databaseUrl = 'postgresql://postgres:pw@127.0.0.1:5433/screenspec';
+const databaseUrl = 'postgresql://postgres:pw@127.0.0.1:5433/canonspec';
 const team = {
   version: 1,
   domain: 'spec.example.com',
@@ -40,12 +40,12 @@ test('local env is unchanged', () => {
     NEXTAUTH_URL: 'http://127.0.0.1:3911',
     NEXTAUTH_SECRET: 'nextauth-secret',
     FIGMA_TOKEN_ENCRYPTION_KEY: 'figma-key',
-    SCREEN_SPEC_LOCAL: '1',
+    CANONSPEC_LOCAL: '1',
     UPLOADS_DIR: '/data/home/uploads',
     RENDERER_WS_URL: 'ws://127.0.0.1:40003',
     RENDERER_STATUS_FILE: '/data/home/renderer-status',
     FIGMA_PLUGIN_DIST_DIR: join(distDir, 'figma-plugin'),
-    FIGMA_PLUGIN_BUILD_ORIGIN: 'http://screen-spec-origin.invalid',
+    FIGMA_PLUGIN_BUILD_ORIGIN: 'http://canonspec-origin.invalid',
     REALTIME_PORT: '40002',
   };
   assert.deepEqual(env.realtime, shared);
@@ -53,8 +53,8 @@ test('local env is unchanged', () => {
     ...shared,
     PORT: '40001',
     NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: 'actions-key',
-    SCREEN_SPEC_VIEWER_IIFE: join(distDir, 'viewer', 'viewer.iife.js'),
-    SCREEN_SPEC_UI_TOKEN: 'ui-token',
+    CANONSPEC_VIEWER_IIFE: join(distDir, 'viewer', 'viewer.iife.js'),
+    CANONSPEC_UI_TOKEN: 'ui-token',
   });
 });
 
@@ -72,7 +72,7 @@ test('team env', () => {
     RENDERER_WS_URL: 'ws://127.0.0.1:40003',
     RENDERER_STATUS_FILE: '/data/home/renderer-status',
     FIGMA_PLUGIN_DIST_DIR: join(distDir, 'figma-plugin'),
-    FIGMA_PLUGIN_BUILD_ORIGIN: 'http://screen-spec-origin.invalid',
+    FIGMA_PLUGIN_BUILD_ORIGIN: 'http://canonspec-origin.invalid',
     REALTIME_PORT: '40002',
     MCP_ALLOWED_HOSTS: 'spec.example.com',
     MCP_TRUST_PROXY_HTTPS_HEADER: '1',
@@ -82,7 +82,7 @@ test('team env', () => {
     ...shared,
     PORT: '40001',
     NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: 'actions-key',
-    SCREEN_SPEC_VIEWER_IIFE: join(distDir, 'viewer', 'viewer.iife.js'),
+    CANONSPEC_VIEWER_IIFE: join(distDir, 'viewer', 'viewer.iife.js'),
     GITHUB_CLIENT_ID: 'Iv1.client',
     GITHUB_CLIENT_SECRET: 'github-secret',
     ADMIN_GITHUB_LOGINS: 'alice,bob-2',
@@ -97,11 +97,11 @@ test('realtime never gets the GitHub secret', () => {
   assert.equal(Object.values(env.realtime).includes('github-secret'), false);
 });
 
-test('team env never has SCREEN_SPEC_LOCAL or the UI token', () => {
+test('team env never has CANONSPEC_LOCAL or the UI token', () => {
   const env = appEnvironment({ paths, distDir, secrets, ports, databaseUrl, team });
   for (const child of [env.next, env.realtime]) {
-    assert.equal('SCREEN_SPEC_LOCAL' in child, false);
-    assert.equal('SCREEN_SPEC_UI_TOKEN' in child, false);
+    assert.equal('CANONSPEC_LOCAL' in child, false);
+    assert.equal('CANONSPEC_UI_TOKEN' in child, false);
     assert.equal(Object.values(child).includes('ui-token'), false);
   }
 });

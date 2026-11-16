@@ -3,9 +3,9 @@ services:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: screenspec
-      POSTGRES_PASSWORD: screenspec
-      POSTGRES_DB: screenspec
+      POSTGRES_USER: canonspec
+      POSTGRES_PASSWORD: canonspec
+      POSTGRES_DB: canonspec
     ports:
       - '5432:5432'
     volumes:

@@ -13,12 +13,12 @@ import { acquireLock, ensurePrivateDirs, writeState } from '../lib/state.mjs';
 import { writeTeamConfig } from '../lib/team-config.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const bin = join(here, '..', 'bin', 'screen-spec.mjs');
+const bin = join(here, '..', 'bin', 'canonspec.mjs');
 const built = existsSync(join(here, '..', 'dist', 'build.json'));
-const skipBuilt = built ? false : 'apps/cli/dist/build.json is missing; run "pnpm --filter screen-spec build"';
+const skipBuilt = built ? false : 'apps/cli/dist/build.json is missing; run "pnpm --filter canonspec build"';
 
 const home = mkdtempSync(join(tmpdir(), 'ss-cmd-'));
-const env = { PATH: process.env.PATH, HOME: process.env.HOME, SCREEN_SPEC_HOME: home, SCREEN_SPEC_SKIP_BROWSER: '1' };
+const env = { PATH: process.env.PATH, HOME: process.env.HOME, CANONSPEC_HOME: home, CANONSPEC_SKIP_BROWSER: '1' };
 const run = (...args) => spawnSync(process.execPath, [bin, ...args], { env, encoding: 'utf8', timeout: 170_000 });
 const json = (result) => {
   assert.equal(result.status, 0, `exit ${result.status}: ${result.stderr}`);
@@ -33,7 +33,7 @@ after(() => {
 test('unknown command prints usage and exits 1', () => {
   const r = run('frobnicate');
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /Usage: screen-spec/);
+  assert.match(r.stderr, /Usage: canonspec/);
 });
 
 // The guard in bin/ runs before anything else loads; a preload stands in for another Node.
@@ -48,7 +48,7 @@ test('refuses Node older than 22.12 with the supported-platforms message', () =>
   for (const version of ['22.11.0', '21.7.3', '20.18.0']) {
     const r = asNode(version);
     assert.equal(r.status, 1, version);
-    assert.equal(r.stderr, 'screen-spec supports macOS and Linux with Node 22.12 or newer.\n', version);
+    assert.equal(r.stderr, 'canonspec supports macOS and Linux with Node 22.12 or newer.\n', version);
   }
 });
 
@@ -112,7 +112,7 @@ test('status --json reports running after init and not running after stop', { sk
 async function fakeServer(version) {
   const paths = homePaths(mkdtempSync(join(tmpdir(), 'ss-upg-')));
   const child = spawn(process.execPath, [join(here, 'fixtures', 'fake-launcher.mjs')], {
-    env: { PATH: process.env.PATH, SCREEN_SPEC_HOME: paths.home, FAKE_VERSION: version, FAKE_BOOT_MS: '0' },
+    env: { PATH: process.env.PATH, CANONSPEC_HOME: paths.home, FAKE_VERSION: version, FAKE_BOOT_MS: '0' },
     stdio: 'ignore',
   });
   const exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve(code ?? signal)));
@@ -136,7 +136,7 @@ test('upgrade installs the latest version into the runtime and stops the running
       install: (args) => (calls.push(args), { status: 0 }),
       print: (line) => printed.push(line),
     });
-    assert.deepEqual(calls, [['install', '--prefix', paths.runtime, 'screen-spec@latest']]);
+    assert.deepEqual(calls, [['install', '--prefix', paths.runtime, 'canonspec@latest']]);
     assert.equal(await server.exited, 0);
     assert.equal((await serverStatus(paths)).running, false);
     assert.match(printed.join('\n'), /Upgraded from 0\.9\.0/);
@@ -169,7 +169,7 @@ test('upgrade outside the machine-wide install only prints the command', async (
     install: () => assert.fail('must not run npm'),
     print: (line) => printed.push(line),
   });
-  assert.match(printed.join('\n'), new RegExp(`npm install --prefix ${paths.runtime} screen-spec@latest`));
+  assert.match(printed.join('\n'), new RegExp(`npm install --prefix ${paths.runtime} canonspec@latest`));
 });
 
 // A team home whose runtime is this checkout, so the install step is reached.
@@ -195,8 +195,8 @@ test('team upgrade installs, restarts the service, waits for health, then report
   const code = await runUpgrade(opts);
   assert.equal(code, 0);
   assert.deepEqual(log, [
-    ['npm', 'install', '--prefix', opts.paths.runtime, 'screen-spec@latest'],
-    ['sudo', 'systemctl', 'restart', 'screen-spec-team'],
+    ['npm', 'install', '--prefix', opts.paths.runtime, 'canonspec@latest'],
+    ['sudo', 'systemctl', 'restart', 'canonspec-team'],
     ['health', 'spec.example.com', '0.9.0'],
   ]);
   assert.deepEqual(printed, ['Upgraded from 0.9.0 to 1.0.0; the server restarted and migrated its database.']);
@@ -205,14 +205,14 @@ test('team upgrade installs, restarts the service, waits for health, then report
 test('team upgrade with Caddy gets the new version\'s Caddy before the restart', async () => {
   const { opts, log, runOpts } = teamUpgrade({}, { proxy: 'caddy' });
   assert.equal(await runUpgrade(opts), 0);
-  const installed = join(opts.paths.runtime, 'node_modules', '.bin', 'screen-spec');
+  const installed = join(opts.paths.runtime, 'node_modules', '.bin', 'canonspec');
   assert.deepEqual(log, [
-    ['npm', 'install', '--prefix', opts.paths.runtime, 'screen-spec@latest'],
+    ['npm', 'install', '--prefix', opts.paths.runtime, 'canonspec@latest'],
     [installed, '__ensure-caddy'],
-    ['sudo', 'systemctl', 'restart', 'screen-spec-team'],
+    ['sudo', 'systemctl', 'restart', 'canonspec-team'],
     ['health', 'spec.example.com', '0.9.0'],
   ]);
-  assert.equal(runOpts[0].env.SCREEN_SPEC_HOME, opts.paths.home);
+  assert.equal(runOpts[0].env.CANONSPEC_HOME, opts.paths.home);
 });
 
 test('team upgrade: a Caddy that cannot be downloaded leaves the server running, not restarted', async () => {
@@ -256,13 +256,13 @@ test('team upgrade: a failing restart throws naming the command', async () => {
     run: () => ({ status: 5 }),
     waitHealthy: async () => assert.fail('must not wait'),
   });
-  await assert.rejects(runUpgrade(opts), /sudo systemctl restart screen-spec-team failed \(5\)/);
+  await assert.rejects(runUpgrade(opts), /sudo systemctl restart canonspec-team failed \(5\)/);
 });
 
 test('team upgrade: a server that never answers exits 1 with the journalctl hint', async () => {
   const { opts, printed } = teamUpgrade({ waitHealthy: async () => null });
   assert.equal(await runUpgrade(opts), 1);
-  assert.match(printed.join('\n'), /journalctl -u screen-spec-team -n 50/);
+  assert.match(printed.join('\n'), /journalctl -u canonspec-team -n 50/);
 });
 
 test('team upgrade outside the machine-wide install only prints the command', async () => {
@@ -364,19 +364,19 @@ async function start(flags, linkResult, command = 'start') {
 }
 
 const NOTHING = { dir: null, linked: [], skipped: [], hint: null };
-const LINKED = { dir: '/home/u/.local/bin', linked: ['screen-spec', 'sspec'], skipped: [], hint: null };
+const LINKED = { dir: '/home/u/.local/bin', linked: ['canonspec', 'cspec'], skipped: [], hint: null };
 const IN_PLACE = { dir: '/home/u/.local/bin', linked: [], skipped: [], hint: null };
-const HINT = { ...NOTHING, hint: "echo 'alias sspec=x' >> ~/.zshrc" };
-const SKIPPED = { ...IN_PLACE, skipped: [{ name: 'sspec', reason: '/home/u/.local/bin/sspec is another program' }] };
-const RUNNING = 'screen-spec 0.9.0 is running at http://127.0.0.1:4567/';
+const HINT = { ...NOTHING, hint: "echo 'alias cspec=x' >> ~/.zshrc" };
+const SKIPPED = { ...IN_PLACE, skipped: [{ name: 'cspec', reason: '/home/u/.local/bin/cspec is another program' }] };
+const RUNNING = 'canonspec 0.9.0 is running at http://127.0.0.1:4567/';
 
-test('init/start text: one line about sspec when links were made, none when they were in place', async () => {
+test('init/start text: one line about cspec when links were made, none when they were in place', async () => {
   for (const command of ['init', 'start']) {
     const made = await start({}, LINKED, command);
     assert.equal(made.linkCalls.length, 1);
     assert.equal(made.printed[0], RUNNING);
     assert.equal(made.printed.length, 2);
-    assert.match(made.printed[1], /"sspec" \(short for screen-spec\)/);
+    assert.match(made.printed[1], /"cspec" \(short for canonspec\)/);
     for (const result of [IN_PLACE, NOTHING]) assert.deepEqual((await start({}, result, command)).printed, [RUNNING]);
   }
 });
@@ -384,7 +384,7 @@ test('init/start text: one line about sspec when links were made, none when they
 test('the hint and the skipped names print on init only, never on start', async () => {
   assert.deepEqual((await start({}, HINT, 'init')).printed, [
     RUNNING,
-    "To type \"sspec\" anywhere, run this once, then open a new terminal: echo 'alias sspec=x' >> ~/.zshrc",
+    "To type \"cspec\" anywhere, run this once, then open a new terminal: echo 'alias cspec=x' >> ~/.zshrc",
   ]);
   assert.equal((await start({}, SKIPPED, 'init')).printed.length, 2);
   assert.deepEqual((await start({}, HINT, 'start')).printed, [RUNNING]);
@@ -401,27 +401,27 @@ test('init/start --json add "commands" and keep url and version', async () => {
   }
 });
 
-// A copy of this package laid out as the machine-wide install: <home>/.screen-spec/runtime.
+// A copy of this package laid out as the machine-wide install: <home>/.canonspec/runtime.
 function fakeRuntime() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'ss-rt-')));
   const userHome = join(root, 'home');
-  const paths = homePaths(join(userHome, '.screen-spec'));
-  const pkg = join(paths.runtime, 'node_modules', 'screen-spec');
+  const paths = homePaths(join(userHome, '.canonspec'));
+  const pkg = join(paths.runtime, 'node_modules', 'canonspec');
   for (const part of ['bin', 'lib', 'package.json']) cpSync(join(here, '..', part), join(pkg, part), { recursive: true });
   const binDir = join(paths.runtime, 'node_modules', '.bin');
   mkdirSync(binDir, { recursive: true });
-  symlinkSync('../screen-spec/bin/screen-spec.mjs', join(binDir, 'screen-spec'));
-  symlinkSync('../screen-spec/bin/screen-spec.mjs', join(binDir, 'sspec'));
+  symlinkSync('../canonspec/bin/canonspec.mjs', join(binDir, 'canonspec'));
+  symlinkSync('../canonspec/bin/canonspec.mjs', join(binDir, 'cspec'));
   const localBin = join(userHome, '.local', 'bin');
   mkdirSync(localBin, { recursive: true });
-  const env = { HOME: userHome, PATH: localBin, SCREEN_SPEC_HOME: paths.home, SHELL: '/bin/zsh' };
+  const env = { HOME: userHome, PATH: localBin, CANONSPEC_HOME: paths.home, SHELL: '/bin/zsh' };
   return { root, pkg, paths, localBin, env };
 }
 
 test('mcp from the machine-wide install prints nothing on stdout and links nothing', () => {
   const rt = fakeRuntime();
   try {
-    const r = spawnSync(process.execPath, [join(rt.pkg, 'bin', 'screen-spec.mjs'), 'mcp'], {
+    const r = spawnSync(process.execPath, [join(rt.pkg, 'bin', 'canonspec.mjs'), 'mcp'], {
       env: rt.env,
       input: '',
       encoding: 'utf8',
@@ -434,12 +434,12 @@ test('mcp from the machine-wide install prints nothing on stdout and links nothi
       process.execPath,
       ['--input-type=module', '-e', `const { linkCommands } = await import(${JSON.stringify(join(rt.pkg, 'lib', 'shortcuts.mjs'))});
 const { homePaths } = await import(${JSON.stringify(join(rt.pkg, 'lib', 'paths.mjs'))});
-console.log(JSON.stringify(linkCommands({ paths: homePaths(process.env.SCREEN_SPEC_HOME) })));`],
+console.log(JSON.stringify(linkCommands({ paths: homePaths(process.env.CANONSPEC_HOME) })));`],
       { env: rt.env, encoding: 'utf8' },
     );
     assert.equal(probe.status, 0, probe.stderr);
-    assert.deepEqual(JSON.parse(probe.stdout).linked, ['screen-spec', 'sspec']);
-    assert.deepEqual(readdirSync(rt.localBin).sort(), ['screen-spec', 'sspec']);
+    assert.deepEqual(JSON.parse(probe.stdout).linked, ['canonspec', 'cspec']);
+    assert.deepEqual(readdirSync(rt.localBin).sort(), ['canonspec', 'cspec']);
   } finally {
     rmSync(rt.root, { recursive: true, force: true });
   }
@@ -474,7 +474,7 @@ test('backup and restore are in the usage text; restore without a file is a usag
   assert.match(r.stderr, /restore <file> \[--force\]/);
   const missing = run('backup', '--out');
   assert.equal(missing.status, 1);
-  assert.match(missing.stderr, /^screen-spec: --out needs a value\n/);
+  assert.match(missing.stderr, /^canonspec: --out needs a value\n/);
 });
 
 // ---- team mode (a home with team.json) -----------------------------------------------------------
@@ -494,11 +494,11 @@ function teamHome({ proxy = 'external' } = {}) {
   return paths;
 }
 const runIn = (paths, ...args) =>
-  spawnSync(process.execPath, [bin, ...args], { env: { ...env, SCREEN_SPEC_HOME: paths.home }, encoding: 'utf8', timeout: 30_000 });
+  spawnSync(process.execPath, [bin, ...args], { env: { ...env, CANONSPEC_HOME: paths.home }, encoding: 'utf8', timeout: 30_000 });
 
 const TEAM_REFUSAL =
-  'screen-spec: This machine runs a Screen-spec team server (https://spec.example.com). ' +
-  'Manage it with: sudo systemctl status|restart|stop screen-spec-team\n';
+  'canonspec: This machine runs a Canonspec team server (https://spec.example.com). ' +
+  'Manage it with: sudo systemctl status|restart|stop canonspec-team\n';
 
 test('local-only commands refuse on a team server', () => {
   const paths = teamHome();
@@ -518,10 +518,10 @@ test('status on a team server reports the domain and the renderer', async () => 
   assert.deepEqual(json(runIn(paths, 'status', '--json')), { running: false, mode: 'team', url: 'https://spec.example.com/' });
   const down = runIn(paths, 'status');
   assert.equal(down.status, 0, down.stderr);
-  assert.equal(down.stdout, 'The team server is not running. Start it: sudo systemctl start screen-spec-team\n');
+  assert.equal(down.stdout, 'The team server is not running. Start it: sudo systemctl start canonspec-team\n');
 
   const child = spawn(process.execPath, [join(here, 'fixtures', 'fake-launcher.mjs')], {
-    env: { PATH: process.env.PATH, SCREEN_SPEC_HOME: paths.home, FAKE_VERSION: '0.9.0', FAKE_BOOT_MS: '0' },
+    env: { PATH: process.env.PATH, CANONSPEC_HOME: paths.home, FAKE_VERSION: '0.9.0', FAKE_BOOT_MS: '0' },
     stdio: 'ignore',
   });
   const exited = new Promise((resolve) => child.once('exit', resolve));
@@ -531,7 +531,7 @@ test('status on a team server reports the domain and the renderer', async () => 
     // spawnSync would block the fake launcher's answer to the health check: run the CLI async.
     const runAsync = (...args) =>
       new Promise((resolve) => {
-        const c = spawn(process.execPath, [bin, ...args], { env: { ...env, SCREEN_SPEC_HOME: paths.home } });
+        const c = spawn(process.execPath, [bin, ...args], { env: { ...env, CANONSPEC_HOME: paths.home } });
         let stdout = '';
         let stderr = '';
         c.stdout.on('data', (d) => (stdout += d));
@@ -544,7 +544,7 @@ test('status on a team server reports the domain and the renderer', async () => 
       running: true, mode: 'team', url: 'https://spec.example.com/', version: '0.9.0', renderer: 'disabled',
     });
     const text = await runAsync('status');
-    assert.equal(text.stdout, 'screen-spec 0.9.0 serves https://spec.example.com (renderer: disabled)\n');
+    assert.equal(text.stdout, 'canonspec 0.9.0 serves https://spec.example.com (renderer: disabled)\n');
   } finally {
     child.kill('SIGTERM');
     await exited;
@@ -555,7 +555,7 @@ test('logs on a team server points at the service log too', () => {
   const r = runIn(teamHome(), 'logs');
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /==> server\.log <==\n\(no log yet\)\n==> renderer\.log <==\n\(no log yet\)\n/);
-  assert.ok(r.stdout.endsWith('Service log: journalctl -u screen-spec-team\n'), r.stdout);
+  assert.ok(r.stdout.endsWith('Service log: journalctl -u canonspec-team\n'), r.stdout);
   assert.doesNotMatch(runIn(homePaths(mkdtempSync(join(tmpdir(), 'ss-loc-'))), 'logs').stdout, /journalctl/);
 });
 
@@ -563,7 +563,7 @@ test('__serve without team.json says how to set one up', () => {
   const paths = homePaths(mkdtempSync(join(tmpdir(), 'ss-serve-')));
   const r = runIn(paths, '__serve');
   assert.equal(r.status, 1);
-  assert.equal(r.stderr, `screen-spec: No team.json in ${paths.home}: run "screen-spec serve --domain <name>" first.\n`);
+  assert.equal(r.stderr, `canonspec: No team.json in ${paths.home}: run "canonspec serve --domain <name>" first.\n`);
   assert.equal(existsSync(paths.lockFile), false);
 });
 
@@ -577,7 +577,7 @@ test('serve refuses the client secret on the command line without printing it', 
     assert.equal(r.status, 1);
     assert.equal(
       r.stderr,
-      'screen-spec: Pass --github-client-secret-file <path>: the client secret is never accepted on the command line.\n',
+      'canonspec: Pass --github-client-secret-file <path>: the client secret is never accepted on the command line.\n',
     );
     assert.ok(!r.stdout.includes('s3cr3t') && !r.stderr.includes('s3cr3t'));
   }
@@ -587,7 +587,7 @@ test('serve refuses the client secret on the command line without printing it', 
 test('serve is not refused on a team server (it reconfigures one)', { skip: process.platform === 'linux' ? 'needs a machine without systemd' : false }, () => {
   const r = runIn(teamHome(), 'serve', '--domain', 'spec.example.com');
   assert.equal(r.status, 1);
-  assert.equal(r.stderr, 'screen-spec: screen-spec serve runs on a Linux server with systemd.\n');
+  assert.equal(r.stderr, 'canonspec: canonspec serve runs on a Linux server with systemd.\n');
 });
 
 test('usage lists serve', () => {
@@ -605,7 +605,7 @@ test('backup on a team server whose service is stopped says how to start it', ()
   const paths = teamHome();
   const r = runIn(paths, 'backup', '--out', paths.home);
   assert.equal(r.status, 1);
-  assert.equal(r.stderr, 'screen-spec: The team server is not running. Start it: sudo systemctl start screen-spec-team\n');
+  assert.equal(r.stderr, 'canonspec: The team server is not running. Start it: sudo systemctl start canonspec-team\n');
   // It never starts a local server in its place.
   assert.equal(existsSync(paths.stateFile), false);
 });
@@ -619,7 +619,7 @@ test('restore on a team server while the server holds the lock says how to stop 
   try {
     const r = runIn(paths, 'restore', archive);
     assert.equal(r.status, 1);
-    assert.equal(r.stderr, 'screen-spec: Stop the server first: sudo systemctl stop screen-spec-team\n');
+    assert.equal(r.stderr, 'canonspec: Stop the server first: sudo systemctl stop canonspec-team\n');
   } finally {
     lock.release();
   }

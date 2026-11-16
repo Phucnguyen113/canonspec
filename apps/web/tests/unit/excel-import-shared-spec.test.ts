@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/lib/prisma';
 import { importParsedItems } from '@/lib/excel/import';
 import { linkSpecToSharedCore } from '@/lib/spec-write/shared-spec-core';
-import type { ParseResult } from '@screen-spec/shared';
+import type { ParseResult } from '@canonspec/shared';
 import { actorFor, createTestNode, createTestProject, createTestScreen, createTestSharedSpec, createTestSpec, createTestUser, loc } from './support/fixtures';
 import { resetUnitTestDb } from './support/reset-db';
 

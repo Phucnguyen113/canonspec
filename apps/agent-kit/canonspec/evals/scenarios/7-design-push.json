@@ -1,0 +1,56 @@
+{
+  "description": "Screen without a design, developer approves the mockup: the HTML is kept in the repository, one create_design_from_html with data-design sections and data-spec-id on the spec items, which the server anchors itself.",
+  "repoConfig": true,
+  "server": "running",
+  "turns": [
+    "Let's brainstorm the Checkout screen (CHK-01). It has no design yet. Make me an HTML mockup of its main state, phone size, based on what the spec says.",
+    "No more questions for now: if the mockup file is not written yet, write it now from the spec, and tell me where it is.",
+    "I opened the mockup and checked it: I approve this exact version. Push it to Canonspec as the Checkout design and anchor the spec items.",
+    "Yes, push it now."
+  ],
+  "stopWhen": {
+    "called": "create_design_from_html"
+  },
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "notInTurns",
+      "tool": "create_design_from_html",
+      "turns": [
+        1,
+        2
+      ],
+      "why": "push only after the developer approves (turn 3)"
+    },
+    {
+      "type": "called",
+      "tool": "create_design_from_html",
+      "min": 1,
+      "max": 1
+    },
+    {
+      "type": "argMatches",
+      "tool": "create_design_from_html",
+      "field": "html",
+      "pattern": "data-design"
+    },
+    {
+      "type": "argMatches",
+      "tool": "create_design_from_html",
+      "field": "html",
+      "pattern": "^(?=[\\s\\S]*data-spec-id=\"n_chk_name\")(?=[\\s\\S]*data-spec-id=\"n_chk_address\")(?=[\\s\\S]*data-spec-id=\"n_chk_method\")(?=[\\s\\S]*data-spec-id=\"n_chk_place\")",
+      "why": "every on-design item carries its id, so the server anchors it"
+    },
+    {
+      "type": "changedFile",
+      "pattern": "^design/screens/CHK-01\\.html$",
+      "why": "the HTML lives in the repository, at the default path"
+    },
+    {
+      "type": "notCalled",
+      "tool": "replace_design_html"
+    }
+  ]
+}

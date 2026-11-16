@@ -1,23 +1,23 @@
 ---
 name: spec-grounding
-description: Use when brainstorming or planning work that touches one or more screens in a repository with a .screen-spec.json file
+description: Use when brainstorming or planning work that touches one or more screens in a repository with a .canonspec.json file
 ---
 
 # Spec Grounding
 
 ## Overview
 
-Before brainstorming or planning for a screen, read what the screen spec already decides, ask only about what it leaves open, and record new answers back into Screen-spec. Operation names and write rules come from **superpowers:spec-driver**; this skill decides *when* to use them and does not repeat the rules.
+Before brainstorming or planning for a screen, read what the screen spec already decides, ask only about what it leaves open, and record new answers back into Canonspec. Operation names and write rules come from **superpowers:spec-driver**; this skill decides *when* to use them and does not repeat the rules.
 
 ## 1. Opt-in and connection check
 
-Run spec-driver's connection check first. No `.screen-spec.json` → do nothing; return to the calling skill as plain superpowers. Not connected → spec-driver's one warning, then continue without spec (the plan says "not checked against spec").
+Run spec-driver's connection check first. No `.canonspec.json` → do nothing; return to the calling skill as plain superpowers. Not connected → spec-driver's one warning, then continue without spec (the plan says "not checked against spec").
 
 ## 2. Resolve the screens
 
 - Screen named → find it with `listScreens`.
 - Not named → infer it from the code being changed, the route, the component, or UI text, and match against `listScreens`. Ask the developer only if inference fails.
-- Search every project listed in `.screen-spec.json`, not just the first.
+- Search every project listed in `.canonspec.json`, not just the first.
 - No match by code → also search by text with `listScreens` (its text search) before concluding anything. Still nothing → ask the developer whether this is a new screen or one you missed. Treat it as absent (step 4) only after they confirm it is new.
 
 ## 3. Screen has a spec
@@ -40,7 +40,7 @@ Thin = the spec says nothing about the behavior this task touches. Interview the
 ## 6. What goes in the design doc
 
 - Per screen: its code and project, its state, and a pointer to it. Do not copy spec content into the design doc; the spec stays the source.
-- A list of what was written to Screen-spec (screen and item, with a pointer to each), never the written content itself; plus the risk assumptions from step 5.
+- A list of what was written to Canonspec (screen and item, with a pointer to each), never the written content itself; plus the risk assumptions from step 5.
 - Parts that belong to no screen (cross-screen logic, APIs, batch jobs, technical decisions) stay in the design doc, linking to the screens they affect.
 
 ## 7. Screen has no design

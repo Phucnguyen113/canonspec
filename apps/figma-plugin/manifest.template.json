@@ -1,6 +1,6 @@
 {
-  "name": "Screen-spec",
-  "id": "x-frame-spec-sync-dev",
+  "name": "Canonspec",
+  "id": "canonspec-sync-dev",
   "api": "1.0.0",
   "main": "code.js",
   "ui": "ui.html",
@@ -10,7 +10,7 @@
   "networkAccess": {
     "allowedDomains": [],
     "devAllowedDomains": ["http://localhost:3000"],
-    "reasoning": "Sends the selected frames to your team's X-Frame-Spec server."
+    "reasoning": "Sends the selected frames to your team's Canonspec server."
   },
   "menu": [
     { "name": "Sync frames", "command": "sync" },

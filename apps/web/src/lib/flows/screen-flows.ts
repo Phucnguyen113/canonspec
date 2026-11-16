@@ -1,6 +1,6 @@
 import 'server-only';
 import { prisma } from '@/lib/prisma';
-import { flowPosition, type FlowPosition, type LocMap } from '@screen-spec/shared';
+import { flowPosition, type FlowPosition, type LocMap } from '@canonspec/shared';
 
 export interface ScreenFlowStep {
   id: string;

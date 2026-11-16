@@ -1,5 +1,5 @@
 {
-  "name": "@screen-spec/agent-kit",
+  "name": "@canonspec/agent-kit",
   "private": true,
   "version": "7.0.2",
   "description": "Superpowers skills and runtime bootstrap for coding agents",
@@ -22,6 +22,6 @@
     ]
   },
   "scripts": {
-    "test": "node --test \"screen-spec/tests/**/*.test.mjs\""
+    "test": "node --test \"canonspec/tests/**/*.test.mjs\""
   }
 }

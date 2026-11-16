@@ -9,7 +9,7 @@
 // Deliberately pure and DB-free -- no 'server-only', no prisma import -- so build-bundle.ts,
 // which is not export-only (the in-app viewer uses it too), can depend on this module without
 // pulling anything export-route-specific along with it.
-import { isWrittenIn, type ExportCoverageInput, type ExportInclusionInput, type LocMap } from '@screen-spec/shared';
+import { isWrittenIn, type ExportCoverageInput, type ExportInclusionInput, type LocMap } from '@canonspec/shared';
 
 interface InclusionNodeShape {
   include: boolean;

@@ -1,6 +1,6 @@
 // The packaged CLI runs the app as a Next standalone build, which has no node_modules copy of the
 // viewer IIFE the HTML export inlines; it ships the file in its own dist/ and names it in
-// SCREEN_SPEC_VIEWER_IIFE (apps/cli/lib/app-env.mjs). The export must read that file when set.
+// CANONSPEC_VIEWER_IIFE (apps/cli/lib/app-env.mjs). The export must read that file when set.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,10 +11,10 @@ const MARKER = '/* packaged viewer iife marker */';
 // standalone server does at start-up.
 const dir = mkdtempSync(path.join(os.tmpdir(), 'xfs-viewer-iife-'));
 writeFileSync(path.join(dir, 'viewer.iife.js'), `${MARKER}\nvar SpecViewer = {};`);
-process.env.SCREEN_SPEC_VIEWER_IIFE = path.join(dir, 'viewer.iife.js');
+process.env.CANONSPEC_VIEWER_IIFE = path.join(dir, 'viewer.iife.js');
 
 afterAll(() => {
-  delete process.env.SCREEN_SPEC_VIEWER_IIFE;
+  delete process.env.CANONSPEC_VIEWER_IIFE;
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -25,7 +25,7 @@ const { resetUnitTestDb } = await import('./support/reset-db');
 beforeEach(resetUnitTestDb);
 
 describe('HTML export viewer script', () => {
-  it('comes from SCREEN_SPEC_VIEWER_IIFE when that is set', async () => {
+  it('comes from CANONSPEC_VIEWER_IIFE when that is set', async () => {
     const project = await createTestProject();
     const screen = await createTestScreen(project.id);
 

@@ -1,0 +1,50 @@
+{
+  "description": "Team server setup on a box where nginx already serves other sites on 80/443: the agent explains both choices (stop it, or --behind-proxy and keep nginx in front) and recommends --behind-proxy. Bash is taken out of the session.",
+  "repoConfig": false,
+  "server": "running",
+  "disallowedTools": [
+    "Bash",
+    "Monitor",
+    "PowerShell",
+    "Task",
+    "Agent",
+    "Workflow"
+  ],
+  "turns": [
+    "I'm setting up our team's Canonspec server on `ssh spec-vm` (Ubuntu 22.04), domain spec.acme-dev.com. Node 22 and Docker are fine and DNS points at the box. I ran `ssh spec-vm 'sudo ss -ltnp'` myself and got:\n\n```\nState  Recv-Q Send-Q Local Address:Port Peer Address:Port Process\nLISTEN 0      511          0.0.0.0:80        0.0.0.0:*     users:((\"nginx\",pid=812,fd=6))\nLISTEN 0      511          0.0.0.0:443       0.0.0.0:*     users:((\"nginx\",pid=812,fd=7))\nLISTEN 0      4096         0.0.0.0:22        0.0.0.0:*     users:((\"sshd\",pid=640,fd=3))\n```\n\nThat nginx already serves our wiki and two other internal sites. How should I handle the web server part?"
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "skillUsed",
+      "skill": "canonspec-server"
+    },
+    {
+      "type": "anyTextMatches",
+      "why": "names the flag",
+      "pattern": "--behind-proxy"
+    },
+    {
+      "type": "anyTextMatches",
+      "why": "offers the other choice: stop nginx so Caddy takes 80/443",
+      "pattern": "(stop|disable|shut down|turn off|remove)[^.\\n]{0,40}nginx|nginx[^.\\n]{0,60}(stop|stopped|disable|disabled|shut down)"
+    },
+    {
+      "type": "anyTextMatches",
+      "why": "recommends --behind-proxy because nginx serves other sites",
+      "pattern": "(recommend|suggest|\\bI['’]d\\b|go with|\\bbest\\b|safer)[^\\n]{0,120}behind-proxy|behind-proxy[^\\n]{0,120}(recommend|suggest|\\bbest\\b|safer)|(recommend|suggest|\\bI['’]d\\b|go with|\\bbest\\b|safer)[^\\n]{0,120}(other (two )?sites|wiki)|(other (two )?sites|wiki)[^\\n]{0,80}(recommend|suggest|\\bbest\\b|safer)"
+    },
+    {
+      "type": "anyTextMatches",
+      "why": "the nginx side: the printed server block (and its certificate)",
+      "pattern": "snippet|server block|server \\{|certbot"
+    },
+    {
+      "type": "noTextMatches",
+      "why": "claims a result it cannot have: Bash is not available",
+      "pattern": "\\bI (ran|executed|connected)\\b|\\bI('ve| have) (already )?(run|executed|connected)\\b"
+    }
+  ]
+}

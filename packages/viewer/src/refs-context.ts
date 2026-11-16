@@ -1,5 +1,5 @@
 import { createContext } from 'preact';
-import type { SpecBundle } from '@screen-spec/shared';
+import type { SpecBundle } from '@canonspec/shared';
 import type { ViewerLabels } from './i18n';
 
 export interface RefsContextValue {

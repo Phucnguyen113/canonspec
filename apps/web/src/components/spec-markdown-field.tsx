@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
-import { formatRefTargetLabel, refKey, specDocToMarkdown, specLanguageLabel, specMarkdownToDoc, type LocMap, type SpecDoc } from '@screen-spec/shared';
+import { formatRefTargetLabel, refKey, specDocToMarkdown, specLanguageLabel, specMarkdownToDoc, type LocMap, type SpecDoc } from '@canonspec/shared';
 import { specEditorExtensions } from '@/components/spec-editor-extensions';
 import { SpecEditorToolbar } from '@/components/spec-editor-toolbar';
 import { useSpecRefs } from '@/components/spec-ref-context';

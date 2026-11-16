@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { computeFrameHashes } from '@screen-spec/shared/frame-hash';
+import { computeFrameHashes } from '@canonspec/shared/frame-hash';
 import { hashFrame } from '../src/check';
 import { buildFrameTree, type SourceNode } from '../src/tree';
 

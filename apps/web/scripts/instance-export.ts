@@ -1,5 +1,5 @@
 // Instance backup (2026-10-08-instance-backup-restore-design): writes one
-// screenspec-backup-YYYYMMDD-HHmmss.tar.gz holding every database table (backup format 2) and
+// canonspec-backup-YYYYMMDD-HHmmss.tar.gz holding every database table (backup format 2) and
 // every design image.
 //
 // Usage (from the repo root, with apps/web/.env in place):

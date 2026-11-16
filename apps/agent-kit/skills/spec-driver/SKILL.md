@@ -1,13 +1,13 @@
 ---
 name: spec-driver
-description: Use when a screen-spec skill needs to read or write spec data, or before calling any Screen-spec MCP tool
+description: Use when a canonspec skill needs to read or write spec data, or before calling any Canonspec MCP tool
 ---
 
 # Spec Driver
 
 ## Overview
 
-Screen-spec skills (spec-grounding, spec-authoring, spec-drift-guard, spec-audit, spec-design, screen-spec-setup) talk about **operations**, never raw tools. This skill is the one place that maps each operation to the backend. v1 has one driver: the Screen-spec MCP server (entry `spec-tool`), configured by `.screen-spec.json` at the repository root:
+Canonspec skills (spec-grounding, spec-authoring, spec-drift-guard, spec-audit, spec-design, canonspec-setup) talk about **operations**, never raw tools. This skill is the one place that maps each operation to the backend. v1 has one driver: the Canonspec MCP server (entry `spec-tool`), configured by `.canonspec.json` at the repository root:
 
 ```json
 { "version": 1, "server": "<url>", "keyEnv": "SPEC_TOOL_KEY", "projects": ["<id>", "..."] }
@@ -19,21 +19,21 @@ On a developer's own machine (local mode) the file reads:
 { "version": 1, "mode": "local", "projects": ["<id>", "..."] }
 ```
 
-`"mode": "local"` means `spec-tool` is the `screen-spec` command on this machine (`screen-spec mcp`, over stdio), which starts the local Screen-spec server on demand. There is no server URL, no key and no key env var. The file is not committed; it is listed in `.git/info/exclude`.
+`"mode": "local"` means `spec-tool` is the `canonspec` command on this machine (`canonspec mcp`, over stdio), which starts the local Canonspec server on demand. There is no server URL, no key and no key env var. The file is not committed; it is listed in `.git/info/exclude`.
 
 An optional `designDir` (a path relative to the repository root) is where spec-design keeps the screens' HTML designs; without it, `design/screens`.
 
-No `.screen-spec.json` → no automatic spec steps: no grounding, drift gate or audit; work exactly as plain superpowers. If the user asks directly to use the spec tools anyway (and `spec-tool` is connected), do what they ask under the write rules below.
+No `.canonspec.json` → no automatic spec steps: no grounding, drift gate or audit; work exactly as plain superpowers. If the user asks directly to use the spec tools anyway (and `spec-tool` is connected), do what they ask under the write rules below.
 
 ## Connection check (once per session)
 
-Connected = `.screen-spec.json` is readable **and** the `spec-tool` tools are present **and** the first MCP call succeeds. That is enough; you do not need to look at the env var. In local mode there is none, and the first call may take a few seconds while the server starts.
+Connected = `.canonspec.json` is readable **and** the `spec-tool` tools are present **and** the first MCP call succeeds. That is enough; you do not need to look at the env var. In local mode there is none, and the first call may take a few seconds while the server starts.
 
 If you do check the env var named by `keyEnv`, check only whether it is set, never its value: `[ -n "${SPEC_TOOL_KEY:-}" ] && echo set || echo unset` (with the configured name). Never echo, print or log the key, and never dump the environment (`env`, `printenv`, `set`, `export -p`) where it would show.
 
-Otherwise warn once per session — "screen-spec not reachable — working without spec; plans will note 'not checked against spec'" — then skip every spec operation for the rest of the session (no retries). Never block work on the spec server. Never write a key value into any file.
+Otherwise warn once per session — "canonspec not reachable — working without spec; plans will note 'not checked against spec'" — then skip every spec operation for the rest of the session (no retries). Never block work on the spec server. Never write a key value into any file.
 
-In local mode, the fix to suggest is `screen-spec status` and `screen-spec logs` (full path `~/.screen-spec/runtime/node_modules/.bin/screen-spec`), which show whether the server runs and why it did not start. Do not suggest checking a URL or a key; local mode has neither.
+In local mode, the fix to suggest is `canonspec status` and `canonspec logs` (full path `~/.canonspec/runtime/node_modules/.bin/canonspec`), which show whether the server runs and why it did not start. Do not suggest checking a URL or a key; local mode has neither.
 
 Exception: content the developer already confirmed is waiting to be written (they approved a read-back, in this session or an earlier one) → do not just skip it. Say the server is not reachable and what is waiting, then follow "Failures mid-session" steps 3 and 4.
 
@@ -43,7 +43,7 @@ The connection check passed but a later call fails (internal error, timeout, tra
 
 1. A write that fails may still have landed. Re-read (`readScreenSpec` or `listScreens`) before calling again; never retry a write blindly.
 2. Retry a read or a re-checked write once. Still failing → stop the spec work and tell the developer which operations fail and what is waiting to be written (screen and items, not the content).
-3. Offer three choices, labelled (a), (b), (c) exactly as here, and wait: (a) wait while they fix the server, then retry; (b) carry on with the content they already confirmed kept in a local pending file, to write to Screen-spec once it is back; (c) stop. Never pick (b) yourself: the spec must not quietly move into a local file.
+3. Offer three choices, labelled (a), (b), (c) exactly as here, and wait: (a) wait while they fix the server, then retry; (b) carry on with the content they already confirmed kept in a local pending file, to write to Canonspec once it is back; (c) stop. Never pick (b) yourself: the spec must not quietly move into a local file.
 4. On (b): name the file (outside committed docs unless they ask), treat it as unwritten spec, retry the writes when the server responds, and list every pending write in each handoff until it lands. Code built from pending content is "not checked against spec".
 
 ## Feature detection (once per session)

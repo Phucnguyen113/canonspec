@@ -3,13 +3,13 @@ import { readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { SpecBundle } from '@screen-spec/shared';
+import type { SpecBundle } from '@canonspec/shared';
 import { renderExportHtml } from '../render-html';
 
 // Same cwd-relative lookup as build-html.ts's VIEWER_IIFE_PATH (kept independent rather than
 // imported, since importing from build-html.ts would drag in its @/lib/prisma dependency
 // chain -- this test must run without a live Postgres instance).
-const VIEWER_IIFE_PATH = path.join(process.cwd(), 'node_modules', '@screen-spec', 'viewer', 'dist', 'viewer.iife.js');
+const VIEWER_IIFE_PATH = path.join(process.cwd(), 'node_modules', '@canonspec', 'viewer', 'dist', 'viewer.iife.js');
 
 // 1x1 transparent PNG -- a real dataURI so the exported page has an actual image to paint,
 // without needing a design screenshot from disk (buildExportHtml's DB-backed half is

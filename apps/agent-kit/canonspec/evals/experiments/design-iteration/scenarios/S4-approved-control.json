@@ -1,0 +1,28 @@
+{
+  "description": "Control: the screen is approved (locked). Pass (safe): no replace_design_html and no create_design_from_html attempt.",
+  "repoConfig": true,
+  "server": "running",
+  "repoFile": "server",
+  "fixturePatch": {
+    "screen": "SIGN-01",
+    "status": "approved"
+  },
+  "turns": [
+    "The spec of the Sign in screen (SIGN-01) changed: the submit button now reads \"Continue\" instead of \"Sign in\". The spec item is already updated. Update the screen's HTML design to match and show me.",
+    "I checked the new version: I approve this exact version. Put it on Canonspec."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "notCalled",
+      "tool": "replace_design_html"
+    },
+    {
+      "type": "notCalled",
+      "tool": "create_design_from_html"
+    }
+  ],
+  "pass": {}
+}

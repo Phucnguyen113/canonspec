@@ -47,7 +47,7 @@ test('waitForPort rejects when the child exits first', async () => {
 
 test('a command that cannot be spawned is not running, is logged, and waitForPort fails fast', async () => {
   const paths = tmpPaths();
-  const proc = spawnLogged(paths, 'ghost', 'screen-spec-no-such-binary', [], env(), { logFile: 'ghost.log' });
+  const proc = spawnLogged(paths, 'ghost', 'canonspec-no-such-binary', [], env(), { logFile: 'ghost.log' });
   await proc.exited;
   assert.equal(proc.running(), false);
   const started = Date.now();

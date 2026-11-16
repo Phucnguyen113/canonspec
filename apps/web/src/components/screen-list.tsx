@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { specLanguageLabel, type ScreenCompletenessCounts } from '@screen-spec/shared';
+import { specLanguageLabel, type ScreenCompletenessCounts } from '@canonspec/shared';
 import { Link, useRouter } from '@/i18n/navigation';
 import { screenRowLinks } from '@/lib/screen-links';
 import {

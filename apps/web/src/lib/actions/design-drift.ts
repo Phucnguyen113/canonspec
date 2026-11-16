@@ -5,7 +5,7 @@
 // packages/shared/diff-snapshot.ts, and persists only the resulting counts -- never touches
 // Node/Design/FigmaCandidate. Reconciliation/apply is out of scope for this round; see
 // plan.md's Out of Scope.
-import type { DriftReport, DriftSummary } from '@screen-spec/shared';
+import type { DriftReport, DriftSummary } from '@canonspec/shared';
 import { resolveScreenFrame } from '@/lib/figma/client';
 import { decryptFigmaToken } from '@/lib/figma/token';
 import { authorize } from '@/lib/project-access';
@@ -13,7 +13,7 @@ import { previewResync } from '@/lib/design-ingest';
 import { prisma } from '@/lib/prisma';
 import { withUsage } from '@/lib/usage/with-usage';
 
-export type { DriftSummary } from '@screen-spec/shared';
+export type { DriftSummary } from '@canonspec/shared';
 
 export type DriftCheckResult =
   | { status: 'ok'; report: DriftReport; summary: DriftSummary; checkedAt: string }

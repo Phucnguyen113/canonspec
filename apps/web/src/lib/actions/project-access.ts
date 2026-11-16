@@ -7,7 +7,7 @@
 // each see the other still holding the role and both succeed (same race as last-admin protection
 // in admin-users.ts, closed the same way: lock a shared row, not the target row).
 import { revalidatePath } from 'next/cache';
-import { normalizeGrantRoles, normalizeTeamGrantRoles, type GrantableRole, type TeamGrantableRole } from '@screen-spec/shared';
+import { normalizeGrantRoles, normalizeTeamGrantRoles, type GrantableRole, type TeamGrantableRole } from '@canonspec/shared';
 import { lockActiveUser } from '@/lib/org-users-core';
 import { prisma, type PrismaTx } from '@/lib/prisma';
 import { ACCESS_ERROR } from '@/lib/project-access-errors';

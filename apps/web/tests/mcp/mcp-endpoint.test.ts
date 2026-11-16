@@ -1,6 +1,6 @@
 // Integration tests for the MCP endpoint (2026-08-27-spec-mcp-agent-access, phase 3), run via
 // `pnpm test:mcp` (needs Docker Postgres up -- see fixtures.ts for the dedicated
-// `screenspec_test` database this suite migrates/seeds/truncates). Serial execution
+// `canonspec_test` database this suite migrates/seeds/truncates). Serial execution
 // (playwright.mcp.config.ts: fullyParallel: false, workers: 1) -- tests share one seeded
 // fixture graph and run in file order, which the read-only sweep at the end depends on.
 //
@@ -41,6 +41,10 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   await client.close();
+});
+
+test('initialize names the server canonspec', async () => {
+  expect(client.getServerVersion()?.name).toBe('canonspec');
 });
 
 // ---- Negative paths: auth (raw fetch -- no conformant client emits these) -----------------

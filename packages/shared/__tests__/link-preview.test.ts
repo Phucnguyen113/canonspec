@@ -44,7 +44,7 @@ describe('matchScreenLink', () => {
     '/vi/projects/p1/screens/s1',
     '/vi/projects/p1/screens/s1/view/extra',
     '/ko/projects/p1/screens/s1/view', // not a UI locale
-    '/screen-spec/vi/projects/p1/screens/s1/view', // basePath must already be stripped
+    '/canonspec/vi/projects/p1/screens/s1/view', // basePath must already be stripped
     '/vi/projects/p1/screens/%E0%A4%A/view', // malformed escape
   ])('ignores %s', (pathname) => {
     expect(matchScreenLink(pathname, LOCALES)).toBeNull();

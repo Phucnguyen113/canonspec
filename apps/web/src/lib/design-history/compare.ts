@@ -2,7 +2,7 @@
 // default), put in order — a `from` newer than `to` is swapped and says so, so added / removed
 // never come out backwards — then diffed and mapped to spec items.
 import 'server-only';
-import { diffDesignRevisions, type DesignChange, type DesignChangeKind } from '@screen-spec/shared';
+import { diffDesignRevisions, type DesignChange, type DesignChangeKind } from '@canonspec/shared';
 import { mapChangesToItems } from './since-approval';
 import { orderRevisionPair, resolveRevisionPair } from './mcp-read';
 

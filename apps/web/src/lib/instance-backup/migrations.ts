@@ -27,7 +27,7 @@ async function readMigration(migrationsDir: string, name: string): Promise<Buffe
   const sql = plain ? await fs.readFile(path.join(migrationsDir, name, 'migration.sql')).catch(() => null) : null;
   if (!sql) {
     throw new BackupError(
-      `Migration ${JSON.stringify(name)} is not in ${migrationsDir}: this code does not have it. Update to the Screen-Spec release that made the backup (or newer), then retry.`,
+      `Migration ${JSON.stringify(name)} is not in ${migrationsDir}: this code does not have it. Update to the Canonspec release that made the backup (or newer), then retry.`,
     );
   }
   return sql;

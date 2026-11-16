@@ -1,15 +1,15 @@
 # Agent Access (MCP)
 
-The Screen Spec Tool exposes spec data, design images, and (as of 2026-08-27) write tools via a Streamable HTTP MCP (Model Context Protocol) endpoint. This allows coding agents running in Claude Code, Codex CLI, OpenCode, and other MCP-capable tools to read specs, implement features from them, and author spec content back into the app programmatically.
+Canonspec exposes spec data, design images, and (as of 2026-08-27) write tools via a Streamable HTTP MCP (Model Context Protocol) endpoint. This allows coding agents running in Claude Code, Codex CLI, OpenCode, and other MCP-capable tools to read specs, implement features from them, and author spec content back into the app programmatically.
 
 ## API Keys & Security
 
 ### Creating an API Key
 
 1. **Sign in** to the app at `http://localhost:3000` (or your deployment URL — e.g.
-   `https://<domain>/screen-spec` for a subpath deployment; see `docs/deployment.md`. The
+   `https://<domain>/canonspec` for a subpath deployment; see `docs/deployment.md`. The
    examples below use the local/root-path form — under a subpath, insert it before `/api/mcp`,
-   e.g. `https://<domain>/screen-spec/api/mcp`.)
+   e.g. `https://<domain>/canonspec/api/mcp`.)
 2. Go to **Settings** → **API Keys**
 3. Click **Create Key** and give it a name (e.g. "Claude Code - Local Dev")
 4. The plaintext key appears **once** with a copy button and a warning: **"You won't see this key again. Copy it now."**
@@ -912,7 +912,7 @@ Claude should automatically invoke the `list_projects` tool and display the resu
 
 ## Agent kit
 
-Instead of wiring prompts by hand, you can install the Screen-spec agent kit (superpowers-based skills for Claude Code, Codex and OpenCode). It reads the same MCP tools described here. Install and setup instructions: [`apps/agent-kit/screen-spec/README.md`](../apps/agent-kit/screen-spec/README.md).
+Instead of wiring prompts by hand, you can install the Canonspec agent kit (superpowers-based skills for Claude Code, Codex and OpenCode). It reads the same MCP tools described here. Install and setup instructions: [`apps/agent-kit/canonspec/README.md`](../apps/agent-kit/canonspec/README.md).
 
 ## Next Steps
 

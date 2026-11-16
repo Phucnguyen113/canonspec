@@ -4,7 +4,7 @@
 // message, and a missing role reads `forbidden: …` like the old global role gate did.
 import 'server-only';
 import type { CallToolResult } from '@modelcontextprotocol/server';
-import type { ProjectRole } from '@screen-spec/shared';
+import type { ProjectRole } from '@canonspec/shared';
 import { ForbiddenError, type SessionUser } from '@/lib/auth-guard';
 import { authorizeFor, ProjectNotFoundError, type AccessTarget, type ProjectAccess } from '@/lib/project-access';
 import { NOT_FOUND_ERROR } from '@/lib/spec-write/errors';

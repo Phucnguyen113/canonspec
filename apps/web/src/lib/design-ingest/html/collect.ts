@@ -1,6 +1,6 @@
 // The in-page half of an HTML render: checks that the live page still has the sections the file
 // declares, then walks one [data-design] section (or the whole page) and returns its elements as
-// HtmlRawElement[] for extractHtmlCandidates (@screen-spec/shared).
+// HtmlRawElement[] for extractHtmlCandidates (@canonspec/shared).
 //
 // COLLECTOR_SOURCE is plain JavaScript in a string, never a function's toString(): build tools
 // rewrite functions (esbuild's keepNames adds __name() calls, minifiers rename), and source that
@@ -8,7 +8,7 @@
 // isolated world, which has its own JS globals and DOM wrappers: page scripts cannot patch
 // getBoundingClientRect, String.prototype.slice or anything else it calls. What it returns is
 // still validated in Node (raw-schema.ts), as the spec requires.
-import type { HtmlRawElement, HtmlRect } from '@screen-spec/shared';
+import type { HtmlRawElement, HtmlRect } from '@canonspec/shared';
 
 export interface CollectInput {
   /** Position among the page's [data-design] elements in document order; null = whole page. */

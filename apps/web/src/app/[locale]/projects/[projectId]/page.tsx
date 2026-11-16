@@ -3,7 +3,7 @@ import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { Link } from '@/i18n/navigation';
 import { requireProjectPage } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';
-import { screenCompleteness, translationCoverage, type LocMap } from '@screen-spec/shared';
+import { screenCompleteness, translationCoverage, type LocMap } from '@canonspec/shared';
 import { findDuplicateSpecs } from '@/lib/shared-spec/find-duplicates';
 import { ProgressBar, ScreenList } from '@/components/screen-list';
 import type { ScreenListRow } from '@/lib/screen-list-filter';

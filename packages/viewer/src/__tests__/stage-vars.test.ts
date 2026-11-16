@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SpecDesign } from '@screen-spec/shared';
+import type { SpecDesign } from '@canonspec/shared';
 import { stageVars } from '../stage-vars';
 
 function design(width: number, height: number): SpecDesign {

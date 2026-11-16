@@ -8,7 +8,7 @@
 import 'server-only';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { ITEM_TYPES } from '@screen-spec/shared';
+import { ITEM_TYPES } from '@canonspec/shared';
 import type { SessionUser } from '@/lib/auth-guard';
 import { IngestError } from '@/lib/design-ingest/errors';
 import { logHtmlRejection } from '@/lib/design-ingest/html/audit';

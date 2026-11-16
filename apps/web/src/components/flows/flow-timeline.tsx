@@ -1,4 +1,4 @@
-import { resolveForAuthoring, stripMarkdown, type LocMap } from '@screen-spec/shared';
+import { resolveForAuthoring, stripMarkdown, type LocMap } from '@canonspec/shared';
 import { Link } from '@/i18n/navigation';
 import { SpecMarkdownField } from '@/components/spec-markdown-field';
 import { formatMessage } from '@/lib/format-message';

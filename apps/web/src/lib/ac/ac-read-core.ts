@@ -3,7 +3,7 @@
 // Nodes (uncoveredRules enforces scope/include).
 import 'server-only';
 import { prisma } from '@/lib/prisma';
-import { acCode, itemCodeLabel, stripRefMarkdown, uncoveredRules, type LocMap } from '@screen-spec/shared';
+import { acCode, itemCodeLabel, stripRefMarkdown, uncoveredRules, type LocMap } from '@canonspec/shared';
 import { toDTO, withTargets, type AcDTO } from './ac-write-core';
 
 type RuleRef = { id: string; code: string; name: LocMap };

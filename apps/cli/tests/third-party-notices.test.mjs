@@ -49,7 +49,7 @@ test('lists each traced package once, with its licence text from the copy or the
     ],
   );
   const text = formatNotices(notices);
-  assert.match(text, /^Third-party software in the screen-spec package/);
+  assert.match(text, /^Third-party software in the canonspec package/);
   assert.match(text, /\nreact 19\.2\.4\nLicense: MIT\n\nMIT react text\n/);
   assert.match(text, /\nxtend 4\.0\.2\nLicense: MIT\n\n\(no licence text in the package\)\n/);
 });

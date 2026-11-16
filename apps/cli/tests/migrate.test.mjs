@@ -49,7 +49,7 @@ test('refuses a database with a migration this package lacks', async () => {
   }
   await assert.rejects(migrate(server.databaseUrl, REPO_MIGRATIONS), (e) => {
     assert.ok(e instanceof NewerDatabaseError);
-    assert.equal(e.message, 'This data was created by a newer screen-spec. Run: screen-spec upgrade');
+    assert.equal(e.message, 'This data was created by a newer canonspec. Run: canonspec upgrade');
     return true;
   });
 });

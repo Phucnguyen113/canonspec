@@ -1,4 +1,4 @@
-import type { BBoxPercent, SpecNode } from '@screen-spec/shared';
+import type { BBoxPercent, SpecNode } from '@canonspec/shared';
 import type { FocusTagPlacement, StagePx } from './focus-rect';
 import { toClipPathInset, toPixelRect } from './scale';
 

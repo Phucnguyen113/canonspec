@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SpecBundle, SpecBundleRefTarget } from '@screen-spec/shared';
+import type { SpecBundle, SpecBundleRefTarget } from '@canonspec/shared';
 import { fitCount, stripToggleState, rulesInView, stripOverflow } from '../rule-strip';
 
 const tgt = (isRule: boolean): SpecBundleRefTarget => ({ kind: 'node', label: {}, broken: false, exported: true, ...(isRule ? { isRule: true } : {}) });

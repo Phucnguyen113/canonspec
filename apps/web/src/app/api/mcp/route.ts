@@ -114,7 +114,7 @@ async function handle(request: Request): Promise<Response> {
       registerMcpTools(server, actor);
       registerMcpPrompts(server, actor);
     },
-    { serverInfo: { name: 'x-frame-spec-agent-access', version: '1.3.0' }, instructions: MCP_SERVER_INSTRUCTIONS },
+    { serverInfo: { name: 'canonspec', version: '1.3.0' }, instructions: MCP_SERVER_INSTRUCTIONS },
   );
 
   return mcpHandler(request);

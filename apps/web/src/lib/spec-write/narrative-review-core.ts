@@ -11,7 +11,7 @@ import {
   type LocMap,
   type ReviewAction,
   type SubmitVerdict,
-} from '@screen-spec/shared';
+} from '@canonspec/shared';
 import type { ReviewEventDTO } from '@/lib/review-dto';
 import type { ActionResult } from './action-result';
 import { classifySpecWriteError } from './errors';

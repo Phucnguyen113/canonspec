@@ -1,14 +1,14 @@
-# Screen-spec (Figma plugin)
+# Canonspec (Figma plugin)
 
-Push Figma frames into X-Frame-Spec and keep them up to date, from inside Figma. Design:
+Push Figma frames into Canonspec and keep them up to date, from inside Figma. Design:
 `docs/superpowers/specs/2026-10-02-figma-plugin-sync-design.md`.
 
 ## Build
 
 ```bash
-pnpm --filter @screen-spec/figma-plugin build                       # talks to http://localhost:3000
-FIGMA_PLUGIN_SERVER_URL=https://<domain>/screen-spec pnpm --filter @screen-spec/figma-plugin build
-pnpm --filter @screen-spec/figma-plugin watch                       # rebuild on change
+pnpm --filter @canonspec/figma-plugin build                       # talks to http://localhost:3000
+FIGMA_PLUGIN_SERVER_URL=https://<domain>/canonspec pnpm --filter @canonspec/figma-plugin build
+pnpm --filter @canonspec/figma-plugin watch                       # rebuild on change
 ```
 
 Output: `dist/manifest.json`, `dist/code.js`, `dist/ui.html`, and `dist/version.json`.
@@ -19,7 +19,7 @@ The build prints and records `<version> (<buildId>)`, e.g. `1.0.0 (da3b1f40)`:
 
 - `version` is `package.json`'s, bumped by hand for people to read.
 - `buildId` is a hash of the built files (`scripts/build-info.mjs`), so it changes with every code
-  change, a change in `@screen-spec/shared`, or a different `FIGMA_PLUGIN_SERVER_URL`, even when
+  change, a change in `@canonspec/shared`, or a different `FIGMA_PLUGIN_SERVER_URL`, even when
   nobody bumps `version`. Same inputs give the same id.
 
 `dist/version.json` holds both plus `builtAt`. The app reads it on every request, so a rebuild on
@@ -37,10 +37,10 @@ the server shows up without restarting the app:
 The plugin uploads a frame's PNG (scale 2) and layer tree in one request: 5-15 MB for a long page.
 The app caps the PNG at 25 MB and refuses any request over 30 MB (Content-Length) with 413 before
 reading the body. nginx's default `client_max_body_size` is 1 MB, so add a more specific location
-**above** `location /screen-spec/` on the server:
+**above** `location /canonspec/` on the server:
 
 ```nginx
-location /screen-spec/api/plugin/ {
+location /canonspec/api/plugin/ {
     client_max_body_size 30m;
     proxy_pass http://127.0.0.1:3001;
     proxy_http_version 1.1;
@@ -56,7 +56,7 @@ this block uploads fail with `413 Request Entity Too Large` from nginx. Then bui
 production URL (base path included). Users then download it from *Settings → API keys*:
 
 ```bash
-FIGMA_PLUGIN_SERVER_URL=https://<domain>/screen-spec pnpm --filter @screen-spec/figma-plugin build
+FIGMA_PLUGIN_SERVER_URL=https://<domain>/canonspec pnpm --filter @canonspec/figma-plugin build
 ```
 
 ## Install (development plugin, desktop app only)
@@ -65,7 +65,7 @@ FIGMA_PLUGIN_SERVER_URL=https://<domain>/screen-spec pnpm --filter @screen-spec/
 2. *Plugins → Development → Import plugin from manifest…* and pick `manifest.json`: the unzipped
    download from *Settings → API keys*, or `apps/figma-plugin/dist/manifest.json` in a checkout.
    To update, replace the files in the same folder; Figma loads them the next time the plugin runs.
-3. Run *Plugins → Development → Screen-spec → Sync frames*.
+3. Run *Plugins → Development → Canonspec → Sync frames*.
 
 The plugin has a second menu command, *Dev: snapshot node ids*, see below.
 
@@ -76,7 +76,7 @@ organization plugin (Figma: *Publish → Private to organization*); Figma docume
 ## First run
 
 1. In the app, *Settings → API keys*, create a key.
-2. In the plugin, enter the server URL (base path included, e.g. `https://<domain>/screen-spec`)
+2. In the plugin, enter the server URL (base path included, e.g. `https://<domain>/canonspec`)
    and the key. Both are stored on this machine only (`figma.clientStorage`).
 3. Pick the project. The plugin remembers it per Figma file.
 
@@ -93,7 +93,7 @@ organization plugin (Figma: *Publish → Private to organization*); Figma docume
 
 ## Dev: node-id measurement
 
-*Plugins → Development → Screen-spec → Dev: snapshot node ids* is a measurement tool, not
+*Plugins → Development → Canonspec → Dev: snapshot node ids* is a measurement tool, not
 part of normal use. Select a frame and run it once for a baseline, change the frame, run it again:
 the plugin reports which node ids were kept, moved, renamed, added or removed. The full procedure
 is Task 10 Step 7 in `docs/superpowers/plans/2026-10-02-figma-plugin-sync.md`.

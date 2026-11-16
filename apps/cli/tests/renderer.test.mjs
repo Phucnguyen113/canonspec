@@ -53,13 +53,13 @@ test('an already installed browser is ready without installing', async () => {
   assert.equal(status(paths), 'ready');
 });
 
-test('SCREEN_SPEC_SKIP_BROWSER writes failed and installs nothing', async () => {
+test('CANONSPEC_SKIP_BROWSER writes failed and installs nothing', async () => {
   const paths = tmpPaths();
   let installed = false;
   const install = async () => {
     installed = true;
   };
-  const env = { SCREEN_SPEC_SKIP_BROWSER: '1' };
+  const env = { CANONSPEC_SKIP_BROWSER: '1' };
   assert.equal(await ensureChromium(paths, { install, env }), 'failed');
   assert.equal(installed, false);
   assert.equal(status(paths), 'failed');

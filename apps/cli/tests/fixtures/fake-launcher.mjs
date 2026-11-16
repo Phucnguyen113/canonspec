@@ -1,4 +1,4 @@
-// Stands in for `screen-spec __launcher` in the bridge tests. It takes the real launcher lock and
+// Stands in for `canonspec __launcher` in the bridge tests. It takes the real launcher lock and
 // follows the server.json contract (pid at lock time, port only once serving), then serves health
 // and a scripted /api/mcp:
 //   initialize    -> JSON, sets mcp-session-id
@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { homePaths } from '../../lib/paths.mjs';
 import { acquireLock, readState, writeState } from '../../lib/state.mjs';
 
-const paths = homePaths(process.env.SCREEN_SPEC_HOME);
+const paths = homePaths(process.env.CANONSPEC_HOME);
 const version = process.env.FAKE_VERSION;
 const bootMs = Number(process.env.FAKE_BOOT_MS ?? 300);
 
@@ -26,7 +26,7 @@ writeState(paths, { pid: process.pid, port: undefined, key });
 
 const sessionId = `session-${process.pid}`;
 const server = http.createServer(async (req, res) => {
-  if (req.method === 'GET' && req.url === '/__screen-spec/health') {
+  if (req.method === 'GET' && req.url === '/__canonspec/health') {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ version }));
     return;

@@ -1,4 +1,4 @@
-import { parseSpecMarkdown, type FlowStepKind, type SpecMdBlock, type SpecMdInline, type SpecMdList, type SpecRefKind } from '@screen-spec/shared';
+import { parseSpecMarkdown, type FlowStepKind, type SpecMdBlock, type SpecMdInline, type SpecMdList, type SpecRefKind } from '@canonspec/shared';
 import { escapeAttr, escapeText, INDEX_CSS, renderStatusTag } from './render-index-html';
 
 // One business flow as a static page of the project export (flows/<slug>.html): the flow told as

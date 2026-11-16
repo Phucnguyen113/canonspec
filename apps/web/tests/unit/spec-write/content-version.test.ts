@@ -5,7 +5,7 @@ import { createSpecItemCore } from '@/lib/spec-write/spec-items-core';
 import { linkSpecToSharedCore, updateSharedSpecCore } from '@/lib/spec-write/shared-spec-core';
 import { SPEC_CONFLICT } from '@/lib/spec-write/errors';
 import { importParsedItems } from '@/lib/excel/import';
-import type { ParseResult } from '@screen-spec/shared';
+import type { ParseResult } from '@canonspec/shared';
 import { actorFor, createTestNode, createTestProject, createTestScreen, createTestSharedSpec, createTestSpec, createTestUser, loc } from '../support/fixtures';
 import { resetUnitTestDb } from '../support/reset-db';
 

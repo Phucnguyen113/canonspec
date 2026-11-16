@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { useTranslations } from 'next-intl';
 import { useEditorState, type Editor } from '@tiptap/react';
-import { formatRefTargetLabel, type SpecRefTarget } from '@screen-spec/shared';
+import { formatRefTargetLabel, type SpecRefTarget } from '@canonspec/shared';
 import { SAFE_LINK_RE } from '@/components/spec-editor-extensions';
 import { useSpecRefs } from '@/components/spec-ref-context';
 import { SpecRefPicker } from '@/components/spec-ref-picker';

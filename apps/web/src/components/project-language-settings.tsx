@@ -8,7 +8,7 @@ import {
   validateProjectLanguages,
   type ProjectLanguageConfig,
   type ProjectLanguageFailure,
-} from '@screen-spec/shared';
+} from '@canonspec/shared';
 import { useRouter } from '@/i18n/navigation';
 import { previewPrimaryLanguageChange, updateProjectLanguages, type PrimaryLanguageImpact } from '@/lib/actions/project-settings';
 import { Picker } from '@/components/ui/picker';

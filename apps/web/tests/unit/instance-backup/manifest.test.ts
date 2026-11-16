@@ -39,7 +39,7 @@ const withTableFile = (file: string) =>
 
 describe('manifest', () => {
   it('names the archive in UTC', () => {
-    expect(backupFileName(new Date('2026-10-08T06:05:09Z'))).toBe('screenspec-backup-20261008-060509.tar.gz');
+    expect(backupFileName(new Date('2026-10-08T06:05:09Z'))).toBe('canonspec-backup-20261008-060509.tar.gz');
   });
   it('parses a format 2 manifest', () => {
     expect(parseManifest(JSON.stringify(validV2))).toEqual(validV2);
@@ -47,7 +47,7 @@ describe('manifest', () => {
   it('rejects formatVersion 3 naming versions 1 and 2', () => {
     expect(() => parseManifest(JSON.stringify({ ...validV2, formatVersion: 3 }))).toThrow(
       new BackupError(
-        'Unsupported backup formatVersion 3: this tool supports versions 1 and 2. Use a matching Screen-Spec release to import it.',
+        'Unsupported backup formatVersion 3: this tool supports versions 1 and 2. Use a matching Canonspec release to import it.',
       ),
     );
   });

@@ -1,4 +1,4 @@
-import { resolveForAuthoring, stripMarkdown, type LocMap } from '@screen-spec/shared';
+import { resolveForAuthoring, stripMarkdown, type LocMap } from '@canonspec/shared';
 import { Link } from '@/i18n/navigation';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { formatMessage } from '@/lib/format-message';

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 vi.mock('next/cache', () => ({ revalidatePath: () => {} }));
 
-const { extractNodes } = await import('@screen-spec/shared');
+const { extractNodes } = await import('@canonspec/shared');
 const { prisma } = await import('@/lib/prisma');
 const { createDesignFromFrame, prepareFrame } = await import('@/lib/design-ingest');
 const fileDesigns = await import('@/app/api/plugin/files/[fileKey]/designs/route');

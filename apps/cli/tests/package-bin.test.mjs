@@ -4,7 +4,12 @@ import { test } from 'node:test';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
-test('sspec is a short name for the same command as screen-spec', () => {
-  assert.equal(pkg.bin['screen-spec'], 'bin/screen-spec.mjs');
-  assert.equal(pkg.bin.sspec, pkg.bin['screen-spec']);
+test('cspec is a short name for the same command as canonspec', () => {
+  assert.equal(pkg.name, 'canonspec');
+  assert.equal(pkg.bin.canonspec, 'bin/canonspec.mjs');
+  assert.equal(pkg.bin.cspec, pkg.bin.canonspec);
+});
+
+test('the package points at the canonspec repository', () => {
+  assert.equal(pkg.repository.url, 'git+https://github.com/Phucnguyen113/canonspec.git');
 });

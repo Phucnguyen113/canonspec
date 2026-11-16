@@ -25,15 +25,15 @@ const freePort = () =>
   });
 
 test('image name follows the CLI version unless team.json overrides it', () => {
-  assert.equal(RENDERER_IMAGE_REPO, 'ghcr.io/phucnguyen113/screen-spec-renderer');
-  assert.equal(CONTAINER_NAME, 'screen-spec-renderer');
+  assert.equal(RENDERER_IMAGE_REPO, 'ghcr.io/phucnguyen113/canonspec-renderer');
+  assert.equal(CONTAINER_NAME, 'canonspec-renderer');
   assert.equal(rendererImage('1.2.3', {}), `${RENDERER_IMAGE_REPO}:1.2.3`);
   assert.equal(rendererImage('1.2.3', { rendererImage: 'x/y:z' }), 'x/y:z');
 });
 
 test('dockerRunArgs mirrors the compose renderer isolation', () => {
   assert.deepEqual(dockerRunArgs({ image: 'img:1', port: 3100 }), [
-    'run', '--rm', '--init', '--name', 'screen-spec-renderer', '-p', '127.0.0.1:3100:3100',
+    'run', '--rm', '--init', '--name', 'canonspec-renderer', '-p', '127.0.0.1:3100:3100',
     '--shm-size', '1g', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '--read-only',
     '--tmpfs', '/tmp', '-e', 'HOME=/tmp', 'img:1',
   ]);
@@ -151,14 +151,14 @@ test('startDockerRenderer pulls a missing image, clears, runs, waits, and goes d
   assert.deepEqual(f.calls, [
     ['docker', 'image', 'inspect', 'img:1'],
     ['docker', 'pull', 'img:1'],
-    ['docker', 'rm', '-f', 'screen-spec-renderer'],
+    ['docker', 'rm', '-f', 'canonspec-renderer'],
     ['docker', ...dockerRunArgs({ image: 'img:1', port })],
   ]);
   assert.equal(status(paths), 'ready');
   assert.equal(f.spawned.opts.opts.logFile, 'renderer.log');
   assert.deepEqual(Object.keys(f.spawned.opts.env).sort(), ['HOME', 'PATH']);
   await r.stop();
-  assert.deepEqual(f.calls.at(-1), ['docker', 'stop', '-t', '10', 'screen-spec-renderer']);
+  assert.deepEqual(f.calls.at(-1), ['docker', 'stop', '-t', '10', 'canonspec-renderer']);
 });
 
 test('a failed pull writes failed, logs why and throws', async () => {
@@ -180,7 +180,7 @@ test('an image already on this machine is not pulled again', async () => {
   const r = await startDockerRenderer(paths, { image: 'local/renderer:smoke', port, run: f.run, spawnProc: f.spawnProc });
   assert.deepEqual(f.calls, [
     ['docker', 'image', 'inspect', 'local/renderer:smoke'],
-    ['docker', 'rm', '-f', 'screen-spec-renderer'],
+    ['docker', 'rm', '-f', 'canonspec-renderer'],
     ['docker', ...dockerRunArgs({ image: 'local/renderer:smoke', port })],
   ]);
   assert.equal(status(paths), 'ready');
@@ -289,7 +289,7 @@ test('the pull runs asynchronously: the event loop keeps turning while it lasts'
 
 test('runAsync resolves like spawnSync: exit status, or the spawn error', async () => {
   assert.deepEqual(await runAsync(process.execPath, ['-e', 'process.exit(3)'], { stdio: 'ignore' }), { status: 3, signal: null });
-  const missing = await runAsync('screen-spec-no-such-command', [], { stdio: 'ignore' });
+  const missing = await runAsync('canonspec-no-such-command', [], { stdio: 'ignore' });
   assert.equal(missing.error?.code, 'ENOENT');
   const slow = await runAsync(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], { stdio: 'ignore', timeout: 200 });
   assert.equal(slow.status, null);

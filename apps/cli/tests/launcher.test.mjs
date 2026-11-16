@@ -26,7 +26,7 @@ const stubsUrl = pathToFileURL(join(here, 'fixtures', 'team-stubs.mjs')).href;
 const VERSION = '0.0.0-launcher-test';
 const needsDist = existsSync(join(distDir, 'build.json'))
   ? false
-  : 'dist/ is missing: run `pnpm --filter screen-spec build` first';
+  : 'dist/ is missing: run `pnpm --filter canonspec build` first';
 
 const tmpPaths = () => homePaths(mkdtempSync(join(tmpdir(), 'ss-launch-')));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -38,7 +38,7 @@ const deadline = (ms, value) => new Promise((r) => setTimeout(() => r(value), ms
 const started = [];
 
 // The launcher runs in its own process (it owns SIGTERM handling). Chromium is stubbed to
-// "failed" through SCREEN_SPEC_SKIP_BROWSER, which ensureChromium honours. Options that are not
+// "failed" through CANONSPEC_SKIP_BROWSER, which ensureChromium honours. Options that are not
 // JSON: `dockerResult` is what the `docker` check returns; `stubs` swaps Docker and Caddy for
 // fixtures/team-stubs.mjs. The process prints "[probe] embedded-postgres loaded" if it loads it.
 function spawnLauncher(paths, opts = {}) {
@@ -54,7 +54,7 @@ function spawnLauncher(paths, opts = {}) {
     const { runLauncher } = await import(${JSON.stringify(launcherUrl)});
     const { homePaths } = await import(${JSON.stringify(pathsUrl)});
     const { dockerResult, stubs, ...opts } = JSON.parse(process.env.LAUNCHER_TEST_OPTS);
-    const paths = homePaths(process.env.SCREEN_SPEC_HOME);
+    const paths = homePaths(process.env.CANONSPEC_HOME);
     if (dockerResult) opts.docker = () => dockerResult;
     if (stubs) Object.assign(opts, (await import(${JSON.stringify(stubsUrl)})).teamStubs(paths, stubs === true ? {} : stubs));
     try {
@@ -68,8 +68,8 @@ function spawnLauncher(paths, opts = {}) {
     env: {
       PATH: process.env.PATH,
       HOME: process.env.HOME,
-      SCREEN_SPEC_HOME: paths.home,
-      SCREEN_SPEC_SKIP_BROWSER: '1',
+      CANONSPEC_HOME: paths.home,
+      CANONSPEC_SKIP_BROWSER: '1',
       // A developer's own settings must never reach the app.
       DATABASE_URL: 'postgresql://nobody@127.0.0.1:1/not-this-one',
       LAUNCHER_TEST_OPTS: JSON.stringify({ distDir, version: VERSION, ...opts }),
@@ -112,7 +112,7 @@ after(async () => {
 
 async function health(port) {
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/__screen-spec/health`, { signal: AbortSignal.timeout(2000) });
+    const res = await fetch(`http://127.0.0.1:${port}/__canonspec/health`, { signal: AbortSignal.timeout(2000) });
     return res.ok ? await res.json() : null;
   } catch {
     return null;
@@ -289,7 +289,7 @@ test('the launcher stops on an unreadable server.json and leaves it as it was', 
 
 test('starts, serves the sign-in redirect and MCP, then stops on SIGTERM', { skip: needsDist }, async () => {
   const paths = tmpPaths();
-  chmodSync(paths.home, 0o755); // as `npm install --prefix ~/.screen-spec/runtime` leaves it
+  chmodSync(paths.home, 0o755); // as `npm install --prefix ~/.canonspec/runtime` leaves it
   const preferredPort = await new Promise((resolve) => {
     const s = net.createServer().listen(0, '127.0.0.1', () => {
       const { port } = s.address();
@@ -308,16 +308,16 @@ test('starts, serves the sign-in redirect and MCP, then stops on SIGTERM', { ski
     assert.equal(statSync(dir).mode & 0o777, 0o700, dir);
   }
 
-  // Without the UI token the browser is told to run `screen-spec ui`, and is not signed in.
+  // Without the UI token the browser is told to run `canonspec ui`, and is not signed in.
   const bare = await browse(state.port, '/vi');
   assert.equal(bare.visited.at(-1), '/vi/signin', `visited ${bare.visited.join(' -> ')}`);
   assert.equal(bare.status, 200);
-  assert.match(bare.body, /screen-spec ui --open/);
+  assert.match(bare.body, /canonspec ui --open/);
   assert.equal(bare.cookies.get('next-auth.session-token'), undefined);
   const guessed = await browse(state.port, '/api/local-session?token=wrong');
   assert.equal(guessed.visited.at(-1), '/vi/signin', `visited ${guessed.visited.join(' -> ')}`);
   assert.equal(guessed.cookies.get('next-auth.session-token'), undefined);
-  // The link `screen-spec ui` opens: the route checks Host against NEXTAUTH_URL behind the real
+  // The link `canonspec ui` opens: the route checks Host against NEXTAUTH_URL behind the real
   // proxy, and the token Next got from the launcher.
   const page = await browse(state.port, `/api/local-session?token=${state.uiToken}`);
   assert.ok(page.cookies.get('next-auth.session-token'), `cookies: ${[...page.cookies.keys()]}`);
@@ -397,7 +397,7 @@ test('MCP create_project via the bridge key is attributed to the local admin', {
   assert.ok(!result.isError, JSON.stringify(result));
   const { projectId } = result.structuredContent;
 
-  const db = new pg.Client({ host: '127.0.0.1', port: state.pgPort, user: 'screenspec', password: state.dbPassword, database: 'screenspec' });
+  const db = new pg.Client({ host: '127.0.0.1', port: state.pgPort, user: 'canonspec', password: state.dbPassword, database: 'canonspec' });
   await db.connect();
   try {
     const { rows } = await db.query(
@@ -452,7 +452,7 @@ test('children get only the variables the launcher sets', { skip: needsDist }, a
   assert.deepEqual(names.sort(), [
     'DATABASE_URL', 'FIGMA_PLUGIN_BUILD_ORIGIN', 'FIGMA_PLUGIN_DIST_DIR', 'FIGMA_TOKEN_ENCRYPTION_KEY', 'HOME',
     'HOSTNAME', 'NEXTAUTH_SECRET', 'NEXTAUTH_URL', 'NODE_ENV', 'PATH', 'REALTIME_PORT', 'RENDERER_STATUS_FILE',
-    'RENDERER_WS_URL', 'SCREEN_SPEC_LOCAL', 'UPLOADS_DIR',
+    'RENDERER_WS_URL', 'CANONSPEC_LOCAL', 'UPLOADS_DIR',
   ]);
   launcher.child.kill('SIGTERM');
   assert.equal(await exitsWithin(launcher, 20_000), 0, launcher.output());
@@ -489,7 +489,7 @@ test('serverStatus reports the running server and stopServer stops it', { skip: 
 const cachedBrowsers = [join(homedir(), 'Library', 'Caches', 'ms-playwright'), join(homedir(), '.cache', 'ms-playwright')]
   .find((dir) => existsSync(join(headlessShellDir(dir), 'INSTALLATION_COMPLETE')));
 
-// `screen-spec ui --open` hands the browser a local file, never the token link; the file's
+// `canonspec ui --open` hands the browser a local file, never the token link; the file's
 // redirect is a cross-site top-level navigation the route must still accept.
 test('the redirect file ui --open writes signs a real browser in', {
   skip: needsDist || (cachedBrowsers ? false : 'no chromium-headless-shell for this playwright-core in the Playwright cache'),
@@ -568,11 +568,11 @@ test('team profile: serves the domain, never signs in locally, never stops when 
   assert.equal(state.mode, 'team');
   assert.ok(state.pgPort);
 
-  const viaDomain = await hostGet(port, '/__screen-spec/health', DOMAIN);
+  const viaDomain = await hostGet(port, '/__canonspec/health', DOMAIN);
   assert.equal(viaDomain.status, 200);
   assert.deepEqual(JSON.parse(viaDomain.body), { version: VERSION });
-  assert.equal((await hostGet(port, '/__screen-spec/health', `127.0.0.1:${port}`)).status, 200);
-  assert.equal((await hostGet(port, '/__screen-spec/health', 'elsewhere.example.com')).status, 403);
+  assert.equal((await hostGet(port, '/__canonspec/health', `127.0.0.1:${port}`)).status, 200);
+  assert.equal((await hostGet(port, '/__canonspec/health', 'elsewhere.example.com')).status, 403);
 
   // No local sign-in on a team server, whatever token is offered.
   const session = await hostGet(port, '/api/local-session?token=x', DOMAIN);
@@ -587,13 +587,13 @@ test('team profile: serves the domain, never signs in locally, never stops when 
   );
   assert.ok(realtime, ps);
   const names = startEnvNames(Number(realtime[0]));
-  assert.ok(!names.includes('SCREEN_SPEC_LOCAL'), names.join(','));
+  assert.ok(!names.includes('CANONSPEC_LOCAL'), names.join(','));
   assert.ok(names.includes('MCP_ALLOWED_HOSTS'), names.join(','));
 
   // Well past idleMs: a team server keeps serving.
   assert.equal(await exitsWithin(launcher, 5000), 'still running', launcher.output());
   assert.equal((await health(port))?.version, VERSION);
-  // HTML design is reported off. Chromium was never looked for: with SCREEN_SPEC_SKIP_BROWSER
+  // HTML design is reported off. Chromium was never looked for: with CANONSPEC_SKIP_BROWSER
   // ensureChromium would have written "failed".
   assert.equal(readFileSync(paths.rendererStatusFile, 'utf8'), 'disabled\n');
   assert.match(serverLog(paths), /HTML design is off: Docker is not installed/);
@@ -614,7 +614,7 @@ test('team profile: a taken team port is an error, never another port', { skip: 
     const paths = tmpPaths();
     const launcher = spawnLauncher(paths, { team: teamConfig(port), dockerResult: { ok: false, reason: 'Docker is not running' } });
     assert.equal(await exitsWithin(launcher, 90_000), 1, launcher.output());
-    assert.match(launcher.output(), new RegExp(`launcher failed: Port ${port} is in use; screen-spec serve needs it \\(team\\.json "port"\\)\\.\\n`));
+    assert.match(launcher.output(), new RegExp(`launcher failed: Port ${port} is in use; canonspec serve needs it \\(team\\.json "port"\\)\\.\\n`));
     assert.equal(existsSync(paths.lockFile), false);
     assert.equal(existsSync(join(paths.pgData, 'postmaster.pid')), false);
   } finally {
@@ -627,7 +627,7 @@ test('team profile with Caddy and Docker: a team databaseUrl starts no Postgres;
   const local = spawnLauncher(tmpPaths(), { preferredPort: 0 });
   const db = await waitUntilServing(local);
   if (!noRegisterHooks) assert.match(local.output(), /\[probe\] embedded-postgres loaded/);
-  const databaseUrl = `postgresql://screenspec:${encodeURIComponent(db.dbPassword)}@127.0.0.1:${db.pgPort}/screenspec`;
+  const databaseUrl = `postgresql://canonspec:${encodeURIComponent(db.dbPassword)}@127.0.0.1:${db.pgPort}/canonspec`;
 
   const paths = tmpPaths();
   const port = await freePort();
@@ -642,7 +642,7 @@ test('team profile with Caddy and Docker: a team databaseUrl starts no Postgres;
   for (let i = 0; i < 100 && stubEvents(paths).length < 3; i++) await sleep(100);
   const events = stubEvents(paths);
   assert.equal(events.length, 3, events.join('\n'));
-  assert.ok(events.some((e) => /^renderer:start \S+ \d+$/.test(e) && e.split(' ')[1] === `ghcr.io/phucnguyen113/screen-spec-renderer:${VERSION}`), events.join('\n'));
+  assert.ok(events.some((e) => /^renderer:start \S+ \d+$/.test(e) && e.split(' ')[1] === `ghcr.io/phucnguyen113/canonspec-renderer:${VERSION}`), events.join('\n'));
   assert.equal(events.filter((e) => e === 'caddy:ensure').length, 1);
   assert.ok(events.indexOf('caddy:ensure') < events.findIndex((e) => e.startsWith(`caddy:start ${DOMAIN} `)), events.join('\n'));
   assert.equal(readFileSync(paths.rendererStatusFile, 'utf8'), 'ready\n');

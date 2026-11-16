@@ -1,6 +1,6 @@
 import { hasLocale } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
-import type { UiLocale } from '@screen-spec/shared';
+import type { UiLocale } from '@canonspec/shared';
 import { routing } from '@/i18n/routing';
 import { getOptionalSession } from '@/lib/auth-guard';
 import { authorizeFor, ProjectNotFoundError } from '@/lib/project-access';

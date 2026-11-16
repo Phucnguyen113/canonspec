@@ -34,12 +34,12 @@ importers:
 
   apps/figma-plugin:
     dependencies:
+      '@canonspec/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       '@noble/hashes':
         specifier: ^2.4.0
         version: 2.4.0
-      '@screen-spec/shared':
-        specifier: workspace:*
-        version: link:../../packages/shared
       preact:
         specifier: ^10.29.7
         version: 10.29.7(preact-render-to-string@5.2.6)
@@ -68,6 +68,12 @@ importers:
 
   apps/web:
     dependencies:
+      '@canonspec/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      '@canonspec/viewer':
+        specifier: workspace:*
+        version: link:../../packages/viewer
       '@modelcontextprotocol/server':
         specifier: ^2.0.0
         version: 2.0.0
@@ -80,12 +86,6 @@ importers:
       '@prisma/client':
         specifier: ^7.8.0
         version: 7.8.0(prisma@7.8.0(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@5.9.3))(typescript@5.9.3)
-      '@screen-spec/shared':
-        specifier: workspace:*
-        version: link:../../packages/shared
-      '@screen-spec/viewer':
-        specifier: workspace:*
-        version: link:../../packages/viewer
       '@tiptap/core':
         specifier: 3.31.3
         version: 3.31.3(@tiptap/pm@3.31.3)
@@ -240,7 +240,7 @@ importers:
 
   packages/viewer:
     dependencies:
-      '@screen-spec/shared':
+      '@canonspec/shared':
         specifier: workspace:*
         version: link:../shared
       preact:

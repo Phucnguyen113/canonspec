@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { itemCodeLabel, resolveForAuthoring } from '@screen-spec/shared';
+import { itemCodeLabel, resolveForAuthoring } from '@canonspec/shared';
 import { Link } from '@/i18n/navigation';
 import { LocPreview, type LocPreviewLabels } from '@/components/loc-preview';
 import { createSharedSpecFromGroup, findSharedSpecDuplicates, linkManyToShared } from '@/lib/actions/shared-specs';

@@ -20,7 +20,7 @@ import {
   type SpecGraphInput,
   type SpecGraphNode,
   type SpecRefTarget,
-} from '@screen-spec/shared';
+} from '@canonspec/shared';
 
 const nodeSelect = {
   id: true,

@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { strFromU8, unzipSync } from 'fflate';
 import { buildProjectZipStream, preflightProjectExport, type ProjectExportLabels } from '@/lib/export/build-project-zip';
-import { CUSTOMER_SHARED_REF_LABEL } from '@screen-spec/shared';
+import { CUSTOMER_SHARED_REF_LABEL } from '@canonspec/shared';
 import { createTestActor, createTestFlow, createTestFlowStep, createTestOverview, createTestProject, createTestSharedSpec, loc } from './support/fixtures';
 import { resetUnitTestDb } from './support/reset-db';
 

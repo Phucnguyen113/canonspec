@@ -5,7 +5,7 @@ import pg from 'pg';
 
 export class NewerDatabaseError extends Error {
   constructor() {
-    super('This data was created by a newer screen-spec. Run: screen-spec upgrade');
+    super('This data was created by a newer canonspec. Run: canonspec upgrade');
     this.name = 'NewerDatabaseError';
   }
 }

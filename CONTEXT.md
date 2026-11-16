@@ -1,4 +1,4 @@
-# X-Frame-Spec
+# Canonspec
 
 Công cụ biên soạn spec màn hình: nhập thiết kế từ Figma, gắn từng mục spec vào một vùng
 trên ảnh thiết kế, rồi xuất ra bộ spec đa ngôn ngữ cho khách hàng.
@@ -108,7 +108,7 @@ Một vai trò người dùng (hoặc "Hệ thống") của sản phẩm, khai b
 tổng quan. Actor của một luồng suy ra từ các bước, không khai báo riêng.
 Trên giao diện gọi là **Người dùng** (en "User", ja "利用者"), luôn kèm chú thích: "Ai sử dụng sản
 phẩm — vd: Ứng viên, HR, Admin, Hệ thống. Không phải thành viên của dự án này." -- để không lẫn với
-tài khoản X-Frame-Spec hay thành viên project.
+tài khoản Canonspec hay thành viên project.
 _Avoid_: Actor (trên giao diện), role (đã dùng cho quyền theo project)
 _Code_: `Actor`
 

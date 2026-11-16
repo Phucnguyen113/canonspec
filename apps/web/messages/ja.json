@@ -1,6 +1,6 @@
 {
   "Nav": {
-    "appName": "Screen Spec",
+    "appName": "Canonspec",
     "language": "言語",
     "signIn": "ログイン",
     "signOut": "ログアウト",
@@ -39,9 +39,9 @@
     "feature1": "Figma からデザインを直接インポート",
     "feature2": "仕様を UI の該当領域に紐付け",
     "feature3": "オフライン HTML を書き出し — インストール不要",
-    "localTitle": "お使いのコンピューターから Screen-spec を開く",
-    "localBody": "このアドレスだけではサインインできません。ターミナルで下のコマンドを実行するか、コーディングエージェントに Screen-spec の UI を開くよう頼んでください。このブラウザでサインインするリンクが開きます。",
-    "localCommandNote": "ターミナルで screen-spec が見つからない場合は ~/.screen-spec/runtime/node_modules/.bin/screen-spec にあります。"
+    "localTitle": "お使いのコンピューターから Canonspec を開く",
+    "localBody": "このアドレスだけではサインインできません。ターミナルで下のコマンドを実行するか、コーディングエージェントに Canonspec の UI を開くよう頼んでください。このブラウザでサインインするリンクが開きます。",
+    "localCommandNote": "ターミナルで canonspec が見つからない場合は ~/.canonspec/runtime/node_modules/.bin/canonspec にあります。"
   },
   "ProjectsPage": {
     "title": "プロジェクト",
@@ -295,14 +295,14 @@
   },
   "FigmaPluginCard": {
     "heading": "Figmaプラグイン",
-    "description": "Screen-specプラグインは、Figmaデスクトップ内からフレームをこのアプリに送信し、最新の状態に保ちます。",
+    "description": "Canonspecプラグインは、Figmaデスクトップ内からフレームをこのアプリに送信し、最新の状態に保ちます。",
     "latest": "最新バージョン: {version}(ビルド日時: {date})",
     "downloadButton": "プラグインをダウンロード",
     "stepUnzip": "ファイルを、今後も残しておくフォルダに解凍します。",
     "stepImport": "Figmaデスクトップで Plugins → Development → Import plugin from manifest… を開き、解凍したフォルダ内の manifest.json を選択します。",
     "stepKey": "下でAPIキーを作成し、このサーバーのURLと一緒にプラグインに貼り付けます。",
     "updateHint": "プラグインに新しいバージョンの通知が出たら、再度ダウンロードして同じフォルダのファイルを置き換えてください。次回プラグインを実行したときから新しいファイルが使われます。",
-    "localPortNote": "このプラグインは、このコンピューターの Screen-spec（{origin}）に紐づいています。アドレスが変わった場合は、プラグインをもう一度ダウンロードしてください。",
+    "localPortNote": "このプラグインは、このコンピューターの Canonspec（{origin}）に紐づいています。アドレスが変わった場合は、プラグインをもう一度ダウンロードしてください。",
     "notBuilt": "このサーバーではまだプラグインがビルドされていません。管理者にビルドを依頼してください。"
   },
   "ImportPage": {
@@ -1284,7 +1284,7 @@
       "errorRendererUnavailable": "デザインのレンダラーが利用できません。後でもう一度お試しください。",
       "errorRendererBusy": "デザインのレンダラーが混み合っています。少し待ってからお試しください。",
       "errorRendererDownloading": "デザインのレンダラーをダウンロード中です（初回のみ）。数分後にもう一度お試しください。",
-      "errorRendererFailed": "デザインのレンダラーをダウンロードまたは起動できませんでした。\"screen-spec logs\" で原因を確認してください。次回の起動時に再試行されます。",
+      "errorRendererFailed": "デザインのレンダラーをダウンロードまたは起動できませんでした。\"canonspec logs\" で原因を確認してください。次回の起動時に再試行されます。",
       "errorRendererDisabled": "このサーバーには分離されたレンダラー（Docker）がないため、HTML デザインは無効です。サーバー管理者に Docker のインストールを依頼してください。",
       "errorTooLarge": "ファイルが大きすぎます。",
       "errorGeneric": "問題が発生しました。もう一度お試しください。"

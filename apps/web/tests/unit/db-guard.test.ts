@@ -15,8 +15,8 @@ describe('core-unit harness DB guard', () => {
   });
 
   it('rejects a database whose name does not end in _unit_test', () => {
-    expect(() => assertUnitTestDatabase('postgresql://x:y@localhost:5432/screenspec')).toThrow(/_unit_test/);
-    expect(() => assertUnitTestDatabase('postgresql://x:y@localhost:5432/screenspec_test')).toThrow(/_unit_test/);
+    expect(() => assertUnitTestDatabase('postgresql://x:y@localhost:5432/canonspec')).toThrow(/_unit_test/);
+    expect(() => assertUnitTestDatabase('postgresql://x:y@localhost:5432/canonspec_test')).toThrow(/_unit_test/);
     expect(() => assertUnitTestDatabase(UNIT_TEST_DATABASE_URL)).not.toThrow();
   });
 

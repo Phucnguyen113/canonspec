@@ -1,4 +1,4 @@
-import type { BBoxPercent, SpecNode } from '@screen-spec/shared';
+import type { BBoxPercent, SpecNode } from '@canonspec/shared';
 
 // The active item's frame is never smaller than this on screen, whatever its bbox. Every
 // other focus cue (the sharp reveal, the frame, the pop-out lift) used to be bbox-sized, so a

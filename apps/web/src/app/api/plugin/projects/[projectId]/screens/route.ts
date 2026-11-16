@@ -1,4 +1,4 @@
-import type { PluginScreen } from '@screen-spec/shared';
+import type { PluginScreen } from '@canonspec/shared';
 import { pluginPreflight, pluginRoute } from '@/lib/plugin-api/http';
 import { authorizeFor } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';

@@ -10,7 +10,7 @@
 import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
 import sharp, { type OutputInfo } from 'sharp';
-import { extractHtmlCandidates, HTML_MAX_CANDIDATES, type ExtractedNode } from '@screen-spec/shared';
+import { extractHtmlCandidates, HTML_MAX_CANDIDATES, type ExtractedNode } from '@canonspec/shared';
 import { Prisma } from '@/generated/prisma/client';
 import { screenFingerprint } from '@/lib/agent-spec/build-input';
 import { settleRevisionImages, stageRevisionImage, type RecordedRevision } from '@/lib/design-history/record';

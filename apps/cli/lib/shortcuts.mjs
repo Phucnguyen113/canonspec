@@ -1,45 +1,45 @@
-// Puts `screen-spec` and `sspec` on PATH. The machine-wide install keeps its commands in
+// Puts `canonspec` and `cspec` on PATH. The machine-wide install keeps its commands in
 // <runtime>/node_modules/.bin, which no shell searches; init, start and serve link both names into
 // a directory that is already on this user's PATH, so they can be typed right after setup.
 //
 // It never creates a directory, never writes outside PATH, never edits a shell profile, never runs
-// as root, and never replaces a file that is not one of this user's screen-spec links (an `npm -g`
-// screen-spec, another tool called sspec, another user's link). When no directory fits, it returns
+// as root, and never replaces a file that is not one of this user's canonspec links (an `npm -g`
+// canonspec, another tool called cspec, another user's link). When no directory fits, it returns
 // a line the user can run themselves.
 import * as nodeFs from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { installedUnder } from './state.mjs';
 
-export const COMMAND_NAMES = ['screen-spec', 'sspec'];
-// A machine-wide install's link, whatever its SCREEN_SPEC_HOME: by the link's own text
+export const COMMAND_NAMES = ['canonspec', 'cspec'];
+// A machine-wide install's link, whatever its CANONSPEC_HOME: by the link's own text
 // (<home>/runtime/node_modules/.bin/<name>), or by the file it leads to. An `npm -g` install leads
-// to <prefix>/lib/node_modules/screen-spec/..., without the runtime directory: not ours.
-const RUNTIME_LINK = /\/runtime\/node_modules\/\.bin\/(screen-spec|sspec)$/;
-const RUNTIME_SCRIPT = /\/runtime\/node_modules\/screen-spec\/bin\/screen-spec\.mjs$/;
+// to <prefix>/lib/node_modules/canonspec/..., without the runtime directory: not ours.
+const RUNTIME_LINK = /\/runtime\/node_modules\/\.bin\/(canonspec|cspec)$/;
+const RUNTIME_SCRIPT = /\/runtime\/node_modules\/canonspec\/bin\/canonspec\.mjs$/;
 const DANGLING = new Set(['ENOENT', 'ENOTDIR']);
 
 const shQuote = (text) => `'${text.replace(/'/g, `'\\''`)}'`;
 const errorText = (err) => err?.code ?? err?.message ?? String(err);
 
-/** A command that adds a `sspec` alias to the user's shell startup file, to run once; the bare
+/** A command that adds a `cspec` alias to the user's shell startup file, to run once; the bare
  * alias line when that file is not known for their shell. */
 function aliasHint({ target, home, env, platform }) {
   const short = target.startsWith(`${home}${sep}`) ? `~/${target.slice(home.length + 1)}` : target;
-  const line = `alias sspec=${/^[\w./~+@%:,-]+$/.test(short) ? short : shQuote(target)}`;
+  const line = `alias cspec=${/^[\w./~+@%:,-]+$/.test(short) ? short : shQuote(target)}`;
   const shell = basename(env.SHELL ?? '');
   const profile = shell === 'zsh' ? '~/.zshrc' : shell === 'bash' ? (platform === 'darwin' ? '~/.bash_profile' : '~/.bashrc') : null;
   return profile ? `echo ${shQuote(line)} >> ${profile}` : line;
 }
 
 /**
- * Links `screen-spec` and `sspec` to <paths.runtime>/node_modules/.bin/screen-spec in the first of
+ * Links `canonspec` and `cspec` to <paths.runtime>/node_modules/.bin/canonspec in the first of
  * ~/.local/bin, ~/bin, the directory of node, /opt/homebrew/bin and /usr/local/bin that is on
  * env.PATH, exists and is writable. Only the machine-wide install does this (`fromRuntime`, for
  * tests, stands in for that check); any other copy (npx, a checkout) touches nothing.
  *
  * A link already there is replaced only when it is this user's (`uid`) and either dangling or a
- * link to a machine-wide install (an older or another SCREEN_SPEC_HOME). As root (uid 0) it does
+ * link to a machine-wide install (an older or another CANONSPEC_HOME). As root (uid 0) it does
  * nothing at all: links made by `sudo` would be root's.
  *
  * Returns { dir, linked, skipped, hint }: the directory used (null if none), the names linked or
@@ -70,7 +70,7 @@ export function linkCommands({
       (env.PATH ?? '').split(delimiter).filter((p) => p && isAbsolute(p)).map(real).filter(Boolean),
     );
     const binDir = join(paths.runtime, 'node_modules', '.bin');
-    const target = join(binDir, 'screen-spec');
+    const target = join(binDir, 'canonspec');
     // Someone put the install's own .bin on PATH: both names already work.
     if (onPath.has(real(binDir))) return { ...result, dir: binDir };
 
@@ -113,7 +113,7 @@ export function linkCommands({
         return `cannot see where ${link} leads (${errorText(realError)}); left as is`;
       }
       const ours = RUNTIME_LINK.test(pointsTo) || (realLink !== null && RUNTIME_SCRIPT.test(realLink));
-      if (realLink && !ours) return `${link} points to ${pointsTo}, not to a screen-spec install; left as is`;
+      if (realLink && !ours) return `${link} points to ${pointsTo}, not to a canonspec install; left as is`;
       if (stat.uid !== uid) return `${link} belongs to another user; left as is`;
       return 'replace';
     };
@@ -169,10 +169,10 @@ export function linkCommands({
  * setup commands (init, serve), not repeated on every start. */
 export function linkMessages({ linked = [], skipped = [], hint = null } = {}, { setup = true } = {}) {
   const lines = [];
-  if (linked.includes('sspec')) {
-    lines.push('You can now type "sspec" (short for screen-spec) in a terminal, e.g. "sspec status".');
+  if (linked.includes('cspec')) {
+    lines.push('You can now type "cspec" (short for canonspec) in a terminal, e.g. "cspec status".');
   } else if (linked.length) {
-    lines.push('You can now type "screen-spec" in a terminal, e.g. "screen-spec status".');
+    lines.push('You can now type "canonspec" in a terminal, e.g. "canonspec status".');
   }
   if (!setup) return lines;
   for (const { name, reason } of skipped) lines.push(`Did not add "${name}": ${reason}.`);
@@ -180,8 +180,8 @@ export function linkMessages({ linked = [], skipped = [], hint = null } = {}, { 
     // The command comes last, alone, so copying to the end of the line copies only it.
     lines.push(
       hint.startsWith('echo ')
-        ? `To type "sspec" anywhere, run this once, then open a new terminal: ${hint}`
-        : `To type "sspec" anywhere, add this line to your shell's startup file, then open a new terminal: ${hint}`,
+        ? `To type "cspec" anywhere, run this once, then open a new terminal: ${hint}`
+        : `To type "cspec" anywhere, add this line to your shell's startup file, then open a new terminal: ${hint}`,
     );
   }
   return lines;

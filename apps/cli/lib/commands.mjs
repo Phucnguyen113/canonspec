@@ -1,8 +1,8 @@
-// The screen-spec command line. Commands that only look at the server (status, stop, ui, mcp,
+// The canonspec command line. Commands that only look at the server (status, stop, ui, mcp,
 // version) load nothing of the database stack; launcher.mjs is imported by `__launcher`,
 // `__serve`, `serve` (through serve-setup.mjs), `backup` and `restore` (through backup.mjs) alone.
 //
-// A home with team.json is a team server (`screen-spec serve`), which systemd runs through the
+// A home with team.json is a team server (`canonspec serve`), which systemd runs through the
 // hidden `__serve`: the commands that start, stop or sign in to a local server refuse there.
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureServer, runBridge, sseMessages } from './bridge.mjs';
-import { homePaths, screenSpecHome } from './paths.mjs';
+import { homePaths, canonspecHome } from './paths.mjs';
 import { selfInstallForInit } from './self-install.mjs';
 import { serverStatus, stopServer } from './server-control.mjs';
 import { linkCommands, linkMessages } from './shortcuts.mjs';
@@ -21,7 +21,7 @@ const LOOPBACK = '127.0.0.1';
 const LOG_LINES = 200;
 const here = dirname(fileURLToPath(import.meta.url));
 
-const USAGE = `Usage: screen-spec <command>
+const USAGE = `Usage: canonspec <command>
 
   init [--json]                       Start the local server and print its address
   mcp                                 Run the stdio MCP bridge (for an agent harness)
@@ -33,8 +33,8 @@ const USAGE = `Usage: screen-spec <command>
   restore <file> [--force]            Replace all data with a backup (stop the server first)
   project list [--json]               List projects
   project create <name> [--json]      Create a project
-  upgrade                             Install the latest screen-spec
-  serve --domain <name>               Set up this Linux server as the team's Screen-spec (HTTPS, systemd)
+  upgrade                             Install the latest canonspec
+  serve --domain <name>               Set up this Linux server as the team's Canonspec (HTTPS, systemd)
       [--behind-proxy | --caddy]        Keep your own nginx in front, or let Caddy do HTTPS (default)
       [--admin <login,...>] [--github-client-id <id>] [--github-client-secret-file <path>]
       [--database-url <url> | --database-url-file <path>] [--port <n>]
@@ -48,8 +48,8 @@ const distDir = join(here, '..', 'dist');
 // the team's data in local mode, signed in without GitHub.
 const LOCAL_ONLY = new Set(['init', 'start', 'stop', 'mcp', 'ui', 'project', '__launcher']);
 const teamRefusal = (team) =>
-  `This machine runs a Screen-spec team server (https://${team.domain}). ` +
-  'Manage it with: sudo systemctl status|restart|stop screen-spec-team';
+  `This machine runs a Canonspec team server (https://${team.domain}). ` +
+  'Manage it with: sudo systemctl status|restart|stop canonspec-team';
 
 function printResult(flags, object, text) {
   console.log(flags.json ? JSON.stringify(object) : text);
@@ -91,7 +91,7 @@ function tail(file) {
 function openBrowser(target, spawner = spawn) {
   const opener = process.platform === 'darwin' ? 'open' : 'xdg-open';
   spawner(opener, [target], { detached: true, stdio: 'ignore' })
-    .on('error', () => process.stderr.write(`screen-spec: could not open a browser; open ${target} yourself\n`))
+    .on('error', () => process.stderr.write(`canonspec: could not open a browser; open ${target} yourself\n`))
     .unref();
 }
 
@@ -110,9 +110,9 @@ export function writeUiRedirect(paths, url) {
   const html =
     '<!doctype html>\n<html><head><meta charset="utf-8">' +
     `<meta http-equiv="refresh" content="0;url=${attr}">` +
-    '<title>Screen-spec</title></head>\n' +
+    '<title>Canonspec</title></head>\n' +
     `<body><script>location.replace(${script})</script>` +
-    `<p>Opening Screen-spec&hellip; <a href="${attr}">Open it</a> if nothing happens.</p></body></html>\n`;
+    `<p>Opening Canonspec&hellip; <a href="${attr}">Open it</a> if nothing happens.</p></body></html>\n`;
   mkdirSync(paths.home, { recursive: true, mode: 0o700 });
   writeFileSync(tmp, html, { mode: 0o600, flag: 'wx' });
   try {
@@ -124,7 +124,7 @@ export function writeUiRedirect(paths, url) {
   return file;
 }
 
-/** `screen-spec ui`: prints the link that signs a browser in (it carries the install's UI token,
+/** `canonspec ui`: prints the link that signs a browser in (it carries the install's UI token,
  * from server.json, readable by this user only). With `open`, opens it through the private
  * redirect file instead and prints only the plain address: stdout often ends up in an agent's
  * transcript. */
@@ -138,10 +138,10 @@ export async function runUi({ paths, version, open, ensure = ensureServer, spawn
     return;
   }
   openBrowser(writeUiRedirect(paths, url), spawner);
-  print(`Opened Screen-spec (${urlOf(port)}) in your browser, signed in.`);
+  print(`Opened Canonspec (${urlOf(port)}) in your browser, signed in.`);
 }
 
-/** `screen-spec init` and `start`: starts the local server, then links `screen-spec` and `sspec`
+/** `canonspec init` and `start`: starts the local server, then links `canonspec` and `cspec`
  * into a directory on PATH (see shortcuts.mjs; only the machine-wide install does). Prints the
  * address, plus a line when a link was made; `init` also says which names it left alone, or the
  * command to run when no directory fits. `--json` adds the result as `commands`. Never `mcp`: its
@@ -153,13 +153,13 @@ export async function runStart({ paths, flags, version, command = 'start', ensur
     print(JSON.stringify({ url: urlOf(port), version, commands }));
     return;
   }
-  print(`screen-spec ${version} is running at ${urlOf(port)}`);
+  print(`canonspec ${version} is running at ${urlOf(port)}`);
   for (const line of linkMessages(commands, { setup: command === 'init' })) print(line);
 }
 
 const npmInstall = (args) => spawnSync('npm', args, { stdio: 'inherit' });
 
-/** `screen-spec upgrade`: installs the latest version into paths.runtime when this copy is that
+/** `canonspec upgrade`: installs the latest version into paths.runtime when this copy is that
  * install. Locally it then stops the running server so the next start runs the new version (a
  * bridge of the old version still running in a harness session uses the newer server, see
  * ensureServer). On a team server (team.json) it restarts the systemd service and waits for the new
@@ -174,7 +174,7 @@ export async function runUpgrade({
   waitHealthy,
   print = console.log,
 }) {
-  const args = ['install', '--prefix', paths.runtime, 'screen-spec@latest'];
+  const args = ['install', '--prefix', paths.runtime, 'canonspec@latest'];
   if (!installedUnder(paths.runtime)) {
     print(`This copy is not the one under ${paths.runtime}. To upgrade that install, run:\n  npm ${args.join(' ')}`);
     return 0;
@@ -186,25 +186,25 @@ export async function runUpgrade({
   }
   if (!team) {
     await stopServer(paths);
-    print(`Upgraded from ${version}. The next "screen-spec start" or MCP call runs the new version.`);
+    print(`Upgraded from ${version}. The next "canonspec start" or MCP call runs the new version.`);
     return 0;
   }
   if (team.proxy === 'caddy') {
     // The installed copy's own pinned Caddy version, which may be newer than this copy's.
-    const installed = join(paths.runtime, 'node_modules', '.bin', 'screen-spec');
-    const caddy = run(installed, ['__ensure-caddy'], { env: { ...process.env, SCREEN_SPEC_HOME: paths.home } });
+    const installed = join(paths.runtime, 'node_modules', '.bin', 'canonspec');
+    const caddy = run(installed, ['__ensure-caddy'], { env: { ...process.env, CANONSPEC_HOME: paths.home } });
     if (caddy.error || caddy.status !== 0) {
       throw new Error(`Getting Caddy for the new version failed (${caddy.status ?? caddy.error?.message}); the server was left running, not restarted: run upgrade again once github.com is reachable`);
     }
   }
-  const restart = run('sudo', ['systemctl', 'restart', 'screen-spec-team']);
+  const restart = run('sudo', ['systemctl', 'restart', 'canonspec-team']);
   if (restart.error || restart.status !== 0) {
-    throw new Error(`sudo systemctl restart screen-spec-team failed (${restart.status ?? restart.error?.message})`);
+    throw new Error(`sudo systemctl restart canonspec-team failed (${restart.status ?? restart.error?.message})`);
   }
   const wait = waitHealthy ?? (await import('./serve-setup.mjs')).waitForAnyVersion;
   const now = await wait({ team, oldVersion: version });
   if (!now) {
-    print('The server did not answer within 3 minutes. See: journalctl -u screen-spec-team -n 50');
+    print('The server did not answer within 3 minutes. See: journalctl -u canonspec-team -n 50');
     return 1;
   }
   print(
@@ -217,7 +217,7 @@ export async function runUpgrade({
 
 const commands = {
   async init({ paths, flags, argv, version }) {
-    // `npx screen-spec init`: install the machine-wide copy, then let it do the rest.
+    // `npx canonspec init`: install the machine-wide copy, then let it do the rest.
     const code = selfInstallForInit({ paths, version, argv, json: Boolean(flags.json) });
     if (code !== null) {
       if (code) process.exitCode = code;
@@ -236,7 +236,7 @@ const commands = {
 
   async stop({ paths, flags }) {
     const stopped = await stopServer(paths);
-    printResult(flags, { stopped }, stopped ? 'screen-spec stopped' : 'screen-spec was not running');
+    printResult(flags, { stopped }, stopped ? 'canonspec stopped' : 'canonspec was not running');
   },
 
   async status({ paths, flags }) {
@@ -248,22 +248,22 @@ const commands = {
         return printResult(
           flags,
           { running: false, mode: 'team', url },
-          'The team server is not running. Start it: sudo systemctl start screen-spec-team',
+          'The team server is not running. Start it: sudo systemctl start canonspec-team',
         );
       }
       const { version, renderer } = status;
       return printResult(
         flags,
         { running: true, mode: 'team', url, version, renderer },
-        `screen-spec ${version} serves https://${team.domain}${renderer ? ` (renderer: ${renderer})` : ''}`,
+        `canonspec ${version} serves https://${team.domain}${renderer ? ` (renderer: ${renderer})` : ''}`,
       );
     }
-    if (!status.running) return printResult(flags, { running: false }, 'screen-spec is not running');
+    if (!status.running) return printResult(flags, { running: false }, 'canonspec is not running');
     const { port, version, renderer } = status;
     printResult(
       flags,
       { running: true, mode: 'local', url: urlOf(port), port, version, renderer },
-      `screen-spec ${version} is running at ${urlOf(port)}${renderer ? ` (renderer: ${renderer})` : ''}`,
+      `canonspec ${version} is running at ${urlOf(port)}${renderer ? ` (renderer: ${renderer})` : ''}`,
     );
   },
 
@@ -277,7 +277,7 @@ const commands = {
       console.log(`==> ${name} <==`);
       console.log(text ?? '(no log yet)');
     }
-    if (readTeamConfig(paths)) console.log('Service log: journalctl -u screen-spec-team');
+    if (readTeamConfig(paths)) console.log('Service log: journalctl -u canonspec-team');
   },
 
   async project({ paths, args, flags, version }) {
@@ -337,7 +337,7 @@ const commands = {
     try {
       await runLauncher({ paths, distDir, version });
     } catch (err) {
-      process.stderr.write(`screen-spec: ${err?.message ?? err}\n`);
+      process.stderr.write(`canonspec: ${err?.message ?? err}\n`);
       process.exitCode = 1;
     }
   },
@@ -349,17 +349,17 @@ const commands = {
     await ensureCaddy(paths);
   },
 
-  // The team server, as the systemd unit runs it (screen-spec serve writes the unit).
+  // The team server, as the systemd unit runs it (canonspec serve writes the unit).
   async __serve({ paths, version }) {
     const team = readTeamConfig(paths);
-    if (!team) throw new Error(`No team.json in ${paths.home}: run "screen-spec serve --domain <name>" first.`);
+    if (!team) throw new Error(`No team.json in ${paths.home}: run "canonspec serve --domain <name>" first.`);
     const { runLauncher } = await import('./launcher.mjs');
     // No process.exit, as for __launcher. A failure exits 1, so systemd (Restart=on-failure)
     // starts the server again.
     try {
       await runLauncher({ paths, distDir, version, team });
     } catch (err) {
-      process.stderr.write(`screen-spec: ${err?.message ?? err}\n`);
+      process.stderr.write(`canonspec: ${err?.message ?? err}\n`);
       process.exitCode = 1;
     }
   },
@@ -406,7 +406,7 @@ export async function main(argv) {
     process.exitCode = 1;
     return;
   }
-  const paths = homePaths(screenSpecHome());
+  const paths = homePaths(canonspecHome());
   try {
     const { flags, args } = parseArgs(rest);
     if (LOCAL_ONLY.has(name)) {
@@ -415,8 +415,8 @@ export async function main(argv) {
     }
     await command({ paths, flags, args, argv, version: packageVersion() });
   } catch (err) {
-    if (err instanceof UsageError) process.stderr.write(`${err.message ? `screen-spec: ${err.message}\n` : ''}${USAGE}`);
-    else process.stderr.write(`screen-spec: ${err?.message ?? err}\n`);
+    if (err instanceof UsageError) process.stderr.write(`${err.message ? `canonspec: ${err.message}\n` : ''}${USAGE}`);
+    else process.stderr.write(`canonspec: ${err?.message ?? err}\n`);
     process.exitCode = 1;
   }
 }

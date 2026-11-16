@@ -10,7 +10,7 @@ import { prisma, type PrismaTx } from '@/lib/prisma';
 import type { SessionUser } from '@/lib/auth-guard';
 import { publishScreenEvent } from '@/lib/realtime/publish';
 import { getProjectAccess } from '@/lib/project-access';
-import { resolveReviewTransition, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, type ReviewAction, type SubmitVerdict } from '@screen-spec/shared';
+import { resolveReviewTransition, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, type ReviewAction, type SubmitVerdict } from '@canonspec/shared';
 import type { ReviewEventDTO } from '@/lib/review-dto';
 import type { ActionResult } from './action-result';
 import { classifySpecWriteError } from './errors';

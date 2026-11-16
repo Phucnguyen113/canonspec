@@ -1,4 +1,4 @@
-import { normalizeSearchText } from '@screen-spec/shared';
+import { normalizeSearchText } from '@canonspec/shared';
 
 /** Only what filtering actually reads. Narrower than SharedSpecUsageDTO on purpose: the filter
  * has no business knowing about locales, timestamps or approval counts, and a test fixture for

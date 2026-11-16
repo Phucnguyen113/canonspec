@@ -1,4 +1,4 @@
-// Looking at and stopping the local server from another process (the bridge, `screen-spec
+// Looking at and stopping the local server from another process (the bridge, `canonspec
 // status`/`stop`). Kept apart from launcher.mjs so these processes load nothing of the database
 // stack: embedded-postgres's exit-hook would take over their SIGINT and SIGTERM.
 import { readFileSync } from 'node:fs';
@@ -15,7 +15,7 @@ export async function stopServer(paths) {
   process.kill(pid, 'SIGTERM');
   const deadline = Date.now() + STOP_WAIT_MS;
   while (liveLockHolder(paths) === pid) {
-    if (Date.now() > deadline) throw new Error(`screen-spec server (pid ${pid}) did not stop within ${STOP_WAIT_MS / 1000} s`);
+    if (Date.now() > deadline) throw new Error(`canonspec server (pid ${pid}) did not stop within ${STOP_WAIT_MS / 1000} s`);
     await new Promise((r) => setTimeout(r, 100));
   }
   return true;
@@ -37,7 +37,7 @@ export async function serverStatus(paths) {
   const { pid, port, mode = 'local' } = readState(paths) ?? {};
   if (!port || !pid || liveLockHolder(paths) !== pid) return { running: false };
   try {
-    const res = await fetch(`http://${LOOPBACK}:${port}/__screen-spec/health`, { signal: AbortSignal.timeout(2000) });
+    const res = await fetch(`http://${LOOPBACK}:${port}/__canonspec/health`, { signal: AbortSignal.timeout(2000) });
     if (!res.ok) return { running: false };
     const { version } = await res.json();
     return { running: true, port, version, renderer: rendererStatus(paths), mode };

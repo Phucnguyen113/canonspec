@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import type { Role } from '@screen-spec/shared';
+import type { Role } from '@canonspec/shared';
 import { addOrgUser, deactivateUser, reactivateUser, updateUserRole, type UserRow } from '@/lib/actions/admin-users';
 import { ADMIN_USER_ERROR, type AdminUserErrorCode } from '@/lib/admin-user-errors';
 import { Person } from '@/components/ui/person';

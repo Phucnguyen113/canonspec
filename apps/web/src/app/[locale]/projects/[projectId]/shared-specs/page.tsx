@@ -6,7 +6,7 @@ import { listSharedSpecsWithUsageCore } from '@/lib/spec-write/shared-spec-core'
 import { SharedSpecList } from '@/components/shared-spec-list';
 import { SharedSpecCreate } from '@/components/shared-spec-create';
 import { SharedSpecPanel } from '@/components/shared-spec-panel';
-import { refKeysIn, type UiLocale } from '@screen-spec/shared';
+import { refKeysIn, type UiLocale } from '@canonspec/shared';
 import { loadRefTargets } from '@/lib/spec-graph/load-graph';
 import { SpecRefProvider } from '@/components/spec-ref-context';
 import { recordPageView } from '@/lib/usage/record';

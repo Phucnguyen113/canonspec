@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { resolveForAuthoring, type LocMap } from '@screen-spec/shared';
+import { resolveForAuthoring, type LocMap } from '@canonspec/shared';
 import { prisma } from '@/lib/prisma';
 import { SITE_DESCRIPTION, SITE_TITLE } from '@/lib/site-metadata';
 

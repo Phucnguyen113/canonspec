@@ -1,4 +1,4 @@
-import type { BBoxPercent } from '@screen-spec/shared';
+import type { BBoxPercent } from '@canonspec/shared';
 
 // Per-anchor colour, so a chip that sits on the seam between two boxes can be matched to its
 // own box by colour instead of by guessing. Chips are centred on their bbox's top-left

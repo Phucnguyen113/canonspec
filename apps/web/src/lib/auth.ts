@@ -1,7 +1,7 @@
 import type { AuthOptions } from 'next-auth';
 import GithubProvider, { type GithubProfile } from 'next-auth/providers/github';
 import { PrismaAdapter } from '@next-auth/prisma-adapter';
-import { isGithubLoginAllowed } from '@screen-spec/shared';
+import { isGithubLoginAllowed } from '@canonspec/shared';
 import { prisma } from '@/lib/prisma';
 import { withBasePath } from '@/lib/base-path';
 import { mayUserSignIn, warnIfRetiredAllowlistSet, withPreAddedClaim } from '@/lib/org-sign-in';

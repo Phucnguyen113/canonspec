@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { extractHtmlCandidates, type HtmlRawElement } from '@screen-spec/shared';
+import { extractHtmlCandidates, type HtmlRawElement } from '@canonspec/shared';
 import { IngestError } from '@/lib/design-ingest/errors';
 import {
   FETCH_MAX_BYTES,
@@ -253,7 +253,7 @@ describe('renderHtmlSections: fail-closed', () => {
   });
 
   it('goes on without an allowlisted resource that cannot be fetched, with a warning', async () => {
-    const host = 'no-such-host.screen-spec.invalid';
+    const host = 'no-such-host.canonspec.invalid';
     const warnings: string[] = [];
     const html = `<section data-design="A"><img src="https://${host}/logo.png" alt="" width="10" height="10"><p>x</p></section>`;
     const [section] = await renderHtmlSections(html, [{ index: 0, label: 'A', width: 800 }], {

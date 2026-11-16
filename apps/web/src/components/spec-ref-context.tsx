@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
-import { refTargetPath, type RefKey, type SpecRefTarget, type UiLocale } from '@screen-spec/shared';
+import { refTargetPath, type RefKey, type SpecRefTarget, type UiLocale } from '@canonspec/shared';
 import { withBasePath } from '@/lib/base-path';
 
 /** What every chip, the `@` picker and the board's broken-ref tags read. Provided by the page

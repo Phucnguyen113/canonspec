@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SpecDetail } from '@screen-spec/shared';
+import type { SpecDetail } from '@canonspec/shared';
 import { buildConstraintChips } from '../constraint-chips';
 import { labelsFor } from '../i18n';
 

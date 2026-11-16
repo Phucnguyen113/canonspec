@@ -16,7 +16,7 @@ let warned = false;
 
 export function testPgTarget(): PgTarget | null {
   if (runs('pg_dump', ['--version'])) return { mode: 'local' };
-  const container = process.env.INSTANCE_BACKUP_TEST_PG_CONTAINER ?? 'screen-spec-postgres-1';
+  const container = process.env.INSTANCE_BACKUP_TEST_PG_CONTAINER ?? 'canonspec-postgres-1';
   if (runs('docker', ['inspect', container])) return { mode: 'docker', container };
   if (!warned) {
     warned = true;

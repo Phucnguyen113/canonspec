@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from '@/i18n/navigation';
-import { specLanguageLabel, type LocMap } from '@screen-spec/shared';
+import { specLanguageLabel, type LocMap } from '@canonspec/shared';
 import { SpecMarkdownField } from '@/components/spec-markdown-field';
 import { useToast } from '@/components/ui/toast';
 import { createActor, deleteActor, ensureOverview, moveActor, updateActor, updateOverview } from '@/lib/actions/project-overview';

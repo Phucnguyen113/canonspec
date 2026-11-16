@@ -4,7 +4,7 @@
 // No '@/' imports, no 'server-only', no 'react', no 'next/*': relative imports only, like
 // spec-write/fill-rule-numbers.ts. The client is structural (the two reads it makes), so the
 // app's extended client, a plain PrismaClient and a transaction client all fit.
-import { resolveProjectRoles, type ProjectRole } from '@screen-spec/shared';
+import { resolveProjectRoles, type ProjectRole } from '@canonspec/shared';
 
 export interface ProjectAccess {
   projectId: string;

@@ -16,7 +16,7 @@ import {
   type SpecBacklink,
   type SpecRefTarget,
   type UiLocale,
-} from '@screen-spec/shared';
+} from '@canonspec/shared';
 
 type ActionResult<T> = { success: true; data: T } | { success: false; error: string };
 

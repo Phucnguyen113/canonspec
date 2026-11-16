@@ -10,7 +10,7 @@ import {
   pickUrlLocale,
   renderAgentSpecDiffMarkdown,
   type DiffScreenSpecResult,
-} from '@screen-spec/shared';
+} from '@canonspec/shared';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { buildAgentSpecInput } from '@/lib/agent-spec/build-input';

@@ -7,8 +7,8 @@ import { Prisma } from '@/generated/prisma/client';
 import { prisma } from '@/lib/prisma';
 import { assertScreenEditable } from '@/lib/screen-editable';
 import { publishScreenEvent } from '@/lib/realtime/publish';
-import { planImport, type ExistingNodeRef } from '@screen-spec/shared';
-import { DEFAULT_IMPORT_LANGUAGE_MAP, mergeLoc, type ImportLanguageMap, type LocMap, BBoxPercent, ItemType, Loc, MatchCandidate, ParseResult, SpecRevisionSnapshot } from '@screen-spec/shared';
+import { planImport, type ExistingNodeRef } from '@canonspec/shared';
+import { DEFAULT_IMPORT_LANGUAGE_MAP, mergeLoc, type ImportLanguageMap, type LocMap, BBoxPercent, ItemType, Loc, MatchCandidate, ParseResult, SpecRevisionSnapshot } from '@canonspec/shared';
 
 export interface ImportReport {
   createdCount: number;

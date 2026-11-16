@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { locHasText, type LocMap } from '@screen-spec/shared';
+import { locHasText, type LocMap } from '@canonspec/shared';
 import { createSharedSpec } from '@/lib/actions/shared-specs';
 import { SharedSpecFormFields, type SharedSpecFormLabels } from '@/components/shared-spec-form-fields';
 

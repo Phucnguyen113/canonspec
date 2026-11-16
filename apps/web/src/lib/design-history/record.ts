@@ -16,7 +16,7 @@ import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { BBoxPercent, RevisionPoolElement } from '@screen-spec/shared';
+import type { BBoxPercent, RevisionPoolElement } from '@canonspec/shared';
 import type { Prisma } from '@/generated/prisma/client';
 import type { StagedFile } from '@/lib/design-ingest/persist';
 import { prisma, type PrismaTx } from '@/lib/prisma';

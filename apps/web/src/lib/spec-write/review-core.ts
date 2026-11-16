@@ -17,7 +17,7 @@
 import 'server-only';
 import { prisma } from '@/lib/prisma';
 import type { SessionUser } from '@/lib/auth-guard';
-import type { ReviewAction } from '@screen-spec/shared';
+import type { ReviewAction } from '@canonspec/shared';
 import { toReviewEventDTO, type ReviewEventDTO } from '@/lib/review-dto';
 import type { ActionResult } from './action-result';
 import { BusinessError, classifySpecWriteError } from './errors';

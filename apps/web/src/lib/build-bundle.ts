@@ -7,9 +7,9 @@ import {
   scrubSharedRefLabels,
   type BundleRefsOptions,
   type LocMap,
-} from '@screen-spec/shared';
+} from '@canonspec/shared';
 import { routing } from '@/i18n/routing';
-import type { ItemType, Loc, BBoxPercent, SpecBundle, SpecDesign, SpecDetail, SpecLogicItem, SpecNode, SpecSection } from '@screen-spec/shared';
+import type { ItemType, Loc, BBoxPercent, SpecBundle, SpecDesign, SpecDetail, SpecLogicItem, SpecNode, SpecSection } from '@canonspec/shared';
 import { prisma } from '@/lib/prisma';
 import { withBasePath } from '@/lib/base-path';
 import { toExportInclusionInput } from '@/lib/export/export-inclusion-input';
@@ -23,7 +23,7 @@ type BuildBundleOptions = {
 };
 
 // Moved to packages/shared/export-inclusion.ts; re-exported so existing imports keep working.
-export { PUBLISHED_STATUSES } from '@screen-spec/shared';
+export { PUBLISHED_STATUSES } from '@canonspec/shared';
 
 // Skeleton per phase-02 -- maps the current hand-authored data model onto the frozen
 // SpecBundle contract. Curation-time provenance fields (figmaName/nestedInId/textContent),

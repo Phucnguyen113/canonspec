@@ -2,7 +2,7 @@
 
 import { useSearchParams } from 'next/navigation';
 import { usePathname, useRouter } from '@/i18n/navigation';
-import { locTextOrAny } from '@screen-spec/shared';
+import { locTextOrAny } from '@canonspec/shared';
 import { NO_SECTION_FILTER, type AcFilter } from '@/lib/ac/ac-view';
 import type { AcLabels, AcRuleRef } from './ac-types';
 

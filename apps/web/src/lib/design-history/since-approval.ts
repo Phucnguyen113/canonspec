@@ -15,7 +15,7 @@ import {
   type DesignRevisionDiff,
   type LocMap,
   type RevisionPoolElement,
-} from '@screen-spec/shared';
+} from '@canonspec/shared';
 import { prisma, type PrismaClientExtended, type PrismaTx } from '@/lib/prisma';
 import { sameImage, samePool } from './record';
 

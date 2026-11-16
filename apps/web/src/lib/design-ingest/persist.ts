@@ -6,7 +6,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { link, mkdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { DesignSource, ExtractedNode, FrameHashes } from '@screen-spec/shared';
+import type { DesignSource, ExtractedNode, FrameHashes } from '@canonspec/shared';
 import { poolOf, recordRevisionInTx, type RecordedRevision, type RevisionImage, type RevisionVia } from '@/lib/design-history/record';
 import { prisma, type PrismaTx } from '@/lib/prisma';
 import { publishScreenEvent } from '@/lib/realtime/publish';

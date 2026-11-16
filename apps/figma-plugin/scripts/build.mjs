@@ -2,7 +2,7 @@
 // one HTML string, so the JS and CSS are inlined), manifest.json (network allowlist from the env),
 // version.json (version + build id, read by the web app to offer the download and flag old builds).
 //   FIGMA_PLUGIN_SERVER_URL  server the plugin talks to by default, including any base path,
-//                            e.g. https://example.com/screen-spec (default http://localhost:3000)
+//                            e.g. https://example.com/canonspec (default http://localhost:3000)
 import { context } from 'esbuild';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { BUILD_ID_PLACEHOLDER, computeBuildId, stampBuildId } from './build-info.mjs';
@@ -41,7 +41,7 @@ async function writeDist() {
     writeFile('dist/manifest.json', manifest),
     writeFile('dist/version.json', `${JSON.stringify(info, null, 2)}\n`),
   ]);
-  console.log(`Screen-spec ${version} (${buildId}) -> ${serverUrl}`);
+  console.log(`Canonspec ${version} (${buildId}) -> ${serverUrl}`);
 }
 
 function collect(name) {

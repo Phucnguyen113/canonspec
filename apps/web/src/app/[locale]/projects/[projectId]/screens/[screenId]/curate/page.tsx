@@ -13,7 +13,7 @@ import { loadSubmitReadiness } from '@/lib/spec-write/submit-readiness';
 import { AuthoringBoard } from '@/components/authoring-board';
 import { ReviewGatePanel } from '@/components/review-gate-panel';
 import { DesignChangesBanner } from '@/components/design-changes-banner';
-import { itemCodeLabel, locTextOrAny, refKeysIn, type LocMap, type UiLocale } from '@screen-spec/shared';
+import { itemCodeLabel, locTextOrAny, refKeysIn, type LocMap, type UiLocale } from '@canonspec/shared';
 import { countBrokenRefsOnScreen, loadRefTargets } from '@/lib/spec-graph/load-graph';
 import { SpecRefProvider } from '@/components/spec-ref-context';
 import { ScreenBacklinksButton } from '@/components/screen-backlinks-button';

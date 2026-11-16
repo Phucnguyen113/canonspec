@@ -1,7 +1,7 @@
 // Who may sign in, decided from the database (2026-10-02-organization-teams-design, phase 3).
 // Replaces the old env-var login allowlist. Fail-closed: no active row, no sign-in.
 import type { Adapter, AdapterAccount, AdapterUser } from 'next-auth/adapters';
-import { isGithubLoginAllowed } from '@screen-spec/shared';
+import { isGithubLoginAllowed } from '@canonspec/shared';
 import { findUserByLogin, type OrgDb } from '@/lib/org-users-core';
 
 // Structural, like org-users-core's OrgDb (and for the same reason): the app's `$extends`-built

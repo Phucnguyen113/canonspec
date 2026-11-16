@@ -11,10 +11,10 @@ function fakeFetch(status: number, body: unknown, seen: Request[] = []): typeof 
 describe('createApi', () => {
   it('calls <server>/api/plugin with the bearer key, tolerating a trailing slash', async () => {
     const seen: Request[] = [];
-    const api = createApi('https://example.com/screen-spec/', 'xfs_key', fakeFetch(200, { id: 'u', name: 'U', role: 'editor' }, seen));
+    const api = createApi('https://example.com/canonspec/', 'xfs_key', fakeFetch(200, { id: 'u', name: 'U', role: 'editor' }, seen));
 
     expect(await api.me()).toEqual({ id: 'u', name: 'U', role: 'editor' });
-    expect(seen[0].url).toBe('https://example.com/screen-spec/api/plugin/me');
+    expect(seen[0].url).toBe('https://example.com/canonspec/api/plugin/me');
     expect(seen[0].headers.get('authorization')).toBe('Bearer xfs_key');
   });
 

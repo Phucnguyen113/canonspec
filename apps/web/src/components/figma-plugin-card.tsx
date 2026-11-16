@@ -1,5 +1,5 @@
 import { getFormatter, getTranslations } from 'next-intl/server';
-import { formatPluginVersion } from '@screen-spec/shared';
+import { formatPluginVersion } from '@canonspec/shared';
 import { withBasePath } from '@/lib/base-path';
 import { localModeEnabled } from '@/lib/local-mode';
 import { readPluginBuildInfo } from '@/lib/figma-plugin-dist';

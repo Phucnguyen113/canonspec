@@ -16,13 +16,13 @@ function dbWith(userId: string): SessionDb {
   };
 }
 
-const LOCAL = { SCREEN_SPEC_LOCAL: '1', NEXTAUTH_URL: 'http://127.0.0.1:3911' };
+const LOCAL = { CANONSPEC_LOCAL: '1', NEXTAUTH_URL: 'http://127.0.0.1:3911' };
 const TEAM = { NEXTAUTH_URL: 'https://spec.example.com' };
 
 describe('loadSessionUser', () => {
   it('refuses the local user\'s session when local mode is off', async () => {
     expect(await loadSessionUser(dbWith('local-user'), 'token', NOW, TEAM)).toBeNull();
-    expect(await loadSessionUser(dbWith('local-user'), 'token', NOW, { ...TEAM, SCREEN_SPEC_LOCAL: '1' })).toBeNull();
+    expect(await loadSessionUser(dbWith('local-user'), 'token', NOW, { ...TEAM, CANONSPEC_LOCAL: '1' })).toBeNull();
   });
 
   it('accepts the local user\'s session under local mode', async () => {

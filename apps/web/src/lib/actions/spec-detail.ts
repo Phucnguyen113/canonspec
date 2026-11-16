@@ -5,7 +5,7 @@ import { tryAuthorize } from '@/lib/project-access';
 import { saveSpecDetailCore } from '@/lib/spec-write/spec-detail-core';
 import { linkPlainRuleCodesCore } from '@/lib/spec-write/link-rule-codes-core';
 import type { NodeDTO, NodeStatus, SpecDetailDTO } from '@/lib/node-dto';
-import type { ItemType, LocMap, PlainRuleCodeHit } from '@screen-spec/shared';
+import type { ItemType, LocMap, PlainRuleCodeHit } from '@canonspec/shared';
 import { withUsage } from '@/lib/usage/with-usage';
 
 type ActionResult<T> = { success: true; data: T } | { success: false; error: string };

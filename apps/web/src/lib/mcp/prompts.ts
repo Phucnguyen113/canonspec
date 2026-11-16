@@ -107,7 +107,7 @@ const FIND_SHARED_SPEC_DESCRIPTION =
 
 export function importSpecScript(screen: string): string {
   return [
-    'You are authoring the spec for screen "' + screen + '" in X-Frame-Spec, through the',
+    'You are authoring the spec for screen "' + screen + '" in Canonspec, through the',
     'spec-tool MCP server.',
     '',
     WRITE_GROUND_RULES,
@@ -178,7 +178,7 @@ const ANCHOR_ITEMS_DESCRIPTION =
 
 function verifyAnchorsScript(screen: string): string {
   return [
-    'You are auditing the anchors that already exist on screen "' + screen + '" in X-Frame-Spec.',
+    'You are auditing the anchors that already exist on screen "' + screen + '" in Canonspec.',
     '',
     'Ground rules:',
     '- This run is READ-ONLY. Do not call any write tool, even if I ask you to fix something',
@@ -211,7 +211,7 @@ const AUDIT_SPEC_DESCRIPTION =
 
 export function auditSpecScript(screen: string): string {
   return [
-    'You are comparing a spec that lives outside X-Frame-Spec against the spec stored on the',
+    'You are comparing a spec that lives outside Canonspec against the spec stored on the',
     'server for screen "' + screen + '".',
     '',
     'Ground rules:',
@@ -263,7 +263,7 @@ export function auditSpecScript(screen: string): string {
 // the first thing this script should teach is "preview", not "anchor".
 function anchorItemsScript(screen: string): string {
   return [
-    'You are anchoring spec items to design regions on screen "' + screen + '" in X-Frame-Spec,',
+    'You are anchoring spec items to design regions on screen "' + screen + '" in Canonspec,',
     'through the spec-tool MCP server.',
     '',
     WRITE_GROUND_RULES,
@@ -323,7 +323,7 @@ export function draftAcScript(screen: string, rules?: string): string {
       ' (rule codes or names; match them against the rules in `get_screen_spec`).'
     : 'No rules were named, so cover every rule in `uncoveredRules` from `list_acceptance_criteria`.';
   return [
-    'You are drafting acceptance criteria (AC) for screen "' + screen + '" in X-Frame-Spec,',
+    'You are drafting acceptance criteria (AC) for screen "' + screen + '" in Canonspec,',
     'through the spec-tool MCP server.',
     '',
     'Ground rules for every step:',

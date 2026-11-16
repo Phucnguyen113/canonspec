@@ -21,7 +21,7 @@
 // a re-run overwrites include flags on collapsed members (i.e. undoes manual promotions).
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { extractNodes, type FigmaNode } from '@screen-spec/shared';
+import { extractNodes, type FigmaNode } from '@canonspec/shared';
 import { PrismaClient } from '../src/generated/prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 

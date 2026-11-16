@@ -4,7 +4,7 @@
 // which project it touches. Kept separate from MCP's guard on purpose: these routes answer plain JSON, not
 // JSON-RPC, and record on their own `plugin_api` surface.
 import 'server-only';
-import type { PluginErrorCode } from '@screen-spec/shared';
+import type { PluginErrorCode } from '@canonspec/shared';
 import { ZodError } from 'zod';
 import { Prisma } from '@/generated/prisma/client';
 import { ForbiddenError, requireApiKey, UnauthorizedError, type SessionUser } from '@/lib/auth-guard';

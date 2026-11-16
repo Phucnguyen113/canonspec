@@ -72,7 +72,7 @@ function writeStatus(paths, value) {
 /** Makes sure the headless shell is present. Status file: downloading, then
  * ready or failed. A failed status is retried by the next call. */
 export async function ensureChromium(paths, { install = defaultInstall, env = process.env } = {}) {
-  if (env.SCREEN_SPEC_SKIP_BROWSER === '1') {
+  if (env.CANONSPEC_SKIP_BROWSER === '1') {
     writeStatus(paths, 'failed');
     return 'failed';
   }

@@ -1,4 +1,4 @@
-// `screen-spec backup` and `screen-spec restore`: the web app's instance backup (format 2, one
+// `canonspec backup` and `canonspec restore`: the web app's instance backup (format 2, one
 // COPY file per table plus the design images), bundled as dist/backup.mjs. Backup reads a running
 // server's database; restore needs the server stopped and holds the launcher lock throughout, so
 // no server starts on a half-restored home.
@@ -15,14 +15,14 @@ import { serverStatus } from './server-control.mjs';
 import { acquireLock, ensurePrivateDirs, readState } from './state.mjs';
 
 const KEEP_PRIVATE = 'It holds every spec, design image and sign-in record: keep it private.';
-const NEWER_CODE_HINT = 'Run "screen-spec upgrade" first, then retry.';
+const NEWER_CODE_HINT = 'Run "canonspec upgrade" first, then retry.';
 
 async function loadBundle() {
   try {
     return await import('../dist/backup.mjs');
   } catch (err) {
     if (err?.code !== 'ERR_MODULE_NOT_FOUND' || !String(err.message).includes('backup.mjs')) throw err;
-    throw new Error('dist/backup.mjs is missing: run "pnpm --filter screen-spec build" first.');
+    throw new Error('dist/backup.mjs is missing: run "pnpm --filter canonspec build" first.');
   }
 }
 
@@ -42,7 +42,7 @@ function formatSize(bytes) {
 async function runningDatabaseUrl({ paths, team, version, ensure, status }) {
   if (team) {
     if (!(await status(paths)).running) {
-      throw new Error('The team server is not running. Start it: sudo systemctl start screen-spec-team');
+      throw new Error('The team server is not running. Start it: sudo systemctl start canonspec-team');
     }
   } else {
     await ensure(paths, { version });
@@ -50,7 +50,7 @@ async function runningDatabaseUrl({ paths, team, version, ensure, status }) {
   if (team?.databaseUrl) return team.databaseUrl;
   const { pgPort, dbPassword } = readState(paths) ?? {};
   if (!pgPort || !dbPassword) {
-    throw new Error('server.json does not name the running server\'s database. Restart the server (screen-spec stop, then screen-spec start) and retry.');
+    throw new Error('server.json does not name the running server\'s database. Restart the server (canonspec stop, then canonspec start) and retry.');
   }
   return embeddedDatabaseUrl(pgPort, dbPassword);
 }
@@ -111,8 +111,8 @@ export async function runRestore({
   const file = resolve(archive);
   if (!existsSync(file)) throw new Error(`${file} does not exist.`);
   const stopFirst = team
-    ? 'Stop the server first: sudo systemctl stop screen-spec-team'
-    : 'Stop the server first: screen-spec stop';
+    ? 'Stop the server first: sudo systemctl stop canonspec-team'
+    : 'Stop the server first: canonspec stop';
   const lock = acquireLock(paths);
   if (!lock) throw new Error(stopFirst);
   let result;
@@ -147,7 +147,7 @@ export async function runRestore({
     print(`Warning: ${result.missingImages.length} design(s) have no image file: ${result.missingImages.join(', ')}`);
   }
   print('Next:');
-  print(`  - Start the server: ${team ? 'sudo systemctl start screen-spec-team' : 'screen-spec start'}`);
+  print(`  - Start the server: ${team ? 'sudo systemctl start canonspec-team' : 'canonspec start'}`);
   print("  - Figma tokens saved on another server were encrypted with that server's key, so their owners reconnect Figma.");
   print('  - People signed in on another server sign in again.');
 }

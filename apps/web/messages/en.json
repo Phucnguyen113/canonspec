@@ -1,6 +1,6 @@
 {
   "Nav": {
-    "appName": "Screen Spec",
+    "appName": "Canonspec",
     "language": "Language",
     "signIn": "Sign in",
     "signOut": "Sign out",
@@ -39,9 +39,9 @@
     "feature1": "Import designs straight from Figma",
     "feature2": "Anchor specs to the exact UI region",
     "feature3": "Export offline HTML — nothing to install",
-    "localTitle": "Open Screen-spec from your computer",
-    "localBody": "This address does not sign you in on its own. Run the command below in a terminal, or ask your coding agent to open the Screen-spec UI: it opens a link that signs you in on this browser.",
-    "localCommandNote": "If your terminal does not find screen-spec, it is at ~/.screen-spec/runtime/node_modules/.bin/screen-spec."
+    "localTitle": "Open Canonspec from your computer",
+    "localBody": "This address does not sign you in on its own. Run the command below in a terminal, or ask your coding agent to open the Canonspec UI: it opens a link that signs you in on this browser.",
+    "localCommandNote": "If your terminal does not find canonspec, it is at ~/.canonspec/runtime/node_modules/.bin/canonspec."
   },
   "ProjectsPage": {
     "title": "Projects",
@@ -295,14 +295,14 @@
   },
   "FigmaPluginCard": {
     "heading": "Figma plugin",
-    "description": "The Screen-spec plugin pushes Figma frames into this app and keeps them up to date, from inside Figma desktop.",
+    "description": "The Canonspec plugin pushes Figma frames into this app and keeps them up to date, from inside Figma desktop.",
     "latest": "Latest version: {version}, built {date}",
     "downloadButton": "Download plugin",
     "stepUnzip": "Unzip the file somewhere you will keep it.",
     "stepImport": "In Figma desktop: Plugins → Development → Import plugin from manifest…, then pick manifest.json in the unzipped folder.",
     "stepKey": "Create an API key below and paste it into the plugin together with this server's URL.",
     "updateHint": "When the plugin says a newer version is available, download again and replace the files in the same folder; Figma uses the new ones the next time you run the plugin.",
-    "localPortNote": "This plugin is tied to this computer's Screen-spec at {origin}. If that address changes, download the plugin again.",
+    "localPortNote": "This plugin is tied to this computer's Canonspec at {origin}. If that address changes, download the plugin again.",
     "notBuilt": "The plugin has not been built on this server yet. Ask an admin to build it."
   },
   "ImportPage": {
@@ -1284,7 +1284,7 @@
       "errorRendererUnavailable": "The design renderer is unavailable. Try again later.",
       "errorRendererBusy": "The design renderer is busy. Try again in a moment.",
       "errorRendererDownloading": "The design renderer is still downloading (first run). Try again in a few minutes.",
-      "errorRendererFailed": "The design renderer could not be downloaded or started. Run \"screen-spec logs\" to see why; it retries on the next start.",
+      "errorRendererFailed": "The design renderer could not be downloaded or started. Run \"canonspec logs\" to see why; it retries on the next start.",
       "errorRendererDisabled": "HTML designs are turned off on this server: it has no isolated renderer (Docker). Ask the person who runs the server to install Docker.",
       "errorTooLarge": "The file is too large.",
       "errorGeneric": "Something went wrong. Try again."

@@ -14,6 +14,6 @@ skills-lock.json
 # Visual brainstorming companion (mockups, session state)
 .superpowers/
 # Instance backups (pnpm instance:export) hold the whole database
-screenspec-backup-*.tar.gz
-# Agent kit release build (apps/agent-kit/screen-spec/release/build-dist.mjs)
+canonspec-backup-*.tar.gz
+# Agent kit release build (apps/agent-kit/canonspec/release/build-dist.mjs)
 apps/agent-kit/dist/

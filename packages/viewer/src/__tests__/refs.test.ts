@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SpecBundle, SpecBundleRefs } from '@screen-spec/shared';
+import type { SpecBundle, SpecBundleRefs } from '@canonspec/shared';
 import { backlinksFor, locPick, peekTextFor, refAction, refChipLabel, refTargetOf } from '../refs';
 
 function bundle(refs?: SpecBundleRefs): SpecBundle {
@@ -71,7 +71,7 @@ describe('viewer refs', () => {
 });
 
 import { refChipParts } from '../refs';
-import type { SpecBundleRefTarget } from '@screen-spec/shared';
+import type { SpecBundleRefTarget } from '@canonspec/shared';
 
 describe('refChipParts', () => {
   const base = { kind: 'node', label: { vi: 'Nhãn cũ' } } as unknown as SpecBundleRefTarget;

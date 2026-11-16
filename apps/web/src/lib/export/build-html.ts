@@ -1,19 +1,19 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { BundleRefsOptions, SpecBundle, SpecDesign } from '@screen-spec/shared';
+import type { BundleRefsOptions, SpecBundle, SpecDesign } from '@canonspec/shared';
 import { buildBundle } from '@/lib/build-bundle';
 import { designImagePath } from '@/lib/uploads-path';
 import { loadProjectSpecGraph } from '@/lib/spec-graph/load-graph';
 import { renderExportHtml, type ExportNav } from './render-html';
 
-// process.cwd()-relative, not require.resolve('@screen-spec/viewer/iife') -- keeps this file
+// process.cwd()-relative, not require.resolve('@canonspec/viewer/iife') -- keeps this file
 // free of any require/import.meta resolution trick tied to a specific module system.
 // Not traced by Next's file-tracing (it's a runtime fs.readFile on a computed path, invisible
 // to static analysis), so the CLI's standalone build has no copy at that path: it ships the
-// IIFE in its own dist/ and points SCREEN_SPEC_VIEWER_IIFE at it (apps/cli/lib/app-env.mjs).
+// IIFE in its own dist/ and points CANONSPEC_VIEWER_IIFE at it (apps/cli/lib/app-env.mjs).
 // Unset (from source), the path is the workspace package's build output as before.
 const VIEWER_IIFE_PATH =
-  process.env.SCREEN_SPEC_VIEWER_IIFE || path.join(process.cwd(), 'node_modules', '@screen-spec', 'viewer', 'dist', 'viewer.iife.js');
+  process.env.CANONSPEC_VIEWER_IIFE || path.join(process.cwd(), 'node_modules', '@canonspec', 'viewer', 'dist', 'viewer.iife.js');
 
 // Not a hard cap -- crossing it only adds a warning surfaced before download (see phase-06
 // scope decision: v1 always inlines images as dataURI, no separate "ship image alongside"

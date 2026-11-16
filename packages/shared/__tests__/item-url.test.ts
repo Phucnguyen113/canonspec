@@ -22,16 +22,16 @@ const exportedDesignItem: ExportInclusionInput = {
 
 describe('parseAppUrlBase', () => {
   it('keeps only the origin of NEXTAUTH_URL', () => {
-    expect(parseAppUrlBase('https://example.com/screen-spec/api/auth', '/screen-spec')).toEqual({
+    expect(parseAppUrlBase('https://example.com/canonspec/api/auth', '/canonspec')).toEqual({
       origin: 'https://example.com',
-      basePath: '/screen-spec',
+      basePath: '/canonspec',
     });
   });
 
   it('normalises an empty, slash-less or slash-terminated base path', () => {
     expect(parseAppUrlBase('http://localhost:3000', undefined).basePath).toBe('');
     expect(parseAppUrlBase('http://localhost:3000', '').basePath).toBe('');
-    expect(parseAppUrlBase('http://localhost:3000', 'screen-spec/').basePath).toBe('/screen-spec');
+    expect(parseAppUrlBase('http://localhost:3000', 'canonspec/').basePath).toBe('/canonspec');
   });
 
   it('throws when NEXTAUTH_URL is missing or not a URL', () => {
@@ -83,9 +83,9 @@ describe('agentSpecItemInclusion', () => {
 
 describe('buildItemUrl', () => {
   it('builds origin + base path + locale + route + ?item=', () => {
-    const base = parseAppUrlBase('https://example.com/screen-spec/api/auth', '/screen-spec');
+    const base = parseAppUrlBase('https://example.com/canonspec/api/auth', '/canonspec');
     expect(buildItemUrl(base, { projectId: 'p1', screenId: 's1', nodeId: 'n1', target: 'view', locale: 'vi' })).toBe(
-      'https://example.com/screen-spec/vi/projects/p1/screens/s1/view?item=n1',
+      'https://example.com/canonspec/vi/projects/p1/screens/s1/view?item=n1',
     );
   });
 

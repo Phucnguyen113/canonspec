@@ -2,7 +2,7 @@
 // (lib/actions/nodes.ts) and the curate page's initial server-rendered data. Kept out of
 // the actions file because a file-level 'use server' directive treats every export as a
 // Server Function, which must be async -- these are synchronous data mappers.
-import type { BBoxPercent, LocMap } from '@screen-spec/shared';
+import type { BBoxPercent, LocMap } from '@canonspec/shared';
 
 // Node.status is a plain String column (no DB enum, same posture as Node.itemType/
 // ITEM_TYPES) -- not part of the frozen SpecBundle contract, so this list lives here

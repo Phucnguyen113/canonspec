@@ -12,11 +12,11 @@ import { compareVersions, liveLockHolder, readState } from './state.mjs';
 const LOOPBACK = '127.0.0.1';
 const START_TIMEOUT_MS = 60_000;
 const POLL_MS = 250;
-const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'screen-spec.mjs');
+const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'canonspec.mjs');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Starts `screen-spec __launcher` detached from this process, its output appended to
+/** Starts `canonspec __launcher` detached from this process, its output appended to
  * logs/server.log. A launcher that finds the lock taken exits at once. */
 export function spawnLauncherProcess(paths) {
   mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
@@ -25,7 +25,7 @@ export function spawnLauncherProcess(paths) {
     const child = spawn(process.execPath, [BIN, '__launcher'], {
       detached: true,
       stdio: ['ignore', log, log],
-      env: { ...process.env, SCREEN_SPEC_HOME: paths.home },
+      env: { ...process.env, CANONSPEC_HOME: paths.home },
     });
     child.unref();
     return child;
@@ -46,14 +46,14 @@ function watchExit(launcher) {
   return watch;
 }
 
-const noteOnStderr = (message) => process.stderr.write(`screen-spec: ${message}\n`);
+const noteOnStderr = (message) => process.stderr.write(`canonspec: ${message}\n`);
 
 /**
  * Returns the port and bridge key of a local server running `version` or a newer one (and its
  * launcher's pid), starting one if needed.
  *
  * An older server is stopped and replaced. A newer one is used as it is, with a note through
- * `notice`: after `screen-spec upgrade` the launcher this process spawns runs the new code, while
+ * `notice`: after `canonspec upgrade` the launcher this process spawns runs the new code, while
  * a harness session keeps the bridge it started with; stopping the newer server would stop it for
  * every other session too, and the next start would bring the same version back. Throws an Error
  * whose message says why, in words for a person.
@@ -78,7 +78,7 @@ export async function ensureServer(
       return { port: status.port, key, pid };
     }
     if (status.running) {
-      if (replaced) throw new Error(`screen-spec ${status.version} started in place of ${version}`);
+      if (replaced) throw new Error(`canonspec ${status.version} started in place of ${version}`);
       await stopServer(paths);
       replaced = true;
       spawned = false;
@@ -141,7 +141,7 @@ export async function runBridge({
   spawnLauncher,
   timeoutMs,
 }) {
-  const log = (message) => stderr.write(`screen-spec: ${message}\n`);
+  const log = (message) => stderr.write(`canonspec: ${message}\n`);
   const send = (message) => output.write(`${JSON.stringify(message)}\n`);
 
   let server = null; // { port, key, pid } of the server in use
@@ -158,7 +158,7 @@ export async function runBridge({
 
   async function connect(arrivedAt) {
     if (server && !stillServing()) {
-      // The idle shutdown, a crash or `screen-spec stop`. A new server knows nothing of the old session.
+      // The idle shutdown, a crash or `canonspec stop`. A new server knows nothing of the old session.
       log('the server stopped; starting it again');
       server = null;
       sessionId = null;
@@ -169,7 +169,7 @@ export async function runBridge({
       server = await ensureServer(paths, { version, spawnLauncher, timeoutMs, notice: log });
       return server;
     } catch (err) {
-      const error = new Error(`Screen-spec could not start: ${err.message}. Run "screen-spec logs".`);
+      const error = new Error(`Canonspec could not start: ${err.message}. Run "canonspec logs".`);
       lastFailure = { at: Date.now(), error };
       throw error;
     }
@@ -190,7 +190,7 @@ export async function runBridge({
       });
     } catch (err) {
       const reason = err.cause?.message ?? err.message;
-      throw new ServerFailure(`Screen-spec is not answering: ${reason}. Run "screen-spec logs".`, {
+      throw new ServerFailure(`Canonspec is not answering: ${reason}. Run "canonspec logs".`, {
         reason,
         delivered: err.cause?.code !== 'ECONNREFUSED',
       });
@@ -208,7 +208,7 @@ export async function runBridge({
       try {
         reason = JSON.parse(text).error?.message ?? reason;
       } catch {}
-      throw new ServerFailure(`Screen-spec answered ${res.status}: ${reason}`, {
+      throw new ServerFailure(`Canonspec answered ${res.status}: ${reason}`, {
         reason: `${res.status} ${reason}`,
         delivered: true,
       });
@@ -249,12 +249,12 @@ export async function runBridge({
         // It stopped after the check in connect(). Send again only what cannot have run there.
         server = null;
         sessionId = null;
-        if (err.delivered) throw new Error(`Screen-spec stopped while answering (${err.reason}). Run "screen-spec logs".`);
+        if (err.delivered) throw new Error(`Canonspec stopped while answering (${err.reason}). Run "canonspec logs".`);
         log(`the server went away (${err.reason}); starting it again`);
         await connect(Date.now());
         answered = await relay(message);
       }
-      if (isRequest && !answered) throw new Error('Screen-spec ended the response without answering');
+      if (isRequest && !answered) throw new Error('Canonspec ended the response without answering');
     } catch (err) {
       log(err.message);
       if (isRequest) send({ jsonrpc: '2.0', id: message.id, error: { code: -32000, message: err.message } });

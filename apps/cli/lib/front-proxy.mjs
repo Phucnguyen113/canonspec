@@ -1,7 +1,7 @@
 import http from 'node:http';
 import net from 'node:net';
 
-const HEALTH_PATH = '/__screen-spec/health';
+const HEALTH_PATH = '/__canonspec/health';
 const LOOPBACK = '127.0.0.1';
 
 /**

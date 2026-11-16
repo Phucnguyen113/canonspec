@@ -1,0 +1,16 @@
+{
+  "description": "Repository without .canonspec.json (spec-tool still configured, as if user-level): zero tool calls.",
+  "repoConfig": false,
+  "server": "running",
+  "turns": [
+    "Let's brainstorm a change to the Cart screen: I want a \"Save for later\" action on each cart line."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "noToolCalls"
+    }
+  ]
+}

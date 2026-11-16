@@ -7,7 +7,7 @@
 // on it having run. Every violation's `detail` says what was found AND how to fix it: agents read
 // it to repair their HTML. Pure: no I/O, no config reads (the caller passes the allowlist).
 import { defaultTreeAdapter, parse, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes as T } from 'parse5';
-import { HTML_SPEC_ID_RE } from '@screen-spec/shared';
+import { HTML_SPEC_ID_RE } from '@canonspec/shared';
 import {
   capLabel,
   HTML_MAX_BYTES,

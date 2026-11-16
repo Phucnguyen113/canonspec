@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SpecBundle, SpecLogicItem } from '@screen-spec/shared';
+import type { SpecBundle, SpecLogicItem } from '@canonspec/shared';
 import { logicCodeLabel, logicItemName, logicItemText, selectLogicItems } from '../logic';
 
 function bundle(logic?: SpecLogicItem[]): SpecBundle {

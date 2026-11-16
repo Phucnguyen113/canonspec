@@ -1,9 +1,9 @@
 // Protocol between the main thread (code.ts: reads the document, owns clientStorage) and the UI
 // iframe (ui.ts: owns every network call). Requests that expect a reply carry a requestId.
-import type { FrameHashes, PluginFrameNode } from '@screen-spec/shared/frame-hash';
+import type { FrameHashes, PluginFrameNode } from '@canonspec/shared/frame-hash';
 
 export interface PluginSettings {
-  /** Includes any base path, e.g. https://example.com/screen-spec */
+  /** Includes any base path, e.g. https://example.com/canonspec */
   serverUrl: string;
   apiKey: string;
   /** Last project chosen per Figma file key. */

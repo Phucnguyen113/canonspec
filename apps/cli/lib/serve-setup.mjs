@@ -1,6 +1,6 @@
-// `screen-spec serve`: turns this Linux machine into the team's Screen-spec server. It asks for the
+// `canonspec serve`: turns this Linux machine into the team's Canonspec server. It asks for the
 // few values a team server needs (flags first, then the terminal, then an existing team.json),
-// writes team.json, installs the systemd unit that runs `screen-spec __serve`, and waits until the
+// writes team.json, installs the systemd unit that runs `canonspec __serve`, and waits until the
 // server answers. Every refusal is one sentence that says what to do; nothing is installed before
 // the unit, and nothing is written before every value has been checked.
 //
@@ -22,15 +22,15 @@ import { SERVICE, checkExistingUnit, checkUnitPaths, installService, nginxSnippe
 import { isGithubLogin, normalizeDomain, readTeamConfig, writeTeamConfig } from './team-config.mjs';
 
 const LOOPBACK = '127.0.0.1';
-const HEALTH_PATH = '/__screen-spec/health';
+const HEALTH_PATH = '/__canonspec/health';
 const DEFAULT_PORT = 3911;
 const HEALTH_TIMEOUT_MS = 180_000;
 const QUIET = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] };
 
-const LINUX_ONLY = 'screen-spec serve runs on a Linux server with systemd.';
+const LINUX_ONLY = 'canonspec serve runs on a Linux server with systemd.';
 const NOT_ROOT = 'Run this as the normal user that will own the server, not root; it asks for sudo when it needs it.';
 const PORTS_IN_USE =
-  'Ports 80/443 are in use (another web server, e.g. nginx). Stop it, or run again with --behind-proxy to keep it in front of Screen-spec.';
+  'Ports 80/443 are in use (another web server, e.g. nginx). Stop it, or run again with --behind-proxy to keep it in front of Canonspec.';
 const SECRET_FILE_ONLY = 'Pass --github-client-secret-file <path>: the client secret is never accepted on the command line.';
 
 const BOTH_PROXIES = 'Pass either --caddy or --behind-proxy, not both.';
@@ -49,10 +49,10 @@ export function checkServeFlags(flags, args) {
   for (const key of Object.keys(flags)) {
     const name = key.split('=')[0];
     if (name.startsWith('github-client-secret') && name !== 'github-client-secret-file') throw new Error(SECRET_FILE_ONLY);
-    if (!SERVE_FLAGS.has(name)) throw new Error(`screen-spec serve does not take --${name}; run "screen-spec" to see its options.`);
+    if (!SERVE_FLAGS.has(name)) throw new Error(`canonspec serve does not take --${name}; run "canonspec" to see its options.`);
     if (key !== name) throw new Error(`--${name} takes no value; give it as --${name} alone.`);
   }
-  if (args.length) throw new Error('screen-spec serve takes no arguments; give the domain as --domain <name>.');
+  if (args.length) throw new Error('canonspec serve takes no arguments; give the domain as --domain <name>.');
 }
 
 const ok = (r) => !r.error && r.status === 0;
@@ -213,14 +213,14 @@ export async function runServeSetup({
   print = console.log,
 }) {
   // Preflight: everything that can refuse without side effects, before even the self-install,
-  // so `npx screen-spec serve` on a machine that cannot take it never runs npm. The copy under
+  // so `npx canonspec serve` on a machine that cannot take it never runs npm. The copy under
   // runtime/ repeats it.
   // 1. Linux with systemd, as a normal user, at paths a unit can hold.
   if (platform !== 'linux' || !ok(run('systemctl', ['--version'], QUIET))) throw new Error(LINUX_ONLY);
   if (uid === 0) throw new Error(NOT_ROOT);
-  const entry = join(paths.runtime, 'node_modules', 'screen-spec', 'bin', 'screen-spec.mjs');
+  const entry = join(paths.runtime, 'node_modules', 'canonspec', 'bin', 'canonspec.mjs');
   checkUnitPaths({ user: userName, home: paths.home, nodePath, entry });
-  // A screen-spec-team unit that serve did not install is never replaced.
+  // A canonspec-team unit that serve did not install is never replaced.
   checkExistingUnit(readUnit);
 
   // 3. A team.json from an earlier run gives the defaults.
@@ -253,7 +253,7 @@ export async function runServeSetup({
 
   // 2. The unit must not point into an npx cache: install into <home>/runtime and run from there.
   if (!fromRuntime) {
-    print(`Installing screen-spec ${version} into ${paths.runtime} for the service to run...`);
+    print(`Installing canonspec ${version} into ${paths.runtime} for the service to run...`);
     installIntoRuntime({
       paths,
       version,
@@ -385,7 +385,7 @@ export async function runServeSetup({
   if ((readState(paths)?.mode ?? 'local') === 'local') await stopLocalServer(paths);
   print(`Installing the systemd service "${SERVICE}" (sudo may ask for your password)...`);
   installService({ unit: unitFile({ user: userName, home: paths.home, nodePath, entry }), run, readUnit });
-  // Operators type commands on the server too: screen-spec and sspec on PATH, never fatal.
+  // Operators type commands on the server too: canonspec and cspec on PATH, never fatal.
   let links;
   try {
     links = linkCommands({ paths });
@@ -407,12 +407,12 @@ export async function runServeSetup({
     // team reaches it fine: the server answering on loopback counts as running.
     if (proxy === 'caddy' && (await loopbackHealthy({ team, version }))) {
       print(
-        `Screen-spec is running, but ${url} did not answer from this server itself (DNS, firewall, or a network that blocks this). ` +
+        `Canonspec is running, but ${url} did not answer from this server itself (DNS, firewall, or a network that blocks this). ` +
           'Open it from your own computer to check.',
       );
     } else {
       print(`The server did not answer at ${where} within 3 minutes. The service stays installed and keeps trying. To see why:`);
-      print('  screen-spec logs');
+      print('  canonspec logs');
       print(`  journalctl -u ${SERVICE} -n 50`);
       if (proxy === 'caddy' && !addresses.length) {
         print(`${domain} does not resolve yet: HTTPS starts once its DNS points at this server, and the service keeps retrying.`);
@@ -424,20 +424,20 @@ export async function runServeSetup({
   // 11. What to do next.
   print('');
   if (proxy === 'caddy') {
-    print(`Screen-spec ${version} is running at ${url}`);
+    print(`Canonspec ${version} is running at ${url}`);
   } else {
-    print(`Screen-spec ${version} is running on ${where}. Put this server block in your nginx config, then reload nginx:`);
+    print(`Canonspec ${version} is running on ${where}. Put this server block in your nginx config, then reload nginx:`);
     print('');
     print(nginxSnippet(domain, port).trimEnd());
     print('');
   }
   print(`Next: open ${url} and sign in with GitHub as ${adminLogins[0]}, then add your team in Admin > Users.`);
-  print("Each member signs in, creates an API key in the web UI, and asks their agent to run the kit's screen-spec-setup skill, choosing the team server.");
+  print("Each member signs in, creates an API key in the web UI, and asks their agent to run the kit's canonspec-setup skill, choosing the team server.");
   print('');
-  print('Back up regularly: screen-spec backup --out ~/screen-spec-backups');
+  print('Back up regularly: canonspec backup --out ~/canonspec-backups');
   print('  For a nightly backup at 03:00, add this line with crontab -e:');
   print(
-    `  0 3 * * * mkdir -p $HOME/screen-spec-backups && SCREEN_SPEC_HOME=${paths.home} ${nodePath} ${entry} backup --out $HOME/screen-spec-backups`,
+    `  0 3 * * * mkdir -p $HOME/canonspec-backups && CANONSPEC_HOME=${paths.home} ${nodePath} ${entry} backup --out $HOME/canonspec-backups`,
   );
   if (secretFile !== undefined) {
     print('');

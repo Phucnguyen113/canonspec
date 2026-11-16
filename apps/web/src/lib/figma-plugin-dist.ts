@@ -5,7 +5,7 @@
 import 'server-only';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { PluginBuildInfo } from '@screen-spec/shared';
+import type { PluginBuildInfo } from '@canonspec/shared';
 import { z } from 'zod';
 
 /** What Figma's "Import plugin from manifest" needs; version.json stays on the server. */

@@ -2,7 +2,7 @@
 // rationale as review-dto.ts/node-dto.ts: kept out of the 'use server' actions file so it stays
 // a synchronous mapper, shared between the actions file and any future server-rendered initial
 // data.
-import type { SpecRevisionSnapshot } from '@screen-spec/shared';
+import type { SpecRevisionSnapshot } from '@canonspec/shared';
 
 export interface SpecRevisionDTO {
   id: string;

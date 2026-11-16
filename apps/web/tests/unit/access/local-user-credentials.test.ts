@@ -13,11 +13,11 @@ const { generateApiKey, hashApiKey } = await import('@/lib/api-key');
 const { resetUnitTestDb } = await import('../support/reset-db');
 
 const localMode = () => {
-  vi.stubEnv('SCREEN_SPEC_LOCAL', '1');
+  vi.stubEnv('CANONSPEC_LOCAL', '1');
   vi.stubEnv('NEXTAUTH_URL', 'http://127.0.0.1:3911');
 };
 const teamMode = () => {
-  vi.stubEnv('SCREEN_SPEC_LOCAL', '');
+  vi.stubEnv('CANONSPEC_LOCAL', '');
   vi.stubEnv('NEXTAUTH_URL', 'https://spec.example.com');
 };
 

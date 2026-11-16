@@ -1,5 +1,5 @@
 import 'server-only';
-import { parseAppUrlBase, type AppUrlBase } from '@screen-spec/shared';
+import { parseAppUrlBase, type AppUrlBase } from '@canonspec/shared';
 
 // Read per call, not cached at module load: tests and deployments set the env before the server
 // starts, but a module-level constant would freeze whatever was present at first import.

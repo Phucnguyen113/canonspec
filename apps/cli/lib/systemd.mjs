@@ -1,12 +1,12 @@
-// The systemd service a team server runs as (`screen-spec serve` installs it), and the nginx block
+// The systemd service a team server runs as (`canonspec serve` installs it), and the nginx block
 // printed for `--behind-proxy`. Nothing here runs systemctl or sudo by itself: callers pass `run`.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
-// Not `screen-spec.service`: that is the name docs/deployment.md gives a from-source deploy, which
+// Not `canonspec.service`: that is the name docs/deployment.md gives a from-source deploy, which
 // may run on the same machine and must never be overwritten or restarted by `serve`.
-export const SERVICE = 'screen-spec-team';
+export const SERVICE = 'canonspec-team';
 export const UNIT_PATH = `/etc/systemd/system/${SERVICE}.service`;
 
 // What systemd would split, expand or unquote in a unit line: never escaped, refused.
@@ -19,12 +19,12 @@ const NAMED = 'a space or one of % $ " \' \\';
 export function checkUnitPaths({ user, home, nodePath, entry }) {
   const bad = (v) => typeof v !== 'string' || !isAbsolute(v) || UNSAFE.test(v);
   if (typeof home === 'string' && !isAbsolute(home)) {
-    throw new Error(`The data home ${JSON.stringify(home)} is not an absolute path; set SCREEN_SPEC_HOME to one, such as /srv/screen-spec, and run again.`);
+    throw new Error(`The data home ${JSON.stringify(home)} is not an absolute path; set CANONSPEC_HOME to one, such as /srv/canonspec, and run again.`);
   }
   if (bad(home) || bad(entry)) {
     throw new Error(
       `The data home ${JSON.stringify(home)} has ${NAMED} in its path, which a systemd unit cannot hold; ` +
-        'set SCREEN_SPEC_HOME to a plain path such as /srv/screen-spec and run again.',
+        'set CANONSPEC_HOME to a plain path such as /srv/canonspec and run again.',
     );
   }
   if (bad(nodePath)) {
@@ -36,20 +36,20 @@ export function checkUnitPaths({ user, home, nodePath, entry }) {
   if (typeof user !== 'string' || user === '' || UNSAFE.test(user)) throw new Error('This user name cannot be written into a systemd unit; run this as a user with a plain name.');
 }
 
-/** The unit file: runs `<nodePath> <entry> __serve` as `user` with SCREEN_SPEC_HOME=<home>.
+/** The unit file: runs `<nodePath> <entry> __serve` as `user` with CANONSPEC_HOME=<home>.
  * Ordered after docker.service when the machine has one (so after a reboot the renderer check
  * finds the daemon), but never wanting or requiring it: a server without Docker still starts. */
 export function unitFile({ user, home, nodePath, entry }) {
   checkUnitPaths({ user, home, nodePath, entry });
   return `[Unit]
-Description=Screen-spec team server
+Description=Canonspec team server
 After=network-online.target docker.service
 Wants=network-online.target
 
 [Service]
 Type=simple
 User=${user}
-Environment=SCREEN_SPEC_HOME=${home}
+Environment=CANONSPEC_HOME=${home}
 ExecStart=${nodePath} ${entry} __serve
 Restart=on-failure
 RestartSec=5
@@ -86,7 +86,7 @@ export function checkExistingUnit(readUnit = readInstalledUnit) {
   const execStart = String(text).split('\n').map((l) => l.trim()).filter((l) => l.startsWith('ExecStart=')).at(-1);
   if (!execStart || !/ __serve$/.test(execStart)) {
     throw new Error(
-      `${UNIT_PATH} already exists and does not run "screen-spec __serve", so it is not one screen-spec serve installed; ` +
+      `${UNIT_PATH} already exists and does not run "canonspec __serve", so it is not one canonspec serve installed; ` +
         'nothing was installed: rename or remove that service and run again.',
     );
   }
@@ -100,7 +100,7 @@ export function checkExistingUnit(readUnit = readInstalledUnit) {
  */
 export function installService({ unit, run, readUnit = readInstalledUnit }) {
   checkExistingUnit(readUnit);
-  const dir = mkdtempSync(join(tmpdir(), 'screen-spec-unit-'));
+  const dir = mkdtempSync(join(tmpdir(), 'canonspec-unit-'));
   const tmp = join(dir, `${SERVICE}.service`);
   try {
     writeFileSync(tmp, unit, { mode: 0o600 });
@@ -125,7 +125,7 @@ export function installService({ unit, run, readUnit = readInstalledUnit }) {
 /** The nginx server block for a team server behind the operator's own nginx (`--behind-proxy`):
  * everything to the front proxy on loopback, WebSockets and SSE included. */
 export function nginxSnippet(domain, port) {
-  return `# Screen-spec at https://${domain}. TLS is yours: after adding this block, run
+  return `# Canonspec at https://${domain}. TLS is yours: after adding this block, run
 # sudo certbot --nginx -d ${domain}   (it adds the certificate and the 443 listener)
 server {
     listen 80;

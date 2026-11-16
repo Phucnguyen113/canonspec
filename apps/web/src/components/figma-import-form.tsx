@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, useTransition } from 'react';
-import { collectAutoRows, collectManualRows, figmaFrameKey, pickAutoRunnable, stripMaterializedLines } from '@screen-spec/shared';
+import { collectAutoRows, collectManualRows, figmaFrameKey, pickAutoRunnable, stripMaterializedLines } from '@canonspec/shared';
 import { Link } from '@/i18n/navigation';
 import { importFigmaFrame, type ImportState } from '@/lib/actions/figma-import';
 import { formatMessage } from '@/lib/format-message';

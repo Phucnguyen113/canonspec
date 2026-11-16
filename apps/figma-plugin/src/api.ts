@@ -10,8 +10,8 @@ import type {
   PluginProject,
   PluginScreen,
   PluginSyncResponse,
-} from '@screen-spec/shared/plugin-api';
-import type { PluginFrameNode } from '@screen-spec/shared/frame-hash';
+} from '@canonspec/shared/plugin-api';
+import type { PluginFrameNode } from '@canonspec/shared/frame-hash';
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: PluginErrorCode | 'network', message: string) {

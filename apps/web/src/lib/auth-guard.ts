@@ -12,7 +12,7 @@ import 'server-only';
 import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { getServerSession } from 'next-auth';
-import { hasRole, parseBearerToken, type Role } from '@screen-spec/shared';
+import { hasRole, parseBearerToken, type Role } from '@canonspec/shared';
 import { authOptions } from '@/lib/auth';
 import { hashApiKey } from '@/lib/api-key';
 import { localUserAllowed } from '@/lib/local-mode-core';
@@ -143,7 +143,7 @@ export async function requirePageSession(): Promise<SessionUser> {
   // Empirically verified (2026-08-28, local basePath build): `next/navigation`'s redirect()
   // DOES auto-prefix with basePath in this Next.js version, unlike the bundled basePath.md
   // doc's list (Link/router/next-image) would suggest -- do NOT wrap this in withBasePath(),
-  // that double-prefixes to /screen-spec/screen-spec/signin.
+  // that double-prefixes to /canonspec/canonspec/signin.
   //
   // Target is the app's own sign-in page, not next-auth's `/api/auth/signin`. It carries no
   // locale prefix: proxy.ts's next-intl middleware negotiates that. Note authOptions.pages

@@ -151,7 +151,7 @@ pnpm test:mcp    # the /api/mcp surface, against a real Postgres + a real dev se
 pnpm lint        # apps/web only — packages/* are not linted by anything today.
 ```
 
-- Run the narrowest suite first: `pnpm --filter @screen-spec/shared test` while iterating on pure
+- Run the narrowest suite first: `pnpm --filter @canonspec/shared test` while iterating on pure
   logic.
 - `pnpm test` needs no database, and stays that way on purpose (`apps/web/vitest.config.ts`).
   Prefer putting logic in `packages/shared`, where it can be tested without one.

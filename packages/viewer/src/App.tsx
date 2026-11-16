@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { UiLocale, SpecBundle } from '@screen-spec/shared';
+import type { UiLocale, SpecBundle } from '@canonspec/shared';
 import { Backlinks } from './backlinks';
 import { countByDesign } from './counts';
 import { chromeFor } from './i18n';

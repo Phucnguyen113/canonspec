@@ -1,7 +1,7 @@
 import 'server-only';
 import { prisma } from '@/lib/prisma';
 import { withBasePath } from '@/lib/base-path';
-import { flowStepKind, type FlowStepKind, type FlowSubmitReadiness } from '@screen-spec/shared';
+import { flowStepKind, type FlowStepKind, type FlowSubmitReadiness } from '@canonspec/shared';
 import { OVERVIEW_INCLUDE, STEP_ACTORS_SELECT, toFlowDTO, toOverviewDTO, type ActorDTO, type FlowDTO, type FlowStepDTO } from '@/lib/flow-dto';
 import { loadFlowReadiness, toNarrativeEventDTO } from '@/lib/spec-write/narrative-review-core';
 import type { ReviewEventDTO } from '@/lib/review-dto';

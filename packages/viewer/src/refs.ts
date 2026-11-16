@@ -1,4 +1,4 @@
-import type { Loc, SpecBundle, SpecBundleBacklink, SpecBundleRefTarget, SpecRefKind } from '@screen-spec/shared';
+import type { Loc, SpecBundle, SpecBundleBacklink, SpecBundleRefTarget, SpecRefKind } from '@canonspec/shared';
 
 // Everything the viewer decides about a tham chiếu spec, as pure functions -- this package has
 // no DOM harness on purpose, so the components stay markup and the rules live here.

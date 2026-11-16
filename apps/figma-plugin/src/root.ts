@@ -2,7 +2,7 @@
 // "nearest FRAME" rule: on the canvas a click usually selects a direct child of the screen, and
 // those are often FRAMEs themselves ("Header", "Form"). The root is the top-level node under its
 // page or section, accepted when it is frame-like.
-import { isScreenRootType } from '@screen-spec/shared/resolve-screen-root';
+import { isScreenRootType } from '@canonspec/shared/resolve-screen-root';
 
 export interface RootSourceNode {
   id: string;

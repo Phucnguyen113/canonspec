@@ -7,7 +7,7 @@
 // regress the UI form, which legitimately saves partial and empty text today.
 import 'server-only';
 import { z } from 'zod';
-import { ITEM_TYPES, SPEC_SCOPES, missingLanguages, type ItemType } from '@screen-spec/shared';
+import { ITEM_TYPES, SPEC_SCOPES, missingLanguages, type ItemType } from '@canonspec/shared';
 import { NODE_STATUSES } from '@/lib/node-dto';
 
 // A sane length cap on every opaque id parameter -- same posture as tools.ts's idSchema

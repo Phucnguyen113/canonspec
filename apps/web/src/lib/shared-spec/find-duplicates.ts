@@ -5,7 +5,7 @@
 // be linked by hand, one node at a time.
 import 'server-only';
 import { prisma } from '@/lib/prisma';
-import { locHasText, normalizedLogicKey, type Loc } from '@screen-spec/shared';
+import { locHasText, normalizedLogicKey, type Loc } from '@canonspec/shared';
 import { primaryLanguageFor } from '@/lib/spec-write/project-language';
 
 export interface DuplicateGroupMember {

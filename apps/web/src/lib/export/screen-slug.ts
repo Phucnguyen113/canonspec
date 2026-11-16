@@ -1,4 +1,4 @@
-import type { SpecRefTarget } from '@screen-spec/shared';
+import type { SpecRefTarget } from '@canonspec/shared';
 
 // Turns a screen's business id (Screen.screenId, e.g. "Ad_CL_001") into a filename for the
 // project export bundle. Pure and fs-free -- see render-index-html.ts / zip-stream.ts for the

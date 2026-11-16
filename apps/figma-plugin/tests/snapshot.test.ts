@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PluginFrameNode } from '@screen-spec/shared/frame-hash';
+import type { PluginFrameNode } from '@canonspec/shared/frame-hash';
 import { diffIdSnapshots, formatIdSnapshotReport, takeIdSnapshot } from '../src/snapshot';
 
 const node = (id: string, name: string, x: number, children?: PluginFrameNode[]): PluginFrameNode => ({

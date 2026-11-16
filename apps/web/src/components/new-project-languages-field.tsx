@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { SPEC_LANGUAGES, specLanguageLabel } from '@screen-spec/shared';
+import { SPEC_LANGUAGES, specLanguageLabel } from '@canonspec/shared';
 import { Picker } from '@/components/ui/picker';
 import { addLanguage, initialNewProjectLanguages, makePrimary, removeLanguage } from '@/lib/new-project-languages';
 

@@ -4,7 +4,7 @@ import Image from 'next/image';
 import { RowMenu } from '@/components/ui/row-menu';
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import type { DesignSource, DriftReport, UiLocale } from '@screen-spec/shared';
+import type { DesignSource, DriftReport, UiLocale } from '@canonspec/shared';
 import { getIncomingRefs } from '@/lib/actions/spec-refs';
 import { formatIncomingRefsWarning } from '@/lib/spec-ref-warning';
 import { deleteDesign, moveDesign, updateDesignLabel } from '@/lib/actions/designs';

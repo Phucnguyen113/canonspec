@@ -1,4 +1,4 @@
-# @screen-spec/renderer
+# @canonspec/renderer
 
 Isolated Chromium for the "design from HTML file" feature. The app never runs
 Chromium on its own host: it only has `playwright-core` and connects here with
@@ -70,7 +70,7 @@ Environment (container): `RENDERER_SESSION_TIMEOUT_MS` (default `60000`),
 ## Test
 
 ```bash
-pnpm --filter @screen-spec/renderer test   # proxy core, with a fake browser
+pnpm --filter @canonspec/renderer test   # proxy core, with a fake browser
 ```
 
 ## Manual verification (real Chromium in the container)

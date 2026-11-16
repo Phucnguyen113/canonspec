@@ -1,4 +1,4 @@
-import type { UiLocale, SpecNode } from '@screen-spec/shared';
+import type { UiLocale, SpecNode } from '@canonspec/shared';
 
 export interface HotspotTipProps {
   nodes: SpecNode[];

@@ -1,5 +1,5 @@
 import 'server-only';
-import type { ProjectLanguageConfig } from '@screen-spec/shared';
+import type { ProjectLanguageConfig } from '@canonspec/shared';
 import type { PrismaClientExtended, PrismaTx } from '@/lib/prisma';
 
 /** Where the caller happens to be standing when it needs to know the project's primary

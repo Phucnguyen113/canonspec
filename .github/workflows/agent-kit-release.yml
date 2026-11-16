@@ -42,18 +42,18 @@ jobs:
         env:
           DIST_REPO: ${{ vars.AGENT_KIT_DIST_REPO }}
         run: |
-          configured="$(node -p "require('./apps/agent-kit/screen-spec/kit.config.json').distRepo")"
+          configured="$(node -p "require('./apps/agent-kit/canonspec/kit.config.json').distRepo")"
           expected="https://github.com/${DIST_REPO}"
           if [ "$configured" != "$expected" ]; then
-            echo "::error::distRepo in apps/agent-kit/screen-spec/kit.config.json is '$configured' but AGENT_KIT_DIST_REPO points to '$expected'. Make them match before releasing. Nothing was pushed."
+            echo "::error::distRepo in apps/agent-kit/canonspec/kit.config.json is '$configured' but AGENT_KIT_DIST_REPO points to '$expected'. Make them match before releasing. Nothing was pushed."
             exit 1
           fi
 
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm --filter @screen-spec/agent-kit test
+      - run: pnpm --filter @canonspec/agent-kit test
 
-      - run: node apps/agent-kit/screen-spec/release/build-dist.mjs dist
+      - run: node apps/agent-kit/canonspec/release/build-dist.mjs dist
 
       - name: Push dist to the distribution repo
         env:

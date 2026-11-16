@@ -1,5 +1,5 @@
 // Bundles the web app's instance backup library (backup-entry.mjs) into one ESM file for
-// `screen-spec backup` / `restore`. pg stays external: it is one of the CLI's npm dependencies.
+// `canonspec backup` / `restore`. pg stays external: it is one of the CLI's npm dependencies.
 // Everything else it uses (zod, pg-copy-streams) is bundled, so its licence goes in
 // THIRD_PARTY_NOTICES.
 import { dirname, join } from 'node:path';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { BBoxPercent } from '@screen-spec/shared';
+import type { BBoxPercent } from '@canonspec/shared';
 import { toClipPathInset, toPixelRect, toRectPercent } from '../scale';
 
 describe('toRectPercent', () => {

@@ -1,4 +1,4 @@
-import type { SpecNode } from '@screen-spec/shared';
+import type { SpecNode } from '@canonspec/shared';
 
 // "topmost-smallest": among nodes whose bbox contains the point, the smallest-area one is
 // the most specific (usually the most deeply nested) -- ported from spike/viewer.html's

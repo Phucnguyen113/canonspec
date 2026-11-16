@@ -12,7 +12,7 @@ import { countBrokenRefsOnScreen, loadProjectSpecGraph } from '@/lib/spec-graph/
 import { ViewerMount } from '@/components/viewer-mount';
 import { ReviewGatePanel } from '@/components/review-gate-panel';
 import { DesignChangesBanner } from '@/components/design-changes-banner';
-import { refTargetPath, type UiLocale } from '@screen-spec/shared';
+import { refTargetPath, type UiLocale } from '@canonspec/shared';
 import { withBasePath } from '@/lib/base-path';
 import { recordPageView } from '@/lib/usage/record';
 import { ProjectBreadcrumbs } from '@/components/project-breadcrumbs';

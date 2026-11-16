@@ -1,7 +1,7 @@
 // Multipart body of the plugin's create/sync calls: `meta` (JSON), `tree` (JSON), `image` (PNG).
 import 'server-only';
 import { createHash } from 'node:crypto';
-import { computeFrameHashes, PLUGIN_MAX_IMAGE_BYTES, type FrameHashes, type PluginFrameNode } from '@screen-spec/shared';
+import { computeFrameHashes, PLUGIN_MAX_IMAGE_BYTES, type FrameHashes, type PluginFrameNode } from '@canonspec/shared';
 import type { PreparedFrame } from '@/lib/design-ingest';
 import { PluginApiError } from './http';
 

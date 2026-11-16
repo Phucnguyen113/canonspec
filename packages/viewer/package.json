@@ -1,5 +1,5 @@
 {
-  "name": "@screen-spec/viewer",
+  "name": "@canonspec/viewer",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -19,7 +19,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@screen-spec/shared": "workspace:*",
+    "@canonspec/shared": "workspace:*",
     "preact": "^10.29.7"
   },
   "devDependencies": {

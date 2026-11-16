@@ -1,4 +1,4 @@
-import type { SpecBundle } from '@screen-spec/shared';
+import type { SpecBundle } from '@canonspec/shared';
 
 // What the viewer should open on when the host passes an item id (a `?item=` deep-link from an
 // agent's answer, 2026-09-28-spec-search-mcp). Kept out of App so it is testable in this package's

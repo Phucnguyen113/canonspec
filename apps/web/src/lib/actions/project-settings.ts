@@ -4,7 +4,7 @@
 // on `Project` unread since before there was any surface to edit it, and stays out until
 // something actually consumes it.
 import { revalidatePath } from 'next/cache';
-import { screenCompleteness, validateProjectLanguages, type LocMap, type ProjectLanguageConfig } from '@screen-spec/shared';
+import { screenCompleteness, validateProjectLanguages, type LocMap, type ProjectLanguageConfig } from '@canonspec/shared';
 import { tryAuthorize } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';
 import { withUsage } from '@/lib/usage/with-usage';

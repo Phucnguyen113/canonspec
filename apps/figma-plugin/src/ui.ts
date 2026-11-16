@@ -1,14 +1,14 @@
 // Plugin UI (iframe): settings, the file overview with per-frame sync status, and pushing the
 // current selection. Owns every network call; asks the main thread for trees and PNGs.
-import { compareFrameHashes, type FrameHashes, type PluginFrameNode } from '@screen-spec/shared/frame-hash';
+import { compareFrameHashes, type FrameHashes, type PluginFrameNode } from '@canonspec/shared/frame-hash';
 import {
   PLUGIN_MAX_IMAGE_BYTES,
   type PluginDesignSummary,
   type PluginMe,
   type PluginProject,
   type PluginScreen,
-} from '@screen-spec/shared/plugin-api';
-import { formatPluginVersion } from '@screen-spec/shared/plugin-version';
+} from '@canonspec/shared/plugin-api';
+import { formatPluginVersion } from '@canonspec/shared/plugin-version';
 import { createElement, render as renderDom, type ComponentChild, type VNode } from 'preact';
 import { ApiError, createApi, type PluginApi } from './api';
 import { formatPreview, friendlyError, isCurrentLoad, keepsStatus, newScreenDefaults, pickProjectId, planUpdate, STATUS_LABEL, updateNotice, type DesignStatus } from './logic';
@@ -493,18 +493,18 @@ function downloadPageUrl(): string {
 function footer(): VNode {
   return h('footer', { class: 'footer' },
     state.view === 'main' && state.me ? h('span', { class: 'truncate', title: state.me.name }, `Signed in as ${state.me.name}`) : null,
-    h('span', { class: 'footer-version' }, `Screen-spec ${formatPluginVersion(RUNNING)}`));
+    h('span', { class: 'footer-version' }, `Canonspec ${formatPluginVersion(RUNNING)}`));
 }
 
 function setupView(): VNode {
   const form = (draft ??= { serverUrl: state.settings?.serverUrl ?? __DEFAULT_SERVER__, apiKey: state.settings?.apiKey ?? '' });
   return h('div', { class: 'page' },
     h('div', { class: 'setup' },
-      h('h1', null, 'Connect to X-Frame-Spec'),
+      h('h1', null, 'Connect to Canonspec'),
       h('p', { class: 'muted' }, 'Create an API key in the app under Settings → API keys.'),
       state.banner ? h('p', { class: 'msg error' }, state.banner) : null,
       h('label', { class: 'field' }, h('span', null, 'Server URL'),
-        h('input', { type: 'url', value: form.serverUrl, placeholder: 'https://example.com/screen-spec', oninput: (e: Event) => { form.serverUrl = valueOf(e); } })),
+        h('input', { type: 'url', value: form.serverUrl, placeholder: 'https://example.com/canonspec', oninput: (e: Event) => { form.serverUrl = valueOf(e); } })),
       h('label', { class: 'field' }, h('span', null, 'API key'),
         h('input', { type: 'password', value: form.apiKey, placeholder: 'xfs_…', oninput: (e: Event) => { form.apiKey = valueOf(e); } })),
       state.setupError ? h('p', { class: 'msg error' }, state.setupError) : null,

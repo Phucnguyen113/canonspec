@@ -9,7 +9,7 @@ import { prisma } from '@/lib/prisma';
 import { toSpecRevisionDTO, type SpecRevisionDTO } from '@/lib/spec-revision-dto';
 import { saveSpecDetail } from '@/lib/actions/spec-detail';
 import { NODE_STATUSES, type NodeDTO, type NodeStatus, type SpecDetailDTO } from '@/lib/node-dto';
-import { ITEM_TYPES, type ItemType, type SpecRevisionSnapshot } from '@screen-spec/shared';
+import { ITEM_TYPES, type ItemType, type SpecRevisionSnapshot } from '@canonspec/shared';
 import { withUsage } from '@/lib/usage/with-usage';
 
 type ActionResult<T> = { success: true; data: T } | { success: false; error: string };

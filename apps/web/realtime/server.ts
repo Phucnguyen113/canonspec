@@ -1,4 +1,4 @@
-// Entry point of the realtime process (systemd `screen-spec-realtime`; `pnpm --filter web
+// Entry point of the realtime process (systemd `canonspec-realtime`; `pnpm --filter web
 // dev:realtime` in development). Reads REALTIME_PORT (default 3401), NEXTAUTH_URL,
 // NEXT_PUBLIC_BASE_PATH and DATABASE_URL, from the environment or apps/web/.env.
 // Relative imports only. Never logs DATABASE_URL, cookies or session tokens.

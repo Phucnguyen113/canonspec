@@ -10,7 +10,7 @@ import { assertScreenEditable } from '@/lib/screen-editable';
 import { primaryLanguageFor } from '@/lib/spec-write/project-language';
 import { nextRuleNumber } from '@/lib/spec-write/rule-number';
 import { NODE_STATUSES, toNodeDTO, type NodeDTO, type NodeStatus } from '@/lib/node-dto';
-import { ITEM_TYPES, SPEC_SCOPES, locHasText, specLanguageLabel, type BBoxPercent, type ItemType, type Loc, type SpecRevisionSnapshot, type SpecScope, type LocMap } from '@screen-spec/shared';
+import { ITEM_TYPES, SPEC_SCOPES, locHasText, specLanguageLabel, type BBoxPercent, type ItemType, type Loc, type SpecRevisionSnapshot, type SpecScope, type LocMap } from '@canonspec/shared';
 import type { ActionResult } from './action-result';
 import {
   assertFigmaLinkNotDroppedSilently,

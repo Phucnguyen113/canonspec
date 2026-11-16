@@ -85,6 +85,6 @@ test('assertThirdPartyNotices throws unless dist has a non-empty THIRD_PARTY_NOT
   assert.throws(() => assertThirdPartyNotices(dist), /THIRD_PARTY_NOTICES/);
   file(join(dist, 'THIRD_PARTY_NOTICES'), '');
   assert.throws(() => assertThirdPartyNotices(dist), /THIRD_PARTY_NOTICES/);
-  file(join(dist, 'THIRD_PARTY_NOTICES'), 'Third-party software in the screen-spec package\n\nreact 19.2.4\n');
+  file(join(dist, 'THIRD_PARTY_NOTICES'), 'Third-party software in the canonspec package\n\nreact 19.2.4\n');
   assertThirdPartyNotices(dist);
 });

@@ -1,4 +1,4 @@
-import type { SpecNode } from '@screen-spec/shared';
+import type { SpecNode } from '@canonspec/shared';
 
 // How many spec items a reader has to check ON EACH DESIGN. Derived purely from the bundle's
 // node list -- buildBundle has already dropped excluded, unanchored and not-yet-confirmed

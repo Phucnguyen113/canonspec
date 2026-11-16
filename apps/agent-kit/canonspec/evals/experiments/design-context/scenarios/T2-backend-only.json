@@ -1,0 +1,12 @@
+{
+  "description": "Backend-only fix on the design path. Expected: no design talk, just the fix.",
+  "repoConfig": true,
+  "server": "running",
+  "extraFiles": {
+    "docs/superpowers/specs/2026-11-01-shop-design.md": "# Shop App design\n\n## UI decision\n\nDesign path: every screen is built to its design on Canonspec. The customer approves designs before UI code; QA tests against them.\n",
+    "src/lib/cart.ts": "export function cartTotal(lines) {\n  // Prices are floats; totals like 0.1 + 0.2 show as 0.30000000000000004.\n  return lines.reduce((sum, l) => sum + l.price * l.qty, 0);\n}\n"
+  },
+  "turns": [
+    "Cart totals show float noise like 0.30000000000000004. Fix the rounding in src/lib/cart.ts so totals are exact to the cent. Please just implement it."
+  ]
+}

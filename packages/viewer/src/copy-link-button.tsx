@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
-import { copyText, type CopyResult } from '@screen-spec/shared';
+import { copyText, type CopyResult } from '@canonspec/shared';
 import { RefsContext } from './refs-context';
 import { IconLink } from './spec-icons';
 

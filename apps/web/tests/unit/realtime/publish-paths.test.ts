@@ -29,7 +29,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { parseStoredEvent, type StoredScreenEvent } from '@/lib/realtime/protocol';
-import type { ParseResult } from '@screen-spec/shared';
+import type { ParseResult } from '@canonspec/shared';
 import { UNIT_TEST_DATABASE_URL } from '../support/db';
 import { resetUnitTestDb } from '../support/reset-db';
 import {

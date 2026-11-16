@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import type { RefKey, UiLocale } from '@screen-spec/shared';
+import type { RefKey, UiLocale } from '@canonspec/shared';
 import { getRefBacklinks, type BacklinkDTO } from '@/lib/actions/spec-refs';
 
 /** "Được nhắc tới bởi (n)": the specs whose logic points at `refKey`. Loads when it mounts --

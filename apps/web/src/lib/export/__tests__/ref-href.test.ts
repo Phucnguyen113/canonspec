@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import type { SpecRefTarget } from '@screen-spec/shared';
+import type { SpecRefTarget } from '@canonspec/shared';
 import { exportRefHref, rebaseExportHref } from '../screen-slug';
 
 const slugs = new Map([['sB', 'Ad_B']]);

@@ -1,4 +1,4 @@
-import type { PluginMe } from '@screen-spec/shared';
+import type { PluginMe } from '@canonspec/shared';
 import { readPluginBuildInfo } from '@/lib/figma-plugin-dist';
 import { pluginPreflight, pluginRoute } from '@/lib/plugin-api/http';
 import { prisma } from '@/lib/prisma';
