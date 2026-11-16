@@ -117,7 +117,7 @@ test('a folder on the saved user Path (registry) but not on this PATH gets the s
   let reads = 0;
   const userPath = () => {
     reads++;
-    return 'C:\\Tools;%appdata%\\npm\;';
+    return 'C:\\Tools;%appdata%\\npm\\;';
   };
   const r = linkCommandsWindows({ paths: m.paths, env, execPath: m.execPath, userPath });
   assert.equal(r.dir, m.appdata + '/npm');
