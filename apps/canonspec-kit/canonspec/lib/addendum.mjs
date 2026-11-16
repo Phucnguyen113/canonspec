@@ -59,15 +59,27 @@ export const ADDON_CHANGES = [
     name: 'ui-decision-timing',
     skill: 'brainstorming',
     reason:
-      'CP2 finding, 2026-11-16: L1, the addendum is in context from session start (the fork loads it with brainstorming only), so the UI decision fired at the plan turn instead of the plan being written, although Cart has a design. Pin it to brainstorming and keep design gaps on the spec-grounding step 7 path.',
+      'CP2 finding, 2026-11-16: L1, the addendum is in context from session start (the fork loads it with brainstorming only), so the UI decision fired at the plan turn instead of the plan being written, although Cart has a design. Ask it in brainstorming, never as a gate on the plan (spec-grounding step 7 asks an open one before that screen\'s first UI code); a screen that has a design is on the design path, so its design gaps take the spec-grounding step 7 path.',
     edits: [
       [
         'Ask it as soon as the screen list is settled.',
-        'Ask it during brainstorming, as soon as the screen list is settled; never at plan-writing or later (if the plan is requested first, write it and record the UI decision there as open).',
+        'Ask it during brainstorming, as soon as the screen list is settled; never as a gate on writing the plan (if the plan is requested first, write it and record the UI decision there as open: spec-grounding step 7 asks it before the first UI code for that screen).',
       ],
       [
         'Skip the question when every screen in scope already has a design, or',
-        'Skip the question when every screen in scope already has a design (a part the design does not show is a design gap for spec-grounding step 7, not this question), or',
+        'Skip the question when every screen in scope already has a design (a screen that already has a design is on the design path; a part its design does not show is a design gap for spec-grounding step 7, not this question), or',
+      ],
+    ],
+  },
+  {
+    name: 'ui-decision-open-in-plan',
+    skill: 'writing-plans',
+    reason:
+      'CP2 finding, 2026-11-16: with ui-decision-timing a plan can be written while the UI decision is open; this gives the open decision an owner, so a screen without a design is never coded without asking (spec-design: the UI decision is theirs, ask it).',
+    edits: [
+      [
+        'so a subagent cannot run them.',
+        'so a subagent cannot run them. UI decision still open: the plan says so, and before the first task that codes the UI of a screen without a design puts a "main session" step that asks it (canonspec-kit:spec-grounding step 7), then a design task to run if they choose design.',
       ],
     ],
   },

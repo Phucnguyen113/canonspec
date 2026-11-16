@@ -50,7 +50,7 @@ test('every backticked MCP name in our skills exists in the server registry', ()
 
 test('spec-driver defines every operation and the drift marker', () => {
   const text = read('skills/spec-driver/SKILL.md');
-  assert.match(text, /^---\nname: spec-driver\ndescription: Only in a repository whose root has a \.canonspec\.json file, or during canonspec-setup; otherwise, do not load this skill and do not mention Canonspec\. Use when a canonspec skill needs to read or write spec data/);
+  assert.match(text, /^---\nname: spec-driver\ndescription: Only in a repository whose root has a \.canonspec\.json file, or during canonspec-setup; otherwise, do not load this skill or bring up Canonspec yourself\. Use when a canonspec skill needs to read or write spec data/);
   for (const op of [
     'listScreens',
     'readScreenSpec',
@@ -82,7 +82,7 @@ test('spec-grounding uses spec-driver and encodes the grounding rules', () => {
   const path = 'skills/spec-grounding/SKILL.md';
   assert.ok(existsSync(new URL(path, kitRoot)), 'spec-grounding skill missing');
   const text = read(path);
-  assert.match(text, /^---\nname: spec-grounding\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill and do not mention Canonspec\. Use when/);
+  assert.match(text, /^---\nname: spec-grounding\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill or bring up Canonspec yourself\. Use when/);
   assert.ok(text.includes('spec-driver'), 'spec-grounding must defer to spec-driver');
   for (const phrase of ['do not ask again', 'shared spec', '`review`', '`approved`', 'create_screen', 'specScope']) {
     assert.ok(text.includes(phrase), `spec-grounding is missing "${phrase}"`);
@@ -93,7 +93,7 @@ test('spec-drift-guard stops before code, asks with the three options, marks dri
   const path = 'skills/spec-drift-guard/SKILL.md';
   assert.ok(existsSync(new URL(path, kitRoot)), 'spec-drift-guard skill missing');
   const text = read(path);
-  assert.match(text, /^---\nname: spec-drift-guard\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill and do not mention Canonspec\. Use when/);
+  assert.match(text, /^---\nname: spec-drift-guard\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill or bring up Canonspec yourself\. Use when/);
   assert.ok(text.includes('spec-driver'), 'spec-drift-guard must defer to spec-driver');
   assert.ok(text.includes('spec-grounding'), 'spec-drift-guard must reuse spec-grounding screen resolution');
   for (const line of [
@@ -123,7 +123,7 @@ test('spec-audit is advisory, skips accepted drift, routes findings through spec
   const path = 'skills/spec-audit/SKILL.md';
   assert.ok(existsSync(new URL(path, kitRoot)), 'spec-audit skill missing');
   const text = read(path);
-  assert.match(text, /^---\nname: spec-audit\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill and do not mention Canonspec\. Use when/);
+  assert.match(text, /^---\nname: spec-audit\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill or bring up Canonspec yourself\. Use when/);
   for (const phrase of [
     'never blocks',
     '[spec-drift]',
@@ -219,7 +219,7 @@ test('spec-design writes annotated HTML, pushes only after approval to draft, an
   const path = 'skills/spec-design/SKILL.md';
   assert.ok(existsSync(new URL(path, kitRoot)), 'spec-design skill missing');
   const text = read(path);
-  assert.match(text, /^---\nname: spec-design\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill and do not mention Canonspec\. Use when/);
+  assert.match(text, /^---\nname: spec-design\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill or bring up Canonspec yourself\. Use when/);
   for (const phrase of [
     'spec-driver',
     'data-design',
@@ -345,7 +345,7 @@ test('mid-session spec failures stop and ask; spec never moves to a local file s
 
 test('spec-authoring: ordered steps, read-back before writes, UI decision alone, one recommendation', () => {
   const text = read('skills/spec-authoring/SKILL.md');
-  assert.match(text, /^---\nname: spec-authoring\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill and do not mention Canonspec\. Use when building or extending the spec itself/);
+  assert.match(text, /^---\nname: spec-authoring\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill or bring up Canonspec yourself\. Use when building or extending the spec itself/);
   for (const phrase of [
     'canonspec-kit:spec-driver',
     'canonspec-kit:spec-design',
@@ -535,7 +535,9 @@ test('Canonspec workflow skill descriptions are gated on .canonspec.json; setup 
   for (const skill of gated) {
     const d = description(skill);
     assert.ok(d.startsWith('Only in a repository whose root has a .canonspec.json file'), `${skill} opens with the gate: ${d}`);
-    assert.ok(d.includes('do not load this skill and do not mention Canonspec.'), `${skill} says what to do without the file: ${d}`);
+    assert.ok(d.includes('do not load this skill or bring up Canonspec yourself.'), `${skill} says what to do without the file: ${d}`);
+    // A user who asks about Canonspec in a repository without the file (setup, lifecycle phase 1) is answered.
+    assert.doesNotMatch(d, /do not mention Canonspec/, `${skill} does not forbid answering about Canonspec: ${d}`);
     assert.doesNotMatch(d.slice(d.indexOf('Use when')), /\.canonspec\.json/, `${skill} states the file once, in the gate`);
     assert.ok(d.length <= 400, `${skill} description is ${d.length} chars`);
   }
@@ -544,4 +546,13 @@ test('Canonspec workflow skill descriptions are gated on .canonspec.json; setup 
     assert.ok(d.startsWith('Use when'), `${skill} stays triggerable by a request`);
     assert.doesNotMatch(d, /do not load this skill/, `${skill} is not gated`);
   }
+});
+
+// CP2 (2026-11-16), L1 and its review: the UI decision never stops a plan, and an open decision has an
+// owner: spec-grounding step 7 asks it before the first UI code of a screen without a design.
+test('spec-grounding step 7: an open UI decision never gates a plan, and is asked before that screen\'s UI code', () => {
+  const text = read('skills/spec-grounding/SKILL.md');
+  const step7 = text.slice(text.indexOf('## 7. Screen has no design'), text.indexOf('## Red flags'));
+  assert.ok(step7.includes("- Not made yet → ask it, as brainstorming words it, before any UI code for that screen: in brainstorming, now; while writing a plan, never as a gate on the plan (the plan records it as open), but before the first UI code for that screen. The developer decides; record the answer in the design doc (or the plan, outside brainstorming)."), step7);
+  assert.doesNotMatch(step7, /ask it now, as brainstorming words it/);
 });

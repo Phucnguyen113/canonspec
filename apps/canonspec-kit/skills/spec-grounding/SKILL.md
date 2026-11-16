@@ -1,6 +1,6 @@
 ---
 name: spec-grounding
-description: Only in a repository whose root has a .canonspec.json file; without that file, do not load this skill and do not mention Canonspec. Use when brainstorming or planning work that touches one or more screens
+description: Only in a repository whose root has a .canonspec.json file; without that file, do not load this skill or bring up Canonspec yourself. Use when brainstorming or planning work that touches one or more screens
 ---
 
 # Spec Grounding
@@ -49,7 +49,7 @@ A design can come from `figma`, `html` or `image`; any of them counts. Check thi
 
 A screen with none (and spec-driver's feature detection found `createDesign`):
 - The UI decision (brainstorming) is already made → follow it: design path → **canonspec-kit:spec-design** before its UI is coded; code-first → nothing to do.
-- Not made yet → ask it now, as brainstorming words it, before any UI code for that screen. The developer decides; record the answer in the design doc (or the plan, outside brainstorming).
+- Not made yet → ask it, as brainstorming words it, before any UI code for that screen: in brainstorming, now; while writing a plan, never as a gate on the plan (the plan records it as open), but before the first UI code for that screen. The developer decides; record the answer in the design doc (or the plan, outside brainstorming).
 
 A screen that already has a design, on the design path, where the change adds or changes something users see that its designs do not show (a field, column, section, state or dialog) → draw that part with **canonspec-kit:spec-design** (change its HTML design in place, or a new design when it has none in HTML) and get it approved before its UI is coded. The developer asked to just implement it → ask one short question first (draw it first, or code it now?) and do what they answer. A change to something the approved design already shows differently is a drift: **canonspec-kit:spec-drift-guard**.
 

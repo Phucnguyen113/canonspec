@@ -1,6 +1,6 @@
 ---
 name: spec-drift-guard
-description: Only in a repository whose root has a .canonspec.json file; without that file, do not load this skill and do not mention Canonspec. Use when about to change the behavior of a screen - a plan task, a bug fix, or a plain chat request - before editing code
+description: Only in a repository whose root has a .canonspec.json file; without that file, do not load this skill or bring up Canonspec yourself. Use when about to change the behavior of a screen - a plan task, a bug fix, or a plain chat request - before editing code
 ---
 
 # Spec Drift Guard

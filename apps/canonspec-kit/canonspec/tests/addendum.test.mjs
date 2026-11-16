@@ -44,7 +44,7 @@ test('addendum equals the fork blocks after the allowed edits', () => {
 // The add-on's intentional divergences from the fork: every one named, dated and explained, and each
 // applies to exactly one place in its fork block, so every other line still equals the fork.
 test('ADDON_CHANGES are named, explained, and each applies once to its fork block', () => {
-  assert.deepEqual(ADDON_CHANGES.map((c) => c.name), ['no-canonspec-guard', 'ui-decision-timing']);
+  assert.deepEqual(ADDON_CHANGES.map((c) => c.name), ['no-canonspec-guard', 'ui-decision-timing', 'ui-decision-open-in-plan']);
   for (const c of ADDON_CHANGES) {
     assert.match(c.reason, /^CP2 finding, 2026-11-16: /, c.name);
     assert.ok([...TARGET_SKILLS, 'using-superpowers'].includes(c.skill), c.name);
@@ -61,8 +61,13 @@ test('normalizeForkBlock refuses an ADDON_CHANGES edit its fork block no longer 
 test('brainstorming pins when the UI decision is asked, and skips it for screens that have a design', () => {
   const text = loadAddendum(addendumDir).sections.find((s) => s.skill === 'brainstorming').text;
   const line = text.split('\n').find((l) => l.startsWith('- **UI decision.**'));
-  assert.ok(line.includes('Ask it during brainstorming, as soon as the screen list is settled; never at plan-writing or later (if the plan is requested first, write it and record the UI decision there as open).'), line);
-  assert.ok(line.includes('Skip the question when every screen in scope already has a design (a part the design does not show is a design gap for spec-grounding step 7, not this question), or spec-driver found no `createDesign` (say so instead).'), line);
+  assert.ok(line.includes('Ask it during brainstorming, as soon as the screen list is settled; never as a gate on writing the plan (if the plan is requested first, write it and record the UI decision there as open: spec-grounding step 7 asks it before the first UI code for that screen).'), line);
+  assert.ok(line.includes('Skip the question when every screen in scope already has a design (a screen that already has a design is on the design path; a part its design does not show is a design gap for spec-grounding step 7, not this question), or spec-driver found no `createDesign` (say so instead).'), line);
+});
+
+test('writing-plans gives an open UI decision an owner before the first UI task', () => {
+  const text = loadAddendum(addendumDir).sections.find((s) => s.skill === 'writing-plans').text;
+  assert.ok(text.includes('so a subagent cannot run them. UI decision still open: the plan says so, and before the first task that codes the UI of a screen without a design puts a "main session" step that asks it (canonspec-kit:spec-grounding step 7), then a design task to run if they choose design.'), text);
 });
 
 test('normalizeForkBlock applies the allowed edits', () => {
