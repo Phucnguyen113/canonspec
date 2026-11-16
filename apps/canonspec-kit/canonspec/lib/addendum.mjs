@@ -61,7 +61,18 @@ export function normalizeForkBlock(text, skill) {
   return out.trim();
 }
 
-const readPart = (dir, name) => readFileSync(join(dir, `${name}.md`), 'utf8').trimEnd();
+// A CRLF checkout reads as LF: the parts must hold no carriage return (see assertPrintable).
+const readPart = (dir, name) => readFileSync(join(dir, `${name}.md`), 'utf8').replace(/\r\n/g, '\n').trimEnd();
+
+// hooks/session-start's escape_for_json escapes \ " \n \r \t only, so any other C0 control
+// character (and a stray \r, which the hook drops) would make its JSON invalid or change the text.
+// The build refuses them.
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u0008\u000b-\u001f]/;
+function assertPrintable(text, where) {
+  const m = String(text).match(CONTROL);
+  if (m) throw new Error(`canonspec addendum: control character U+${m[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')} in ${where}; only \\n and \\t may appear`);
+}
 
 export function loadAddendum(dir) {
   return {
@@ -110,6 +121,8 @@ function pack(addendum, maxChars, digits) {
  * TARGET_SKILLS order and are never split across parts.
  */
 export function renderAddendumParts(addendum, { maxChars = 9500 } = {}) {
+  assertPrintable(addendum.routing, 'the routing block');
+  for (const s of addendum.sections) assertPrintable(s.text, `the section for ${s.skill}`);
   let digits = 1;
   let parts = pack(addendum, maxChars, digits);
   while (String(parts.length).length > digits) {

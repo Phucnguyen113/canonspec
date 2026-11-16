@@ -181,3 +181,27 @@ test('opencode plugin setup returns quietly on a V1-shaped ctx', async () => {
   await mod.default.setup({ client: {} });
   await mod.default.setup(undefined);
 });
+
+test('opencode V2 injects nothing when the session directory is unknown (fails closed)', async () => {
+  const mod = await distPlugin();
+  // The server runs inside a Canonspec repo; the session record has no directory, or no record exists.
+  const inRepo = tree({ '.git/': '', '.canonspec.json': '{}' }, '.');
+  const cwd = process.cwd();
+  process.chdir(inRepo);
+  try {
+    for (const sessions of [{ s3: {} }, {}]) {
+      const { hooks } = await v2Host(mod, sessions, { directory: inRepo });
+      const event = { sessionID: 's3', messages: [v2Message()] };
+      await hooks.context(event);
+      assert.deepEqual(texts(event.messages[0].content), ['hello'], JSON.stringify(sessions));
+    }
+    // A host without session.get cannot tell the directory either.
+    const hooks = {};
+    await mod.default.setup({ directory: inRepo, skill: { transform: async () => {} }, session: { hook: async (n, cb) => { hooks[n] = cb; } } });
+    const event = { sessionID: 's4', messages: [v2Message()] };
+    await hooks.context(event);
+    assert.deepEqual(texts(event.messages[0].content), ['hello']);
+  } finally {
+    process.chdir(cwd);
+  }
+});

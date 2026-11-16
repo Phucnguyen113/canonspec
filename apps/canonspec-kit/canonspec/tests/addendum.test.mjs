@@ -105,3 +105,24 @@ test('renderAddendumParts throws on an oversize section', () => {
   };
   assert.throws(() => renderAddendumParts(addendum, { maxChars: 500 }), /writing-plans/);
 });
+
+// The bash hook's escape_for_json escapes \ " \n \r \t only; any other C0 control character would
+// reach the harness as invalid JSON. The build refuses them.
+test('renderAddendumParts refuses C0 control characters other than \\n and \\t', () => {
+  const ok = loadAddendum(addendumDir);
+  assert.doesNotThrow(() => renderAddendumParts({ ...ok, routing: `${ok.routing}\n\tindented` }));
+  for (const ch of ['\u0000', '\u0007', '\u001b', '\r', '\u001f']) {
+    const bad = { ...ok, sections: ok.sections.map((s, i) => (i === 2 ? { ...s, text: `${s.text} x${ch}y` } : s)) };
+    assert.throws(() => renderAddendumParts(bad), new RegExp(`control character U\\+${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')} in the section for ${TARGET_SKILLS[2]}`), JSON.stringify(ch));
+  }
+  assert.throws(() => renderAddendumParts({ ...ok, routing: 'a\u0008b' }), /control character U\+0008 in the routing block/);
+});
+
+test('loadAddendum reads a CRLF checkout as LF', async () => {
+  const { mkdtempSync, writeFileSync, readdirSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'cs-addendum-crlf-'));
+  for (const f of readdirSync(addendumDir)) writeFileSync(join(dir, f), readFileSync(join(addendumDir, f), 'utf8').replace(/\n/g, '\r\n'));
+  assert.deepEqual(renderAddendumParts(loadAddendum(dir)), renderAddendumParts(loadAddendum(addendumDir)));
+});

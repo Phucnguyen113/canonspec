@@ -464,3 +464,26 @@ test('hooks run under zsh with the same output as bash', { skip: !hasZsh && 'zsh
   assertInjected(run(hooks, 'session-start', ['2'], cases[11][2]), 'second part', 'bash escaped slash');
   assertReminder(run(hooks, 'skill-reminder', [], cases[12][2]), 'brainstorming', 'bash reminder odd');
 });
+
+// The project-dir lookup and the walk to .canonspec.json are written out in both bash hooks (they
+// run with a broken PATH and may not source a sibling file safely under run-hook.cmd). They must not
+// drift apart.
+test('session-start and skill-reminder share the same project-dir lookup and walk', () => {
+  const read = (f) => readFileSync(new URL(`../../hooks/${f}`, import.meta.url), 'utf8');
+  const fn = (src, name) => {
+    const m = src.match(new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?^\\}$`, 'm'));
+    assert.ok(m, `${name} not found`);
+    return m[0];
+  };
+  const line = (src, re) => {
+    const m = src.match(re);
+    assert.ok(m, String(re));
+    return m[0];
+  };
+  const a = read('session-start');
+  const b = read('skill-reminder');
+  for (const name of ['json_unescape', 'find_canonspec']) assert.equal(fn(b, name), fn(a, name), name);
+  for (const re of [/^ *cwd_re=.*$/m, /^project_dir="\$\{CLAUDE_PROJECT_DIR:-\}"$/m, /^ *if \[\[ \$input =~ \$cwd_re \]\]; then\n.*\n.*\n *fi$/m, /^find_canonspec "\$project_dir"\nif \[ "\$has_canonspec" != 1 \]; then\n  exit 0\nfi$/m]) {
+    assert.equal(line(b, re), line(a, re), String(re));
+  }
+});

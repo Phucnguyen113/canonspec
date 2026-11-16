@@ -27,7 +27,7 @@ only configured, never started.
 | --- | --- | --- |
 | Claude Code | `claude plugin install superpowers@anthropic-plugin-directory`; if that fails, `claude plugin install superpowers@claude-plugins-official` | `claude plugin install <name> --marketplace <repo>` |
 | Codex | `codex plugin add superpowers@openai-curated`; if that fails, `codex plugin marketplace add obra/superpowers` then `codex plugin add superpowers@superpowers-dev` | `codex plugin marketplace add <repo>`, `codex plugin add <name>@<name>`, then the SessionStart hook (below) |
-| OpenCode | add `superpowers@git+https://github.com/obra/superpowers.git` to `plugin` in the config | add `<name>@git+<repo>.git` to `plugin` in the config |
+| OpenCode | add `superpowers@git+https://github.com/obra/superpowers.git` to `plugin` (or `plugins`, see below) in the config | add `<name>@git+<repo>.git` to `plugin` (or `plugins`) in the config |
 
 Where the superpowers commands come from:
 
@@ -55,8 +55,11 @@ Detecting superpowers (read-only): `claude plugin list --json` (array of `{ id:
 `superpowers` counts, from any marketplace, enabled or not: a disabled superpowers is the
 user's choice, and installing a second one would duplicate its skills.
 
-OpenCode notes. V2 (2.0.4+) reads the `plugins` key instead of `plugin`; the installer
-writes `plugin` (the installed 1.18.27 reads it) and detects both. `opencode plugin
+OpenCode notes. V2 (2.0.4+) reads the `plugins` key instead of `plugin`. The installer
+runs `opencode --version` (read-only, no model call) and writes `plugins` for 2.0.4 and
+later, `plugin` before that (1.18.27 reads it). When the version cannot be read it uses
+the key the config already has, else `plugin`. Detection reads both keys, so a
+superpowers listed under either is never added twice. `opencode plugin
 <module>` takes an npm module name, so the installer edits the config directly. If the
 file is not plain JSON (for example JSONC with comments) the installer prints the
 snippet instead of editing it. A git-installed plugin loads through `main` in the dist's
@@ -94,8 +97,14 @@ means the flag is gone, not the feature.) For the user-level hook the installer:
    ```
 
    Canonspec's entry is the one whose command contains
-   `canonspec-kit/codex-session-start.mjs`; a re-install replaces it. The path is
-   single-quoted for the POSIX shell, or double-quoted with `/` separators on Windows.
+   `canonspec-kit/codex-session-start.mjs`; a re-install replaces it. Codex runs a hook
+   command with `$SHELL -lc` on POSIX and `%COMSPEC% /C` (cmd.exe) on Windows
+   (`codex-rs/hooks/src/engine/command_runner.rs`). The path is single-quoted for the
+   POSIX shell. On Windows it is double-quoted with `/` separators, and the user folder is
+   written as `%USERPROFILE%` (`node "%USERPROFILE%/.canonspec/kit/canonspec-kit/codex-session-start.mjs"`):
+   cmd expands `%NAME%` even inside double quotes and has no escape for it there, but it
+   expands only once, so a `%`, `$` or backtick in the user folder's name stays literal.
+   A script outside the user folder with a `%` in its path is refused.
    `additionalContextLimit` is 5,000 tokens per addendum part (a part is at most 9,500
    characters).
 
@@ -127,8 +136,12 @@ Project scope warns when the current directory has no `.git`.
 
 Before it was an add-on, this kit was a fork of superpowers published as
 `canonspec-agent` (earlier `screen-spec-agent`). It ships skills with the superpowers
-names, so it duplicates them. When the list commands above show it, the installer asks
-`Remove the old kit <id> from <harness>? ... [y/N]` (default No) and, on yes, runs:
+names, so it duplicates them. When the list commands above show it, the installer first
+asks the install question for that harness; a No skips the harness and keeps the old kit
+without asking about it. On Yes it asks `Remove the old kit <id> from <harness> once
+canonspec-kit is installed? ... [y/N]` (default No), installs canonspec-kit, and only
+when every install step of that harness succeeded, removes the old kit (a failed install
+keeps it, so nobody ends up with neither):
 
 - Claude Code: `claude plugin uninstall <id>` (for example `claude plugin uninstall
   screen-spec-agent@screen-spec-agent`; a project-scoped one needs `--scope project`, run
@@ -137,7 +150,8 @@ names, so it duplicates them. When the list commands above show it, the installe
 - OpenCode: removes the entry from the `plugin`/`plugins` lists of the config files it
   read.
 
-With `--yes` it keeps the old kit unless `--remove-old-kit` is also given.
+With `--yes` it keeps the old kit unless `--remove-old-kit` is also given; then too the
+old kit goes only after canonspec-kit installed.
 
 ## Uninstall canonspec-kit
 
@@ -150,8 +164,8 @@ With `--yes` it keeps the old kit unless `--remove-old-kit` is also given.
   contains `canonspec-kit/codex-session-start.mjs` from `~/.codex/hooks.json`
   (`removeCodexHook` in `canonspec/bin/install.mjs` does exactly that) and delete
   `~/.canonspec/kit/canonspec-kit/`.
-- OpenCode: remove the `<name>@git+<repo>.git` entry from the `plugin` list of the config
-  file it was added to.
+- OpenCode: remove the `<name>@git+<repo>.git` entry from the `plugin` (or `plugins`) list
+  of the config file it was added to.
 
 Uninstalling canonspec-kit leaves superpowers installed. To remove superpowers too, use
 the same harness commands with its id (`claude plugin uninstall

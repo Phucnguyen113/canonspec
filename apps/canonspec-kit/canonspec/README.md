@@ -35,7 +35,7 @@ In each harness it installs superpowers first if it is missing, then the kit. Fo
 - `--only claude,codex,opencode`: only these harnesses.
 - `--scope user|project`: default `user`. `project` installs into the current repo (Claude Code and `./opencode.json`); Codex has no project scope and is skipped.
 - `--dry-run`: print the plan only.
-- `--remove-old-kit`: with `--yes`, remove an old install of this kit from before it was an add-on (it duplicates the superpowers skills). Without `--yes` the installer asks instead.
+- `--remove-old-kit`: with `--yes`, remove an old install of this kit from before it was an add-on (it duplicates the superpowers skills), once canonspec-kit installed in that harness. Without `--yes` the installer asks instead, after you agree to install.
 
 Claude Code can also install the kit from inside the app (this way does not add superpowers, so install it first if you don't have it):
 

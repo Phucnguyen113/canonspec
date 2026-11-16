@@ -16,6 +16,7 @@ import {
   removeCodexHook,
   codexHookCommand,
   codexHookEntry,
+  opencodePluginKey,
   CODEX_HOOK_MARKER,
   UNKNOWN,
   parseArgs,
@@ -373,9 +374,10 @@ test('CLI --dry-run prints one block per detected harness and touches nothing', 
   // OpenCode has no config yet, so superpowers is known to be missing and the plan adds it
   assert.ok(out.includes(SP_OPENCODE));
   assert.doesNotMatch(out, /codex/);
-  // one read-only list call per harness, shared by the superpowers and old-kit checks
+  // one read-only list call per harness, shared by the superpowers and old-kit checks, and the
+  // read-only `opencode --version` that picks OpenCode's plugin key
   const calls = readFileSync(join(bin, 'calls.log'), 'utf8').trim().split('\n');
-  assert.deepEqual(calls, ['plugin list --json']);
+  assert.deepEqual(calls, ['plugin list --json', '--version']);
   assert.equal((out.match(/^  (claude|opencode):$/gm) ?? []).length, 2);
   assert.doesNotMatch(out, /REPLACES|replaces upstream/i);
   assert.match(out, /never uninstalls, disables or changes superpowers/);
@@ -595,7 +597,7 @@ const oldKitList = {
 };
 
 test('old kit found → asks before removing; --yes without --remove-old-kit keeps it', async () => {
-  // Interactive: the question comes first, and n keeps it.
+  // Interactive: the install question comes first, then the old-kit question; n keeps it.
   {
     const f = fakeDeps({ isTTY: true }, { list: oldKitList });
     const asked = [];
@@ -605,18 +607,19 @@ test('old kit found → asks before removing; --yes without --remove-old-kit kee
     };
     const code = await main(['--only', 'claude', '--repo', repoUrl], f.env, { ...f.deps, prompt, log() {}, error() {} });
     assert.equal(code, 0);
-    assert.match(asked[0], /Remove the old kit screen-spec-agent@screen-spec-agent from claude\?.*\[y\/N\]/);
+    assert.match(asked[0], /Install into claude/);
+    assert.match(asked[1], /Remove the old kit screen-spec-agent@screen-spec-agent from claude once canonspec-kit is installed\?.*\[y\/N\]/);
     assert.deepEqual(f.execs, [['claude', 'plugin', 'install', name, '--marketplace', repoUrl]]);
     f.cleanup();
   }
-  // Interactive: y runs that harness's uninstall before installing.
+  // Interactive: y installs the kit, then removes the old one.
   {
     const f = fakeDeps({ isTTY: true }, { list: oldKitList });
     const code = await main(['--only', 'claude', '--repo', repoUrl], f.env, { ...f.deps, prompt: async () => 'y', log() {}, error() {} });
     assert.equal(code, 0);
     assert.deepEqual(f.execs, [
-      ['claude', 'plugin', 'uninstall', 'screen-spec-agent@screen-spec-agent'],
       ['claude', 'plugin', 'install', name, '--marketplace', repoUrl],
+      ['claude', 'plugin', 'uninstall', 'screen-spec-agent@screen-spec-agent'],
     ]);
     f.cleanup();
   }
@@ -688,5 +691,98 @@ test('scope project via --yes: claude scoped, codex skipped, opencode.json in cw
   assert.match(text, /Codex has no project scope/);
   assert.match(text, /not a git repository root/);
   assert.equal(existsSync(join(f.env.CODEX_HOME, 'hooks.json')), false);
+  f.cleanup();
+});
+
+// A user must never end up with neither kit: declining the install keeps the old kit without asking,
+// and a failed install keeps it too.
+test('old kit: removed only after the new kit installed', async () => {
+  {
+    const f = fakeDeps({ isTTY: true }, { list: oldKitList });
+    const asked = [];
+    const prompt = async (q) => { asked.push(q); return /Install/.test(q) ? 'n' : 'y'; };
+    const out = [];
+    const code = await main(['--only', 'claude', '--repo', repoUrl], f.env, { ...f.deps, prompt, log: (m) => out.push(m), error: (m) => out.push(m) });
+    assert.equal(code, 0);
+    assert.equal(asked.length, 1, 'no old-kit question after the install was declined');
+    assert.deepEqual(f.execs, []);
+    assert.match(out.join('\n'), /kept the old kit screen-spec-agent@screen-spec-agent/);
+    f.cleanup();
+  }
+  {
+    const exec = (cmd, args) => (args.includes('install') && args.includes(name) ? 1 : 0);
+    const f = fakeDeps({ isTTY: false, exec }, { list: oldKitList });
+    const out = [];
+    const code = await main(['--yes', '--remove-old-kit', '--only', 'claude', '--repo', repoUrl], f.env, { ...f.deps, exec: (cmd, args) => { f.execs.push([cmd, ...args]); return exec(cmd, args); }, log: (m) => out.push(m), error: (m) => out.push(m) });
+    assert.equal(code, 1);
+    assert.ok(!f.execs.some((c) => c.includes('uninstall')), JSON.stringify(f.execs));
+    assert.match(out.join('\n'), /kept the old kit screen-spec-agent@screen-spec-agent: canonspec-kit did not install/);
+    f.cleanup();
+  }
+});
+
+// ---- OpenCode 2.0.4+ reads `plugins`, older versions `plugin` -----------------------------------------
+
+test('opencodePluginKey follows the OpenCode version', () => {
+  assert.equal(opencodePluginKey('1.18.27'), 'plugin');
+  assert.equal(opencodePluginKey('2.0.3'), 'plugin');
+  assert.equal(opencodePluginKey('2.0.4'), 'plugins');
+  assert.equal(opencodePluginKey('opencode 2.1.0\n'), 'plugins');
+  assert.equal(opencodePluginKey('v10.0.0'), 'plugins');
+  assert.equal(opencodePluginKey(''), null);
+  assert.equal(opencodePluginKey(undefined), null);
+});
+
+test('installer writes the key the installed OpenCode reads, detects superpowers under either', async () => {
+  for (const [version, key] of [['2.0.4\n', 'plugins'], ['1.18.27\n', 'plugin']]) {
+    const f = fakeDeps({ isTTY: false }, { list: { opencode: version } });
+    const code = await main(['--yes', '--only', 'opencode', '--repo', repoUrl], f.env, { ...f.deps, log() {}, error() {} });
+    assert.equal(code, 0);
+    const cfg = JSON.parse(readFileSync(join(f.env.XDG_CONFIG_HOME, 'opencode', 'opencode.json'), 'utf8'));
+    assert.deepEqual(cfg, { [key]: [SP_OPENCODE, `${name}@git+${repoUrl}.git`] }, version);
+    f.cleanup();
+  }
+  // superpowers listed under the other key still counts: not installed twice.
+  const f = fakeDeps({ isTTY: false }, { list: { opencode: '2.0.4' } });
+  const file = join(f.env.XDG_CONFIG_HOME, 'opencode', 'opencode.json');
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify({ plugin: [SP_OPENCODE] }));
+  assert.equal(await main(['--yes', '--only', 'opencode', '--repo', repoUrl], f.env, { ...f.deps, log() {}, error() {} }), 0);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { plugin: [SP_OPENCODE], plugins: [`${name}@git+${repoUrl}.git`] });
+  f.cleanup();
+  // Version unknown: the key the config already uses, else plugin.
+  const g = fakeDeps({ isTTY: false });
+  const gf = join(g.env.XDG_CONFIG_HOME, 'opencode', 'opencode.json');
+  mkdirSync(dirname(gf), { recursive: true });
+  writeFileSync(gf, JSON.stringify({ plugins: [SP_OPENCODE] }));
+  assert.equal(await main(['--yes', '--only', 'opencode', '--repo', repoUrl], g.env, { ...g.deps, log() {}, error() {} }), 0);
+  assert.deepEqual(JSON.parse(readFileSync(gf, 'utf8')), { plugins: [SP_OPENCODE, `${name}@git+${repoUrl}.git`] });
+  g.cleanup();
+});
+
+// ---- Codex on Windows runs hooks with cmd.exe /C: % expands even inside double quotes ----------------
+
+test('codexHookCommand on Windows: the user folder as %USERPROFILE%, so $, ` and % in it stay literal', () => {
+  const env = { USERPROFILE: 'C:\\Users\\A$b `c %PATH% é' };
+  const script = 'C:\\Users\\A$b `c %PATH% é\\.canonspec\\kit\\canonspec-kit\\codex-session-start.mjs';
+  const cmd = codexHookCommand(script, 'win32', env);
+  assert.equal(cmd, 'node "%USERPROFILE%/.canonspec/kit/canonspec-kit/codex-session-start.mjs"');
+  assert.ok(cmd.includes(CODEX_HOOK_MARKER));
+  // Case-insensitive drive and folder match; a trailing separator on USERPROFILE.
+  assert.equal(codexHookCommand('c:\\users\\a$b `c %path% é\\x\\canonspec-kit\\codex-session-start.mjs', 'win32', { USERPROFILE: env.USERPROFILE + '\\' }), 'node "%USERPROFILE%/x/canonspec-kit/codex-session-start.mjs"');
+  // Outside the user folder, no %: quoted as before; with a %, refused (cmd cannot escape it in quotes).
+  assert.equal(codexHookCommand('D:\\Kits $x\\canonspec-kit\\codex-session-start.mjs', 'win32', env), 'node "D:/Kits $x/canonspec-kit/codex-session-start.mjs"');
+  assert.throws(() => codexHookCommand('D:\\50%off\\canonspec-kit\\codex-session-start.mjs', 'win32', env), /%/);
+  // POSIX is unchanged.
+  assert.equal(codexHookCommand('/home/a$b/x/canonspec-kit/codex-session-start.mjs', 'linux', env), "node '/home/a$b/x/canonspec-kit/codex-session-start.mjs'");
+});
+
+test('codex install on Windows writes the %USERPROFILE% form into hooks.json', async () => {
+  const f = fakeDeps({ isTTY: false, platform: 'win32' }, { list: spInstalled });
+  const env = { ...f.env, USERPROFILE: f.home };
+  const code = await main(['--yes', '--only', 'codex', '--repo', repoUrl], env, { ...f.deps, log() {}, error() {} });
+  assert.equal(code, 0);
+  const hooks = JSON.parse(readFileSync(join(f.env.CODEX_HOME, 'hooks.json'), 'utf8'));
+  assert.equal(hooks.hooks.SessionStart[0].hooks[0].command, 'node "%USERPROFILE%/.canonspec/kit/canonspec-kit/codex-session-start.mjs"');
   f.cleanup();
 });

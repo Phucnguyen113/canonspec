@@ -174,9 +174,11 @@ async function setup(ctx) {
       if (firstUser && hasAddendum(firstUser.content)) return;
       const session = await lookupSession(event.sessionID);
       if (isChild(session)) return;
-      // The session's own directory; the server's when the host does not report one.
-      const directory = session?.directory ?? ctx.directory ?? process.cwd();
-      if (!inCanonspecRepo(directory)) return;
+      // Only the session's own directory decides. When the host does not report one (no session
+      // record, no directory in it, no session.get), nothing is injected: the server's directory or
+      // the process's cwd may be another repository than the one the session works in.
+      const directory = session?.directory;
+      if (typeof directory !== 'string' || directory === '' || !inCanonspecRepo(directory)) return;
       if (firstUser) firstUser.content.unshift({ type: 'text', text: ADDENDUM });
       else event.messages.push({ role: 'user', content: [{ type: 'text', text: ADDENDUM }] });
     } catch (err) {

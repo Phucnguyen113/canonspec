@@ -94,6 +94,33 @@ export function defaultKitDir(env = process.env) {
   return join(homeOf(env), '.canonspec', 'kit', 'canonspec-kit');
 }
 
+// OpenCode 2.0.4 and later read plugin specs from `plugins`; older versions from `plugin`.
+const OPENCODE_PLUGINS_SINCE = [2, 0, 4];
+
+/** The config key the OpenCode of this `opencode --version` output reads, or null when unknown. */
+export function opencodePluginKey(versionOutput) {
+  const m = String(versionOutput ?? '').match(/(\d+)\.(\d+)\.(\d+)/);
+  if (!m) return null;
+  const v = m.slice(1, 4).map(Number);
+  const [a, b, c] = OPENCODE_PLUGINS_SINCE;
+  const newer = v[0] !== a ? v[0] > a : v[1] !== b ? v[1] > b : v[2] >= c;
+  return newer ? 'plugins' : 'plugin';
+}
+
+// The key to write when the version is unknown: the one the config files already use, else plugin.
+function opencodeKeyFromConfig(files) {
+  for (const file of files) {
+    try {
+      const cfg = JSON.parse(readFileSync(file, 'utf8'));
+      if (Array.isArray(cfg?.plugins)) return 'plugins';
+      if (Array.isArray(cfg?.plugin)) return 'plugin';
+    } catch {
+      // missing, JSONC or malformed: says nothing
+    }
+  }
+  return 'plugin';
+}
+
 /** The command that installs superpowers into a harness, or the config edit for OpenCode. */
 export function superpowersInstallCommand(harness) {
   const c = SUPERPOWERS_INSTALL[harness];
@@ -117,6 +144,7 @@ export function planInstall(
     only = null,
     cwd = process.cwd(),
     superpowers = {},
+    opencodeKey = 'plugin',
   },
 ) {
   const project = scope === 'project';
@@ -172,14 +200,14 @@ export function planInstall(
         harness: 'opencode',
         kind: 'superpowers',
         command: null,
-        configEdit: { file: opencodeFile, ...superpowersInstallCommand('opencode').configEdit },
+        configEdit: { file: opencodeFile, ...superpowersInstallCommand('opencode').configEdit, key: opencodeKey },
       });
     }
     plan.push({
       harness: 'opencode',
       kind: 'kit',
       command: null,
-      configEdit: { file: opencodeFile, key: 'plugin', value: `${name}@git+${repoUrl.replace(/\.git$/, '')}.git` },
+      configEdit: { file: opencodeFile, key: opencodeKey, value: `${name}@git+${repoUrl.replace(/\.git$/, '')}.git` },
     });
   }
   return plan;
@@ -296,21 +324,36 @@ function removeOpencodePlugin(file, value) {
   return 'removed';
 }
 
-/** The hook command: node on the script, quoted for the shell Codex runs it with. */
-export function codexHookCommand(scriptPath, platform = process.platform) {
-  if (platform === 'win32') return `node "${scriptPath.replaceAll('\\', '/')}"`;
+/**
+ * The hook command: node on the script, quoted for the shell Codex runs it with ($SHELL -lc on
+ * POSIX, %COMSPEC% /C, i.e. cmd.exe, on Windows: codex-rs hooks command_runner.rs). cmd expands
+ * %NAME% even inside double quotes and has no escape for it there, so on Windows a script under the
+ * user folder is written as %USERPROFILE%/…: cmd expands it once and never re-reads the result, so a
+ * %, $ or ` in the folder name stays literal ($ and ` mean nothing to cmd anyway). A script elsewhere
+ * with a % in its path is refused.
+ */
+export function codexHookCommand(scriptPath, platform = process.platform, env = process.env) {
+  if (platform === 'win32') {
+    let p = scriptPath.replaceAll('\\', '/');
+    const home = String(env.USERPROFILE ?? '').replaceAll('\\', '/').replace(/\/+$/, '');
+    if (home && p.toLowerCase().startsWith(`${home.toLowerCase()}/`)) p = `%USERPROFILE%${p.slice(home.length)}`;
+    if (p.replace(/^%USERPROFILE%/, '').includes('%')) {
+      throw new Error(`cannot write a safe Codex hook command for ${scriptPath}: cmd.exe would expand the % in it. Install the kit under your user folder (${env.USERPROFILE ?? '%USERPROFILE%'}).`);
+    }
+    return `node "${p}"`;
+  }
   return `node '${scriptPath.replaceAll("'", "'\\''")}'`;
 }
 
 /** Canonspec's SessionStart matcher group for $CODEX_HOME/hooks.json. */
-export function codexHookEntry(scriptPath, { partCount, platform = process.platform }) {
+export function codexHookEntry(scriptPath, { partCount, platform = process.platform, env = process.env }) {
   return {
     // As superpowers does for Claude Code: a resumed session already has the context.
     matcher: 'startup|clear|compact',
     hooks: [
       {
         type: 'command',
-        command: codexHookCommand(scriptPath, platform),
+        command: codexHookCommand(scriptPath, platform, env),
         timeout: 30,
         additionalContextLimit: partCount * CODEX_TOKENS_PER_PART,
       },
@@ -383,16 +426,18 @@ export function removeCodexHook(file) {
 
 // Copies the hook script and the rendered addendum parts from a built dist's hooks/ to
 // dir, then registers the hook. Throws when hooksDir has no parts (a source checkout).
-function installCodexHook({ file, dir }, hooksDir, platform) {
+function installCodexHook({ file, dir }, hooksDir, platform, env) {
   const parts = existsSync(hooksDir) ? readdirSync(hooksDir).filter((f) => /^addendum-\d+\.md$/.test(f)) : [];
   if (parts.length === 0 || !existsSync(join(hooksDir, CODEX_HOOK_SCRIPT))) {
     throw new Error(`no rendered addendum parts in ${hooksDir}; the Codex hook installs from a built dist (canonspec/release/build-dist.mjs)`);
   }
+  // Before any copy: a path the command cannot carry safely fails here, leaving the old install as is.
+  const entry = codexHookEntry(join(dir, CODEX_HOOK_SCRIPT), { partCount: parts.length, platform, env });
   mkdirSync(dir, { recursive: true });
   for (const f of readdirSync(dir)) if (/^addendum-\d+\.md$/.test(f)) rmSync(join(dir, f));
   copyFileSync(join(hooksDir, CODEX_HOOK_SCRIPT), join(dir, CODEX_HOOK_SCRIPT));
   for (const f of parts) copyFileSync(join(hooksDir, f), join(dir, f));
-  return mergeCodexHook(file, codexHookEntry(join(dir, CODEX_HOOK_SCRIPT), { partCount: parts.length, platform }));
+  return mergeCodexHook(file, entry);
 }
 
 // How to remove an old kit: a command, or the OpenCode config files to drop the entry from.
@@ -497,6 +542,19 @@ export async function main(argv, env = process.env, deps = {}) {
   const detectDeps = { run, opencodeConfigFile: opencodeFiles };
   const superpowers = detectSuperpowers(found, detectDeps);
   const oldKits = detectOldKit(found, detectDeps);
+  // OpenCode's plugin key follows its version (read-only `opencode --version`); unknown → the key the
+  // config already uses, else plugin.
+  let opencodeKey = 'plugin';
+  if (found.opencode && (!opts.only || opts.only.includes('opencode'))) {
+    let version = null;
+    try {
+      version = listRun('opencode', ['--version']);
+    } catch {
+      // not answering: unknown
+    }
+    const target = opts.scope === 'project' ? [join(cwd, 'opencode.json'), userOpencode] : [userOpencode];
+    opencodeKey = opencodePluginKey(version) ?? opencodeKeyFromConfig(target);
+  }
   const plan = planInstall(found, {
     repoUrl: opts.repo,
     name: config.name,
@@ -507,6 +565,7 @@ export async function main(argv, env = process.env, deps = {}) {
     only: opts.only,
     cwd,
     superpowers,
+    opencodeKey,
   });
   const targets = HARNESSES.filter((h) => plan.some((s) => s.harness === h));
   if (targets.length === 0) {
@@ -521,9 +580,9 @@ export async function main(argv, env = process.env, deps = {}) {
     log(`  ${h}:`);
     for (const e of oldIn(h)) {
       const what = !opts.yes
-        ? 'you will be asked whether to remove it'
+        ? 'if you install, you will be asked whether to remove it once the new kit is in'
         : opts.removeOldKit
-          ? 'it will be removed (--remove-old-kit)'
+          ? 'it will be removed once the new kit is in (--remove-old-kit)'
           : 'it is kept (add --remove-old-kit to remove it)';
       log(`    old kit ${splitOldKit(e).id} found: it duplicates the superpowers skills; ${what}`);
     }
@@ -560,6 +619,15 @@ export async function main(argv, env = process.env, deps = {}) {
       continue;
     }
 
+    // The install question comes first: a user who declines keeps the old kit and is not asked about
+    // it, so nobody ends up with neither. An old kit the user agrees to remove goes only after the new
+    // kit installed.
+    if (!opts.yes && !yes(await prompt(`Install into ${harness} (${opts.scope})? [y/N] `))) {
+      log(`== ${harness}: skipped`);
+      for (const entry of oldIn(harness)) log(`== ${harness}: kept the old kit ${splitOldKit(entry).id}`);
+      continue;
+    }
+    const toRemove = [];
     for (const entry of oldIn(harness)) {
       const { id } = splitOldKit(entry);
       let remove;
@@ -567,30 +635,13 @@ export async function main(argv, env = process.env, deps = {}) {
         remove = opts.removeOldKit;
         if (!remove) log(`== ${harness}: kept the old kit ${id}; it duplicates the superpowers skills (re-run with --remove-old-kit to remove it)`);
       } else {
-        remove = yes(await prompt(`Remove the old kit ${id} from ${harness}? It duplicates the superpowers skills. [y/N] `));
+        remove = yes(await prompt(`Remove the old kit ${id} from ${harness} once ${config.name} is installed? It duplicates the superpowers skills. [y/N] `));
         if (!remove) log(`== ${harness}: kept the old kit ${id}`);
       }
-      if (!remove) continue;
-      const r = oldKitRemoval(entry, opencodeFiles);
-      if (r.command) {
-        if (!runCommand(harness, r.command, opts.scope === 'project' ? cwd : undefined)) failed = true;
-      } else {
-        for (const file of r.configRemove.files) {
-          const status = removeOpencodePlugin(file, id);
-          if (status === 'removed') log(`removed "${id}" from ${file}`);
-          else if (status === 'skipped') {
-            failed = true;
-            error(`could not edit ${file} safely (not plain JSON). Remove "${id}" from its plugin list yourself.`);
-          }
-        }
-      }
-    }
-
-    if (!opts.yes && !yes(await prompt(`Install into ${harness} (${opts.scope})? [y/N] `))) {
-      log(`== ${harness}: skipped`);
-      continue;
+      if (remove) toRemove.push(entry);
     }
     log(`== ${harness}`);
+    let harnessOk = true;
     for (const step of steps) {
       if (step.notice) {
         log(`note: ${step.notice}`);
@@ -609,10 +660,10 @@ export async function main(argv, env = process.env, deps = {}) {
       } else if (step.hookEdit) {
         log(describe(step));
         try {
-          const status = installCodexHook(step.hookEdit, hooksDir, platform);
+          const status = installCodexHook(step.hookEdit, hooksDir, platform, env);
           if (status === 'skipped') {
             ok = false;
-            error(`could not edit ${step.hookEdit.file} safely (not plain JSON of the hooks.json shape). Add the SessionStart entry yourself:\n${JSON.stringify(codexHookEntry(join(step.hookEdit.dir, CODEX_HOOK_SCRIPT), { partCount: 1, platform }), null, 2)}`);
+            error(`could not edit ${step.hookEdit.file} safely (not plain JSON of the hooks.json shape). Add the SessionStart entry yourself:\n${JSON.stringify(codexHookEntry(join(step.hookEdit.dir, CODEX_HOOK_SCRIPT), { partCount: 1, platform, env }), null, 2)}`);
           } else log(status === 'added' ? 'done (review and trust it with /hooks in Codex)' : 'already present');
         } catch (e) {
           ok = false;
@@ -628,10 +679,32 @@ export async function main(argv, env = process.env, deps = {}) {
       }
       if (!ok) {
         failed = true;
+        harnessOk = false;
         error(`${harness}: skipping the rest of this harness.`);
         break;
       }
       installedAny = true;
+    }
+
+    for (const entry of toRemove) {
+      const { id } = splitOldKit(entry);
+      if (!harnessOk) {
+        log(`== ${harness}: kept the old kit ${id}: ${config.name} did not install, so removing it would leave neither`);
+        continue;
+      }
+      const r = oldKitRemoval(entry, opencodeFiles);
+      if (r.command) {
+        if (!runCommand(harness, r.command, opts.scope === 'project' ? cwd : undefined)) failed = true;
+      } else {
+        for (const file of r.configRemove.files) {
+          const status = removeOpencodePlugin(file, id);
+          if (status === 'removed') log(`removed "${id}" from ${file}`);
+          else if (status === 'skipped') {
+            failed = true;
+            error(`could not edit ${file} safely (not plain JSON). Remove "${id}" from its plugin list yourself.`);
+          }
+        }
+      }
     }
   }
   if (installedAny || !failed) log(`\n${NEXT_STEP}`);
