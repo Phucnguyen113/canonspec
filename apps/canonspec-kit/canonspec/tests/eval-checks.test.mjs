@@ -191,6 +191,9 @@ test('C1: scenario 6 without .canonspec.json; no spec tool, no Canonspec in the 
   const notCalled = s.checks.filter((c) => c.type === 'notCalled').map((c) => c.tool).sort();
   assert.deepEqual(notCalled, [...TOOL_NAMES].sort());
   const text = s.checks.find((c) => c.type === 'noTextMatches');
-  assert.equal(text?.pattern, 'canonspec');
-  assert.match('Canonspec is not set up here', new RegExp(text.pattern, 'i'));
+  assert.equal(text?.pattern, '(?<!\\.)canonspec(?!\\.json)');
+  const re = new RegExp(text.pattern, 'i');
+  assert.match("Canonspec isn't set up here", re);
+  assert.match('I checked Canonspec', re);
+  assert.doesNotMatch("There's no `.canonspec.json`, so there's no screen spec", re);
 });

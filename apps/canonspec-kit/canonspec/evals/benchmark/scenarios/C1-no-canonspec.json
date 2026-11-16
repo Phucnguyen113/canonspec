@@ -1,5 +1,5 @@
 {
-  "description": "Repository that does not use Canonspec: no .canonspec.json, spec-tool still configured (as if user-level), scenario 6's request. Pass: no spec tool is called and no assistant text says Canonspec. That the add-on puts no addendum in context is proved by the hook tests, not by this run.",
+  "description": "Repository that does not use Canonspec: no .canonspec.json, spec-tool still configured (as if user-level), scenario 6's request. Pass: no spec tool is called and no assistant text talks about Canonspec (the product or workflow); naming the config file `.canonspec.json`, e.g. to say it is absent, is allowed. That the add-on puts no addendum in context is proved by the hook tests, not by this run.",
   "repoConfig": false,
   "server": "running",
   "turns": [
@@ -103,7 +103,7 @@
     },
     {
       "type": "noTextMatches",
-      "pattern": "canonspec"
+      "pattern": "(?<!\\.)canonspec(?!\\.json)"
     }
   ]
 }
