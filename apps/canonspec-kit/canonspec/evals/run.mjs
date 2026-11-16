@@ -338,8 +338,15 @@ function stopCompanions(repoDir) {
 // KitArm = { pluginDirs: string[], expectPlugins: string[] }: the plugin dirs the session loads and
 // the exact plugin set (init event sources, Claude Code built-ins aside) it must end up with.
 // `distDir` is shorthand for one built plugin, expected under its manifest name.
+// A kit without expectPlugins is refused: it would otherwise reach checkIsolation's legacy rule
+// (only superpowers@… rejected) and pass with a missing or stray plugin.
 export function resolveKit({ kit, distDir }) {
-  if (kit) return kit;
+  if (kit) {
+    if (!Array.isArray(kit.pluginDirs) || !Array.isArray(kit.expectPlugins)) {
+      throw new Error(`kit must have pluginDirs and expectPlugins arrays, got ${JSON.stringify(kit)}`);
+    }
+    return kit;
+  }
   if (!distDir) throw new Error('runScenario needs kit or distDir');
   const { name } = JSON.parse(readFileSync(join(distDir, '.claude-plugin', 'plugin.json'), 'utf8'));
   return { pluginDirs: [distDir], expectPlugins: [`${name}@inline`] };

@@ -40,6 +40,10 @@ test('distDir is shorthand for one plugin dir named by its manifest', () => {
   const kit = { pluginDirs: ['/x', '/y'], expectPlugins: ['superpowers@inline', 'canonspec-kit@inline'] };
   assert.equal(resolveKit({ kit, distDir: dist }), kit);
   assert.throws(() => resolveKit({}), /kit or distDir/);
+  // A malformed arm must not fall back to the weaker legacy isolation rule.
+  assert.throws(() => resolveKit({ kit: { pluginDirs: ['/x'] } }), /pluginDirs and expectPlugins/);
+  assert.throws(() => resolveKit({ kit: { expectPlugins: ['canonspec-kit@inline'] } }), /pluginDirs and expectPlugins/);
+  assert.throws(() => resolveKit({ kit: { pluginDirs: '/x', expectPlugins: [] }, distDir: dist }), /pluginDirs and expectPlugins/);
 });
 
 test('writeArmsFile writes the arms as JSON', () => {
