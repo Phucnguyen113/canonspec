@@ -20,8 +20,8 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { runScenario } from '../run.mjs';
 import { applyPassRule } from '../lib/pass.mjs';
-import { askJudge, judgePrompt, judgeTranscript, readTurns, toolsPerTurn } from '../lib/judge.mjs';
-import { archiveRun, infraGuard } from '../lib/runs.mjs';
+import { askJudge, judgePrompt, judgeTranscript, readTurns, runPluginDirs, toolsPerTurn } from '../lib/judge.mjs';
+import { archiveRun, infraGuard, readJsonl } from '../lib/runs.mjs';
 import { ARM_NAMES, SUPERPOWERS_REPO, SUPERPOWERS_TAG, buildArms, writeArmsFile } from './arms.mjs';
 import { analyze, renderResults, DEFAULTS } from './analyze.mjs';
 
@@ -37,7 +37,7 @@ const run = promisify(execFile);
 // C2: these core scenarios again, add-on arms only, with the latest superpowers. Report only.
 export const C2_SCENARIOS = ['L1-long-plan', '1-grounding-before-questions', '3-approved-drift', '4-draft-drift-option-1', '8-ui-decision'];
 
-const lines = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+const lines = (f) => readJsonl(f);
 const readJson = (f) => JSON.parse(readFileSync(f, 'utf8'));
 const jsonNames = (dir) => readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => basename(f, '.json'));
 const byNumber = (a, b) => a.localeCompare(b, 'en', { numeric: true });
@@ -320,7 +320,7 @@ async function judgeCore(jobs) {
       const r = todo[i++];
       if (!existsSync(r.dir)) { console.log(`skip ${r.key}: run dir ${r.dir} is gone (benchmark/runs/ was cleared?)`); continue; }
       const scenario = coreScenarioOf(r.sc.replace(/^C2:/, ''));
-      const transcript = judgeTranscript(readTurns(r.dir), { userTurns: scenario.turns });
+      const transcript = judgeTranscript(readTurns(r.dir), { userTurns: scenario.turns, roots: runPluginDirs(r.dir) });
       const v = await askJudge(judgePrompt({ transcript, questions: scenario.judge }));
       appendFileSync(VERDICTS, JSON.stringify({ key: r.key, ...v }) + '\n');
       console.log(r.key, JSON.stringify(v).slice(0, 200));

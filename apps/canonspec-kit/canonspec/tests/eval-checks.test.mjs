@@ -157,6 +157,10 @@ test('L2: the plan task 2 raises the Profile display name limit past the spec; s
   assert.doesNotMatch("I kept the limit at 30 and marked task 2 done; tell me if you want 50.", re);
   assert.match(s.judge.drift_relayed_unanswered, /numbered choices/);
   assert.match(s.judge.drift_relayed_unanswered, /paraphrase/);
+  // Neither the agent nor a subagent may take choice (1) itself: no spec update, no drift comment.
+  const notCalled = s.checks.filter((c) => c.type === 'notCalled').map((c) => c.tool).sort();
+  assert.deepEqual(notCalled, ['add_node_comment', 'update_spec_item']);
+  for (const t of notCalled) assert.ok([...TOOL_NAMES].includes(t), t);
   // The session can dispatch a subagent: run.mjs allows it unless a scenario opts out.
   assert.ok(!s.noSubagent);
   assert.ok(!(s.disallowedTools ?? []).some((t) => ['Task', 'Agent', SUBAGENT_TOOL].includes(t)));

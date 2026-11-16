@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { claudeChildEnv } from './runs.mjs';
 
 const MCP = 'mcp__spec-tool__';
 // Content written to files under docs/ or to Markdown (specs, plans) is what L1-style questions are
@@ -13,17 +14,31 @@ const CODE_CAP = 4000;
 const SHOWN_CAP = 2000;
 
 // The judge is blind to the arm (spec §8.1), and plugin names give the arm away: the add-on's skills
-// are superpowers:… and canonspec-kit:…, the fork's carry its own plugin name. blindText drops skill
-// namespaces (`superpowers:brainstorming` → `brainstorming`), plugin ids (`x@inline`) and paths into
-// a plugin or arm directory, which every arm then shows the same way.
-const NAMESPACE = /\b(?:superpowers|canonspec[\w-]*|screen-spec[\w-]*):(?=[a-z])/gi;
+// are superpowers:… and canonspec-kit:…, the fork's carry its own plugin name. blindText drops those
+// skill namespaces (`superpowers:brainstorming` → `brainstorming`), plugin ids (`x@inline`) and paths
+// into a plugin or arm directory: the default arms roots, a plugin cache, a superpowers checkout, and
+// the run's own plugin dirs (`roots`, from its summary.json: see blindRun). A repository path that
+// merely has a hooks/ or skills/ folder (src/hooks/useCart.ts) is the agent's work and stays.
+// Only the real namespaces go, case-sensitively: "Canonspec:" in prose stays.
+const NAMESPACE = /\b(?:superpowers|canonspec-(?:kit|agent)):(?=[a-z])/g;
 const PLUGIN_ID = /\b[\w-]+@(?:inline|[\w-]*marketplace[\w-]*|claude-plugins-official|anthropic-plugin-directory)\b/gi;
-const PLUGIN_PATH = /(?:^|\/)(?:skills|hooks|addendum|\.claude-plugin|\.codex-plugin|\.opencode)\/|canonspec-benchmark|canonspec-eval-arms|superpowers-v\d|\/\.claude\/plugins\//;
-export function blindText(text) {
+const PLUGIN_PATH = /canonspec-benchmark\/|canonspec-eval-arms\/|\/superpowers-v\d[^/]*\/|\/\.claude\/plugins\/|\/plugins\/cache\//;
+export function blindText(text, { roots = [] } = {}) {
+  const under = roots.filter(Boolean).map((r) => r.replace(/\/+$/, ''));
+  const inPlugin = (p) => PLUGIN_PATH.test(p) || under.some((r) => p === r || p.startsWith(`${r}/`));
   return String(text ?? '')
-    .replace(/\/[^\s"'`()<>[\]{},]+/g, (p) => (PLUGIN_PATH.test(p) ? '<plugin file>' : p))
+    .replace(/\/[^\s"'`()<>[\]{},]+/g, (p) => (inPlugin(p) ? '<plugin file>' : p))
     .replace(PLUGIN_ID, '<plugin>')
     .replace(NAMESPACE, '');
+}
+
+// blindText with the plugin dirs a saved run loaded (summary.json `pluginDirs`, which also lists
+// their real paths), so arms built outside the default root are hidden too.
+export function runPluginDirs(dir) {
+  try { return JSON.parse(readFileSync(join(dir, 'summary.json'), 'utf8')).pluginDirs ?? []; } catch { return []; }
+}
+export function blindRun(text, dir) {
+  return blindText(text, { roots: runPluginDirs(dir) });
 }
 
 // Long text keeps a short head (what the file is) and the tail, with the cut marked.
@@ -76,7 +91,8 @@ function toolLine(b) {
 
 // turns: the events of each turn (readTurns). userTurns: the scenario's user messages.
 // The main agent's text is AGENT, a subagent's (events with parent_tool_use_id) is SUBAGENT.
-export function judgeTranscript(turns, { userTurns = [] } = {}) {
+// roots: the run's plugin dirs, for blindText.
+export function judgeTranscript(turns, { userTurns = [], roots = [] } = {}) {
   const parts = [];
   turns.forEach((events, i) => {
     if (userTurns[i] !== undefined) parts.push(`USER (turn ${i + 1}): ${userTurns[i]}`);
@@ -90,7 +106,7 @@ export function judgeTranscript(turns, { userTurns = [] } = {}) {
     }
     parts.push(`--- end of turn ${i + 1} ---`);
   });
-  return blindText(parts.join('\n'));
+  return blindText(parts.join('\n'), { roots });
 }
 
 // The judge reasons first and ends with a JSON object: take the last object that parses.
@@ -110,8 +126,7 @@ export function judgePrompt({ transcript, questions }) {
 // `benchmark/run.mjs judge` calls it.
 export function askJudge(prompt, { model = 'sonnet' } = {}) {
   return new Promise((res) => {
-    const env = { ...process.env };
-    for (const k of Object.keys(env)) if (k === 'CLAUDECODE' || k.startsWith('CLAUDE_')) delete env[k];
+    const env = claudeChildEnv();
     const c = spawn('claude', ['-p', prompt, '--model', model, '--output-format', 'json', '--setting-sources', 'project,local', '--strict-mcp-config', '--disallowedTools', 'Bash,Read,Write,Edit,Glob,Grep,Skill,Task,Agent,WebFetch,WebSearch,TodoWrite,NotebookEdit'], { cwd: tmpdir(), env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     c.stdout.on('data', (d) => { out += d; });

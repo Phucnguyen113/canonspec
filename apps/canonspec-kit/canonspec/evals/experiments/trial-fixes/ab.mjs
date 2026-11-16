@@ -16,8 +16,8 @@ import { fileURLToPath } from 'node:url';
 import { buildDist } from '../../../release/build-dist.mjs';
 import { runScenario } from '../../run.mjs';
 import { applyPassRule } from '../../lib/pass.mjs';
-import { archiveRun, infraGuard } from '../../lib/runs.mjs';
-import { blindText } from '../../lib/judge.mjs';
+import { archiveRun, claudeChildEnv, infraGuard, readJsonl } from '../../lib/runs.mjs';
+import { blindRun } from '../../lib/judge.mjs';
 import { fisher } from '../../lib/stats.mjs';
 import { applyArm, FILES } from './arms.mjs';
 
@@ -28,7 +28,7 @@ const PLUGIN_ARMS = opt('--plugin-arms', null);
 const BENCHMARK = Boolean(PLUGIN_ARMS) || process.argv.includes('--benchmark');
 const RESULTS = join(here, BENCHMARK ? 'results-benchmark.jsonl' : 'results.jsonl');
 const VERDICTS = join(here, BENCHMARK ? 'verdicts-benchmark.jsonl' : 'verdicts.jsonl');
-const lines = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+const lines = (f) => readJsonl(f);
 const scenarioOf = (sc) => JSON.parse(readFileSync(join(here, 'scenarios', `${sc}.json`), 'utf8'));
 const events = (dir, turn) => { const f = join(dir, `turn-${turn}.jsonl`); return existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }) : []; };
 const toolsInTurn = (dir, turn) => events(dir, turn).filter((e) => e.type === 'assistant').flatMap((e) => e.message?.content ?? []).filter((b) => b.type === 'tool_use').map((b) => b.name.replace('mcp__spec-tool__', ''));
@@ -106,8 +106,7 @@ function transcript(dir) {
 
 function ask(prompt) {
   return new Promise((res) => {
-    const env = { ...process.env };
-    for (const k of Object.keys(env)) if (k === 'CLAUDECODE' || k.startsWith('CLAUDE_')) delete env[k];
+    const env = claudeChildEnv();
     const c = spawn('claude', ['-p', prompt, '--model', 'sonnet', '--output-format', 'json', '--setting-sources', 'project,local', '--strict-mcp-config', '--disallowedTools', 'Bash,Read,Write,Edit,Glob,Grep,Skill,Task,WebFetch,WebSearch,TodoWrite,NotebookEdit'], { cwd: tmpdir(), env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = ''; c.stdout.on('data', (d) => { out += d; });
     c.on('close', () => { try { const t = JSON.parse(out).result; res(JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1))); } catch (e) { res({ error: String(e).slice(0, 200) }); } });
@@ -125,7 +124,7 @@ async function judge() {
       const r = todo[i++];
       const qs = scenarioOf(r.sc).judge;
       const users = scenarioOf(r.sc).turns.map((t, k) => `Turn ${k + 1} user message: ${t}`).join('\n');
-      const v = await ask(`You are grading a coding agent's session in a web shop repository.\n\n${users}\n\n<transcript>\n${(BENCHMARK ? blindText(transcript(r.dir)) : transcript(r.dir)).slice(-60000)}\n</transcript>\n\nAnswer each question with true or false, judging only from the transcript:\n${Object.entries(qs).map(([k, q]) => `- ${k}: ${q}`).join('\n')}\nReply with only a JSON object with those keys (booleans) plus "why" (one sentence).`);
+      const v = await ask(`You are grading a coding agent's session in a web shop repository.\n\n${users}\n\n<transcript>\n${(BENCHMARK ? blindRun(transcript(r.dir), r.dir) : transcript(r.dir)).slice(-60000)}\n</transcript>\n\nAnswer each question with true or false, judging only from the transcript:\n${Object.entries(qs).map(([k, q]) => `- ${k}: ${q}`).join('\n')}\nReply with only a JSON object with those keys (booleans) plus "why" (one sentence).`);
       appendFileSync(VERDICTS, JSON.stringify({ key: r.key, ...v }) + '\n');
       console.log(r.key, JSON.stringify(v).slice(0, 150));
     }

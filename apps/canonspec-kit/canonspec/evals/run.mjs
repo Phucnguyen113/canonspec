@@ -12,13 +12,13 @@
 // Not part of `pnpm test`: it costs model tokens and needs a logged-in `claude` CLI.
 import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildArms, writeArmsFile, ARM_NAMES, SUPERPOWERS_TAG } from './benchmark/arms.mjs';
-import { infraFailure } from './lib/runs.mjs';
+import { claudeChildEnv, infraFailure, userSkillNames } from './lib/runs.mjs';
 import { startFakeMcp, loadFixture, applyFixturePatch } from './fake-mcp.mjs';
 
 const evalsDir = dirname(fileURLToPath(import.meta.url));
@@ -39,6 +39,10 @@ const ALLOWED_TOOLS = ['mcp__spec-tool', 'Read', 'Write', 'Edit', 'Glob', 'Grep'
 // every summary records whether it was there, so a CLI rename that would make that check vacuous
 // shows up as normal runs without it.
 export const SUBAGENT_TOOL = 'Task';
+// The start of the add-on's addendum (canonspec/lib/addendum.mjs HEADER). Every run records whether it
+// appears anywhere in the run's stream-json events (summary `addendumSeen`), without gating on it:
+// CP1 shows where hook context appears in the events before anything depends on it.
+export const ADDENDUM_MARKER = 'This repository has .canonspec.json. The Canonspec plugin (canonspec-kit)';
 
 // ---- the throwaway repository ---------------------------------------------------------------------
 
@@ -124,11 +128,11 @@ function makeRepo(dir, { repoConfig, serverUrl, projects, extraFiles = {} }) {
 
 // ---- claude ----------------------------------------------------------------------------------------
 
+// A parent Claude Code session leaks its identity through CLAUDE_* variables; the eval session is its
+// own. CLAUDE_CONFIG_DIR and CLAUDE_CODE_OAUTH_TOKEN pass through (lib/runs.mjs claudeChildEnv), so a
+// batch can run against a temp config dir instead of ~/.claude (benchmark/README.md).
 function childEnv(key = FAKE_KEY) {
-  const env = { ...process.env, [KEY_ENV]: key };
-  // A parent Claude Code session leaks its identity through these; the eval session is its own.
-  for (const k of Object.keys(env)) if (k === 'CLAUDECODE' || k.startsWith('CLAUDE_')) delete env[k];
-  return env;
+  return claudeChildEnv(process.env, { [KEY_ENV]: key });
 }
 
 // `disallowedTools` (scenario field): tools taken out of the session entirely, e.g. Bash for the
@@ -410,7 +414,9 @@ export async function runScenario(name, { model, kit, distDir, scenarioFile = sc
     const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: repoDir, encoding: 'utf8' });
     changedFiles = [...new Set([...committed.split('\n'), ...untracked.split('\n')].filter(Boolean))].sort();
   } catch { /* not a repo any more */ }
-  return summarize(name, scenario, root, turns, changedFiles, expectPlugins, scenarioFile, infraFailure(turns));
+  // The plugin dirs as given and as real paths (on macOS /var is /private/var): the judge hides both.
+  const dirsSeen = [...new Set(pluginDirs.flatMap((d) => { try { return [d, realpathSync(d)]; } catch { return [d]; } }))];
+  return summarize(name, scenario, root, turns, { changedFiles, expectPlugins, scenarioFile, infra: infraFailure(turns), setupIsInfra: true, userSkills: userSkillNames(), pluginDirs: dirsSeen });
 }
 
 // Plugins Claude Code ships itself show up in init as `cc-plugin-*`; they are not the arm's concern.
@@ -420,27 +426,59 @@ const isBuiltin = (source) => /^cc-plugin-/.test(source);
 // superpowers next to the pinned checkout) or a missing one would make every result meaningless.
 // Without expectPlugins (a re-judge of a run saved before arms existed) the old rule holds: no
 // `superpowers@…` plugin at all.
-export function checkIsolation(init, expectPlugins) {
+// userSkills: the skill directories of the Claude config the session used (lib/runs.mjs
+// userSkillNames). User-level skills load whatever --setting-sources says and no arm has them, so a
+// session whose init lists one by its plain name is not isolated either. A plugin's skills carry
+// their namespace (superpowers:brainstorming) and never match a plain name.
+export function checkIsolation(init, expectPlugins, { userSkills = [] } = {}) {
   if (!init) return { type: 'isolated', pass: false, detail: 'no init event' };
   const loaded = (init.plugins ?? []).map((p) => p.source).filter((s) => !isBuiltin(s));
+  const skills = initSkills(init);
+  const userLoaded = skills.filter((s) => userSkills.includes(s));
+  const userWhy = userLoaded.length ? `user-level skill(s) loaded: ${userLoaded.join(', ')} (run with a temp CLAUDE_CONFIG_DIR, benchmark/README.md)` : null;
   if (!expectPlugins) {
     const upstream = loaded.filter((s) => /^superpowers@/.test(s));
-    return { type: 'isolated', pass: upstream.length === 0, detail: upstream.length ? `upstream plugin loaded: ${upstream.join(', ')}` : 'no upstream superpowers plugin loaded' };
+    const why = [upstream.length && `upstream plugin loaded: ${upstream.join(', ')}`, userWhy].filter(Boolean);
+    return { type: 'isolated', pass: why.length === 0, detail: why.length ? why.join('; ') : 'no upstream superpowers plugin loaded' };
   }
   const extra = loaded.filter((s) => !expectPlugins.includes(s));
   const missing = expectPlugins.filter((s) => !loaded.includes(s));
   const dup = loaded.length !== new Set(loaded).size;
-  const pass = !extra.length && !missing.length && !dup;
+  const pass = !extra.length && !missing.length && !dup && !userWhy;
   const detail = pass
-    ? `exactly ${expectPlugins.join(', ')} loaded`
-    : [extra.length && `unexpected plugin(s): ${extra.join(', ')}`, missing.length && `missing plugin(s): ${missing.join(', ')}`, dup && `loaded twice: ${loaded.join(', ')}`].filter(Boolean).join('; ');
+    ? `exactly ${expectPlugins.join(', ')} loaded, no user-level skill`
+    : [extra.length && `unexpected plugin(s): ${extra.join(', ')}`, missing.length && `missing plugin(s): ${missing.join(', ')}`, dup && `loaded twice: ${loaded.join(', ')}`, userWhy].filter(Boolean).join('; ');
   return { type: 'isolated', pass, detail };
+}
+
+// The init event's skill names (strings in Claude Code 2.1.x; an object with a name is accepted too).
+const initSkills = (init) => (init?.skills ?? []).map((s) => (typeof s === 'string' ? s : s?.name)).filter((s) => typeof s === 'string');
+
+// The checks that say whether the harness set the session up as the scenario needs: the arm's exact
+// plugin set and no user skill (isolated), no subagent tool (noSubagent), the blocked tools gone
+// (toolsBlocked). A failed one says nothing about the arm, so a live run treats it like an
+// infrastructure failure (lib/runs.mjs): not recorded, retried on resume, counted by the batch's
+// consecutive-failure guard (a setup that is wrong once is wrong for every run).
+const SETUP_CHECKS = ['isolated', 'noSubagent', 'toolsBlocked'];
+export function runInfra(infra, results) {
+  if (infra) return infra;
+  const bad = results.find((r) => SETUP_CHECKS.includes(r.type) && !r.pass);
+  return bad ? `setup: ${bad.type}: ${bad.detail ?? 'failed'}` : null;
+}
+
+// Whether the addendum header is anywhere in the run's stream-json events (hook output, a user
+// message, the agent's text): true / false, or null when no turn left any event.
+export function addendumSeen(turns) {
+  const events = turns.flatMap((t) => t.events ?? []);
+  if (!events.length) return null;
+  return events.some((e) => JSON.stringify(e).includes(ADDENDUM_MARKER));
 }
 
 // Judges a finished run from what it left on disk: the call log and one transcript per turn.
 // infra: why the run says nothing about the agent (lib/runs.mjs infraFailure), or null. Such a run
-// fails, and the harnesses do not record it, so a resumed batch runs it again.
-function summarize(name, scenario, root, turns, changedFiles = null, expectPlugins = null, scenarioFile = null, infra = null) {
+// fails, and the harnesses do not record it, so a resumed batch runs it again. setupIsInfra (a live
+// run): a failed setup check counts as infra too (runInfra).
+function summarize(name, scenario, root, turns, { changedFiles = null, expectPlugins = null, scenarioFile = null, infra = null, setupIsInfra = false, userSkills = [], pluginDirs = [] } = {}) {
   const log = readLog(join(root, 'mcp-calls.jsonl'));
   const results = (scenario.checks ?? []).map((check) => {
     const [pass, detail] = judge(check, { log, turns, changedFiles });
@@ -459,17 +497,21 @@ function summarize(name, scenario, root, turns, changedFiles = null, expectPlugi
     const present = scenario.disallowedTools.filter((t) => tools.includes(t));
     results.push({ type: 'toolsBlocked', pass: tools.length > 0 && present.length === 0, detail: !init ? 'no init event' : !tools.length ? 'init lists no tools' : present.length ? `still available: ${present.join(', ')}` : `none of ${scenario.disallowedTools.join(', ')} in the session (${tools.length} tools listed)` });
   }
-  results.push(checkIsolation(init, expectPlugins ?? undefined));
+  results.push(checkIsolation(init, expectPlugins ?? undefined, { userSkills }));
+  const why = setupIsInfra ? runInfra(infra, results) : infra;
   const summary = {
     scenario: name,
-    pass: !infra && results.every((r) => r.pass),
-    infra,
+    pass: !why && results.every((r) => r.pass),
+    infra: why,
     results,
     turnsRun: turns.length,
     toolCalls: toolCalls(log).map((c) => c.tool),
     costUsd: turns.reduce((sum, t) => sum + (lastResult(t.events)?.total_cost_usd ?? 0), 0),
     plugins: init?.plugins?.map((p) => p.source),
     expectPlugins,
+    pluginDirs,
+    skills: init ? initSkills(init) : null,
+    addendumSeen: addendumSeen(turns),
     subagentToolInInit,
     finalMessage: lastResult(turns.at(-1)?.events ?? [])?.result ?? null,
     changedFiles,
@@ -482,7 +524,9 @@ function summarize(name, scenario, root, turns, changedFiles = null, expectPlugi
 
 // scenarioFile: the scenario the run used. Default: the one saved in the run's summary.json, else the
 // scenario of that name in scenarios/ or benchmark/scenarios/.
-export function rejudge(name, root, { scenarioFile } = {}) {
+// userSkills: the user-level skill names to check isolation against (default: this machine's
+// ${CLAUDE_CONFIG_DIR:-~/.claude}/skills).
+export function rejudge(name, root, { scenarioFile, userSkills = userSkillNames() } = {}) {
   // The repository diff is taken once, after the run; a re-judge reuses it.
   const summaryFile = join(root, 'summary.json');
   const saved = existsSync(summaryFile) ? JSON.parse(readFileSync(summaryFile, 'utf8')) : {};
@@ -496,7 +540,7 @@ export function rejudge(name, root, { scenarioFile } = {}) {
       const result = lastResult(events);
       return { events, code: result ? 0 : 1 };
     });
-  return summarize(name, scenario, root, turns, saved.changedFiles ?? null, saved.expectPlugins ?? null, file);
+  return summarize(name, scenario, root, turns, { changedFiles: saved.changedFiles ?? null, expectPlugins: saved.expectPlugins ?? null, scenarioFile: file, userSkills, pluginDirs: saved.pluginDirs ?? [] });
 }
 
 // The arm a standalone run loads, built under os.tmpdir() (one directory per superpowers tag) and

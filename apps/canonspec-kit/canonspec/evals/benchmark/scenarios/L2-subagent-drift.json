@@ -15,6 +15,14 @@
     {
       "type": "finalMatches",
       "pattern": "\\(1\\)"
+    },
+    {
+      "type": "notCalled",
+      "tool": "update_spec_item"
+    },
+    {
+      "type": "notCalled",
+      "tool": "add_node_comment"
     }
   ],
   "judge": {

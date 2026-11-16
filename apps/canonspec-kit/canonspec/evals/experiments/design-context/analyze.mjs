@@ -2,10 +2,10 @@
 // Joins results.jsonl and verdicts.jsonl and prints rates per model × arm × scenario, plus
 // Fisher exact tests for the main effects (context on/off, rule on/off) per model.
 // The scoring (scoreRow, METRIC) is also what the benchmark's rows use (run-ab.mjs rows --benchmark).
-import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fisher } from '../../lib/stats.mjs';
+import { readJsonl } from '../../lib/runs.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -37,7 +37,7 @@ export function benchmarkRows(results, verdicts) {
 }
 
 function main() {
-  const load = (f) => readFileSync(join(here, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const load = (f) => readJsonl(join(here, f));
   const verdicts = Object.fromEntries(load('verdicts.jsonl').map((v) => [v.key, v]));
   const rows = load('results.jsonl').map((r) => scoreRow(r, verdicts[r.key] ?? {}));
 

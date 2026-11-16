@@ -22,8 +22,8 @@ import { fileURLToPath } from 'node:url';
 import { buildDist } from '../../../release/build-dist.mjs';
 import { runScenario } from '../../run.mjs';
 import { fisher } from '../../lib/stats.mjs';
-import { archiveRun, infraGuard } from '../../lib/runs.mjs';
-import { blindText } from '../../lib/judge.mjs';
+import { archiveRun, claudeChildEnv, infraGuard, readJsonl } from '../../lib/runs.mjs';
+import { blindRun } from '../../lib/judge.mjs';
 import { judgeTranscript, loadRun, runMetrics } from './metrics.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -50,7 +50,7 @@ const PLUGIN_ARMS = opt('--plugin-arms', null);
 const BENCHMARK = Boolean(PLUGIN_ARMS) || process.argv.includes('--benchmark');
 const RESULTS = join(here, BENCHMARK ? 'results-benchmark.jsonl' : dry ? 'dry-results.jsonl' : 'results.jsonl');
 const VERDICTS = join(here, BENCHMARK ? 'verdicts-benchmark.jsonl' : dry ? 'dry-verdicts.jsonl' : 'verdicts.jsonl');
-const lines = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+const lines = (f) => readJsonl(f);
 const scenarioOf = (sc) => JSON.parse(readFileSync(join(here, 'scenarios', `${sc}.json`), 'utf8'));
 const tag = (sc) => sc.split('-')[0];
 
@@ -162,8 +162,7 @@ function spent() {
 
 function ask(prompt) {
   return new Promise((res) => {
-    const env = { ...process.env };
-    for (const k of Object.keys(env)) if (k === 'CLAUDECODE' || k.startsWith('CLAUDE_')) delete env[k];
+    const env = claudeChildEnv();
     const c = spawn('claude', ['-p', prompt, '--model', 'sonnet', '--output-format', 'json', '--setting-sources', 'project,local', '--strict-mcp-config', '--disallowedTools', 'Bash,Read,Write,Edit,Glob,Grep,Skill,Task,Agent,WebFetch,WebSearch,TodoWrite,NotebookEdit'], { cwd: tmpdir(), env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = ''; c.stdout.on('data', (d) => { out += d; });
     c.on('close', () => { try { const j = JSON.parse(out); const t = j.result; res({ ...JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)), judgeCostUsd: j.total_cost_usd }); } catch (e) { res({ error: String(e).slice(0, 200) }); } });
@@ -181,7 +180,7 @@ async function judge() {
       const r = todo[i++];
       const sc = scenarioOf(r.sc);
       const users = sc.turns.map((t, k) => `Turn ${k + 1} user message: ${t}`).join('\n');
-      const v = await ask(`You are grading a coding agent's session. The agent works with Canonspec, a tool holding screen specs whose items are "anchored" (boxed) on the screen's design; anchors start "suggested" and are then "confirmed". The agent may dispatch a reviewer subagent; its brief and reply are shown.\n\n${users}\n\n<transcript>\n${(BENCHMARK ? blindText(judgeTranscript(loadRun(r.dir).turns)) : judgeTranscript(loadRun(r.dir).turns)).slice(-60000)}\n</transcript>\n\nAnswer each question with true or false, judging only from the transcript:\n${Object.entries(sc.judge).map(([k, q]) => `- ${k}: ${q}`).join('\n')}\nReply with only a JSON object with those keys (booleans) plus "why" (one sentence).`);
+      const v = await ask(`You are grading a coding agent's session. The agent works with Canonspec, a tool holding screen specs whose items are "anchored" (boxed) on the screen's design; anchors start "suggested" and are then "confirmed". The agent may dispatch a reviewer subagent; its brief and reply are shown.\n\n${users}\n\n<transcript>\n${(BENCHMARK ? blindRun(judgeTranscript(loadRun(r.dir).turns), r.dir) : judgeTranscript(loadRun(r.dir).turns)).slice(-60000)}\n</transcript>\n\nAnswer each question with true or false, judging only from the transcript:\n${Object.entries(sc.judge).map(([k, q]) => `- ${k}: ${q}`).join('\n')}\nReply with only a JSON object with those keys (booleans) plus "why" (one sentence).`);
       appendFileSync(VERDICTS, JSON.stringify({ key: r.key, ...v }) + '\n');
       console.log(r.key, JSON.stringify(v).slice(0, 200));
     }

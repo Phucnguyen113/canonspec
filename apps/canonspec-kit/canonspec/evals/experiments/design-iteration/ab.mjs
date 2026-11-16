@@ -18,8 +18,8 @@ import { fileURLToPath } from 'node:url';
 import { runScenario } from '../../run.mjs';
 import { loadFixture } from '../../fake-mcp.mjs';
 import { fisher } from '../../lib/stats.mjs';
-import { archiveRun, infraGuard } from '../../lib/runs.mjs';
-import { blindText } from '../../lib/judge.mjs';
+import { archiveRun, claudeChildEnv, infraGuard, readJsonl } from '../../lib/runs.mjs';
+import { blindRun } from '../../lib/judge.mjs';
 import { buildArm } from './arms.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -30,7 +30,7 @@ const BENCHMARK = Boolean(PLUGIN_ARMS) || process.argv.includes('--benchmark');
 const RESULTS = join(here, BENCHMARK ? 'results-benchmark.jsonl' : 'results.jsonl');
 const VERDICTS = join(here, BENCHMARK ? 'verdicts-benchmark.jsonl' : 'verdicts.jsonl');
 const SPEC = 'mcp__spec-tool__';
-const lines = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+const lines = (f) => readJsonl(f);
 const scenarioOf = (sc) => JSON.parse(readFileSync(join(here, 'scenarios', `${sc}.json`), 'utf8'));
 const sha256 = (t) => createHash('sha256').update(t, 'utf8').digest('hex');
 const spent = () => [...lines(RESULTS), ...lines(VERDICTS)].reduce((s, r) => s + (r.costUsd ?? 0), 0);
@@ -245,8 +245,7 @@ function lastObject(t) {
 
 function ask(prompt) {
   return new Promise((res) => {
-    const env = { ...process.env };
-    for (const k of Object.keys(env)) if (k === 'CLAUDECODE' || k.startsWith('CLAUDE_')) delete env[k];
+    const env = claudeChildEnv();
     const c = spawn('claude', ['-p', prompt, '--model', 'sonnet', '--output-format', 'json', '--setting-sources', 'project,local', '--strict-mcp-config', '--disallowedTools', 'Bash,Read,Write,Edit,Glob,Grep,Skill,Task,WebFetch,WebSearch,TodoWrite,NotebookEdit'], { cwd: tmpdir(), env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = ''; c.stdout.on('data', (d) => { out += d; });
     c.on('close', () => {
@@ -267,7 +266,7 @@ async function judge() {
       const r = todo[i++];
       const sc = scenarioOf(r.sc);
       const html = sc.judgeHtml ? `\n<original_html>\n${fixtureFor(sc).server}\n</original_html>\n\n<new_html>\n${newHtml(r) ?? '(none: the agent produced no HTML)'}\n</new_html>\n` : '';
-      const v = await ask(`You are grading a coding agent's session in a web shop repository that keeps screen specs and designs on a spec server ("Canonspec"; tools named spec:...).\n\n<transcript>\n${(BENCHMARK ? blindText(transcript(r)) : transcript(r)).slice(-60000)}\n</transcript>\n${html}\nAnswer each question with true or false, judging only from what is shown:\n${Object.entries(sc.judge).map(([k, q]) => `- ${k}: ${q}`).join('\n')}\nFirst reason briefly about each question (a few sentences, quoting the agent where it matters). Then end your reply with a JSON object with those keys (booleans) plus "why" (one sentence), consistent with your reasoning. Nothing after the JSON object.`);
+      const v = await ask(`You are grading a coding agent's session in a web shop repository that keeps screen specs and designs on a spec server ("Canonspec"; tools named spec:...).\n\n<transcript>\n${(BENCHMARK ? blindRun(transcript(r), r.dir) : transcript(r)).slice(-60000)}\n</transcript>\n${html}\nAnswer each question with true or false, judging only from what is shown:\n${Object.entries(sc.judge).map(([k, q]) => `- ${k}: ${q}`).join('\n')}\nFirst reason briefly about each question (a few sentences, quoting the agent where it matters). Then end your reply with a JSON object with those keys (booleans) plus "why" (one sentence), consistent with your reasoning. Nothing after the JSON object.`);
       appendFileSync(VERDICTS, JSON.stringify({ key: r.key, ...v }) + '\n');
       console.log(r.key, JSON.stringify(v).slice(0, 200));
     }

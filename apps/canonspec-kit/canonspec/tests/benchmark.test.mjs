@@ -557,7 +557,7 @@ test('the core judge transcript shows no plugin name, whichever arm ran', () => 
 });
 
 test('every experiment judge blinds its transcript in benchmark mode', () => {
-  const uses = { 'trial-fixes/ab.mjs': 'blindText(transcript(r.dir))', 'design-context/judge.mjs': 'blindText(transcript(r.dir))', 'design-iteration/ab.mjs': 'blindText(transcript(r))', 'anchor-review/ab.mjs': 'blindText(judgeTranscript(' };
+  const uses = { 'trial-fixes/ab.mjs': 'blindRun(transcript(r.dir), r.dir)', 'design-context/judge.mjs': 'blindRun(transcript(r.dir), r.dir)', 'design-iteration/ab.mjs': 'blindRun(transcript(r), r.dir)', 'anchor-review/ab.mjs': 'blindRun(judgeTranscript(' };
   for (const [f, call] of Object.entries(uses)) {
     const src = readFileSync(new URL(`../evals/experiments/${f}`, import.meta.url), 'utf8');
     assert.ok(src.includes(`BENCHMARK ? ${call}`), `${f} blinds the judge transcript in benchmark mode`);

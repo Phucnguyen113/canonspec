@@ -21,7 +21,7 @@ import { buildDist } from '../../../release/build-dist.mjs';
 import { runScenario } from '../../run.mjs';
 import { applyArm } from './arms.mjs';
 import { benchmarkRows } from './analyze.mjs';
-import { archiveRun, infraGuard } from '../../lib/runs.mjs';
+import { archiveRun, infraGuard, readJsonl } from '../../lib/runs.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const kitRoot = join(here, '..', '..', '..', '..');
@@ -30,7 +30,7 @@ const PLUGIN_ARMS = opt('--plugin-arms', null);
 const BENCHMARK = Boolean(PLUGIN_ARMS) || process.argv.includes('--benchmark');
 const resultsFile = join(here, BENCHMARK ? 'results-benchmark.jsonl' : 'results.jsonl');
 const verdictsFile = join(here, BENCHMARK ? 'verdicts-benchmark.jsonl' : 'verdicts.jsonl');
-const lines = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+const lines = (f) => readJsonl(f);
 
 // Build once, then one patched copy per arm.
 async function patchedDists(arms) {
@@ -62,7 +62,7 @@ async function run() {
     : await patchedDists(arms);
 
   const scenarios = readdirSync(join(here, 'scenarios')).filter((f) => f.endsWith('.json')).map((f) => basename(f, '.json'));
-  const done = new Set(existsSync(resultsFile) ? readFileSync(resultsFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l).key) : []);
+  const done = new Set(lines(resultsFile).map((r) => r.key));
   const queue = [];
   for (const model of models) for (const arm of arms) for (const sc of scenarios) {
     const n = nPer ? nPer[sc.split('-')[0]] ?? 0 : Number(nArg);

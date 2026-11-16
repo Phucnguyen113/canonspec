@@ -1,7 +1,8 @@
 // Run bookkeeping shared by the benchmark and the experiment harnesses in benchmark mode:
 // telling infrastructure failures from agent behaviour, stopping a batch that keeps hitting them, and
 // keeping each run's files somewhere durable for the judge and for later analysis.
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,12 +15,51 @@ const INFRA_RE = /usage limit|limit reached|rate[ -]?limit|overloaded|api error|
 
 const lastResult = (events) => events.findLast((e) => e.type === 'result');
 
+// A results or verdicts JSONL file, one object per line. A line that does not parse (the last one,
+// cut short when a batch was killed hard) is skipped with a warning on stderr instead of stopping
+// every later read of the file. A missing file is empty.
+export function readJsonl(file, { warn = (m) => console.warn(m) } = {}) {
+  if (!existsSync(file)) return [];
+  const out = [];
+  readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
+    if (!line.trim()) return;
+    try { out.push(JSON.parse(line)); } catch { warn(`${file}:${i + 1}: skipped a line that does not parse (cut short by a killed batch?)`); }
+  });
+  return out;
+}
+
+// The environment of a `claude` child process (eval runs and judges). A parent Claude Code session
+// leaks its identity through CLAUDECODE and CLAUDE_* variables, so those go, except the two that let a
+// batch run isolated from the user's ~/.claude: CLAUDE_CONFIG_DIR (a temp config dir) and
+// CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`, since a fresh config dir has no login).
+export const CLAUDE_ENV_PASS_THROUGH = ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN'];
+export function claudeChildEnv(base = process.env, extra = {}) {
+  const env = { ...base, ...extra };
+  for (const k of Object.keys(env)) if ((k === 'CLAUDECODE' || k.startsWith('CLAUDE_')) && !CLAUDE_ENV_PASS_THROUGH.includes(k)) delete env[k];
+  return env;
+}
+
+// The skill directories of the Claude config the eval sessions use (CLAUDE_CONFIG_DIR, else
+// ~/.claude), read only. A session that lists one of these names loaded a user-level skill, which no
+// arm has: run.mjs checkIsolation fails it.
+export function userSkillNames(env = process.env) {
+  const dir = join(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'skills');
+  try {
+    return readdirSync(dir, { withFileTypes: true }).filter((e) => !e.name.startsWith('.') && (e.isDirectory() || e.isSymbolicLink())).map((e) => e.name).sort();
+  } catch {
+    return [];
+  }
+}
+
 // turns: [{ code, signal, stderr, events }] as runScenario collects them. Returns the reason the run
 // says nothing about the agent, or null:
 //   - claude could not be started (spawn error);
 //   - a turn has no init event (the CLI never got going);
 //   - a turn was killed by the runner's timeout before it produced a result;
-//   - a turn failed (error result, no result, or non-zero exit) with an API, limit or network message.
+//   - a turn failed (error result, no result, or non-zero exit) with an API, limit or network message
+//     in stderr, the result's errors[], or the text of an error result (is_error: the CLI's own
+//     message). The final text of a result that is not an error is the agent's, and a scenario about
+//     a failing server makes the agent write "500" or "ECONNRESET" there: it is never matched.
 export function infraFailure(turns) {
   if (!turns.length) return 'no turn ran';
   for (const [i, t] of turns.entries()) {
@@ -31,7 +71,9 @@ export function infraFailure(turns) {
     const r = lastResult(events);
     if (!r && t.signal === 'SIGTERM') return `turn ${n}: timed out before a result`;
     const failed = !r || r.is_error || t.code !== 0;
-    const msg = `${typeof r?.result === 'string' ? r.result : ''} ${(r?.errors ?? []).join(' ')} ${stderr}`.trim();
+    const errorText = r?.is_error && typeof r.result === 'string' ? r.result : '';
+    const errors = (r?.errors ?? []).map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ');
+    const msg = `${errorText} ${errors} ${stderr}`.trim();
     if (failed && INFRA_RE.test(msg)) return `turn ${n}: ${msg.slice(0, 200)}`;
   }
   return null;

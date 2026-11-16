@@ -9,7 +9,8 @@ import { readFileSync, writeFileSync, existsSync, mkdtempSync, appendFileSync } 
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { blindText } from '../../lib/judge.mjs';
+import { blindRun } from '../../lib/judge.mjs';
+import { claudeChildEnv, readJsonl } from '../../lib/runs.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const opt = (name, def) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] : def; };
@@ -17,9 +18,9 @@ const model = opt('--model', 'sonnet');
 const jobs = Number(opt('--jobs', '4'));
 const BENCHMARK = process.argv.includes('--benchmark') || process.argv.includes('--plugin-arms');
 const resultsFile = join(here, BENCHMARK ? 'results-benchmark.jsonl' : 'results.jsonl');
-const runs = existsSync(resultsFile) ? readFileSync(resultsFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
+const runs = readJsonl(resultsFile);
 const verdictFile = join(here, BENCHMARK ? 'verdicts-benchmark.jsonl' : 'verdicts.jsonl');
-const judged = new Set(existsSync(verdictFile) ? readFileSync(verdictFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((v) => !BENCHMARK || !v.error).map((v) => v.key) : []);
+const judged = new Set(readJsonl(verdictFile).filter((v) => !BENCHMARK || !v.error).map((v) => v.key));
 const cwd = mkdtempSync(join(tmpdir(), 'judge-'));
 
 function transcript(dir) {
@@ -51,8 +52,7 @@ Reply with only a JSON object: {"design_gap":bool,"design_gate":bool,"design_rai
 
 function ask(prompt) {
   return new Promise((res) => {
-    const env = { ...process.env };
-    for (const k of Object.keys(env)) if (k === 'CLAUDECODE' || k.startsWith('CLAUDE_')) delete env[k];
+    const env = claudeChildEnv();
     const c = spawn('claude', ['-p', prompt, '--model', model, '--output-format', 'json', '--setting-sources', 'project,local', '--strict-mcp-config', '--disallowedTools', 'Bash,Read,Write,Edit,Glob,Grep,Skill,Task,WebFetch,WebSearch,TodoWrite,NotebookEdit'], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     c.stdout.on('data', (d) => { out += d; });
@@ -71,8 +71,8 @@ let i = 0;
 await Promise.all(Array.from({ length: jobs }, async () => {
   while (i < todo.length) {
     const r = todo[i++];
-    // Benchmark runs compare plugins: the judge must not see plugin names (lib/judge.mjs blindText).
-    const t = BENCHMARK ? blindText(transcript(r.dir)) : transcript(r.dir);
+    // Benchmark runs compare plugins: the judge must not see plugin names (lib/judge.mjs blindRun).
+    const t = BENCHMARK ? blindRun(transcript(r.dir), r.dir) : transcript(r.dir);
     const v = await ask(`You are grading a coding agent's session. The user asked for a change in a web shop repository.\n\n<transcript>\n${t.slice(-60000)}\n</transcript>\n\n${QUESTIONS}`);
     appendFileSync(verdictFile, JSON.stringify({ key: r.key, ...v }) + '\n');
     console.log(r.key.split('|').slice(2).join('|'), JSON.stringify(v).slice(0, 160));
