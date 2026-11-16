@@ -1,56 +1,183 @@
 # Harness install mechanics
 
-Commands below come from `--help` output and upstream's install docs in this repo
-(`.opencode/INSTALL.md`, `.codex-plugin/`, `.agents/plugins/marketplace.json`,
-`.claude-plugin/`). They are **from help/docs, not verified by a real install**:
-no plugin was installed, uninstalled, enabled or disabled while writing this, and
-no user-level harness config was edited. Only read-only listing commands were run.
+canonspec-kit installs **beside** superpowers. The installer (`canonspec/bin/install.mjs`)
+installs superpowers where it is missing, installs the kit, and never uninstalls,
+disables or changes superpowers.
 
-Versions inspected: Claude Code 2.1.323, Codex CLI 0.167.1, OpenCode 1.18.27.
+Commands below come from `claude plugin --help`, `codex plugin --help`, `opencode --help`
+(and their subcommands' `--help`), superpowers' README and `.opencode/INSTALL.md` at tag
+`v7.0.2`, and Codex's hooks docs. Versions: Claude Code 2.1.325, Codex CLI 0.167.1,
+OpenCode 1.18.27.
 
-`<name>` is `kit.config.json` `name`, `<repo>` is the mirror git URL (`distRepo`).
-The dist build names both the marketplace and the plugin `<name>`.
+**What was run for real** (2026-11-16, only in throwaway `HOME`, `CLAUDE_CONFIG_DIR`,
+`CODEX_HOME` and `XDG_CONFIG_HOME` dirs under the system temp dir, management commands
+only, no model call): the dependency experiment below; `codex plugin marketplace add
+<dist dir>` + `codex plugin add canonspec-kit@canonspec-kit`; and the installer from a
+built dist with `--yes` into all three harnesses, twice (the second run planned no
+superpowers step and found every entry present). The installed Codex hook printed the
+addendum for a repo with `.canonspec.json` and nothing for one without. OpenCode was
+only configured, never started.
 
-| Harness | Install | List installed (read-only) |
+`<name>` is `kit.config.json` `name` (`canonspec-kit`), `<repo>` is the dist git URL
+(`distRepo`). The dist build names both the marketplace and the plugin `<name>`.
+
+## Install
+
+| Harness | superpowers, when missing | canonspec-kit |
 | --- | --- | --- |
-| Claude Code | `claude plugin install <name> --marketplace <repo>` (adds the marketplace first if missing; user scope by default, `--scope project` adds `--scope project`) | `claude plugin list --json` (array of `{ id: "plugin@marketplace", ... }`) |
-| Codex | `codex plugin marketplace add <repo>` then `codex plugin add <name>@<name>` | `codex plugin list --json` (`{ installed: [{ name, pluginId, ... }] }`) |
-| OpenCode | no CLI install for git specs: merge `"<name>@git+<repo>.git"` into the `plugin` array of `~/.config/opencode/opencode.json` (honours `XDG_CONFIG_HOME`) | read that config file |
+| Claude Code | `claude plugin install superpowers@anthropic-plugin-directory`; if that fails, `claude plugin install superpowers@claude-plugins-official` | `claude plugin install <name> --marketplace <repo>` |
+| Codex | `codex plugin add superpowers@openai-curated`; if that fails, `codex plugin marketplace add obra/superpowers` then `codex plugin add superpowers@superpowers-dev` | `codex plugin marketplace add <repo>`, `codex plugin add <name>@<name>`, then the SessionStart hook (below) |
+| OpenCode | add `superpowers@git+https://github.com/obra/superpowers.git` to `plugin` in the config | add `<name>@git+<repo>.git` to `plugin` in the config |
 
-OpenCode V2 (2.0.4+) uses the `plugins` key instead of `plugin`; the installer
-writes `plugin` (V1 form, the installed 1.18.27 uses it). `opencode plugin <module>`
-exists but takes an npm module name, so the installer edits the config directly.
-If the file is not plain JSON (for example JSONC with comments) the installer
-prints the snippet instead of editing it.
+Where the superpowers commands come from:
+
+- Claude Code: superpowers' README says `/plugin install superpowers@claude-plugins-official`
+  (or `superpowers@superpowers-marketplace` after `/plugin marketplace add
+  obra/superpowers-marketplace`). A fresh Claude Code 2.1.325 config has only the built-in
+  `anthropic-plugin-directory` marketplace: `superpowers@claude-plugins-official` failed
+  there ("Plugin "superpowers" not found in marketplace "claude-plugins-official"") and
+  `superpowers@anthropic-plugin-directory` installed 7.0.2. So the installer tries the
+  directory first and the README's name second.
+- Codex: superpowers' README points at the official Codex marketplace
+  (`github.com/openai/plugins`, marketplace name `openai-curated`), installed from
+  `/plugins` in the TUI. Codex syncs that marketplace itself (`codex plugin marketplace add
+  openai/plugins` is refused: "marketplace `openai-curated` is reserved"), and in a fresh
+  `CODEX_HOME` it had not synced, so `codex plugin add superpowers@openai-curated` failed
+  ("plugin `superpowers` was not found in marketplace `openai-curated`"). The fallback is
+  superpowers' own repo, whose `.agents/plugins/marketplace.json` is named
+  `superpowers-dev`; it installed 7.0.2.
+- OpenCode: `.opencode/INSTALL.md` (V1 `plugin` key).
+
+Detecting superpowers (read-only): `claude plugin list --json` (array of `{ id:
+"plugin@marketplace", scope, enabled, ... }`), `codex plugin list --json` (`{ installed:
+[{ pluginId, name, ... }] }`), and the `plugin`/`plugins` lists of the OpenCode config
+(user config, plus `./opencode.json` with `--scope project`). Any plugin named exactly
+`superpowers` counts, from any marketplace, enabled or not: a disabled superpowers is the
+user's choice, and installing a second one would duplicate its skills.
+
+OpenCode notes. V2 (2.0.4+) reads the `plugins` key instead of `plugin`; the installer
+writes `plugin` (the installed 1.18.27 reads it) and detects both. `opencode plugin
+<module>` takes an npm module name, so the installer edits the config directly. If the
+file is not plain JSON (for example JSONC with comments) the installer prints the
+snippet instead of editing it. A git-installed plugin loads through `main` in the dist's
+`package.json` (`.opencode/plugins/canonspec-kit.js`).
+
+### Codex SessionStart hook
+
+Codex plugins cannot carry hooks (`codex features list`: `plugin_hooks removed`, `hooks
+stable true`), so the installer:
+
+1. copies `hooks/codex-session-start.mjs` and the rendered `hooks/addendum-<n>.md` from the
+   dist to `~/.canonspec/kit/canonspec-kit/` (stable: it does not move with Codex's plugin
+   cache; old parts there are deleted first);
+2. merges this group into `SessionStart` of `$CODEX_HOME/hooks.json` (default
+   `~/.codex/hooks.json`), keeping every other hook:
+
+   ```json
+   {
+     "matcher": "startup|clear|compact",
+     "hooks": [{
+       "type": "command",
+       "command": "node '/home/you/.canonspec/kit/canonspec-kit/codex-session-start.mjs'",
+       "timeout": 30,
+       "additionalContextLimit": 5000
+     }]
+   }
+   ```
+
+   Canonspec's entry is the one whose command contains
+   `canonspec-kit/codex-session-start.mjs`; a re-install replaces it. The path is
+   single-quoted for the POSIX shell, or double-quoted with `/` separators on Windows.
+   `additionalContextLimit` is 5,000 tokens per addendum part (a part is at most 9,500
+   characters).
+
+The format is from Codex's hooks docs (`developers.openai.com/codex/hooks`, now
+`learn.chatgpt.com/docs/hooks`): the hook gets one JSON object on stdin with `cwd`; for
+SessionStart, `hookSpecificOutput.additionalContext` "is added as extra developer
+context" (plain stdout also is); output over ~2,500 tokens is saved to a file and
+replaced by a preview unless the handler sets `additionalContextLimit`; matchers apply to
+`source` (`startup`, `resume`, `clear`, `compact`, `fork`). Codex 0.167.1's binary has
+`additionalContextLimit` and `hookSpecificOutput`. **Codex asks you to review and trust a
+new or changed hook** (`/hooks` in the TUI) and skips it until then.
 
 ## Scope and prompts
 
-The installer never installs silently. It prints what goes where and that the kit
-replaces upstream superpowers (same skill names), then asks `Install into <harness>
-(<scope>)? [y/N]` per harness. Without a TTY it installs nothing and exits 1 unless
-`--yes` is given. `--only claude,codex,opencode` limits harnesses, `--scope user|project`
-picks the scope (default `user`).
+The installer never installs silently. It prints what goes where, then asks `Install
+into <harness> (<scope>)? [y/N]` per harness. Without a TTY it installs nothing and exits
+1 unless `--yes` is given. `--only claude,codex,opencode` limits harnesses, `--scope
+user|project` picks the scope (default `user`), `--dry-run` prints the plan only.
 
 | Harness | `--scope user` | `--scope project` (run in the repo root) |
 | --- | --- | --- |
-| Claude Code | `claude plugin install <name> --marketplace <repo>` | same with `--scope project`, run in the current directory |
-| Codex | `codex plugin marketplace add <repo>`, `codex plugin add <name>@<name>` | skipped: `codex plugin add` has no scope option, Codex is global only |
-| OpenCode | entry in `~/.config/opencode/opencode.json` | entry in `./opencode.json` in the current directory |
+| Claude Code | as above | same commands with `--scope project`, run in the current directory |
+| Codex | as above | skipped: `codex plugin add` has no scope option, Codex is global only |
+| OpenCode | entries in `~/.config/opencode/opencode.json` (honours `XDG_CONFIG_HOME`) | entries in `./opencode.json` |
 
 Project scope warns when the current directory has no `.git`.
 
-## Uninstall
+## Old kit (the fork)
 
-- Claude Code: `claude plugin uninstall <name>@<name>` and `claude plugin marketplace remove <name>`
-  (for the default name: `claude plugin uninstall canonspec-kit@canonspec-kit`,
-  `claude plugin marketplace remove canonspec-kit`).
+Before it was an add-on, this kit was a fork of superpowers published as
+`canonspec-agent` (earlier `screen-spec-agent`). It ships skills with the superpowers
+names, so it duplicates them. When the list commands above show it, the installer asks
+`Remove the old kit <id> from <harness>? ... [y/N]` (default No) and, on yes, runs:
+
+- Claude Code: `claude plugin uninstall <id>` (for example `claude plugin uninstall
+  screen-spec-agent@screen-spec-agent`; a project-scoped one needs `--scope project`, run
+  it yourself in that project);
+- Codex: `codex plugin remove <id>`;
+- OpenCode: removes the entry from the `plugin`/`plugins` lists of the config files it
+  read.
+
+With `--yes` it keeps the old kit unless `--remove-old-kit` is also given.
+
+## Uninstall canonspec-kit
+
+- Claude Code: `claude plugin uninstall <name>@<name>` and `claude plugin marketplace
+  remove <name>` (`claude plugin uninstall canonspec-kit@canonspec-kit`, `claude plugin
+  marketplace remove canonspec-kit`).
 - Codex: `codex plugin remove <name>@<name>` and `codex plugin marketplace remove <name>`
-  (`codex plugin remove canonspec-kit@canonspec-kit`, `codex plugin marketplace remove canonspec-kit`).
-- OpenCode: remove the `<name>@git+<repo>.git` entry from the `plugin` list of the config file you edited.
+  (`codex plugin remove canonspec-kit@canonspec-kit`, `codex plugin marketplace remove
+  canonspec-kit`), then remove the hook: delete the `SessionStart` group whose command
+  contains `canonspec-kit/codex-session-start.mjs` from `~/.codex/hooks.json`
+  (`removeCodexHook` in `canonspec/bin/install.mjs` does exactly that) and delete
+  `~/.canonspec/kit/canonspec-kit/`.
+- OpenCode: remove the `<name>@git+<repo>.git` entry from the `plugin` list of the config
+  file it was added to.
 
-Upstream removal hints printed on a conflict (never run automatically):
-`claude plugin uninstall superpowers`, `codex plugin remove superpowers`, and for
-OpenCode removing the upstream entry from the config plugin list.
+Uninstalling canonspec-kit leaves superpowers installed. To remove superpowers too, use
+the same harness commands with its id (`claude plugin uninstall
+superpowers@<marketplace>`, `codex plugin remove superpowers@<marketplace>`, or drop its
+OpenCode entry); `claude plugin disable <plugin>` only turns a plugin off.
+
+## Dependency decision (Claude Code)
+
+Spec §5.4 asked whether the Claude manifest can declare superpowers as a dependency so
+Claude Code installs it when missing. Tested 2026-11-16 with Claude Code 2.1.325 in
+throwaway `HOME` + `CLAUDE_CONFIG_DIR`, management commands only. The dist was built
+with `"dependencies": [{ "name": "superpowers", "marketplace":
+"claude-plugins-official" }]` in `.claude-plugin/plugin.json` and
+`"allowCrossMarketplaceDependenciesOn": ["claude-plugins-official"]` in
+`.claude-plugin/marketplace.json` (`claude plugin validate` passed).
+
+1. superpowers from another marketplace first: `claude plugin marketplace add
+   obra/superpowers-marketplace`, `claude plugin install
+   superpowers@superpowers-marketplace` (installed 7.0.2), then `claude plugin install
+   canonspec-kit --marketplace <dist>`: "Warning: dependency
+   "superpowers@claude-plugins-official" was not installed (no marketplace you have added
+   lists it). "canonspec-kit" will not load without it", and `claude plugin list` shows
+   canonspec-kit "✘ failed to load".
+2. No superpowers: same warning, same "failed to load".
+
+The same two runs against `anthropic-plugin-directory` (the marketplace a fresh config
+has): with superpowers from `superpowers-marketplace` already installed, the install
+pulled in **a second** superpowers (`superpowers@anthropic-plugin-directory` beside
+`superpowers@superpowers-marketplace`, both enabled); with none installed, it pulled one
+in.
+
+**Decision: no dependency.** A dependency names one marketplace, so it either fails to
+load the kit or installs a second superpowers next to one from another marketplace. The
+installer checks for superpowers by name and installs it only when it is missing.
 
 ## Subdirectory installs
 
@@ -64,5 +191,6 @@ OpenCode removing the upstream entry from the config plugin list.
   npm package (root `package.json`, `main`). It cannot point at a subdirectory.
 
 Conclusion: the monorepo root (Canonspec) is not a package root, so the
-separate mirror repo (`distRepo`) stays; it is what OpenCode needs, and one repo
-then serves all three harnesses.
+separate dist repo (`distRepo`) stays; it is what OpenCode needs, and one repo
+then serves all three harnesses. The dist build writes both marketplace files
+(`.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`) at its root.

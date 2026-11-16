@@ -2,7 +2,7 @@
 
 Powered by [superpowers](https://github.com/obra/superpowers) by Jesse Vincent.
 
-Canonspec's agent workflow, built on superpowers. Needs a Canonspec server (flows whose MCP tools the server lacks turn themselves off); without `.canonspec.json` it behaves like upstream superpowers.
+Canonspec's agent workflow, as an add-on to superpowers. It installs beside superpowers and needs it: it brings the Canonspec skills, and in a repository with `.canonspec.json` it adds Canonspec's steps to the superpowers skills at session start. Without `.canonspec.json` it adds nothing, and superpowers behaves as if the kit were not installed. Needs a Canonspec server (flows whose MCP tools the server lacks turn themselves off).
 
 This kit is one part of Canonspec, next to the web app, the Figma plugin and the MCP server. Its hooks are adapted from superpowers (MIT, Copyright (c) 2025 Jesse Vincent); superpowers' license ships as `LICENSE.superpowers`.
 
@@ -14,14 +14,15 @@ npx github:{{distRepoSlug}}
 
 {{distRepo}} is the distribution repo. Its name comes from `distRepo` in `canonspec/kit.config.json`, which the release build fills in here. The installer never installs silently. It prints what will be installed where and asks `Install into <harness> (<scope>)? [y/N]` for each supported harness found on your PATH (default No). Without a terminal it installs nothing unless you pass `--yes`. It does not write any MCP configuration.
 
+In each harness it installs superpowers first if it is missing, then the kit. For Codex, whose plugins cannot carry hooks, it also adds a SessionStart hook to `~/.codex/hooks.json`; Codex asks you to trust it once (`/hooks`).
+
 - `--yes`: skip the prompts (the notice is still printed).
 - `--only claude,codex,opencode`: only these harnesses.
 - `--scope user|project`: default `user`. `project` installs into the current repo (Claude Code and `./opencode.json`); Codex has no project scope and is skipped.
 - `--dry-run`: print the plan only.
+- `--remove-old-kit`: with `--yes`, remove an old install of this kit from before it was an add-on (it duplicates the superpowers skills). Without `--yes` the installer asks instead.
 
-This kit replaces upstream superpowers: it ships skills with the same names, so running both duplicates them. If the installer detects upstream, it prints the uninstall command and leaves it alone. To remove the kit, see [`canonspec/docs/harness-install.md`](canonspec/docs/harness-install.md).
-
-The install commands it runs come from each harness's `--help` output and docs. They have not been verified by a real install. See [`canonspec/docs/harness-install.md`](canonspec/docs/harness-install.md) for the exact commands per harness.
+The installer never uninstalls, disables or changes superpowers. [`canonspec/docs/harness-install.md`](canonspec/docs/harness-install.md) lists the exact commands per harness, where each comes from and what was tried for real, and how to uninstall the kit.
 
 ## Setup
 
@@ -34,7 +35,7 @@ Restart the harness afterwards, then run the skill again to verify the connectio
 
 ## Supported harnesses
 
-Claude Code, Codex and OpenCode. Other harnesses that upstream superpowers supports are inherited from upstream and untested here.
+Claude Code, Codex and OpenCode. superpowers supports more harnesses; this kit does not.
 
 ## Evals
 

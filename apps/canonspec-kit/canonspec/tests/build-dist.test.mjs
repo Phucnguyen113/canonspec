@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readFileSync, readdirSync, existsSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, basename, dirname, extname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildDist } from '../release/build-dist.mjs';
 import { loadAddendum, renderAddendumParts } from '../lib/addendum.mjs';
 
@@ -82,8 +82,10 @@ test('dist has only canonspec-kit skills', () => {
 
 test('dist holds the plugin parts and nothing from the upstream copy', () => {
   const expected = [
+    '.agents',
     '.claude-plugin',
     '.codex-plugin',
+    '.opencode',
     'LICENSE',
     'LICENSE.superpowers',
     'README.md',
@@ -93,9 +95,9 @@ test('dist holds the plugin parts and nothing from the upstream copy', () => {
     'package.json',
     'skills',
   ];
-  if (existsSync(join(srcDir, '.opencode'))) expected.unshift('.opencode');
   assert.deepEqual(readdirSync(out).sort(), expected.sort());
-  assert.deepEqual(readdirSync(join(out, 'canonspec')).sort(), ['bin', 'kit.config.json']);
+  assert.deepEqual(readdirSync(join(out, 'canonspec')).sort(), ['bin', 'docs', 'kit.config.json']);
+  assert.deepEqual(readdirSync(join(out, 'canonspec/docs')), ['harness-install.md']);
   assert.deepEqual(readdirSync(join(out, 'canonspec/bin')), ['install.mjs']);
   assert.ok(statSync(join(out, 'canonspec/kit.config.json')).isFile());
   assert.deepEqual(readdirSync(join(out, 'addendum')).sort(), readdirSync(join(srcDir, 'addendum')).sort());
@@ -113,7 +115,7 @@ test('hooks.json has one SessionStart entry per addendum part', () => {
     assert.equal(readFileSync(join(out, `hooks/addendum-${i + 1}.md`), 'utf8').trimEnd(), part, `addendum-${i + 1}.md`);
   });
   assert.equal(existsSync(join(out, `hooks/addendum-${parts.length + 1}.md`)), false);
-  const expected = ['hooks.json', 'run-hook.cmd', 'session-start', ...parts.map((_, i) => `addendum-${i + 1}.md`)];
+  const expected = ['codex-session-start.mjs', 'hooks.json', 'run-hook.cmd', 'session-start', ...parts.map((_, i) => `addendum-${i + 1}.md`)];
   assert.deepEqual(readdirSync(join(out, 'hooks')).sort(), expected.sort());
   if (process.platform !== 'win32') {
     for (const f of ['run-hook.cmd', 'session-start']) {
@@ -238,7 +240,8 @@ test('package.json is publishable under the dist name', () => {
   assert.equal(pkg.version, '0.1.0');
   assert.equal('private' in pkg, false);
   assert.equal('scripts' in pkg, false);
-  assert.equal('main' in pkg, false);
+  // OpenCode loads a git-installed plugin through main.
+  assert.equal(pkg.main, '.opencode/plugins/canonspec-kit.js');
   assert.equal('pi' in pkg, false);
   assert.deepEqual(pkg.bin, { [config.name]: 'canonspec/bin/install.mjs' });
   assert.equal(pkg.homepage, config.distRepo);
@@ -321,13 +324,25 @@ test('a previous dist in outDir is cleared before building', async () => {
   }
 });
 
-test('a source without .opencode builds', async () => {
-  // Task 6 adds the OpenCode plugin; until then the source has none, and a later source may lack it.
-  const dir = mkdtempSync(join(tmpdir(), 'canonspec-kit-dist-'));
-  try {
-    await buildDist(srcDir, dir, config);
-    assert.equal(existsSync(join(dir, '.opencode')), existsSync(join(srcDir, '.opencode')));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+test('Codex marketplace at .agents/plugins/marketplace.json lists the plugin at the dist root', () => {
+  const m = json('.agents/plugins/marketplace.json');
+  assert.deepEqual(m, {
+    name: config.name,
+    interface: { displayName: config.displayName },
+    plugins: [
+      {
+        name: config.name,
+        source: { source: 'local', path: './' },
+        policy: { installation: 'AVAILABLE', authentication: 'ON_INSTALL' },
+        category: 'Developer Tools',
+      },
+    ],
+  });
+});
+
+test('OpenCode plugin ships with the rendered addendum inlined', async () => {
+  assert.deepEqual(readdirSync(join(out, '.opencode/plugins')).sort(), ['addendum.generated.js', 'canonspec-kit.js']);
+  const mod = await import(pathToFileURL(join(out, '.opencode/plugins/addendum.generated.js')).href);
+  assert.equal(mod.ADDENDUM, parts.join('\n\n'));
+  assert.ok(!existsSync(join(srcDir, '.opencode/plugins/addendum.generated.js')), 'the source tree never holds the generated file');
 });

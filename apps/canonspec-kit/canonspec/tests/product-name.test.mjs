@@ -49,6 +49,9 @@ const ALLOWED = {
   "apps/canonspec-kit/canonspec/evals/experiments/design-iteration/TRIAL.md": "recorded trial that names the old path of base commit eb65775",
   "apps/canonspec-kit/canonspec/evals/benchmark/arms.mjs": "benchmark fork arm: git archive of 0914ea7, where the kit lived at the old path and built as the old plugin name",
   "apps/canonspec-kit/canonspec/tests/eval-arms.test.mjs": "asserts the fork arm built from 0914ea7 has the old plugin name",
+  "apps/canonspec-kit/canonspec/bin/install.mjs": "the installer finds an installed old fork of the kit by its old plugin names and offers to remove it",
+  "apps/canonspec-kit/canonspec/tests/install.test.mjs": "tests the installer's old-kit detection and removal, which match the old plugin names",
+  "apps/canonspec-kit/canonspec/docs/harness-install.md": "documents the old plugin names the installer offers to remove",
 };
 const repoRoot = path.resolve(kitRoot, "..", "..");
 
