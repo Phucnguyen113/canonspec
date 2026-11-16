@@ -87,3 +87,69 @@ jobs:
       # here. The packed smoke test in cli-release.yml, run on cli-v* tags, exercises
       # the built package.
       - run: pnpm --filter canonspec test
+
+  # The CLI tests again on Windows x64; POSIX-only files skip themselves there.
+  cli-windows:
+    name: test (canonspec CLI, Windows)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The renderer image (apps/renderer, its Playwright base image) and the CLI must pin one
+      # Playwright version; the release refuses a mismatch, this catches it on the pull request.
+      - run: node apps/cli/scripts/check-renderer-version.mjs
+
+      # Test files run one at a time (they share port 3911). This job does not build
+      # apps/cli/dist (a full Next build would eat the minutes budget), so the tests
+      # that need dist/ (launcher, bridge-to-Next, commands end to end) are skipped
+      # here. The packed smoke test in cli-release.yml, run on cli-v* tags, exercises
+      # the built package.
+      - run: pnpm --filter canonspec test
+
+  # The per-user Node bootstrap (skill canonspec-setup) on a real Windows PowerShell 5.1,
+  # with LOCALAPPDATA and APPDATA pointed at temp folders so the runner is left alone.
+  kit-windows:
+    name: test (kit Node bootstrap, Windows)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Run install-node.ps1 twice
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'localappdata'
+          $env:APPDATA = Join-Path $env:RUNNER_TEMP 'appdata'
+          New-Item -ItemType Directory -Force -Path $env:LOCALAPPDATA, $env:APPDATA | Out-Null
+          $script = Join-Path $env:GITHUB_WORKSPACE 'apps/agent-kit/skills/canonspec-setup/scripts/install-node.ps1'
+
+          $line = powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script
+          if ($LASTEXITCODE -ne 0) { throw 'first run failed' }
+          $out = $line | ConvertFrom-Json
+          if (-not $out.installed) { throw 'first run: installed should be true' }
+          $v = ((& $out.node --version) -replace '^v', '')
+          if ([version]$v -lt [version]'22.12.0') { throw "node $v is older than 22.12.0" }
+          $userPath = (Get-Item 'HKCU:\Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames') -split ';'
+          $nodeDir = Join-Path $env:LOCALAPPDATA 'Programs\nodejs'
+          $npmDir = Join-Path $env:APPDATA 'npm'
+          if ($userPath -notcontains $nodeDir) { throw 'User Path lacks the node folder' }
+          if ($userPath -notcontains $npmDir) { throw 'User Path lacks the npm folder' }
+
+          $line2 = powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script
+          if ($LASTEXITCODE -ne 0) { throw 'second run failed' }
+          $out2 = $line2 | ConvertFrom-Json
+          if ($out2.installed) { throw 'second run: installed should be false' }
+          if (@($out2.pathAdded).Count -ne 0) { throw 'second run: pathAdded should be empty' }

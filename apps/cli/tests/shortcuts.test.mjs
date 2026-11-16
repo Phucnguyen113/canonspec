@@ -1,7 +1,8 @@
 // linkCommands puts `canonspec` and `cspec` on PATH. Every directory here is a temp directory:
 // the tests pass `home`, `env.PATH` and `execPath` pointing into one, so the real ~/.local/bin,
 // /opt/homebrew/bin and /usr/local/bin are never on the PATH a test passes, and never written.
-import { test, after } from 'node:test';
+import { after } from 'node:test';
+import { test } from './helpers/posix-only.mjs';
 import assert from 'node:assert/strict';
 import * as realFs from 'node:fs';
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -9,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { homePaths } from '../lib/paths.mjs';
 import { linkCommands, linkMessages } from '../lib/shortcuts.mjs';
+
 
 const roots = [];
 after(() => {

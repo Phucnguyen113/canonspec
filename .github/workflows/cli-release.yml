@@ -1,7 +1,7 @@
 name: CLI release
 
 # Builds the canonspec npm package and the team server's renderer image,
-# smoke-tests the packed tarball on four platforms (and team mode behind Caddy
+# smoke-tests the packed tarball on five platforms (and team mode behind Caddy
 # on ubuntu-24.04), then publishes it. A cli-v* tag push runs everything: the
 # renderer image goes to ghcr.io/phucnguyen113/canonspec-renderer:<CLI version>
 # before the smoke (which pulls it), and the npm package after it; publishing
@@ -143,6 +143,8 @@ jobs:
             team: true
           - os: ubuntu-24.04-arm # arm64
             skip_browser: '1'
+          - os: windows-latest # x64
+            skip_browser: '0'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:

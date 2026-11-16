@@ -296,7 +296,7 @@ Quyết định của Claude sau builder check: plugin hiện ghi cứng URL ser
 - Thư mục dữ liệu local: `~/.screen-spec/`, một instance cho cả máy (không phải mỗi repo một DB); nhiều
   repo dùng nhiều project trong cùng instance.
 - Tự tắt sau 30 phút không có request.
-- Hệ điều hành giai đoạn 1: macOS (arm64, x64) và Linux (x64, arm64). Windows sau.
+- Hệ điều hành giai đoạn 1: macOS (arm64, x64) và Linux (x64, arm64). Windows sau (đã thêm Windows x64 bởi `2026-11-16-cli-windows-design.md`).
 - Postgres: `embedded-postgres` (Postgres thật, không phải sửa SQL nào; người dùng đồng ý sau khi xem số
   đo ở 13.2). PGlite (~3 MB) bị loại: một kết nối, chạy trong process, nên process realtime riêng không
   nghe được `pg_notify` và phần realtime (presence, cập nhật trực tiếp, chặn ghi đè) phải làm lại.

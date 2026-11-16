@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { stopProcess } from './child.mjs';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, openSync, closeSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -43,7 +44,7 @@ export function defaultInstall(paths, env = process.env) {
     const child = spawn(
       process.execPath,
       [join(playwrightDir(), 'cli.js'), 'install', 'chromium-headless-shell'],
-      { env: { ...env, PLAYWRIGHT_BROWSERS_PATH: paths.browsers }, stdio: ['ignore', log, log] },
+      { env: { ...env, PLAYWRIGHT_BROWSERS_PATH: paths.browsers }, stdio: ['ignore', log, log], windowsHide: true },
     );
     child.once('error', (err) => {
       closeSync(log);
@@ -104,6 +105,7 @@ export async function probeChromium(paths, rendererDir, { env = process.env } = 
       const child = spawn(process.execPath, [PROBE, rendererDir], {
         env: { ...env, PLAYWRIGHT_BROWSERS_PATH: paths.browsers },
         stdio: ['ignore', log, log],
+        windowsHide: true,
       });
       const timer = setTimeout(() => child.kill('SIGKILL'), PROBE_TIMEOUT_MS);
       child.once('error', () => {
@@ -133,6 +135,7 @@ export async function startRenderer(paths, rendererDir, { port, env = process.en
   const child = spawn(process.execPath, [CHILD, rendererDir, String(port)], {
     env: { ...env, PLAYWRIGHT_BROWSERS_PATH: paths.browsers },
     stdio: ['ignore', log, log, 'ipc'],
+    windowsHide: true,
   });
   closeSync(log);
   let stopping = false;
@@ -156,10 +159,7 @@ export async function startRenderer(paths, rendererDir, { port, env = process.en
     async stop() {
       stopping = true;
       if (child.exitCode !== null || child.signalCode !== null) return;
-      child.kill('SIGTERM');
-      const timer = setTimeout(() => child.kill('SIGKILL'), STOP_GRACE_MS);
-      await exit;
-      clearTimeout(timer);
+      await stopProcess(child, exit, { graceMs: STOP_GRACE_MS });
     },
   };
 }

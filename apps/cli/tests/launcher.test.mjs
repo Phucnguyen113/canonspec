@@ -275,6 +275,34 @@ test('serverStatus counts a health answer only while the launcher named in serve
   }
 });
 
+test('windows stopServer retries until the launcher accepts the stop request', async () => {
+  const paths = tmpPaths();
+  writeState(paths, { pid: 4242, key: 'secret-key' });
+  const calls = [];
+  // Alive until the stop request was accepted. The port is written only once the app answers,
+  // so the first poll finds none.
+  const holder = () => (calls.length >= 3 ? null : 4242);
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    if (calls.length <= 2) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+    return { status: 202 };
+  };
+  setTimeout(() => writeState(paths, { port: 5555 }), 300);
+  const realKill = process.kill;
+  let killed = 0;
+  process.kill = () => { killed++; return true; };
+  try {
+    assert.equal(await stopServer(paths, { platform: 'win32', fetchImpl, holder }), true);
+  } finally {
+    process.kill = realKill;
+  }
+  assert.equal(killed, 0);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].url, 'http://127.0.0.1:5555/__canonspec/stop');
+  assert.equal(calls[2].init.method, 'POST');
+  assert.equal(calls[2].init.headers['x-canonspec-stop'], 'secret-key');
+});
+
 test('the launcher stops on an unreadable server.json and leaves it as it was', async () => {
   const paths = tmpPaths();
   writeFileSync(paths.stateFile, '{ not json');
@@ -450,9 +478,9 @@ test('children get only the variables the launcher sets', { skip: needsDist }, a
   assert.ok(realtime, ps);
   const names = startEnvNames(Number(realtime[0])).filter((n) => !n.startsWith('NODE_CHANNEL_'));
   assert.deepEqual(names.sort(), [
-    'DATABASE_URL', 'FIGMA_PLUGIN_BUILD_ORIGIN', 'FIGMA_PLUGIN_DIST_DIR', 'FIGMA_TOKEN_ENCRYPTION_KEY', 'HOME',
+    'CANONSPEC_LOCAL', 'DATABASE_URL', 'FIGMA_PLUGIN_BUILD_ORIGIN', 'FIGMA_PLUGIN_DIST_DIR', 'FIGMA_TOKEN_ENCRYPTION_KEY', 'HOME',
     'HOSTNAME', 'NEXTAUTH_SECRET', 'NEXTAUTH_URL', 'NODE_ENV', 'PATH', 'REALTIME_PORT', 'RENDERER_STATUS_FILE',
-    'RENDERER_WS_URL', 'CANONSPEC_LOCAL', 'UPLOADS_DIR',
+    'RENDERER_WS_URL', 'UPLOADS_DIR',
   ]);
   launcher.child.kill('SIGTERM');
   assert.equal(await exitsWithin(launcher, 20_000), 0, launcher.output());

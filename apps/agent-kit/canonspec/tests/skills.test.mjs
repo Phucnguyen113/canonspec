@@ -172,10 +172,22 @@ test('canonspec-setup runs the config script, has a local branch, verifies with 
     'mode": "local"',
     'canonspec ui --open',
     'never put that link in the chat',
-    'canonspec supports macOS and Linux with Node 22.12 or newer.',
+    'canonspec needs Node 22.12 or newer',
   ]) {
     assert.ok(text.includes(phrase), `canonspec-setup is missing "${phrase}"`);
   }
+});
+
+// An older install is upgraded by `canonspec upgrade`, which stops a running server before npm
+// writes on Windows; `npm install` over it would hit files the server holds open.
+test('canonspec-setup upgrades an older install with canonspec upgrade, npm install only when missing', () => {
+  const text = read('skills/canonspec-setup/SKILL.md');
+  assert.ok(text.includes('~/.canonspec/runtime/node_modules/.bin/canonspec upgrade'));
+  assert.match(text, /Command not found → install it there/);
+  assert.match(text, /do not run `npm install` over it/);
+  const win = read('skills/canonspec-setup/windows.md');
+  assert.match(win, /canonspec\.mjs" upgrade/);
+  assert.doesNotMatch(win, /There is no `\.bin\/canonspec`/);
 });
 
 test('canonspec-server confirms every server command, leaves the secret to the wizard, offers --behind-proxy', () => {
@@ -486,4 +498,17 @@ test('agent anchors: confirmed only through a fresh-context review (validated by
   assert.match(driver, /Never rewrite or re-translate text that already exists, except the same-meaning wording fix in superpowers:spec-design §7/);
   // After a replace only what the change touched is reviewed: kept anchors are left out.
   assert.match(design, /after a replace the `reconcile` items demoted, rematched or upgraded that are now `suggested`\. Kept anchors were not touched by the change: leave them out\./);
+});
+
+test('canonspec-setup points Windows users at windows.md', () => {
+  assert.match(read('skills/canonspec-setup/SKILL.md'), /windows\.md/);
+  const win = read('skills/canonspec-setup/windows.md');
+  for (const needle of [
+    'install-node.ps1',
+    'canonspec.mjs',
+    'SetEnvironmentVariable',
+    'Edit environment variables for your account',
+  ]) {
+    assert.ok(win.includes(needle), `windows.md is missing ${needle}`);
+  }
 });

@@ -10,6 +10,7 @@ import * as nodeFs from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { installedUnder } from './state.mjs';
+import { linkCommandsWindows } from './shortcuts-win.mjs';
 
 export const COMMAND_NAMES = ['canonspec', 'cspec'];
 // A machine-wide install's link, whatever its CANONSPEC_HOME: by the link's own text
@@ -58,6 +59,9 @@ export function linkCommands({
 } = {}) {
   const result = { dir: null, linked: [], skipped: [], hint: null };
   try {
+    if (platform === 'win32') {
+      return fromRuntime ?? installedUnder(paths.runtime) ? linkCommandsWindows({ paths, env, execPath, fs }) : result;
+    }
     if (uid === 0 || !(fromRuntime ?? installedUnder(paths.runtime))) return result;
     const real = (p) => {
       try {
@@ -167,7 +171,7 @@ export function linkCommands({
 /** What to tell the user about linkCommands' result: nothing when everything was already in place.
  * Without `setup` (a plain `start`), only what was linked: skipped names and the hint are for the
  * setup commands (init, serve), not repeated on every start. */
-export function linkMessages({ linked = [], skipped = [], hint = null } = {}, { setup = true } = {}) {
+export function linkMessages({ linked = [], skipped = [], hint = null } = {}, { setup = true, platform = process.platform } = {}) {
   const lines = [];
   if (linked.includes('cspec')) {
     lines.push('You can now type "cspec" (short for canonspec) in a terminal, e.g. "cspec status".');
@@ -176,7 +180,9 @@ export function linkMessages({ linked = [], skipped = [], hint = null } = {}, { 
   }
   if (!setup) return lines;
   for (const { name, reason } of skipped) lines.push(`Did not add "${name}": ${reason}.`);
-  if (hint) {
+  if (hint && platform === 'win32') {
+    lines.push(`To run canonspec from any terminal, use: ${hint} (for example: ${hint} status)`);
+  } else if (hint) {
     // The command comes last, alone, so copying to the end of the line copies only it.
     lines.push(
       hint.startsWith('echo ')

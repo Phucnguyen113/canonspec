@@ -13,15 +13,29 @@ function strings(env) {
   return Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]));
 }
 
+const WINDOWS_VARS = [
+  'SystemRoot', 'windir', 'SystemDrive', 'ComSpec', 'PATHEXT',
+  'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'ProgramData', 'TEMP', 'TMP',
+];
+
+/**
+ * The system variables every child needs: PATH and HOME, plus on Windows the ones Node's networking
+ * and crypto and Chromium fail without (SystemRoot, the profile and temp folders). Unset ones are
+ * left out.
+ */
+export function systemEnv({ env = process.env, platform = process.platform } = {}) {
+  const names = platform === 'win32' ? ['PATH', ...WINDOWS_VARS] : ['PATH', 'HOME'];
+  return strings(Object.fromEntries(names.filter((n) => env[n] !== undefined).map((n) => [n, env[n]])));
+}
+
 /**
  * `{ next, realtime }` env for the children. Local mode (`team` null): signed in through the UI
  * token, NEXTAUTH_URL on the front port. Team mode (`team` a TeamConfig): GitHub sign-in on
  * https://<domain>; never CANONSPEC_LOCAL or the UI token, and only Next gets the GitHub values.
  */
-export function appEnvironment({ paths, distDir, secrets, ports, databaseUrl, team = null }) {
+export function appEnvironment({ paths, distDir, secrets, ports, databaseUrl, team = null, system = systemEnv() }) {
   const shared = {
-    PATH: process.env.PATH,
-    HOME: process.env.HOME,
+    ...system,
     NODE_ENV: 'production',
     HOSTNAME: LOOPBACK,
     DATABASE_URL: databaseUrl,

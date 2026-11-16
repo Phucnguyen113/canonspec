@@ -1,7 +1,8 @@
-import { test } from 'node:test';
+import { test } from './helpers/posix-only.mjs';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { SERVICE, UNIT_PATH, checkExistingUnit, installService, nginxSnippet, unitFile } from '../lib/systemd.mjs';
+
 
 const UNIT = `[Unit]
 Description=Canonspec team server

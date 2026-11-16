@@ -1,7 +1,10 @@
 import http from 'node:http';
 import net from 'node:net';
+import { timingSafeEqual } from 'node:crypto';
 
 const HEALTH_PATH = '/__canonspec/health';
+const STOP_PATH = '/__canonspec/stop';
+const STOP_HEADER = 'x-canonspec-stop';
 const LOOPBACK = '127.0.0.1';
 
 /**
@@ -15,11 +18,15 @@ const LOOPBACK = '127.0.0.1';
  * requests (so a long-lived SSE response to /api/mcp keeps the server alive).
  * Health checks are never activity.
  *
+ * With `stopKey` (local mode), `POST /__canonspec/stop` carrying that key in `x-canonspec-stop` calls
+ * onStop() and answers 202. Windows cannot deliver SIGTERM, so this is how `canonspec stop` reaches
+ * the launcher there. It is never activity. Without a stopKey the path is proxied like any other.
+ *
  * With `publicHost` (team mode, behind Caddy or nginx): `Host` must be that domain (any case, no
  * port) or the canonical `127.0.0.1:<port>` (health checks); there is no localhost redirect, and
  * everything else, upgrades included, is 403.
  */
-export async function createFrontProxy({ port, nextPort, realtimePort, version, publicHost = null, onActivity = () => {} }) {
+export async function createFrontProxy({ port, nextPort, realtimePort, version, publicHost = null, stopKey = null, onStop = () => {}, onActivity = () => {} }) {
   let boundPort = 0;
   let inflight = 0;
   const upgraded = new Set();
@@ -47,6 +54,20 @@ export async function createFrontProxy({ port, nextPort, realtimePort, version, 
     if (req.method === 'GET' && req.url.split('?')[0] === HEALTH_PATH) {
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
       res.end(JSON.stringify({ version }));
+      return;
+    }
+
+    if (stopKey !== null && req.method === 'POST' && req.url.split('?')[0] === STOP_PATH) {
+      const given = Buffer.from(String(req.headers[STOP_HEADER] ?? ''));
+      const want = Buffer.from(stopKey);
+      if (given.length !== want.length || !timingSafeEqual(given, want)) {
+        res.writeHead(403, { 'content-type': 'text/plain' });
+        res.end('Forbidden');
+        return;
+      }
+      res.writeHead(202, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ stopping: true }));
+      onStop();
       return;
     }
 

@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { serverStatus, stopServer } from './server-control.mjs';
-import { compareVersions, liveLockHolder, readState } from './state.mjs';
+import { compareVersions, liveLockHolder, processIdentity, readState } from './state.mjs';
 
 const LOOPBACK = '127.0.0.1';
 const START_TIMEOUT_MS = 60_000;
@@ -24,6 +24,7 @@ export function spawnLauncherProcess(paths) {
   try {
     const child = spawn(process.execPath, [BIN, '__launcher'], {
       detached: true,
+      windowsHide: true,
       stdio: ['ignore', log, log],
       env: { ...process.env, CANONSPEC_HOME: paths.home },
     });
@@ -129,6 +130,22 @@ class ServerFailure extends Error {
 }
 
 /**
+ * Whether server.json still names `server` (the one in use), its launcher alive and holding the
+ * lock. Read from files only: the key is sent nowhere until this holds, so it never reaches
+ * whatever bound the port after the server stopped. Runs before every message, so on Windows,
+ * where an identity is a PowerShell run, the matching pid and port and a live pid are enough
+ * (a lock from before the last boot is still stale, see liveLockHolder).
+ */
+export function stillServing(paths, server, { platform = process.platform, identity = processIdentity } = {}) {
+  const state = readState(paths);
+  return (
+    state?.port === server.port &&
+    state.pid === server.pid &&
+    liveLockHolder(paths, platform === 'win32' ? () => null : identity, { platform }) === server.pid
+  );
+}
+
+/**
  * Relays JSON-RPC between `input`/`output` (one message per line) and the local server, starting
  * it on demand. Resolves once `input` ends and every message read has been answered.
  */
@@ -140,6 +157,7 @@ export async function runBridge({
   stderr = process.stderr,
   spawnLauncher,
   timeoutMs,
+  platform = process.platform,
 }) {
   const log = (message) => stderr.write(`canonspec: ${message}\n`);
   const send = (message) => output.write(`${JSON.stringify(message)}\n`);
@@ -148,16 +166,8 @@ export async function runBridge({
   let sessionId = null;
   let lastFailure = null; // { at, error }: answers every message that was waiting when it happened
 
-  // Whether server.json still names the server in use, its launcher alive and holding the lock.
-  // Read from files only: the key is sent nowhere until this holds, so it never reaches whatever
-  // bound the port after the server stopped.
-  const stillServing = () => {
-    const state = readState(paths);
-    return state?.port === server.port && state.pid === server.pid && liveLockHolder(paths) === server.pid;
-  };
-
   async function connect(arrivedAt) {
-    if (server && !stillServing()) {
+    if (server && !stillServing(paths, server, { platform })) {
       // The idle shutdown, a crash or `canonspec stop`. A new server knows nothing of the old session.
       log('the server stopped; starting it again');
       server = null;

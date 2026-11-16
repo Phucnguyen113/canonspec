@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, chmodSync, linkSync, unlinkSync, realpathSync, renameSync, statSync } from 'node:fs';
+import { uptime as osUptime } from 'node:os';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -13,6 +14,8 @@ export function readState(paths) {
 }
 
 // Only this OS user may open the data home and what it keeps: database, uploads, logs, keys.
+// Modes are ignored on Windows, where %USERPROFILE% is private to the user by its default ACL
+// (spec 7.5).
 const PRIVATE = 0o700;
 
 /** Creates the data home and its private directories (logs, uploads, browsers) mode 0700, and
@@ -64,6 +67,34 @@ function psStartTime(pid) {
   }
 }
 
+const WIN_START_TTL_MS = 2000;
+const winStartCache = new Map(); // pid -> { at, value }; the bridge polls liveLockHolder every 250 ms
+
+/** When a Windows process started, as an ISO UTC string, or null (gone, or PowerShell failed).
+ * Cached per pid for 2 s. */
+export function windowsStartTime(pid) {
+  const hit = winStartCache.get(pid);
+  if (hit && Date.now() - hit.at < WIN_START_TTL_MS) return hit.value;
+  let value = null;
+  try {
+    const out = execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `(Get-Process -Id ${Number(pid)} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')`,
+      ],
+      { encoding: 'utf8', windowsHide: true, timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] },
+    );
+    value = out.trim() || null;
+  } catch {
+    value = null;
+  }
+  winStartCache.set(pid, { at: Date.now(), value });
+  return value;
+}
+
 /** Field 22 of /proc/<pid>/stat (starttime, clock ticks after boot), or null. The command name
  * (field 2, in parentheses) may itself hold spaces and parentheses, so fields are counted from
  * the last ')'. */
@@ -87,14 +118,18 @@ const readTextOrNull = (file) => {
 /**
  * What tells this process apart from a later one that gets the same pid, as `<scheme>:<value>`,
  * or null when it cannot be told. Linux: boot id and start ticks, neither of which a clock step
- * moves. Elsewhere: the start time ps prints.
+ * moves. Windows: the start time PowerShell reports. Elsewhere: the start time ps prints.
  */
-export function processIdentity(pid, { platform = process.platform, readFile = readText, ps = psStartTime } = {}) {
+export function processIdentity(pid, { platform = process.platform, readFile = readText, ps = psStartTime, winStart = windowsStartTime } = {}) {
   try {
     if (platform === 'linux') {
       const bootId = readFile('/proc/sys/kernel/random/boot_id').trim();
       const start = parseProcStatStartTime(readFile(`/proc/${pid}/stat`));
       return bootId && start ? `linux:${bootId}:${start}` : null;
+    }
+    if (platform === 'win32') {
+      const started = winStart(pid);
+      return started ? `win:${started}` : null;
     }
     const started = ps(pid);
     return started ? `ps:${started}` : null;
@@ -105,28 +140,43 @@ export function processIdentity(pid, { platform = process.platform, readFile = r
 
 const schemeOf = (identity) => identity.slice(0, identity.indexOf(':'));
 
-// A lock-style file: the holder's pid, then its identity when one could be read.
+// A lock-style file: the holder's pid, then its identity when one could be read, and when the
+// file was last written.
 function readHolder(file) {
   let text;
+  let mtimeMs = null;
   try {
     text = readFileSync(file, 'utf8');
+    mtimeMs = statSync(file).mtimeMs;
   } catch {
-    return null;
+    if (text === undefined) return null;
   }
   const [pidLine, identity = ''] = text.split('\n');
   const pid = Number.parseInt(pidLine, 10);
   if (!Number.isInteger(pid) || pid <= 0) return null;
-  return { pid, identity: identity.trim() || null, text };
+  return { pid, identity: identity.trim() || null, text, mtimeMs };
 }
+
+// The boot time is now minus the uptime, give or take the clock; a minute's margin keeps a lock
+// written just after boot from looking older than it.
+const BOOT_MARGIN_MS = 60_000;
 
 // Whether the process that wrote this holder record still runs. A live pid with another identity
 // is a different process that got the same pid (after a reboot, say). With no identity to
 // compare like with like (none recorded, none readable now, another scheme), a live pid is all
-// there is to go on.
-function holderAlive(holder) {
+// there is to go on. On Windows, where an identity costs a PowerShell run, a record last written
+// before this boot is stale before any identity is read.
+function holderAlive(
+  holder,
+  identity = processIdentity,
+  { platform = process.platform, uptime = osUptime, now: clock = Date.now } = {},
+) {
   if (!holder || !pidAlive(holder.pid)) return false;
+  if (platform === 'win32' && holder.mtimeMs !== null && holder.mtimeMs < clock() - uptime() * 1000 - BOOT_MARGIN_MS) {
+    return false;
+  }
   if (!holder.identity) return true;
-  const now = processIdentity(holder.pid);
+  const now = identity(holder.pid);
   if (now === null || schemeOf(now) !== schemeOf(holder.identity)) return true;
   return now === holder.identity;
 }
@@ -149,10 +199,11 @@ function unreadableLock(file) {
   }
 }
 
-/** The pid of the live process holding launcher.lock, or null when the lock is free or stale. */
-export function liveLockHolder(paths) {
+/** The pid of the live process holding launcher.lock, or null when the lock is free or stale.
+ * `options` ({ platform, uptime, now }) are for tests. */
+export function liveLockHolder(paths, identity = processIdentity, options = {}) {
   const holder = readHolder(paths.lockFile);
-  return holderAlive(holder) ? holder.pid : null;
+  return holderAlive(holder, identity, options) ? holder.pid : null;
 }
 
 /**

@@ -10,7 +10,7 @@
 //              traced copies of those packages, which miss files (libvips) and are built for the
 //              build machine; the launcher points each link at the package npm installed beside
 //              the CLI for this platform.
-import { readdirSync, readlinkSync, existsSync, unlinkSync, rmSync, mkdirSync, symlinkSync, readFileSync } from 'node:fs';
+import { readdirSync, readlinkSync, existsSync, unlinkSync, realpathSync, statSync, copyFileSync, rmSync, mkdirSync, symlinkSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve, isAbsolute, sep } from 'node:path';
 
@@ -68,21 +68,26 @@ export function installedPackageDir(name) {
   }
 }
 
-function ensureLink(linkPath, target) {
+// Windows symlinks need admin or Developer Mode; directory junctions need neither, but a junction
+// target must be absolute. A file target (no junction for files) is copied instead.
+function ensureLink(linkPath, target, platform) {
+  const win = platform === 'win32';
+  const abs = win ? resolve(dirname(linkPath), target) : target;
   try {
-    if (readlinkSync(linkPath) === target) return;
+    if (win ? realpathSync(linkPath) === realpathSync(abs) : readlinkSync(linkPath) === target) return;
   } catch (err) {
-    if (err.code !== 'ENOENT' && err.code !== 'EINVAL') throw err;
+    if (!['ENOENT', 'EINVAL', 'ELOOP'].includes(err.code)) throw err;
   }
   rmSync(linkPath, { recursive: true, force: true });
   mkdirSync(dirname(linkPath), { recursive: true });
-  symlinkSync(target, linkPath);
+  if (win && statSync(abs, { throwIfNoEntry: false })?.isFile()) copyFileSync(abs, linkPath);
+  else symlinkSync(abs, linkPath, win ? 'junction' : undefined);
 }
 
 // Launcher side, on every start: puts the recorded links back and points the externals at the
 // packages installed for this machine. Leaves links that are already right untouched.
-export function relinkExternals(appDir, resolvePackageDir = installedPackageDir) {
+export function relinkExternals(appDir, resolvePackageDir = installedPackageDir, { platform = process.platform } = {}) {
   const { links, externals } = JSON.parse(readFileSync(join(appDir, MANIFEST), 'utf8'));
-  for (const { path, target } of links) ensureLink(join(appDir, path), target);
-  for (const { path, package: name } of externals) ensureLink(join(appDir, path), resolvePackageDir(name));
+  for (const { path, target } of links) ensureLink(join(appDir, path), target, platform);
+  for (const { path, package: name } of externals) ensureLink(join(appDir, path), resolvePackageDir(name), platform);
 }

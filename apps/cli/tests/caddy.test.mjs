@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test } from './helpers/posix-only.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { homePaths } from '../lib/paths.mjs';
 import { CADDY_SHA512, CADDY_VERSION, caddyAssetUrl, caddyfile, ensureCaddy, startCaddy } from '../lib/caddy.mjs';
+
 
 const tmpPaths = () => homePaths(mkdtempSync(join(tmpdir(), 'ss-caddy-')));
 

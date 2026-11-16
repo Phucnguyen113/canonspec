@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readlinkSync, lstatSync, symlinkSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readlinkSync, realpathSync, lstatSync, symlinkSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, isAbsolute } from 'node:path';
 import { captureLinks, relinkExternals, installedPackageDir } from '../lib/externals.mjs';
 
 const tmp = (prefix) => mkdtempSync(join(tmpdir(), prefix));
@@ -110,6 +110,32 @@ test('relinkExternals re-points a link left by an earlier install', () => {
   relinkExternals(app, (name) => current[name]);
 
   assert.equal(readlinkSync(join(app, 'apps/web/.next/node_modules/sharp-5843')), current.sharp);
+});
+
+test('windows relinks with absolute junction targets', () => {
+  const app = fakeStandalone();
+  writeFileSync(join(app, 'externals.json'), JSON.stringify(captureLinks(app, ['sharp', 'playwright-core'])));
+  const dirs = installed();
+  const opts = { platform: 'win32' };
+  relinkExternals(app, (name) => dirs[name], opts);
+
+  const expected = {
+    'apps/web/node_modules/next': 'node_modules/.pnpm/next@16/node_modules/next',
+    'apps/web/.next/node_modules/pg-71df': 'node_modules/.pnpm/pg@8/node_modules/pg',
+    'node_modules/.pnpm/next@16/node_modules/react': 'node_modules/.pnpm/react@19/node_modules/react',
+  };
+  for (const [link, real] of Object.entries(expected)) {
+    const target = readlinkSync(join(app, link));
+    assert.ok(isAbsolute(target), `${link} -> ${target} is not absolute`);
+    assert.equal(realpathSync(join(app, link)), realpathSync(join(app, real)));
+  }
+  assert.equal(readlinkSync(join(app, 'apps/web/.next/node_modules/sharp-5843')), dirs.sharp);
+
+  const before = lstatSync(join(app, 'apps/web/node_modules/next'), { bigint: true });
+  relinkExternals(app, (name) => dirs[name], opts);
+  const after = lstatSync(join(app, 'apps/web/node_modules/next'), { bigint: true });
+  assert.equal(after.ino, before.ino);
+  assert.equal(after.birthtimeNs, before.birthtimeNs);
 });
 
 test('installedPackageDir finds the packages installed beside the CLI', () => {

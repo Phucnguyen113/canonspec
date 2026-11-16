@@ -8,7 +8,7 @@
   "bin": { "canonspec": "bin/canonspec.mjs", "cspec": "bin/canonspec.mjs" },
   "files": ["bin", "lib", "dist", "LICENSE"],
   "engines": { "node": ">=22.12" },
-  "os": ["darwin", "linux"],
+  "os": ["darwin", "linux", "win32"],
   "scripts": {
     "test": "node --test --test-concurrency=1 \"tests/**/*.test.mjs\"",
     "build": "node scripts/build-app.mjs",

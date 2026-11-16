@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CADDY_VERSION } from '../lib/caddy.mjs';
-import { parseArgs, runStart, runUi, runUpgrade, UsageError } from '../lib/commands.mjs';
+import { openBrowser, parseArgs, runStart, runUi, runUpgrade, UsageError } from '../lib/commands.mjs';
 import { homePaths } from '../lib/paths.mjs';
 import { serverStatus } from '../lib/server-control.mjs';
 import { acquireLock, ensurePrivateDirs, writeState } from '../lib/state.mjs';
@@ -44,11 +44,11 @@ const asNode = (version) =>
     { env, encoding: 'utf8' },
   );
 
-test('refuses Node older than 22.12 with the supported-platforms message', () => {
+test('refuses Node older than 22.12 and names the running version', () => {
   for (const version of ['22.11.0', '21.7.3', '20.18.0']) {
     const r = asNode(version);
     assert.equal(r.status, 1, version);
-    assert.equal(r.stderr, 'canonspec supports macOS and Linux with Node 22.12 or newer.\n', version);
+    assert.ok(r.stderr.startsWith(`canonspec needs Node 22.12 or newer, but it was started with Node ${version} (`), `${version}: ${r.stderr}`);
   }
 });
 
@@ -140,6 +140,55 @@ test('upgrade installs the latest version into the runtime and stops the running
     assert.equal(await server.exited, 0);
     assert.equal((await serverStatus(paths)).running, false);
     assert.match(printed.join('\n'), /Upgraded from 0\.9\.0/);
+  } finally {
+    server.child.kill('SIGTERM');
+  }
+});
+
+test('windows upgrade stops the server before npm install', async () => {
+  const server = await fakeServer('0.9.0');
+  const paths = asInstalled(server.paths);
+  const order = [];
+  try {
+    await runUpgrade({
+      paths,
+      version: '0.9.0',
+      platform: 'win32',
+      stop: async () => order.push('stop'),
+      install: () => (order.push('install'), { status: 0 }),
+      print: () => {},
+    });
+    assert.deepEqual(order, ['stop', 'install']);
+    await assert.rejects(
+      runUpgrade({
+        paths,
+        version: '0.9.0',
+        platform: 'win32',
+        stop: async () => {},
+        install: () => ({ status: 1 }),
+        print: () => {},
+      }),
+      /npm install failed \(1\); the server was stopped and the next MCP call starts the installed version again/,
+    );
+  } finally {
+    server.child.kill('SIGTERM');
+  }
+});
+
+test('macOS upgrade installs first, then stops', async () => {
+  const server = await fakeServer('0.9.0');
+  const paths = asInstalled(server.paths);
+  const order = [];
+  try {
+    await runUpgrade({
+      paths,
+      version: '0.9.0',
+      platform: 'darwin',
+      stop: async () => order.push('stop'),
+      install: () => (order.push('install'), { status: 0 }),
+      print: () => {},
+    });
+    assert.deepEqual(order, ['install', 'stop']);
   } finally {
     server.child.kill('SIGTERM');
   }
@@ -623,4 +672,20 @@ test('restore on a team server while the server holds the lock says how to stop 
   } finally {
     lock.release();
   }
+});
+
+test('openBrowser uses explorer on Windows, hidden and detached', () => {
+  const calls = [];
+  const spawner = (command, args, options) => {
+    calls.push({ command, args, options });
+    return { on() { return this; }, unref() {} };
+  };
+  openBrowser('C:\\Users\\me\\.canonspec\\open-ui.html', spawner, 'win32');
+  assert.deepEqual(calls, [
+    {
+      command: 'explorer.exe',
+      args: ['C:\\Users\\me\\.canonspec\\open-ui.html'],
+      options: { detached: true, stdio: 'ignore', windowsHide: true },
+    },
+  ]);
 });

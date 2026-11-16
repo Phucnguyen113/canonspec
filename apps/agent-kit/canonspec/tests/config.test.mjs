@@ -11,6 +11,9 @@ import {
   writeMcpConfigs,
   writeLocalRepoConfig,
   writeLocalMcpConfigs,
+  mcpCommand,
+  claudeCommand,
+  keyEnvLine,
 } from "../../skills/canonspec-setup/scripts/config.mjs";
 
 const SERVER = "https://spec.example.com";
@@ -450,6 +453,78 @@ test("a missing claude binary is skipped with the manual command", async () => {
   assert.match(r.skipped[0].reason, /not found/);
   assert.match(r.skipped[0].snippet, /--scope local/);
   assert.equal(r.written.length, 1);
+});
+
+// ---- Windows ----
+const WIN_CLI = "C:\\Users\\u\\.canonspec\\runtime\\node_modules\\canonspec\\bin\\canonspec.mjs";
+const WIN_CLI_FWD = "C:/Users/u/.canonspec/runtime/node_modules/canonspec/bin/canonspec.mjs";
+
+test("a Windows script path runs under node with forward slashes", async () => {
+  assert.deepEqual(mcpCommand(WIN_CLI), { command: "node", args: [WIN_CLI_FWD, "mcp"] });
+  assert.deepEqual(mcpCommand(CLI), { command: CLI, args: ["mcp"] });
+  const dir = await tmp();
+  const home = await tmp();
+  const calls = [];
+  const run = (cmd, args, opts) => calls.push({ cmd, args, opts });
+  writeLocalMcpConfigs({ cliPath: WIN_CLI, harnesses: ["claude", "codex", "opencode"], repoDir: dir, home, run, platform: "darwin" });
+  assert.deepEqual(calls[1].args, [
+    "mcp", "add-json", "spec-tool",
+    JSON.stringify({ type: "stdio", command: "node", args: [WIN_CLI_FWD, "mcp"] }),
+    "--scope", "local",
+  ]);
+  assert.equal(
+    await read(home, ".codex/config.toml"),
+    `[mcp_servers.spec-tool]\ncommand = "node"\nargs = [${JSON.stringify(WIN_CLI_FWD)}, "mcp"]\nstartup_timeout_sec = 60\n`,
+  );
+  assert.deepEqual(JSON.parse(await read(home, ".config/opencode/opencode.json")), {
+    mcp: { "spec-tool": { type: "local", command: ["node", WIN_CLI_FWD, "mcp"], enabled: true } },
+  });
+});
+
+test("claudeCommand finds claude.exe, then an npm claude.cmd", () => {
+  const env = { PATH: "C:\\a;C:\\npm;C:\\b" };
+  const has = (...files) => (f) => files.includes(f);
+  assert.deepEqual(claudeCommand({ platform: "darwin", env }), { command: "claude", args: [] });
+  assert.deepEqual(claudeCommand({ platform: "win32", env, exists: has("C:\\b\\claude.exe", "C:\\npm\\claude.cmd") }), {
+    command: "C:\\b\\claude.exe", args: [],
+  });
+  const cli = "C:\\npm\\node_modules\\@anthropic-ai\\claude-code\\cli.js";
+  assert.deepEqual(
+    claudeCommand({ platform: "win32", env, execPath: "C:\\n\\node.exe", exists: has("C:\\npm\\claude.cmd", cli) }),
+    { command: "C:\\n\\node.exe", args: [cli] },
+  );
+  assert.deepEqual(claudeCommand({ platform: "win32", env, exists: has("C:\\npm\\claude.cmd") }), { command: "claude", args: [] });
+  assert.deepEqual(claudeCommand({ platform: "win32", env: {}, exists: () => true }), { command: "claude", args: [] });
+});
+
+test("the Windows snippet uses claude mcp add, not add-json", async () => {
+  const run = () => { throw Object.assign(new Error("x"), { code: "ENOENT" }); };
+  const r = writeLocalMcpConfigs({ cliPath: WIN_CLI, harnesses: ["claude"], repoDir: await tmp(), home: await tmp(), run, platform: "win32", env: {} });
+  assert.equal(
+    r.skipped[0].snippet,
+    `claude mcp remove spec-tool --scope local\nclaude mcp add --scope local spec-tool -- node "${WIN_CLI_FWD}" mcp`,
+  );
+});
+
+test("Windows claude runs are hidden and use the resolved command", async () => {
+  const calls = [];
+  const run = (cmd, args, opts) => calls.push({ cmd, args, opts });
+  writeLocalMcpConfigs({
+    cliPath: WIN_CLI, harnesses: ["claude"], repoDir: await tmp(), home: await tmp(), run,
+    platform: "win32", env: { PATH: "C:\\b" }, exists: (f) => f === "C:\\b\\claude.exe",
+  });
+  assert.equal(calls[0].cmd, "C:\\b\\claude.exe");
+  assert.ok(calls.every((c) => c.opts.windowsHide === true));
+  assert.deepEqual(calls[0].args, ["mcp", "remove", "spec-tool", "--scope", "local"]);
+});
+
+test("keyEnvLine on Windows is a user-level PowerShell line that prompts for the key", () => {
+  assert.equal(keyEnvLine("MY_KEY", "darwin"), "export MY_KEY=<paste key from Settings → API Keys>");
+  // The key is typed at Read-Host's prompt, so it never lands in PowerShell's history.
+  assert.equal(
+    keyEnvLine("MY_KEY", "win32"),
+    "In PowerShell: [Environment]::SetEnvironmentVariable('MY_KEY', (Read-Host 'MY_KEY'), 'User')",
+  );
 });
 
 // ---- list-projects: the key stays in the environment, never in the agent's output ----

@@ -19,7 +19,7 @@ import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { join } from 'node:path';
-import { appEnvironment } from './app-env.mjs';
+import { appEnvironment, systemEnv } from './app-env.mjs';
 import { ensureCaddy, startCaddy } from './caddy.mjs';
 import { spawnChild, waitForPort } from './child.mjs';
 import { relinkExternals } from './externals.mjs';
@@ -196,11 +196,12 @@ export async function runLauncher({
       realtimePort,
       version,
       onActivity: () => { lastActivity = Date.now(); },
+      ...(team ? {} : { stopKey: secrets.key, onStop: () => requestStop('stop request') }),
     };
     const front = team ? await listenTeamFrontProxy(team, proxyOptions) : await listenFrontProxy(preferredPort, proxyOptions);
     cleanups.push(() => front.close());
 
-    const base = { PATH: process.env.PATH, HOME: process.env.HOME };
+    const base = systemEnv();
     const env = appEnvironment({
       paths,
       distDir,
