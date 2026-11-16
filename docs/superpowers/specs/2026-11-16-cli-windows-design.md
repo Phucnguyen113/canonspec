@@ -1,6 +1,6 @@
 # Canonspec trên Windows: local mode và kết nối team
 
-Ngày: 2026-11-16 · Trạng thái: bản nháp chờ duyệt · Cỡ: project
+Ngày: 2026-11-16 · Trạng thái: đã duyệt design doc · Cỡ: project
 
 ## 1. Ý định và lý do
 
