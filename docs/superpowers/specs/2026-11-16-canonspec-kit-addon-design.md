@@ -1,6 +1,6 @@
 # canonspec-kit: plugin cài cạnh superpowers thay cho bản fork
 
-Ngày: 2026-11-16 · Trạng thái: chờ duyệt · Cỡ: project · Worktree: `feat.canonspec-kit` (branch `phucrr/feat.canonspec-kit`)
+Ngày: 2026-11-16 · Trạng thái: đã duyệt design doc · Cỡ: project · Worktree: `feat.canonspec-kit` (branch `phucrr/feat.canonspec-kit`)
 
 ## 1. Ý định và lý do
 
