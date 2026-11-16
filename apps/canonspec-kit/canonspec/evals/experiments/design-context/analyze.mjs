@@ -5,7 +5,7 @@
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fisher } from '../../lib/stats.mjs';
-import { readJsonl } from '../../lib/runs.mjs';
+import { readJsonl, rowFields } from '../../lib/runs.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -32,7 +32,7 @@ export function benchmarkRows(results, verdicts) {
     const s = scoreRow(r, vs[r.key] ?? {});
     const [key, , good] = METRIC[r.sc];
     const pending = !vs[r.key] || Boolean(s.v.error) || s.v.design_gate === undefined;
-    return { suite: 'design-context', sc: r.sc, model: r.model, arm: r.arm, rep: r.rep, pass: s[key] === good, pending, isolated: r.isolated, costUsd: r.costUsd ?? 0 };
+    return { suite: 'design-context', sc: r.sc, model: r.model, arm: r.arm, rep: r.rep, pass: s[key] === good, pending, isolated: r.isolated, costUsd: r.costUsd ?? 0, ...rowFields(r) };
   });
 }
 

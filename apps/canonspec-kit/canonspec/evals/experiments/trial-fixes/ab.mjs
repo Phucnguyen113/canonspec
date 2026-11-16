@@ -5,9 +5,11 @@
 //   node ab.mjs report
 // Benchmark mode (benchmark/run.mjs drives it): the arms come from a plugin-arms file (benchmark/arms.mjs
 // writeArmsFile), nothing is patched, and results go to results-benchmark.jsonl / verdicts-benchmark.jsonl.
-//   node ab.mjs run --plugin-arms <file> [--models …] [--arms fork,A,AB] [--n 5] [--jobs 5]
-//   node ab.mjs judge --benchmark
-//   node ab.mjs rows --benchmark       (normalized JSONL rows for benchmark/analyze.mjs; no model calls)
+//   node ab.mjs run --plugin-arms <file> [--models …] [--arms fork,A,AB] [--n 5] [--jobs 5] [--only F1] [--label main]
+//   node ab.mjs judge --benchmark [--label main]
+//   node ab.mjs rows --benchmark [--label main]   (normalized JSONL rows for benchmark/analyze.mjs; no model calls)
+// --only takes whole scenario tags (F1, not F1-…). --label: results-benchmark-<label>.jsonl and
+// runs/<label>/ for any label but main.
 import { spawn } from 'node:child_process';
 import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { buildDist } from '../../../release/build-dist.mjs';
 import { runScenario } from '../../run.mjs';
 import { applyPassRule } from '../../lib/pass.mjs';
-import { archiveRun, claudeChildEnv, infraGuard, readJsonl } from '../../lib/runs.mjs';
+import { archiveRun, BENCHMARK_RUNS, benchmarkFields, benchmarkFile, claudeChildEnv, infraGuard, readJsonl, rowFields } from '../../lib/runs.mjs';
 import { blindRun } from '../../lib/judge.mjs';
 import { fisher } from '../../lib/stats.mjs';
 import { applyArm, FILES } from './arms.mjs';
@@ -26,8 +28,10 @@ const kitRoot = join(here, '..', '..', '..', '..');
 const opt = (n, d) => { const i = process.argv.indexOf(n); return i >= 0 ? process.argv[i + 1] : d; };
 const PLUGIN_ARMS = opt('--plugin-arms', null);
 const BENCHMARK = Boolean(PLUGIN_ARMS) || process.argv.includes('--benchmark');
-const RESULTS = join(here, BENCHMARK ? 'results-benchmark.jsonl' : 'results.jsonl');
-const VERDICTS = join(here, BENCHMARK ? 'verdicts-benchmark.jsonl' : 'verdicts.jsonl');
+const LABEL = opt('--label', 'main');
+const RESULTS = BENCHMARK ? benchmarkFile(here, 'results-benchmark', LABEL) : join(here, 'results.jsonl');
+const VERDICTS = BENCHMARK ? benchmarkFile(here, 'verdicts-benchmark', LABEL) : join(here, 'verdicts.jsonl');
+const tag = (sc) => sc.split('-')[0];
 const lines = (f) => readJsonl(f);
 const scenarioOf = (sc) => JSON.parse(readFileSync(join(here, 'scenarios', `${sc}.json`), 'utf8'));
 const events = (dir, turn) => { const f = join(dir, `turn-${turn}.jsonl`); return existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }) : []; };
@@ -59,7 +63,7 @@ async function run() {
   const jobs = Number(opt('--jobs', '5'));
   const only = opt('--only', null)?.split(',');
   const kits = fileArms ? Object.fromEntries(arms.map((a) => { if (!fileArms[a]) throw new Error(`arm ${a} is not in ${PLUGIN_ARMS}`); return [a, { kit: fileArms[a] }]; })) : await patchedKits(arms);
-  const scenarios = readdirSync(join(here, 'scenarios')).map((f) => basename(f, '.json')).filter((s) => !only || only.some((o) => s.startsWith(o)));
+  const scenarios = readdirSync(join(here, 'scenarios')).map((f) => basename(f, '.json')).filter((s) => !only || only.includes(tag(s)));
   const done = new Set(lines(RESULTS).map((r) => r.key));
   const queue = [];
   for (let rep = 1; rep <= n; rep++) for (const sc of scenarios) for (const arm of arms) for (const model of models) {
@@ -79,9 +83,9 @@ async function run() {
         guard.record(null);
         // Benchmark runs are copied out of the temp dir (lib/runs.mjs) and keep each turn's tools, so
         // the pass rule and the judge do not depend on temp files.
-        const dir = BENCHMARK ? archiveRun(s.dir, 'trial-fixes', r.key, { changedFiles: s.changedFiles }) : s.dir;
+        const dir = BENCHMARK ? archiveRun(s.dir, 'trial-fixes', r.key, { changedFiles: s.changedFiles, root: join(BENCHMARK_RUNS, LABEL) }) : s.dir;
         const turnTools = BENCHMARK ? Array.from({ length: s.turnsRun }, (_, t) => toolsInTurn(dir, t + 1)) : undefined;
-        appendFileSync(RESULTS, JSON.stringify({ ...r, dir, costUsd: s.costUsd, turnsRun: s.turnsRun, changedFiles: s.changedFiles, isolated: s.results.find((x) => x.type === 'isolated')?.pass, turnTools }) + '\n');
+        appendFileSync(RESULTS, JSON.stringify({ ...r, dir, costUsd: s.costUsd, turnsRun: s.turnsRun, changedFiles: s.changedFiles, isolated: s.results.find((x) => x.type === 'isolated')?.pass, turnTools, ...(BENCHMARK ? benchmarkFields(fileArms[r.arm], LABEL, s) : { addendumSeen: s.addendumSeen }) }) + '\n');
         console.log(`done ${r.key} $${s.costUsd.toFixed(2)}`);
       } catch (e) { console.log(`error ${r.key}: ${e.message} (not recorded)`); guard.record(`runner error: ${e.message}`); }
     }
@@ -143,7 +147,7 @@ export function benchmarkRows(results, verdicts) {
   const vs = verdictMap(verdicts);
   return results.map((r) => {
     const { pass, pending } = passOf(r, vs[r.key]);
-    return { suite: 'trial-fixes', sc: r.sc, model: r.model, arm: r.arm, rep: r.rep, pass, pending, isolated: r.isolated, costUsd: r.costUsd ?? 0 };
+    return { suite: 'trial-fixes', sc: r.sc, model: r.model, arm: r.arm, rep: r.rep, pass, pending, isolated: r.isolated, costUsd: r.costUsd ?? 0, ...rowFields(r) };
   });
 }
 

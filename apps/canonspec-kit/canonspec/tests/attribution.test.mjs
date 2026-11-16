@@ -32,7 +32,7 @@ test('kit.config.json declares name, the tested superpowers and the addendum fla
     name: 'canonspec-kit',
     displayName: 'Canonspec Kit',
     distRepo: 'https://github.com/Phucnguyen113/canonspec-kit',
-    superpowers: { repo: 'https://github.com/obra/superpowers', testedTag: 'v7.0.2' },
+    superpowers: { repo: 'https://github.com/obra/superpowers', testedTag: 'v7.0.2', testedCommit: '22f0b463e7a5e579904dd6211a520321035526f7' },
     addendum: { reminder: false },
     cliVersion: '0.2.0',
   });

@@ -70,12 +70,16 @@ test('buildArms: A and AB are the add-on dist (without / with the reminder) besi
   assert.deepEqual(Object.keys(arms), ['A', 'AB']);
   const sp = join(root, 'cache', 'superpowers-v7.0.2');
   for (const arm of ['A', 'AB']) {
-    assert.deepEqual(arms[arm], { pluginDirs: [sp, join(root, arm)], expectPlugins: ['superpowers@inline', 'canonspec-kit@inline'] });
+    const { armHash, kitCommit, ...kit } = arms[arm];
+    assert.deepEqual(kit, { pluginDirs: [sp, join(root, arm)], expectPlugins: ['superpowers@inline', 'canonspec-kit@inline'] });
+    assert.match(armHash, /^[0-9a-f]{16}$/);
+    assert.match(kitCommit, /^[0-9a-f]{7,}(\+dirty)?$/);
     assert.equal(JSON.parse(readFileSync(join(root, arm, '.claude-plugin', 'plugin.json'), 'utf8')).name, 'canonspec-kit');
   }
   const hooks = (arm) => JSON.parse(readFileSync(join(root, arm, 'hooks', 'hooks.json'), 'utf8')).hooks;
   assert.equal(hooks('A').PostToolUse, undefined);
   assert.equal(hooks('AB').PostToolUse[0].matcher, 'Skill');
+  assert.notEqual(arms.A.armHash, arms.AB.armHash, 'the reminder hook changes the arm hash');
 });
 
 test('buildArms refuses unknown arms', async () => {
@@ -96,9 +100,9 @@ test('fetchSuperpowers clones the tag shallowly and reuses the clone', async () 
   const dir = await fetchSuperpowers('v1', cache, { repo: `file://${repo}` });
   assert.equal(dir, join(cache, 'superpowers-v1'));
   assert.equal(readFileSync(join(dir, 'v.txt'), 'utf8'), '1');
-  writeFileSync(join(dir, 'marker'), 'kept');
+  writeFileSync(join(dir, '.git', 'marker'), 'kept');
   assert.equal(await fetchSuperpowers('v1', cache, { repo: `file://${repo}` }), dir);
-  assert.ok(existsSync(join(dir, 'marker')), 'reused, not cloned again');
+  assert.ok(existsSync(join(dir, '.git', 'marker')), 'a clean checkout is reused, not cloned again');
 });
 
 test('buildForkArm builds canonspec-agent from 0914ea7', async () => {

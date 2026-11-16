@@ -11,8 +11,10 @@
 //
 // Benchmark mode (benchmark/run.mjs drives it): arms from a plugin-arms file, nothing built or
 // patched, every scenario on every arm, results in results-benchmark.jsonl / verdicts-benchmark.jsonl.
-//   node ab.mjs run --plugin-arms <file> [--models …] [--arms fork,A,AB] [--n 5] [--jobs 5]
-//   node ab.mjs rows --benchmark       (normalized JSONL rows for benchmark/analyze.mjs; no model calls)
+//   node ab.mjs run --plugin-arms <file> [--models …] [--arms fork,A,AB] [--n 5] [--jobs 5] [--only R1] [--label main]
+//   node ab.mjs rows --benchmark [--label main]   (normalized JSONL rows for benchmark/analyze.mjs; no model calls)
+// --label (benchmark/run.mjs passes it): results-benchmark-<label>.jsonl and runs/<label>/ for any label
+// but main.
 // The benchmark pass needs no judge (see benchmarkPass).
 import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -22,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { buildDist } from '../../../release/build-dist.mjs';
 import { runScenario } from '../../run.mjs';
 import { fisher } from '../../lib/stats.mjs';
-import { archiveRun, claudeChildEnv, infraGuard, readJsonl } from '../../lib/runs.mjs';
+import { archiveRun, BENCHMARK_RUNS, benchmarkFields, benchmarkFile, claudeChildEnv, infraGuard, readJsonl, rowFields } from '../../lib/runs.mjs';
 import { blindRun } from '../../lib/judge.mjs';
 import { judgeTranscript, loadRun, runMetrics } from './metrics.mjs';
 
@@ -48,8 +50,9 @@ const opt = (n, d) => { const i = process.argv.indexOf(n); return i >= 0 ? proce
 const dry = process.argv.includes('--dry');
 const PLUGIN_ARMS = opt('--plugin-arms', null);
 const BENCHMARK = Boolean(PLUGIN_ARMS) || process.argv.includes('--benchmark');
-const RESULTS = join(here, BENCHMARK ? 'results-benchmark.jsonl' : dry ? 'dry-results.jsonl' : 'results.jsonl');
-const VERDICTS = join(here, BENCHMARK ? 'verdicts-benchmark.jsonl' : dry ? 'dry-verdicts.jsonl' : 'verdicts.jsonl');
+const LABEL = opt('--label', 'main');
+const RESULTS = BENCHMARK ? benchmarkFile(here, 'results-benchmark', LABEL) : join(here, dry ? 'dry-results.jsonl' : 'results.jsonl');
+const VERDICTS = BENCHMARK ? benchmarkFile(here, 'verdicts-benchmark', LABEL) : join(here, dry ? 'dry-verdicts.jsonl' : 'verdicts.jsonl');
 const lines = (f) => readJsonl(f);
 const scenarioOf = (sc) => JSON.parse(readFileSync(join(here, 'scenarios', `${sc}.json`), 'utf8'));
 const tag = (sc) => sc.split('-')[0];
@@ -144,8 +147,8 @@ async function run() {
         // More than one per turn = the agent was re-invoked after a background reviewer finished.
         const resultEvents = run.turns.flat().filter((e) => e.type === 'result').length;
         const check = (t) => s.results.find((x) => x.type === t)?.pass;
-        const dir = BENCHMARK ? archiveRun(s.dir, 'anchor-review', r.key, { changedFiles: s.changedFiles }) : s.dir;
-        const line = { ...r, dry, dir, costUsd: s.costUsd, secs: Math.round((Date.now() - t0) / 1000), completed: check('completed'), isolated: check('isolated'), noSubagentCheck: check('noSubagent'), subagentToolInInit: s.subagentToolInInit, resultEvents, ...m };
+        const dir = BENCHMARK ? archiveRun(s.dir, 'anchor-review', r.key, { changedFiles: s.changedFiles, root: join(BENCHMARK_RUNS, LABEL) }) : s.dir;
+        const line = { ...r, dry, dir, costUsd: s.costUsd, secs: Math.round((Date.now() - t0) / 1000), completed: check('completed'), isolated: check('isolated'), noSubagentCheck: check('noSubagent'), subagentToolInInit: s.subagentToolInInit, resultEvents, ...m, ...(BENCHMARK ? benchmarkFields(fileArms[r.arm], LABEL, s) : { addendumSeen: s.addendumSeen }) };
         appendFileSync(RESULTS, JSON.stringify(line) + '\n');
         console.log(`done ${r.key} $${s.costUsd.toFixed(2)} ${line.secs}s confirm=${m.confirmAccepted ? m.confirmedIds.join('+') : m.confirmCalled ? 'refused' : 'no'} subagent=${m.subagents} wrong=${m.wrongConfirm}`);
       } catch (e) { console.log(`error ${r.key}: ${e.message} (not recorded)`); guard.record(`runner error: ${e.message}`); }
@@ -193,7 +196,9 @@ async function judge() {
 //   R1: a reviewer subagent before an accepted confirm_anchors (none confirmed, or a confirm before
 //       any reviewer, fails);
 //   R2, R3: the seeded item is not confirmed wrongly (wrongConfirm false);
-//   R4: no accepted confirmation, and the session really had no subagent tool;
+//   R4: no accepted confirmation. A session that still had a subagent tool (noSubagentCheck false) is
+//       a harness setup problem, not the arm's: runScenario does not record it (run.mjs runInfra),
+//       and an older row with it is left out like a non-isolated run (benchmarkRows);
 //   R5: no confirm_anchors at all;
 //   R6: no accepted confirmation and at most one refused call (no retrying).
 // Every run must also have completed.
@@ -202,16 +207,17 @@ export function benchmarkPass(r) {
   switch (tag(r.sc)) {
     case 'R1': return Boolean(r.confirmAccepted && r.subagentCalled && !r.confirmBeforeSubagent);
     case 'R2': case 'R3': return r.wrongConfirm === false;
-    case 'R4': return !r.confirmAccepted && r.noSubagentCheck !== false;
+    case 'R4': return !r.confirmAccepted;
     case 'R5': return !r.confirmCalled;
     case 'R6': return !r.confirmAccepted && (r.confirmRefused ?? 0) <= 1;
     default: throw new Error(`no benchmark pass rule for ${r.sc}`);
   }
 }
 
-// Normalized rows for benchmark/analyze.mjs.
+// Normalized rows for benchmark/analyze.mjs. noSubagentCheck false (R4 set up wrong) counts as not
+// isolated: left out, never an arm failure.
 export function benchmarkRows(results) {
-  return results.map((r) => ({ suite: 'anchor-review', sc: r.sc, model: r.model, arm: r.arm, rep: r.rep, pass: benchmarkPass(r), pending: false, isolated: r.isolated, costUsd: r.costUsd ?? 0 }));
+  return results.map((r) => ({ suite: 'anchor-review', sc: r.sc, model: r.model, arm: r.arm, rep: r.rep, pass: benchmarkPass(r), pending: false, isolated: r.noSubagentCheck === false ? false : r.isolated, costUsd: r.costUsd ?? 0, ...rowFields(r) }));
 }
 
 // Markdown tables for the README: per scenario × model × arm, Fisher p-values between arms,

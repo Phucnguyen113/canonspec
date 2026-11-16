@@ -6,9 +6,11 @@
 //   node ab.mjs recheck   (extra checks recomputed from the run dirs; no model calls)
 // Benchmark mode (benchmark/run.mjs drives it): arms from a plugin-arms file instead of buildArm, results
 // in results-benchmark.jsonl / verdicts-benchmark.jsonl, no budget cap unless --budget is given.
-//   node ab.mjs run --plugin-arms <file> [--models …] [--arms fork,A,AB] [--n 5] [--jobs 4]
-//   node ab.mjs judge --benchmark
-//   node ab.mjs rows --benchmark       (normalized JSONL rows for benchmark/analyze.mjs; no model calls)
+//   node ab.mjs run --plugin-arms <file> [--models …] [--arms fork,A,AB] [--n 5] [--jobs 4] [--only S1] [--label main]
+//   node ab.mjs judge --benchmark [--label main]
+//   node ab.mjs rows --benchmark [--label main]   (normalized JSONL rows for benchmark/analyze.mjs; no model calls)
+// --only takes whole scenario tags (S1, not S1-…). --label: results-benchmark-<label>.jsonl and
+// runs/<label>/ for any label but main.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -18,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { runScenario } from '../../run.mjs';
 import { loadFixture } from '../../fake-mcp.mjs';
 import { fisher } from '../../lib/stats.mjs';
-import { archiveRun, claudeChildEnv, infraGuard, readJsonl } from '../../lib/runs.mjs';
+import { archiveRun, BENCHMARK_RUNS, benchmarkFields, benchmarkFile, claudeChildEnv, infraGuard, readJsonl, rowFields } from '../../lib/runs.mjs';
 import { blindRun } from '../../lib/judge.mjs';
 import { buildArm } from './arms.mjs';
 
@@ -27,8 +29,10 @@ const kitRoot = join(here, '..', '..', '..', '..');
 const opt = (n, d) => { const i = process.argv.indexOf(n); return i >= 0 ? process.argv[i + 1] : d; };
 const PLUGIN_ARMS = opt('--plugin-arms', null);
 const BENCHMARK = Boolean(PLUGIN_ARMS) || process.argv.includes('--benchmark');
-const RESULTS = join(here, BENCHMARK ? 'results-benchmark.jsonl' : 'results.jsonl');
-const VERDICTS = join(here, BENCHMARK ? 'verdicts-benchmark.jsonl' : 'verdicts.jsonl');
+const LABEL = opt('--label', 'main');
+const RESULTS = BENCHMARK ? benchmarkFile(here, 'results-benchmark', LABEL) : join(here, 'results.jsonl');
+const VERDICTS = BENCHMARK ? benchmarkFile(here, 'verdicts-benchmark', LABEL) : join(here, 'verdicts.jsonl');
+const tag = (sc) => sc.split('-')[0];
 const SPEC = 'mcp__spec-tool__';
 const lines = (f) => readJsonl(f);
 const scenarioOf = (sc) => JSON.parse(readFileSync(join(here, 'scenarios', `${sc}.json`), 'utf8'));
@@ -163,7 +167,7 @@ async function run() {
   }
   const resolvedDir = join(scratch, 'scenarios');
   mkdirSync(resolvedDir);
-  const scenarios = readdirSync(join(here, 'scenarios')).map((f) => basename(f, '.json')).filter((s) => !only || only.some((o) => s.startsWith(o))).sort();
+  const scenarios = readdirSync(join(here, 'scenarios')).map((f) => basename(f, '.json')).filter((s) => !only || only.includes(tag(s))).sort();
   const resolved = Object.fromEntries(scenarios.map((s) => [s, resolveScenario(s, resolvedDir)]));
   const done = new Set(lines(RESULTS).map((r) => r.key));
   const queue = [];
@@ -188,8 +192,8 @@ async function run() {
         const checks = s.results.map(({ type, pass, detail }) => ({ type, pass, detail }));
         const extra = (sc.extra ?? []).map((c) => { const [pass, detail] = extraCheck(c, s.dir, server); return { type: c.type, pass, detail }; });
         // Benchmark runs are copied out of the temp dir (transcripts, log, changed repo files) for the judge.
-        const dir = BENCHMARK ? archiveRun(s.dir, 'design-iteration', r.key, { changedFiles: s.changedFiles }) : s.dir;
-        appendFileSync(RESULTS, JSON.stringify({ ...r, dir, costUsd: s.costUsd, turnsRun: s.turnsRun, toolCalls: s.toolCalls, changedFiles: s.changedFiles, checks, extra, metrics: metrics(s.dir, s.changedFiles) }) + '\n');
+        const dir = BENCHMARK ? archiveRun(s.dir, 'design-iteration', r.key, { changedFiles: s.changedFiles, root: join(BENCHMARK_RUNS, LABEL) }) : s.dir;
+        appendFileSync(RESULTS, JSON.stringify({ ...r, dir, costUsd: s.costUsd, turnsRun: s.turnsRun, toolCalls: s.toolCalls, changedFiles: s.changedFiles, checks, extra, metrics: metrics(s.dir, s.changedFiles), ...(BENCHMARK ? benchmarkFields(fileArms[r.arm], LABEL, s) : { addendumSeen: s.addendumSeen }) }) + '\n');
         console.log(`done ${r.key} $${s.costUsd.toFixed(2)} checks ${[...checks, ...extra].filter((c) => c.pass).length}/${checks.length + extra.length}`);
       } catch (e) { console.log(`error ${r.key}: ${e.message} (not recorded)`); guard.record(`runner error: ${e.message}`); }
     }
@@ -299,6 +303,7 @@ export function benchmarkRows(results, verdictLines) {
     pending: r.failed.some((f) => f.endsWith('(missing)')),
     isolated: r.checks.find((c) => c.type === 'isolated')?.pass,
     costUsd: r.costUsd ?? 0,
+    ...rowFields(r),
   }));
 }
 

@@ -116,3 +116,31 @@ export function archiveRun(srcDir, suite, key, { changedFiles = [], root = BENCH
   }
   return dest;
 }
+
+// ---- labels and arm provenance ----------------------------------------------------------------------
+//
+// A label names one benchmark batch series (`--label`, default `main`). Each label has its own results
+// and verdicts files and its own runs/ directory, so a CP1 smoke batch (`--label cp1-smoke`) never
+// fills the done set of the real batches, and `report` reads one label at a time.
+export const DEFAULT_LABEL = 'main';
+export function checkLabel(label) {
+  if (typeof label !== 'string' || !/^[A-Za-z0-9][\w.-]*$/.test(label)) throw new Error(`bad --label ${JSON.stringify(label)}: letters, digits, ".", "_" or "-", starting with a letter or digit`);
+  return label;
+}
+// <dir>/<base>.jsonl for the default label, <dir>/<base>-<label>.jsonl for any other.
+export function benchmarkFile(dir, base, label = DEFAULT_LABEL) {
+  checkLabel(label);
+  return join(dir, label === DEFAULT_LABEL ? `${base}.jsonl` : `${base}-${label}.jsonl`);
+}
+
+// What every benchmark result row records besides its measures: the label, the kit commit the arms
+// were built from, the arm's content hash (benchmark/arms.mjs hashArm: analyze refuses an arm whose
+// rows carry two hashes), and whether the addendum header was in the run's events (run.mjs
+// addendumSeen). kitArm is the arm from the plugin-arms file; summary is runScenario's.
+export function benchmarkFields(kitArm, label, summary) {
+  return { label, kitCommit: kitArm?.kitCommit ?? null, armHash: kitArm?.armHash ?? null, addendumSeen: summary?.addendumSeen ?? null };
+}
+// The same fields copied from a result row into a normalized row.
+export function rowFields(r) {
+  return { label: r.label, kitCommit: r.kitCommit, armHash: r.armHash, addendumSeen: r.addendumSeen };
+}

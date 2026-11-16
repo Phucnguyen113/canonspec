@@ -3,23 +3,25 @@
 // it shows a judge model the transcript (no arm, no model name) and asks fixed yes/no questions.
 //
 //   node judge.mjs [--model sonnet] [--jobs 4]
-//   node judge.mjs --benchmark   (results-benchmark.jsonl → verdicts-benchmark.jsonl; failed verdicts are asked again)
+//   node judge.mjs --benchmark [--label main]   (results-benchmark.jsonl → verdicts-benchmark.jsonl, or the
+//                                                 label's files; failed verdicts are asked again)
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdtempSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { blindRun } from '../../lib/judge.mjs';
-import { claudeChildEnv, readJsonl } from '../../lib/runs.mjs';
+import { benchmarkFile, claudeChildEnv, readJsonl } from '../../lib/runs.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const opt = (name, def) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] : def; };
 const model = opt('--model', 'sonnet');
 const jobs = Number(opt('--jobs', '4'));
 const BENCHMARK = process.argv.includes('--benchmark') || process.argv.includes('--plugin-arms');
-const resultsFile = join(here, BENCHMARK ? 'results-benchmark.jsonl' : 'results.jsonl');
+const LABEL = opt('--label', 'main');
+const resultsFile = BENCHMARK ? benchmarkFile(here, 'results-benchmark', LABEL) : join(here, 'results.jsonl');
 const runs = readJsonl(resultsFile);
-const verdictFile = join(here, BENCHMARK ? 'verdicts-benchmark.jsonl' : 'verdicts.jsonl');
+const verdictFile = BENCHMARK ? benchmarkFile(here, 'verdicts-benchmark', LABEL) : join(here, 'verdicts.jsonl');
 const judged = new Set(readJsonl(verdictFile).filter((v) => !BENCHMARK || !v.error).map((v) => v.key));
 const cwd = mkdtempSync(join(tmpdir(), 'judge-'));
 
