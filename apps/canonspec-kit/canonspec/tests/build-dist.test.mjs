@@ -9,7 +9,7 @@ import { buildDist, creditDescription } from '../release/build-dist.mjs';
 const srcDir = fileURLToPath(new URL('../../', import.meta.url));
 const realConfig = JSON.parse(readFileSync(join(srcDir, 'canonspec/kit.config.json'), 'utf8'));
 // kit.config.json keeps a placeholder distRepo until the real repo exists; releases refuse it.
-const config = { ...realConfig, distRepo: 'https://github.com/acme/canonspec-agent' };
+const config = { ...realConfig, distRepo: 'https://github.com/acme/canonspec-kit' };
 const CREDIT = 'Powered by [superpowers](https://github.com/obra/superpowers) by Jesse Vincent.';
 let out;
 const json = (p) => JSON.parse(readFileSync(join(out, p), 'utf8'));
@@ -23,7 +23,7 @@ function* walk(dir) {
 }
 
 before(async () => {
-  out = mkdtempSync(join(tmpdir(), 'agent-kit-dist-'));
+  out = mkdtempSync(join(tmpdir(), 'canonspec-kit-dist-'));
   await buildDist(srcDir, out, config);
 });
 after(() => rmSync(out, { recursive: true, force: true }));
@@ -37,7 +37,7 @@ test('no superpowers: skill prefix remains under skills, hooks, .opencode', () =
   }
   assert.match(
     readFileSync(join(out, 'skills/writing-plans/SKILL.md'), 'utf8'),
-    /canonspec-agent:subagent-driven-development/,
+    /canonspec-kit:subagent-driven-development/,
   );
 });
 
@@ -146,17 +146,18 @@ test('backticked superpowers: prefix in the OpenCode plugin is renamed', () => {
 
 test('README install line is built from distRepo', () => {
   const readme = readFileSync(join(out, 'README.md'), 'utf8');
-  assert.ok(readme.includes('npx github:acme/canonspec-agent'), readme);
+  assert.ok(readme.includes('npx github:acme/canonspec-kit'), readme);
   assert.ok(readme.includes(config.distRepo));
   assert.doesNotMatch(readme, /\{\{|<org>/);
   const source = readFileSync(join(srcDir, 'canonspec/README.md'), 'utf8');
-  assert.ok(!source.includes(config.name), 'the dist name lives only in kit.config.json');
+  // The dist name equals the kit directory name now, so check the repo slug, which only kit.config.json holds.
+  assert.ok(!source.includes(realConfig.distRepo.replace('https://github.com/', '')), 'the dist repo lives only in kit.config.json');
 });
 
 test('placeholder distRepo is refused before anything is written', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'agent-kit-dist-'));
+  const dir = mkdtempSync(join(tmpdir(), 'canonspec-kit-dist-'));
   try {
-    await assert.rejects(buildDist(srcDir, join(dir, 'out'), { ...realConfig, distRepo: 'https://github.com/<org>/canonspec-agent' }), /distRepo/);
+    await assert.rejects(buildDist(srcDir, join(dir, 'out'), { ...realConfig, distRepo: 'https://github.com/<org>/canonspec-kit' }), /distRepo/);
     assert.equal(existsSync(join(dir, 'out')), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -170,7 +171,7 @@ test('outDir equal to or an ancestor of srcDir is refused', async () => {
 });
 
 test('a non-empty outDir that is not a previous dist is refused and left alone', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'agent-kit-dist-'));
+  const dir = mkdtempSync(join(tmpdir(), 'canonspec-kit-dist-'));
   try {
     writeFileSync(join(dir, 'keep.txt'), 'mine');
     await assert.rejects(buildDist(srcDir, dir, config), /outDir/);
@@ -185,7 +186,7 @@ test('a non-empty outDir that is not a previous dist is refused and left alone',
 });
 
 test('a previous dist in outDir is cleared before building', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'agent-kit-dist-'));
+  const dir = mkdtempSync(join(tmpdir(), 'canonspec-kit-dist-'));
   try {
     await buildDist(srcDir, dir, config);
     writeFileSync(join(dir, 'stale.txt'), 'old');

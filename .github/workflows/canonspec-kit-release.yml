@@ -1,13 +1,13 @@
-name: Agent kit release
+name: Canonspec Kit release
 
 # Builds the renamed plugin and pushes it to the distribution repo.
-# Needs repository variable AGENT_KIT_DIST_REPO (owner/name) and secret
-# AGENT_KIT_DIST_DEPLOY_KEY (private deploy key with write access). If either
+# Needs repository variable CANONSPEC_KIT_DIST_REPO (owner/name) and secret
+# CANONSPEC_KIT_DIST_DEPLOY_KEY (private deploy key with write access). If either
 # is missing the job fails before pushing anything.
 
 on:
   push:
-    tags: ['agent-kit-v*']
+    tags: ['canonspec-kit-v*']
 
 permissions:
   contents: read
@@ -19,11 +19,11 @@ jobs:
     steps:
       - name: Check distribution settings
         env:
-          DIST_REPO: ${{ vars.AGENT_KIT_DIST_REPO }}
-          DEPLOY_KEY: ${{ secrets.AGENT_KIT_DIST_DEPLOY_KEY }}
+          DIST_REPO: ${{ vars.CANONSPEC_KIT_DIST_REPO }}
+          DEPLOY_KEY: ${{ secrets.CANONSPEC_KIT_DIST_DEPLOY_KEY }}
         run: |
           if [ -z "$DIST_REPO" ] || [ -z "$DEPLOY_KEY" ]; then
-            echo "::error::Set repository variable AGENT_KIT_DIST_REPO (owner/name) and secret AGENT_KIT_DIST_DEPLOY_KEY before releasing the agent kit. Nothing was pushed."
+            echo "::error::Set repository variable CANONSPEC_KIT_DIST_REPO (owner/name) and secret CANONSPEC_KIT_DIST_DEPLOY_KEY before releasing the canonspec-kit. Nothing was pushed."
             exit 1
           fi
 
@@ -40,25 +40,25 @@ jobs:
 
       - name: Check distRepo matches the distribution repo
         env:
-          DIST_REPO: ${{ vars.AGENT_KIT_DIST_REPO }}
+          DIST_REPO: ${{ vars.CANONSPEC_KIT_DIST_REPO }}
         run: |
-          configured="$(node -p "require('./apps/agent-kit/canonspec/kit.config.json').distRepo")"
+          configured="$(node -p "require('./apps/canonspec-kit/canonspec/kit.config.json').distRepo")"
           expected="https://github.com/${DIST_REPO}"
           if [ "$configured" != "$expected" ]; then
-            echo "::error::distRepo in apps/agent-kit/canonspec/kit.config.json is '$configured' but AGENT_KIT_DIST_REPO points to '$expected'. Make them match before releasing. Nothing was pushed."
+            echo "::error::distRepo in apps/canonspec-kit/canonspec/kit.config.json is '$configured' but CANONSPEC_KIT_DIST_REPO points to '$expected'. Make them match before releasing. Nothing was pushed."
             exit 1
           fi
 
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm --filter @canonspec/agent-kit test
+      - run: pnpm --filter @canonspec/canonspec-kit test
 
-      - run: node apps/agent-kit/canonspec/release/build-dist.mjs dist
+      - run: node apps/canonspec-kit/canonspec/release/build-dist.mjs dist
 
       - name: Push dist to the distribution repo
         env:
-          DIST_REPO: ${{ vars.AGENT_KIT_DIST_REPO }}
-          DEPLOY_KEY: ${{ secrets.AGENT_KIT_DIST_DEPLOY_KEY }}
+          DIST_REPO: ${{ vars.CANONSPEC_KIT_DIST_REPO }}
+          DEPLOY_KEY: ${{ secrets.CANONSPEC_KIT_DIST_DEPLOY_KEY }}
           SOURCE_TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
@@ -71,10 +71,10 @@ jobs:
           find mirror -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           cp -R dist/. mirror/
           cd mirror
-          git config user.name "agent-kit release"
+          git config user.name "canonspec-kit release"
           git config user.email "noreply@users.noreply.github.com"
           git add -A
-          version="v${SOURCE_TAG#agent-kit-v}"
+          version="v${SOURCE_TAG#canonspec-kit-v}"
           git commit --allow-empty -m "Release ${version} (from ${GITHUB_REPOSITORY}@${GITHUB_SHA})"
           git tag "$version"
           git push origin HEAD "$version"

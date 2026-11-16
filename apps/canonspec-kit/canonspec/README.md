@@ -1,4 +1,4 @@
-# Canonspec Agent
+# Canonspec Kit
 
 Powered by [superpowers](https://github.com/obra/superpowers) by Jesse Vincent.
 
@@ -46,9 +46,9 @@ Which superpowers version this is based on, and how to pull a newer one, is in [
 
 ## Releasing (maintainers)
 
-Pushing a tag `agent-kit-v<version>` to the Canonspec monorepo runs `.github/workflows/agent-kit-release.yml`. It runs the kit tests, builds `dist/` with `canonspec/release/build-dist.mjs`, and pushes it as a commit and a `v<version>` tag to the distribution repo. It needs:
+Pushing a tag `canonspec-kit-v<version>` to the Canonspec monorepo runs `.github/workflows/canonspec-kit-release.yml`. It runs the kit tests, builds `dist/` with `canonspec/release/build-dist.mjs`, and pushes it as a commit and a `v<version>` tag to the distribution repo. It needs:
 
-- repository variable `AGENT_KIT_DIST_REPO`: the distribution repo as `owner/name`;
-- repository secret `AGENT_KIT_DIST_DEPLOY_KEY`: private half of a deploy key with write access to that repo.
+- repository variable `CANONSPEC_KIT_DIST_REPO`: the distribution repo as `owner/name`;
+- repository secret `CANONSPEC_KIT_DIST_DEPLOY_KEY`: private half of a deploy key with write access to that repo.
 
 If either is missing the workflow fails with a message and pushes nothing.

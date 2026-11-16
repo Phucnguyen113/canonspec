@@ -9,7 +9,7 @@ import { buildDist } from '../../../release/build-dist.mjs';
 export const BASE_COMMIT = 'eb65775';
 export const ARMS = ['base', 'iter'];
 
-// kitRoot: apps/agent-kit of this worktree. Returns the dist directory of the arm.
+// kitRoot: apps/canonspec-kit of this worktree. Returns the dist directory of the arm.
 export async function buildArm(arm, kitRoot, scratch) {
   let src = kitRoot;
   if (arm === 'base') {

@@ -42,7 +42,7 @@ superpowers không hề biết những tài liệu đó tồn tại. Một tính
 
 ### Canonspec là nơi cả hai bên cùng dùng một bản spec
 
-Nhóm viết spec ghim từng mục spec vào đúng phần thiết kế nó mô tả, viết bằng các ngôn ngữ của project (tiếng Anh, tiếng Việt, tiếng Nhật và nhiều ngôn ngữ khác), và duyệt theo từng màn. Khách hàng mở chính bản spec đó dưới dạng file HTML và bấm vào để xem. Agent kit gắn Canonspec vào từng bước trong quy trình superpowers: agent đọc spec đã duyệt trước khi lên kế hoạch, dừng lại khi một thay đổi sẽ trái với spec, và kiểm tra branch so với spec trước khi bạn merge.
+Nhóm viết spec ghim từng mục spec vào đúng phần thiết kế nó mô tả, viết bằng các ngôn ngữ của project (tiếng Anh, tiếng Việt, tiếng Nhật và nhiều ngôn ngữ khác), và duyệt theo từng màn. Khách hàng mở chính bản spec đó dưới dạng file HTML và bấm vào để xem. Canonspec Kit gắn Canonspec vào từng bước trong quy trình superpowers: agent đọc spec đã duyệt trước khi lên kế hoạch, dừng lại khi một thay đổi sẽ trái với spec, và kiểm tra branch so với spec trước khi bạn merge.
 
 | Người đọc | Nhận được gì |
 |---|---|
@@ -113,17 +113,17 @@ flowchart LR
 
 Cần macOS, Linux hoặc Windows x64, [Node.js](https://nodejs.org) 22.12 trở lên, và Claude Code, Codex CLI hoặc OpenCode. Windows ARM64 chỉ dùng được cài đặt cho nhóm. Server của nhóm (`canonspec serve`) chỉ chạy trên Linux.
 
-**1. Cài agent kit**, mỗi máy một lần. Trình cài đặt cho biết sẽ cài gì và hỏi trước khi cài vào từng agent nó tìm thấy.
+**1. Cài canonspec-kit**, mỗi máy một lần. Trình cài đặt cho biết sẽ cài gì và hỏi trước khi cài vào từng agent nó tìm thấy.
 
 ```bash
-npx github:Phucnguyen113/canonspec-agent
+npx github:Phucnguyen113/canonspec-kit
 ```
 
 **Máy Windows chưa có Node?** Cài bản LTS từ [nodejs.org](https://nodejs.org) rồi chạy lệnh trên. Hoặc nếu dùng Claude Code, cài kit ngay trong app:
 
 ```text
-/plugin marketplace add Phucnguyen113/canonspec-agent
-/plugin install canonspec-agent@canonspec-agent
+/plugin marketplace add Phucnguyen113/canonspec-kit
+/plugin install canonspec-kit@canonspec-kit
 ```
 
 Khi đó bước setup (bước 2) sẽ tự cài Node 22 cho user Windows của bạn, không cần quyền administrator.
@@ -148,7 +148,7 @@ Không muốn dùng agent? Chạy `npx canonspec init` để cài và khởi đ�
 
 ## Với agent lập trình
 
-Agent kit là superpowers cộng thêm các skill của Canonspec. Quy trình vẫn như cũ, chỉ là giờ bước nào cũng nhìn vào màn hình. Các skill này bật trong repo có file `.canonspec.json` (bước setup sẽ tạo file này). Ở những repo khác, kit hoạt động y như superpowers.
+Canonspec Kit là superpowers cộng thêm các skill của Canonspec. Quy trình vẫn như cũ, chỉ là giờ bước nào cũng nhìn vào màn hình. Các skill này bật trong repo có file `.canonspec.json` (bước setup sẽ tạo file này). Ở những repo khác, kit hoạt động y như superpowers.
 
 | Bước trong superpowers | Agent làm thêm gì |
 |---|---|
@@ -207,7 +207,7 @@ Thay thiết kế thì các mục spec vẫn giữ vị trí ghim, và tool báo
 | `spec-audit` | Kiểm tra các màn mà một branch đã xong có đụng tới, so với spec của chúng |
 | `spec-driver` | Gọi tool MCP thay cho các skill khác |
 
-Kit thay thế superpowers vì tên skill trùng nhau, nên hãy gỡ một bên trước khi dùng bên kia. Tuỳ chọn của trình cài đặt: [`apps/agent-kit/canonspec/README.md`](apps/agent-kit/canonspec/README.md) (tiếng Anh).
+Kit thay thế superpowers vì tên skill trùng nhau, nên hãy gỡ một bên trước khi dùng bên kia. Tuỳ chọn của trình cài đặt: [`apps/canonspec-kit/canonspec/README.md`](apps/canonspec-kit/canonspec/README.md) (tiếng Anh).
 
 ## Trong web app
 
@@ -301,7 +301,7 @@ Người không chuyên kỹ thuật nên đọc [`docs/huong-dan-cai-dat.md`](d
 |---|---|
 | [`apps/web`](apps/web) | App Next.js: biên soạn, duyệt, viewer, xuất file, MCP endpoint ở `/api/mcp` |
 | [`apps/cli`](apps/cli) | Package npm `canonspec`: chế độ chạy trên máy và server cho nhóm |
-| [`apps/agent-kit`](apps/agent-kit) | Agent kit, phát hành ở [canonspec-agent](https://github.com/Phucnguyen113/canonspec-agent) |
+| [`apps/canonspec-kit`](apps/canonspec-kit) | Agent kit, phát hành ở [canonspec-kit](https://github.com/Phucnguyen113/canonspec-kit) |
 | [`apps/renderer`](apps/renderer) | Container Chromium cách ly để render thiết kế HTML |
 | [`apps/figma-plugin`](apps/figma-plugin) | Figma plugin |
 | [`packages/shared`](packages/shared) | Hợp đồng `SpecBundle` và logic spec thuần, có test |
@@ -340,14 +340,14 @@ Tiếng Anh:
 | Tag | Phát hành | Cần |
 |---|---|---|
 | `cli-v<version>` | Package npm `canonspec` và image renderer `ghcr.io/phucnguyen113/canonspec-renderer:<version>` | `version` trong `apps/cli/package.json` trùng với tag, và secret `NPM_TOKEN` |
-| `agent-kit-v<version>` | Agent kit, push sang repo phân phối kèm tag `v<version>` | Variable `AGENT_KIT_DIST_REPO` và secret `AGENT_KIT_DIST_DEPLOY_KEY` |
+| `canonspec-kit-v<version>` | Agent kit, push sang repo phân phối kèm tag `v<version>` | Variable `CANONSPEC_KIT_DIST_REPO` và secret `CANONSPEC_KIT_DIST_DEPLOY_KEY` |
 
-`cliVersion` trong `apps/agent-kit/canonspec/kit.config.json` là phiên bản CLI cũ nhất mà skill setup của kit chấp nhận, nên phải phát hành CLI trước khi phát hành kit có `cliVersion` mới. Từng bước: [CLI](apps/cli/README.md#releasing-maintainers), [agent kit](apps/agent-kit/canonspec/README.md#releasing-maintainers).
+`cliVersion` trong `apps/canonspec-kit/canonspec/kit.config.json` là phiên bản CLI cũ nhất mà skill setup của kit chấp nhận, nên phải phát hành CLI trước khi phát hành kit có `cliVersion` mới. Từng bước: [CLI](apps/cli/README.md#releasing-maintainers), [canonspec-kit](apps/canonspec-kit/canonspec/README.md#releasing-maintainers).
 
 </details>
 
 ## Ghi công và giấy phép
 
-Agent kit xây dựng trên [superpowers](https://github.com/obra/superpowers) của Jesse Vincent, theo giấy phép MIT được giữ nguyên ở [`apps/agent-kit/LICENSE`](apps/agent-kit/LICENSE).
+Canonspec Kit xây dựng trên [superpowers](https://github.com/obra/superpowers) của Jesse Vincent, theo giấy phép MIT được giữ nguyên ở [`apps/canonspec-kit/LICENSE`](apps/canonspec-kit/LICENSE).
 
 Canonspec phát hành theo [giấy phép MIT](LICENSE).

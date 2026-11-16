@@ -11,16 +11,16 @@ test('upstream LICENSE keeps Jesse Vincent copyright', () => {
 
 test('package.json is the private workspace package', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert.equal(pkg.name, '@canonspec/agent-kit');
+  assert.equal(pkg.name, '@canonspec/canonspec-kit');
   assert.equal(pkg.private, true);
 });
 
 test('kit.config.json declares name and upstream', () => {
   const cfg = JSON.parse(read('canonspec/kit.config.json'));
   assert.deepEqual(cfg, {
-    name: 'canonspec-agent',
-    displayName: 'Canonspec Agent',
-    distRepo: 'https://github.com/Phucnguyen113/canonspec-agent',
+    name: 'canonspec-kit',
+    displayName: 'Canonspec Kit',
+    distRepo: 'https://github.com/Phucnguyen113/canonspec-kit',
     upstream: { repo: 'https://github.com/obra/superpowers', tag: 'v7.0.2' },
     cliVersion: '0.2.0',
   });

@@ -28,7 +28,7 @@ const OLD_NAME_PATTERNS = [
 // History that is not rewritten, and this file (which names the old names on purpose).
 const ALLOWLIST = [
   /^docs\/superpowers\/(specs|plans|verification)\//,
-  /^apps\/agent-kit\/[^/]+\/evals\/experiments\/.*\.jsonl$/,
+  /^apps\/canonspec-kit\/[^/]+\/evals\/experiments\/.*\.jsonl$/,
   /(^|\/)verdicts\.jsonl$/,
   /(^|\/)TRIAL\.md$/,
   /^apps\/cli\/tests\/repo-product-name\.test\.mjs$/,

@@ -42,10 +42,10 @@ Project scope warns when the current directory has no `.git`.
 ## Uninstall
 
 - Claude Code: `claude plugin uninstall <name>@<name>` and `claude plugin marketplace remove <name>`
-  (for the default name: `claude plugin uninstall canonspec-agent@canonspec-agent`,
-  `claude plugin marketplace remove canonspec-agent`).
+  (for the default name: `claude plugin uninstall canonspec-kit@canonspec-kit`,
+  `claude plugin marketplace remove canonspec-kit`).
 - Codex: `codex plugin remove <name>@<name>` and `codex plugin marketplace remove <name>`
-  (`codex plugin remove canonspec-agent@canonspec-agent`, `codex plugin marketplace remove canonspec-agent`).
+  (`codex plugin remove canonspec-kit@canonspec-kit`, `codex plugin marketplace remove canonspec-kit`).
 - OpenCode: remove the `<name>@git+<repo>.git` entry from the `plugin` list of the config file you edited.
 
 Upstream removal hints printed on a conflict (never run automatically):

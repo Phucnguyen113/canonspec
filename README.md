@@ -42,7 +42,7 @@ superpowers has no idea those documents exist. A feature can be well planned and
 
 ### Canonspec gives the spec a home both sides use
 
-The team pins each spec item to the part of the design it describes, writes it in the project's languages (English, Vietnamese, Japanese and more), and approves it screen by screen. The client opens the same spec as an HTML file and clicks through it. The agent kit adds Canonspec to each step of the superpowers process, so the agent reads the approved spec before it plans, stops when a change would contradict it, and checks the branch against it before you merge.
+The team pins each spec item to the part of the design it describes, writes it in the project's languages (English, Vietnamese, Japanese and more), and approves it screen by screen. The client opens the same spec as an HTML file and clicks through it. The canonspec-kit adds Canonspec to each step of the superpowers process, so the agent reads the approved spec before it plans, stops when a change would contradict it, and checks the branch against it before you merge.
 
 | Reader | What they get |
 |---|---|
@@ -113,17 +113,17 @@ flowchart LR
 
 You need macOS, Linux or Windows x64, [Node.js](https://nodejs.org) 22.12 or newer, and Claude Code, Codex CLI or OpenCode. On Windows ARM64, only team setup works. The team server (`canonspec serve`) runs on Linux only.
 
-**1. Install the agent kit** once per computer. It shows what it will install and asks before touching each agent it finds.
+**1. Install the canonspec-kit** once per computer. It shows what it will install and asks before touching each agent it finds.
 
 ```bash
-npx github:Phucnguyen113/canonspec-agent
+npx github:Phucnguyen113/canonspec-kit
 ```
 
 **No Node on Windows yet?** Install the LTS version from [nodejs.org](https://nodejs.org) and run the command above. Or, in Claude Code, install the kit from inside the app:
 
 ```text
-/plugin marketplace add Phucnguyen113/canonspec-agent
-/plugin install canonspec-agent@canonspec-agent
+/plugin marketplace add Phucnguyen113/canonspec-kit
+/plugin install canonspec-kit@canonspec-kit
 ```
 
 The setup in step 2 then installs Node 22 for your Windows user, with no administrator rights.
@@ -148,7 +148,7 @@ Prefer to skip the agent? `npx canonspec init` installs and starts it directly. 
 
 ## For your coding agent
 
-The agent kit is superpowers with Canonspec skills added. You keep the same process, and each step now looks at the screens. The skills switch on in a repo that has a `.canonspec.json` file, which the setup writes. Anywhere else the kit behaves exactly like superpowers.
+The canonspec-kit is superpowers with Canonspec skills added. You keep the same process, and each step now looks at the screens. The skills switch on in a repo that has a `.canonspec.json` file, which the setup writes. Anywhere else the kit behaves exactly like superpowers.
 
 | Step in superpowers | What the agent now does |
 |---|---|
@@ -207,7 +207,7 @@ Replacing a design keeps its spec items pinned and reports any that moved or nee
 | `spec-audit` | Checks the screens a finished branch touched against their spec |
 | `spec-driver` | Calls the MCP tools for the other skills |
 
-The kit replaces superpowers, since the skill names are the same, so uninstall one before using the other. Installer options: [`apps/agent-kit/canonspec/README.md`](apps/agent-kit/canonspec/README.md).
+The kit replaces superpowers, since the skill names are the same, so uninstall one before using the other. Installer options: [`apps/canonspec-kit/canonspec/README.md`](apps/canonspec-kit/canonspec/README.md).
 
 ## In the web app
 
@@ -301,7 +301,7 @@ Full setup, including Figma and known dependency issues: [`docs/getting-started.
 |---|---|
 | [`apps/web`](apps/web) | Next.js app: authoring, review, viewer, export, MCP endpoint at `/api/mcp` |
 | [`apps/cli`](apps/cli) | The `canonspec` npm package: local mode and team server |
-| [`apps/agent-kit`](apps/agent-kit) | The agent kit, released to [canonspec-agent](https://github.com/Phucnguyen113/canonspec-agent) |
+| [`apps/canonspec-kit`](apps/canonspec-kit) | The canonspec-kit, released to [canonspec-kit](https://github.com/Phucnguyen113/canonspec-kit) |
 | [`apps/renderer`](apps/renderer) | Isolated Chromium container that renders HTML designs |
 | [`apps/figma-plugin`](apps/figma-plugin) | Figma plugin |
 | [`packages/shared`](packages/shared) | The `SpecBundle` contract and pure spec logic, with tests |
@@ -331,14 +331,14 @@ In Vietnamese: [project overview](docs/tong-quan-du-an.md), [install guide for n
 | Tag | Releases | Needs |
 |---|---|---|
 | `cli-v<version>` | The `canonspec` npm package and the renderer image `ghcr.io/phucnguyen113/canonspec-renderer:<version>` | `version` in `apps/cli/package.json` equal to the tag, and the `NPM_TOKEN` secret |
-| `agent-kit-v<version>` | The agent kit, pushed to the distribution repo with a `v<version>` tag | The `AGENT_KIT_DIST_REPO` variable and the `AGENT_KIT_DIST_DEPLOY_KEY` secret |
+| `canonspec-kit-v<version>` | The canonspec-kit, pushed to the distribution repo with a `v<version>` tag | The `CANONSPEC_KIT_DIST_REPO` variable and the `CANONSPEC_KIT_DIST_DEPLOY_KEY` secret |
 
-`cliVersion` in `apps/agent-kit/canonspec/kit.config.json` is the oldest CLI the kit's setup accepts, so release the CLI before a kit that raises it. Step by step: [CLI](apps/cli/README.md#releasing-maintainers), [agent kit](apps/agent-kit/canonspec/README.md#releasing-maintainers).
+`cliVersion` in `apps/canonspec-kit/canonspec/kit.config.json` is the oldest CLI the kit's setup accepts, so release the CLI before a kit that raises it. Step by step: [CLI](apps/cli/README.md#releasing-maintainers), [canonspec-kit](apps/canonspec-kit/canonspec/README.md#releasing-maintainers).
 
 </details>
 
 ## Credits and license
 
-The agent kit is built on [superpowers](https://github.com/obra/superpowers) by Jesse Vincent, under the MIT license kept in [`apps/agent-kit/LICENSE`](apps/agent-kit/LICENSE).
+The canonspec-kit is built on [superpowers](https://github.com/obra/superpowers) by Jesse Vincent, under the MIT license kept in [`apps/canonspec-kit/LICENSE`](apps/canonspec-kit/LICENSE).
 
 Canonspec is released under the [MIT license](LICENSE).

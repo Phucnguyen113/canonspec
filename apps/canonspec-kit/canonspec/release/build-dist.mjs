@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds the renamed Canonspec Agent distribution from the pristine upstream copy.
+// Builds the renamed Canonspec Kit distribution from the pristine upstream copy.
 import { cp, mkdir, readFile, writeFile, readdir, stat, rm } from 'node:fs/promises';
 import { join, relative, extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';

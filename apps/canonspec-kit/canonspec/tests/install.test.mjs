@@ -15,13 +15,13 @@ import {
   main,
 } from '../bin/install.mjs';
 
-const tmp = () => mkdtempSync(join(tmpdir(), 'agent-kit-install-'));
+const tmp = () => mkdtempSync(join(tmpdir(), 'canonspec-kit-install-'));
 const config = JSON.parse(
   readFileSync(new URL('../kit.config.json', import.meta.url), 'utf8'),
 );
 const installBin = fileURLToPath(new URL('../bin/install.mjs', import.meta.url));
 const repoUrl = 'https://example.com/x';
-const name = 'canonspec-agent';
+const name = 'canonspec-kit';
 
 test('detectHarnesses finds only the executables on the given PATH', () => {
   const dir = tmp();

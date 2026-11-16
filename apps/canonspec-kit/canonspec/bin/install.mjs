@@ -190,7 +190,7 @@ export async function main(argv, env = process.env, deps = {}) {
   });
 
   // Up-front notice.
-  log(`Canonspec agent kit "${config.name}" (scope: ${opts.scope}) would be installed into:`);
+  log(`Canonspec Kit "${config.name}" (scope: ${opts.scope}) would be installed into:`);
   for (const h of targets) {
     const steps = plan.filter((s) => s.harness === h);
     log(`  ${h}:`);

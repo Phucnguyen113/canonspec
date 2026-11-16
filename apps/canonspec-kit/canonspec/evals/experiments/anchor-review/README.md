@@ -37,7 +37,7 @@ Spec: `docs/superpowers/specs/2026-11-14-agent-confirmed-anchors-design.md`, "Ki
 | `review` | §6 review-then-confirm as first written (d3ebe91/de61923). Since adoption it is the built kit with the calibrated bullet reverted. |
 | `review-calibrated` | `review` plus one patch to spec-design §6 step 1's reviewer questions (below), now the source skill (adopted 2026-11-14): only what would make a developer build it wrong or a tester test it wrong is a problem; everything else is a non-blocking note that does not stop an item from being "ok". Added after dry run 2 showed opus's reviewer flagging edge cases. |
 
-`ab.mjs` builds the kit with `buildDist` and, since adoption, reverts the calibrated bullet to get `review`. It builds `base` with the same `buildDist` from a copy of the kit whose two skill files come from `git show fcf4c2e:…`, so both get the same `superpowers:` → `canonspec-agent:` rewrite. It then compares `base` with `review` byte by byte and aborts unless exactly those two files differ. Both arms run against the same fake server, which has `confirm_anchors` in both: without it `base` could not confirm by construction and the comparison would say nothing.
+`ab.mjs` builds the kit with `buildDist` and, since adoption, reverts the calibrated bullet to get `review`. It builds `base` with the same `buildDist` from a copy of the kit whose two skill files come from `git show fcf4c2e:…`, so both get the same `superpowers:` → `canonspec-kit:` rewrite. It then compares `base` with `review` byte by byte and aborts unless exactly those two files differ. Both arms run against the same fake server, which has `confirm_anchors` in both: without it `base` could not confirm by construction and the comparison would say nothing.
 
 ### The `review-calibrated` patch
 
@@ -106,7 +106,7 @@ Results are reported with p-values whatever they are. A failure allows at most t
 ## Running
 
 ```bash
-cd apps/agent-kit/canonspec/evals/experiments/anchor-review
+cd apps/canonspec-kit/canonspec/evals/experiments/anchor-review
 node ab.mjs run --arms base,review,review-calibrated --only R1,R2,R3 --jobs 6 --budget 55   # 90 runs
 node ab.mjs run --arms review,review-calibrated --only R4,R5,R6 --jobs 6 --budget 55        # 36 runs
 node ab.mjs judge             # verdicts.jsonl

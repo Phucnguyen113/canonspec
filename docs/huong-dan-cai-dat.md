@@ -3,7 +3,7 @@
 > **Có cách nhanh hơn, không cần Docker hay database.** Nếu bạn dùng macOS hoặc Linux, đã có
 > Node.js 22.12 trở lên và một agent lập trình (Claude Code, Codex CLI hoặc OpenCode):
 >
-> 1. Cài agent kit một lần cho máy: `npx github:Phucnguyen113/canonspec-agent`
+> 1. Cài canonspec-kit một lần cho máy: `npx github:Phucnguyen113/canonspec-kit`
 > 2. Mở thư mục dự án trong agent và nhờ: "Set up Canonspec for this repo." Agent sẽ chạy skill
 >    `canonspec-setup`.
 > 3. Khi agent hỏi "this machine only, or your team's server?", trả lời **this machine only** (chỉ

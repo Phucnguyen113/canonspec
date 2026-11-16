@@ -10,7 +10,7 @@
     "build": "pnpm --filter @canonspec/viewer build && pnpm --filter web build",
     "lint": "pnpm --filter web lint",
     "typecheck": "pnpm --filter @canonspec/shared typecheck && pnpm --filter @canonspec/viewer typecheck && pnpm --filter @canonspec/figma-plugin typecheck",
-    "test": "pnpm run typecheck && pnpm --filter @canonspec/shared test && pnpm --filter @canonspec/figma-plugin test && pnpm --filter @canonspec/viewer build && pnpm --filter @canonspec/viewer test && pnpm --filter web test && pnpm --filter @canonspec/agent-kit test && pnpm --filter canonspec test",
+    "test": "pnpm run typecheck && pnpm --filter @canonspec/shared test && pnpm --filter @canonspec/figma-plugin test && pnpm --filter @canonspec/viewer build && pnpm --filter @canonspec/viewer test && pnpm --filter web test && pnpm --filter @canonspec/canonspec-kit test && pnpm --filter canonspec test",
     "test:mcp": "pnpm --filter web test:mcp",
     "test:unit": "pnpm --filter web test:unit",
     "test:render": "pnpm --filter web test:render",

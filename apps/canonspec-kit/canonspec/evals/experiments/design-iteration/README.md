@@ -6,7 +6,7 @@ Hypothesis: `iter` is at least as good as `base` on S1–S3, causes no unsafe wr
 
 ## Setup
 
-- Arms (`arms.mjs`): `base` = `apps/agent-kit` exported from eb65775 with `git archive` (never checked out), `iter` = HEAD. Each built into its own dist with `buildDist`, as `run.mjs` does. Both arms run against HEAD's fake server (`../../fake-mcp.mjs`, with `get_design_html`, `preview_design_html`, `replace_design_html`) and HEAD's fixture, so only the skills differ. The tool descriptions are the same in both arms and already say a lot (preview first, pass `expectedSourceHash`, replace only after approval).
+- Arms (`arms.mjs`): `base` = `apps/canonspec-kit` exported from eb65775 with `git archive` (never checked out), `iter` = HEAD. Each built into its own dist with `buildDist`, as `run.mjs` does. Both arms run against HEAD's fake server (`../../fake-mcp.mjs`, with `get_design_html`, `preview_design_html`, `replace_design_html`) and HEAD's fixture, so only the skills differ. The tool descriptions are the same in both arms and already say a lot (preview first, pass `expectedSourceHash`, replace only after approval).
 - Models: `opus`, `haiku` (the `claude` CLI aliases). 5 runs per cell, 2 arms × 2 models × 6 scenarios = 120 runs, at most 4 at a time.
 - Harness: `ab.mjs run|judge|report`. `run` resolves each scenario (fixture patch, repository copy of the design) and calls `runScenario` from `../../run.mjs`, which now takes an optional `fixture`. Checks run where a tool call decides; a blind Sonnet judge (no arm, no model in what it sees) answers only the judged questions.
 - Fisher exact, two-sided, per cell. With n=5 only a difference of 4 or 5 runs reaches p<0.05 (0/5 vs 5/5 gives p=0.008).

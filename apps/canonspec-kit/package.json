@@ -1,5 +1,5 @@
 {
-  "name": "@canonspec/agent-kit",
+  "name": "@canonspec/canonspec-kit",
   "private": true,
   "version": "7.0.2",
   "description": "Superpowers skills and runtime bootstrap for coding agents",

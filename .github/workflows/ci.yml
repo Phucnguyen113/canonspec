@@ -1,6 +1,6 @@
 name: CI
 
-# Only packages/shared, packages/viewer, apps/agent-kit and apps/cli are covered. apps/web is deliberately
+# Only packages/shared, packages/viewer, apps/canonspec-kit and apps/cli are covered. apps/web is deliberately
 # out of scope: its unit tests talk to a real Postgres and its e2e suite drives a
 # browser, so putting it here would mean standing up a service container for a
 # check that is not the one this workflow exists to provide.
@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   packages:
-    name: typecheck + test (shared, viewer, agent-kit)
+    name: typecheck + test (shared, viewer, canonspec-kit)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -52,9 +52,9 @@ jobs:
       - run: pnpm --filter @canonspec/viewer build
       - run: pnpm --filter @canonspec/viewer test
 
-      # Zero-dependency node:test suite for the agent kit (config writer, installer,
+      # Zero-dependency node:test suite for the canonspec-kit (config writer, installer,
       # release build, skill checks). Evals are manual and not run here.
-      - run: pnpm --filter @canonspec/agent-kit test
+      - run: pnpm --filter @canonspec/canonspec-kit test
 
   # Separate job, not more steps in `packages`: the CLI tests start a real embedded
   # Postgres, which makes them slower than the 10-minute budget of the job above.
@@ -134,7 +134,7 @@ jobs:
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'localappdata'
           $env:APPDATA = Join-Path $env:RUNNER_TEMP 'appdata'
           New-Item -ItemType Directory -Force -Path $env:LOCALAPPDATA, $env:APPDATA | Out-Null
-          $script = Join-Path $env:GITHUB_WORKSPACE 'apps/agent-kit/skills/canonspec-setup/scripts/install-node.ps1'
+          $script = Join-Path $env:GITHUB_WORKSPACE 'apps/canonspec-kit/skills/canonspec-setup/scripts/install-node.ps1'
 
           $line = powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script
           if ($LASTEXITCODE -ne 0) { throw 'first run failed' }

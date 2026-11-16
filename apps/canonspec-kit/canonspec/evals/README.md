@@ -2,7 +2,7 @@
 
 These evals check what an agent actually does with the kit. Each scenario runs Claude Code headless with the built plugin (`dist/`, plugin name from `kit.config.json`) against a fake Canonspec MCP server, then checks the server's call log and the agent's transcript.
 
-They are **not** part of `pnpm --filter @canonspec/agent-kit test`, because they cost model tokens and need a logged-in `claude` CLI. The only test that runs in `pnpm test` is the fake server's smoke test (`canonspec/tests/fake-mcp.test.mjs`).
+They are **not** part of `pnpm --filter @canonspec/canonspec-kit test`, because they cost model tokens and need a logged-in `claude` CLI. The only test that runs in `pnpm test` is the fake server's smoke test (`canonspec/tests/fake-mcp.test.mjs`).
 
 ## Files
 
@@ -16,7 +16,7 @@ They are **not** part of `pnpm --filter @canonspec/agent-kit test`, because they
 ## Running
 
 ```bash
-cd apps/agent-kit
+cd apps/canonspec-kit
 node canonspec/evals/run.mjs all                    # every scenario, model sonnet
 node canonspec/evals/run.mjs 4-draft-drift-option-1 # one scenario
 node canonspec/evals/run.mjs 3-approved-drift --keep-dist   # skip the rebuild (for parallel runs)
@@ -29,7 +29,7 @@ Each run keeps its directory, which is printed with the result: `repo/`, `mcp-ca
 
 Everything is set per invocation. No user-level config (`~/.claude*`) is changed.
 
-- `--plugin-dir dist` loads the built plugin as `canonspec-agent@inline`.
+- `--plugin-dir dist` loads the built plugin as `canonspec-kit@inline`.
 - `--setting-sources project,local` skips user settings, so user hooks, user plugins and user skills stay out. `--settings` also disables the upstream `superpowers@…` plugin ids explicitly. The throwaway repo has no project or local settings.
 - `--strict-mcp-config --mcp-config <file>` makes the fake server the only MCP server. The file is what the installer writes for Claude (`spec-tool`, `Authorization: Bearer ${SPEC_TOOL_KEY:-}`). `SPEC_TOOL_KEY` is set only in the child's environment, and the fake checks it, so the run also confirms that the CLI expands `${VAR:-}` in headers.
 - The child runs without the parent session's `CLAUDE*` variables.
@@ -39,8 +39,8 @@ Everything is set per invocation. No user-level config (`~/.claude*`) is changed
 Every summary has an `isolated` check, which fails the scenario if the init event lists any `superpowers@…` plugin.
 
 Checked from the saved `turn-1.jsonl` init events of all 8 runs:
-- Plugins: only `canonspec-agent@inline` plus Claude Code's built-in `cc-plugin-*` plugins.
-- Skills: 40 in each run. They are the 21 `canonspec-agent:*` skills plus Claude Code's bundled ones (`deep-research`, `design`, `dataviz`, `code-review`, `simplify`, `loop`, `schedule`, `claude-api`, `run`, `plugin-authoring` and others). There are no user skills from `~/.claude/skills` (`gitnexus-*`, `humanizer`, `orca-*`, …) and no `superpowers:*` skills.
+- Plugins: only `canonspec-kit@inline` plus Claude Code's built-in `cc-plugin-*` plugins.
+- Skills: 40 in each run. They are the 21 `canonspec-kit:*` skills plus Claude Code's bundled ones (`deep-research`, `design`, `dataviz`, `code-review`, `simplify`, `loop`, `schedule`, `claude-api`, `run`, `plugin-authoring` and others). There are no user skills from `~/.claude/skills` (`gitnexus-*`, `humanizer`, `orca-*`, …) and no `superpowers:*` skills.
 
 ## Check semantics
 
