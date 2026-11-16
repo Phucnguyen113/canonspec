@@ -47,7 +47,7 @@ describe('manifest', () => {
   it('rejects formatVersion 3 naming versions 1 and 2', () => {
     expect(() => parseManifest(JSON.stringify({ ...validV2, formatVersion: 3 }))).toThrow(
       new BackupError(
-        'Unsupported backup formatVersion 3: this tool supports versions 1 and 2. Use a matching Screen-Spec release to import it.',
+        'Unsupported backup formatVersion 3: this tool supports versions 1 and 2. Use a matching Canonspec release to import it.',
       ),
     );
   });

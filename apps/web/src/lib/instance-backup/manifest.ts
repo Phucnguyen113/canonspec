@@ -61,20 +61,20 @@ export function parseManifest(json: string): Manifest {
   try {
     raw = JSON.parse(json);
   } catch {
-    throw new BackupError('manifest.json is not valid JSON: this is not a Screen-Spec backup archive.');
+    throw new BackupError('manifest.json is not valid JSON: this is not a Canonspec backup archive.');
   }
   if (
     typeof raw === 'object' && raw !== null && 'formatVersion' in raw &&
     !SUPPORTED_FORMAT_VERSIONS.includes(raw.formatVersion as number)
   ) {
     throw new BackupError(
-      `Unsupported backup formatVersion ${String(raw.formatVersion)}: this tool supports versions ${SUPPORTED_FORMAT_VERSIONS.join(' and ')}. Use a matching Screen-Spec release to import it.`,
+      `Unsupported backup formatVersion ${String(raw.formatVersion)}: this tool supports versions ${SUPPORTED_FORMAT_VERSIONS.join(' and ')}. Use a matching Canonspec release to import it.`,
     );
   }
   const parsed = manifestSchema.safeParse(raw);
   if (!parsed.success) {
     throw new BackupError(
-      `manifest.json is not a valid Screen-Spec backup manifest (${parsed.error.issues.map((i) => `${i.path.join('.') || '<root>'}: ${i.message}`).join('; ')}).`,
+      `manifest.json is not a valid Canonspec backup manifest (${parsed.error.issues.map((i) => `${i.path.join('.') || '<root>'}: ${i.message}`).join('; ')}).`,
     );
   }
   return parsed.data;

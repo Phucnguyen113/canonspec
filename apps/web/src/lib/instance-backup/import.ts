@@ -74,7 +74,7 @@ async function readManifest(dir: string): Promise<Manifest> {
   try {
     json = await fs.readFile(path.join(dir, 'manifest.json'), 'utf8');
   } catch {
-    throw new BackupError('The archive has no manifest.json: it is not a Screen-Spec backup.');
+    throw new BackupError('The archive has no manifest.json: it is not a Canonspec backup.');
   }
   return parseManifest(json);
 }
@@ -83,7 +83,7 @@ function assertFormatAccepted(manifest: Manifest, formats: BackupFormat[]): void
   if (formats.includes(manifest.formatVersion)) return;
   if (manifest.formatVersion === 1) throw new BackupError(FORMAT_1_EXCLUDED);
   throw new BackupError(
-    `This backup is format ${manifest.formatVersion}, which this import does not read (it reads format ${formats.join(' and ')}). Use a matching Screen-Spec release to import it.`,
+    `This backup is format ${manifest.formatVersion}, which this import does not read (it reads format ${formats.join(' and ')}). Use a matching Canonspec release to import it.`,
   );
 }
 

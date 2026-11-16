@@ -7,7 +7,7 @@ import { ImageResponse } from 'next/og';
 // Lives under [locale]/ rather than app/: proxy.ts only skips paths containing a dot, and the
 // generated `/opengraph-image-<hash>` has none, so at the app root next-intl would redirect it
 // to a locale-prefixed path that does not exist.
-export const alt = 'Screen Spec';
+export const alt = 'Canonspec';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
@@ -32,8 +32,9 @@ export default function OpengraphImage() {
           <rect x="6" y="6" width="20" height="20" rx="4" fill="none" stroke="#022c22" strokeWidth="2.5" />
           <rect x="12" y="12" width="8" height="8" rx="1.5" fill="#022c22" />
         </svg>
-        <div style={{ marginTop: 48, fontSize: 96, letterSpacing: '-0.02em' }}>Screen Spec</div>
-        <div style={{ marginTop: 16, fontSize: 40, color: '#a1a1aa' }}>Interactive canonspec authoring tool</div>
+        <div style={{ marginTop: 48, fontSize: 96, letterSpacing: '-0.02em' }}>Canonspec</div>
+        {/* The first half of SITE_DESCRIPTION: the whole tagline does not fit one line at this size. */}
+        <div style={{ marginTop: 16, fontSize: 40, color: '#a1a1aa' }}>The living spec of your product, pinned to its screens</div>
       </div>
     ),
     size,

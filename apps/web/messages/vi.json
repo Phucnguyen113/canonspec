@@ -1,6 +1,6 @@
 {
   "Nav": {
-    "appName": "Screen Spec",
+    "appName": "Canonspec",
     "language": "Ngôn ngữ",
     "signIn": "Đăng nhập",
     "signOut": "Đăng xuất",
@@ -39,8 +39,8 @@
     "feature1": "Nhập thiết kế trực tiếp từ Figma",
     "feature2": "Neo đặc tả vào đúng vùng giao diện",
     "feature3": "Xuất file HTML xem offline, không cần cài gì",
-    "localTitle": "Mở Screen-spec từ máy của bạn",
-    "localBody": "Địa chỉ này không tự đăng nhập cho bạn. Hãy chạy lệnh dưới đây trong cửa sổ dòng lệnh, hoặc nhờ agent lập trình mở giao diện Screen-spec: lệnh mở một đường link đăng nhập bạn trên trình duyệt này.",
+    "localTitle": "Mở Canonspec từ máy của bạn",
+    "localBody": "Địa chỉ này không tự đăng nhập cho bạn. Hãy chạy lệnh dưới đây trong cửa sổ dòng lệnh, hoặc nhờ agent lập trình mở giao diện Canonspec: lệnh mở một đường link đăng nhập bạn trên trình duyệt này.",
     "localCommandNote": "Nếu cửa sổ dòng lệnh không tìm thấy canonspec, lệnh nằm ở ~/.canonspec/runtime/node_modules/.bin/canonspec."
   },
   "ProjectsPage": {
@@ -295,14 +295,14 @@
   },
   "FigmaPluginCard": {
     "heading": "Figma plugin",
-    "description": "Plugin Screen-spec đẩy frame từ Figma vào ứng dụng này và giữ chúng luôn cập nhật, thao tác ngay trong Figma desktop.",
+    "description": "Plugin Canonspec đẩy frame từ Figma vào ứng dụng này và giữ chúng luôn cập nhật, thao tác ngay trong Figma desktop.",
     "latest": "Phiên bản mới nhất: {version}, build lúc {date}",
     "downloadButton": "Tải plugin",
     "stepUnzip": "Giải nén file vào một thư mục bạn sẽ giữ lâu dài.",
     "stepImport": "Trong Figma desktop: Plugins → Development → Import plugin from manifest…, rồi chọn manifest.json trong thư mục vừa giải nén.",
     "stepKey": "Tạo API key ở bên dưới, rồi dán vào plugin cùng với URL của server này.",
     "updateHint": "Khi plugin báo có phiên bản mới, hãy tải lại và ghi đè các file trong cùng thư mục; Figma sẽ dùng bản mới ở lần chạy plugin tiếp theo.",
-    "localPortNote": "Plugin này gắn với Screen-spec trên máy này tại {origin}. Nếu địa chỉ đó thay đổi, hãy tải lại plugin.",
+    "localPortNote": "Plugin này gắn với Canonspec trên máy này tại {origin}. Nếu địa chỉ đó thay đổi, hãy tải lại plugin.",
     "notBuilt": "Plugin chưa được build trên server này. Hãy nhờ admin build."
   },
   "ImportPage": {

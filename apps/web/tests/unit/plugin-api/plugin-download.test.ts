@@ -27,7 +27,7 @@ async function writeDist(files: Record<string, string>) {
 }
 
 const FULL_BUILD = {
-  'manifest.json': '{"name":"Screen-spec"}',
+  'manifest.json': '{"name":"Canonspec"}',
   'code.js': 'main();',
   'ui.html': '<html></html>',
   'version.json': JSON.stringify(INFO),

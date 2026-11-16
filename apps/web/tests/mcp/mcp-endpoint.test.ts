@@ -43,6 +43,10 @@ test.afterAll(async () => {
   await client.close();
 });
 
+test('initialize names the server canonspec', async () => {
+  expect(client.getServerVersion()?.name).toBe('canonspec');
+});
+
 // ---- Negative paths: auth (raw fetch -- no conformant client emits these) -----------------
 
 async function rawPost(headers: Record<string, string>): Promise<Response> {
