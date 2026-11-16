@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, chmodSync, readFileSync, rmSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, delimiter } from 'node:path';
+import { join, delimiter, dirname } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
@@ -17,6 +17,7 @@ import {
   codexHookCommand,
   codexHookEntry,
   CODEX_HOOK_MARKER,
+  UNKNOWN,
   parseArgs,
   main,
 } from '../bin/install.mjs';
@@ -177,9 +178,9 @@ test('detectSuperpowers reads each harness', () => {
     codex: false,
     opencode: false,
   });
-  // runner failure / missing config / harness absent => false
+  // empty lists / missing config / harness absent => false
   assert.deepEqual(
-    detectSuperpowers(all3, { run: () => { throw new Error('boom'); }, opencodeConfigFile: join(dir, 'missing.json') }),
+    detectSuperpowers(all3, { run: (cmd) => (cmd === 'claude' ? '[]' : '{"installed":[]}'), opencodeConfigFile: join(dir, 'missing.json') }),
     { claude: false, codex: false, opencode: false },
   );
   assert.deepEqual(detectSuperpowers({ claude: false, codex: false, opencode: false }, { run, opencodeConfigFile: ocFile }), {
@@ -188,6 +189,53 @@ test('detectSuperpowers reads each harness', () => {
     opencode: false,
   });
   rmSync(dir, { recursive: true, force: true });
+});
+
+test('detectSuperpowers reports unknown, never false, when a listing fails', () => {
+  const dir = tmp();
+  const missing = join(dir, 'missing.json');
+  const cli = (out) => ({ run: () => out, opencodeConfigFile: missing });
+  // The command fails: non-zero exit or the 20 s timeout both make execFileSync throw.
+  const runFails = { run: () => { throw Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' }); }, opencodeConfigFile: missing };
+  assert.deepEqual(detectSuperpowers({ claude: true, codex: true }, runFails), { claude: UNKNOWN, codex: UNKNOWN, opencode: false });
+  // Output that is not JSON.
+  assert.deepEqual(detectSuperpowers({ claude: true, codex: true }, cli('Error: not logged in')), { claude: UNKNOWN, codex: UNKNOWN, opencode: false });
+  // JSON of another shape.
+  assert.deepEqual(detectSuperpowers({ claude: true, codex: true }, cli('{"plugins":[]}')), { claude: UNKNOWN, codex: UNKNOWN, opencode: false });
+  assert.deepEqual(detectSuperpowers({ claude: true }, cli('[{"name":"superpowers"}]')).claude, UNKNOWN);
+  // OpenCode config that is JSONC, malformed, or whose plugin list is not a list.
+  const oc = join(dir, 'opencode.json');
+  for (const text of [`{\n  // mine\n  "plugin": ["${SP_OPENCODE}"]\n}\n`, '{"plugin": [', '{"plugin": "superpowers"}']) {
+    writeFileSync(oc, text);
+    assert.equal(detectSuperpowers({ opencode: true }, { opencodeConfigFile: oc }).opencode, UNKNOWN, text);
+    // superpowers found in another config still counts.
+    const good = join(dir, 'good.json');
+    writeFileSync(good, JSON.stringify({ plugin: [SP_OPENCODE] }));
+    assert.equal(detectSuperpowers({ opencode: true }, { opencodeConfigFile: [good, oc] }).opencode, true, text);
+  }
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('planInstall: unknown superpowers plans no install, only a note', () => {
+  const plan = planInstall(all3, {
+    repoUrl,
+    name,
+    configHome: '/c',
+    codexHome: '/x',
+    kitDir: '/k',
+    superpowers: { claude: UNKNOWN, codex: UNKNOWN, opencode: UNKNOWN },
+  });
+  const sp = plan.filter((s) => s.kind === 'superpowers');
+  assert.deepEqual(
+    sp,
+    ['claude', 'codex', 'opencode'].map((h) => ({
+      harness: h,
+      kind: 'superpowers',
+      command: null,
+      notice: `could not check for superpowers in ${h}; install it yourself if missing`,
+    })),
+  );
+  assert.ok(!plan.some((s) => s.configEdit?.value === SP_OPENCODE));
 });
 
 test('detectOldKit returns the installed old kit ids per harness', () => {
@@ -319,8 +367,10 @@ test('CLI --dry-run prints one block per detected harness and touches nothing', 
   });
   assert.match(out, new RegExp(`claude plugin install ${name} --marketplace ${repoUrl}`));
   assert.match(out, new RegExp(`${name}@git\\+${repoUrl}\\.git`));
-  // superpowers was not detected, so the plan adds it
-  assert.match(out, /claude plugin install superpowers@anthropic-plugin-directory/);
+  // claude's listing failed (the fake exits 1): superpowers may be there, so nothing is planned for it
+  assert.doesNotMatch(out, /superpowers@anthropic-plugin-directory/);
+  assert.match(out, /could not check for superpowers in claude; install it yourself if missing/);
+  // OpenCode has no config yet, so superpowers is known to be missing and the plan adds it
   assert.ok(out.includes(SP_OPENCODE));
   assert.doesNotMatch(out, /codex/);
   // one read-only list call per harness, shared by the superpowers and old-kit checks
@@ -413,9 +463,11 @@ function fakeDeps(extra = {}, { list = {} } = {}) {
       cwd,
       hooksDir,
       platform: 'linux',
+      // Empty listings by default; null makes that harness's listing fail.
       listRun: (cmd) => {
-        if (list[cmd] !== undefined) return list[cmd];
-        throw new Error('none');
+        const out = { claude: '[]', codex: '{"installed":[]}', ...list }[cmd];
+        if (out === null || out === undefined) throw new Error('list failed');
+        return out;
       },
       exec: (cmd, args) => { execs.push([cmd, ...args]); return 0; },
       ...extra,
@@ -510,6 +562,30 @@ test('codex hook from a source checkout (no rendered parts) fails without writin
   assert.match(err.join('\n'), /addendum/);
   assert.equal(existsSync(join(f.env.CODEX_HOME, 'hooks.json')), false);
   rmSync(empty, { recursive: true, force: true });
+  f.cleanup();
+});
+
+test('a failed listing never installs a second superpowers', async () => {
+  // claude list fails, codex list prints something else; OpenCode's config is JSONC that lists superpowers.
+  const f = fakeDeps({ isTTY: false }, { list: { claude: null, codex: 'Error: not logged in' } });
+  const ocFile = join(f.env.XDG_CONFIG_HOME, 'opencode', 'opencode.json');
+  mkdirSync(dirname(ocFile), { recursive: true });
+  const jsonc = `{\n  // mine\n  "plugin": ["${SP_OPENCODE}"]\n}\n`;
+  writeFileSync(ocFile, jsonc);
+  const out = [];
+  const code = await main(['--yes', '--repo', repoUrl], f.env, { ...f.deps, log: (m) => out.push(m), error: (m) => out.push(m) });
+  assert.equal(code, 0);
+  assert.ok(!f.execs.some((c) => c.join(' ').includes('superpowers')), JSON.stringify(f.execs));
+  assert.deepEqual(f.execs, [
+    ['claude', 'plugin', 'install', name, '--marketplace', repoUrl],
+    ['codex', 'plugin', 'marketplace', 'add', repoUrl],
+    ['codex', 'plugin', 'add', `${name}@${name}`],
+  ]);
+  const text = out.join('\n');
+  for (const h of ['claude', 'codex', 'opencode']) {
+    assert.match(text, new RegExp(`could not check for superpowers in ${h}; install it yourself if missing`));
+  }
+  assert.equal(readFileSync(ocFile, 'utf8'), jsonc, 'the JSONC config is left alone');
   f.cleanup();
 });
 

@@ -26,6 +26,14 @@ import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline/promises';
 
 const HARNESSES = ['claude', 'codex', 'opencode'];
+// detectSuperpowers' answer when a harness's plugin listing failed.
+export const UNKNOWN = 'unknown';
+const cannotCheck = (h) => ({
+  harness: h,
+  kind: 'superpowers',
+  command: null,
+  notice: `could not check for superpowers in ${h}; install it yourself if missing`,
+});
 const SUPERPOWERS = 'superpowers';
 // Names this kit had while it was a fork of superpowers.
 const OLD_KITS = ['canonspec-agent', 'screen-spec-agent'];
@@ -92,6 +100,11 @@ export function superpowersInstallCommand(harness) {
   return Array.isArray(c) ? [...c] : { configEdit: { ...c.configEdit } };
 }
 
+/** The commands the installer runs, in order, when superpowersInstallCommand(harness) fails. */
+export function superpowersFallbackCommands(harness) {
+  return (SUPERPOWERS_FALLBACK[harness] ?? []).map((c) => [...c]);
+}
+
 export function planInstall(
   found,
   {
@@ -113,7 +126,8 @@ export function planInstall(
   if (want('claude')) {
     const scoped = (c) => (project ? [...c, '--scope', 'project'] : c);
     const at = project ? { cwd } : {};
-    if (!superpowers.claude) {
+    if (superpowers.claude === UNKNOWN) plan.push(cannotCheck('claude'));
+    else if (!superpowers.claude) {
       plan.push({
         harness: 'claude',
         kind: 'superpowers',
@@ -133,7 +147,8 @@ export function planInstall(
         skipped: 'Codex has no project scope; skipped (use --scope user to install globally)',
       });
     } else {
-      if (!superpowers.codex) {
+      if (superpowers.codex === UNKNOWN) plan.push(cannotCheck('codex'));
+      else if (!superpowers.codex) {
         plan.push({
           harness: 'codex',
           kind: 'superpowers',
@@ -144,12 +159,15 @@ export function planInstall(
       // The marketplace and the plugin both carry the distribution name.
       plan.push({ harness: 'codex', kind: 'kit', command: ['codex', 'plugin', 'marketplace', 'add', repoUrl] });
       plan.push({ harness: 'codex', kind: 'kit', command: ['codex', 'plugin', 'add', `${name}@${name}`] });
-      // Codex plugins cannot carry hooks: the SessionStart hook goes into the user's hooks.json.
+      // The SessionStart hook goes into the user's hooks.json. Codex can also load hooks bundled in a
+      // plugin; the kit's .codex-plugin sets "hooks": {} so that path stays off (no double injection)
+      // until the Codex trial decides between the two.
       plan.push({ harness: 'codex', kind: 'codexHook', hookEdit: { file: join(codexHome, 'hooks.json'), dir: kitDir } });
     }
   }
   if (want('opencode')) {
-    if (!superpowers.opencode) {
+    if (superpowers.opencode === UNKNOWN) plan.push(cannotCheck('opencode'));
+    else if (!superpowers.opencode) {
       plan.push({
         harness: 'opencode',
         kind: 'superpowers',
@@ -169,48 +187,66 @@ export function planInstall(
 
 const realRun = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 20000 });
 
-// Read-only: the installed plugins of each found harness, as { claude: [id], codex: [id], opencode: [entry] }.
-// Claude and Codex ids are plugin@marketplace; OpenCode entries are the config's plugin specs.
+// Read-only: the installed plugins of each found harness, as { ids: { claude: [id], codex: [id],
+// opencode: [entry] }, unknown: Set<harness> }. Claude and Codex ids are plugin@marketplace;
+// OpenCode entries are the config's plugin specs. A harness whose listing failed (the command
+// failed or timed out, its output is not the expected JSON, or an OpenCode config is not plain
+// JSON) is in `unknown`: what it lists is incomplete, so nobody may conclude something is missing.
+// A missing OpenCode config file lists nothing and is not a failure.
 // opencodeConfigFile is one path or a list of them.
 function listInstalled(found, { run = realRun, opencodeConfigFile } = {}) {
+  const ids = { claude: [], codex: [], opencode: [] };
+  const unknown = new Set();
   const list = (cmd, pick) => {
     try {
-      return pick(JSON.parse(run(cmd, ['plugin', 'list', '--json'])));
+      ids[cmd] = pick(JSON.parse(run(cmd, ['plugin', 'list', '--json'])));
     } catch {
-      return [];
+      unknown.add(cmd);
     }
   };
-  const out = { claude: [], codex: [], opencode: [] };
-  if (found.claude) out.claude = list('claude', (j) => j.map((p) => String(p.id)));
-  if (found.codex) out.codex = list('codex', (j) => (j.installed ?? []).map((p) => String(p.pluginId ?? p.name)));
+  const shapeError = () => {
+    throw new Error('unexpected plugin list shape');
+  };
+  if (found.claude) list('claude', (j) => (Array.isArray(j) ? j.map((p) => String(p?.id ?? shapeError())) : shapeError()));
+  if (found.codex) {
+    list('codex', (j) => (Array.isArray(j?.installed) ? j.installed.map((p) => String(p?.pluginId ?? p?.name ?? shapeError())) : shapeError()));
+  }
   if (found.opencode) {
     // OpenCode merges the user config and a project's opencode.json; read every one given.
     const files = [opencodeConfigFile ?? join(defaultConfigHome(), 'opencode', 'opencode.json')].flat();
     for (const file of files) {
+      if (!existsSync(file)) continue;
       try {
         const cfg = JSON.parse(readFileSync(file, 'utf8'));
-        out.opencode.push(...[...(cfg.plugin ?? []), ...(cfg.plugins ?? [])].map(String));
+        const entries = [cfg.plugin ?? [], cfg.plugins ?? []];
+        if (!entries.every(Array.isArray)) shapeError();
+        ids.opencode.push(...entries.flat().map(String));
       } catch {
-        /* missing or not plain JSON: nothing to report */
+        unknown.add('opencode'); // JSONC, malformed or unreadable
       }
     }
   }
-  return out;
+  return { ids, unknown };
 }
 
 // The plugin name of an id (name@marketplace) or an OpenCode spec (name@git+url, name@version).
 const pluginName = (id) => id.split('@')[0];
 
-/** Whether superpowers is installed in each harness (enabled or not: a disabled one is the user's choice). */
+/**
+ * Whether superpowers is installed in each harness: true (enabled or not: a disabled one is the
+ * user's choice), false, or 'unknown' when the harness's listing failed and found none.
+ */
 export function detectSuperpowers(found, deps = {}) {
-  const installed = listInstalled(found, deps);
-  return Object.fromEntries(HARNESSES.map((h) => [h, installed[h].some((id) => pluginName(id) === SUPERPOWERS)]));
+  const { ids, unknown } = listInstalled(found, deps);
+  return Object.fromEntries(
+    HARNESSES.map((h) => [h, ids[h].some((id) => pluginName(id) === SUPERPOWERS) ? true : unknown.has(h) ? UNKNOWN : false]),
+  );
 }
 
-/** Installed old forks of this kit, as "<harness>:<id>". */
+/** Installed old forks of this kit, as "<harness>:<id>". A failed listing reports none. */
 export function detectOldKit(found, deps = {}) {
-  const installed = listInstalled(found, deps);
-  return HARNESSES.flatMap((h) => installed[h].filter((id) => OLD_KITS.includes(pluginName(id))).map((id) => `${h}:${id}`));
+  const { ids } = listInstalled(found, deps);
+  return HARNESSES.flatMap((h) => ids[h].filter((id) => OLD_KITS.includes(pluginName(id))).map((id) => `${h}:${id}`));
 }
 
 const splitOldKit = (entry) => {
@@ -409,6 +445,7 @@ const yes = (answer) => ['y', 'yes'].includes(String(answer ?? '').trim().toLowe
 
 function describe(step) {
   if (step.skipped) return `skip: ${step.skipped}`;
+  if (step.notice) return `note: ${step.notice}`;
   const label = step.kind === 'superpowers' ? ' (superpowers is not installed)' : '';
   if (step.command) {
     const fallback = step.fallback ? `; if that fails: ${step.fallback.map((c) => c.join(' ')).join(' && ')}` : '';
@@ -555,6 +592,10 @@ export async function main(argv, env = process.env, deps = {}) {
     }
     log(`== ${harness}`);
     for (const step of steps) {
+      if (step.notice) {
+        log(`note: ${step.notice}`);
+        continue;
+      }
       let ok = true;
       if (step.command) {
         ok = runCommand(harness, step.command, step.cwd);

@@ -18,10 +18,10 @@ Canonspec runs in one of two ways:
 
 ## Superpowers
 
-Canonspec's grounding, drift gate and audit run from inside the superpowers skills (brainstorming, writing-plans, executing-plans and the rest), so the developer needs superpowers installed beside this kit. Check your available skills: `superpowers:brainstorming` among them → it is installed. Otherwise tell the developer that Canonspec needs superpowers, give them the install for their harness, and carry on with setup:
+Canonspec's grounding, drift gate and audit run from inside the superpowers skills (brainstorming, writing-plans, executing-plans and the rest), so the developer needs superpowers installed beside this kit. Check your available skills: `superpowers:brainstorming` among them → it is installed. Otherwise tell the developer that Canonspec needs superpowers, give them the install for their harness (the same route the kit's installer takes; they run it in a terminal), and carry on with setup:
 
-- Claude Code: `/plugin install superpowers@claude-plugins-official`, then restart.
-- Codex: run `/plugins`, search for `superpowers`, and select Install Plugin.
+- Claude Code: `claude plugin install superpowers@anthropic-plugin-directory`; if that fails (older Claude Code), `claude plugin install superpowers@claude-plugins-official`. Then restart.
+- Codex: `codex plugin add superpowers@openai-curated`; if that fails, `codex plugin marketplace add obra/superpowers` then `codex plugin add superpowers@superpowers-dev`. Then restart.
 - OpenCode: add `"superpowers@git+https://github.com/obra/superpowers.git"` to the `plugin` list in `opencode.json` (`plugins` on OpenCode 2.0.4 or later), then restart.
 
 Never uninstall, disable or edit superpowers.

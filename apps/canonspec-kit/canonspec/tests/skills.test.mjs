@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { superpowersInstallCommand, superpowersFallbackCommands } from '../bin/install.mjs';
 
 const kitRoot = new URL('../../', import.meta.url);
 const repoRoot = new URL('../../../../', import.meta.url);
@@ -498,13 +499,20 @@ test('canonspec-setup checks superpowers is installed', () => {
   const section = text.slice(text.indexOf('## Superpowers'), text.indexOf('## First question'));
   assert.ok(section.length > 0, 'canonspec-setup has no Superpowers section before the first question');
   assert.ok(section.includes('`superpowers:brainstorming`'), 'the check names a superpowers skill to look for');
-  for (const hint of [
-    '/plugin install superpowers@claude-plugins-official', // Claude Code
-    'search for `superpowers`', // Codex /plugins
-    'superpowers@git+https://github.com/obra/superpowers.git', // OpenCode
-  ]) {
-    assert.ok(section.includes(hint), `canonspec-setup is missing the install hint "${hint}"`);
+  // The same route the installer takes (canonspec/docs/harness-install.md): its command per
+  // harness, then its fallbacks. claude-plugins-official alone fails on a fresh Claude Code
+  // 2.1.325 config, so it may appear only as the fallback, after the directory.
+  for (const harness of ['claude', 'codex']) {
+    const route = [superpowersInstallCommand(harness), ...superpowersFallbackCommands(harness)].map((c) => `\`${c.join(' ')}\``);
+    let at = -1;
+    for (const command of route) {
+      const i = section.indexOf(command);
+      assert.ok(i > at, `canonspec-setup must give ${command} for ${harness}, in the installer's order`);
+      at = i;
+    }
   }
+  assert.ok(section.includes(`\`"${superpowersInstallCommand('opencode').configEdit.value}"\``), 'OpenCode entry');
+  assert.doesNotMatch(section, /\/plugin install superpowers@claude-plugins-official/);
   assert.match(section, /Never uninstall, disable or edit superpowers/);
 });
 

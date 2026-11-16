@@ -64,8 +64,16 @@ snippet instead of editing it. A git-installed plugin loads through `main` in th
 
 ### Codex SessionStart hook
 
-Codex plugins cannot carry hooks (`codex features list`: `plugin_hooks removed`, `hooks
-stable true`), so the installer:
+Codex supports two hook sources: user or project `hooks.json` files, and hooks bundled in a
+plugin (by default `hooks/hooks.json` in the plugin root, or a `hooks` entry in
+`.codex-plugin/plugin.json` instead; Codex sets `PLUGIN_ROOT` and `CLAUDE_PLUGIN_ROOT`, and
+bundled hooks go through the same trust review). The kit currently installs its hook **at
+user level**. Its `.codex-plugin/plugin.json` sets `"hooks": {}`, as superpowers' does, so
+Codex does not also run the dist's Claude-format `hooks/hooks.json` (no double injection).
+Whether to move to a plugin-bundled hook is evaluated in the Codex trial. (`codex features
+list` in 0.167.1 shows `plugin_hooks removed`, `hooks stable true`; the 0.167.1 binary also
+has plugin-hook code paths, such as "skipping plugin hook in", so `removed` most likely
+means the flag is gone, not the feature.) For the user-level hook the installer:
 
 1. copies `hooks/codex-session-start.mjs` and the rendered `hooks/addendum-<n>.md` from the
    dist to `~/.canonspec/kit/canonspec-kit/` (stable: it does not move with Codex's plugin
