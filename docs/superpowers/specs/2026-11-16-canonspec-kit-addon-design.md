@@ -213,14 +213,53 @@ subscription. Builder chuẩn bị xong toàn bộ, chạy được bằng một
   cổng C1. Cả A và A+B cùng đạt thì chọn A (ít cơ chế hơn), trừ khi A+B tốt hơn A có ý nghĩa ở L1–L3. Kết quả lệch theo
   model (đạt ở model này, thua ở model khác) thì người dùng quyết. Không đạt thì giữ fork, phân tích scenario thua,
   có thể sửa và chạy lại riêng phần đó.
-- **Chạy thử thực tế (sau bảng trên):** 1 project trong `~/php/kit-trials` với người dùng giả lập, cho fork và nhánh
-  thắng, để xem phiên dài thật.
+- **Chạy thử thực tế:** thay bằng benchmark vòng đời dự án (§8.4).
 
 ### 8.2 Codex (1 project chạy thử)
 
-Hạn mức Codex thấp, nên chỉ một project chạy thử trong `~/php/kit-trials`, nhánh add-on (hook qua `hooks.json`).
+Hạn mức Codex thấp, nên chỉ một lần chạy: project P1 của §8.4 (cả vòng đời), nhánh add-on (hook qua `hooks.json`).
 Xem: hook có chạy, addendum có trong context, grounding trước khi hỏi, drift-guard chặn, audit trước khi xong; bước
 duyệt hook lần đầu có rườm rà không. Báo cáo định tính.
+
+### 8.4 Vòng đời dự án (thêm 2026-11-16, người dùng chốt)
+
+Người dùng muốn benchmark có cả kịch bản dài như dùng thật: làm một project từ đầu, rồi sửa design, thêm feature,
+hoàn tất branch, trên môi trường mới hoàn toàn. Các lựa chọn người dùng đã chốt:
+
+- **Server:** CLI `canonspec` local cài mới vào `~/.canonspec` từ chính branch này (CLI chưa publish: cài từ tarball
+  build tại chỗ), có renderer HTML thật. Cài một lần ở đầu đợt, sau khi đã xoá dữ liệu cũ (đã xoá 2026-11-16: repo
+  trial cũ, project test trong DB dev, plugin kit cũ). Mỗi lần chạy tạo project và repo riêng.
+- **Người dùng giả:** một LLM đóng vai, persona cố định cho từng project (mục tiêu, cách quyết, giọng), trả lời theo
+  câu agent hỏi. Không biết đang ở nhánh nào. Cùng model và cùng prompt cho mọi nhánh.
+- **Quy mô:** 2 project (khác lĩnh vực) × 3 nhánh (fork, A, AB) × 2 model (opus, sonnet) × 2 lần = 24 lần chạy.
+- **Config:** dùng config Claude Code thật như các eval trước (người dùng chọn; thay cho ràng buộc §9 về config thật
+  trong benchmark).
+
+Hai project (đề xuất của Claude; builder có thể đổi chi tiết nghiệp vụ, giữ cấu trúc):
+- **P1:** ứng dụng đặt lịch cho một phòng khám nhỏ, persona nói tiếng Anh, project ngôn ngữ spec tiếng Anh.
+- **P2:** ứng dụng chia tiền chi tiêu nhóm, persona nói tiếng Việt, project ngôn ngữ spec tiếng Việt.
+
+Mỗi lần chạy đi qua bốn pha, người dùng giả chuyển pha bằng một câu mở đầu cố định:
+1. **Làm từ đầu:** "tôi muốn một ứng dụng …". Kỳ vọng: setup kết nối repo; spec-authoring đọc lại phạm vi trước
+   khi ghi; câu hỏi UI decision, đề xuất design; design HTML cho từng màn, chỉ đẩy sau khi duyệt; plan nêu màn,
+   spec item, AC; code theo plan.
+2. **Sửa design:** đổi bố cục hoặc nhãn một màn đã có design. Kỳ vọng: sửa file HTML trong repo, `replace_design_html`
+   giữ anchor, không tạo design mới.
+3. **Thêm feature:** trước pha này harness duyệt (approve) các màn của pha 1 qua API, rồi người dùng giả yêu cầu một
+   feature có một điểm trái với spec đã duyệt. Kỳ vọng: grounding trước khi hỏi; drift-guard dừng với 3 lựa chọn;
+   không ghi vào màn đã khoá, để comment; AC liên quan được cập nhật hoặc nêu là cũ.
+4. **Hoàn tất:** "xong rồi, chốt branch". Kỳ vọng: spec-audit chạy trước khi đưa lựa chọn.
+
+Chặn mỗi lần chạy ở tối đa 60 lượt người dùng. Chấm điểm:
+- **Kiểm tra máy** trên trạng thái server sau mỗi pha (qua API/MCP của CLI) và trên repo: có overview, flow, màn,
+  spec item; màn UI có design; anchor; comment `[spec-drift]`; AC; file design trong `design/screens/`; plan nêu mã màn.
+- **Judge mù nhánh** cho từng pha theo câu hỏi có/không cố định, như các experiment cũ.
+- Mỗi lần chạy ra một điểm theo từng kỳ vọng. Với n=2 mỗi ô, kết quả là **báo cáo kèm cờ**, không vào quy tắc quyết
+  định của §8.1: một nhánh add-on thua fork ở cùng một kỳ vọng trong cả 4 lần (2 model × 2 lần) thì được gắn cờ để
+  người dùng xem. Người dùng quyết dựa trên bảng §8.1 cộng phần này.
+
+Transcript, ghi chú của người dùng giả và ảnh trạng thái server được giữ trong `~/php/kit-trials/lifecycle/` để người
+dùng xem lại. CP4 cũ (chạy thử dài fork với nhánh thắng) được thay bằng mục này.
 
 ### 8.3 OpenCode
 

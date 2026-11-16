@@ -322,6 +322,35 @@ The upstream copy of superpowers is deleted. Codex receives the same addendum th
 - [ ] **Step 3:** Update the docs and CI. Run the full kit and CLI suites. Expected: PASS.
 - [ ] **Step 4:** Commit with `feat(kit): weekly upstream check; docs for canonspec-kit beside superpowers`.
 
+### Task 10: Lifecycle benchmark (spec §8.4)
+
+**Files:**
+- Create: `apps/canonspec-kit/canonspec/evals/lifecycle/` with `run.mjs` (`plan|run|judge|report`), `simulator.mjs`, `projects/{P1-clinic-booking,P2-group-expenses}.json`, `checks.mjs`, `README.md`.
+- Test: `canonspec/tests/lifecycle.test.mjs` (no model calls: fake agent turns, fake simulator, fake server state).
+
+**Interfaces:**
+- Consumes: Task 2/5 `buildArms` (same arms and `armHash`), Task 8 `lib/runs.mjs` (infra classification, durable copies, labels), `lib/judge.mjs` `blindText`.
+- Produces:
+  - A project file holds the persona (language, goals, decision policy), the four phase openers (exact text), the phase-3 drift request, and per-phase judge questions plus machine checks.
+  - `runLifecycle({ project, arm, model, rep, label, simulatorModel = 'sonnet', maxUserTurns = 60 })`. It creates `~/php/kit-trials/lifecycle/<label>/<project>_<model>_<arm>_<rep>/` (a fresh git repo), loads the arm with `--plugin-dir` (the same isolation rules), and drives `claude -p --resume` turns.
+  - The simulator answers each agent turn from the persona and phase. It sees only the agent's text and never the arm, and it can end the phase.
+  - Before phase 3, the harness approves the phase-1 screens through the local server's API.
+  - Server state is snapshotted after each phase.
+  - Rows: `{ suite: 'lifecycle', project, model, arm, rep, phase, expectation, pass, costUsd, simulatorCostUsd, label, armHash, kitCommit }`.
+- Server: a fresh local `canonspec` installed once per batch from a tarball of this branch's `apps/cli` (`CANONSPEC_INSTALL_SPEC`), and started. Each run creates its own project. The setup skill must find the CLI already installed and never reach the npm registry.
+- `report` writes `RESULTS-lifecycle[-<label>].md`: per-expectation pass counts per arm and model, plus flags (an add-on arm failing an expectation the fork passed in all 4 of its runs).
+
+- [ ] **Step 1:** Write tests:
+  - project files parse and every phase has an opener, judge questions and checks;
+  - the simulator prompt never contains arm or plugin names;
+  - the flag rule on synthetic rows;
+  - the infra handling reused;
+  - the plan count is 24 for 2 projects × 3 arms × 2 models × n=2.
+- [ ] **Step 2:** Run the tests. Expected: FAIL.
+- [ ] **Step 3:** Implement. Verify the fresh CLI install and the server API approve call by hand. No model call.
+- [ ] **Step 4:** Run the kit suite and `lifecycle/run.mjs plan --models opus,sonnet --n 2`. Expected: PASS, and the plan prints 24 runs.
+- [ ] **Step 5:** Commit with `feat(evals): lifecycle benchmark (new project → design change → feature → finish)`.
+
 ### CP1: Smoke run (ask first)
 
 - [ ] **Step 1: Ask the user.** Show `benchmark/run.mjs plan` for a smoke batch: haiku, n=1, one scenario per suite (core 1, 3, 6; design-context T1b; design-iteration S1; anchor-review R1; trial-fixes F1; L1, L2, L3, C1) × 3 arms. Include the estimate. Wait for an explicit yes.
@@ -338,11 +367,11 @@ The upstream copy of superpowers is deleted. Codex receives the same addendum th
 
 ### CP3: Codex trial (ask first)
 
-- [ ] **Step 1:** Ask the user. Plan one simulated-user project in `~/php/kit-trials`, add-on arm only, with isolated `CODEX_HOME` holding the user's Codex auth copied in.
+- [ ] **Step 1:** Ask the user. Run lifecycle project P1 (Task 10) once on Codex, add-on arm only, with isolated `CODEX_HOME` holding the user's Codex auth copied in.
 - [ ] **Step 2:** Run it. Write `canonspec/evals/benchmark/CODEX-TRIAL.md`, covering: hook fired, addendum in context, grounding before questions, drift-guard stop, audit before done, and how heavy the hook-trust step was.
 
-### CP4: Long real trial on Claude Code (ask first)
+### CP4: Lifecycle benchmark (ask first)
 
-- [ ] **Step 1:** Ask the user. Run one `~/php/kit-trials` project for the fork and for the CP2 winner. Then write a qualitative comparison into `RESULTS.md`.
+- [ ] **Step 1:** Ask the user. Run `lifecycle/run.mjs run` for opus and sonnet, n=2, then `judge` and `report`, and present `RESULTS-lifecycle.md` next to `RESULTS.md`.
 
 After the CP2 decision: set `addendum.reminder` in `kit.config.json` to the winner (or, if the fork wins, cherry-pick Task 1 onto master and stop). Then go through superpowers:finishing-a-development-branch.
