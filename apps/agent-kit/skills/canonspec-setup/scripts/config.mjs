@@ -113,12 +113,12 @@ function checkHarnesses(harnesses) {
 }
 
 function gitOut(repoDir, args) {
-  return execFileSync("git", args, { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  return execFileSync("git", args, { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).trim();
 }
 
 function isTracked(repoDir) {
   try {
-    execFileSync("git", ["ls-files", "--error-unmatch", CONFIG_FILE], { cwd: repoDir, stdio: "ignore" });
+    execFileSync("git", ["ls-files", "--error-unmatch", CONFIG_FILE], { cwd: repoDir, stdio: "ignore", windowsHide: true });
     return true;
   } catch {
     return false;
@@ -153,44 +153,85 @@ export function writeLocalRepoConfig(repoDir, { projects }) {
   return cfg;
 }
 
+// The command an MCP client runs for the canonspec CLI. A .mjs script (Windows) runs under node from
+// PATH with forward slashes (valid for Node on Windows, and safe in TOML, JSON and every shell);
+// anything else is a command to run as it is.
+export function mcpCommand(cliPath) {
+  if (/\.mjs$/i.test(cliPath)) return { command: "node", args: [cliPath.replaceAll("\\", "/"), "mcp"] };
+  return { command: cliPath, args: ["mcp"] };
+}
+
+// How to start the claude CLI. On Windows an npm install is a .cmd shim that execFile cannot start
+// without a shell, so run its cli.js under the current node; a native claude.exe runs as it is.
+export function claudeCommand({ platform = process.platform, env = process.env, exists = fs.existsSync, execPath = process.execPath } = {}) {
+  const fallback = { command: "claude", args: [] };
+  if (platform !== "win32") return fallback;
+  const dirs = String(env.PATH ?? env.Path ?? "").split(";").filter(Boolean);
+  for (const dir of dirs) {
+    const exe = path.win32.join(dir, "claude.exe");
+    if (exists(exe)) return { command: exe, args: [] };
+  }
+  for (const dir of dirs) {
+    if (!exists(path.win32.join(dir, "claude.cmd"))) continue;
+    const cli = path.win32.join(dir, "node_modules", "@anthropic-ai", "claude-code", "cli.js");
+    if (exists(cli)) return { command: execPath, args: [cli] };
+  }
+  return fallback;
+}
+
+export function keyEnvLine(keyEnv, platform = process.platform) {
+  const paste = "<paste key from Settings → API Keys>";
+  if (platform === "win32") return `In PowerShell: [Environment]::SetEnvironmentVariable('${keyEnv}', '${paste}', 'User')`;
+  return `export ${keyEnv}=${paste}`;
+}
+
 // Local mode MCP: every harness runs the CLI over stdio. Claude's entry is local-scope (per repo, in
 // ~/.claude.json) through the claude CLI; codex and opencode have only user-scope files.
-export function writeLocalMcpConfigs({ cliPath, harnesses, repoDir, home = os.homedir(), run = execFileSync }) {
+export function writeLocalMcpConfigs({
+  cliPath, harnesses, repoDir, home = os.homedir(), run = execFileSync,
+  platform = process.platform, env = process.env, exists = fs.existsSync,
+}) {
   if (typeof cliPath !== "string" || !cliPath.trim()) throw new Error("cliPath must be the path of the canonspec command");
   checkHarnesses(harnesses);
   const written = [];
   const skipped = [];
   const ran = [];
+  const mcp = mcpCommand(cliPath);
   for (const h of harnesses) {
     if (h === "claude") {
-      const json = JSON.stringify({ type: "stdio", command: cliPath, args: ["mcp"] });
-      const add = ["mcp", "add-json", SERVER_NAME, json, "--scope", "local"];
-      const opts = { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] };
+      const json = JSON.stringify({ type: "stdio", command: mcp.command, args: mcp.args });
+      const claude = claudeCommand({ platform, env, exists });
+      const add = [...claude.args, "mcp", "add-json", SERVER_NAME, json, "--scope", "local"];
+      const opts = { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...(platform === "win32" ? { windowsHide: true } : {}) };
       // add-json fails when the entry exists, so replace it. remove fails when there is none: fine.
       try {
-        run("claude", ["mcp", "remove", SERVER_NAME, "--scope", "local"], opts);
+        run(claude.command, [...claude.args, "mcp", "remove", SERVER_NAME, "--scope", "local"], opts);
       } catch {}
       try {
-        run("claude", add, opts);
+        run(claude.command, add, opts);
         ran.push(`claude mcp add-json ${SERVER_NAME} ... --scope local`);
       } catch (e) {
         const why = e.code === "ENOENT" ? "the claude command was not found" : String(e.stderr || e.message).trim();
+        // A script path (Windows) gets `claude mcp add`: no JSON quoting, so it pastes into PowerShell, cmd and Git Bash.
+        const addLine = /\.mjs$/i.test(cliPath)
+          ? `claude mcp add --scope local ${SERVER_NAME} -- node "${mcp.args[0]}" mcp`
+          : `claude mcp add-json ${SERVER_NAME} '${json}' --scope local`;
         skipped.push({
           file: "claude local-scope MCP entry",
           reason: why,
-          snippet: `claude mcp remove ${SERVER_NAME} --scope local\nclaude mcp add-json ${SERVER_NAME} '${json}' --scope local`,
+          snippet: `claude mcp remove ${SERVER_NAME} --scope local\n${addLine}`,
         });
       }
     } else if (h === "codex") {
       const file = path.join(home, ".codex", "config.toml");
       // A cold start initialises Postgres and runs migrations: more than Codex's 10 s default.
-      const block = `[mcp_servers.${SERVER_NAME}]\ncommand = ${JSON.stringify(cliPath)}\nargs = ["mcp"]\nstartup_timeout_sec = 60\n`;
+      const block = `[mcp_servers.${SERVER_NAME}]\ncommand = ${JSON.stringify(mcp.command)}\nargs = [${mcp.args.map((x) => JSON.stringify(x)).join(", ")}]\nstartup_timeout_sec = 60\n`;
       const r = mergeToml(file, block);
       if (r.skip) skipped.push({ file, reason: r.skip, snippet: block });
       else if (r.changed) written.push(file);
     } else {
       const file = path.join(home, ".config", "opencode", "opencode.json");
-      const entry = { type: "local", command: [cliPath, "mcp"], enabled: true };
+      const entry = { type: "local", command: [mcp.command, ...mcp.args], enabled: true };
       const r = mergeJson(file, "mcp", entry);
       if (r.skip) skipped.push({ file, reason: r.skip, snippet: JSON.stringify({ mcp: { [SERVER_NAME]: entry } }, null, 2) });
       else written.push(file);
@@ -476,7 +517,7 @@ async function main(argv) {
   for (const s of r.skipped) {
     console.log(`skipped: ${s.file} (${s.reason}). Add this yourself:\n${s.snippet}`);
   }
-  console.log(`export ${keyEnv}=<paste key from Settings → API Keys>`);
+  console.log(keyEnvLine(keyEnv));
 }
 
 if (isMain()) {
