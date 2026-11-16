@@ -42,11 +42,11 @@ superpowers không hề biết những tài liệu đó tồn tại. Một tính
 
 ### Canonspec là nơi cả hai bên cùng dùng một bản spec
 
-Nhóm viết spec ghim từng mục spec vào đúng phần thiết kế nó mô tả, viết bằng tiếng Việt, tiếng Anh, tiếng Nhật, và duyệt theo từng màn. Khách hàng mở chính bản spec đó dưới dạng file HTML và bấm vào để xem. Agent kit gắn Canonspec vào từng bước trong quy trình superpowers: agent đọc spec đã duyệt trước khi lên kế hoạch, dừng lại khi một thay đổi sẽ trái với spec, và kiểm tra branch so với spec trước khi bạn merge.
+Nhóm viết spec ghim từng mục spec vào đúng phần thiết kế nó mô tả, viết bằng các ngôn ngữ của project (tiếng Anh, tiếng Việt, tiếng Nhật và nhiều ngôn ngữ khác), và duyệt theo từng màn. Khách hàng mở chính bản spec đó dưới dạng file HTML và bấm vào để xem. Agent kit gắn Canonspec vào từng bước trong quy trình superpowers: agent đọc spec đã duyệt trước khi lên kế hoạch, dừng lại khi một thay đổi sẽ trái với spec, và kiểm tra branch so với spec trước khi bạn merge.
 
 | Người đọc | Nhận được gì |
 |---|---|
-| 🧑‍💼 **Nhóm viết spec** (BrSE, PM, BA, designer) | Web app để ghim mục spec lên thiết kế, viết bằng ba ngôn ngữ và duyệt theo từng màn |
+| 🧑‍💼 **Nhóm viết spec** (BrSE, PM, BA, designer) | Web app để ghim mục spec lên thiết kế, viết bằng một hoặc nhiều ngôn ngữ và duyệt theo từng màn |
 | 📨 **Khách hàng** | Mỗi màn một file HTML, hoặc cả project trong một file ZIP, mở được bằng trình duyệt bất kỳ khi không có mạng |
 | 🤖 **Agent lập trình** (Claude Code, Codex CLI, OpenCode) | MCP server với đúng các spec và thiết kế đó, cùng các skill đối chiếu kế hoạch và branch của agent với spec |
 
@@ -77,7 +77,7 @@ Agent có thể phác thảo một màn bằng file HTML ngay trong repo. Sau kh
 <td valign="top">
 
 ### 📦 Gửi khách một file là đủ
-Mỗi file xuất tự mang theo viewer, cả ba ngôn ngữ và ảnh thiết kế, nên khách mở thẳng từ file đính kèm email, không cần server nào.
+Mỗi file xuất tự mang theo viewer, mọi ngôn ngữ của project và ảnh thiết kế, nên khách mở thẳng từ file đính kèm email, không cần server nào.
 
 </td>
 </tr>
@@ -152,9 +152,9 @@ Agent kit là superpowers cộng thêm các skill của Canonspec. Quy trình v�
 Khi phát hiện xung đột, agent hiện khung này và chờ bạn chọn:
 
 ```text
-⚠ This request drifts from the spec of AUTH-02 (Đăng ký):
-  Spec [5. Mật khẩu]: Bắt buộc, 8 đến 72 ký tự, có ít nhất một chữ cái và một chữ số
-  Request           : cho phép mật khẩu 6 ký tự
+⚠ This request drifts from the spec of AUTH-02 (Sign up):
+  Spec [6. Mật khẩu (ứng viên)]: Bắt buộc, 8 đến 72 ký tự, có ít nhất một chữ cái và một chữ số
+  Request                      : cho phép mật khẩu 6 ký tự
 → (1) Do the request and update the spec
   (2) Follow the spec, drop the request
   (3) Stop and ask BrSE/PM first
@@ -212,6 +212,7 @@ Kit thay thế superpowers vì tên skill trùng nhau, nên hãy gỡ một bên
 - Thiết kế từ file HTML, khung Figma hoặc ảnh upload.
 - Tiêu chí nghiệm thu cho từng mục, và luồng nối các màn theo thứ tự.
 - Import hàng loạt từ Excel, tự khớp với thiết kế.
+- Mỗi project tự chọn ngôn ngữ viết spec: mặc định là tiếng Anh, thêm được tiếng Việt, tiếng Nhật, tiếng Hàn, tiếng Trung, tiếng Thái, tiếng Indonesia, tiếng Pháp, tiếng Đức hoặc tiếng Tây Ban Nha.
 
 **Thiết kế và lịch sử**
 - Thay file HTML mới thì các mục đã ghim vẫn giữ nguyên vị trí.
@@ -223,8 +224,10 @@ Kit thay thế superpowers vì tên skill trùng nhau, nên hãy gỡ một bên
 - Thấy ai đang mở cùng màn. Chỉnh sửa nào sẽ ghi đè thay đổi của người khác thì bị chặn lại.
 
 **Đọc và chia sẻ**
-- Chế độ khám phá (bấm trên thiết kế) hoặc chế độ bảng (đọc như tài liệu), bằng tiếng Việt, tiếng Anh hoặc tiếng Nhật.
+- Chế độ khám phá (bấm trên thiết kế) hoặc chế độ bảng (đọc như tài liệu), bằng bất kỳ ngôn ngữ nào của project.
+- Màn nào cũng có nút chuyển Curate | View, từ chỗ sửa sang xem kết quả chỉ một cú bấm.
 - Xuất một màn, hoặc cả project thành file ZIP có trang mục lục và liên kết qua lại giữa các màn.
+- Mặc định giao diện tối, có thêm giao diện sáng và theo hệ thống. Giao diện app có tiếng Anh, tiếng Việt và tiếng Nhật.
 
 <img src="docs/images/readme/table-vi.png" alt="Chế độ bảng: thiết kế bên trái, toàn bộ mục spec của màn bên phải với loại, bắt buộc, giới hạn và thông báo lỗi." width="100%">
 

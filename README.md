@@ -42,11 +42,11 @@ superpowers has no idea those documents exist. A feature can be well planned and
 
 ### Canonspec gives the spec a home both sides use
 
-The team pins each spec item to the part of the design it describes, writes it in Vietnamese, English and Japanese, and approves it screen by screen. The client opens the same spec as an HTML file and clicks through it. The agent kit adds Canonspec to each step of the superpowers process, so the agent reads the approved spec before it plans, stops when a change would contradict it, and checks the branch against it before you merge.
+The team pins each spec item to the part of the design it describes, writes it in the project's languages (English, Vietnamese, Japanese and more), and approves it screen by screen. The client opens the same spec as an HTML file and clicks through it. The agent kit adds Canonspec to each step of the superpowers process, so the agent reads the approved spec before it plans, stops when a change would contradict it, and checks the branch against it before you merge.
 
 | Reader | What they get |
 |---|---|
-| 🧑‍💼 **The team writing the spec** (BrSE, PM, BA, designer) | A web app to pin items to designs, write them in three languages and review screen by screen |
+| 🧑‍💼 **The team writing the spec** (BrSE, PM, BA, designer) | A web app to pin items to designs, write them in one or more languages and review screen by screen |
 | 📨 **The client** | One HTML file per screen, or a ZIP of the whole project, that opens offline in any browser |
 | 🤖 **The coding agent** (Claude Code, Codex CLI, OpenCode) | An MCP server with the same specs and designs, and skills that check its plan and its branch against them |
 
@@ -77,7 +77,7 @@ The agent can draft a screen as an HTML file in your repo. After you approve it,
 <td valign="top">
 
 ### 📦 One file for the client
-Each export carries its own viewer, all three languages and the design images, so it works from an email attachment with no server behind it.
+Each export carries its own viewer, every language of the project and the design images, so it works from an email attachment with no server behind it.
 
 </td>
 </tr>
@@ -153,8 +153,8 @@ When the agent finds a conflict, it shows this and waits for you:
 
 ```text
 ⚠ This request drifts from the spec of AUTH-02 (Sign up):
-  Spec [5. Password]: Required, 8 to 72 characters, at least one letter and one digit
-  Request          : allow passwords of 6 characters
+  Spec [6. Password (candidate)]: Required, 8 to 72 characters, at least one letter and one digit
+  Request                      : allow passwords of 6 characters
 → (1) Do the request and update the spec
   (2) Follow the spec, drop the request
   (3) Stop and ask BrSE/PM first
@@ -212,6 +212,7 @@ The kit replaces superpowers, since the skill names are the same, so uninstall o
 - Designs from an HTML file, a Figma frame or an uploaded image.
 - Acceptance criteria per item, and flows that link screens in order.
 - Bulk import from Excel, matched to the design automatically.
+- Each project picks the languages its spec is written in: English by default, plus Vietnamese, Japanese, Korean, Chinese, Thai, Indonesian, French, German or Spanish.
 
 **Designs and history**
 - Replacing an HTML design keeps the items pinned where they were.
@@ -223,8 +224,10 @@ The kit replaces superpowers, since the skill names are the same, so uninstall o
 - Live presence on a screen. An edit that would overwrite someone else's change is stopped.
 
 **Reading and sharing**
-- Explore mode (click the design) or table mode (read it like a document), in Vietnamese, English or Japanese.
+- Explore mode (click the design) or table mode (read it like a document), in any of the project's languages.
+- Every screen has a Curate | View switch, so going from editing to reading the result is one click.
 - Export one screen, or the whole project as a ZIP with an index page and previous/next links between screens.
+- Dark theme by default, with light and system options. The interface is in English, Vietnamese or Japanese.
 
 <img src="docs/images/readme/table-en.png" alt="Table mode: the design on the left, every spec item of the screen on the right with type, required flag, limits and error messages." width="100%">
 
