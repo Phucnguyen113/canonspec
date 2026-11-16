@@ -1,6 +1,6 @@
 ---
 name: spec-audit
-description: Use when finishing work, verifying it, or preparing a review on a branch in a repository with a .canonspec.json file, to check that the screens the branch touched still match their spec
+description: Only in a repository whose root has a .canonspec.json file; without that file, do not load this skill and do not mention Canonspec. Use when finishing work, verifying it, or preparing a review on a branch, to check that the screens the branch touched still match their spec
 ---
 
 # Spec Audit

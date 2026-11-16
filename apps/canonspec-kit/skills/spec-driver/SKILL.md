@@ -1,6 +1,6 @@
 ---
 name: spec-driver
-description: Use when a canonspec skill needs to read or write spec data, or before calling any Canonspec MCP tool
+description: Only in a repository whose root has a .canonspec.json file, or during canonspec-setup; otherwise, do not load this skill and do not mention Canonspec. Use when a canonspec skill needs to read or write spec data, or before calling any Canonspec MCP tool
 ---
 
 # Spec Driver

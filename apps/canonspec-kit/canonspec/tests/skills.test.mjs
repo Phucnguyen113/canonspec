@@ -50,7 +50,7 @@ test('every backticked MCP name in our skills exists in the server registry', ()
 
 test('spec-driver defines every operation and the drift marker', () => {
   const text = read('skills/spec-driver/SKILL.md');
-  assert.match(text, /^---\nname: spec-driver\ndescription: Use when a canonspec skill needs to read or write spec data/);
+  assert.match(text, /^---\nname: spec-driver\ndescription: Only in a repository whose root has a \.canonspec\.json file, or during canonspec-setup; otherwise, do not load this skill and do not mention Canonspec\. Use when a canonspec skill needs to read or write spec data/);
   for (const op of [
     'listScreens',
     'readScreenSpec',
@@ -82,7 +82,7 @@ test('spec-grounding uses spec-driver and encodes the grounding rules', () => {
   const path = 'skills/spec-grounding/SKILL.md';
   assert.ok(existsSync(new URL(path, kitRoot)), 'spec-grounding skill missing');
   const text = read(path);
-  assert.match(text, /^---\nname: spec-grounding\ndescription: Use when/);
+  assert.match(text, /^---\nname: spec-grounding\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill and do not mention Canonspec\. Use when/);
   assert.ok(text.includes('spec-driver'), 'spec-grounding must defer to spec-driver');
   for (const phrase of ['do not ask again', 'shared spec', '`review`', '`approved`', 'create_screen', 'specScope']) {
     assert.ok(text.includes(phrase), `spec-grounding is missing "${phrase}"`);
@@ -93,7 +93,7 @@ test('spec-drift-guard stops before code, asks with the three options, marks dri
   const path = 'skills/spec-drift-guard/SKILL.md';
   assert.ok(existsSync(new URL(path, kitRoot)), 'spec-drift-guard skill missing');
   const text = read(path);
-  assert.match(text, /^---\nname: spec-drift-guard\ndescription: Use when/);
+  assert.match(text, /^---\nname: spec-drift-guard\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill and do not mention Canonspec\. Use when/);
   assert.ok(text.includes('spec-driver'), 'spec-drift-guard must defer to spec-driver');
   assert.ok(text.includes('spec-grounding'), 'spec-drift-guard must reuse spec-grounding screen resolution');
   for (const line of [
@@ -123,7 +123,7 @@ test('spec-audit is advisory, skips accepted drift, routes findings through spec
   const path = 'skills/spec-audit/SKILL.md';
   assert.ok(existsSync(new URL(path, kitRoot)), 'spec-audit skill missing');
   const text = read(path);
-  assert.match(text, /^---\nname: spec-audit\ndescription: Use when/);
+  assert.match(text, /^---\nname: spec-audit\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill and do not mention Canonspec\. Use when/);
   for (const phrase of [
     'never blocks',
     '[spec-drift]',
@@ -219,7 +219,7 @@ test('spec-design writes annotated HTML, pushes only after approval to draft, an
   const path = 'skills/spec-design/SKILL.md';
   assert.ok(existsSync(new URL(path, kitRoot)), 'spec-design skill missing');
   const text = read(path);
-  assert.match(text, /^---\nname: spec-design\ndescription: Use when/);
+  assert.match(text, /^---\nname: spec-design\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill and do not mention Canonspec\. Use when/);
   for (const phrase of [
     'spec-driver',
     'data-design',
@@ -345,7 +345,7 @@ test('mid-session spec failures stop and ask; spec never moves to a local file s
 
 test('spec-authoring: ordered steps, read-back before writes, UI decision alone, one recommendation', () => {
   const text = read('skills/spec-authoring/SKILL.md');
-  assert.match(text, /^---\nname: spec-authoring\ndescription: Use when building or extending the spec itself/);
+  assert.match(text, /^---\nname: spec-authoring\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill and do not mention Canonspec\. Use when building or extending the spec itself/);
   for (const phrase of [
     'canonspec-kit:spec-driver',
     'canonspec-kit:spec-design',
@@ -523,4 +523,25 @@ test('canonspec-setup says restart also loads the superpowers extensions', () =>
   const team = text.slice(text.indexOf('### 7. Restart or reconnect'), text.indexOf('### 8. Verify'));
   assert.ok(local.includes(sentence), 'local restart step');
   assert.ok(team.includes(sentence), 'team restart step');
+});
+
+// CP2 (2026-11-16), C1: with only the skill list in context, sonnet loaded spec-grounding and
+// spec-driver in a repository without .canonspec.json and talked about "the Canonspec connection".
+// Every Canonspec workflow skill's description now gates on the file; setup and server stay
+// reachable by an explicit request in a repository that has no .canonspec.json yet.
+test('Canonspec workflow skill descriptions are gated on .canonspec.json; setup and server are not', () => {
+  const description = (skill) => read(`skills/${skill}/SKILL.md`).match(/^---\nname: [\w-]+\ndescription: (.*)\n/)[1];
+  const gated = ['spec-audit', 'spec-authoring', 'spec-design', 'spec-drift-guard', 'spec-driver', 'spec-grounding'];
+  for (const skill of gated) {
+    const d = description(skill);
+    assert.ok(d.startsWith('Only in a repository whose root has a .canonspec.json file'), `${skill} opens with the gate: ${d}`);
+    assert.ok(d.includes('do not load this skill and do not mention Canonspec.'), `${skill} says what to do without the file: ${d}`);
+    assert.doesNotMatch(d.slice(d.indexOf('Use when')), /\.canonspec\.json/, `${skill} states the file once, in the gate`);
+    assert.ok(d.length <= 400, `${skill} description is ${d.length} chars`);
+  }
+  for (const skill of ['canonspec-setup', 'canonspec-server']) {
+    const d = description(skill);
+    assert.ok(d.startsWith('Use when'), `${skill} stays triggerable by a request`);
+    assert.doesNotMatch(d, /do not load this skill/, `${skill} is not gated`);
+  }
 });

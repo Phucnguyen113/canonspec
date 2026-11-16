@@ -1,6 +1,6 @@
 ---
 name: spec-authoring
-description: Use when building or extending the spec itself in a repository with a .canonspec.json file (a product or feature's overview, actors, flows, screen list, screen items, designs or acceptance criteria), including when the developer says "just propose it yourself" or "do an MVP"
+description: Only in a repository whose root has a .canonspec.json file; without that file, do not load this skill and do not mention Canonspec. Use when building or extending the spec itself (a product or feature's overview, actors, flows, screen list, screen items, designs or acceptance criteria), including when the developer says "just propose it yourself" or "do an MVP"
 ---
 
 # Spec Authoring

@@ -1,6 +1,6 @@
 ---
 name: spec-design
-description: Use when a screen in a repository with a .canonspec.json file has no design, needs designs for more states, or needs its HTML design changed, and the developer wants the agent to make them as HTML
+description: Only in a repository whose root has a .canonspec.json file; without that file, do not load this skill and do not mention Canonspec. Use when a screen has no design, needs designs for more states, or needs its HTML design changed, and the developer wants the agent to make them as HTML
 ---
 
 # Spec Design

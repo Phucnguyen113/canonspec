@@ -1,6 +1,6 @@
 ---
 name: spec-grounding
-description: Use when brainstorming or planning work that touches one or more screens in a repository with a .canonspec.json file
+description: Only in a repository whose root has a .canonspec.json file; without that file, do not load this skill and do not mention Canonspec. Use when brainstorming or planning work that touches one or more screens
 ---
 
 # Spec Grounding
