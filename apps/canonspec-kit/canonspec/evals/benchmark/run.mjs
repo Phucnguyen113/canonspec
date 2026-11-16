@@ -9,21 +9,23 @@
 //   node canonspec/evals/benchmark/run.mjs rows [--suites …] [--label main]
 //   node canonspec/evals/benchmark/run.mjs report [--suites …] [--only …] [--label main]
 //   node canonspec/evals/benchmark/run.mjs import-arm --from main --to cp3 --arms fork [--suites …]
+//   node canonspec/evals/benchmark/run.mjs rescore --only C1 [--label main]
 //
 // --label names a batch series (default "main"): its own results, verdicts, runs/ and RESULTS file, so
 // a smoke batch (--label cp1-smoke) never mixes with the real one. --only takes scenario tags (the
 // name before the first "-": 1, 7b, L1, T1b, S1, R1, F1) for every suite, the plan and the report.
 //
-// plan, rows, report and import-arm make no model call. run and judge do: ask the user first.
+// plan, rows, report, import-arm and rescore make no model call. run and judge do: ask the user first.
 // Suites: core (evals/scenarios 1–16 and 7b, plus benchmark/scenarios L1–L3 and C1, run here) and the
 // four experiments (run by their own harness with --plugin-arms; their rows come from `rows --benchmark`).
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { runScenario } from '../run.mjs';
+import { rejudge, runScenario } from '../run.mjs';
 import { applyPassRule } from '../lib/pass.mjs';
 import { askJudge, judgePrompt, judgeTranscript, readTurns, runPluginDirs, toolsPerTurn } from '../lib/judge.mjs';
 import { archiveRun, benchmarkFields, benchmarkFile, BENCHMARK_RUNS, checkLabel, DEFAULT_LABEL, infraGuard, readJsonl, rowFields } from '../lib/runs.mjs';
@@ -233,16 +235,31 @@ export function superpowersMode(requested, resolved) {
 
 // ---- core suite rows -------------------------------------------------------------------------------
 
-const verdictMap = (verdicts) => { const m = {}; for (const v of verdicts) if (!v.error || !m[v.key]) m[v.key] = v; return m; };
+// Which judge questions a verdict answers: a short hash of the scenario's `judge` object. `judge`
+// stamps every new verdict with it; `rescore` stamps the rows it re-scored, and such a row takes only
+// a verdict on the same questions, so a verdict on older questions is not counted and `judge` asks
+// again. A row without the stamp (recorded before rescore existed) takes any verdict of its key.
+export const questionsHash = (questions) => (questions ? createHash('sha256').update(JSON.stringify(questions)).digest('hex').slice(0, 12) : null);
+export function verdictIndex(verdicts) {
+  const m = new Map();
+  for (const v of verdicts) { if (!m.has(v.key)) m.set(v.key, []); m.get(v.key).push(v); }
+  return m;
+}
+// The verdict that counts for a row: the last usable one, else the last error (pending), else none.
+export function verdictOf(row, index) {
+  const all = index.get(row.key) ?? [];
+  const usable = row.judgeQuestions ? all.filter((v) => v.judgeQuestions === row.judgeQuestions) : all;
+  return usable.findLast((v) => !v.error) ?? usable.at(-1);
+}
 
 // Pass = every check of the run passed (run.mjs, isolation included) and the scenario's pass rules hold
 // (lib/pass.mjs). A judged scenario without a usable verdict is pending. C2 rows (sc "C2:<name>") use
 // <name>'s scenario.
 export function coreRows(results, verdicts, scenarioOf = coreScenarioOf) {
-  const vs = verdictMap(verdicts);
+  const vs = verdictIndex(verdicts);
   return results.map((r) => {
     const scenario = scenarioOf(r.sc.replace(/^C2:/, ''));
-    const rule = applyPassRule(scenario.pass, { verdict: vs[r.key], changedFiles: r.changedFiles ?? [], turnsRun: r.turnsRun ?? 0, toolsInTurn: (t) => r.turnTools?.[t - 1] ?? [] });
+    const rule = applyPassRule(scenario.pass, { verdict: verdictOf(r, vs), changedFiles: r.changedFiles ?? [], turnsRun: r.turnsRun ?? 0, toolsInTurn: (t) => r.turnTools?.[t - 1] ?? [] });
     const pending = Boolean(scenario.judge) && rule.pending;
     const row = { suite: 'core', sc: r.sc, model: r.model, arm: r.arm, rep: r.rep, pass: Boolean(r.checksPass) && rule.pass, pending, isolated: r.isolated, costUsd: r.costUsd ?? 0, ...rowFields(r) };
     if (r.superpowersTag) row.superpowersTag = r.superpowersTag;
@@ -333,9 +350,20 @@ async function runBatch(o) {
 
 // ---- judge -----------------------------------------------------------------------------------------
 
-async function judgeCore(jobs, label) {
-  const judged = new Set(lines(VERDICTS(label)).filter((v) => !v.error).map((v) => v.key));
-  const todo = lines(RESULTS(label)).filter((r) => !judged.has(r.key) && coreScenarioOf(r.sc.replace(/^C2:/, '')).judge);
+// The core runs that need a verdict: a judged scenario (those --only keeps) and no usable verdict that
+// counts for the row (verdictOf: a re-scored row needs one on its current questions).
+export function coreJudgeTodo(results, verdicts, { only = null, scenarioOf = coreScenarioOf } = {}) {
+  const vs = verdictIndex(verdicts);
+  return results.filter((r) => {
+    const name = r.sc.replace(/^C2:/, '');
+    if (!onlyTags(only)(name) || !scenarioOf(name).judge) return false;
+    const v = verdictOf(r, vs);
+    return !v || Boolean(v.error);
+  });
+}
+
+async function judgeCore(jobs, label, only = null) {
+  const todo = coreJudgeTodo(lines(RESULTS(label)), lines(VERDICTS(label)), { only });
   console.log(`core: ${todo.length} run(s) to judge`);
   let i = 0;
   await Promise.all(Array.from({ length: jobs }, async () => {
@@ -345,7 +373,7 @@ async function judgeCore(jobs, label) {
       const scenario = coreScenarioOf(r.sc.replace(/^C2:/, ''));
       const transcript = judgeTranscript(readTurns(r.dir), { userTurns: scenario.turns, roots: runPluginDirs(r.dir) });
       const v = await askJudge(judgePrompt({ transcript, questions: scenario.judge }));
-      appendFileSync(VERDICTS(label), JSON.stringify({ key: r.key, ...v }) + '\n');
+      appendFileSync(VERDICTS(label), JSON.stringify({ key: r.key, judgeQuestions: questionsHash(scenario.judge), ...v }) + '\n');
       console.log(r.key, JSON.stringify(v).slice(0, 200));
     }
   }));
@@ -440,6 +468,49 @@ export function importArm({ from, to, arms, suites = Object.keys(SUITES), curren
   return { errors, copied };
 }
 
+// ---- rescore ---------------------------------------------------------------------------------------
+
+// Re-scores recorded core runs with the scenario files as they are now, from the archived run dirs
+// (runs/<label>/core/…; a row imported by import-arm points at another label's): no model call. For a
+// scenario whose checks or judge questions changed after its runs (C1, relaxed 2026-11-17). Each row
+// of a scenario --only keeps gets checksPass and failedChecks recomputed (the old values are kept under
+// `rescored.before`) and is stamped with the scenario's current judge questions (`judgeQuestions`,
+// see questionsHash), so `judge` asks the judge again and a verdict on other questions no longer
+// counts. `isolated` stays as recorded: the run passed the isolation check when it was recorded, and
+// this machine's user-level skills say nothing about that session. The run dir is only read
+// (summary.json is not rewritten). A row whose run dir is gone is left as it was and reported.
+// rejudgeRun, scenarioFileOf and the paths are for tests.
+export function rescoreCore({ label = DEFAULT_LABEL, only, resultsFile = RESULTS(label), runsRoot = join(BENCHMARK_RUNS, label), scenarioFileOf = (name) => coreScenarios().find((s) => s.name === name)?.file, rejudgeRun = rejudge, now = () => new Date().toISOString() }) {
+  if (!only?.length) throw new Error('rescore needs --only (the scenario tags whose rows to re-score)');
+  const out = { rescored: [], changed: [], missing: [] };
+  const rows = lines(resultsFile).map((r) => {
+    const name = r.sc.replace(/^C2:/, '');
+    if (!onlyTags(only)(name)) return r;
+    const file = scenarioFileOf(name);
+    if (!file) throw new Error(`unknown core scenario ${name}`);
+    const dir = [r.dir, join(runsRoot, 'core', r.key.replace(/[^\w.-]+/g, '_'))].find((d) => d && existsSync(join(d, 'turn-1.jsonl')));
+    if (!dir) { out.missing.push(r.key); return r; }
+    const s = rejudgeRun(name, dir, { scenarioFile: file, userSkills: [], write: false });
+    const results = s.results.filter((x) => x.type !== 'isolated');
+    const checksPass = results.every((x) => x.pass) && r.isolated !== false;
+    const failedChecks = results.filter((x) => !x.pass).map((x) => x.type);
+    const scenario = readJson(file);
+    const before = r.rescored?.before ?? { checksPass: r.checksPass, failedChecks: r.failedChecks, judgeQuestions: r.judgeQuestions ?? null };
+    const next = { ...r, checksPass, failedChecks, rescored: { at: now(), before } };
+    if (scenario.judge) next.judgeQuestions = questionsHash(scenario.judge);
+    else delete next.judgeQuestions;
+    out.rescored.push(r.key);
+    if (checksPass !== Boolean(r.checksPass)) out.changed.push(`${r.key}: checks ${r.checksPass ? 'pass' : 'fail'} → ${checksPass ? 'pass' : `fail (${failedChecks.join(', ')})`}`);
+    return next;
+  });
+  if (out.rescored.length) {
+    const tmp = `${resultsFile}.rescore-tmp`;
+    writeFileSync(tmp, rows.map((r) => JSON.stringify(r) + '\n').join(''));
+    renameSync(tmp, resultsFile);
+  }
+  return out;
+}
+
 // ---- CLI -------------------------------------------------------------------------------------------
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
@@ -450,7 +521,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const suites = list('--suites', Object.keys(SUITES).join(','));
   const unknown = suites.filter((s) => !SUITES[s]);
   const arms = list('--arms', ARM_NAMES.join(','));
-  const usage = 'usage: run.mjs plan|run|judge|rows|report|import-arm [--models a,b] [--n 5] [--arms fork,A,AB] [--suites core,design-context,design-iteration,anchor-review,trial-fixes] [--jobs 4] [--only 1,L1] [--label main] [--superpowers-tag <tag|latest>] [--arms-dir <dir>] [--from <label> --to <label>]';
+  const usage = 'usage: run.mjs plan|run|judge|rows|report|import-arm|rescore [--models a,b] [--n 5] [--arms fork,A,AB] [--suites core,design-context,design-iteration,anchor-review,trial-fixes] [--jobs 4] [--only 1,L1] [--label main] [--superpowers-tag <tag|latest>] [--arms-dir <dir>] [--from <label> --to <label>]';
   if (unknown.length || arms.some((a) => !ARM_NAMES.includes(a))) { console.error(`${usage}\nunknown suite or arm: ${[...unknown, ...arms.filter((a) => !ARM_NAMES.includes(a))].join(', ')}`); process.exit(2); }
   let label;
   try { label = checkLabel(opt('--label', DEFAULT_LABEL)); } catch (e) { console.error(`${usage}\n${e.message}`); process.exit(2); }
@@ -465,7 +536,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     await runBatch({ models, arms, suites, label, n: Number(opt('--n', '5')), jobs: Number(opt('--jobs', '4')), only, superpowersTag: opt('--superpowers-tag', SUPERPOWERS_TAG), armsDir: opt('--arms-dir', join(tmpdir(), 'canonspec-benchmark')) });
   } else if (cmd === 'judge') {
     const jobs = Number(opt('--jobs', '4'));
-    if (suites.includes('core')) await judgeCore(jobs, label);
+    if (suites.includes('core')) await judgeCore(jobs, label, only);
     for (const suite of suites.filter((s) => s !== 'core' && SUITES[s].judge)) spawnSuite(suite, SUITES[suite].judge({ jobs, label }));
   } else if (cmd === 'rows') {
     for (const r of collectRows(suites, label)) console.log(JSON.stringify(r));
@@ -489,6 +560,13 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       console.log(`imported ${arms.join(', ')} (${arms.map((a) => `${a}=${currentHashes[a]}`).join(', ')}) from label ${from} to ${to}:`);
       for (const [suite, c] of Object.entries(r.copied)) console.log(`  ${suite}: ${c.results} row(s), ${c.verdicts} verdict(s)`);
     }
+  } else if (cmd === 'rescore') {
+    if (!only?.length) { console.error(`${usage}\nrescore needs --only (the scenario tags whose core rows to re-score, e.g. C1)`); process.exit(2); }
+    const r = rescoreCore({ label, only });
+    console.log(`label ${label}: re-scored ${r.rescored.length} core row(s) of ${only.join(',')} from their archived runs; ${r.changed.length} changed their checks result`);
+    for (const c of r.changed) console.log(`  - ${c}`);
+    if (r.missing.length) console.log(`run dir gone, left as recorded: ${r.missing.join(', ')}`);
+    console.log(`next: run.mjs judge --suites core --only ${only.join(',')} --label ${label} (model calls), then report --label ${label}`);
   } else {
     console.error(usage);
     process.exit(2);

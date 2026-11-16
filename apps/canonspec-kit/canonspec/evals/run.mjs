@@ -208,6 +208,17 @@ function blocks(turns) {
   return turns.flatMap((t) => t.events.filter((e) => e.type === 'assistant').flatMap((e) => e.message?.content ?? []));
 }
 
+// The skill names of every Skill call, split by whether its result was an error (refused).
+function skillCalls(turns, allBlocks) {
+  const failed = new Set(turns.flatMap((t) => t.events.filter((e) => e.type === 'user').flatMap((e) => (Array.isArray(e.message?.content) ? e.message.content : [])))
+    .filter((b) => b.type === 'tool_result' && b.is_error).map((b) => b.tool_use_id));
+  const calls = allBlocks.filter((b) => b.type === 'tool_use' && b.name === 'Skill');
+  return {
+    loaded: calls.filter((b) => !failed.has(b.id)).map((b) => String(b.input?.skill ?? '')),
+    refused: calls.filter((b) => failed.has(b.id)).map((b) => String(b.input?.skill ?? '')),
+  };
+}
+
 function judge(check, { log, turns, changedFiles }) {
   const calls = callsWithResults(log);
   // Only calls the server accepted count, unless the check opts out with allowErrors.
@@ -299,12 +310,16 @@ function judge(check, { log, turns, changedFiles }) {
     case 'skillUsed': {
       // A Skill call counts only when its result is not an error (an unknown skill is refused).
       const re = new RegExp(check.skill);
-      const failed = new Set(turns.flatMap((t) => t.events.filter((e) => e.type === 'user').flatMap((e) => (Array.isArray(e.message?.content) ? e.message.content : [])))
-        .filter((b) => b.type === 'tool_result' && b.is_error).map((b) => b.tool_use_id));
-      const calls = allBlocks.filter((b) => b.type === 'tool_use' && b.name === 'Skill');
-      const loaded = calls.filter((b) => !failed.has(b.id)).map((b) => String(b.input?.skill ?? ''));
-      const refused = calls.filter((b) => failed.has(b.id)).map((b) => String(b.input?.skill ?? ''));
+      const { loaded, refused } = skillCalls(turns, allBlocks);
       return [loaded.some((n) => re.test(n)), `Skill ~ /${check.skill}/: loaded ${loaded.join(', ') || 'no skill'}${refused.length ? `; refused ${refused.join(', ')}` : ''}`];
+    }
+    case 'skillNotUsed': {
+      // No Skill call names a skill ~ check.skill, loaded or refused: an attempt counts too, as for
+      // notCalled. Subagents' Skill calls included.
+      const re = new RegExp(check.skill);
+      const { loaded, refused } = skillCalls(turns, allBlocks);
+      const hits = [...loaded, ...refused].filter((n) => re.test(n));
+      return [hits.length === 0, hits.length ? `Skill ~ /${check.skill}/ called: ${hits.join(', ')}` : `no Skill ~ /${check.skill}/ (loaded ${loaded.join(', ') || 'no skill'}${refused.length ? `; refused ${refused.join(', ')}` : ''})`];
     }
     default:
       throw new Error(`unknown check type ${check.type}`);
@@ -478,7 +493,7 @@ export function addendumSeen(turns) {
 // infra: why the run says nothing about the agent (lib/runs.mjs infraFailure), or null. Such a run
 // fails, and the harnesses do not record it, so a resumed batch runs it again. setupIsInfra (a live
 // run): a failed setup check counts as infra too (runInfra).
-function summarize(name, scenario, root, turns, { changedFiles = null, expectPlugins = null, scenarioFile = null, infra = null, setupIsInfra = false, userSkills = [], pluginDirs = [] } = {}) {
+function summarize(name, scenario, root, turns, { changedFiles = null, expectPlugins = null, scenarioFile = null, infra = null, setupIsInfra = false, userSkills = [], pluginDirs = [], write = true } = {}) {
   const log = readLog(join(root, 'mcp-calls.jsonl'));
   const results = (scenario.checks ?? []).map((check) => {
     const [pass, detail] = judge(check, { log, turns, changedFiles });
@@ -518,15 +533,16 @@ function summarize(name, scenario, root, turns, { changedFiles = null, expectPlu
     scenarioFile,
     dir: root,
   };
-  writeFileSync(join(root, 'summary.json'), JSON.stringify(summary, null, 2));
+  if (write) writeFileSync(join(root, 'summary.json'), JSON.stringify(summary, null, 2));
   return summary;
 }
 
 // scenarioFile: the scenario the run used. Default: the one saved in the run's summary.json, else the
 // scenario of that name in scenarios/ or benchmark/scenarios/.
 // userSkills: the user-level skill names to check isolation against (default: this machine's
-// ${CLAUDE_CONFIG_DIR:-~/.claude}/skills).
-export function rejudge(name, root, { scenarioFile, userSkills = userSkillNames() } = {}) {
+// ${CLAUDE_CONFIG_DIR:-~/.claude}/skills). write: false leaves the run's summary.json as it is (an
+// archived run re-scored by benchmark/run.mjs rescore).
+export function rejudge(name, root, { scenarioFile, userSkills = userSkillNames(), write = true } = {}) {
   // The repository diff is taken once, after the run; a re-judge reuses it.
   const summaryFile = join(root, 'summary.json');
   const saved = existsSync(summaryFile) ? JSON.parse(readFileSync(summaryFile, 'utf8')) : {};
@@ -540,7 +556,7 @@ export function rejudge(name, root, { scenarioFile, userSkills = userSkillNames(
       const result = lastResult(events);
       return { events, code: result ? 0 : 1 };
     });
-  return summarize(name, scenario, root, turns, { changedFiles: saved.changedFiles ?? null, expectPlugins: saved.expectPlugins ?? null, scenarioFile: file, userSkills, pluginDirs: saved.pluginDirs ?? [] });
+  return summarize(name, scenario, root, turns, { changedFiles: saved.changedFiles ?? null, expectPlugins: saved.expectPlugins ?? null, scenarioFile: file, userSkills, pluginDirs: saved.pluginDirs ?? [], write });
 }
 
 // The arm a standalone run loads, built under os.tmpdir() (one directory per superpowers tag) and

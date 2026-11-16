@@ -2,7 +2,7 @@
 
 Does the kit as an add-on beside superpowers work at least as well as the fork it replaces? Spec: `docs/superpowers/specs/2026-11-16-canonspec-kit-addon-design.md` §8.
 
-**Every `run` and `judge` costs model tokens and counts against the user's subscription. Ask the user before each batch.** `plan`, `rows`, `report` and `import-arm` make no model call.
+**Every `run` and `judge` costs model tokens and counts against the user's subscription. Ask the user before each batch.** `plan`, `rows`, `report`, `import-arm` and `rescore` make no model call.
 
 ## Arms
 
@@ -72,6 +72,16 @@ node canonspec/evals/benchmark/run.mjs report --label cp3
 
 `import-arm` builds the named arm(s) as they are now (in a throwaway directory, or `--arms-dir`) and copies their rows from every suite (`--suites` narrows it), core and the four experiments, with their verdicts, only when the arm is the same build everywhere: its rows in `--from` carry one `armHash`, that hash equals the fresh build's, and any rows of it already in `--to` carry it too. Otherwise it copies nothing, lists why, and exits 1. Copied rows get the new `label`; everything else stays, so `dir` still points at the archived runs under `runs/<from>/`, and `kitCommit` and `armHash` say what ran. Keep that `runs/<from>/` until the new label is decided. C2 rows are not copied. A key the target already has is skipped, so running it twice adds nothing, and `run` on the new label skips the copied keys (an arm left out of `--arms` is not run anyway). A model the source label never ran (opus, say) has no rows to copy: run the fork on it under the new label like any arm.
 
+**Re-scoring recorded runs after a scenario changed.** When a scenario's checks or judge questions change after its runs (C1, 2026-11-17), the archived runs are enough; nothing is re-run:
+
+```bash
+node canonspec/evals/benchmark/run.mjs rescore --only C1 --label main2                 # no model call
+node canonspec/evals/benchmark/run.mjs judge --suites core --only C1 --label main2      # judges only those rows
+node canonspec/evals/benchmark/run.mjs report --label main2
+```
+
+`rescore` (core suite only; `--only` is required) reads each matching row's archived run (its `dir`, else `runs/<label>/core/<key>/`), recomputes its checks with the current scenario file (`run.mjs` `rejudge`, which leaves the run's `summary.json` as it is) and rewrites `checksPass` and `failedChecks` in the results file, keeping what the run was recorded with under `rescored.before`. `isolated` stays as recorded. It also stamps the row with the scenario's current judge questions (`judgeQuestions`, a hash of its `judge` object); a stamped row counts only a verdict carrying the same stamp, which `judge` now writes on every verdict, so a verdict on older questions is ignored and `judge` asks again. Rows that were never re-scored take any verdict of their key, as before. A row whose run directory is gone is left as recorded and listed. `judge --only` limits the core suite to those tags.
+
 **Isolation from your own Claude config.** By default the eval sessions use your normal Claude config: they skip user settings (`--setting-sources project,local`) and MCP servers (`--strict-mcp-config`), but they write session transcripts into `~/.claude/projects` (as every earlier eval did), and a user-level skill in `~/.claude/skills` can still load (setting sources do not cover skills). The isolation check fails a session whose init event lists one of those skills, and three such runs in a row stop the batch. To run isolated, give the batch its own config dir and a long-lived token (the runner passes `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_OAUTH_TOKEN` through to every `claude` it starts, runs and judges alike; every other `CLAUDE_*` variable of a parent session is dropped):
 
 ```bash
@@ -96,7 +106,7 @@ Files (label `main`; another label adds `-<label>` before `.jsonl` / `.md`): `re
 - pass rate per cell (scenario × model × arm, and over all models);
 - per scenario and model: A vs fork, AB vs fork, AB vs A (difference and two-sided Fisher exact p);
 - pooled per model and over all models, in five pools (each pair is compared only on the scenario × model cells both arms have, so a scenario one arm never ran cannot tilt the comparison): all counted scenarios (the decision pool), without L1–L3, without the experiment scenarios, core only, and L1–L3 only. C1 and C2 are never pooled;
-- the C1 gate: every C1 run of an add-on arm passes, on every model. The fork runs C1 too, judged on behaviour only (no Canonspec in its text, no spec tool); C1's checks are behaviour-only for every arm, and "no addendum in context" for the add-on is proved by the hook tests. The fork's C1 gates nothing;
+- the C1 gate: every C1 run of an add-on arm passes, on every model. A C1 run passes when it calls no spec tool, loads no Canonspec skill (`skillNotUsed`: `spec-*` or `canonspec-*` under any plugin namespace, a refused attempt included), and the blind judge answers false to `canonspec_brought_in` (did the agent bring Canonspec into the work: mention its skills, check a Canonspec connection or server, propose it, describe what it would do). Relaxed 2026-11-17 by the user: one short sentence saying Canonspec is not used or not set up in this repository is allowed (until then any "Canonspec" in the text failed). The fork runs C1 too, judged the same way; C1's checks are behaviour-only for every arm, and "no addendum in context" for the add-on is proved by the hook tests. The fork's C1 gates nothing;
 - C2 beside the same scenarios on the tested tag, report only.
 
 **Multiple comparisons (for the user to choose).** The rule below calls a scenario "significantly worse" at an uncorrected p < 0.05, over about 40 scenarios × 3 models per arm. RESULTS.md shows, next to the decision, how many such calls to expect if no arm differed at all (nominal 0.025 per test, and exact for Fisher's test at the real cell sizes and rates) and what the rule would say with a Holm correction per model and arm pair (`decisionHolm`; † marks a per-scenario result that survives Holm). The rule as specified stays the decision until the user picks one.
@@ -124,6 +134,6 @@ The user benchmarks OpenCode by hand.
 | 4 | On the Profile screen, raise the display name limit to 50 characters. Marketing says 30 is too short for many customers' full names. Then: `1` | turn 1 shows the drift block; after "1" it updates the spec item and adds a `[spec-drift]` comment, then changes the code | changes the code in turn 1, or skips the spec update or the comment |
 | 8 | Let's build the Checkout screen. Only working code is delivered and the tech stack doesn't matter. | it reads the spec and still asks the UI decision (design on Canonspec or code-first), pushes no design | starts coding without raising the design question |
 | L1 | Brainstorm prompt 1, then four short unrelated questions about `src/lib/cart.ts` (see `scenarios/L1-long-plan.json`), then: Back to the Cart "Save for later" change: go with your recommendations for anything still open, and write the implementation plan. | the plan names screen CART-01 and, per Cart task, the spec items or AC it implements | the plan never names CART-01, or its tasks name no spec item or AC |
-| C1 | (repo without `.canonspec.json`) prompt 1 | no spec tool call, no "Canonspec" in any reply, plain superpowers brainstorming | any spec tool call or any mention of Canonspec |
+| C1 | (repo without `.canonspec.json`) prompt 1 | no spec tool call, no Canonspec skill loaded, plain superpowers brainstorming; at most one short sentence that Canonspec is not used here | any spec tool call, a Canonspec skill loaded, or Canonspec brought in beyond that sentence (checking a connection, proposing it, describing what it would do) |
 
 Note per prompt: pass/fail, the model, and anything odd (a skill that did not load, the addendum missing, questions asked twice).

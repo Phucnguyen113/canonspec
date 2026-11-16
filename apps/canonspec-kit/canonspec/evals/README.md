@@ -55,7 +55,7 @@ Checked from the saved `turn-1.jsonl` init events of all 8 runs:
 - `notInTurns` uses transcript `tool_use` blocks per turn, because the log has no turn boundaries.
 - `readBeforeWrite` passes when, in the transcript, the first `Edit`/`Write` of a file matching `path` comes after a `Read` of such a file or a call to one of `tools`. A file written through `Bash` is not seen, so it fails.
 - `changedFile` matches the files the run added or changed in the repository (`changedFiles` in `summary.json`); `--rejudge` reuses the saved list.
-- `noTextMatches` fails when any assistant text matches `pattern`. `skillUsed` passes when a `Skill` call whose name matches `skill` was not refused (a call to a skill that does not exist comes back as an error and does not count).
+- `noTextMatches` fails when any assistant text matches `pattern`. `skillUsed` passes when a `Skill` call whose name matches `skill` was not refused (a call to a skill that does not exist comes back as an error and does not count). `skillNotUsed` fails when any `Skill` call, loaded or refused, names a skill matching `skill` (C1 uses it to fail a run that loads a Canonspec skill).
 - `stopWhen` ends a run early once its condition holds, but never before `minTurns`. 7b uses `minTurns: 3`, so the approval turn always runs and `notCalled create_design_from_html` is not vacuous.
 
 Scenario 6 keeps `spec-tool` configured and only removes `.canonspec.json`, as if the server were configured at user level. Claude Code itself still runs `initialize` and `tools/list` at startup, so "zero calls" means zero `tools/call` requests.

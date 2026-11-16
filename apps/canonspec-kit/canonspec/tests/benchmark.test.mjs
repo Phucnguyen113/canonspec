@@ -324,7 +324,7 @@ test('plan counts runs per suite', () => {
   assert.equal(p.total.runs, 1800);
   assert.equal(p.total.scenarios, 40);
   // Judged runs: the scenarios whose pass needs a verdict.
-  assert.equal(by.core.judged, 2 * 45);
+  assert.equal(by.core.judged, 3 * 45); // L1, L2 and C1 (judged since 2026-11-17)
   assert.equal(by['design-context'].judged, 4 * 45);
   assert.equal(by['anchor-review'].judged, 0);
   // C2: L1 and 1, 3, 4, 8 on the add-on arms only, reported apart.

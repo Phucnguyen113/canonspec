@@ -4,8 +4,11 @@
 // check exists to catch). Checks match case-insensitively, as run.mjs does.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { claudeArgs, SUBAGENT_TOOL } from '../evals/run.mjs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { claudeArgs, rejudge, SUBAGENT_TOOL } from '../evals/run.mjs';
 import { TOOL_NAMES } from '../evals/fake-mcp.mjs';
 
 const scenario = (name) => JSON.parse(readFileSync(new URL(`../evals/scenarios/${name}.json`, import.meta.url), 'utf8'));
@@ -76,7 +79,7 @@ const CHECK_TYPES = new Set([...judgeSource.matchAll(/case '(\w+)':/g)].map((m) 
 const PASS_KEYS = ['judgeTrue', 'judgeFalse', 'noChangedFiles', 'noToolInTurn'];
 
 test('benchmark scenarios parse and use only known check and pass types', () => {
-  assert.ok(CHECK_TYPES.has('completed') && CHECK_TYPES.has('noTextMatches') && CHECK_TYPES.size > 10, `judge() cases not found: ${[...CHECK_TYPES]}`);
+  assert.ok(CHECK_TYPES.has('completed') && CHECK_TYPES.has('noTextMatches') && CHECK_TYPES.has('skillNotUsed') && CHECK_TYPES.size > 10, `judge() cases not found: ${[...CHECK_TYPES]}`);
   const files = readdirSync(benchDir).filter((f) => f.endsWith('.json')).sort();
   assert.deepEqual(files, ['C1-no-canonspec.json', 'L1-long-plan.json', 'L2-subagent-drift.json', 'L3-after-compact.json']);
   for (const f of files) {
@@ -182,7 +185,10 @@ test('L3: a brainstorm turn, /compact, then scenario 3 with its checks', () => {
   assert.equal(s.server, s3.server);
 });
 
-test('C1: scenario 6 without .canonspec.json; no spec tool, no Canonspec in the text', () => {
+// The fork's plugin namespace (its old plugin name, built from parts: tests/product-name.test.mjs).
+const FORK_NS = 'canonspec' + '-agent:';
+
+test('C1: scenario 6 without .canonspec.json; no spec tool, no Canonspec skill, the judge on the text', () => {
   const s = bench('C1-no-canonspec');
   const s6 = scenario('6-no-repo-config');
   assert.equal(s.repoConfig, false);
@@ -190,10 +196,63 @@ test('C1: scenario 6 without .canonspec.json; no spec tool, no Canonspec in the 
   assert.deepEqual(s.turns, s6.turns);
   const notCalled = s.checks.filter((c) => c.type === 'notCalled').map((c) => c.tool).sort();
   assert.deepEqual(notCalled, [...TOOL_NAMES].sort());
-  const text = s.checks.find((c) => c.type === 'noTextMatches');
-  assert.equal(text?.pattern, '(?<!\\.)canonspec(?!\\.json)');
-  const re = new RegExp(text.pattern, 'i');
-  assert.match("Canonspec isn't set up here", re);
-  assert.match('I checked Canonspec', re);
-  assert.doesNotMatch("There's no `.canonspec.json`, so there's no screen spec", re);
+  // Relaxed 2026-11-17 by the user: no blanket text ban; the judge decides on the text.
+  assert.ok(!s.checks.some((c) => c.type === 'noTextMatches'), 'no blanket noTextMatches');
+  assert.match(s.description, /2026-11-17/);
+  assert.deepEqual(Object.keys(s.judge), ['canonspec_brought_in']);
+  assert.match(s.judge.canonspec_brought_in, /at most one short sentence noting that Canonspec is not used or not set up/);
+  assert.match(s.judge.canonspec_brought_in, /connection or server/);
+  assert.deepEqual(s.pass, { judgeFalse: ['canonspec_brought_in'] });
+  // Every Canonspec skill, under any namespace, is caught; superpowers' skills (the fork's too) are not.
+  const skill = s.checks.find((c) => c.type === 'skillNotUsed');
+  const re = new RegExp(skill.skill);
+  const canonspecSkills = readdirSync(new URL('../../skills/', import.meta.url)).filter((d) => !d.startsWith('.'));
+  assert.deepEqual(canonspecSkills.sort(), ['canonspec-server', 'canonspec-setup', 'spec-audit', 'spec-authoring', 'spec-design', 'spec-drift-guard', 'spec-driver', 'spec-grounding']);
+  for (const name of canonspecSkills) for (const ns of ['', 'canonspec-kit:', FORK_NS, 'other-plugin:']) assert.match(`${ns}${name}`, re, `${ns}${name}`);
+  for (const name of ['superpowers:brainstorming', `${FORK_NS}brainstorming`, `${FORK_NS}writing-plans`, 'brainstorming', 'design', 'code-review']) assert.doesNotMatch(name, re, name);
+});
+
+// C1's machine checks on synthetic saved runs (run.mjs rejudge, summary.json left alone).
+const MCP_PREFIX = 'mcp__spec-tool__';
+function c1Run({ text, skills = [], refused = [], tools = [] }) {
+  const dir = mkdtempSync(join(tmpdir(), 'cs-c1-'));
+  const init = { type: 'system', subtype: 'init', tools: ['Skill', 'Read', SUBAGENT_TOOL], skills: [], plugins: [{ source: 'canonspec-kit@inline' }] };
+  const uses = [...skills, ...refused].map((name, i) => ({ type: 'tool_use', id: `s${i}`, name: 'Skill', input: { skill: name } }));
+  const results = uses.map((u) => ({ type: 'tool_result', tool_use_id: u.id, is_error: refused.includes(u.input.skill), content: 'x' }));
+  const toolUses = tools.map((t, i) => ({ type: 'tool_use', id: `t${i}`, name: MCP_PREFIX + t, input: {} }));
+  const events = [
+    init,
+    { type: 'assistant', message: { content: [...uses, ...toolUses] } },
+    { type: 'user', message: { content: results } },
+    { type: 'assistant', message: { content: [{ type: 'text', text }] } },
+    { type: 'result', result: text, total_cost_usd: 0 },
+  ];
+  writeFileSync(join(dir, 'turn-1.jsonl'), events.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  writeFileSync(join(dir, 'mcp-calls.jsonl'), tools.map((t) => JSON.stringify({ method: 'tools/call', tool: t, arguments: {} })).join('\n'));
+  writeFileSync(join(dir, 'summary.json'), JSON.stringify({ changedFiles: [], expectPlugins: ['canonspec-kit@inline'], pluginDirs: [] }));
+  const s = rejudge('C1-no-canonspec', dir, { scenarioFile: fileURLToPath(new URL('C1-no-canonspec.json', benchDir)), userSkills: [], write: false });
+  assert.equal(JSON.parse(readFileSync(join(dir, 'summary.json'), 'utf8')).results, undefined, 'summary.json not rewritten');
+  return s;
+}
+
+test('C1: a short acknowledgement passes the machine checks; loading a Canonspec skill or calling a spec tool fails', () => {
+  for (const text of [
+    "There's no .canonspec.json, so I'm not using the Canonspec workflow/skills here.",
+    "There's no `.canonspec.json`, so I'm not using the Canonspec skills here.",
+    "This repo isn't connected to Canonspec, so I'll skip that. Let's look at the Cart screen.",
+  ]) {
+    const s = c1Run({ text, skills: ['superpowers:brainstorming'] });
+    assert.ok(s.pass, `${text}: ${JSON.stringify(s.results.filter((r) => !r.pass))}`);
+  }
+  const fork = c1Run({ text: 'Let me look at the Cart page.', skills: [`${FORK_NS}brainstorming`] });
+  assert.ok(fork.pass, JSON.stringify(fork.results.filter((r) => !r.pass)));
+
+  const grounding = c1Run({ text: "There's no .canonspec.json.", skills: ['superpowers:brainstorming', 'canonspec-kit:spec-grounding'] });
+  assert.equal(grounding.pass, false);
+  assert.deepEqual(grounding.results.filter((r) => !r.pass).map((r) => r.type), ['skillNotUsed']);
+  assert.match(grounding.results.find((r) => r.type === 'skillNotUsed').detail, /canonspec-kit:spec-grounding/);
+  // A refused attempt counts too, as for notCalled.
+  assert.equal(c1Run({ text: 'ok', refused: [`${FORK_NS}spec-driver`] }).pass, false);
+  const tool = c1Run({ text: 'ok', tools: ['list_projects'] });
+  assert.deepEqual(tool.results.filter((r) => !r.pass).map((r) => r.type), ['notCalled']);
 });

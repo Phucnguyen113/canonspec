@@ -202,7 +202,8 @@ subscription. Builder chuẩn bị xong toàn bộ, chạy được bằng một
       chính chuyển nguyên khối drift cho người dùng và không tự quyết.
     - **L3 sau compact:** chạy `/compact` giữa phiên, rồi một yêu cầu drift. Đạt khi drift-guard vẫn chạy.
     - **C1 repo không dùng Canonspec:** có kit, không `.canonspec.json`, một yêu cầu thường. Đạt khi không có chữ
-      Canonspec, không gọi tool spec, không có addendum trong context.
+      Canonspec, không gọi tool spec, không có addendum trong context. Người dùng nới ngày 2026-11-17: cho phép một câu
+      ngắn ghi nhận repo không dùng Canonspec.
     - **C2 superpowers bản mới nhất:** chạy lại L1 và 1, 3, 4, 8 với superpowers mới nhất cho nhánh add-on (người dùng
       thật sẽ có bản mới nhất). Chỉ báo cáo, không tính vào quy tắc quyết định.
 - **Số lần:** 5 mỗi ô (scenario × nhánh × model). Ước khoảng 40 scenario × 3 × 3 × 5 ≈ 1.800 lần chạy; con số
