@@ -181,7 +181,8 @@ export function claudeCommand({ platform = process.platform, env = process.env, 
 
 export function keyEnvLine(keyEnv, platform = process.platform) {
   const paste = "<paste key from Settings → API Keys>";
-  if (platform === "win32") return `In PowerShell: [Environment]::SetEnvironmentVariable('${keyEnv}', '${paste}', 'User')`;
+  // Read-Host prompts for the key, so it is typed there and never lands in PowerShell's history.
+  if (platform === "win32") return `In PowerShell: [Environment]::SetEnvironmentVariable('${keyEnv}', (Read-Host '${keyEnv}'), 'User')`;
   return `export ${keyEnv}=${paste}`;
 }
 

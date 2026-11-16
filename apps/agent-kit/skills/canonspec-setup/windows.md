@@ -102,13 +102,16 @@ Git Bash:
 
 ## 6. Team key
 
-The team `init` prints, instead of an `export` line:
+The developer sets the variable themselves, in one of two ways. Never run either for them, never ask for the key.
 
-```
-In PowerShell: [Environment]::SetEnvironmentVariable('<NAME>', '<paste key from Settings → API Keys>', 'User')
-```
+- Through the GUI (simplest): Start → type "Edit environment variables for your account" → New → name `<NAME>`, value the key.
+- In their own PowerShell window: the team `init` prints, instead of an `export` line,
 
-The developer runs that themselves with the key in place of the placeholder. Or through the GUI: Start → type "Edit environment variables for your account" → New → name `<NAME>`, value the key. Never run either for them, never ask for the key.
+  ```
+  In PowerShell: [Environment]::SetEnvironmentVariable('<NAME>', (Read-Host '<NAME>'), 'User')
+  ```
+
+  They run it as printed and paste the key at the `<NAME>:` prompt it shows, so the key stays out of PowerShell's history.
 
 ## 7. Restart
 

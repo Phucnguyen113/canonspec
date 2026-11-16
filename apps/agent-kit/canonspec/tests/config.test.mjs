@@ -518,11 +518,12 @@ test("Windows claude runs are hidden and use the resolved command", async () => 
   assert.deepEqual(calls[0].args, ["mcp", "remove", "spec-tool", "--scope", "local"]);
 });
 
-test("keyEnvLine on Windows is a user-level PowerShell line", () => {
+test("keyEnvLine on Windows is a user-level PowerShell line that prompts for the key", () => {
   assert.equal(keyEnvLine("MY_KEY", "darwin"), "export MY_KEY=<paste key from Settings → API Keys>");
+  // The key is typed at Read-Host's prompt, so it never lands in PowerShell's history.
   assert.equal(
     keyEnvLine("MY_KEY", "win32"),
-    "In PowerShell: [Environment]::SetEnvironmentVariable('MY_KEY', '<paste key from Settings → API Keys>', 'User')",
+    "In PowerShell: [Environment]::SetEnvironmentVariable('MY_KEY', (Read-Host 'MY_KEY'), 'User')",
   );
 });
 

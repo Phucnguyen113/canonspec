@@ -148,7 +148,11 @@ try {
     installed = $installed
     pathAdded = [string[]]$added.ToArray()
   }
-  [Console]::Out.WriteLine(($result | ConvertTo-Json -Compress))
+  # PowerShell 5.1 writes stdout in the console code page, which garbles a non-ASCII user name in
+  # these paths. \uXXXX escapes are plain ASCII, survive any code page, and JSON readers decode them.
+  $json = ($result | ConvertTo-Json -Compress)
+  $json = [regex]::Replace($json, '[^\x00-\x7F]', { param($m) '\u{0:x4}' -f [int][char]$m.Value })
+  [Console]::Out.WriteLine($json)
   exit 0
 } catch {
   Write-Info ([string]$_.Exception.Message)

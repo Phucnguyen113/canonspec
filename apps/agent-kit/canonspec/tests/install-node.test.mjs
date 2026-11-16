@@ -38,3 +38,12 @@ test('install-node.ps1 stays on Windows PowerShell 5.1 syntax', () => {
   assert.doesNotMatch(code, /\?\?|-Parallel/);
   assert.match(code, /Tls12/);
 });
+
+// PowerShell 5.1 writes stdout in the console code page, which garbles a non-ASCII user name in
+// the paths; \uXXXX escapes survive any code page and JSON.parse reads them back.
+test('install-node.ps1 escapes every non-ASCII character in its JSON line as \\uXXXX', () => {
+  assert.match(code, /\$json = \(\$result \| ConvertTo-Json -Compress\)/);
+  assert.match(code, /\$json = \[regex\]::Replace\(\$json, '\[\^\\x00-\\x7F\]', \{ param\(\$m\) '\\u\{0:x4\}' -f \[int\]\[char\]\$m\.Value \}\)/);
+  assert.match(code, /\[Console\]::Out\.WriteLine\(\$json\)/);
+  assert.doesNotMatch(code, /WriteLine\(\(\$result \| ConvertTo-Json/);
+});
