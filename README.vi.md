@@ -1,0 +1,341 @@
+<div align="center">
+
+<img src="docs/images/readme/logo.svg" width="72" height="72" alt="Logo Screen-spec">
+
+# Screen-spec
+
+**Spec màn hình mà khách hàng bấm vào xem được, và agent lập trình đọc được.**
+
+[![npm](https://img.shields.io/npm/v/screen-spec?color=4f46e5&label=npm)](https://www.npmjs.com/package/screen-spec)
+[![CI](https://github.com/Phucnguyen113/Screen-spec/actions/workflows/ci.yml/badge.svg)](https://github.com/Phucnguyen113/Screen-spec/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-4f46e5)](LICENSE)
+![Node 22.12+](https://img.shields.io/badge/node-%E2%89%A522.12-339933)
+![macOS | Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)
+
+[Vì sao](#vì-sao-có-screen-spec) · [Bắt đầu nhanh](#bắt-đầu-nhanh) · [Cho agent](#với-agent-lập-trình) · [Web app](#trong-web-app) · [Server cho nhóm](#server-cho-nhóm) · [Tài liệu](#tài-liệu) · [English](README.md)
+
+<img src="docs/images/readme/viewer-vi.png" alt="Bấm vào ô mật khẩu của màn đăng ký thì spec của nó hiện ra: bắt buộc, 8 đến 72 ký tự, các thông báo lỗi. Phần còn lại của màn bị làm mờ." width="900">
+
+</div>
+
+## Vì sao có Screen-spec
+
+### superpowers cho agent một quy trình làm việc
+
+[superpowers](https://github.com/obra/superpowers) của Jesse Vincent dạy agent lập trình làm việc như một kỹ sư cẩn thận. Các skill của nó tự kích hoạt, theo thứ tự:
+
+1. **brainstorming** hỏi bạn muốn gì và vì sao, nhắc lại những gì nó hiểu để bạn sửa, rồi viết tài liệu thiết kế.
+2. **using-git-worktrees** mở một branch riêng và kiểm tra test đang chạy đúng trước khi sửa gì.
+3. **writing-plans** chia việc thành các task vài phút, ghi rõ file, code và cách kiểm tra.
+4. **subagent-driven-development** giao mỗi task cho một subagent mới và review kết quả trước khi sang task sau.
+5. **test-driven-development** bắt mọi thay đổi bắt đầu từ một test đang fail.
+6. **requesting-code-review** review công việc so với kế hoạch giữa các task.
+7. **finishing-a-development-branch** chạy lại test rồi đề xuất merge, mở PR hoặc bỏ.
+
+Kết quả là code làm đúng những gì developer và agent đã thống nhất trong lúc trao đổi.
+
+### Làm cho khách hàng thì sự thật nằm ngoài repo
+
+superpowers đi theo hướng code-first. Tài liệu thiết kế sau bước brainstorming mô tả code cần viết, và người duyệt nó là developer. Ở công ty làm phần mềm cho khách hàng, phần lớn các quyết định đó đã có từ trước khi developer vào việc. Khách hàng đã duyệt một bộ màn hình. Mỗi màn có spec ghi rõ từng trường: bắt buộc hay không, giới hạn bao nhiêu, thông báo lỗi là gì, bấm vào thì chuyện gì xảy ra. Developer code theo spec đó, QA test theo spec đó, và khách nghiệm thu bằng cách đối chiếu hai bên.
+
+superpowers không hề biết những tài liệu đó tồn tại. Một tính năng có thể được lên kế hoạch kỹ, test đầy đủ mà vẫn trái với màn hình khách đã duyệt, và người phát hiện đầu tiên là QA hoặc chính khách hàng. Bản thân spec cũng khó đối chiếu. Nó thường nằm trong file Excel để cạnh file thiết kế: dòng 14 ghi "Mật khẩu: bắt buộc, 8 đến 72 ký tự", người đọc phải tự dò xem đó là ô nào trên màn nào, và các bản sao lệch nhau dần mỗi khi spec thay đổi.
+
+### Screen-spec là nơi cả hai bên cùng dùng một bản spec
+
+Nhóm viết spec ghim từng mục spec vào đúng phần thiết kế nó mô tả, viết bằng tiếng Việt, tiếng Anh, tiếng Nhật, và duyệt theo từng màn. Khách hàng mở chính bản spec đó dưới dạng file HTML và bấm vào để xem. Agent kit gắn Screen-spec vào từng bước trong quy trình superpowers: agent đọc spec đã duyệt trước khi lên kế hoạch, dừng lại khi một thay đổi sẽ trái với spec, và kiểm tra branch so với spec trước khi bạn merge.
+
+| Người đọc | Nhận được gì |
+|---|---|
+| 🧑‍💼 **Nhóm viết spec** (BrSE, PM, BA, designer) | Web app để ghim mục spec lên thiết kế, viết bằng ba ngôn ngữ và duyệt theo từng màn |
+| 📨 **Khách hàng** | Mỗi màn một file HTML, hoặc cả project trong một file ZIP, mở được bằng trình duyệt bất kỳ khi không có mạng |
+| 🤖 **Agent lập trình** (Claude Code, Codex CLI, OpenCode) | MCP server với đúng các spec và thiết kế đó, cùng các skill đối chiếu kế hoạch và branch của agent với spec |
+
+## Tóm tắt
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### 📍 Spec nằm ngay trên thiết kế
+Bấm vào một ô, quy tắc của nó mở ra bên cạnh, phần còn lại của màn mờ đi. Quy tắc thuộc về cả màn là quy tắc nghiệp vụ (`BR-n`), còn quy tắc dùng trên nhiều màn chỉ viết một lần thành spec dùng chung (`CS-xx`).
+
+</td>
+<td width="50%" valign="top">
+
+### 🤖 Agent làm theo spec đã duyệt
+Agent đọc spec của màn trước khi lên kế hoạch, dừng lại trước khi code trái với spec, và kiểm tra branch trước khi merge. Agent không bao giờ tự cho rằng spec sai.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### 🎨 Không cần designer
+Agent có thể phác thảo một màn bằng file HTML ngay trong repo. Sau khi bạn duyệt, Screen-spec render nó và các mục spec được ghim lên. Khung Figma và ảnh thường cũng dùng được.
+
+</td>
+<td valign="top">
+
+### 📦 Gửi khách một file là đủ
+Mỗi file xuất tự mang theo viewer, cả ba ngôn ngữ và ảnh thiết kế, nên khách mở thẳng từ file đính kèm email, không cần server nào.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### ⚡ Một lệnh trên máy cá nhân
+Chỉ cần Node.js: không Docker, không phải cài database, không tạo tài khoản. Dữ liệu nằm trong `~/.screen-spec/`, mọi cổng chỉ lắng nghe trên `127.0.0.1`.
+
+</td>
+<td valign="top">
+
+### 👥 Một lệnh cho server của nhóm
+`screen-spec serve` cài HTTPS, đăng nhập GitHub và service systemd trên một máy Linux, để cả nhóm duyệt và bình luận ở cùng một chỗ.
+
+</td>
+</tr>
+</table>
+
+## Cách hoạt động
+
+```mermaid
+flowchart LR
+    D["Thiết kế<br/>file HTML · khung Figma · ảnh"] --> S["Mục spec<br/>ghim vào từng vùng<br/>vi · en · ja"]
+    S --> R{"Duyệt<br/>nháp → đã duyệt"}
+    R --> E["File HTML<br/>gửi khách hàng"]
+    R --> M["MCP server"]
+    M <--> A["Agent lập trình<br/>superpowers + skill Screen-spec"]
+    A -. "phác thảo thiết kế HTML,<br/>viết mục spec" .-> S
+```
+
+## Bắt đầu nhanh
+
+Cần macOS hoặc Linux, [Node.js](https://nodejs.org) 22.12 trở lên, và Claude Code, Codex CLI hoặc OpenCode. Chưa hỗ trợ Windows.
+
+**1. Cài agent kit**, mỗi máy một lần. Trình cài đặt cho biết sẽ cài gì và hỏi trước khi cài vào từng agent nó tìm thấy.
+
+```bash
+npx github:Phucnguyen113/screen-spec-agent
+```
+
+**2. Mở dự án trong agent và nhờ:**
+
+> Set up Screen-spec for this repo.
+
+Khi agent hỏi *"this machine only, or your team's server?"*, trả lời **this machine only** (chỉ máy này). Agent sẽ cài lệnh `screen-spec`, chạy nó, nhờ bạn chọn hoặc đặt tên project, rồi tự kết nối. Lần đầu phải tải vài trăm MB nên sẽ mất vài phút.
+
+**3. Khởi động lại agent** (với Claude Code: thoát rồi mở lại, hoặc chạy `/mcp`) và nhờ chạy setup thêm lần nữa. Lần này agent kiểm tra kết nối đã hoạt động chưa.
+
+**4. Mở web app:**
+
+```bash
+sspec ui --open
+```
+
+`sspec` là tên ngắn của `screen-spec`. Nếu shell chưa tìm thấy lệnh, dùng đường dẫn đầy đủ `~/.screen-spec/runtime/node_modules/.bin/screen-spec`. Link này tự đăng nhập cho trình duyệt, nên không có mật khẩu nào phải nhớ. Screen-spec tự chạy khi agent cần và tự dừng sau 30 phút không dùng.
+
+Không muốn dùng agent? Chạy `npx screen-spec init` để cài và khởi động trực tiếp. Toàn bộ lệnh, cách sao lưu và gỡ cài đặt có trong [`apps/cli/README.md`](apps/cli/README.md) (tiếng Anh).
+
+## Với agent lập trình
+
+Agent kit là superpowers cộng thêm các skill của Screen-spec. Quy trình vẫn như cũ, chỉ là giờ bước nào cũng nhìn vào màn hình. Các skill này bật trong repo có file `.screen-spec.json` (bước setup sẽ tạo file này). Ở những repo khác, kit hoạt động y như superpowers.
+
+| Bước trong superpowers | Agent làm thêm gì |
+|---|---|
+| **brainstorming**, **writing-plans** | `spec-grounding` đọc spec của mọi màn mà công việc đụng tới, cho bạn biết spec đã quyết những gì và chỉ hỏi những chỗ còn bỏ ngỏ. Câu trả lời của bạn được ghi lại vào Screen-spec thành mục spec nháp. Chỗ còn thiếu trên màn đang chờ duyệt thì thành bình luận trên mục đó và một rủi ro ghi trong kế hoạch. |
+| Sản phẩm hoặc tính năng chưa có spec | `spec-authoring` phác thảo phạm vi, actor, luồng và danh sách màn, đọc lại cho bạn và không ghi gì trước khi bạn đồng ý. Sau đó nó hỏi giao diện nên theo thiết kế hay đi code-first. |
+| Màn chưa có thiết kế | `spec-design` viết màn đó thành file HTML trong repo (`design/screens/<mã màn>.html`), cho bạn xem trước, và chỉ đẩy lên khi bạn duyệt. Server ghim các mục spec lên thiết kế, rồi một reviewer với ngữ cảnh mới kiểm tra các vị trí ghim trước khi xác nhận. |
+| **subagent-driven-development**, **test-driven-development**, debug, yêu cầu thường | `spec-drift-guard` chạy trước khi code làm thay đổi hành vi của một màn. Nó so kết quả với spec của màn, và nếu hai bên khác nhau thì dừng lại trước khi sửa bất cứ thứ gì. |
+| **requesting-code-review**, **finishing-a-development-branch** | `spec-audit` so code của mọi màn mà branch đã đụng tới với spec của chúng. Nó chỉ để tham khảo, không bao giờ chặn merge, và bắt được những gì lọt qua bước trên: sửa tay, phiên làm việc không kết nối server, code cũ. |
+
+Khi phát hiện xung đột, agent hiện khung này và chờ bạn chọn:
+
+```text
+⚠ This request drifts from the spec of AUTH-02 (Đăng ký):
+  Spec [5. Mật khẩu]: Bắt buộc, 8 đến 72 ký tự, có ít nhất một chữ cái và một chữ số
+  Request           : cho phép mật khẩu 6 ký tự
+→ (1) Do the request and update the spec
+  (2) Follow the spec, drop the request
+  (3) Stop and ask BrSE/PM first
+```
+
+Developer là người chọn, còn spec do BrSE hoặc PM quyết qua bước duyệt. Vài quy tắc áp dụng ở mọi nơi:
+
+- Màn đang chờ duyệt hoặc đã duyệt thì bị khoá. Agent không ghi gì vào đó mà để lại bình luận.
+- Spec dùng chung không bao giờ bị sửa từ một màn.
+- Các vị trí ghim do agent xác nhận được gắn nhãn "Agent xác nhận" để người kiểm tra lại trước khi duyệt.
+- Nội dung spec viết bằng ngôn ngữ gốc của project, và agent không bao giờ dịch đè lên nội dung có sẵn.
+
+<details>
+<summary><b>MCP server</b>: những gì mọi MCP client làm được, có hoặc không có kit</summary>
+
+<br>
+
+Screen-spec cung cấp MCP ở `/api/mcp` trên server nhóm, hoặc qua `screen-spec mcp` trên máy cá nhân. Các tool gồm:
+
+| Nhóm | Tool |
+|---|---|
+| Đọc | `list_projects`, `list_screens`, `get_screen_spec`, `search_spec`, `get_related_specs`, `get_project_overview`, `list_flows`, `get_flow`, `list_acceptance_criteria` |
+| Thiết kế | `get_design_image`, `get_design_image_annotated`, `create_design_from_html`, `replace_design_html`, `get_design_html`, `list_design_candidates`, `confirm_anchors` |
+| Lịch sử | `list_design_revisions`, `diff_design_revisions`, `diff_screen_spec` |
+| Ghi | `create_screen`, `create_spec_item`, `update_spec_item`, `create_shared_spec`, `link_shared_spec`, `create_flow`, `set_flow_steps`, `create_acceptance_criteria`, `add_node_comment` |
+
+Thay thiết kế thì các mục spec vẫn giữ vị trí ghim, và tool báo lại mục nào bị dời hoặc cần xem lại. Thao tác ghi cần quyền editor và bị từ chối trên màn đã duyệt. Tự kết nối một client: [`docs/agent-access.md`](docs/agent-access.md) (tiếng Anh).
+
+</details>
+
+### Các skill trong kit
+
+| Skill | Làm gì |
+|---|---|
+| `screen-spec-setup` | Kết nối repo với Screen-spec trên máy này hoặc trên server của nhóm |
+| `screen-spec-server` | Hướng dẫn cài server cho nhóm, hiện từng lệnh trước khi chạy |
+| `spec-grounding` | Đọc spec của các màn mà kế hoạch đụng tới, trước khi brainstorm hay lên kế hoạch |
+| `spec-authoring` | Xây dựng chính bộ spec: tổng quan, actor, luồng, màn, mục spec |
+| `spec-design` | Phác thảo thiết kế HTML cho màn chưa có thiết kế, hoặc cho một trạng thái khác của màn |
+| `spec-drift-guard` | Đối chiếu một thay đổi hành vi với spec của màn trước khi sửa code |
+| `spec-audit` | Kiểm tra các màn mà một branch đã xong có đụng tới, so với spec của chúng |
+| `spec-driver` | Gọi tool MCP thay cho các skill khác |
+
+Kit thay thế superpowers vì tên skill trùng nhau, nên hãy gỡ một bên trước khi dùng bên kia. Tuỳ chọn của trình cài đặt: [`apps/agent-kit/screen-spec/README.md`](apps/agent-kit/screen-spec/README.md) (tiếng Anh).
+
+## Trong web app
+
+<img src="docs/images/readme/curate-vi.png" alt="Trang ghim spec: thiết kế màn đăng ký với các vùng được đánh số bên trái, danh sách mục spec và trạng thái bên phải." width="100%">
+
+<p align="center"><sub>Ghim mục spec lên một thiết kế HTML. Các tab phía trên là các trạng thái của màn: form doanh nghiệp, link mời, các ca lỗi.</sub></p>
+
+**Viết spec**
+- Ghim một mục bằng cách bấm vào thiết kế, hoặc tự vẽ vùng. Mục không có chỗ để chỉ vào thì thuộc về cả màn.
+- Một màn có nhiều thiết kế cho các trạng thái của nó: popup, tooltip, ca lỗi.
+- Thiết kế từ file HTML, khung Figma hoặc ảnh upload.
+- Tiêu chí nghiệm thu cho từng mục, và luồng nối các màn theo thứ tự.
+- Import hàng loạt từ Excel, tự khớp với thiết kế.
+
+**Thiết kế và lịch sử**
+- Thay file HTML mới thì các mục đã ghim vẫn giữ nguyên vị trí.
+- Mỗi lần thay file hoặc đồng bộ lại từ Figma đều lưu một phiên bản. So sánh hai phiên bản cạnh nhau, xem những gì đã đổi từ lúc màn được duyệt, và khôi phục thiết kế HTML cũ.
+
+**Duyệt**
+- Mỗi màn đi qua nháp → chờ duyệt → đã duyệt; duyệt xong thì spec bị khoá.
+- Luồng bình luận trên từng mục, lịch sử phiên bản nội dung spec có diff và khôi phục.
+- Thấy ai đang mở cùng màn. Chỉnh sửa nào sẽ ghi đè thay đổi của người khác thì bị chặn lại.
+
+**Đọc và chia sẻ**
+- Chế độ khám phá (bấm trên thiết kế) hoặc chế độ bảng (đọc như tài liệu), bằng tiếng Việt, tiếng Anh hoặc tiếng Nhật.
+- Xuất một màn, hoặc cả project thành file ZIP có trang mục lục và liên kết qua lại giữa các màn.
+
+<img src="docs/images/readme/table-vi.png" alt="Chế độ bảng: thiết kế bên trái, toàn bộ mục spec của màn bên phải với loại, bắt buộc, giới hạn và thông báo lỗi." width="100%">
+
+## Server cho nhóm
+
+Một người cài trên máy Linux có systemd và Node.js 22.12+. Cần một domain trỏ về máy đó, mở cổng 80 và 443, và một GitHub OAuth App để đăng nhập. Chạy bằng user thường có `sudo`, không dùng root:
+
+```bash
+npm install --prefix ~/.screen-spec/runtime screen-spec@latest
+~/.screen-spec/runtime/node_modules/.bin/screen-spec serve --domain spec.example.com
+```
+
+Trình hướng dẫn cài HTTPS, đăng nhập, database và một service tự chạy lại sau khi khởi động máy. Thiết kế HTML cần có Docker trên server. Bạn cũng có thể nhờ agent làm cùng qua skill `screen-spec-server`; agent không bao giờ hỏi GitHub client secret, bạn tự gõ nó vào trình hướng dẫn.
+
+Sau đó mỗi thành viên làm theo phần [bắt đầu nhanh](#bắt-đầu-nhanh), trả lời **your team's server** và nhập địa chỉ server. Hướng dẫn đầy đủ, kể cả khi chạy sau nginx của bạn: [`docs/deployment.md`](docs/deployment.md) (tiếng Anh).
+
+## Chạy từ mã nguồn
+
+<details>
+<summary>Dành cho việc phát triển Screen-spec, hoặc cách triển khai mà CLI chưa hỗ trợ (đường dẫn con sau proxy của bạn, server không có systemd)</summary>
+
+<br>
+
+Yêu cầu: Node.js 22+, pnpm 11+, Docker kèm Docker Compose, Git.
+
+```bash
+pnpm install
+docker compose up -d
+cd apps/web && cp .env.example .env && pnpm prisma migrate dev && pnpm prisma db seed
+cd ../..
+pnpm dev
+```
+
+App chạy tại `http://localhost:3000/vi`. Để đăng nhập bằng GitHub, điền `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` và `ADMIN_GITHUB_LOGINS` trong `apps/web/.env`.
+
+Thiết kế HTML cần container renderer:
+
+```bash
+docker compose up -d --build renderer   # lắng nghe ở 127.0.0.1:3100
+```
+
+> [!WARNING]
+> Không để lộ cổng của renderer. Endpoint WebSocket của nó không có xác thực, và bất cứ thứ gì kết nối được đều truy cập được mạng từ bên trong container. Chỉ mở nó trên loopback hoặc trong mạng nội bộ mà chỉ app truy cập được. Xem [`apps/renderer/README.md`](apps/renderer/README.md).
+
+Test:
+
+```bash
+pnpm test        # typecheck, rồi unit test của mọi package (không cần database)
+pnpm test:mcp    # test MCP endpoint (cần Docker và database screenspec_test)
+pnpm test:render # test renderer (cần renderer đang chạy và có Internet)
+pnpm lint
+pnpm build
+```
+
+Người không chuyên kỹ thuật nên đọc [`docs/huong-dan-cai-dat.md`](docs/huong-dan-cai-dat.md). Developer xem [`docs/getting-started.md`](docs/getting-started.md) (tiếng Anh), có cả phần Figma và các lỗi phụ thuộc đã biết.
+
+</details>
+
+## Cấu trúc repo
+
+| Đường dẫn | Là gì |
+|---|---|
+| [`apps/web`](apps/web) | App Next.js: biên soạn, duyệt, viewer, xuất file, MCP endpoint ở `/api/mcp` |
+| [`apps/cli`](apps/cli) | Package npm `screen-spec`: chế độ chạy trên máy và server cho nhóm |
+| [`apps/agent-kit`](apps/agent-kit) | Agent kit, phát hành ở [screen-spec-agent](https://github.com/Phucnguyen113/screen-spec-agent) |
+| [`apps/renderer`](apps/renderer) | Container Chromium cách ly để render thiết kế HTML |
+| [`apps/figma-plugin`](apps/figma-plugin) | Figma plugin |
+| [`packages/shared`](packages/shared) | Hợp đồng `SpecBundle` và logic spec thuần, có test |
+| [`packages/viewer`](packages/viewer) | Viewer viết bằng Preact, dùng trong app và trong mọi file xuất |
+
+## Tài liệu
+
+Tiếng Việt:
+
+| | |
+|---|---|
+| [Tổng quan dự án](docs/tong-quan-du-an.md) | Cho người mới, đọc khoảng 30 phút |
+| [Hướng dẫn cài đặt](docs/huong-dan-cai-dat.md) | Cho người không chuyên kỹ thuật |
+| [Quy ước viết spec](docs/quy-uoc-viet-spec.md) | Cách viết một mục spec cho đúng |
+| [Bảng thuật ngữ](CONTEXT.md) | Tên gọi thống nhất cho từng khái niệm |
+
+Tiếng Anh:
+
+| | |
+|---|---|
+| [Getting started](docs/getting-started.md) | Môi trường phát triển |
+| [Deployment](docs/deployment.md) | Server cho nhóm bằng `screen-spec serve`, hoặc từ mã nguồn |
+| [Agent access (MCP)](docs/agent-access.md) | Kết nối Claude Code, Codex CLI hoặc OpenCode bằng tay |
+| [System architecture](docs/system-architecture.md) | Cấu trúc code, mô hình dữ liệu, `SpecBundle` |
+| [Codebase summary](docs/codebase-summary.md) · [Code standards](docs/code-standards.md) | File nào ở đâu, code viết theo quy ước nào |
+| [Design system](docs/design-system.md) | Typography, màu, component |
+| [Quyết định kiến trúc](docs/adr) | Các ADR (một số viết bằng tiếng Việt) |
+
+## Phát hành
+
+<details>
+<summary>Dành cho maintainer: push commit không phát hành gì, push tag mới phát hành</summary>
+
+<br>
+
+| Tag | Phát hành | Cần |
+|---|---|---|
+| `cli-v<version>` | Package npm `screen-spec` và image renderer `ghcr.io/phucnguyen113/screen-spec-renderer:<version>` | `version` trong `apps/cli/package.json` trùng với tag, và secret `NPM_TOKEN` |
+| `agent-kit-v<version>` | Agent kit, push sang repo phân phối kèm tag `v<version>` | Variable `AGENT_KIT_DIST_REPO` và secret `AGENT_KIT_DIST_DEPLOY_KEY` |
+
+`cliVersion` trong `apps/agent-kit/screen-spec/kit.config.json` là phiên bản CLI cũ nhất mà skill setup của kit chấp nhận, nên phải phát hành CLI trước khi phát hành kit có `cliVersion` mới. Từng bước: [CLI](apps/cli/README.md#releasing-maintainers), [agent kit](apps/agent-kit/screen-spec/README.md#releasing-maintainers).
+
+</details>
+
+## Ghi công và giấy phép
+
+Agent kit xây dựng trên [superpowers](https://github.com/obra/superpowers) của Jesse Vincent, theo giấy phép MIT được giữ nguyên ở [`apps/agent-kit/LICENSE`](apps/agent-kit/LICENSE).
+
+Screen-spec phát hành theo [giấy phép MIT](LICENSE).

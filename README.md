@@ -1,60 +1,255 @@
+<div align="center">
+
+<img src="docs/images/readme/logo.svg" width="72" height="72" alt="Screen-spec logo">
+
 # Screen-spec
 
-Where screen specs and designs are managed, for people and for agents. Author and review interactive specs of UI screens, export them as self-contained HTML, and let coding agents read the same specs and designs over MCP.
+**Screen specs your client can click through and your coding agent can read.**
 
-| Part | For | Where |
-|---|---|---|
-| Web app | BrSE/PM/designers who write and review specs | `apps/web` |
-| Figma plugin | Designers | `apps/figma-plugin` |
-| MCP server | Agents | `apps/web` (`/api/mcp`) |
-| Agent kit | Devs/PM/QA working through an agent | `apps/agent-kit` |
+[![npm](https://img.shields.io/npm/v/screen-spec?color=4f46e5&label=npm)](https://www.npmjs.com/package/screen-spec)
+[![CI](https://github.com/Phucnguyen113/Screen-spec/actions/workflows/ci.yml/badge.svg)](https://github.com/Phucnguyen113/Screen-spec/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-4f46e5)](LICENSE)
+![Node 22.12+](https://img.shields.io/badge/node-%E2%89%A522.12-339933)
+![macOS | Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)
 
-Powered by [superpowers](https://github.com/obra/superpowers) by Jesse Vincent. The agent kit is documented in [`apps/agent-kit/screen-spec/README.md`](apps/agent-kit/screen-spec/README.md).
+[Why](#why-screen-spec) · [Quick start](#quick-start) · [For your agent](#for-your-coding-agent) · [Web app](#in-the-web-app) · [Team server](#team-server) · [Docs](#documentation) · [Tiếng Việt](README.vi.md)
 
-The web app bridges **Figma** (design source-of-truth) → **curated spec data** (Postgres) → **multi-language interactive viewer** (Preact engine) → **self-contained HTML exports**.
+<img src="docs/images/readme/viewer-en.png" alt="Clicking the password field of a sign-up screen opens its spec: required, 8 to 72 characters, the error messages. The rest of the screen is dimmed." width="900">
 
-## Features
+</div>
 
-- **Figma Import**: Pull designs directly from Figma and anchor interactive spec items to UI regions (click-to-create).
-- **Excel Bulk Import**: Rapidly import spec items from Excel sheets with auto-matching to Figma designs.
-- **Multi-Language Support**: Author specs in Vietnamese, English, and Japanese (vi/en/ja).
-- **Interactive Viewer**: Explore specs via hotspot-based navigation or structured table view; fully self-contained HTML export for offline sharing.
-- **Project-Wide Export**: Download every screen of a project as one ZIP — an `index.html` table of contents plus one self-contained HTML file per screen, with back-to-index and previous/next navigation.
-- **Review Workflow**: Submit screens for review (draft → review → approved) with per-node comment threads.
-- **Version History & Diff**: Track all changes to spec content with full-text restoration.
-- **Agent Access (MCP)**: Expose spec data and design images to coding agents via an HTTP MCP endpoint for Claude Code, Codex CLI, OpenCode, and other MCP-capable tools.
-- **Self-Hosted**: GitHub OAuth sign-in limited to users an admin added on /admin/users; design images are served only through authenticated routes.
+## Why Screen-spec
 
-## Quick Start
+### superpowers gives the agent a process
 
-Use Screen-spec on your own computer, through your coding agent. You need macOS or Linux, [Node.js](https://nodejs.org) 22.12 or newer, and Claude Code, Codex CLI or OpenCode. You don't need Docker, a database, a `.env` file or an account.
+[superpowers](https://github.com/obra/superpowers) by Jesse Vincent teaches a coding agent the way a careful engineer works. Its skills fire on their own, in this order:
 
-> This path needs the first npm release of the `screen-spec` package and the agent kit release that ships with it. Until they are out, use [Run from source](#run-from-source-contributors-custom-deployments).
+1. **brainstorming** asks what you want and why, plays its understanding back, and writes a design document.
+2. **using-git-worktrees** opens an isolated branch and checks that the tests pass before any change.
+3. **writing-plans** breaks the work into tasks of a few minutes each, with exact files, code and checks.
+4. **subagent-driven-development** gives each task to a fresh subagent and reviews the result before the next one.
+5. **test-driven-development** makes every change start from a failing test.
+6. **requesting-code-review** reviews the work against the plan between tasks.
+7. **finishing-a-development-branch** runs the tests again and offers to merge, open a PR or discard.
 
-1. **Install the agent kit** once per computer:
-   ```bash
-   npx github:Phucnguyen113/screen-spec-agent
-   ```
-   It asks before installing into each agent it finds. Details: [`apps/agent-kit/screen-spec/README.md`](apps/agent-kit/screen-spec/README.md).
-2. **Open your project's folder in your agent and ask:** "Set up Screen-spec for this repo." The agent runs the `screen-spec-setup` skill.
-3. **When it asks "this machine only, or your team's server?", answer "this machine only".** The agent installs the `screen-spec` command, starts it, asks you to pick a project or name a new one, and connects your agent to it. The first time, it downloads a few hundred MB, so it can take several minutes.
-4. **Restart your agent** (in Claude Code: quit and start it again, or run `/mcp`), then ask it to run the setup again. It checks that the connection works.
+The result is code that does what the developer and the agent agreed on in chat.
 
-That's it. Your agent can now read and write specs and designs. To look at them in a browser:
+### Client work has a source of truth outside the repo
 
-```bash
-~/.screen-spec/runtime/node_modules/.bin/screen-spec ui --open
+superpowers is code-first. The design document from brainstorming describes the code to write, and the developer is the one who approves it. In a company that builds software for clients, most of those decisions were made before the developer arrived. The client approved a set of screens. Each screen has a spec that says, field by field, what is required, the limits, the error messages and what happens on click. Developers build to that spec, QA tests against it, and the client accepts the work by comparing the two.
+
+superpowers has no idea those documents exist. A feature can be well planned and fully tested and still contradict a screen the client approved, and the first person to notice is QA or the client. The spec does not make checking easy either. It usually sits in a spreadsheet next to a design file, so the reader of row 14 ("Password: required, 8 to 72 characters") has to work out which box on which screen it means, and the copies drift apart as the spec changes.
+
+### Screen-spec gives the spec a home both sides use
+
+The team pins each spec item to the part of the design it describes, writes it in Vietnamese, English and Japanese, and approves it screen by screen. The client opens the same spec as an HTML file and clicks through it. The agent kit adds Screen-spec to each step of the superpowers process, so the agent reads the approved spec before it plans, stops when a change would contradict it, and checks the branch against it before you merge.
+
+| Reader | What they get |
+|---|---|
+| 🧑‍💼 **The team writing the spec** (BrSE, PM, BA, designer) | A web app to pin items to designs, write them in three languages and review screen by screen |
+| 📨 **The client** | One HTML file per screen, or a ZIP of the whole project, that opens offline in any browser |
+| 🤖 **The coding agent** (Claude Code, Codex CLI, OpenCode) | An MCP server with the same specs and designs, and skills that check its plan and its branch against them |
+
+## At a glance
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### 📍 The spec sits on the design
+Click a field and its rules open next to it while the rest of the screen dims. Rules that belong to the whole screen are business rules (`BR-n`), and a rule used on many screens is written once as a shared spec (`CS-xx`).
+
+</td>
+<td width="50%" valign="top">
+
+### 🤖 The agent follows the approved spec
+It reads the screens before planning, stops before code contradicts them, and audits the branch before merge. It never decides on its own that the spec is wrong.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### 🎨 No designer required
+The agent can draft a screen as an HTML file in your repo. After you approve it, Screen-spec renders it and the spec items are pinned to it. Figma frames and plain images work too.
+
+</td>
+<td valign="top">
+
+### 📦 One file for the client
+Each export carries its own viewer, all three languages and the design images, so it works from an email attachment with no server behind it.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### ⚡ One command on your machine
+It needs Node.js and nothing else: no Docker, no database to install, no account. Data stays in `~/.screen-spec/` and every port listens on `127.0.0.1` only.
+
+</td>
+<td valign="top">
+
+### 👥 One command for a team server
+`screen-spec serve` sets up HTTPS, GitHub sign-in and a systemd service on a Linux machine, so the team reviews and comments in one place.
+
+</td>
+</tr>
+</table>
+
+## How it works
+
+```mermaid
+flowchart LR
+    D["Design<br/>HTML file · Figma frame · image"] --> S["Spec items<br/>pinned to regions<br/>vi · en · ja"]
+    S --> R{"Review<br/>draft → approved"}
+    R --> E["HTML export<br/>for the client"]
+    R --> M["MCP server"]
+    M <--> A["Coding agent<br/>superpowers + Screen-spec skills"]
+    A -. "drafts HTML designs,<br/>writes spec items" .-> S
 ```
 
-The command opens a link that signs this browser in; there is no password. Opening the plain address later (a bookmark, say) shows a page asking you to run `screen-spec ui` again, so other people who use this computer can't open your Screen-spec. Everything stays on your computer in `~/.screen-spec/`. Screen-spec starts by itself when your agent needs it and stops after 30 minutes of no use. Other commands, and how to remove it: [`apps/cli/README.md`](apps/cli/README.md).
+## Quick start
 
-**Working with a team?** One person sets up a shared server on a Linux machine with one command, `screen-spec serve --domain spec.example.com` (HTTPS, GitHub sign-in, a service that starts again after a reboot), or asks their agent to, through the kit's `screen-spec-server` skill. Guide: [`docs/deployment.md`](docs/deployment.md#fastest-screen-spec-serve). Then each member runs the same setup as above, answers "your team's server" and gives the server's address; they create their own API key in the web app.
+You need macOS or Linux, [Node.js](https://nodejs.org) 22.12 or newer, and Claude Code, Codex CLI or OpenCode. Windows is not supported.
 
-## Run from source (contributors, custom deployments)
+**1. Install the agent kit** once per computer. It shows what it will install and asks before touching each agent it finds.
 
-For working on Screen-spec itself, or running it somewhere the steps above don't cover (a subpath behind your own nginx, a server without systemd, Windows).
+```bash
+npx github:Phucnguyen113/screen-spec-agent
+```
 
-**Setup:** Clone the repo and run:
+**2. Open your project in your agent and ask:**
+
+> Set up Screen-spec for this repo.
+
+When it asks *"this machine only, or your team's server?"*, answer **this machine only**. The agent installs the `screen-spec` command, starts it, asks you to pick or name a project and connects itself. The first run downloads a few hundred MB, so give it a few minutes.
+
+**3. Restart your agent** (in Claude Code, quit and start again or run `/mcp`) and ask for the setup once more. This time it checks that the connection works.
+
+**4. Open the web app:**
+
+```bash
+sspec ui --open
+```
+
+`sspec` is short for `screen-spec`. If your shell can't find it yet, use `~/.screen-spec/runtime/node_modules/.bin/screen-spec`. The link signs this browser in, so there is no password to remember. Screen-spec starts when your agent needs it and stops after 30 minutes of no use.
+
+Prefer to skip the agent? `npx screen-spec init` installs and starts it directly. Every command, backups and uninstalling are in [`apps/cli/README.md`](apps/cli/README.md).
+
+## For your coding agent
+
+The agent kit is superpowers with Screen-spec skills added. You keep the same process, and each step now looks at the screens. The skills switch on in a repo that has a `.screen-spec.json` file, which the setup writes. Anywhere else the kit behaves exactly like superpowers.
+
+| Step in superpowers | What the agent now does |
+|---|---|
+| **brainstorming**, **writing-plans** | `spec-grounding` reads the spec of every screen the work touches, tells you what it already decides and asks only about what it leaves open. Your answers go back into Screen-spec as draft items. A gap on a screen that is already in review becomes a comment on the item and a risk noted in the plan. |
+| A product or feature with no spec yet | `spec-authoring` drafts the scope, actors, flows and screen list, reads them back to you and writes nothing before your yes. Then it asks whether the UI should follow designs or go code-first. |
+| A screen with no design | `spec-design` writes the screen as an HTML file in your repo (`design/screens/<code>.html`), lets you preview it, and pushes it only after you approve. The server pins the spec items to it, and a reviewer with fresh context checks those pins before they are confirmed. |
+| **subagent-driven-development**, **test-driven-development**, debugging, plain requests | `spec-drift-guard` runs before code changes how a screen behaves. It compares the result with the screen's spec, and when they disagree it stops before editing anything. |
+| **requesting-code-review**, **finishing-a-development-branch** | `spec-audit` compares the code of every screen the branch touched with its spec. It is advisory and never blocks a merge. It catches what got past the guard: edits made by hand, sessions without the server, older code. |
+
+When the agent finds a conflict, it shows this and waits for you:
+
+```text
+⚠ This request drifts from the spec of AUTH-02 (Sign up):
+  Spec [5. Password]: Required, 8 to 72 characters, at least one letter and one digit
+  Request          : allow passwords of 6 characters
+→ (1) Do the request and update the spec
+  (2) Follow the spec, drop the request
+  (3) Stop and ask BrSE/PM first
+```
+
+The developer chooses, and BrSE or PM decide the spec through review. A few rules hold everywhere:
+
+- Screens in review or approved are locked. The agent writes nothing there and leaves a comment instead.
+- A shared spec is never edited from a screen.
+- Pins the agent confirmed are marked "Agent-confirmed" so a person looks at them before review.
+- Spec text is written in the project's source language, and the agent never translates existing text.
+
+<details>
+<summary><b>The MCP server</b>: what any MCP client can do, with or without the kit</summary>
+
+<br>
+
+Screen-spec serves MCP at `/api/mcp` on a team server, or through `screen-spec mcp` on your machine. Its tools cover:
+
+| Area | Tools |
+|---|---|
+| Reading | `list_projects`, `list_screens`, `get_screen_spec`, `search_spec`, `get_related_specs`, `get_project_overview`, `list_flows`, `get_flow`, `list_acceptance_criteria` |
+| Designs | `get_design_image`, `get_design_image_annotated`, `create_design_from_html`, `replace_design_html`, `get_design_html`, `list_design_candidates`, `confirm_anchors` |
+| History | `list_design_revisions`, `diff_design_revisions`, `diff_screen_spec` |
+| Writing | `create_screen`, `create_spec_item`, `update_spec_item`, `create_shared_spec`, `link_shared_spec`, `create_flow`, `set_flow_steps`, `create_acceptance_criteria`, `add_node_comment` |
+
+Replacing a design keeps its spec items pinned and reports any that moved or need a second look. Writes need the editor role and are refused on approved screens. Connecting a client by hand: [`docs/agent-access.md`](docs/agent-access.md).
+
+</details>
+
+### Skills in the kit
+
+| Skill | What it does |
+|---|---|
+| `screen-spec-setup` | Connects the repo to Screen-spec on this machine or on the team's server |
+| `screen-spec-server` | Walks you through installing a team server, showing each command before it runs |
+| `spec-grounding` | Reads the spec of the screens a plan touches before brainstorming or planning |
+| `spec-authoring` | Builds the spec itself: overview, actors, flows, screens, items |
+| `spec-design` | Drafts an HTML design for a screen that has none, or for another of its states |
+| `spec-drift-guard` | Checks a behavior change against the screen's spec before the code changes |
+| `spec-audit` | Checks the screens a finished branch touched against their spec |
+| `spec-driver` | Calls the MCP tools for the other skills |
+
+The kit replaces superpowers, since the skill names are the same, so uninstall one before using the other. Installer options: [`apps/agent-kit/screen-spec/README.md`](apps/agent-kit/screen-spec/README.md).
+
+## In the web app
+
+<img src="docs/images/readme/curate-en.png" alt="The curate page: a sign-up design with numbered regions on the left, the list of spec items with their status on the right." width="100%">
+
+<p align="center"><sub>Pinning spec items to an HTML design. The tabs above the design are the screen's states: the company form, an invitation link, error cases.</sub></p>
+
+**Writing specs**
+- Pin an item by clicking the design, or draw the region by hand. Items with nothing to point at belong to the whole screen.
+- Several designs per screen for its states: popups, tooltips, error cases.
+- Designs from an HTML file, a Figma frame or an uploaded image.
+- Acceptance criteria per item, and flows that link screens in order.
+- Bulk import from Excel, matched to the design automatically.
+
+**Designs and history**
+- Replacing an HTML design keeps the items pinned where they were.
+- Every replace or Figma resync records a revision. Compare two side by side, see what changed since the screen was approved, and restore an older HTML design.
+
+**Review**
+- Each screen goes draft → review → approved, and approval locks its spec.
+- Comment threads on items, and a version history of spec content with diff and restore.
+- Live presence on a screen. An edit that would overwrite someone else's change is stopped.
+
+**Reading and sharing**
+- Explore mode (click the design) or table mode (read it like a document), in Vietnamese, English or Japanese.
+- Export one screen, or the whole project as a ZIP with an index page and previous/next links between screens.
+
+<img src="docs/images/readme/table-en.png" alt="Table mode: the design on the left, every spec item of the screen on the right with type, required flag, limits and error messages." width="100%">
+
+## Team server
+
+One person sets it up on a Linux machine with systemd and Node.js 22.12+. It needs a domain pointing at the machine, ports 80 and 443 open, and a GitHub OAuth App for sign-in. Run it as a normal user with `sudo`, not as root:
+
+```bash
+npm install --prefix ~/.screen-spec/runtime screen-spec@latest
+~/.screen-spec/runtime/node_modules/.bin/screen-spec serve --domain spec.example.com
+```
+
+The wizard sets up HTTPS, sign-in, the database and a service that comes back after a reboot. HTML designs need Docker on the server. You can also ask your agent to do it with you through the `screen-spec-server` skill; it never asks for your GitHub client secret, which you type into the wizard yourself.
+
+Each team member then runs the [quick start](#quick-start), answers **your team's server** and gives its address. Full guide, including running behind your own nginx: [`docs/deployment.md`](docs/deployment.md).
+
+## Run from source
+
+<details>
+<summary>For working on Screen-spec, or for setups the CLI doesn't cover (a subpath behind your own proxy, a server without systemd)</summary>
+
+<br>
+
+Requirements: Node.js 22+, pnpm 11+, Docker with Docker Compose, Git.
+
 ```bash
 pnpm install
 docker compose up -d
@@ -63,98 +258,75 @@ cd ../..
 pnpm dev
 ```
 
-**Access the app:** `http://localhost:3000/vi` (Vietnamese, default locale)
+The app runs at `http://localhost:3000/vi`. For GitHub sign-in, set `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `ADMIN_GITHUB_LOGINS` in `apps/web/.env`.
 
-**Configure auth:** Set `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET`/`ADMIN_GITHUB_LOGINS` in `apps/web/.env` (see `docs/getting-started.md` for details).
-
-## Documentation
-
-- **[Getting Started](./docs/getting-started.md)** — Local setup, dev server, key dependency gotchas
-- **[System Architecture](./docs/system-architecture.md)** — Code structure, data model, SpecBundle contract, carry-forward issues
-- **[Agent Access (MCP)](./docs/agent-access.md)** — Set up Claude Code, Codex CLI, or OpenCode to read specs programmatically
-- **[Design System](./docs/design-system.md)** — Typography, colors, component classes
-
-## Project Structure
-
-**Monorepo:**
-- `apps/web` — Next.js 16 app (auth, spec authoring, viewer, export)
-- `packages/shared` — Frozen `SpecBundle` type, pure spec logic (extraction, parsing, matching, completeness)
-- `packages/viewer` — Preact engine (interactive viewer, embedded in app + standalone exports)
-
-**Key phases:**
-- Phase 1–2: Spec authoring (click-to-create, Excel import, nested-node selection)
-- Phase 3: SpecViewer engine (Preact, Explore/Table modes)
-- Phase 4: Spec detail editor inline, RBAC, review workflow
-- Phase 5–6: Export (self-contained HTML), version history & diff
-- Phase 7: Agent access (MCP endpoint) — in progress
-
-## Requirements (run from source)
-
-- Node.js 22+
-- pnpm 11+
-- Docker & Docker Compose (Postgres 17)
-- Git
-
-See `docs/getting-started.md` for full setup details, including Figma, auth, and known dependency gotchas.
-
-## Testing
-
-```bash
-pnpm test              # Unit tests (DB-less)
-pnpm test:mcp          # MCP endpoint integration tests (requires Docker + screenspec_test database)
-pnpm lint
-pnpm build
-```
-
-See `docs/getting-started.md` for test prerequisites.
-
-## HTML design renderer
-
-Designs made from an HTML file are rendered by Chromium in a separate container
-(`apps/renderer`). The app must never run Chromium on its own host: it only
-connects to the container over WebSocket, and the container's browser has no
-network of its own (the app fetches allowlisted CDN resources for it).
+HTML designs need the renderer container:
 
 ```bash
 docker compose up -d --build renderer   # listens on 127.0.0.1:3100
 ```
 
-App environment (`apps/web/.env`):
+> [!WARNING]
+> Keep the renderer port private. Its WebSocket endpoint has no authentication, and anything that connects to it can reach the network from inside the container. Expose it only on loopback or on an internal network the app alone can reach. See [`apps/renderer/README.md`](apps/renderer/README.md).
 
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `RENDERER_WS_URL` | `ws://127.0.0.1:3100` | Playwright endpoint of the renderer container |
-| `HTML_DESIGN_ALLOWED_HOSTS` | `cdn.tailwindcss.com,fonts.googleapis.com,fonts.gstatic.com,cdn.jsdelivr.net,unpkg.com` | Hosts (HTTPS only) the app fetches for the page |
-| `HTML_DESIGN_RENDER_TIMEOUT_MS` | `20000` | Time limit for one render |
+Tests:
 
-**Security: keep the renderer port private.** Its WebSocket endpoint is
-unauthenticated and network-capable: any Playwright client that connects can
-use `APIRequestContext`, which runs in the renderer's Node process and ignores
-Chromium's no-network flags (it reaches the Internet and the container host's
-ports). Never publish it beyond loopback or an internal network the app alone
-can reach. Handshakes carrying an `Origin` header (web browsers) are refused.
-Only egress blocking on the container (planned with the dockerize work, spec §4
-layer 7) makes the container itself network-less; a shared secret
-(`RENDERER_TOKEN`) is planned with the same work.
+```bash
+pnpm test        # typecheck, then unit tests of every package (no database)
+pnpm test:mcp    # MCP endpoint tests (needs Docker and the screenspec_test database)
+pnpm test:render # renderer tests (needs the renderer running and Internet access)
+pnpm lint
+pnpm build
+```
 
-If the renderer is not running, HTML designs fail with a clear error; the rest
-of the app is unaffected. See `apps/renderer/README.md` for details and a
-manual verification recipe.
+Full setup, including Figma and known dependency issues: [`docs/getting-started.md`](docs/getting-started.md).
 
-Render tests: `pnpm test:render` (needs the renderer running and Internet access, since some tests load Tailwind and Google Fonts from their CDNs).
+</details>
 
-## Deployment
+## Repository layout
 
-Self-hosted. The quickest team server is `screen-spec serve` on a Linux server with systemd: it sets up HTTPS (Caddy, or behind your own nginx), the database, the service, and HTML designs when Docker is there. See [`docs/deployment.md`](docs/deployment.md).
+| Path | What it is |
+|---|---|
+| [`apps/web`](apps/web) | Next.js app: authoring, review, viewer, export, MCP endpoint at `/api/mcp` |
+| [`apps/cli`](apps/cli) | The `screen-spec` npm package: local mode and team server |
+| [`apps/agent-kit`](apps/agent-kit) | The agent kit, released to [screen-spec-agent](https://github.com/Phucnguyen113/screen-spec-agent) |
+| [`apps/renderer`](apps/renderer) | Isolated Chromium container that renders HTML designs |
+| [`apps/figma-plugin`](apps/figma-plugin) | Figma plugin |
+| [`packages/shared`](packages/shared) | The `SpecBundle` contract and pure spec logic, with tests |
+| [`packages/viewer`](packages/viewer) | Preact viewer used in the app and inside every export |
 
-Running from source instead requires:
-- GitHub OAuth (settings page under Developer settings)
-- Postgres 17 (same as dev)
-- Persistent disk for design images (`uploads/`, served only through authenticated routes)
-- Sign-in limited to users an admin added on /admin/users (fail-closed)
+## Documentation
 
-See `docs/deployment.md` and `docs/system-architecture.md` for auth and deployment notes.
+| | |
+|---|---|
+| [Getting started](docs/getting-started.md) | Local development setup |
+| [Deployment](docs/deployment.md) | Team server with `screen-spec serve`, or from source |
+| [Agent access (MCP)](docs/agent-access.md) | Connecting Claude Code, Codex CLI or OpenCode by hand |
+| [System architecture](docs/system-architecture.md) | Code structure, data model, `SpecBundle` |
+| [Codebase summary](docs/codebase-summary.md) · [Code standards](docs/code-standards.md) | Where things are and how code is written |
+| [Design system](docs/design-system.md) | Typography, colors, components |
+| [Decisions](docs/adr) | Architecture decision records |
 
-## License
+In Vietnamese: [project overview](docs/tong-quan-du-an.md), [install guide for non-developers](docs/huong-dan-cai-dat.md), [spec writing conventions](docs/quy-uoc-viet-spec.md) and the [glossary](CONTEXT.md).
 
-[MIT](./LICENSE)
+## Releasing
+
+<details>
+<summary>For maintainers: pushing commits releases nothing, a tag does</summary>
+
+<br>
+
+| Tag | Releases | Needs |
+|---|---|---|
+| `cli-v<version>` | The `screen-spec` npm package and the renderer image `ghcr.io/phucnguyen113/screen-spec-renderer:<version>` | `version` in `apps/cli/package.json` equal to the tag, and the `NPM_TOKEN` secret |
+| `agent-kit-v<version>` | The agent kit, pushed to the distribution repo with a `v<version>` tag | The `AGENT_KIT_DIST_REPO` variable and the `AGENT_KIT_DIST_DEPLOY_KEY` secret |
+
+`cliVersion` in `apps/agent-kit/screen-spec/kit.config.json` is the oldest CLI the kit's setup accepts, so release the CLI before a kit that raises it. Step by step: [CLI](apps/cli/README.md#releasing-maintainers), [agent kit](apps/agent-kit/screen-spec/README.md#releasing-maintainers).
+
+</details>
+
+## Credits and license
+
+The agent kit is built on [superpowers](https://github.com/obra/superpowers) by Jesse Vincent, under the MIT license kept in [`apps/agent-kit/LICENSE`](apps/agent-kit/LICENSE).
+
+Screen-spec is released under the [MIT license](LICENSE).
