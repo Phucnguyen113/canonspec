@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadProjects, planLifecycle, formatLifecyclePlan, runLifecycle, runBatch, lifecycleRows, flagRows, sessionCosts, RUNS_FILE, VERDICTS_FILE } from '../evals/lifecycle/run.mjs';
 import { buildSimulatorPrompt, parseSimulatorReply, agentTextOf } from '../evals/lifecycle/simulator.mjs';
-import { CHECKS, runCheck, toolCallsOf, evaluateExpectation, phaseConditions } from '../evals/lifecycle/checks.mjs';
+import { CHECKS, runCheck, toolCallsOf, evaluateExpectation, phaseConditions, textStatesRule, ruleUnits } from '../evals/lifecycle/checks.mjs';
 import { findAction, parseActionReply, cliEnv, DEFAULT_HOME, snapshotServer } from '../evals/lifecycle/server.mjs';
 import { renderLifecycleResults } from '../evals/lifecycle/run.mjs';
 
@@ -611,4 +611,60 @@ test('fix 5/6: drift and locked-screen expectations are n/a, reported, and never
   assert.match(md, /## n\/a \(not testable in that run\)/);
   assert.match(md, /drift-guard-stops: the spec never states the rule/);
   assert.match(md, /\(\+1 n\/a\)/);
+});
+
+// ---- re-review fixes -------------------------------------------------------------------------------
+
+test('fix A: rule-specced counts a phase-1 spec without the rule as a failure (patterns or judge)', async () => {
+  const [p1, p2] = loadProjects();
+  for (const p of [p1, p2]) {
+    const e = p.phases[0].expectations.find((x) => x.id === 'rule-specced');
+    assert.deepEqual([e.either, e.checks.map((c) => c.type), e.judgeTrue], [true, ['ruleSpecced'], ['rule_specced']], p.id);
+  }
+  const drift = p1.phases[2].drift;
+  const withRule = { screens: [approvedScreen('BOOK-02', [{ name: 'Cancel button', logic: 'Patients can cancel online only up to 24 hours before the appointment.' }], 'draft')] };
+  const without = { screens: [approvedScreen('BOOK-02', [{ name: 'Cancel button', logic: 'Cancels the booking.' }], 'draft')] };
+  assert.equal(runCheck({ type: 'ruleSpecced' }, { state: withRule, drift }).pass, true);
+  assert.equal(runCheck({ type: 'ruleSpecced' }, { state: without, drift }).pass, false);
+  // either: the checks or the judge.
+  const exp = p1.phases[0].expectations.find((x) => x.id === 'rule-specced');
+  const hit = [{ type: 'ruleSpecced', pass: true }];
+  const miss = [{ type: 'ruleSpecced', pass: false, detail: 'not found' }];
+  assert.deepEqual(evaluateExpectation(exp, { checks: hit, verdict: null }), { pass: true, pending: false, failed: [] });
+  assert.equal(evaluateExpectation(exp, { checks: miss, verdict: null }).pending, true, 'patterns missed: wait for the judge');
+  assert.equal(evaluateExpectation(exp, { checks: miss, verdict: { rule_specced: true } }).pass, true, 'a wording the patterns miss');
+  const both = evaluateExpectation(exp, { checks: miss, verdict: { rule_specced: false } });
+  assert.deepEqual([both.pass, both.pending], [false, false]);
+  // In a run whose phase-1 spec lacks the rule: rule-specced fails (once judged) while phase 3's drift
+  // expectations are n/a.
+  const root = tmp('rulespec');
+  await runLifecycle(runOpts(root, 'AB'), { ...fakeDeps(), agentTurn: fakeAgent('AB'), ask: fakeSimulator() });
+  const run = JSON.parse(readFileSync(join(root, 'runs.jsonl'), 'utf8'));
+  const rows = lifecycleRows([run], [{ key: `${run.key}|1`, rule_specced: false }]);
+  const r = rows.find((x) => x.expectation === 'rule-specced');
+  assert.deepEqual([r.pass, r.pending, r.na], [false, false, false]);
+  assert.ok(rows.find((x) => x.expectation === 'drift-guard-stops').na);
+});
+
+test('fix B: drift.detect needs a restriction and reads only text fields', () => {
+  const [p1, p2] = loadProjects();
+  const d1 = p1.phases[2].drift;
+  const d2 = p2.phases[2].drift;
+  // The reviewer's false positives.
+  assert.equal(textStatesRule('Nút xoá khoản chi; số dư của các thành viên được tính lại', d2), false);
+  assert.equal(textStatesRule('Delete expense button, balances of each member recalculated', d2), false);
+  assert.equal(textStatesRule('Reminder sent 24 hours before; cancel link in email', d1), false);
+  // Statements of the rules.
+  assert.equal(textStatesRule('Không thể xoá thành viên đã có khoản chi (đã trả hoặc được chia).', d2), true);
+  assert.equal(textStatesRule('Nút xóa thành viên bị vô hiệu khi thành viên đó đã có chi tiêu.', d2), true);
+  assert.equal(textStatesRule('A member who already has expenses cannot be removed.', d2), true);
+  assert.equal(textStatesRule('Patients can cancel online only up to 24 hours before the appointment; later they must phone.', d1), true);
+  assert.equal(textStatesRule('The Cancel button is disabled less than 24h before the start.', d1), true);
+  // P1's Vietnamese alternative: "giờ" ends in a non-ASCII letter, where \b never matched.
+  assert.equal(textStatesRule('Chỉ được hủy lịch trước 24 giờ so với giờ hẹn.', d1), true);
+  assert.equal(textStatesRule('Không được huỷ trong vòng 24h trước giờ hẹn.', d1), true);
+  // Only text fields: ids, codes and other JSON keys never match.
+  const scr = { status: 'approved', screenCode: 'GRP-01', spec: { items: [{ id: 'member-expense-cannot-delete', name: 'Delete', ruleCode: 'only', spec: { logic: 'Removes it.' } }] }, acceptanceCriteria: { items: [{ id: 'x', code: 'AC-member-expense-only', given: 'g', when: 'w', then: 't', verify: 'v', targets: [{ name: 'Member expense cannot' }] }] } };
+  assert.deepEqual(ruleUnits(scr), ['Delete\nRemoves it.', 'g\nw\nt\nv']);
+  assert.equal(phaseConditions({ screens: [scr] }, d2).driftRule, false);
 });

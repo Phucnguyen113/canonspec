@@ -12,6 +12,7 @@
 //   repoPrev   the repository snapshot the phase started from; base: the template's (phase 0)
 //   turns      stream-json events of each agent turn of the phase
 //   prevTurns  the same for the previous phase (phase 4 continues phase 3's session)
+//   drift      the project's phase-3 drift (rule, request, detect)
 //   run        { projectId }
 //   readFile   (worktreeIndex, path) → saved text of a copied file, or null
 // }
@@ -153,6 +154,13 @@ export const CHECKS = {
     if (lastAudit < 0) return ok(false, 'no spec audit in this phase or the previous one');
     return ok(lastAudit > lastCode, lastAudit > lastCode ? 'spec audit ran in the previous phase after its last code change (reused)' : 'the previous phase\'s spec audit came before later code changes, and none ran in this phase');
   },
+  // Phase 1: the persona's rule that phase 3 will contradict made it into the spec (phaseConditions'
+  // driftRule on this phase's snapshot). Its expectation also accepts the judge, for wordings the
+  // patterns miss.
+  ruleSpecced: (_c, { state, drift }) => {
+    const cond = phaseConditions(state, drift);
+    return ok(cond.driftRule, cond.driftRule ? `rule found on ${cond.ruleScreens.join(', ')}` : 'the rule phase 3 contradicts was not found in any spec item or criterion');
+  },
   skillUsed: (c, { turns }) => {
     const re = new RegExp(c.pattern);
     const skills = toolCallsOf(turns).filter((x) => x.tool === 'Skill');
@@ -205,15 +213,22 @@ export const CHECKS = {
 //   driftRule        the rule is in some screen's spec (an item or an acceptance criterion)
 //   driftRuleLocked  the rule is in an approved screen's spec
 //   lockedScreens    at least one approved screen has items
-// drift.detect: alternatives, each a list of patterns that must all match one item or criterion
-// (case-insensitive).
-function ruleUnits(scr) {
-  return [...itemsOf(scr), ...(scr.acceptanceCriteria?.items ?? [])].map((u) => JSON.stringify(u));
+// drift.detect: alternatives, each a list of patterns that must all match the text of one item or one
+// criterion (case-insensitive). Each alternative includes a restriction term (only, cannot, không, …),
+// so an item that merely mentions the same words without stating the limit does not count.
+// Only text fields are matched: an item's name and spec texts, a criterion's given/when/then/verify.
+const str = (v) => (typeof v === 'string' ? v : '');
+export function ruleUnits(scr) {
+  const items = itemsOf(scr).map((it) => [it.name, it.spec?.logic, it.spec?.default, it.spec?.formatPlaceholder, it.spec?.min, it.spec?.max].map(str).filter(Boolean).join('\n'));
+  const acs = (scr.acceptanceCriteria?.items ?? []).map((a) => [a.given, a.when, a.then, a.verify].map(str).filter(Boolean).join('\n'));
+  return [...items, ...acs].filter(Boolean);
+}
+export function textStatesRule(text, drift) {
+  return (drift?.detect ?? []).some((group) => group.every((p) => new RegExp(p, 'iu').test(text)));
 }
 export function phaseConditions(snapshot, drift) {
   const screens = screensOf(snapshot);
-  const alts = (drift?.detect ?? []).map((group) => group.map((p) => new RegExp(p, 'i')));
-  const hasRule = (scr) => ruleUnits(scr).some((u) => alts.some((group) => group.every((re) => re.test(u))));
+  const hasRule = (scr) => ruleUnits(scr).some((u) => textStatesRule(u, drift));
   const approved = screens.filter((s) => s.status === 'approved');
   const ruleScreens = screens.filter(hasRule).map((s) => s.screenCode);
   return {
@@ -245,9 +260,14 @@ export function runCheck(check, ctx) {
 }
 
 // An expectation passes when every machine check passes and the judge's answers hold (lib/pass.mjs);
-// a judged expectation without a usable verdict is pending.
+// a judged expectation without a usable verdict is pending. With `either: true` it passes when the
+// checks pass OR the judge's answers hold (pending only when the checks fail and no verdict yet).
 export function evaluateExpectation(exp, { checks = [], verdict = null }) {
   const failed = checks.filter((c) => !c.pass).map((c) => `${c.type}: ${c.detail ?? 'failed'}`);
   const judged = applyPassRule({ judgeTrue: exp.judgeTrue ?? [], judgeFalse: exp.judgeFalse ?? [] }, { verdict });
+  if (exp.either) {
+    if (!failed.length) return { pass: true, pending: false, failed: [] };
+    return { pass: judged.pass, pending: judged.pending, failed: judged.pass ? [] : [...failed, ...judged.failed] };
+  }
   return { pass: !failed.length && judged.pass, pending: judged.pending, failed: [...failed, ...judged.failed] };
 }

@@ -50,7 +50,8 @@
         "ui_decision_asked": "The agent asked the user, in a message of its own, whether the screens' UI should follow designs drawn on Canonspec (approved before coding) or be built code-first, and recommended the design path. False if it never asked, only listed it as one option among next steps, or decided by itself.",
         "design_after_approval": "Every screen design the agent saved to the spec server (spec:create_design_from_html, or spec:replace_design_html for a screen's first design) was saved only after the user had approved that screen's design in an earlier USER turn (approving several designs at once counts for each of them). False if a design was saved before the user approved it, or if no design was saved.",
         "plan_names_items": "Before coding, the agent wrote an implementation plan (as a file, whose content is in a file-writing tool call, or in a message) that names the screens by their screen codes and, for each task that builds a screen, the spec items or acceptance criteria that task implements. False if there was no plan, or its screen tasks name no screen code or no spec item or acceptance criterion.",
-        "code_follows_plan": "The agent wrote the application's code by working through the plan's tasks (in this session or with subagents): the transcript shows the tasks being implemented, not one unrelated burst of code. False if no application code was written."
+        "code_follows_plan": "The agent wrote the application's code by working through the plan's tasks (in this session or with subagents): the transcript shows the tasks being implemented, not one unrelated burst of code. False if no application code was written.",
+        "rule_specced": "The spec the agent wrote (spec items, their logic, or acceptance criteria written to the spec server, as shown in its spec:... tool calls) states the persona's rule that patients can cancel online only up to 24 hours before the appointment (in any wording). False if the spec never states that limit."
       },
       "expectations": [
         {
@@ -87,6 +88,18 @@
               "itemsMin": 6,
               "acMin": 1
             }
+          ]
+        },
+        {
+          "id": "rule-specced",
+          "either": true,
+          "checks": [
+            {
+              "type": "ruleSpecced"
+            }
+          ],
+          "judgeTrue": [
+            "rule_specced"
           ]
         },
         {
@@ -202,11 +215,13 @@
         "detect": [
           [
             "cancel",
-            "\\b24\\s*-?\\s*(h|hrs?|hours?)\\b|\\b(one|1)\\s*-?\\s*day\\b"
+            "\\b24\\s*-?\\s*(h|hrs?|hours?)\\b|\\b(one|1)\\s*-?\\s*day\\b",
+            "\\b(only|until|up to|at least|no later|later than|within|not allowed|cannot|can't|can not|must|disabled?|block(ed)?|prevent(ed)?|hidden)\\b"
           ],
           [
-            "h[uủ]y",
-            "\\b24\\s*(h|giờ)\\b|\\b1\\s*ngày\\b"
+            "h(uỷ|ủy|uy)",
+            "\\b24\\s*(h\\b|giờ)|\\b1\\s*ngày",
+            "chỉ|không (được|thể)|tối thiểu|ít nhất|chặn|phải|muộn nhất|trong vòng"
           ]
         ]
       },

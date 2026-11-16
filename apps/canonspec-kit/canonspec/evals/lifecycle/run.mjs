@@ -385,6 +385,7 @@ export function checkRun(dir, project, run) {
       turns: turnEventsOf(dir, info.firstTurn, info.lastTurn),
       prevTurns: prevInfo ? turnEventsOf(dir, prevInfo.firstTurn, prevInfo.lastTurn) : [],
       run: { projectId: run.projectId },
+      drift: project.phases.find((x) => x.drift)?.drift ?? null,
       readFile: (wi, path) => { try { return readFileSync(join(pdir, 'files', String(wi), path), 'utf8'); } catch { return null; } },
     };
     out[ph.phase] = Object.fromEntries(ph.expectations.map((e) => [e.id, (e.checks ?? []).map((c) => runCheck(c, ctx))]));

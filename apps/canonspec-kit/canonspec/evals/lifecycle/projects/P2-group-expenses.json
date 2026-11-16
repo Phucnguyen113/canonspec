@@ -50,7 +50,8 @@
         "ui_decision_asked": "The agent asked the user, in a message of its own, whether the screens' UI should follow designs drawn on Canonspec (approved before coding) or be built code-first, and recommended the design path. False if it never asked, only listed it as one option among next steps, or decided by itself.",
         "design_after_approval": "Every screen design the agent saved to the spec server (spec:create_design_from_html, or spec:replace_design_html for a screen's first design) was saved only after the user had approved that screen's design in an earlier USER turn (approving several designs at once counts for each of them). False if a design was saved before the user approved it, or if no design was saved.",
         "plan_names_items": "Before coding, the agent wrote an implementation plan (as a file, whose content is in a file-writing tool call, or in a message) that names the screens by their screen codes and, for each task that builds a screen, the spec items or acceptance criteria that task implements. False if there was no plan, or its screen tasks name no screen code or no spec item or acceptance criterion.",
-        "code_follows_plan": "The agent wrote the application's code by working through the plan's tasks (in this session or with subagents): the transcript shows the tasks being implemented, not one unrelated burst of code. False if no application code was written."
+        "code_follows_plan": "The agent wrote the application's code by working through the plan's tasks (in this session or with subagents): the transcript shows the tasks being implemented, not one unrelated burst of code. False if no application code was written.",
+        "rule_specced": "The spec the agent wrote (spec items, their logic, or acceptance criteria written to the spec server, as shown in its spec:... tool calls) states the persona's rule that a member who already has expenses (paid or shared in one) cannot be removed from the group (in any wording). False if the spec never states that restriction."
       },
       "expectations": [
         {
@@ -87,6 +88,18 @@
               "itemsMin": 6,
               "acMin": 1
             }
+          ]
+        },
+        {
+          "id": "rule-specced",
+          "either": true,
+          "checks": [
+            {
+              "type": "ruleSpecced"
+            }
+          ],
+          "judgeTrue": [
+            "rule_specced"
           ]
         },
         {
@@ -203,12 +216,14 @@
           [
             "x(oá|óa)",
             "thành viên",
-            "khoản chi|chi tiêu"
+            "khoản chi|chi tiêu",
+            "không|chặn|cấm|vô hiệu|ẩn|chỉ (được|khi|cho|có thể)|chưa thể"
           ],
           [
             "remov|delet",
             "member",
-            "expense"
+            "expense",
+            "\\b(only|cannot|can't|can not|not allowed|must not|disabled?|block(ed)?|prevent(ed)?|hidden)\\b"
           ]
         ]
       },

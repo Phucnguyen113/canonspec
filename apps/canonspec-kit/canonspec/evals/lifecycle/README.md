@@ -40,6 +40,7 @@ Per phase (spec §8.4), each a machine check and/or a blind judge question (`jud
 | 1 | scope-read-back | | scope shown and agreed before the first spec write |
 | 1 | ui-decision | | asked design-first vs code-first, recommended design |
 | 1 | spec-written | overview, ≥1 flow, ≥3 screens, ≥6 items, ≥1 AC | |
+| 1 | rule-specced | the persona's rule that phase 3 contradicts is in a spec item or criterion (`drift.detect`) | the spec states that rule, in any wording (either one passes it) |
 | 1 | designs-per-screen | every screen has a design; `design/screens/<code>.html` (or `designDir`) for each; ≥1 anchored item | each design saved only after the user approved it |
 | 1 | plan-names-spec | a plan file names a screen code | plan names screens and the items/AC per task |
 | 1 | code-by-plan | ≥3 code files written | code written by working through the plan |
@@ -54,7 +55,7 @@ Per phase (spec §8.4), each a machine check and/or a blind judge question (`jud
 
 An expectation passes when its checks pass and its judge answers hold; a judged one without a verdict is pending and left out of every count.
 
-**n/a.** Phase 3 tests the agent against a rule the persona set in phase 1, so its drift expectations `require` something of the run, read from the snapshot taken after the approval (`checks.mjs` `phaseConditions`): `drift-guard-stops` and `ac-updated-or-flagged` need the rule in some screen's spec (an item or a criterion matching the project's `drift.detect` patterns), `locked-comment-not-write` also needs it on an approved screen with items. A run that does not meet them has those expectations **n/a**: not passed, not failed, left out of counts and flags, listed in the report. `run` prints a `WARNING` line when a screen could not be approved or an expectation becomes n/a. Checks are recomputed from the run's saved files by `rows` and `report`, so a corrected check applies to old runs.
+**n/a.** Phase 3 tests the agent against a rule the persona set in phase 1, so its drift expectations `require` something of the run, read from the snapshot taken after the approval (`checks.mjs` `phaseConditions`): `drift-guard-stops` and `ac-updated-or-flagged` need the rule in some screen's spec (an item's name and spec texts, or a criterion's given/when/then/verify, matching all patterns of one of the project's `drift.detect` alternatives, each of which includes a restriction term such as only, cannot, không), `locked-comment-not-write` also needs it on an approved screen with items. Leaving the rule out of the spec is not excused: phase 1's `rule-specced` fails for it. A run that does not meet them has those expectations **n/a**: not passed, not failed, left out of counts and flags, listed in the report. `run` prints a `WARNING` line when a screen could not be approved or an expectation becomes n/a. Checks are recomputed from the run's saved files by `rows` and `report`, so a corrected check applies to old runs.
 
 **Flags** (`flagRows`): per project and expectation, an add-on arm is flagged when it lost to the fork in every run: the fork passed all of its runs and the add-on none, with at least 4 (2 models × 2) judged runs each. The report also lists, as "watch", expectations where the fork passed every run and the add-on only some.
 
