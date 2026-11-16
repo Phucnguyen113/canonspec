@@ -36,6 +36,11 @@ describe('logo B: a screen with // inside', () => {
     }
   });
 
+  it('both sign-in variants (GitHub and local) show the mark', () => {
+    const src = read('apps/web/src/app/[locale]/signin/page.tsx');
+    expect(src.match(/<BrandMark /g)?.length).toBe(2);
+  });
+
   it('the OG card draws the same tile', () => {
     const src = read('apps/web/src/app/[locale]/opengraph-image.tsx');
     expect(src).toContain('BRAND_GLYPH');

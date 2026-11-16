@@ -17,7 +17,7 @@ test('the data home is ~/.canonspec unless CANONSPEC_HOME says otherwise', () =>
 test('the usage text calls the command canonspec', () => {
   const { stderr } = spawnSync(process.execPath, [bin, '--help'], { encoding: 'utf8' });
   assert.match(stderr, /Usage: canonspec <command>/);
-  // The old names are spelled from parts so the repo-wide guard (apps/web product-name.test.ts) stays quiet.
+  // The old names are spelled from parts so the repo-wide guard (repo-product-name.test.mjs) stays quiet.
   const oldNames = new RegExp(`[sS]creen-spec|\\b${'s'}spec\\b`);
   assert.doesNotMatch(stderr, oldNames);
 });

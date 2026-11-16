@@ -103,6 +103,7 @@ async function LocalSignIn() {
       <FxBackdrop beams={3} className="inset-0" />
       <div className="shell">
         <div className="animate-blur-in max-w-xl">
+          <BrandMark className="mb-6 h-12 w-12 text-accent" />
           <h1 className="text-4xl font-extrabold tracking-tight">{nav('appName')}</h1>
           <h2 className="mt-6 text-xl font-semibold">{t('localTitle')}</h2>
           <p className="mt-3 leading-relaxed text-ink-muted">{t('localBody')}</p>
