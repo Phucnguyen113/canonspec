@@ -85,7 +85,7 @@ Each export carries its own viewer, every language of the project and the design
 <td valign="top">
 
 ### ⚡ One command on your machine
-It needs Node.js and nothing else: no Docker, no database to install, no account. Data stays in `~/.canonspec/` and every port listens on `127.0.0.1` only.
+On macOS, Linux or Windows it needs Node.js and nothing else: no Docker, no database to install, no account. Data stays in `~/.canonspec/` (`%USERPROFILE%\.canonspec` on Windows) and every port listens on `127.0.0.1` only.
 
 </td>
 <td valign="top">
@@ -101,7 +101,7 @@ It needs Node.js and nothing else: no Docker, no database to install, no account
 
 ```mermaid
 flowchart LR
-    D["Design<br/>HTML file · Figma frame · image"] --> S["Spec items<br/>pinned to regions<br/>vi · en · ja"]
+    D["Design<br/>HTML file · Figma frame · image"] --> S["Spec items<br/>pinned to regions<br/>in the project's languages"]
     S --> R{"Review<br/>draft → approved"}
     R --> E["HTML export<br/>for the client"]
     R --> M["MCP server"]
@@ -119,6 +119,15 @@ You need macOS, Linux or Windows x64, [Node.js](https://nodejs.org) 22.12 or new
 npx github:Phucnguyen113/canonspec-agent
 ```
 
+**No Node on Windows yet?** Install the LTS version from [nodejs.org](https://nodejs.org) and run the command above. Or, in Claude Code, install the kit from inside the app:
+
+```text
+/plugin marketplace add Phucnguyen113/canonspec-agent
+/plugin install canonspec-agent@canonspec-agent
+```
+
+The setup in step 2 then installs Node 22 for your Windows user, with no administrator rights.
+
 **2. Open your project in your agent and ask:**
 
 > Set up Canonspec for this repo.
@@ -133,7 +142,7 @@ When it asks *"this machine only, or your team's server?"*, answer **this machin
 cspec ui --open
 ```
 
-`cspec` is short for `canonspec`. If your shell can't find it yet, use `~/.canonspec/runtime/node_modules/.bin/canonspec`. The link signs this browser in, so there is no password to remember. Canonspec starts when your agent needs it and stops after 30 minutes of no use.
+`cspec` is short for `canonspec`. If your shell can't find it yet, use `~/.canonspec/runtime/node_modules/.bin/canonspec`. On Windows, open a new PowerShell or Command Prompt window first: setup puts `cspec` and `canonspec` in `%APPDATA%\npm`, and windows opened before that don't see them. The link signs this browser in, so there is no password to remember. Canonspec starts when your agent needs it and stops after 30 minutes of no use.
 
 Prefer to skip the agent? `npx canonspec init` installs and starts it directly. Every command, backups and uninstalling are in [`apps/cli/README.md`](apps/cli/README.md).
 
@@ -242,7 +251,7 @@ npm install --prefix ~/.canonspec/runtime canonspec@latest
 
 The wizard sets up HTTPS, sign-in, the database and a service that comes back after a reboot. HTML designs need Docker on the server. You can also ask your agent to do it with you through the `canonspec-server` skill; it never asks for your GitHub client secret, which you type into the wizard yourself.
 
-Each team member then runs the [quick start](#quick-start), answers **your team's server** and gives its address. Full guide, including running behind your own nginx: [`docs/deployment.md`](docs/deployment.md).
+Each team member then runs the [quick start](#quick-start), answers **your team's server** and gives its address. Members can be on macOS, Linux or Windows, Windows ARM64 included; only the server needs Linux. Full guide, including running behind your own nginx: [`docs/deployment.md`](docs/deployment.md).
 
 ## Run from source
 

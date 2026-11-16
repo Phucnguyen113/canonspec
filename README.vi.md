@@ -85,7 +85,7 @@ Mỗi file xuất tự mang theo viewer, mọi ngôn ngữ của project và ả
 <td valign="top">
 
 ### ⚡ Một lệnh trên máy cá nhân
-Chỉ cần Node.js: không Docker, không phải cài database, không tạo tài khoản. Dữ liệu nằm trong `~/.canonspec/`, mọi cổng chỉ lắng nghe trên `127.0.0.1`.
+Trên macOS, Linux hay Windows đều chỉ cần Node.js: không Docker, không phải cài database, không tạo tài khoản. Dữ liệu nằm trong `~/.canonspec/` (trên Windows là `%USERPROFILE%\.canonspec`), mọi cổng chỉ lắng nghe trên `127.0.0.1`.
 
 </td>
 <td valign="top">
@@ -101,7 +101,7 @@ Chỉ cần Node.js: không Docker, không phải cài database, không tạo t�
 
 ```mermaid
 flowchart LR
-    D["Thiết kế<br/>file HTML · khung Figma · ảnh"] --> S["Mục spec<br/>ghim vào từng vùng<br/>vi · en · ja"]
+    D["Thiết kế<br/>file HTML · khung Figma · ảnh"] --> S["Mục spec<br/>ghim vào từng vùng<br/>bằng các ngôn ngữ của project"]
     S --> R{"Duyệt<br/>nháp → đã duyệt"}
     R --> E["File HTML<br/>gửi khách hàng"]
     R --> M["MCP server"]
@@ -119,6 +119,15 @@ Cần macOS, Linux hoặc Windows x64, [Node.js](https://nodejs.org) 22.12 trở
 npx github:Phucnguyen113/canonspec-agent
 ```
 
+**Máy Windows chưa có Node?** Cài bản LTS từ [nodejs.org](https://nodejs.org) rồi chạy lệnh trên. Hoặc nếu dùng Claude Code, cài kit ngay trong app:
+
+```text
+/plugin marketplace add Phucnguyen113/canonspec-agent
+/plugin install canonspec-agent@canonspec-agent
+```
+
+Khi đó bước setup (bước 2) sẽ tự cài Node 22 cho user Windows của bạn, không cần quyền administrator.
+
 **2. Mở dự án trong agent và nhờ:**
 
 > Set up Canonspec for this repo.
@@ -133,7 +142,7 @@ Khi agent hỏi *"this machine only, or your team's server?"*, trả lời **thi
 cspec ui --open
 ```
 
-`cspec` là tên ngắn của `canonspec`. Nếu shell chưa tìm thấy lệnh, dùng đường dẫn đầy đủ `~/.canonspec/runtime/node_modules/.bin/canonspec`. Link này tự đăng nhập cho trình duyệt, nên không có mật khẩu nào phải nhớ. Canonspec tự chạy khi agent cần và tự dừng sau 30 phút không dùng.
+`cspec` là tên ngắn của `canonspec`. Nếu shell chưa tìm thấy lệnh, dùng đường dẫn đầy đủ `~/.canonspec/runtime/node_modules/.bin/canonspec`. Trên Windows, hãy mở một cửa sổ PowerShell hoặc Command Prompt mới trước: setup đặt `cspec` và `canonspec` vào `%APPDATA%\npm`, và các cửa sổ mở từ trước không thấy hai lệnh này. Link này tự đăng nhập cho trình duyệt, nên không có mật khẩu nào phải nhớ. Canonspec tự chạy khi agent cần và tự dừng sau 30 phút không dùng.
 
 Không muốn dùng agent? Chạy `npx canonspec init` để cài và khởi động trực tiếp. Toàn bộ lệnh, cách sao lưu và gỡ cài đặt có trong [`apps/cli/README.md`](apps/cli/README.md) (tiếng Anh).
 
@@ -242,7 +251,7 @@ npm install --prefix ~/.canonspec/runtime canonspec@latest
 
 Trình hướng dẫn cài HTTPS, đăng nhập, database và một service tự chạy lại sau khi khởi động máy. Thiết kế HTML cần có Docker trên server. Bạn cũng có thể nhờ agent làm cùng qua skill `canonspec-server`; agent không bao giờ hỏi GitHub client secret, bạn tự gõ nó vào trình hướng dẫn.
 
-Sau đó mỗi thành viên làm theo phần [bắt đầu nhanh](#bắt-đầu-nhanh), trả lời **your team's server** và nhập địa chỉ server. Hướng dẫn đầy đủ, kể cả khi chạy sau nginx của bạn: [`docs/deployment.md`](docs/deployment.md) (tiếng Anh).
+Sau đó mỗi thành viên làm theo phần [bắt đầu nhanh](#bắt-đầu-nhanh), trả lời **your team's server** và nhập địa chỉ server. Thành viên dùng macOS, Linux hay Windows đều được, kể cả Windows ARM64; chỉ riêng server cần Linux. Hướng dẫn đầy đủ, kể cả khi chạy sau nginx của bạn: [`docs/deployment.md`](docs/deployment.md) (tiếng Anh).
 
 ## Chạy từ mã nguồn
 
