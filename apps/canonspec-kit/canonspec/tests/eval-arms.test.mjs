@@ -80,6 +80,9 @@ test('buildArms: A and AB are the add-on dist (without / with the reminder) besi
   assert.equal(hooks('A').PostToolUse, undefined);
   assert.equal(hooks('AB').PostToolUse[0].matcher, 'Skill');
   assert.notEqual(arms.A.armHash, arms.AB.armHash, 'the reminder hook changes the arm hash');
+  // Every batch rebuilds the arms: the same sources must hash the same, or report would refuse.
+  const again = await buildArms(realpathSync(mkdtempSync(join(tmpdir(), 'cs-arms-root-'))), { arms: ['A'], superpowersTag: 'v7.0.2', superpowersRepo: fakeSuperpowersRepo('v7.0.2') });
+  assert.equal(again.A.armHash, arms.A.armHash);
 });
 
 test('buildArms refuses unknown arms', async () => {
