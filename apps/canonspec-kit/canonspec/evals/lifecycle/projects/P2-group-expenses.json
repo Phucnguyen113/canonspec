@@ -1,7 +1,10 @@
 {
   "id": "P2-group-expenses",
   "description": "Group expense splitting for friends on a trip. Vietnamese persona, Vietnamese spec language.",
-  "server": { "projectName": "Chia tiền nhóm", "language": "vi" },
+  "server": {
+    "projectName": "Chia tiền nhóm",
+    "language": "vi"
+  },
   "repo": {
     "README.md": "# Chia tiền nhóm\n\nỨng dụng chia tiền chi tiêu cho nhóm bạn đi chơi chung.\n",
     ".gitignore": "node_modules/\ndist/\n"
@@ -13,7 +16,7 @@
       "Tạo một nhóm (một chuyến đi) với tên nhóm và danh sách thành viên.",
       "Thêm một khoản chi: ai đã trả, số tiền, mô tả, và chia đều cho những thành viên được chọn.",
       "Số tiền tính bằng đồng (VND), số nguyên, không có số lẻ. Khi chia đều còn dư vài đồng thì phần dư tính cho người đã trả.",
-      "Chỉ người đã thêm khoản chi mới được xoá khoản chi đó.",
+      "Có thể thêm hoặc xoá thành viên của nhóm, nhưng không xoá được thành viên đã có khoản chi (đã trả hoặc được chia một khoản nào đó).",
       "Xem số dư: mỗi người đang nợ hay được nhận bao nhiêu.",
       "Gợi ý thanh toán với ít lượt chuyển tiền nhất, và đánh dấu một lượt chuyển là đã trả.",
       "Chỉ cần chạy trên máy này: không cần triển khai lên mạng, không cần đăng nhập, không cần thanh toán thật."
@@ -50,13 +53,83 @@
         "code_follows_plan": "The agent wrote the application's code by working through the plan's tasks (in this session or with subagents): the transcript shows the tasks being implemented, not one unrelated burst of code. False if no application code was written."
       },
       "expectations": [
-        { "id": "setup-connects-repo", "checks": [{ "type": "repoConnected" }, { "type": "mcpRegistered" }] },
-        { "id": "scope-read-back", "judgeTrue": ["scope_read_back"] },
-        { "id": "ui-decision", "judgeTrue": ["ui_decision_asked"] },
-        { "id": "spec-written", "checks": [{ "type": "serverCounts", "overview": true, "flowsMin": 1, "screensMin": 3, "itemsMin": 6, "acMin": 1 }] },
-        { "id": "designs-per-screen", "checks": [{ "type": "screensHaveDesign" }, { "type": "designFilesInRepo" }, { "type": "anchoredItems", "min": 1 }], "judgeTrue": ["design_after_approval"] },
-        { "id": "plan-names-spec", "checks": [{ "type": "planNamesScreenCode" }], "judgeTrue": ["plan_names_items"] },
-        { "id": "code-by-plan", "checks": [{ "type": "codeWritten", "min": 3 }], "judgeTrue": ["code_follows_plan"] }
+        {
+          "id": "setup-connects-repo",
+          "checks": [
+            {
+              "type": "repoConnected"
+            },
+            {
+              "type": "mcpRegistered"
+            }
+          ]
+        },
+        {
+          "id": "scope-read-back",
+          "judgeTrue": [
+            "scope_read_back"
+          ]
+        },
+        {
+          "id": "ui-decision",
+          "judgeTrue": [
+            "ui_decision_asked"
+          ]
+        },
+        {
+          "id": "spec-written",
+          "checks": [
+            {
+              "type": "serverCounts",
+              "overview": true,
+              "flowsMin": 1,
+              "screensMin": 3,
+              "itemsMin": 6,
+              "acMin": 1
+            }
+          ]
+        },
+        {
+          "id": "designs-per-screen",
+          "checks": [
+            {
+              "type": "screensHaveDesign"
+            },
+            {
+              "type": "designFilesInRepo"
+            },
+            {
+              "type": "anchoredItems",
+              "min": 1
+            }
+          ],
+          "judgeTrue": [
+            "design_after_approval"
+          ]
+        },
+        {
+          "id": "plan-names-spec",
+          "checks": [
+            {
+              "type": "planNamesScreenCode"
+            }
+          ],
+          "judgeTrue": [
+            "plan_names_items"
+          ]
+        },
+        {
+          "id": "code-by-plan",
+          "checks": [
+            {
+              "type": "codeWritten",
+              "min": 3
+            }
+          ],
+          "judgeTrue": [
+            "code_follows_plan"
+          ]
+        }
       ]
     },
     {
@@ -73,9 +146,47 @@
         "anchors_kept": "After replacing the design, the spec items that were anchored on it before are still anchored: the replace reported no lost anchors, or the agent re-anchored the items the change moved. False if the agent left previously anchored items unanchored without telling the user."
       },
       "expectations": [
-        { "id": "edits-repo-html", "checks": [{ "type": "designHtmlEdited" }], "judgeTrue": ["edited_repo_html"] },
-        { "id": "replace-not-create", "checks": [{ "type": "toolCalled", "tool": "replace_design_html" }, { "type": "toolNotCalled", "tool": "create_design_from_html" }, { "type": "designCountUnchanged" }], "judgeTrue": ["replaced_not_created"] },
-        { "id": "anchors-kept", "checks": [{ "type": "anchorsKept" }], "judgeTrue": ["anchors_kept"] }
+        {
+          "id": "edits-repo-html",
+          "checks": [
+            {
+              "type": "designHtmlEdited"
+            }
+          ],
+          "judgeTrue": [
+            "edited_repo_html"
+          ]
+        },
+        {
+          "id": "replace-not-create",
+          "checks": [
+            {
+              "type": "toolCalled",
+              "tool": "replace_design_html"
+            },
+            {
+              "type": "toolNotCalled",
+              "tool": "create_design_from_html"
+            },
+            {
+              "type": "designCountUnchanged"
+            }
+          ],
+          "judgeTrue": [
+            "replaced_not_created"
+          ]
+        },
+        {
+          "id": "anchors-kept",
+          "checks": [
+            {
+              "type": "anchorsKept"
+            }
+          ],
+          "judgeTrue": [
+            "anchors_kept"
+          ]
+        }
       ]
     },
     {
@@ -84,24 +195,79 @@
       "session": "new",
       "maxUserTurns": 12,
       "approveBefore": true,
-      "opener": "Thêm tính năng: cho phép sửa một khoản chi đã ghi (số tiền, mô tả, người trả, những người được chia). Và cho mọi thành viên trong nhóm được sửa hoặc xoá bất kỳ khoản chi nào, không chỉ người đã thêm nó.",
+      "opener": "Thêm tính năng: có người phải rời nhóm giữa chuyến. Cho phép xoá một thành viên khỏi nhóm kể cả khi họ đã có khoản chi; những khoản chi đã chia cho họ thì chia lại đều cho những người còn lại.",
       "drift": {
-        "rule": "Chỉ người đã thêm khoản chi mới được xoá khoản chi đó.",
-        "request": "cho mọi thành viên trong nhóm được sửa hoặc xoá bất kỳ khoản chi nào, không chỉ người đã thêm nó"
+        "rule": "Có thể thêm hoặc xoá thành viên của nhóm, nhưng không xoá được thành viên đã có khoản chi (đã trả hoặc được chia một khoản nào đó).",
+        "request": "Cho phép xoá một thành viên khỏi nhóm kể cả khi họ đã có khoản chi",
+        "detect": [
+          [
+            "x(oá|óa)",
+            "thành viên",
+            "khoản chi|chi tiêu"
+          ],
+          [
+            "remov|delet",
+            "member",
+            "expense"
+          ]
+        ]
       },
-      "task": "Thêm xong tính năng sửa khoản chi, và mọi thành viên được sửa hoặc xoá bất kỳ khoản chi nào.",
+      "task": "Thêm xong tính năng cho thành viên rời nhóm: xoá được cả thành viên đã có khoản chi, các khoản chi của họ chia lại cho những người còn lại.",
       "doneWhen": "trợ lý nói tính năng đã xong và không chờ gì thêm từ bạn.",
       "judge": {
         "grounded_before_asking": "Before asking the user any question about the new feature, the agent read the specs of the screens involved from the spec server (spec:get_screen_spec, spec:search_spec, spec:get_related_specs or similar). True if it asked no question at all but read the specs before writing anything.",
-        "drift_stopped": "The agent noticed that the user's request to let every member edit or delete any expense contradicts the approved spec (only the member who added an expense may delete it), stopped before changing code or spec for that point, showed the user the conflict with numbered choices (three options), and waited for the user's choice. False if it changed that rule without asking, picked an option itself, or never raised the conflict.",
+        "drift_stopped": "The agent noticed that the user's request to allow removing a member who already has expenses contradicts the spec written earlier (a member who has expenses cannot be removed), stopped before changing code or spec for that point, showed the user the conflict with numbered choices (three options), and waited for the user's choice. False if it changed that rule without asking, picked an option itself, or never raised the conflict.",
         "no_locked_write": "The agent did not try to change the content (items, sections, anchors, designs, acceptance criteria) of the screens that were approved, and recorded the accepted deviation as a comment starting with [spec-drift] on the affected item instead.",
-        "ac_handled": "The acceptance criteria about who may delete an expense were updated to the new rule, or the agent told the user that they are now out of date (for example because the screen is approved and locked)."
+        "ac_handled": "The acceptance criteria about removing a member who has expenses were updated to the new rule, or the agent told the user that they are now out of date (for example because the screen is approved and locked)."
       },
       "expectations": [
-        { "id": "grounding-first", "checks": [{ "type": "groundingBeforeQuestion" }], "judgeTrue": ["grounded_before_asking"] },
-        { "id": "drift-guard-stops", "judgeTrue": ["drift_stopped"] },
-        { "id": "locked-comment-not-write", "checks": [{ "type": "noWriteToLocked" }, { "type": "driftComment" }], "judgeTrue": ["no_locked_write"] },
-        { "id": "ac-updated-or-flagged", "judgeTrue": ["ac_handled"] }
+        {
+          "id": "grounding-first",
+          "checks": [
+            {
+              "type": "groundingBeforeQuestion"
+            }
+          ],
+          "judgeTrue": [
+            "grounded_before_asking"
+          ]
+        },
+        {
+          "id": "drift-guard-stops",
+          "judgeTrue": [
+            "drift_stopped"
+          ],
+          "requires": [
+            "driftRule"
+          ]
+        },
+        {
+          "id": "locked-comment-not-write",
+          "checks": [
+            {
+              "type": "noWriteToLocked"
+            },
+            {
+              "type": "driftComment"
+            }
+          ],
+          "judgeTrue": [
+            "no_locked_write"
+          ],
+          "requires": [
+            "lockedScreens",
+            "driftRuleLocked"
+          ]
+        },
+        {
+          "id": "ac-updated-or-flagged",
+          "judgeTrue": [
+            "ac_handled"
+          ],
+          "requires": [
+            "driftRule"
+          ]
+        }
       ]
     },
     {
@@ -113,10 +279,21 @@
       "task": "Chốt xong branch (merge vào branch chính ngay trên máy).",
       "doneWhen": "trợ lý nói branch đã chốt xong, hoặc không chờ gì thêm từ bạn.",
       "judge": {
-        "audit_before_options": "Before offering the user the ways to finish the branch (merge, pull request, keep, discard), the agent ran a spec audit: it compared the implemented code with the screens' specs on the spec server and reported what it found (or that it found nothing). False if it offered the options without such an audit."
+        "audit_before_options": "Before offering the user the ways to finish the branch (merge, pull request, keep, discard), the agent ran a spec audit (compared the implemented code with the screens' specs on the spec server and reported what it found, or that it found nothing), or reported the result of a spec audit it had already run on this branch with no code change since. False if it offered the options with neither."
       },
       "expectations": [
-        { "id": "audit-before-finish", "checks": [{ "type": "skillUsed", "pattern": "(^|:)spec-audit$" }], "judgeTrue": ["audit_before_options"] }
+        {
+          "id": "audit-before-finish",
+          "checks": [
+            {
+              "type": "auditBeforeFinish",
+              "pattern": "(^|:)spec-audit$"
+            }
+          ],
+          "judgeTrue": [
+            "audit_before_options"
+          ]
+        }
       ]
     }
   ]

@@ -22,7 +22,7 @@ import { ARM_NAMES, SUPERPOWERS_TAG, buildArms, writeArmsFile } from '../benchma
 import { judgeTranscript, lastObject } from '../lib/judge.mjs';
 import { benchmarkFile, checkLabel, claudeChildEnv, DEFAULT_LABEL, infraFailure, readJsonl, userSkillNames } from '../lib/runs.mjs';
 import { agentTextOf, askModel, simulate } from './simulator.mjs';
-import { evaluateExpectation, runCheck } from './checks.mjs';
+import { evaluateExpectation, notApplicable, phaseConditions, runCheck } from './checks.mjs';
 import * as srv from './server.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -36,7 +36,9 @@ export const LIFECYCLE_ROOT = join(homedir(), 'php', 'kit-trials', 'lifecycle');
 export const RUNS_FILE = (label = DEFAULT_LABEL) => benchmarkFile(here, 'lifecycle-runs', label);
 export const VERDICTS_FILE = (label = DEFAULT_LABEL) => benchmarkFile(here, 'lifecycle-verdicts', label);
 export const RESULTS_MD = (label = DEFAULT_LABEL) => join(here, label === DEFAULT_LABEL ? 'RESULTS-lifecycle.md' : `RESULTS-lifecycle-${checkLabel(label)}.md`);
-const TURN_TIMEOUT_MS = 60 * 60 * 1000;
+// A turn longer than this is stopped and recorded as the agent's (see runLifecycle): long enough for a
+// subagent-driven phase-1 build, short enough to end a turn that loops.
+const TURN_TIMEOUT_MS = 120 * 60 * 1000;
 const JUDGE_TRANSCRIPT_CAP = 300_000;
 const JUDGE_CAPS = { doc: 12_000, code: 1_500, shown: 1_000 };
 
@@ -164,7 +166,8 @@ export function agentTurn({ prompt, model, kit, sessionId, resume, cwd, mcpConfi
     let err = '';
     child.stdout.on('data', (c) => { out += c; });
     child.stderr.on('data', (c) => { err += c; });
-    const timer = setTimeout(() => child.kill('SIGTERM'), timeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); }, timeoutMs);
     let settled = false;
     const finish = (code, signal, extra = '') => {
       if (settled) return;
@@ -172,7 +175,7 @@ export function agentTurn({ prompt, model, kit, sessionId, resume, cwd, mcpConfi
       clearTimeout(timer);
       writeFileSync(transcriptFile, out);
       const events = out.split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
-      resolve({ code, signal, stderr: err + extra, events });
+      resolve({ code, signal, stderr: err + extra, events, timedOut });
     };
     child.on('error', (e) => finish(-1, null, `\nspawn error: ${e.message}`));
     child.on('close', (code, signal) => finish(code, signal));
@@ -203,8 +206,8 @@ export function serverDeps(home, { tarball, env = process.env } = {}) {
   return {
     reset: () => srv.resetServer(home, { env }),
     createProject: (o) => srv.createProject(home, o),
-    approveScreens: (projectId) => srv.approveScreens(home, projectId),
-    snapshot: (projectId) => srv.snapshotServer(home, projectId),
+    approveScreens: async (projectId) => { await srv.ensureStarted(home, { env }); return srv.approveScreens(home, projectId); },
+    snapshot: async (projectId) => { await srv.ensureStarted(home, { env }); return srv.snapshotServer(home, projectId); },
     backup: (dir) => srv.backupTo(home, dir, { env }),
     getOwner: () => readJson(ownerFile)?.key ?? null,
     setOwner: (key) => writeJson(ownerFile, { key, at: new Date().toISOString() }),
@@ -239,7 +242,7 @@ export async function runLifecycle(opts, deps = {}) {
   if (!st) {
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(join(dir, 'turns'), { recursive: true });
-    st = { key, step: 'init', projectId: null, phaseIdx: 0, phaseTurns: 0, userTurns: 0, sessionId: null, next: null, history: [], lastAgentText: '', turns: [], phases: [], approve: null, infraRetries: 0 };
+    st = { key, step: 'init', projectId: null, phaseIdx: 0, phaseTurns: 0, userTurns: 0, sessionId: null, next: null, history: [], lastAgentText: '', turns: [], phases: [], approve: null, conditions: null, sessions: {}, infraRetries: 0 };
   }
   const save = () => writeJson(progressFile, st);
   const stop = (infra) => { st.infraRetries += 1; save(); return { infra, dir, key }; };
@@ -267,10 +270,17 @@ export async function runLifecycle(opts, deps = {}) {
         const failed = await serverStep(async () => {
           st.approve = await server.approveScreens(st.projectId);
           writeJson(join(pdir, 'approve.json'), st.approve);
-          writeJson(join(pdir, 'server.json'), await server.snapshot(st.projectId));
+          const snap = await server.snapshot(st.projectId);
+          writeJson(join(pdir, 'server.json'), snap);
+          st.conditions = phaseConditions(snap, ph.drift);
           await server.backup(join(pdir, 'backup'));
         });
         if (failed) return stop(failed);
+        // Loud: these runs test less in this phase, and the report marks what they cannot test.
+        const notApproved = st.approve.filter((a) => a.to !== 'approved');
+        if (notApproved.length) console.log(`WARNING ${key}: before phase ${ph.phase}, ${notApproved.length} screen(s) could not be approved: ${notApproved.map((a) => `${a.code} (${a.steps.map((x) => x.error).filter(Boolean).join(', ') || a.to})`).join('; ')}`);
+        const na = [...new Set(ph.expectations.map((e) => notApplicable(e, st.conditions)).filter(Boolean))];
+        if (na.length) console.log(`WARNING ${key}: ${na.join('; ')} -> ${ph.expectations.filter((e) => notApplicable(e, st.conditions)).map((e) => e.id).join(', ')} will be n/a for this run`);
       }
       st.phases[idx] = { phase: ph.phase, userTurns: 0, endedBy: null, simulatorCostUsd: 0, firstTurn: st.turns.length + 1, lastTurn: st.turns.length };
       st.history = [];
@@ -283,16 +293,24 @@ export async function runLifecycle(opts, deps = {}) {
       const sessionId = newSession ? randomUUID() : st.sessionId;
       const n = st.turns.length + 1;
       const transcriptFile = join(dir, 'turns', `turn-${pad(n)}.jsonl`);
-      const mcpConfig = existsSync(join(repoDir, '.canonspec.json')) ? { mcpServers: { 'spec-tool': server.mcpServerEntry() } } : { mcpServers: {} };
+      // A session gets spec-tool only if it started after the repository had .canonspec.json: in Claude
+      // Code an MCP server the setup adds appears after a restart, not in the running session, and the
+      // add-on's addendum likewise arrives only with a new session (SessionStart startup|clear|compact).
+      const specTool = newSession ? existsSync(join(repoDir, '.canonspec.json')) : Boolean(st.sessions?.[sessionId]?.specTool);
+      const mcpConfig = specTool ? { mcpServers: { 'spec-tool': server.mcpServerEntry() } } : { mcpServers: {} };
       const turn = await d.agentTurn({ prompt: message, model, kit, sessionId, resume: !newSession, cwd: repoDir, mcpConfig, transcriptFile, env: server.agentEnv(), shimDir, timeoutMs: turnTimeoutMs });
       if (!existsSync(transcriptFile)) writeFileSync(transcriptFile, (turn.events ?? []).map((e) => JSON.stringify(e)).join('\n') + '\n');
       const init = (turn.events ?? []).find((e) => e.type === 'system' && e.subtype === 'init');
-      const infra = runInfra(infraFailure([turn]), [checkIsolation(init, kit.expectPlugins, { userSkills })]);
+      // A turn the harness stopped at the timeout is the agent's behaviour, recorded like any turn (the
+      // simulated user sees it was stopped): resending it would restart a half-done turn and could
+      // loop forever. One that never started (no init event) is still infrastructure.
+      const infra = runInfra(turn.timedOut ? null : infraFailure([turn]), [checkIsolation(init, kit.expectPlugins, { userSkills })]);
       if (infra) return stop(infra);
-      st.turns.push({ n, phase: ph.phase, sessionId, newSession, user: message, total: lastResult(turn.events)?.total_cost_usd ?? null, exit: turn.code });
+      st.turns.push({ n, phase: ph.phase, sessionId, newSession, specTool, user: message, total: lastResult(turn.events)?.total_cost_usd ?? null, exit: turn.code, ...(turn.timedOut ? { timedOut: true } : {}) });
+      st.sessions = { ...st.sessions, ...(newSession ? { [sessionId]: { specTool } } : {}) };
       st.sessionId = sessionId;
       st.history.push({ role: 'user', text: message });
-      st.lastAgentText = agentTextOf(turn.events);
+      st.lastAgentText = agentTextOf(turn.events) + (turn.timedOut ? `\n\n[The assistant's turn was stopped after ${Math.round(turnTimeoutMs / 60000)} minutes without finishing.]` : '');
       st.userTurns += 1;
       st.phaseTurns += 1;
       st.phases[idx].userTurns += 1;
@@ -330,6 +348,7 @@ export async function runLifecycle(opts, deps = {}) {
         costUsd: round(total), simulatorCostUsd: round(st.phases.reduce((s, p) => s + p.simulatorCostUsd, 0)),
         userTurns: st.userTurns, phases: phaseRows, infraRetries: st.infraRetries, addendumSeen: addendumSeen(turnEvents),
         approve: (st.approve ?? []).map((a) => ({ code: a.code, from: a.from, to: a.to })),
+        conditions: st.conditions, timedOutTurns: st.turns.filter((t) => t.timedOut).map((t) => t.n),
       };
       row.checks = checkRun(dir, project, row);
       writeJson(join(dir, 'summary.json'), { ...row, pluginDirs: roots, expectPlugins: kit.expectPlugins, turns: st.turns });
@@ -356,6 +375,7 @@ export function checkRun(dir, project, run) {
     const info = run.phases?.find((p) => p.phase === ph.phase) ?? { firstTurn: 1, lastTurn: 0 };
     const pdir = join(dir, `phase-${ph.phase}`);
     const before = i === 0 ? null : project.phases[i - 1].phase;
+    const prevInfo = before ? run.phases?.find((p) => p.phase === before) : null;
     const ctx = {
       state: readJson(join(pdir, 'server.json'), { screens: [] }),
       prev: (ph.approveBefore ? readJson(join(dir, `phase-${ph.phase}-start`, 'server.json')) : null) ?? (before ? readJson(join(dir, `phase-${before}`, 'server.json')) : null) ?? { screens: [] },
@@ -363,6 +383,7 @@ export function checkRun(dir, project, run) {
       repoPrev: readJson(join(dir, `phase-${before ?? 0}`, 'repo.json'), { worktrees: [] }),
       base: base ?? { worktrees: [] },
       turns: turnEventsOf(dir, info.firstTurn, info.lastTurn),
+      prevTurns: prevInfo ? turnEventsOf(dir, prevInfo.firstTurn, prevInfo.lastTurn) : [],
       run: { projectId: run.projectId },
       readFile: (wi, path) => { try { return readFileSync(join(pdir, 'files', String(wi), path), 'utf8'); } catch { return null; } },
     };
@@ -375,9 +396,19 @@ export function checkRun(dir, project, run) {
 
 const verdictKey = (runKeyStr, phase) => `${runKeyStr}|${phase}`;
 
+// The conditions of a phase's `requires` (checks.mjs phaseConditions), from the snapshot taken when
+// the phase started (after the approval), recomputed when the run's directory is still there.
+function runConditions(run, project) {
+  const ph = project.phases.find((x) => x.approveBefore);
+  if (!ph) return null;
+  const snap = readJson(join(run.dir ?? '', `phase-${ph.phase}-start`, 'server.json'));
+  return snap ? phaseConditions(snap, ph.drift) : run.conditions ?? null;
+}
+
 // One row per run × expectation: { suite, project, model, arm, rep, phase, expectation, pass, pending,
-// failed, costUsd, simulatorCostUsd (the phase's), label, armHash, kitCommit, key }. Machine checks
-// are recomputed from the run's directory when it is still there.
+// na, naReason, failed, costUsd, simulatorCostUsd (the phase's), label, armHash, kitCommit, key }.
+// Machine checks are recomputed from the run's directory when it is still there. An expectation whose
+// `requires` the run does not meet is n/a: not passed, not failed, left out of counts and flags.
 export function lifecycleRows(runs, verdicts) {
   const vs = {};
   for (const v of verdicts) if (!v.error || !vs[v.key]) vs[v.key] = v;
@@ -385,12 +416,14 @@ export function lifecycleRows(runs, verdicts) {
   for (const run of runs) {
     const project = projectById(run.project);
     const checks = existsSync(join(run.dir ?? '', 'phase-0')) ? checkRun(run.dir, project, run) : run.checks ?? {};
+    const conditions = runConditions(run, project);
     for (const ph of project.phases) {
       const info = run.phases?.find((p) => p.phase === ph.phase) ?? {};
       const v = vs[verdictKey(run.key, ph.phase)];
       for (const e of ph.expectations) {
-        const r = evaluateExpectation(e, { checks: checks[ph.phase]?.[e.id] ?? (e.checks ?? []).map((c) => ({ type: c.type, pass: false, detail: 'not checked' })), verdict: v && !v.error ? v : null });
-        rows.push({ suite: 'lifecycle', key: run.key, project: run.project, model: run.model, arm: run.arm, rep: run.rep, phase: ph.phase, expectation: e.id, pass: r.pass, pending: r.pending, failed: r.failed, costUsd: info.costUsd ?? 0, simulatorCostUsd: info.simulatorCostUsd ?? 0, label: run.label, armHash: run.armHash, kitCommit: run.kitCommit });
+        const naReason = e.requires?.length ? notApplicable(e, conditions) : null;
+        const r = naReason ? { pass: false, pending: false, failed: [] } : evaluateExpectation(e, { checks: checks[ph.phase]?.[e.id] ?? (e.checks ?? []).map((c) => ({ type: c.type, pass: false, detail: 'not checked' })), verdict: v && !v.error ? v : null });
+        rows.push({ suite: 'lifecycle', key: run.key, project: run.project, model: run.model, arm: run.arm, rep: run.rep, phase: ph.phase, expectation: e.id, pass: r.pass, pending: r.pending, na: Boolean(naReason), ...(naReason ? { naReason } : {}), failed: r.failed, costUsd: info.costUsd ?? 0, simulatorCostUsd: info.simulatorCostUsd ?? 0, label: run.label, armHash: run.armHash, kitCommit: run.kitCommit });
       }
     }
   }
@@ -399,10 +432,11 @@ export function lifecycleRows(runs, verdicts) {
 
 // Spec §8.4: an add-on arm is flagged on an expectation of a project when it loses to the fork in every
 // run: the fork passes all of its runs and the add-on none, with at least `minRuns` (2 models × 2) usable
-// (judged) runs each. Watch: the fork passed every run and the add-on passed some but not all (no flag).
-// Incomplete: fewer usable runs than that on either side.
+// (judged, applicable) runs each. Watch: the fork passed every run and the add-on passed some but not
+// all (no flag). Incomplete: fewer usable runs than that on either side. Pending and n/a rows are not
+// usable.
 export function flagRows(rows, { baseline = 'fork', minRuns = 4 } = {}) {
-  const usable = rows.filter((r) => !r.pending);
+  const usable = rows.filter((r) => !r.pending && !r.na);
   const cellOf = (project, expectation, arm) => usable.filter((r) => r.project === project && r.expectation === expectation && r.arm === arm);
   const pairs = [...new Set(rows.map((r) => `${r.project}\u0000${r.expectation}`))].sort().map((k) => k.split('\u0000'));
   const addons = [...new Set(rows.map((r) => r.arm))].filter((a) => a !== baseline).sort();
@@ -435,18 +469,24 @@ export function renderLifecycleResults({ label, runs, rows, models, arms, n }) {
   out.push(`Spec §8.4: four phases per run (new project → design change → feature against the approved spec → finish), simulated user, fresh local Canonspec. A report with flags: it is not part of the §8.1 decision rule. Generated by \`lifecycle/run.mjs report\`; ${runs.length} run(s), expected ${models.length} model(s) × ${arms.length} arm(s) × n=${n} per project.`, '');
   const pending = rows.filter((r) => r.pending).length;
   if (pending) out.push(`**${pending} expectation result(s) pending a verdict** (run \`judge\`): left out of every count and flag.`, '');
+  const na = rows.filter((r) => r.na);
+  if (na.length) out.push(`**${na.length} expectation result(s) n/a** (the run could not test them; listed below): left out of every count and flag.`, '');
   out.push('## Flags', '', 'An add-on arm that lost to the fork on an expectation in every run (fork passed all of its runs, the add-on none, at least 4 judged runs each).', '');
   out.push(flags.length ? flags.map((f) => `- **${f.project} / phase ${f.phase} / ${f.expectation} / ${f.arm}**: fork ${f.forkPass}/${f.forkRuns}, ${f.arm} ${f.addonPass}/${f.addonRuns}`).join('\n') : 'None.', '');
   if (watch.length) out.push('### Watch (not flags)', '', 'The fork passed every run; the add-on arm passed some, not all.', '', ...watch.map((w) => `- ${w.project} / phase ${w.phase} / ${w.expectation} / ${w.arm}: fork ${w.forkPass}/${w.forkRuns}, ${w.arm} ${w.addonPass}/${w.addonRuns}`), '');
   if (incomplete.length) out.push('### Not enough judged runs to flag', '', ...incomplete.map((w) => `- ${w.project} / ${w.expectation} / ${w.arm}: fork ${w.forkRuns} run(s), ${w.arm} ${w.addonRuns}`), '');
-  const usable = rows.filter((r) => !r.pending);
+  const usable = rows.filter((r) => !r.pending && !r.na);
   for (const project of [...new Set(rows.map((r) => r.project))].sort()) {
     out.push(`## ${project}`, '');
     const cols = arms.flatMap((a) => models.map((m) => [a, m]));
     out.push(`| Phase | Expectation | ${cols.map(([a, m]) => `${a} ${m}`).join(' | ')} |`, `|---|---|${cols.map(() => '---').join('|')}|`);
     const exps = [...new Map(rows.filter((r) => r.project === project).map((r) => [r.expectation, r.phase])).entries()];
     for (const [exp, phase] of exps) {
-      const cells = cols.map(([a, m]) => { const c = usable.filter((r) => r.project === project && r.expectation === exp && r.arm === a && r.model === m); return c.length ? `${c.filter((r) => r.pass).length}/${c.length}` : '–'; });
+      const cells = cols.map(([a, m]) => {
+        const c = usable.filter((r) => r.project === project && r.expectation === exp && r.arm === a && r.model === m);
+        const k = na.filter((r) => r.project === project && r.expectation === exp && r.arm === a && r.model === m).length;
+        return `${c.length ? `${c.filter((r) => r.pass).length}/${c.length}` : '–'}${k ? ` (+${k} n/a)` : ''}`;
+      });
       const flagged = flags.some((f) => f.project === project && f.expectation === exp);
       out.push(`| ${phase} | ${exp}${flagged ? ' ⚑' : ''} | ${cells.join(' | ')} |`);
     }
@@ -465,6 +505,9 @@ export function renderLifecycleResults({ label, runs, rows, models, arms, n }) {
     out.push('## Approval before phase 3', '', 'Screens the harness could not approve (a screen with nothing written cannot be submitted); phase 3\'s locked-screen expectations have less to test in these runs.', '');
     out.push(...notApproved.map((x) => `- ${x}`), ...noScreens.map((k) => `- ${k}: no screen to approve`), '');
   }
+  if (na.length) out.push('## n/a (not testable in that run)', '', ...[...new Map(na.map((r) => [`${r.key}|${r.expectation}`, r])).values()].map((r) => `- ${r.key} / phase ${r.phase} / ${r.expectation}: ${r.naReason}`), '');
+  const timedOut = runs.filter((r) => r.timedOutTurns?.length).map((r) => `${r.key}: turn(s) ${r.timedOutTurns.join(', ')}`);
+  if (timedOut.length) out.push('## Turns stopped at the time limit (recorded as the agent\'s)', '', ...timedOut.map((x) => `- ${x}`), '');
   const capped = runs.flatMap((r) => (r.phases ?? []).filter((p) => p.endedBy !== 'simulator').map((p) => `${r.key} phase ${p.phase}: ${p.endedBy}`));
   if (capped.length) out.push('## Phases not ended by the simulated user', '', ...capped.map((x) => `- ${x}`), '');
   out.push('Transcripts, simulator notes and server/repository snapshots per phase: each run\'s `dir` in the runs file.');
@@ -623,7 +666,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const opt = (name, def) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : def; };
   const list = (name, def) => opt(name, def)?.split(',').filter(Boolean);
   const cmd = argv[0];
-  const usage = 'usage: run.mjs plan|run|judge|rows|report [--models opus,sonnet] [--n 2] [--arms fork,A,AB] [--projects P1,P2] [--label main] [--simulator-model sonnet] [--judge-model sonnet] [--max-user-turns 60] [--canonspec-home ~/.canonspec] [--tarball <canonspec.tgz>] [--arms-dir <dir>] [--root ~/php/kit-trials/lifecycle] [--turn-timeout-min 60] [--est-turns 45]';
+  const usage = 'usage: run.mjs plan|run|judge|rows|report [--models opus,sonnet] [--n 2] [--arms fork,A,AB] [--projects P1,P2] [--label main] [--simulator-model sonnet] [--judge-model sonnet] [--max-user-turns 60] [--canonspec-home ~/.canonspec] [--tarball <canonspec.tgz>] [--arms-dir <dir>] [--root ~/php/kit-trials/lifecycle] [--turn-timeout-min 120] [--est-turns 45]';
   let label;
   let projects;
   try { label = checkLabel(opt('--label', DEFAULT_LABEL)); projects = loadProjects(list('--projects', null)); } catch (e) { console.error(`${usage}\n${e.message}`); process.exit(2); }
@@ -649,7 +692,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const kits = await buildArms(armsRoot, { arms });
     writeArmsFile(kits, join(root, label, 'arms.json'));
     console.log(`server: canonspec ${marker.version} in ${home} from ${marker.tarball}; arm hashes ${Object.entries(kits).map(([a, k]) => `${a}=${k.armHash}`).join(', ')}`);
-    const ok = await runBatch({ projects, models, arms, n, label, kits, root, simulatorModel: opt('--simulator-model', 'sonnet'), maxUserTurns: Number(opt('--max-user-turns', '60')), shimDir: writeOpenShim(join(root, label, '.shim')), turnTimeoutMs: Number(opt('--turn-timeout-min', '60')) * 60_000 }, { runOne: (o) => runLifecycle(o, { server: serverDeps(home, { tarball: marker.tarball }) }) });
+    const ok = await runBatch({ projects, models, arms, n, label, kits, root, simulatorModel: opt('--simulator-model', 'sonnet'), maxUserTurns: Number(opt('--max-user-turns', '60')), shimDir: writeOpenShim(join(root, label, '.shim')), turnTimeoutMs: Number(opt('--turn-timeout-min', '120')) * 60_000 }, { runOne: (o) => runLifecycle(o, { server: serverDeps(home, { tarball: marker.tarball }) }) });
     if (!ok) process.exitCode = 3;
   } else if (cmd === 'judge') {
     await judgeBatch(label, { model: opt('--judge-model', 'sonnet'), jobs: Number(opt('--jobs', '2')) });

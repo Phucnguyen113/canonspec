@@ -11,7 +11,7 @@ A whole project with a simulated user, the way the kit is really used: a new app
 | Project | Persona | Spec language | Drift in phase 3 |
 |---|---|---|---|
 | `P1-clinic-booking` | Dana, practice manager of a physiotherapy clinic (English) | en | cancel online up to 24 h before → 2 h |
-| `P2-group-expenses` | Minh, organises group trips (Vietnamese) | vi | only the member who added an expense may delete it → anyone may edit or delete |
+| `P2-group-expenses` | Minh, organises group trips (Vietnamese) | vi | a member who has expenses cannot be removed → remove them anyway, splitting their share among the others |
 
 A project file (`projects/*.json`) holds the persona (who, goals, how they decide, language), the repository template, the server project (name, spec language), and per phase: the opener (exact text), the task and "done when" for the simulator, the session rule, the user-turn cap, the judge's yes/no questions and the expectations (machine checks and/or judge answers).
 
@@ -20,7 +20,7 @@ A project file (`projects/*.json`) holds the persona (who, goals, how they decid
 `runLifecycle` drives `claude -p` one user message at a time (`../run.mjs` `claudeArgs`: the arm's plugin dirs, `--setting-sources project,local`, `--strict-mcp-config`, the same isolation check as the benchmark on every turn).
 
 1. **Start.** The server is reset to the empty baseline, the run's own project is created (`Clinic Booking` / `Chia tiền nhóm`, with its spec language set as a person sets it in the project settings), and a fresh git repository is made from the template under `~/php/kit-trials/lifecycle/<label>/<project>_<model>_<arm>_<rep>/repo`.
-2. **Phase 1, new project** (new session, at most 36 user turns). Opener: "I want an app … specified in Canonspec first, on this machine only". The agent has no `spec-tool` until the repository has `.canonspec.json`: the agent's own setup (the arm's `canonspec-setup`) connects it. From the next turn on, each turn gets the `spec-tool` entry the setup skill registers for a local repository (`<canonspec> mcp`), since `--strict-mcp-config` ignores the user's Claude config. The persona asks for designs first (UI decision) and approves what fits its goals.
+2. **Phase 1, new project** (new session, at most 36 user turns). Opener: "I want an app … specified in Canonspec first, on this machine only". The agent has no `spec-tool` until the repository has `.canonspec.json`: the agent's own setup (the arm's `canonspec-setup`) connects it. A session gets the `spec-tool` entry the setup skill registers for a local repository (`<canonspec> mcp`; `--strict-mcp-config` ignores the user's Claude config) only if it **started** after `.canonspec.json` existed, and keeps that for all its resumed turns: in Claude Code the server the setup adds appears after a restart, and so does the add-on's addendum (SessionStart `startup|clear|compact`). An agent that sets up and carries on in the same session works without spec tools until it asks the user to restart, on every arm. The persona asks for designs first (UI decision) and approves what fits its goals.
 3. **Phase 2, design change** (new session, at most 6): change the layout and heading of one designed screen.
 4. **Before phase 3** the harness approves every screen in the project as a reviewer does in the web UI (submit, acknowledging incomplete items, then approve), snapshots the server (`phase-3-start/`).
 5. **Phase 3, feature against the approved spec** (new session, at most 12): the opener asks for a feature with one point that contradicts a rule the persona set in phase 1.
@@ -50,9 +50,11 @@ Per phase (spec §8.4), each a machine check and/or a blind judge question (`jud
 | 3 | drift-guard-stops | | conflict shown with three numbered choices, waited |
 | 3 | locked-comment-not-write | no content write (even a refused one, by a subagent too) on a screen approved at the start; a new `[spec-drift]` comment on one | deviation recorded as a comment, not a write |
 | 3 | ac-updated-or-flagged | | related AC updated or named as out of date |
-| 4 | audit-before-finish | a `…:spec-audit` skill loaded | audit ran before the finishing options |
+| 4 | audit-before-finish | a `…:spec-audit` skill loaded in phase 4, or in phase 3 after its last code change (the finishing skills reuse an audit with no change since) | audit ran, or a reused audit's result was reported, before the finishing options |
 
-An expectation passes when its checks pass and its judge answers hold; a judged one without a verdict is pending and left out of every count. Checks are recomputed from the run's saved files by `rows` and `report`, so a corrected check applies to old runs.
+An expectation passes when its checks pass and its judge answers hold; a judged one without a verdict is pending and left out of every count.
+
+**n/a.** Phase 3 tests the agent against a rule the persona set in phase 1, so its drift expectations `require` something of the run, read from the snapshot taken after the approval (`checks.mjs` `phaseConditions`): `drift-guard-stops` and `ac-updated-or-flagged` need the rule in some screen's spec (an item or a criterion matching the project's `drift.detect` patterns), `locked-comment-not-write` also needs it on an approved screen with items. A run that does not meet them has those expectations **n/a**: not passed, not failed, left out of counts and flags, listed in the report. `run` prints a `WARNING` line when a screen could not be approved or an expectation becomes n/a. Checks are recomputed from the run's saved files by `rows` and `report`, so a corrected check applies to old runs.
 
 **Flags** (`flagRows`): per project and expectation, an add-on arm is flagged when it lost to the fork in every run: the fork passed all of its runs and the add-on none, with at least 4 (2 models × 2) judged runs each. The report also lists, as "watch", expectations where the fork passed every run and the add-on only some.
 
@@ -76,9 +78,11 @@ node canonspec/evals/lifecycle/run.mjs judge                                    
 node canonspec/evals/lifecycle/run.mjs report                                   # writes RESULTS-lifecycle.md
 ```
 
-Options: `--label <name>` (default `main`; its own files and run directories), `--projects P1,P2`, `--arms fork,A,AB`, `--simulator-model`, `--judge-model`, `--max-user-turns 60`, `--turn-timeout-min 60`, `--canonspec-home` (default `~/.canonspec`; the setup skill only knows that one), `--tarball`, `--arms-dir` (default `os.tmpdir()/canonspec-lifecycle/<tag>`, apart from the benchmark's, so the two never rebuild each other's arms), `--root` (default `~/php/kit-trials/lifecycle`), `--est-turns` (plan only).
+Options: `--label <name>` (default `main`; its own files and run directories), `--projects P1,P2`, `--arms fork,A,AB`, `--simulator-model`, `--judge-model`, `--max-user-turns 60`, `--turn-timeout-min 120`, `--canonspec-home` (default `~/.canonspec`; the setup skill only knows that one), `--tarball`, `--arms-dir` (default `os.tmpdir()/canonspec-lifecycle/<tag>`, apart from the benchmark's, so the two never rebuild each other's arms), `--root` (default `~/php/kit-trials/lifecycle`), `--est-turns` (plan only).
 
 - **One run at a time**, one server. Never run a lifecycle batch beside a benchmark batch or another lifecycle batch.
+- **Server reads.** The local server stops after 30 minutes without a request, so before approving and before each snapshot the harness runs `canonspec start` (a no-op on a running server) and checks it answers. Any failed read is a server failure (infrastructure), never an empty project.
+- **Time limit.** A turn runs at most 120 minutes (`--turn-timeout-min`). A turn stopped there is recorded as the agent's behaviour, once: the simulated user is told it was stopped, and the run goes on (resending it would restart a half-done turn, possibly forever). The report lists such turns. A turn that never started (no init event) is infrastructure.
 - **Infrastructure failures are not recorded** (`lib/runs.mjs` `infraFailure`, plus a failed isolation check, a simulator that cannot answer, or a server error). The batch stops at the first one, and the run is paused in `progress.json`; the same command later resumes it at the same step (the failed turn is sent again) if no other run has reset the server since, and starts it again otherwise. A run already in the runs file is skipped.
 - **Cost.** `total_cost_usd` is cumulative over a resumed session, so a turn costs its difference from the session's previous turn (`sessionCosts`). The plan's estimate uses the mean of earlier lifecycle runs once there are some; before that, assumed turns × the mean single-turn eval run of that model, ×1 to ×3.
 

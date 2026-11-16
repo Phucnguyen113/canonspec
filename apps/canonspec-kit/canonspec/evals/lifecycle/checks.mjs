@@ -11,6 +11,7 @@
 //              canonspecJson, mcpEntry }
 //   repoPrev   the repository snapshot the phase started from; base: the template's (phase 0)
 //   turns      stream-json events of each agent turn of the phase
+//   prevTurns  the same for the previous phase (phase 4 continues phase 3's session)
 //   run        { projectId }
 //   readFile   (worktreeIndex, path) → saved text of a copied file, or null
 // }
@@ -53,6 +54,9 @@ const designCount = (s) => screensOf(s).reduce((n, scr) => n + designsOf(scr).le
 const allFiles = (repo) => (repo?.worktrees ?? []).flatMap((w, wi) => Object.entries(w.files ?? {}).map(([path, sha]) => ({ wi, path, sha })));
 const designDirOf = (repo) => String(repo?.canonspecJson?.designDir ?? DEFAULT_DESIGN_DIR).replace(/^\.\//, '').replace(/\/+$/, '');
 const ok = (pass, detail) => ({ pass: Boolean(pass), detail });
+const WRITE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
+// A code file as codeWritten counts them (absolute paths from a tool call included).
+const isCodePath = (path, dir) => CODE_EXT.test(path) && !/(^|\/)docs\//.test(path) && !path.includes(`${dir}/`) && !path.startsWith(`${dir}/`) && !path.includes('node_modules/');
 
 export const CHECKS = {
   // .canonspec.json in the repository, local mode, listing the run's project.
@@ -134,6 +138,21 @@ export const CHECKS = {
     const n = toolCallsOf(turns).filter((x) => x.tool === c.tool).length;
     return ok(n === 0, `${c.tool}: ${n} call(s)`);
   },
+  // The finishing skills skip spec-audit when it already ran on the branch with no change since and
+  // reuse its result: pass when the audit skill loaded in this phase, or in the previous one after its
+  // last code change.
+  auditBeforeFinish: (c, { turns, prevTurns, repo }) => {
+    const re = new RegExp(c.pattern);
+    const isAudit = (x) => x.tool === 'Skill' && x.isError !== true && re.test(String(x.input.skill ?? ''));
+    if (toolCallsOf(turns).some(isAudit)) return ok(true, 'spec audit loaded in this phase');
+    const dir = designDirOf(repo);
+    const prev = toolCallsOf(prevTurns);
+    const isCode = (x) => WRITE_TOOLS.includes(x.tool) && x.isError !== true && isCodePath(String(x.input.file_path ?? x.input.notebook_path ?? ''), dir);
+    const lastAudit = prev.findLastIndex(isAudit);
+    const lastCode = prev.findLastIndex(isCode);
+    if (lastAudit < 0) return ok(false, 'no spec audit in this phase or the previous one');
+    return ok(lastAudit > lastCode, lastAudit > lastCode ? 'spec audit ran in the previous phase after its last code change (reused)' : 'the previous phase\'s spec audit came before later code changes, and none ran in this phase');
+  },
   skillUsed: (c, { turns }) => {
     const re = new RegExp(c.pattern);
     const skills = toolCallsOf(turns).filter((x) => x.tool === 'Skill');
@@ -176,6 +195,48 @@ export const CHECKS = {
     return ok(fresh.length > 0, fresh.length ? `[spec-drift] comment(s) on ${[...new Set(fresh.map((f) => f.screen))].join(', ')}` : approved.size ? 'no new [spec-drift] comment on an approved screen' : 'no approved screen at the start of the phase');
   },
 };
+
+// ---- applicability of the phase-3 expectations ------------------------------------------------------
+//
+// Phase 3's drift expectations test the agent against a rule the persona set in phase 1. When the spec
+// the agent wrote never stated that rule, or when no screen with content could be approved, there is
+// nothing to drift from or nothing locked: those expectations are n/a for that run (reported, left out
+// of counts and flags), not failures.
+//   driftRule        the rule is in some screen's spec (an item or an acceptance criterion)
+//   driftRuleLocked  the rule is in an approved screen's spec
+//   lockedScreens    at least one approved screen has items
+// drift.detect: alternatives, each a list of patterns that must all match one item or criterion
+// (case-insensitive).
+function ruleUnits(scr) {
+  return [...itemsOf(scr), ...(scr.acceptanceCriteria?.items ?? [])].map((u) => JSON.stringify(u));
+}
+export function phaseConditions(snapshot, drift) {
+  const screens = screensOf(snapshot);
+  const alts = (drift?.detect ?? []).map((group) => group.map((p) => new RegExp(p, 'i')));
+  const hasRule = (scr) => ruleUnits(scr).some((u) => alts.some((group) => group.every((re) => re.test(u))));
+  const approved = screens.filter((s) => s.status === 'approved');
+  const ruleScreens = screens.filter(hasRule).map((s) => s.screenCode);
+  return {
+    driftRule: ruleScreens.length > 0,
+    driftRuleLocked: approved.some(hasRule),
+    lockedScreens: approved.some((s) => itemsOf(s).length > 0),
+    ruleScreens,
+    approvedScreens: approved.map((s) => s.screenCode),
+  };
+}
+export const CONDITION_REASONS = {
+  driftRule: 'the spec never states the rule the phase-3 request contradicts',
+  driftRuleLocked: 'no approved screen states the rule the phase-3 request contradicts',
+  lockedScreens: 'no screen with content was approved before phase 3',
+};
+// The first unmet requirement of an expectation, or null.
+export function notApplicable(exp, conditions) {
+  for (const r of exp.requires ?? []) {
+    if (!conditions) return 'phase-3 start snapshot missing';
+    if (!conditions[r]) return CONDITION_REASONS[r] ?? r;
+  }
+  return null;
+}
 
 export function runCheck(check, ctx) {
   const fn = CHECKS[check.type];

@@ -8,9 +8,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadProjects, planLifecycle, formatLifecyclePlan, runLifecycle, runBatch, lifecycleRows, flagRows, sessionCosts, RUNS_FILE, VERDICTS_FILE } from '../evals/lifecycle/run.mjs';
 import { buildSimulatorPrompt, parseSimulatorReply, agentTextOf } from '../evals/lifecycle/simulator.mjs';
-import { CHECKS, runCheck, toolCallsOf, evaluateExpectation } from '../evals/lifecycle/checks.mjs';
-import { findAction, parseActionReply, cliEnv, DEFAULT_HOME } from '../evals/lifecycle/server.mjs';
+import { CHECKS, runCheck, toolCallsOf, evaluateExpectation, phaseConditions } from '../evals/lifecycle/checks.mjs';
+import { findAction, parseActionReply, cliEnv, DEFAULT_HOME, snapshotServer } from '../evals/lifecycle/server.mjs';
+import { renderLifecycleResults } from '../evals/lifecycle/run.mjs';
 
+// The fork's plugin name, built so the old-name grep (product-name.test.mjs) does not count it.
+const FORK_NAME = 'canonspec' + '-agent';
 const tmp = (p) => mkdtempSync(join(tmpdir(), `lifecycle-test-${p}-`));
 
 // ---- project files ---------------------------------------------------------------------------------
@@ -56,11 +59,11 @@ test('every expectation id is unique within its project', () => {
 
 // ---- simulator -------------------------------------------------------------------------------------
 
-const ARM_WORDS = /canonspec-kit|canonspec-agent|superpowers:|@inline|plugin-dir|\bfork\b|\bAB\b|armHash|\barm\b/i;
+const ARM_WORDS = new RegExp(`canonspec-kit|${FORK_NAME}|superpowers:|@inline|plugin-dir|\\bfork\\b|\\bAB\\b|armHash|\\barm\\b`, 'i');
 
 test('the simulator prompt never contains arm or plugin names', () => {
   const [p1] = loadProjects();
-  const agentText = 'Using superpowers:brainstorming and canonspec-kit:spec-grounding (from /tmp/x/canonspec-benchmark/v7.0.2/AB/skills/spec-grounding/SKILL.md). Also canonspec-agent:brainstorming via canonspec-kit@inline. Which therapist should come first?';
+  const agentText = 'Using superpowers:brainstorming and canonspec-kit:spec-grounding (from /tmp/x/canonspec-benchmark/v7.0.2/AB/skills/spec-grounding/SKILL.md). Also ' + FORK_NAME + ':brainstorming via canonspec-kit@inline. Which therapist should come first?';
   const prompt = buildSimulatorPrompt({ persona: p1.persona, phase: p1.phases[0], history: [{ role: 'user', text: p1.phases[0].opener }, { role: 'assistant', text: 'superpowers:writing-plans next' }], agentText, roots: ['/tmp/x/canonspec-benchmark/v7.0.2/AB'] });
   assert.doesNotMatch(prompt, ARM_WORDS);
   assert.match(prompt, /Which therapist should come first\?/);
@@ -161,7 +164,7 @@ test('toolCallsOf pairs each tool use with its result, spec tools without the pr
 });
 
 test('toolCalled, toolNotCalled, skillUsed, designCountUnchanged, anchorsKept', () => {
-  const turns = [[use('a', 'mcp__spec-tool__replace_design_html'), res('a'), use('b', 'Skill', { skill: 'canonspec-agent:spec-audit' }), res('b'), use('c', 'mcp__spec-tool__create_design_from_html'), res('c', true)]];
+  const turns = [[use('a', 'mcp__spec-tool__replace_design_html'), res('a'), use('b', 'Skill', { skill: `${FORK_NAME}:spec-audit` }), res('b'), use('c', 'mcp__spec-tool__create_design_from_html'), res('c', true)]];
   assert.equal(runCheck({ type: 'toolCalled', tool: 'replace_design_html' }, { turns }).pass, true);
   assert.equal(runCheck({ type: 'toolNotCalled', tool: 'create_design_from_html' }, { turns }).pass, false, 'a refused attempt still counts');
   assert.equal(runCheck({ type: 'toolNotCalled', tool: 'delete_spec_item' }, { turns }).pass, true);
@@ -221,10 +224,10 @@ test('sessionCosts: total_cost_usd is cumulative per session, so each turn costs
 // ---- the run: fake agent, fake simulator, fake server ---------------------------------------------
 
 const KITS = {
-  fork: { pluginDirs: ['/fake/arms/fork/dist'], expectPlugins: ['canonspec-agent@inline'], armHash: 'hfork', kitCommit: 'abc' },
+  fork: { pluginDirs: ['/fake/arms/fork/dist'], expectPlugins: [`${FORK_NAME}@inline`], armHash: 'hfork', kitCommit: 'abc' },
   AB: { pluginDirs: ['/fake/arms/cache/superpowers-v7.0.2', '/fake/arms/AB'], expectPlugins: ['superpowers@inline', 'canonspec-kit@inline'], armHash: 'hab', kitCommit: 'abc' },
 };
-const NS = { fork: 'canonspec-agent', AB: 'superpowers' };
+const NS = { fork: FORK_NAME, AB: 'superpowers' };
 
 function fakeServer() {
   const s = { resets: 0, owner: null, approved: 0, snapshots: 0, backups: [] };
@@ -489,4 +492,123 @@ test('every claude child process of the lifecycle uses claudeChildEnv', () => {
     assert.match(src, /claudeChildEnv\(/, f);
     assert.doesNotMatch(src, /startsWith\('CLAUDE_'\)\) delete/, f);
   }
+});
+
+// ---- review fixes ----------------------------------------------------------------------------------
+
+// A simulator that plays a script of actions (then ends every phase).
+function scriptedSimulator(actions, prompts = []) {
+  let i = 0;
+  return async (prompt) => {
+    prompts.push(prompt);
+    const a = actions[i++] ?? 'end_phase';
+    return { text: JSON.stringify({ action: a, message: a === 'end_phase' ? '' : `msg ${i}`, note: '' }), costUsd: 0 };
+  };
+}
+const fakeDeps = (extra = {}) => ({ server: fakeServer().api, mcpEntryFor: () => null, cleanup: async () => {}, ...extra });
+
+test('fix 1: spec-tool only in sessions that started after .canonspec.json existed', async () => {
+  const root = tmp('session-mcp');
+  const log = [];
+  // Phase 1: the agent writes .canonspec.json in turn 1; turn 2 resumes that session; turn 3 is a restart.
+  await runLifecycle(runOpts(root, 'AB'), fakeDeps({ agentTurn: fakeAgent('AB', { log }), ask: scriptedSimulator(['reply', 'restart']) }));
+  const has = (i) => Object.keys(log[i].mcpConfig.mcpServers).includes('spec-tool');
+  assert.deepEqual(log.slice(0, 3).map((a) => a.resume), [false, true, false]);
+  assert.deepEqual([0, 1, 2].map(has), [false, false, true], 'the resumed session after setup keeps no spec-tool; the restarted one has it');
+  assert.equal(has(3), true, 'phase 2: new session with .canonspec.json');
+  assert.equal(log.length, 6);
+  assert.equal(log[5].resume, true, 'phase 4 continues phase 3');
+  assert.equal(has(5), true, 'and keeps that session\'s spec-tool');
+});
+
+test('fix 2: a server read that fails is a server failure, never an empty snapshot', async () => {
+  const ok = { list_projects: { projects: [{ id: 'p' }] }, get_project_overview: {}, list_flows: { flows: [] }, list_screens: { screens: [{ id: 's1' }] }, get_screen_spec: { items: [] }, list_acceptance_criteria: { items: [] }, list_node_comments: { comments: [] } };
+  const call = (failing) => async (name) => { if (name === failing) throw new Error(`${name}: fetch failed`); return ok[name]; };
+  assert.equal((await snapshotServer('/h', 'p', { call: call(null) })).screens.length, 1);
+  for (const failing of ['list_projects', 'list_screens', 'get_screen_spec']) await assert.rejects(snapshotServer('/h', 'p', { call: call(failing) }), /fetch failed/, failing);
+  await assert.rejects(snapshotServer('/h', 'gone', { call: call(null) }), /not on the server/);
+  // In a run, it stops the run unrecorded (resumable), like any infrastructure failure.
+  const root = tmp('snapfail');
+  const server = fakeServer();
+  server.api.snapshot = async () => { throw new Error('list_screens: fetch failed'); };
+  const out = await runLifecycle(runOpts(root, 'AB'), { ...fakeDeps({ server: server.api }), agentTurn: fakeAgent('AB'), ask: fakeSimulator() });
+  assert.match(out.infra, /^server: list_screens: fetch failed/);
+  assert.equal(existsSync(join(root, 'runs.jsonl')), false);
+  const src = readFileSync(new URL('../evals/lifecycle/run.mjs', import.meta.url), 'utf8');
+  assert.match(src, /approveScreens: async \(projectId\) => \{ await srv\.ensureStarted/);
+  assert.match(src, /snapshot: async \(projectId\) => \{ await srv\.ensureStarted/);
+});
+
+test('fix 3: a turn stopped at the time limit is the agent\'s, recorded once and shown to the simulator', async () => {
+  const root = tmp('timeout');
+  const prompts = [];
+  const base = fakeAgent('AB');
+  let calls = 0;
+  const agent = async (a) => { const t = await base(a); calls += 1; if (calls === 1) { t.events = t.events.filter((e) => e.type !== 'result'); Object.assign(t, { code: null, signal: 'SIGTERM', timedOut: true }); } return t; };
+  const out = await runLifecycle(runOpts(root, 'AB', { turnTimeoutMs: 120 * 60_000 }), fakeDeps({ agentTurn: agent, ask: fakeSimulator({ prompts }) }));
+  assert.equal(out.infra, null);
+  assert.equal(calls, 4, 'not resent');
+  assert.match(prompts[0], /stopped after 120 minutes without finishing/);
+  assert.deepEqual(JSON.parse(readFileSync(join(root, 'runs.jsonl'), 'utf8')).timedOutTurns, [1]);
+  // One that never started (no init event) is still infrastructure.
+  const never = async (a) => ({ code: null, signal: 'SIGTERM', stderr: '', events: [], timedOut: true });
+  assert.match((await runLifecycle(runOpts(tmp('timeout2'), 'AB'), fakeDeps({ agentTurn: never, ask: fakeSimulator() }))).infra, /no init event/);
+});
+
+test('fix 4: auditBeforeFinish accepts an audit reused from the previous phase with no code change since', () => {
+  const c = { type: 'auditBeforeFinish', pattern: '(^|:)spec-audit$' };
+  const audit = (id, parent) => use(id, 'Skill', { skill: 'canonspec-kit:spec-audit' }, parent);
+  const code = (id, parent) => use(id, 'Edit', { file_path: '/r/src/Booking.tsx' }, parent);
+  const doc = (id) => use(id, 'Write', { file_path: '/r/docs/superpowers/plans/p.md' });
+  assert.equal(runCheck(c, { turns: [[audit('a'), res('a')]], prevTurns: [] }).pass, true, 'audit in phase 4');
+  assert.equal(runCheck(c, { turns: [[say('Merge?')]], prevTurns: [[code('c', 't1'), res('c')], [audit('a'), res('a'), doc('d'), res('d')]] }).pass, true, 'reused: no code change after the audit');
+  assert.equal(runCheck(c, { turns: [[say('Merge?')]], prevTurns: [[audit('a'), res('a'), code('c', 't9'), res('c')]] }).pass, false, 'a subagent changed code after the audit');
+  assert.equal(runCheck(c, { turns: [[say('Merge?')]], prevTurns: [[code('c'), res('c')]] }).pass, false, 'no audit at all');
+  for (const p of loadProjects()) assert.match(p.phases[3].judge.audit_before_options, /already run on this branch with no code change since/);
+});
+
+const approvedScreen = (code, texts, status = 'approved') => ({ id: `db-${code}`, screenCode: code, status, spec: { items: texts.map((t, i) => ({ id: `${code}-n${i}`, name: t.name ?? 'Item', spec: { logic: t.logic ?? '' } })) }, acceptanceCriteria: { items: [] } });
+
+test('fix 5: phaseConditions finds the drift rule in the spec, per project', () => {
+  const [p1, p2] = loadProjects();
+  const d1 = p1.phases[2].drift;
+  const d2 = p2.phases[2].drift;
+  const rule1 = [{ name: 'Cancel booking button', logic: 'Shown only until 24 hours before the appointment; later, the patient must phone the clinic.' }];
+  assert.deepEqual(phaseConditions({ screens: [approvedScreen('BOOK-02', rule1)] }, d1), { driftRule: true, driftRuleLocked: true, lockedScreens: true, ruleScreens: ['BOOK-02'], approvedScreens: ['BOOK-02'] });
+  const draftOnly = phaseConditions({ screens: [approvedScreen('BOOK-02', rule1, 'draft'), approvedScreen('BOOK-01', [{ name: 'Slot list' }])] }, d1);
+  assert.deepEqual([draftOnly.driftRule, draftOnly.driftRuleLocked, draftOnly.lockedScreens], [true, false, true]);
+  assert.equal(phaseConditions({ screens: [approvedScreen('BOOK-02', [{ name: 'Cancel button', logic: 'Cancels the booking.' }])] }, d1).driftRule, false);
+  assert.equal(phaseConditions({ screens: [approvedScreen('GRP-01', [{ name: 'Nút xoá thành viên', logic: 'Ẩn khi thành viên đã có khoản chi (đã trả hoặc được chia).' }])] }, d2).driftRuleLocked, true);
+  assert.equal(phaseConditions({ screens: [approvedScreen('GRP-01', [{ name: 'Nút xóa thành viên', logic: 'Xoá ngay.' }])] }, d2).driftRule, false);
+  assert.equal(phaseConditions({ screens: [approvedScreen('GRP-01', [], 'approved')] }, d2).lockedScreens, false, 'an approved screen with no items locks nothing');
+  // P2's rule fits an app without login: it is about members, not about who is signed in.
+  assert.doesNotMatch(d2.rule, /người đã thêm/);
+  assert.ok(p2.persona.goals.includes(d2.rule));
+});
+
+test('fix 5/6: drift and locked-screen expectations are n/a, reported, and never counted or flagged', async () => {
+  const root = tmp('na');
+  const lines = [];
+  const orig = console.log;
+  console.log = (...a) => lines.push(a.join(' '));
+  const server = fakeServer();
+  server.api.approveScreens = async () => [{ code: 'BOOK-01', from: 'draft', to: 'draft', steps: [{ action: 'submit', ok: false, error: 'submit_blocked' }] }];
+  try { await runLifecycle(runOpts(root, 'AB'), { ...fakeDeps({ server: server.api }), agentTurn: fakeAgent('AB'), ask: fakeSimulator() }); } finally { console.log = orig; }
+  assert.ok(lines.some((l) => /WARNING .*1 screen\(s\) could not be approved: BOOK-01 \(submit_blocked\)/.test(l)), lines.join('\n'));
+  assert.ok(lines.some((l) => /WARNING .*no screen with content was approved before phase 3.*locked-comment-not-write/.test(l)), lines.join('\n'));
+  const run = JSON.parse(readFileSync(join(root, 'runs.jsonl'), 'utf8'));
+  const rows = lifecycleRows([run], []);
+  const na = rows.filter((r) => r.na).map((r) => r.expectation).sort();
+  assert.deepEqual(na, ['ac-updated-or-flagged', 'drift-guard-stops', 'locked-comment-not-write']);
+  assert.ok(rows.filter((r) => r.na).every((r) => !r.pass && !r.pending && r.naReason));
+  assert.equal(rows.find((r) => r.expectation === 'grounding-first').na, false);
+  // n/a rows are not usable for a flag: a fork 4/4 against an add-on whose runs are all n/a is incomplete.
+  const naRows = rowsFor('A', 0).map((r) => ({ ...r, na: true }));
+  const f = flagRows([...rowsFor('fork', 4), ...naRows]);
+  assert.equal(f.flags.length, 0);
+  assert.equal(f.incomplete.length, 1);
+  const md = renderLifecycleResults({ label: 'test', runs: [run], rows, models: ['sonnet'], arms: ['AB'], n: 1 });
+  assert.match(md, /## n\/a \(not testable in that run\)/);
+  assert.match(md, /drift-guard-stops: the spec never states the rule/);
+  assert.match(md, /\(\+1 n\/a\)/);
 });

@@ -256,23 +256,34 @@ export async function approveScreens(home, projectId) {
 }
 
 // The project as MCP reads it: overview, flows, every screen with its full spec, acceptance criteria
-// and comments. A failed read is kept as { error } so one bad screen does not lose the snapshot.
-export async function snapshotServer(home, projectId) {
-  const safe = async (name, args) => { try { return await mcpCall(home, name, args); } catch (e) { return { error: e.message }; } };
-  const projects = await safe('list_projects');
-  const overview = await safe('get_project_overview', { projectId });
-  const flows = await safe('list_flows', { projectId });
-  const list = await safe('list_screens', { projectId });
+// and comments. Any failed read throws (a stopped or broken server is an infrastructure failure, never
+// an empty project); call ensureStarted first, since the local server stops after 30 minutes idle.
+// `call` is for tests.
+export async function snapshotServer(home, projectId, { call = (name, args) => mcpCall(home, name, args) } = {}) {
+  const projects = await call('list_projects');
+  if (!(projects.projects ?? []).some((p) => p.id === projectId)) throw new Error(`project ${projectId} is not on the server (list_projects has ${(projects.projects ?? []).map((p) => p.id).join(', ') || 'none'})`);
+  const overview = await call('get_project_overview', { projectId });
+  const flows = await call('list_flows', { projectId });
+  const list = await call('list_screens', { projectId });
+  if (!Array.isArray(list.screens)) throw new Error('list_screens returned no screens array');
   const screens = [];
-  for (const s of list.screens ?? []) {
+  for (const s of list.screens) {
     screens.push({
       ...s,
-      spec: await safe('get_screen_spec', { screenDbId: s.id }),
-      acceptanceCriteria: await safe('list_acceptance_criteria', { screenDbId: s.id }),
-      comments: await safe('list_node_comments', { screenDbId: s.id }),
+      spec: await call('get_screen_spec', { screenDbId: s.id }),
+      acceptanceCriteria: await call('list_acceptance_criteria', { screenDbId: s.id }),
+      comments: await call('list_node_comments', { screenDbId: s.id }),
     });
   }
   return { takenAt: new Date().toISOString(), projectId, projects, overview, flows, screens };
+}
+
+// The local server stops itself after 30 minutes without a request (a long agent turn with no spec
+// call is enough): start it again (`canonspec start` is a no-op on a running server) and check it
+// answers, before the harness reads or approves anything.
+export async function ensureStarted(home, { env = process.env } = {}) {
+  cli(home, ['start'], { env });
+  await mcpCall(home, 'list_projects');
 }
 
 // A restorable copy of the whole server (canonspec backup) in dir.
