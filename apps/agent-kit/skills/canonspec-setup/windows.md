@@ -31,7 +31,7 @@ Install (PowerShell and Git Bash alike):
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<this skill's directory>/scripts/install-node.ps1"
 ```
 
-It prints one JSON line: `{ node, nodePosix, npmCli, version, installed, pathAdded }`. It installs only Node 22.x (22.12 or newer) into `%LOCALAPPDATA%\Programs\nodejs` and adds that folder and `%APPDATA%\npm` to the user Path. Exit 1 with a message → show it and stop. If the folder holds a Node it did not install, it says so and leaves it alone: tell the developer to delete that folder, then run it again.
+It prints one JSON line: `{ node, nodePosix, npmCli, version, installed, pathAdded }`. Letters outside ASCII in those paths come escaped as `\uXXXX`, so they survive any console code page: decode them before using a path (`Nguy\u1ec5n` is `Nguyễn`). It installs only Node 22.x (22.12 or newer) into `%LOCALAPPDATA%\Programs\nodejs` and adds that folder and `%APPDATA%\npm` to the user Path. Exit 1 with a message → show it and stop. If the folder holds a Node it did not install, it says so and leaves it alone: tell the developer to delete that folder, then run it again.
 
 The current session's PATH is stale after this. For the rest of this session run:
 
@@ -128,3 +128,17 @@ It prints the server status → tell the developer `cspec ui --open` and `cspec 
 ## 8. Windows on ARM
 
 `canonspec version` or `init` printing "canonspec runs on Windows x64 only; this machine is Windows arm64." → local mode is not available here. Show the message and offer the team setup (a team server needs no local Node install).
+
+## 9. A user folder with letters outside ASCII
+
+`init` (or a failed MCP start in `canonspec logs`) saying "Canonspec's local database cannot use the folder … because its name has characters Postgres on Windows cannot read" → the user folder has such letters (`C:\Users\Nguyễn`) and Windows has no short name for it. Install Canonspec in a plain ASCII folder instead, with the developer's yes: everything above, with `C:/canonspec` in place of `<home>/.canonspec`.
+
+1. Point Canonspec at it for this user (not a secret, so you may run it), then for this session too:
+
+   ```
+   powershell.exe -NoProfile -Command "[Environment]::SetEnvironmentVariable('CANONSPEC_HOME', 'C:\canonspec', 'User')"
+   ```
+
+   This session: `$env:CANONSPEC_HOME = 'C:\canonspec'` (PowerShell) or `export CANONSPEC_HOME='C:\canonspec'` (Git Bash).
+2. Step 3 with `--prefix "C:/canonspec/runtime"`, step 4 with `"C:/canonspec/runtime/node_modules/canonspec/bin/canonspec.mjs"`, step 5 with that path as `--cli`.
+3. Restart (step 7): the harness then starts `canonspec mcp` with `CANONSPEC_HOME` set. The old `~/.canonspec` holds nothing usable and can be deleted.

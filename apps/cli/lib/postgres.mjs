@@ -70,7 +70,7 @@ export async function stopOrphanedPostgres(
   if (platform === 'win32') {
     if (!existsSync(paths.pgData)) return false;
     const pgData = pgSafePath(paths.pgData, { platform, shortPath });
-    const exe = pgCtl ?? (await windowsPgCtl());
+    const exe = pgSafePath(pgCtl ?? (await windowsPgCtl()), { platform, shortPath });
     const res = run(exe, pgCtlArgs('status', { pgData }), { windowsHide: true, stdio: 'ignore' });
     if (res?.status !== 0 || res.error) return false;
     await stopWindowsPostgres({ pgData, run, killTree, pgCtl: exe });
@@ -156,7 +156,8 @@ export function pgSafePath(path, { platform = process.platform, shortPath = wind
   if (short && PLAIN_ASCII.test(short)) return short;
   throw new Error(
     `Canonspec's local database cannot use the folder ${path} because its name has characters Postgres on Windows ` +
-      'cannot read. Set CANONSPEC_HOME to a folder with a plain ASCII path (for example C:\\canonspec), or use a team server.',
+      'cannot read. Install Canonspec in a folder with a plain ASCII path (for example C:\\canonspec): the canonspec-setup ' +
+      'skill does this when asked, or use a team server.',
   );
 }
 
@@ -172,8 +173,8 @@ export function pgCtlArgs(action, { pgData, port, logFile } = {}) {
 /** Stops the server in `pgData` (a path pgSafePath gave) with pg_ctl. When that fails, the
  * postmaster.pid process tree is killed, but only while pg_ctl status still says a server runs
  * there: after a reboot that pid may be any process. */
-export async function stopWindowsPostgres({ pgData, run = spawnSync, killTree = taskkillTree, pgCtl } = {}) {
-  const exe = pgCtl ?? (await windowsPgCtl());
+export async function stopWindowsPostgres({ pgData, run = spawnSync, killTree = taskkillTree, pgCtl, shortPath } = {}) {
+  const exe = pgSafePath(pgCtl ?? (await windowsPgCtl()), { platform: 'win32', shortPath });
   const res = run(exe, pgCtlArgs('stop', { pgData }), { windowsHide: true, stdio: 'ignore' });
   if (res?.status === 0 && !res.error) return;
   const status = run(exe, pgCtlArgs('status', { pgData }), { windowsHide: true, stdio: 'ignore' });
@@ -277,7 +278,13 @@ export async function startPostgres(
     mkdirSync(paths.pgData, { recursive: true, mode: 0o700 });
     const pgData = pgSafePath(paths.pgData, { platform, shortPath });
     const pgLogFile = join(pgSafePath(paths.logs, { platform, shortPath }), 'postgres.log');
-    const bin = pgBin ?? (await windowsPgBin());
+    // The tools themselves too: they find postgres.exe and share/ from their own path, which
+    // they read in the ANSI code page like any other argument.
+    const found = pgBin ?? (await windowsPgBin());
+    const bin = {
+      initdb: pgSafePath(found.initdb, { platform, shortPath }),
+      pg_ctl: pgSafePath(found.pg_ctl, { platform, shortPath }),
+    };
     if (!existsSync(join(paths.pgData, 'PG_VERSION'))) {
       initdbWindows({ paths, pgData, password, initdb: bin.initdb, run, shortPath, log, logFile });
     }
@@ -288,7 +295,7 @@ export async function startPostgres(
     if (started?.error || started?.status !== 0) {
       throw new Error(`pg_ctl start failed (${started?.error?.message ?? `exit ${started?.status}`}); see ${logFile}`);
     }
-    const stop = () => stopWindowsPostgres({ pgData, run, pgCtl: bin.pg_ctl });
+    const stop = () => stopWindowsPostgres({ pgData, run, pgCtl: bin.pg_ctl, shortPath });
     try {
       await ensureDatabase(usePort, password);
     } catch (e) {

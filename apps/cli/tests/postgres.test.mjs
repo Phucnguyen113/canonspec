@@ -220,20 +220,24 @@ test('initdbArgs mirrors embedded-postgres and keeps a data directory with space
 
 // A fake Windows: initdb and pg_ctl are names, `run` records each spawnSync call. pg_ctl start
 // fails, so startPostgres stops before it would connect to a server that is not there.
-function fakeWindows({ initdbResult = { status: 0, stdout: 'ok\n', stderr: '' } } = {}) {
+function fakeWindows({
+  initdbResult = { status: 0, stdout: 'ok\n', stderr: '' },
+  pgBin = { initdb: 'initdb.exe', pg_ctl: 'pg_ctl.exe' },
+} = {}) {
   const calls = [];
   const run = (cmd, args, opts) => {
     const call = { cmd, args, opts };
-    if (cmd === 'initdb.exe') {
+    const isInitdb = cmd.endsWith('initdb.exe');
+    if (isInitdb) {
       const pw = args.find((a) => a.startsWith('--pwfile=')).slice('--pwfile='.length);
       call.pwfile = pw;
       call.pwfileText = existsSync(pw) ? readFileSync(pw, 'utf8') : null;
     }
     calls.push(call);
-    if (cmd === 'initdb.exe') return initdbResult;
+    if (isInitdb) return initdbResult;
     return { status: 1 };
   };
-  return { calls, run, pgBin: { initdb: 'initdb.exe', pg_ctl: 'pg_ctl.exe' } };
+  return { calls, run, pgBin };
 }
 
 // I1: embedded-postgres spawns initdb without windowsHide, so a console window opened.
@@ -294,6 +298,40 @@ test('a non-ASCII data home on Windows is handed to initdb and pg_ctl by its sho
   assert.ok(asked.includes(paths.pgData));
 });
 
+// The tools find postgres.exe and share/ from their own path, read in the ANSI code page too.
+test('initdb and pg_ctl installed under a non-ASCII home are run by their short paths', async () => {
+  const root = join(tmpHome(), 'Nguyễn Văn A', '.canonspec');
+  const paths = homePaths(root);
+  const binDir = join(paths.runtime, 'node_modules', '@embedded-postgres', 'windows-x64', 'native', 'bin');
+  const win = fakeWindows({ pgBin: { initdb: join(binDir, 'initdb.exe'), pg_ctl: join(binDir, 'pg_ctl.exe') } });
+  const short = (p) => p.replace('Nguyễn Văn A', 'NGUYEN~1');
+  await assert.rejects(
+    startPostgres(paths, { password: PASSWORD, platform: 'win32', run: win.run, pgBin: win.pgBin, port: 5999, shortPath: short }),
+    /pg_ctl start failed/,
+  );
+  const [initdb, start] = win.calls;
+  assert.equal(initdb.cmd, short(join(binDir, 'initdb.exe')));
+  assert.equal(start.cmd, short(join(binDir, 'pg_ctl.exe')));
+  for (const call of win.calls) assert.ok(!call.cmd.includes('Nguyễn'), call.cmd);
+});
+
+test('the Windows stop and orphan check run pg_ctl by its short path', async () => {
+  const root = join(tmpHome(), 'Nguyễn Văn A', '.canonspec');
+  const paths = homePaths(root);
+  mkdirSync(paths.pgData, { recursive: true });
+  const exe = join(paths.runtime, 'pg_ctl.exe');
+  const short = (p) => p.replace('Nguyễn Văn A', 'NGUYEN~1');
+  const cmds = [];
+  const run = (cmd, args) => {
+    cmds.push(cmd);
+    return { status: 0 };
+  };
+  assert.equal(await stopOrphanedPostgres(paths, { platform: 'win32', run, pgCtl: exe, shortPath: short, killTree: () => assert.fail('no kill') }), true);
+  await stopWindowsPostgres({ pgData: short(paths.pgData), run, pgCtl: exe, shortPath: short, killTree: () => assert.fail('no kill') });
+  assert.ok(cmds.length >= 3);
+  for (const cmd of cmds) assert.equal(cmd, short(exe));
+});
+
 test('a non-ASCII data home with no ASCII short path fails with a message that says what to do', async () => {
   const paths = homePaths(join(tmpHome(), 'Nguyễn Văn A', '.canonspec'));
   const win = fakeWindows();
@@ -301,7 +339,7 @@ test('a non-ASCII data home with no ASCII short path fails with a message that s
     await assert.rejects(
       startPostgres(paths, { password: PASSWORD, platform: 'win32', run: win.run, pgBin: win.pgBin, port: 5999, shortPath }),
       new Error(
-        `Canonspec's local database cannot use the folder ${paths.pgData} because its name has characters Postgres on Windows cannot read. Set CANONSPEC_HOME to a folder with a plain ASCII path (for example C:\\canonspec), or use a team server.`,
+        `Canonspec's local database cannot use the folder ${paths.pgData} because its name has characters Postgres on Windows cannot read. Install Canonspec in a folder with a plain ASCII path (for example C:\\canonspec): the canonspec-setup skill does this when asked, or use a team server.`,
       ),
     );
   }
