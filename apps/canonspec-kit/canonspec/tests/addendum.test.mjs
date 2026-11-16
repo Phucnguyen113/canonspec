@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import {
+  ADDON_CHANGES,
   HEADER,
   TARGET_SKILLS,
   loadAddendum,
@@ -38,6 +39,30 @@ test('addendum equals the fork blocks after the allowed edits', () => {
   for (const { skill, text } of addendum.sections) {
     assert.equal(text, normalizeForkBlock(fixture(skill), skill), skill);
   }
+});
+
+// The add-on's intentional divergences from the fork: every one named, dated and explained, and each
+// applies to exactly one place in its fork block, so every other line still equals the fork.
+test('ADDON_CHANGES are named, explained, and each applies once to its fork block', () => {
+  assert.deepEqual(ADDON_CHANGES.map((c) => c.name), ['no-canonspec-guard', 'ui-decision-timing']);
+  for (const c of ADDON_CHANGES) {
+    assert.match(c.reason, /^CP2 finding, 2026-11-16: /, c.name);
+    assert.ok([...TARGET_SKILLS, 'using-superpowers'].includes(c.skill), c.name);
+    const fork = fixture(c.skill).split('\n');
+    for (const line of c.dropLines ?? []) assert.equal(fork.filter((l) => l === line).length, 1, `${c.name} drops a line the fork has once: ${line}`);
+    for (const [from] of c.edits ?? []) assert.equal(fixture(c.skill).replace(/superpowers:(spec-[a-z-]+)/g, 'canonspec-kit:$1').split(from).length - 1, 1, `${c.name} edits text the fork has once: ${from}`);
+  }
+});
+
+test('normalizeForkBlock refuses an ADDON_CHANGES edit its fork block no longer has', () => {
+  assert.throws(() => normalizeForkBlock('- **UI decision.** reworded upstream.', 'brainstorming'), /ui-decision-timing/);
+});
+
+test('brainstorming pins when the UI decision is asked, and skips it for screens that have a design', () => {
+  const text = loadAddendum(addendumDir).sections.find((s) => s.skill === 'brainstorming').text;
+  const line = text.split('\n').find((l) => l.startsWith('- **UI decision.**'));
+  assert.ok(line.includes('Ask it during brainstorming, as soon as the screen list is settled; never at plan-writing or later (if the plan is requested first, write it and record the UI decision there as open).'), line);
+  assert.ok(line.includes('Skip the question when every screen in scope already has a design (a part the design does not show is a design gap for spec-grounding step 7, not this question), or spec-driver found no `createDesign` (say so instead).'), line);
 });
 
 test('normalizeForkBlock applies the allowed edits', () => {

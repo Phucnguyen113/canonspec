@@ -1,7 +1,7 @@
 // The Canonspec addendum: the fork's nine skill blocks, kept as files under
 // addendum/ and injected at session start next to an untouched superpowers.
-// The text must equal the fork blocks (commit 0914ea7) except for EDITS below;
-// canonspec/tests/addendum.test.mjs enforces it.
+// The text must equal the fork blocks (commit 0914ea7) except for the edits below
+// (DROPPED_LINES, PHRASES, ADDON_CHANGES); canonspec/tests/addendum.test.mjs enforces it.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -23,10 +23,7 @@ export const HEADER =
 // Lines dropped whole: HEADER (or the add-on itself) states them.
 const DROPPED_LINES = {
   '*': ['In a repository with .canonspec.json:'],
-  'using-superpowers': [
-    '## Canonspec',
-    'If the repository has no .canonspec.json, ignore this block entirely and do not mention Canonspec.',
-  ],
+  'using-superpowers': ['## Canonspec'],
 };
 
 // Positional phrases that no longer read right outside their skill file.
@@ -47,17 +44,54 @@ const PHRASES = {
   ],
 };
 
+// Where the add-on means to differ from the fork, each change named and explained. dropLines go
+// whole; edits replace text (after the canonspec-kit: rename) that must appear exactly once in the
+// fork block, so normalizeForkBlock throws when the fork text an edit was written against is gone.
+export const ADDON_CHANGES = [
+  {
+    name: 'no-canonspec-guard',
+    skill: 'using-superpowers',
+    reason:
+      'CP2 finding, 2026-11-16: C1 (no .canonspec.json) needs Canonspec unmentioned, but the add-on injects nothing in such a repository, so this guard cannot live in the addendum. The skill descriptions carry it instead: each Canonspec workflow skill is gated on .canonspec.json.',
+    dropLines: ['If the repository has no .canonspec.json, ignore this block entirely and do not mention Canonspec.'],
+  },
+  {
+    name: 'ui-decision-timing',
+    skill: 'brainstorming',
+    reason:
+      'CP2 finding, 2026-11-16: L1, the addendum is in context from session start (the fork loads it with brainstorming only), so the UI decision fired at the plan turn instead of the plan being written, although Cart has a design. Pin it to brainstorming and keep design gaps on the spec-grounding step 7 path.',
+    edits: [
+      [
+        'Ask it as soon as the screen list is settled.',
+        'Ask it during brainstorming, as soon as the screen list is settled; never at plan-writing or later (if the plan is requested first, write it and record the UI decision there as open).',
+      ],
+      [
+        'Skip the question when every screen in scope already has a design, or',
+        'Skip the question when every screen in scope already has a design (a part the design does not show is a design gap for spec-grounding step 7, not this question), or',
+      ],
+    ],
+  },
+];
+
 const SKILL_REF = /superpowers:(spec-[a-z-]+|canonspec-[a-z-]+)/g;
 
 /** Apply the allowed edits to a raw fork block (text between the canonspec markers). */
 export function normalizeForkBlock(text, skill) {
-  const dropped = new Set([...DROPPED_LINES['*'], ...(DROPPED_LINES[skill] ?? [])]);
+  const changes = ADDON_CHANGES.filter((c) => c.skill === skill);
+  const dropped = new Set([...DROPPED_LINES['*'], ...(DROPPED_LINES[skill] ?? []), ...changes.flatMap((c) => c.dropLines ?? [])]);
   let out = text
     .split('\n')
     .filter((line) => !dropped.has(line))
     .join('\n')
     .replace(SKILL_REF, 'canonspec-kit:$1');
   for (const [from, to] of PHRASES[skill] ?? []) out = out.replaceAll(from, to);
+  for (const c of changes) {
+    for (const [from, to] of c.edits ?? []) {
+      const n = out.split(from).length - 1;
+      if (n !== 1) throw new Error(`canonspec addendum: ADDON_CHANGES ${c.name} expects ${JSON.stringify(from)} once in the ${skill} fork block, found ${n}`);
+      out = out.replace(from, () => to);
+    }
+  }
   return out.trim();
 }
 
