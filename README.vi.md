@@ -10,7 +10,7 @@
 [![CI](https://github.com/Phucnguyen113/canonspec/actions/workflows/ci.yml/badge.svg)](https://github.com/Phucnguyen113/canonspec/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-10b981)](LICENSE)
 ![Node 22.12+](https://img.shields.io/badge/node-%E2%89%A522.12-339933)
-![macOS | Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)
+![macOS | Linux | Windows](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)
 
 [Vì sao](#vì-sao-có-canonspec) · [Bắt đầu nhanh](#bắt-đầu-nhanh) · [Cho agent](#với-agent-lập-trình) · [Web app](#trong-web-app) · [Server cho nhóm](#server-cho-nhóm) · [Tài liệu](#tài-liệu) · [English](README.md)
 
@@ -111,7 +111,7 @@ flowchart LR
 
 ## Bắt đầu nhanh
 
-Cần macOS hoặc Linux, [Node.js](https://nodejs.org) 22.12 trở lên, và Claude Code, Codex CLI hoặc OpenCode. Chưa hỗ trợ Windows.
+Cần macOS, Linux hoặc Windows x64, [Node.js](https://nodejs.org) 22.12 trở lên, và Claude Code, Codex CLI hoặc OpenCode. Windows ARM64 chỉ dùng được cài đặt cho nhóm. Server của nhóm (`canonspec serve`) chỉ chạy trên Linux.
 
 **1. Cài agent kit**, mỗi máy một lần. Trình cài đặt cho biết sẽ cài gì và hỏi trước khi cài vào từng agent nó tìm thấy.
 

@@ -5,7 +5,7 @@ Canonspec on your own machine, or as your team's server. This package runs the C
 - **Locally**, it gives coding agents a stdio MCP server that starts the app on demand. Nothing leaves your machine: every listener binds `127.0.0.1`.
 - **On a Linux server**, `canonspec serve` sets it up for a team: HTTPS, GitHub sign-in, a systemd service. Guide: [`docs/deployment.md`](../../docs/deployment.md#fastest-canonspec-serve).
 
-Supports macOS and Linux with Node 22.12 or newer; `serve` needs Linux with systemd.
+Supports macOS (arm64, x64), Linux (x64, arm64) and Windows x64 with Node 22.12 or newer; `serve` needs Linux with systemd. On Windows the short commands are `canonspec.cmd` and `cspec.cmd` in `%APPDATA%\npm`, and local data lives in `%USERPROFILE%\.canonspec`. Windows ARM64 is team setup only.
 
 `cspec` is a shorter name for the same command: `cspec status` is `canonspec status`. The machine-wide install keeps both in `~/.canonspec/runtime/node_modules/.bin/`, which no shell searches, so `init`, `start` and `serve` link `canonspec` and `cspec` into the first of `~/.local/bin`, `~/bin`, Node's own directory, `/opt/homebrew/bin` and `/usr/local/bin` that is already on your `PATH` and writable by you. They never create a directory, edit your shell profile or run as root, and never overwrite anything but your own links to a canonspec install (not an `npm install -g canonspec`, another tool called `cspec`, or another user's link): `init` says which one it left alone. When no directory fits, `init` prints a one-line command you can run yourself to add an alias; until then, use the full path `~/.canonspec/runtime/node_modules/.bin/canonspec`.
 
