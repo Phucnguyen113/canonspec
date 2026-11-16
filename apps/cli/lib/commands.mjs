@@ -89,9 +89,9 @@ function tail(file) {
 // Opens a file or URL in the default browser. Whatever is passed here sits in the opener's (and
 // on Linux possibly the browser's) argv, which every user of the machine can read: never a URL
 // with the UI token.
-function openBrowser(target, spawner = spawn) {
-  const opener = process.platform === 'darwin' ? 'open' : 'xdg-open';
-  spawner(opener, [target], { detached: true, stdio: 'ignore' })
+export function openBrowser(target, spawner = spawn, platform = process.platform) {
+  const opener = platform === 'win32' ? 'explorer.exe' : platform === 'darwin' ? 'open' : 'xdg-open';
+  spawner(opener, [target], { detached: true, stdio: 'ignore', ...(platform === 'win32' && { windowsHide: true }) })
     .on('error', () => process.stderr.write(`canonspec: could not open a browser; open ${target} yourself\n`))
     .unref();
 }

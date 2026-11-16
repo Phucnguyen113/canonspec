@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CADDY_VERSION } from '../lib/caddy.mjs';
-import { parseArgs, runStart, runUi, runUpgrade, UsageError } from '../lib/commands.mjs';
+import { openBrowser, parseArgs, runStart, runUi, runUpgrade, UsageError } from '../lib/commands.mjs';
 import { homePaths } from '../lib/paths.mjs';
 import { serverStatus } from '../lib/server-control.mjs';
 import { acquireLock, ensurePrivateDirs, writeState } from '../lib/state.mjs';
@@ -672,4 +672,20 @@ test('restore on a team server while the server holds the lock says how to stop 
   } finally {
     lock.release();
   }
+});
+
+test('openBrowser uses explorer on Windows, hidden and detached', () => {
+  const calls = [];
+  const spawner = (command, args, options) => {
+    calls.push({ command, args, options });
+    return { on() { return this; }, unref() {} };
+  };
+  openBrowser('C:\\Users\\me\\.canonspec\\open-ui.html', spawner, 'win32');
+  assert.deepEqual(calls, [
+    {
+      command: 'explorer.exe',
+      args: ['C:\\Users\\me\\.canonspec\\open-ui.html'],
+      options: { detached: true, stdio: 'ignore', windowsHide: true },
+    },
+  ]);
 });
