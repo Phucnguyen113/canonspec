@@ -221,7 +221,7 @@ Hạn mức Codex thấp, nên chỉ một lần chạy: project P1 của §8.4 
 Xem: hook có chạy, addendum có trong context, grounding trước khi hỏi, drift-guard chặn, audit trước khi xong; bước
 duyệt hook lần đầu có rườm rà không. Báo cáo định tính.
 
-### 8.4 Vòng đời dự án (thêm 2026-11-16, người dùng chốt)
+### 8.4 Vòng đời dự án (thêm 2026-11-16, người dùng duyệt)
 
 Người dùng muốn benchmark có cả kịch bản dài như dùng thật: làm một project từ đầu, rồi sửa design, thêm feature,
 hoàn tất branch, trên môi trường mới hoàn toàn. Các lựa chọn người dùng đã chốt:
