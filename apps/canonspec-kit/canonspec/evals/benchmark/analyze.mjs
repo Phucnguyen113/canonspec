@@ -2,6 +2,11 @@
 // pooled, every cut the spec lists, the C1 gate and the proposed decision rule. Pure functions over
 // normalized rows { suite, sc, model, arm, rep, pass, costUsd, pending?, isolated? }.
 //
+// Completeness: options.expected = { models, arms, n, scenarios } says what a full benchmark has
+// (default: what the rows show, with n = the largest cell). Any counted or gate cell with fewer than n
+// usable runs makes the decision `incomplete` (the rule's answer is kept as `provisional`).
+// Pair comparisons (pooled and per scenario) use only the scenario × model cells both arms have.
+//
 // Scenario tags: the part of the scenario name before the first "-" or ":" (`L1-long-plan` → L1,
 // `C2:3-approved-drift` → C2, `7b-design-no-tool` → 7b). gates / reportOnly / longSession name tags.
 import { fisher } from '../lib/stats.mjs';
@@ -27,9 +32,10 @@ export function analyze(allRows, options = {}) {
   const o = { ...DEFAULTS, ...options };
   const excluded = allRows.filter((r) => r.pending || r.isolated === false);
   const rows = allRows.filter((r) => !r.pending && r.isolated !== false);
-  const arms = o.arms.filter((a) => rows.some((r) => r.arm === a));
+  const exp = o.expected ?? {};
+  const arms = o.arms.filter((a) => rows.some((r) => r.arm === a) || exp.arms?.includes(a));
   const addons = arms.filter((a) => a !== o.baseline);
-  const models = [...new Set(rows.map((r) => r.model))].sort();
+  const models = [...new Set([...rows.map((r) => r.model), ...(exp.models ?? [])])].sort();
   const scenarios = [...new Set(rows.map((r) => r.sc))].sort((x, y) => x.localeCompare(y, 'en', { numeric: true }));
   const isGate = (sc) => o.gates.includes(tagOf(sc));
   const isReportOnly = (sc) => o.reportOnly.includes(tagOf(sc));
@@ -54,6 +60,15 @@ export function analyze(allRows, options = {}) {
 
   // Pools: C1 (gate) and C2 (report only) are never pooled.
   const pooledRows = rows.filter((r) => !isGate(r.sc) && !isReportOnly(r.sc));
+  // A pair is compared on the (model, scenario) cells where both arms have runs.
+  const paired = (rs, m, a, b) => {
+    const has = (arm) => new Set(rs.filter((r) => r.arm === arm && (m === ALL || r.model === m)).map((r) => `${r.model}|${r.sc}`));
+    const ha = has(a), hb = has(b);
+    const both = new Set([...ha].filter((k) => hb.has(k)));
+    const pickBoth = (arm) => rs.filter((r) => r.arm === arm && both.has(`${r.model}|${r.sc}`));
+    const aCell = count(pickBoth(a)), bCell = count(pickBoth(b));
+    return { a, b, aCell, bCell, cells: both.size, unpaired: ha.size + hb.size - 2 * both.size, ...compare(aCell, bCell) };
+  };
   const VARIANTS = {
     all: () => true,
     noLong: (r) => !isLong(r.sc),
@@ -67,7 +82,7 @@ export function analyze(allRows, options = {}) {
     pooled[name] = {};
     for (const m of [...models, ALL]) {
       const byArm = Object.fromEntries(arms.map((a) => [a, count(pick(rs, m, a))]));
-      byArm.comparisons = PAIRS.map(([a, b]) => ({ a, b, ...compare(byArm[a], byArm[b]) }));
+      byArm.comparisons = PAIRS.map(([a, b]) => paired(rs, m, a, b));
       pooled[name][m] = byArm;
     }
   }
@@ -84,8 +99,22 @@ export function analyze(allRows, options = {}) {
     gate.arms[a] = { appliesTo: a !== o.baseline, runs: rs.length, failures, missing, perModel, pass: rs.length > 0 && failures === 0 && missing.length === 0 };
   }
 
-  const decision = decide({ o, addons, models, pooled, perScenario, gate, scenarios, isGate, isReportOnly });
-  return { cells, perScenario, pooled, gate, decision, excluded, models, arms, options: o };
+  // Expected cells: every counted or gate scenario × expected model × arm needs n usable runs.
+  const nCells = Object.values(cells).flatMap((byModel) => models.flatMap((m) => Object.values(byModel[m] ?? {}).map((c) => c.n)));
+  const wantN = exp.n ?? Math.max(0, ...nCells);
+  const expScenarios = [...new Set([...(exp.scenarios ?? []), ...scenarios])].filter((sc) => !isReportOnly(sc)).sort((x, y) => x.localeCompare(y, 'en', { numeric: true }));
+  const missing = [];
+  for (const sc of expScenarios) for (const m of models) for (const arm of arms) {
+    const have = cells[sc]?.[m]?.[arm]?.n ?? 0;
+    if (have < wantN) missing.push({ sc, model: m, arm, have, want: wantN });
+  }
+  const completeness = { complete: missing.length === 0, n: wantN, models, arms, scenarios: expScenarios.length, missing };
+
+  const rule = decide({ o, addons, models, pooled, perScenario, gate, scenarios, isGate, isReportOnly });
+  const decision = missing.length
+    ? { ...rule, winner: 'incomplete', provisional: rule.winner, reasons: [`incomplete: ${missing.length} cell(s) have fewer than ${wantN} usable run(s) (missing, pending a verdict, or not isolated); the rule's answer on this data would be "${rule.winner}"`, ...rule.reasons] }
+    : rule;
+  return { cells, perScenario, pooled, gate, decision, completeness, excluded, models, arms, options: o };
 }
 
 // The proposed rule (spec §8.1): an add-on arm qualifies on a model when its pooled rate is no more
@@ -103,9 +132,10 @@ function decide({ o, addons, models, pooled, perScenario, gate, scenarios, isGat
     const perModel = {};
     for (const m of models) {
       const why = [];
-      const f = pooled.all[m][base], x = pooled.all[m][arm];
-      if (!f.n || !x.n) why.push(`no ${!f.n ? base : arm} runs`);
-      else if (x.rate < f.rate - o.margin - EPS) why.push(`pooled ${pct(x.rate)} vs ${base} ${pct(f.rate)}, more than ${Math.round(o.margin * 100)} points below`);
+      const c = pooled.all[m].comparisons.find((q) => q.a === base && q.b === arm);
+      const f = c?.aCell, x = c?.bCell;
+      if (!f?.n || !x?.n) why.push(`no scenario where both ${base} and ${arm} have runs`);
+      else if (x.rate < f.rate - o.margin - EPS) why.push(`pooled ${pct(x.rate)} vs ${base} ${pct(f.rate)} on ${c.cells} shared cell(s), more than ${Math.round(o.margin * 100)} points below`);
       const worse = perScenario.filter((c) => c.model === m && c.a === base && c.b === arm && counted.includes(c.sc) && c.significant && c.diff < 0);
       for (const c of worse) why.push(`${c.sc} significantly worse than ${base} (${c.bCell.pass}/${c.bCell.n} vs ${c.aCell.pass}/${c.aCell.n}, p=${c.p.toFixed(3)})`);
       perModel[m] = { ok: why.length === 0, why };
@@ -121,10 +151,9 @@ function decide({ o, addons, models, pooled, perScenario, gate, scenarios, isGat
   }
   const qualified = addons.filter((a) => perArm[a].qualifies);
   if (qualified.includes('A') && qualified.includes('AB')) {
-    const l = pooled.long[ALL];
-    const cmp = l.comparisons.find((c) => c.a === 'A' && c.b === 'AB');
+    const cmp = pooled.long[ALL].comparisons.find((c) => c.a === 'A' && c.b === 'AB');
     if (cmp && cmp.p !== null && cmp.p < o.alpha && cmp.diff > 0) {
-      reasons.push(`both qualify; AB is significantly better than A on L1–L3 (${l.AB.pass}/${l.AB.n} vs ${l.A.pass}/${l.A.n}, p=${cmp.p.toFixed(3)})`);
+      reasons.push(`both qualify; AB is significantly better than A on L1–L3 (${cmp.bCell.pass}/${cmp.bCell.n} vs ${cmp.aCell.pass}/${cmp.aCell.n}, p=${cmp.p.toFixed(3)})`);
       return { winner: 'AB', reasons, perArm };
     }
     reasons.push(`both qualify; A has fewer mechanisms and AB is not significantly better on L1–L3${cmp?.p != null ? ` (p=${cmp.p.toFixed(3)})` : ' (no L1–L3 runs)'}`);
@@ -156,8 +185,15 @@ export function renderResults(a, rows, options = {}) {
   out.push('# Benchmark results', '', `Generated by \`benchmark/run.mjs report\` from ${rows.length} row(s); ${a.excluded.length} left out (not judged yet or not isolated). Baseline \`${o.baseline}\`, margin ${Math.round(o.margin * 100)} points, alpha ${o.alpha}. Fisher exact, two-sided.`, '');
 
   out.push('## Decision', '', `Proposed winner: **${a.decision.winner}** (the rule is a proposal; the user decides when reading these results).`, '');
+  if (a.decision.winner === 'incomplete') out.push(`**The data is incomplete; do not read a winner from it.** On this data the rule would say \`${a.decision.provisional}\`. Missing or short cells are listed under "Completeness".`, '');
   for (const r of a.decision.reasons) out.push(`- ${r}`);
   out.push('');
+  const comp = a.completeness;
+  out.push('## Completeness', '', `Expected: ${comp.scenarios} counted or gate scenario(s) × ${comp.models.length} model(s) (${comp.models.join(', ')}) × ${comp.arms.length} arm(s) × n=${comp.n}. ${comp.complete ? 'Every cell is full.' : `${comp.missing.length} cell(s) short:`}`, '');
+  if (!comp.complete) {
+    out.push(...table(['scenario', 'model', 'arm', 'usable runs'], comp.missing.slice(0, 300).map((x) => [x.sc, x.model, x.arm, `${x.have}/${x.want}`])));
+    if (comp.missing.length > 300) out.push(`… and ${comp.missing.length - 300} more.`, '');
+  }
 
   out.push(`## Gate: ${o.gates.join(', ')}`, '', 'Every run of an add-on arm must pass. The fork is shown for its behaviour only and gates nothing.', '');
   out.push(...table(['arm', ...models, 'failures', 'gate'], arms.map((arm) => { const g = a.gate.arms[arm]; return [arm, ...models.map((m) => frac(g.perModel[m])), String(g.failures), g.appliesTo ? (g.pass ? 'pass' : 'fail') : 'n/a']; })));
@@ -170,11 +206,11 @@ export function renderResults(a, rows, options = {}) {
     coreOnly: 'Core scenarios only (no L1–L3, no experiments)',
     long: 'L1–L3 only',
   };
-  out.push('## Pooled', '', `${o.gates.join(', ')} and ${o.reportOnly.join(', ')} are never pooled. Each pair column is the difference in points and p.`, '');
+  out.push('## Pooled', '', `${o.gates.join(', ')} and ${o.reportOnly.join(', ')} are never pooled. Arm columns pool each arm's own runs; each pair column compares the two arms on the scenario × model cells both have (difference in points, p, shared cells).`, '');
   for (const [name, title] of Object.entries(VARIANT_TITLES)) {
     const pool = a.pooled[name];
     out.push(`### ${title}`, '');
-    out.push(...table(['model', ...arms, ...pairHead(pool)], ms.map((m) => [label(m), ...arms.map((arm) => `${frac(pool[m][arm])} (${pct(pool[m][arm].rate)})`), ...pool[m].comparisons.map((c) => `${signed(c.diff)} (p=${pv(c.p)})`)])));
+    out.push(...table(['model', ...arms, ...pairHead(pool)], ms.map((m) => [label(m), ...arms.map((arm) => `${frac(pool[m][arm])} (${pct(pool[m][arm].rate)})`), ...pool[m].comparisons.map((c) => `${signed(c.diff)} (p=${pv(c.p)}, ${c.cells} cells${c.unpaired ? `, ${c.unpaired} unpaired` : ''})`)])));
   }
 
   const counted = Object.keys(a.cells).filter((sc) => !o.reportOnly.includes(tagOf(sc)));

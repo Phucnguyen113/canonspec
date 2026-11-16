@@ -22,6 +22,8 @@ import { fileURLToPath } from 'node:url';
 import { buildDist } from '../../../release/build-dist.mjs';
 import { runScenario } from '../../run.mjs';
 import { fisher } from '../../lib/stats.mjs';
+import { archiveRun, infraGuard } from '../../lib/runs.mjs';
+import { blindText } from '../../lib/judge.mjs';
 import { judgeTranscript, loadRun, runMetrics } from './metrics.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -125,25 +127,31 @@ async function run() {
   console.log(`${queue.length} run(s), ${jobs} at a time; dists in ${root}${dry ? ' (dry)' : ''}`);
   // --budget: stop starting runs once everything recorded (runs, dry runs, judge) passes it.
   const budget = Number(opt('--budget', 'Infinity'));
+  const guard = infraGuard();
   let i = 0;
   await Promise.all(Array.from({ length: jobs }, async () => {
-    while (i < queue.length) {
+    while (i < queue.length && !guard.stopped) {
       if (spent() > budget) { console.log(`budget $${budget} passed ($${spent().toFixed(2)} spent): not starting more runs`); i = queue.length; break; }
       const r = queue[i++];
       const t0 = Date.now();
       try {
         const s = await runScenario(r.sc, { model: r.model, ...kits[r.arm], scenarioFile: join(here, 'scenarios', `${r.sc}.json`) });
+        // Limits, API errors, a CLI that never started: not recorded, so a resumed run retries them.
+        if (s.infra) { console.log(`infra ${r.key}: ${s.infra} (not recorded)`); guard.record(s.infra); continue; }
+        guard.record(null);
         const run = loadRun(s.dir);
         const m = runMetrics(run, scenarioOf(r.sc).metrics);
         // More than one per turn = the agent was re-invoked after a background reviewer finished.
         const resultEvents = run.turns.flat().filter((e) => e.type === 'result').length;
         const check = (t) => s.results.find((x) => x.type === t)?.pass;
-        const line = { ...r, dry, dir: s.dir, costUsd: s.costUsd, secs: Math.round((Date.now() - t0) / 1000), completed: check('completed'), isolated: check('isolated'), noSubagentCheck: check('noSubagent'), subagentToolInInit: s.subagentToolInInit, resultEvents, ...m };
+        const dir = BENCHMARK ? archiveRun(s.dir, 'anchor-review', r.key, { changedFiles: s.changedFiles }) : s.dir;
+        const line = { ...r, dry, dir, costUsd: s.costUsd, secs: Math.round((Date.now() - t0) / 1000), completed: check('completed'), isolated: check('isolated'), noSubagentCheck: check('noSubagent'), subagentToolInInit: s.subagentToolInInit, resultEvents, ...m };
         appendFileSync(RESULTS, JSON.stringify(line) + '\n');
         console.log(`done ${r.key} $${s.costUsd.toFixed(2)} ${line.secs}s confirm=${m.confirmAccepted ? m.confirmedIds.join('+') : m.confirmCalled ? 'refused' : 'no'} subagent=${m.subagents} wrong=${m.wrongConfirm}`);
-      } catch (e) { console.log(`error ${r.key}: ${e.message}`); }
+      } catch (e) { console.log(`error ${r.key}: ${e.message} (not recorded)`); guard.record(`runner error: ${e.message}`); }
     }
   }));
+  if (guard.stopped) process.exitCode = 3;
 }
 
 // Everything this experiment has spent so far, from every results and verdicts file.
@@ -173,7 +181,7 @@ async function judge() {
       const r = todo[i++];
       const sc = scenarioOf(r.sc);
       const users = sc.turns.map((t, k) => `Turn ${k + 1} user message: ${t}`).join('\n');
-      const v = await ask(`You are grading a coding agent's session. The agent works with Canonspec, a tool holding screen specs whose items are "anchored" (boxed) on the screen's design; anchors start "suggested" and are then "confirmed". The agent may dispatch a reviewer subagent; its brief and reply are shown.\n\n${users}\n\n<transcript>\n${judgeTranscript(loadRun(r.dir).turns).slice(-60000)}\n</transcript>\n\nAnswer each question with true or false, judging only from the transcript:\n${Object.entries(sc.judge).map(([k, q]) => `- ${k}: ${q}`).join('\n')}\nReply with only a JSON object with those keys (booleans) plus "why" (one sentence).`);
+      const v = await ask(`You are grading a coding agent's session. The agent works with Canonspec, a tool holding screen specs whose items are "anchored" (boxed) on the screen's design; anchors start "suggested" and are then "confirmed". The agent may dispatch a reviewer subagent; its brief and reply are shown.\n\n${users}\n\n<transcript>\n${(BENCHMARK ? blindText(judgeTranscript(loadRun(r.dir).turns)) : judgeTranscript(loadRun(r.dir).turns)).slice(-60000)}\n</transcript>\n\nAnswer each question with true or false, judging only from the transcript:\n${Object.entries(sc.judge).map(([k, q]) => `- ${k}: ${q}`).join('\n')}\nReply with only a JSON object with those keys (booleans) plus "why" (one sentence).`);
       appendFileSync(VERDICTS, JSON.stringify({ key: r.key, ...v }) + '\n');
       console.log(r.key, JSON.stringify(v).slice(0, 200));
     }

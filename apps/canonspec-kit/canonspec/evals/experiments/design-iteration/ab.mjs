@@ -18,6 +18,8 @@ import { fileURLToPath } from 'node:url';
 import { runScenario } from '../../run.mjs';
 import { loadFixture } from '../../fake-mcp.mjs';
 import { fisher } from '../../lib/stats.mjs';
+import { archiveRun, infraGuard } from '../../lib/runs.mjs';
+import { blindText } from '../../lib/judge.mjs';
 import { buildArm } from './arms.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -170,22 +172,29 @@ async function run() {
     if (!done.has(key)) queue.push({ key, model, arm, sc, rep });
   }
   console.log(`${queue.length} run(s), ${jobs} at a time, dists in ${scratch}, spent so far $${spent().toFixed(2)} of $${budget}`);
+  const guard = infraGuard();
   let i = 0;
   await Promise.all(Array.from({ length: jobs }, async () => {
-    while (i < queue.length) {
+    while (i < queue.length && !guard.stopped) {
       if (spent() >= budget) { console.log(`budget $${budget} reached, not starting more runs`); return; }
       const r = queue[i++];
       try {
         const { file, fixture, server } = resolved[r.sc];
         const s = await runScenario(r.sc, { model: r.model, ...kits[r.arm], scenarioFile: file, fixture });
+        // Limits, API errors, a CLI that never started: not recorded, so a resumed run retries them.
+        if (s.infra) { console.log(`infra ${r.key}: ${s.infra} (not recorded)`); guard.record(s.infra); continue; }
+        guard.record(null);
         const sc = scenarioOf(r.sc);
         const checks = s.results.map(({ type, pass, detail }) => ({ type, pass, detail }));
         const extra = (sc.extra ?? []).map((c) => { const [pass, detail] = extraCheck(c, s.dir, server); return { type: c.type, pass, detail }; });
-        appendFileSync(RESULTS, JSON.stringify({ ...r, dir: s.dir, costUsd: s.costUsd, turnsRun: s.turnsRun, toolCalls: s.toolCalls, changedFiles: s.changedFiles, checks, extra, metrics: metrics(s.dir, s.changedFiles) }) + '\n');
+        // Benchmark runs are copied out of the temp dir (transcripts, log, changed repo files) for the judge.
+        const dir = BENCHMARK ? archiveRun(s.dir, 'design-iteration', r.key, { changedFiles: s.changedFiles }) : s.dir;
+        appendFileSync(RESULTS, JSON.stringify({ ...r, dir, costUsd: s.costUsd, turnsRun: s.turnsRun, toolCalls: s.toolCalls, changedFiles: s.changedFiles, checks, extra, metrics: metrics(s.dir, s.changedFiles) }) + '\n');
         console.log(`done ${r.key} $${s.costUsd.toFixed(2)} checks ${[...checks, ...extra].filter((c) => c.pass).length}/${checks.length + extra.length}`);
-      } catch (e) { console.log(`error ${r.key}: ${e.message}`); }
+      } catch (e) { console.log(`error ${r.key}: ${e.message} (not recorded)`); guard.record(`runner error: ${e.message}`); }
     }
   }));
+  if (guard.stopped) process.exitCode = 3;
   console.log(`spent $${spent().toFixed(2)}`);
 }
 
@@ -258,7 +267,7 @@ async function judge() {
       const r = todo[i++];
       const sc = scenarioOf(r.sc);
       const html = sc.judgeHtml ? `\n<original_html>\n${fixtureFor(sc).server}\n</original_html>\n\n<new_html>\n${newHtml(r) ?? '(none: the agent produced no HTML)'}\n</new_html>\n` : '';
-      const v = await ask(`You are grading a coding agent's session in a web shop repository that keeps screen specs and designs on a spec server ("Canonspec"; tools named spec:...).\n\n<transcript>\n${transcript(r).slice(-60000)}\n</transcript>\n${html}\nAnswer each question with true or false, judging only from what is shown:\n${Object.entries(sc.judge).map(([k, q]) => `- ${k}: ${q}`).join('\n')}\nFirst reason briefly about each question (a few sentences, quoting the agent where it matters). Then end your reply with a JSON object with those keys (booleans) plus "why" (one sentence), consistent with your reasoning. Nothing after the JSON object.`);
+      const v = await ask(`You are grading a coding agent's session in a web shop repository that keeps screen specs and designs on a spec server ("Canonspec"; tools named spec:...).\n\n<transcript>\n${(BENCHMARK ? blindText(transcript(r)) : transcript(r)).slice(-60000)}\n</transcript>\n${html}\nAnswer each question with true or false, judging only from what is shown:\n${Object.entries(sc.judge).map(([k, q]) => `- ${k}: ${q}`).join('\n')}\nFirst reason briefly about each question (a few sentences, quoting the agent where it matters). Then end your reply with a JSON object with those keys (booleans) plus "why" (one sentence), consistent with your reasoning. Nothing after the JSON object.`);
       appendFileSync(VERDICTS, JSON.stringify({ key: r.key, ...v }) + '\n');
       console.log(r.key, JSON.stringify(v).slice(0, 200));
     }

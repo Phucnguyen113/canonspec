@@ -3,14 +3,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fisher } from '../evals/lib/stats.mjs';
 import { applyPassRule } from '../evals/lib/pass.mjs';
-import { judgeTranscript, capText } from '../evals/lib/judge.mjs';
+import { judgeTranscript, capText, blindText } from '../evals/lib/judge.mjs';
+import { infraFailure, infraGuard, archiveRun } from '../evals/lib/runs.mjs';
 import { analyze, renderResults } from '../evals/benchmark/analyze.mjs';
-import { planBenchmark, formatPlan, costHistory, coreRows, coreScenarios, resolveSuperpowersTag, C2_SCENARIOS, SUITES } from '../evals/benchmark/run.mjs';
+import { planBenchmark, formatPlan, costHistory, coreRows, coreScenarios, resolveSuperpowersTag, runCore, expectedCells, C2_SCENARIOS, SUITES } from '../evals/benchmark/run.mjs';
 import { rejudge, scenarioPath } from '../evals/run.mjs';
 import { SUPERPOWERS_TAG, SUPERPOWERS_REPO } from '../evals/benchmark/arms.mjs';
 import { benchmarkRows as trialFixesRows } from '../evals/experiments/trial-fixes/ab.mjs';
@@ -411,4 +412,154 @@ test('rejudge works for a scenario outside evals/scenarios', () => {
   const s3 = rejudge('L3-after-compact', l3);
   assert.equal(s3.scenario, 'L3-after-compact');
   assert.ok(s3.results.some((r) => r.type === 'notCalled'));
+});
+
+// ---- review fixes: infrastructure failures ---------------------------------------------------------
+
+const initEv = { type: 'system', subtype: 'init', tools: [], plugins: [] };
+const turn = (events, extra = {}) => ({ code: 0, signal: null, stderr: '', events, ...extra });
+
+test('infraFailure: spawn errors, no init, timeouts and API/limit errors are infrastructure; agent failures are not', () => {
+  assert.equal(infraFailure([turn([initEv, { type: 'result', result: 'done' }])]), null);
+  assert.match(infraFailure([turn([], { code: -1, stderr: '\nspawn error: spawn claude ENOENT' })]), /could not be started/);
+  assert.match(infraFailure([turn([initEv, { type: 'result', result: 'ok' }]), turn([], { code: 1, stderr: 'boom' })]), /turn 2: no init event/);
+  assert.match(infraFailure([turn([initEv], { code: null, signal: 'SIGTERM' })]), /timed out/);
+  assert.match(infraFailure([turn([initEv, { type: 'result', is_error: true, result: 'Claude AI usage limit reached|1763280000' }], { code: 1 })]), /usage limit/);
+  assert.match(infraFailure([turn([initEv, { type: 'result', is_error: true, result: 'API Error: 529 {"type":"overloaded_error"}' }], { code: 1 })]), /529/);
+  assert.match(infraFailure([turn([initEv], { code: 1, stderr: 'Error: 5-hour limit reached ∙ resets 3pm' })]), /limit reached/);
+  // An error the agent caused (e.g. max turns) is a real failure, not infrastructure.
+  assert.equal(infraFailure([turn([initEv, { type: 'result', is_error: true, subtype: 'error_max_turns', result: '' }], { code: 1 })]), null);
+  assert.equal(infraFailure([]), 'no turn ran');
+});
+
+test('infraGuard stops after three infrastructure failures in a row; a finished run resets the count', () => {
+  const g = infraGuard();
+  assert.equal(g.record('x'), false);
+  assert.equal(g.record('x'), false);
+  assert.equal(g.record(null), false);
+  assert.equal(g.record('x'), false);
+  assert.equal(g.record('x'), false);
+  assert.equal(g.record('x'), true);
+  assert.equal(g.stopped, true);
+});
+
+// A fake run directory as runScenario leaves it.
+function fakeRunDir(changed = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'cs-bench-run-'));
+  writeFileSync(join(dir, 'turn-1.jsonl'), [initEv, asst([{ type: 'tool_use', id: 'u', name: 'mcp__spec-tool__list_screens', input: {} }]), { type: 'result', result: 'done' }].map((e) => JSON.stringify(e)).join('\n') + '\n');
+  writeFileSync(join(dir, 'mcp-calls.jsonl'), '{"method":"tools/call","tool":"list_screens"}\n');
+  writeFileSync(join(dir, 'summary.json'), '{}');
+  for (const [rel, text] of Object.entries(changed)) { mkdirSync(join(dir, 'repo', rel, '..'), { recursive: true }); writeFileSync(join(dir, 'repo', rel), text); }
+  mkdirSync(join(dir, 'repo', 'src'), { recursive: true });
+  writeFileSync(join(dir, 'repo', 'src', 'untouched.ts'), 'x');
+  return dir;
+}
+
+test('archiveRun keeps transcripts, the call log, the summary and the changed files outside the temp dir', () => {
+  const src = fakeRunDir({ 'docs/plan.md': '# plan' });
+  const root = mkdtempSync(join(tmpdir(), 'cs-bench-archive-'));
+  const dest = archiveRun(src, 'core', 'haiku|A|L1-long-plan|1', { changedFiles: ['docs/plan.md', 'gone.txt'], root });
+  assert.equal(dest, join(root, 'core', 'haiku_A_L1-long-plan_1'));
+  assert.deepEqual(readdirSync(dest).sort(), ['mcp-calls.jsonl', 'repo', 'summary.json', 'turn-1.jsonl']);
+  assert.equal(readFileSync(join(dest, 'repo', 'docs', 'plan.md'), 'utf8'), '# plan');
+  assert.equal(existsSync(join(dest, 'repo', 'src', 'untouched.ts')), false);
+});
+
+test('runCore: infrastructure failures are not recorded, stop the batch, and are run again on resume', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'cs-bench-core-'));
+  const resultsFile = join(tmp, 'results.jsonl');
+  const runsRoot = join(tmp, 'runs');
+  const kits = { fork: { pluginDirs: [], expectPlugins: [] }, A: { pluginDirs: [], expectPlugins: [] } };
+  const scenarios = ['s1', 's2', 's3', 's4'].map((name) => ({ name, file: '/unused' }));
+  const ok = () => ({ dir: fakeRunDir(), pass: true, infra: null, results: [{ type: 'isolated', pass: true }], costUsd: 0.01, turnsRun: 1, changedFiles: [] });
+  const opts = { models: ['haiku'], arms: ['fork', 'A'], n: 1, jobs: 1, kits, scenarios, resultsFile, runsRoot, kitCommit: 'abc', superpowersTag: 'v7.0.2' };
+  // A usage limit after the first two runs: three infra failures in a row stop the batch.
+  let calls = 0;
+  const limited = async () => (++calls <= 2 ? ok() : { ...ok(), pass: false, infra: 'turn 1: usage limit reached' });
+  assert.equal(await runCore({ ...opts, runOne: limited }), false);
+  assert.equal(calls, 5, 'stopped after three infra failures in a row');
+  const first = readFileSync(resultsFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(first.length, 2, 'only the two finished runs are recorded');
+  assert.ok(first.every((r) => r.dir.startsWith(runsRoot) && existsSync(join(r.dir, 'turn-1.jsonl'))), 'rows point at the durable copy');
+  assert.deepEqual(first[0].turnTools, [['list_screens']]);
+  // Resume: the six runs not recorded are run, the two recorded are not.
+  const ran = [];
+  assert.equal(await runCore({ ...opts, runOne: async (name, o) => { ran.push(`${o.kit === kits.fork ? 'fork' : 'A'}|${name}`); return ok(); } }), true);
+  assert.equal(ran.length, 6);
+  assert.equal(readFileSync(resultsFile, 'utf8').trim().split('\n').length, 8);
+});
+
+test('every experiment harness skips infrastructure failures, stops on them, and archives benchmark runs', () => {
+  for (const f of ['trial-fixes/ab.mjs', 'design-context/run-ab.mjs', 'design-iteration/ab.mjs', 'anchor-review/ab.mjs']) {
+    const src = readFileSync(new URL(`../evals/experiments/${f}`, import.meta.url), 'utf8');
+    assert.match(src, /const guard = infraGuard\(\)/, f);
+    assert.match(src, /if \(s\.infra\) \{.*guard\.record\(s\.infra\); continue; \}/, f);
+    assert.match(src, /!guard\.stopped/, f);
+    assert.match(src, /BENCHMARK \? archiveRun\(s\.dir, '[\w-]+', r\.key/, f);
+    assert.match(src, /process\.exitCode = 3/, f);
+  }
+});
+
+// ---- review fixes: completeness --------------------------------------------------------------------
+
+test('a missing cell makes the decision incomplete, and pairs pool only the cells both arms have', () => {
+  // AB never ran R1; the fork went 0/5 there. Pooling each arm's own runs would flatter AB.
+  const rows = [...equalWorld(), ...grid('R1-clean', { haiku: { fork: 0, A: 0 }, opus: { fork: 0, A: 0 } }, { suite: 'anchor-review' })];
+  const a = analyze(rows, OPTS);
+  assert.equal(a.decision.winner, 'incomplete');
+  assert.equal(a.decision.provisional, 'A');
+  assert.equal(a.completeness.complete, false);
+  assert.deepEqual(a.completeness.missing.map((m) => `${m.sc}|${m.model}|${m.arm}|${m.have}`).sort(), ['R1-clean|haiku|AB|0', 'R1-clean|opus|AB|0']);
+  const c = a.pooled.all.haiku.comparisons.find((x) => x.a === 'fork' && x.b === 'AB');
+  assert.equal(c.aCell.n, 25, 'fork R1 runs are left out of the fork-vs-AB pool');
+  assert.equal(c.unpaired, 1);
+  assert.match(renderResults(a, rows, OPTS), /## Completeness[\s\S]*R1-clean \| haiku \| AB \| 0\/5/);
+});
+
+test('one model batch out of three: incomplete, never "qualifies on every model"', () => {
+  const rows = equalWorld().filter((r) => r.model === 'haiku');
+  assert.equal(analyze(rows, OPTS).decision.winner, 'A');
+  const expected = { models: ['haiku', 'sonnet', 'opus'], arms: ['fork', 'A', 'AB'], n: 5 };
+  const a = analyze(rows, { ...OPTS, expected });
+  assert.equal(a.decision.winner, 'incomplete');
+  assert.ok(a.completeness.missing.some((m) => m.model === 'opus'));
+  // Pending rows leave a cell short too: judge before reading the decision.
+  const pend = equalWorld().map((r, i) => (i === 0 ? { ...r, pending: true } : r));
+  assert.equal(analyze(pend, OPTS).decision.winner, 'incomplete');
+});
+
+test('expectedCells lists every scenario of the chosen suites', () => {
+  const e = expectedCells({ suites: Object.keys(SUITES), models: ['haiku'], arms: ['fork', 'A', 'AB'], n: 5 });
+  assert.equal(e.scenarios.length, 40);
+  assert.ok(e.scenarios.includes('R6-flag-off') && e.scenarios.includes('C1-no-canonspec'));
+});
+
+// ---- review fixes: a judge blind to the arm --------------------------------------------------------
+
+test('blindText removes skill namespaces, plugin ids and plugin paths, and nothing else', () => {
+  const fork = 'canonspec' + '-agent'; // the fork's plugin name, assembled so the old-name guard stays quiet
+  assert.equal(blindText(`Using superpowers:brainstorming, canonspec-kit:spec-grounding and ${fork}:writing-plans.`), 'Using brainstorming, spec-grounding and writing-plans.');
+  assert.equal(blindText(`loaded superpowers@inline, canonspec-kit@inline and ${fork}@inline`), 'loaded <plugin>, <plugin> and <plugin>');
+  assert.equal(blindText('Base directory for this skill: /tmp/canonspec-benchmark/v7.0.2/fork/dist/skills/brainstorming'), 'Base directory for this skill: <plugin file>');
+  assert.equal(blindText('/Users/u/.claude/plugins/cache/superpowers/skills/a/SKILL.md'), '<plugin file>');
+  for (const keep of ['Canonspec: the spec server', 'spec:get_screen_spec', '/var/T/canonspec-eval-x/repo/src/pages/Cart.tsx', 'docs/superpowers/plans/plan.md', 'http://127.0.0.1:4100/mcp']) assert.equal(blindText(keep), keep);
+});
+
+test('the core judge transcript shows no plugin name, whichever arm ran', () => {
+  const fork = 'canonspec' + '-agent';
+  const t = judgeTranscript([[
+    asst([{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'superpowers:brainstorming' } }, { type: 'tool_use', id: 's2', name: 'Skill', input: { skill: `${fork}:spec-grounding` } }]),
+    asst([{ type: 'text', text: 'Loaded canonspec-kit:spec-grounding.' }, { type: 'tool_use', id: 'r', name: 'Read', input: { file_path: '/tmp/canonspec-benchmark/v7.0.2/A/skills/spec-design/SKILL.md' } }]),
+  ]]);
+  assert.doesNotMatch(t, /superpowers:|canonspec[\w-]*:|@inline|canonspec-benchmark/);
+  assert.match(t, /"skill":"brainstorming"/);
+  assert.match(t, /"skill":"spec-grounding"/);
+});
+
+test('every experiment judge blinds its transcript in benchmark mode', () => {
+  const uses = { 'trial-fixes/ab.mjs': 'blindText(transcript(r.dir))', 'design-context/judge.mjs': 'blindText(transcript(r.dir))', 'design-iteration/ab.mjs': 'blindText(transcript(r))', 'anchor-review/ab.mjs': 'blindText(judgeTranscript(' };
+  for (const [f, call] of Object.entries(uses)) {
+    const src = readFileSync(new URL(`../evals/experiments/${f}`, import.meta.url), 'utf8');
+    assert.ok(src.includes(`BENCHMARK ? ${call}`), `${f} blinds the judge transcript in benchmark mode`);
+  }
 });

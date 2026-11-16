@@ -21,6 +21,7 @@ import { promisify } from 'node:util';
 import { runScenario } from '../run.mjs';
 import { applyPassRule } from '../lib/pass.mjs';
 import { askJudge, judgePrompt, judgeTranscript, readTurns, toolsPerTurn } from '../lib/judge.mjs';
+import { archiveRun, infraGuard } from '../lib/runs.mjs';
 import { ARM_NAMES, SUPERPOWERS_REPO, SUPERPOWERS_TAG, buildArms, writeArmsFile } from './arms.mjs';
 import { analyze, renderResults, DEFAULTS } from './analyze.mjs';
 
@@ -234,8 +235,10 @@ export function coreRows(results, verdicts, scenarioOf = coreScenarioOf) {
 
 // ---- run -------------------------------------------------------------------------------------------
 
-async function runCore({ models, arms, n, jobs, kits, scenarios, label, superpowersTag, kitCommit }) {
-  const done = new Set(lines(RESULTS).map((r) => r.key));
+// runOne, resultsFile and runsRoot are for tests (a fake runner, temp files); returns false when the
+// batch stopped on infrastructure failures.
+export async function runCore({ models, arms, n, jobs, kits, scenarios, label = (name) => name, superpowersTag, kitCommit, runOne = runScenario, resultsFile = RESULTS, runsRoot }) {
+  const done = new Set(lines(resultsFile).map((r) => r.key));
   const queue = [];
   // Interleaved by rep so a stopped batch still leaves a balanced sample.
   for (let rep = 1; rep <= n; rep++) for (const s of scenarios) for (const arm of arms) for (const model of models) {
@@ -244,29 +247,38 @@ async function runCore({ models, arms, n, jobs, kits, scenarios, label, superpow
     if (!done.has(key)) queue.push({ key, model, arm, sc, rep, name: s.name, file: s.file });
   }
   console.log(`core: ${queue.length} run(s), ${jobs} at a time`);
+  const guard = infraGuard();
   let i = 0;
   await Promise.all(Array.from({ length: jobs }, async () => {
-    while (i < queue.length) {
+    while (i < queue.length && !guard.stopped) {
       const { name, file, ...r } = queue[i++];
       const t0 = Date.now();
       try {
-        const s = await runScenario(name, { model: r.model, kit: kits[r.arm], scenarioFile: file });
+        const s = await runOne(name, { model: r.model, kit: kits[r.arm], scenarioFile: file });
+        // An infrastructure failure (limit, API error, CLI not starting) is not recorded, so the
+        // key stays out of the done set and a resumed batch runs it again.
+        if (s.infra) { console.log(`infra ${r.key}: ${s.infra} (not recorded)`); guard.record(s.infra); continue; }
+        guard.record(null);
+        const dir = archiveRun(s.dir, 'core', r.key, { changedFiles: s.changedFiles, ...(runsRoot ? { root: runsRoot } : {}) });
         const row = {
-          ...r, suite: 'core', dir: s.dir, costUsd: s.costUsd, turnsRun: s.turnsRun, checksPass: s.pass,
+          ...r, suite: 'core', dir, tmpDir: s.dir, costUsd: s.costUsd, turnsRun: s.turnsRun, checksPass: s.pass,
           failedChecks: s.results.filter((x) => !x.pass).map((x) => x.type), isolated: s.results.find((x) => x.type === 'isolated')?.pass,
           changedFiles: s.changedFiles, turnTools: toolsPerTurn(readTurns(s.dir)), superpowersTag, kitCommit, secs: Math.round((Date.now() - t0) / 1000),
         };
-        appendFileSync(RESULTS, JSON.stringify(row) + '\n');
+        appendFileSync(resultsFile, JSON.stringify(row) + '\n');
         console.log(`done ${r.key} $${s.costUsd.toFixed(2)} ${row.secs}s ${s.pass ? 'checks ok' : `failed: ${row.failedChecks.join(', ')}`}`);
-      } catch (e) { console.log(`error ${r.key}: ${e.message}`); }
+      } catch (e) { console.log(`error ${r.key}: ${e.message} (not recorded)`); guard.record(`runner error: ${e.message}`); }
     }
   }));
+  return !guard.stopped;
 }
 
+// Returns false when the harness stopped on infrastructure failures (exit 3): the batch stops too.
 function spawnSuite(suite, args) {
   console.log(`\n== ${suite}: node ${args.join(' ')}`);
   const r = spawnSync(process.execPath, args, { cwd: join(expDir, suite), stdio: 'inherit' });
   if (r.status !== 0) console.log(`${suite} exited with ${r.status ?? r.signal}`);
+  return r.status !== 3;
 }
 
 async function runBatch(o) {
@@ -288,9 +300,12 @@ async function runBatch(o) {
   if (suites.includes('core')) {
     const all = coreScenarios();
     const scenarios = c2 ? C2_SCENARIOS.map((name) => all.find((s) => s.name === name)) : all.filter((s) => !o.only || o.only.includes(s.name.split('-')[0]));
-    await runCore({ ...o, arms, kits, scenarios, label: c2 ? (name) => `C2:${name}` : (name) => name, superpowersTag: tag, kitCommit });
+    const ok = await runCore({ ...o, arms, kits, scenarios, label: c2 ? (name) => `C2:${name}` : (name) => name, superpowersTag: tag, kitCommit });
+    if (!ok) { process.exitCode = 3; return; }
   }
-  for (const suite of suites.filter((s) => s !== 'core')) spawnSuite(suite, SUITES[suite].run({ ...o, arms, armsFile }));
+  for (const suite of suites.filter((s) => s !== 'core')) {
+    if (!spawnSuite(suite, SUITES[suite].run({ ...o, arms, armsFile }))) { console.log('stopping the batch: infrastructure failures'); process.exitCode = 3; return; }
+  }
 }
 
 // ---- judge -----------------------------------------------------------------------------------------
@@ -303,7 +318,7 @@ async function judgeCore(jobs) {
   await Promise.all(Array.from({ length: jobs }, async () => {
     while (i < todo.length) {
       const r = todo[i++];
-      if (!existsSync(r.dir)) { console.log(`skip ${r.key}: run dir ${r.dir} is gone`); continue; }
+      if (!existsSync(r.dir)) { console.log(`skip ${r.key}: run dir ${r.dir} is gone (benchmark/runs/ was cleared?)`); continue; }
       const scenario = coreScenarioOf(r.sc.replace(/^C2:/, ''));
       const transcript = judgeTranscript(readTurns(r.dir), { userTurns: scenario.turns });
       const v = await askJudge(judgePrompt({ transcript, questions: scenario.judge }));
@@ -325,11 +340,16 @@ export function collectRows(suites = Object.keys(SUITES)) {
   return rows;
 }
 
-function report(suites) {
+// What a full benchmark has, for the completeness check: every scenario of these suites × models × arms × n.
+export function expectedCells({ suites, models, arms, n }) {
+  return { models, arms, n, scenarios: suites.flatMap((s) => SUITES[s].scenarios().map((x) => x.name)) };
+}
+
+function report(suites, expected) {
   const rows = collectRows(suites);
-  const a = analyze(rows, DEFAULTS);
+  const a = analyze(rows, { ...DEFAULTS, expected });
   writeFileSync(RESULTS_MD, renderResults(a, rows) + '\n');
-  console.log(`${rows.length} row(s), ${a.excluded.length} left out; proposed winner: ${a.decision.winner}`);
+  console.log(`${rows.length} row(s), ${a.excluded.length} left out, ${a.completeness.missing.length} cell(s) short of n=${a.completeness.n}; proposed winner: ${a.decision.winner}`);
   for (const r of a.decision.reasons) console.log(`  - ${r}`);
   console.log(`wrote ${RESULTS_MD}`);
 }
@@ -361,7 +381,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   } else if (cmd === 'rows') {
     for (const r of collectRows(suites)) console.log(JSON.stringify(r));
   } else if (cmd === 'report') {
-    report(suites);
+    report(suites, expectedCells({ suites, models: list('--models', 'haiku,sonnet,opus'), arms, n: Number(opt('--n', '5')) }));
   } else {
     console.error(usage);
     process.exit(2);

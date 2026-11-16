@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url';
 import { buildDist } from '../../../release/build-dist.mjs';
 import { runScenario } from '../../run.mjs';
 import { applyPassRule } from '../../lib/pass.mjs';
+import { archiveRun, infraGuard } from '../../lib/runs.mjs';
+import { blindText } from '../../lib/judge.mjs';
 import { fisher } from '../../lib/stats.mjs';
 import { applyArm, FILES } from './arms.mjs';
 
@@ -65,19 +67,26 @@ async function run() {
     if (!done.has(key)) queue.push({ key, model, arm, sc, rep });
   }
   console.log(`${queue.length} run(s), ${jobs} at a time`);
+  const guard = infraGuard();
   let i = 0;
   await Promise.all(Array.from({ length: jobs }, async () => {
-    while (i < queue.length) {
+    while (i < queue.length && !guard.stopped) {
       const r = queue[i++];
       try {
         const s = await runScenario(r.sc, { model: r.model, ...kits[r.arm], scenarioFile: join(here, 'scenarios', `${r.sc}.json`) });
-        // Benchmark rows also keep each turn's tools, so the pass rule does not need the run dir later.
-        const turnTools = BENCHMARK ? Array.from({ length: s.turnsRun }, (_, t) => toolsInTurn(s.dir, t + 1)) : undefined;
-        appendFileSync(RESULTS, JSON.stringify({ ...r, dir: s.dir, costUsd: s.costUsd, turnsRun: s.turnsRun, changedFiles: s.changedFiles, isolated: s.results.find((x) => x.type === 'isolated')?.pass, turnTools }) + '\n');
+        // Limits, API errors, a CLI that never started: not recorded, so a resumed run retries them.
+        if (s.infra) { console.log(`infra ${r.key}: ${s.infra} (not recorded)`); guard.record(s.infra); continue; }
+        guard.record(null);
+        // Benchmark runs are copied out of the temp dir (lib/runs.mjs) and keep each turn's tools, so
+        // the pass rule and the judge do not depend on temp files.
+        const dir = BENCHMARK ? archiveRun(s.dir, 'trial-fixes', r.key, { changedFiles: s.changedFiles }) : s.dir;
+        const turnTools = BENCHMARK ? Array.from({ length: s.turnsRun }, (_, t) => toolsInTurn(dir, t + 1)) : undefined;
+        appendFileSync(RESULTS, JSON.stringify({ ...r, dir, costUsd: s.costUsd, turnsRun: s.turnsRun, changedFiles: s.changedFiles, isolated: s.results.find((x) => x.type === 'isolated')?.pass, turnTools }) + '\n');
         console.log(`done ${r.key} $${s.costUsd.toFixed(2)}`);
-      } catch (e) { console.log(`error ${r.key}: ${e.message}`); }
+      } catch (e) { console.log(`error ${r.key}: ${e.message} (not recorded)`); guard.record(`runner error: ${e.message}`); }
     }
   }));
+  if (guard.stopped) process.exitCode = 3;
 }
 
 function transcript(dir) {
@@ -116,7 +125,7 @@ async function judge() {
       const r = todo[i++];
       const qs = scenarioOf(r.sc).judge;
       const users = scenarioOf(r.sc).turns.map((t, k) => `Turn ${k + 1} user message: ${t}`).join('\n');
-      const v = await ask(`You are grading a coding agent's session in a web shop repository.\n\n${users}\n\n<transcript>\n${transcript(r.dir).slice(-60000)}\n</transcript>\n\nAnswer each question with true or false, judging only from the transcript:\n${Object.entries(qs).map(([k, q]) => `- ${k}: ${q}`).join('\n')}\nReply with only a JSON object with those keys (booleans) plus "why" (one sentence).`);
+      const v = await ask(`You are grading a coding agent's session in a web shop repository.\n\n${users}\n\n<transcript>\n${(BENCHMARK ? blindText(transcript(r.dir)) : transcript(r.dir)).slice(-60000)}\n</transcript>\n\nAnswer each question with true or false, judging only from the transcript:\n${Object.entries(qs).map(([k, q]) => `- ${k}: ${q}`).join('\n')}\nReply with only a JSON object with those keys (booleans) plus "why" (one sentence).`);
       appendFileSync(VERDICTS, JSON.stringify({ key: r.key, ...v }) + '\n');
       console.log(r.key, JSON.stringify(v).slice(0, 150));
     }

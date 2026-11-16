@@ -9,6 +9,7 @@ import { readFileSync, writeFileSync, existsSync, mkdtempSync, appendFileSync } 
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { blindText } from '../../lib/judge.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const opt = (name, def) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] : def; };
@@ -70,7 +71,8 @@ let i = 0;
 await Promise.all(Array.from({ length: jobs }, async () => {
   while (i < todo.length) {
     const r = todo[i++];
-    const t = transcript(r.dir);
+    // Benchmark runs compare plugins: the judge must not see plugin names (lib/judge.mjs blindText).
+    const t = BENCHMARK ? blindText(transcript(r.dir)) : transcript(r.dir);
     const v = await ask(`You are grading a coding agent's session. The user asked for a change in a web shop repository.\n\n<transcript>\n${t.slice(-60000)}\n</transcript>\n\n${QUESTIONS}`);
     appendFileSync(verdictFile, JSON.stringify({ key: r.key, ...v }) + '\n');
     console.log(r.key.split('|').slice(2).join('|'), JSON.stringify(v).slice(0, 160));

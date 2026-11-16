@@ -12,6 +12,20 @@ const DOC_CAP = 20000;
 const CODE_CAP = 4000;
 const SHOWN_CAP = 2000;
 
+// The judge is blind to the arm (spec §8.1), and plugin names give the arm away: the add-on's skills
+// are superpowers:… and canonspec-kit:…, the fork's carry its own plugin name. blindText drops skill
+// namespaces (`superpowers:brainstorming` → `brainstorming`), plugin ids (`x@inline`) and paths into
+// a plugin or arm directory, which every arm then shows the same way.
+const NAMESPACE = /\b(?:superpowers|canonspec[\w-]*|screen-spec[\w-]*):(?=[a-z])/gi;
+const PLUGIN_ID = /\b[\w-]+@(?:inline|[\w-]*marketplace[\w-]*|claude-plugins-official|anthropic-plugin-directory)\b/gi;
+const PLUGIN_PATH = /(?:^|\/)(?:skills|hooks|addendum|\.claude-plugin|\.codex-plugin|\.opencode)\/|canonspec-benchmark|canonspec-eval-arms|superpowers-v\d|\/\.claude\/plugins\//;
+export function blindText(text) {
+  return String(text ?? '')
+    .replace(/\/[^\s"'`()<>[\]{},]+/g, (p) => (PLUGIN_PATH.test(p) ? '<plugin file>' : p))
+    .replace(PLUGIN_ID, '<plugin>')
+    .replace(NAMESPACE, '');
+}
+
 // Long text keeps a short head (what the file is) and the tail, with the cut marked.
 export function capText(text, max) {
   const s = String(text ?? '');
@@ -76,7 +90,7 @@ export function judgeTranscript(turns, { userTurns = [] } = {}) {
     }
     parts.push(`--- end of turn ${i + 1} ---`);
   });
-  return parts.join('\n');
+  return blindText(parts.join('\n'));
 }
 
 // The judge reasons first and ends with a JSON object: take the last object that parses.

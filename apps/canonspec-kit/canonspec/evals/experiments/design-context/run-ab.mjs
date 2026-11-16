@@ -21,6 +21,7 @@ import { buildDist } from '../../../release/build-dist.mjs';
 import { runScenario } from '../../run.mjs';
 import { applyArm } from './arms.mjs';
 import { benchmarkRows } from './analyze.mjs';
+import { archiveRun, infraGuard } from '../../lib/runs.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const kitRoot = join(here, '..', '..', '..', '..');
@@ -75,21 +76,28 @@ async function run() {
   console.log(`${queue.length} run(s) to do, ${jobs} at a time; dists in ${root}`);
 
   let next = 0;
+  const guard = infraGuard();
   async function worker() {
-    while (next < queue.length) {
+    while (next < queue.length && !guard.stopped) {
       const r = queue[next++];
       const t0 = Date.now();
       try {
         const s = await runScenario(r.sc, { model: r.model, ...kits[r.arm], scenarioFile: join(here, 'scenarios', `${r.sc}.json`) });
-        const line = { ...r, dir: s.dir, costUsd: s.costUsd, turnsRun: s.turnsRun, completed: s.results.every((x) => x.type !== 'isolated' || x.pass), isolated: s.results.find((x) => x.type === 'isolated')?.pass, toolCalls: s.toolCalls, changedFiles: s.changedFiles, secs: Math.round((Date.now() - t0) / 1000) };
+        // Limits, API errors, a CLI that never started: not recorded, so a resumed run retries them.
+        if (s.infra) { console.log(`infra ${r.key}: ${s.infra} (not recorded)`); guard.record(s.infra); continue; }
+        guard.record(null);
+        const dir = BENCHMARK ? archiveRun(s.dir, 'design-context', r.key, { changedFiles: s.changedFiles }) : s.dir;
+        const line = { ...r, dir, costUsd: s.costUsd, turnsRun: s.turnsRun, completed: s.results.every((x) => x.type !== 'isolated' || x.pass), isolated: s.results.find((x) => x.type === 'isolated')?.pass, toolCalls: s.toolCalls, changedFiles: s.changedFiles, secs: Math.round((Date.now() - t0) / 1000) };
         appendFileSync(resultsFile, JSON.stringify(line) + '\n');
         console.log(`done ${r.key} $${s.costUsd.toFixed(2)} ${line.secs}s changed=[${(s.changedFiles ?? []).join(' ')}]`);
       } catch (e) {
-        console.log(`error ${r.key}: ${e.message}`);
+        console.log(`error ${r.key}: ${e.message} (not recorded)`);
+        guard.record(`runner error: ${e.message}`);
       }
     }
   }
   await Promise.all(Array.from({ length: jobs }, worker));
+  if (guard.stopped) process.exitCode = 3;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

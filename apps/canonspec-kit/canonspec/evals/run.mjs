@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildArms, writeArmsFile, ARM_NAMES, SUPERPOWERS_TAG } from './benchmark/arms.mjs';
+import { infraFailure } from './lib/runs.mjs';
 import { startFakeMcp, loadFixture, applyFixturePatch } from './fake-mcp.mjs';
 
 const evalsDir = dirname(fileURLToPath(import.meta.url));
@@ -409,7 +410,7 @@ export async function runScenario(name, { model, kit, distDir, scenarioFile = sc
     const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: repoDir, encoding: 'utf8' });
     changedFiles = [...new Set([...committed.split('\n'), ...untracked.split('\n')].filter(Boolean))].sort();
   } catch { /* not a repo any more */ }
-  return summarize(name, scenario, root, turns, changedFiles, expectPlugins, scenarioFile);
+  return summarize(name, scenario, root, turns, changedFiles, expectPlugins, scenarioFile, infraFailure(turns));
 }
 
 // Plugins Claude Code ships itself show up in init as `cc-plugin-*`; they are not the arm's concern.
@@ -437,7 +438,9 @@ export function checkIsolation(init, expectPlugins) {
 }
 
 // Judges a finished run from what it left on disk: the call log and one transcript per turn.
-function summarize(name, scenario, root, turns, changedFiles = null, expectPlugins = null, scenarioFile = null) {
+// infra: why the run says nothing about the agent (lib/runs.mjs infraFailure), or null. Such a run
+// fails, and the harnesses do not record it, so a resumed batch runs it again.
+function summarize(name, scenario, root, turns, changedFiles = null, expectPlugins = null, scenarioFile = null, infra = null) {
   const log = readLog(join(root, 'mcp-calls.jsonl'));
   const results = (scenario.checks ?? []).map((check) => {
     const [pass, detail] = judge(check, { log, turns, changedFiles });
@@ -459,7 +462,8 @@ function summarize(name, scenario, root, turns, changedFiles = null, expectPlugi
   results.push(checkIsolation(init, expectPlugins ?? undefined));
   const summary = {
     scenario: name,
-    pass: results.every((r) => r.pass),
+    pass: !infra && results.every((r) => r.pass),
+    infra,
     results,
     turnsRun: turns.length,
     toolCalls: toolCalls(log).map((c) => c.tool),
@@ -527,6 +531,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   const report = (s) => {
     console.log(`\n${s.pass ? 'PASS' : 'FAIL'} ${s.scenario}  (${s.turnsRun} turn(s), $${s.costUsd.toFixed(2)}, ${s.dir})`);
+    if (s.infra) console.log(`  INFRA ${s.infra} (says nothing about the agent)`);
     for (const r of s.results) console.log(`  ${r.pass ? 'ok  ' : 'FAIL'} ${r.type}: ${r.detail}`);
     console.log(`  tools: ${s.toolCalls.join(', ') || '(none)'}`);
   };
