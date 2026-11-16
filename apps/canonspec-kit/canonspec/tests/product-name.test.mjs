@@ -46,6 +46,8 @@ const ALLOWED = {
   "apps/canonspec-kit/canonspec/tests/product-name.test.mjs": "this guard (its pattern is built from parts, so it should not match; listed for safety)",
   "apps/canonspec-kit/canonspec/evals/experiments/design-iteration/arms.mjs": "git archive of base commit eb65775, where the kit still lived at the old path",
   "apps/canonspec-kit/canonspec/evals/experiments/design-iteration/TRIAL.md": "recorded trial that names the old path of base commit eb65775",
+  "apps/canonspec-kit/canonspec/evals/benchmark/arms.mjs": "benchmark fork arm: git archive of 0914ea7, where the kit lived at the old path and built as the old plugin name",
+  "apps/canonspec-kit/canonspec/tests/eval-arms.test.mjs": "asserts the fork arm built from 0914ea7 has the old plugin name",
 };
 const repoRoot = path.resolve(kitRoot, "..", "..");
 

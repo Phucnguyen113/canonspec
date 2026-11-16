@@ -1,0 +1,83 @@
+// Plugin arms in the eval runner: several plugin dirs per session, the exact-set isolation check,
+// and the benchmark arms (fork from a commit, add-on beside pinned superpowers). No model calls.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { claudeArgs, checkIsolation, resolveKit } from '../evals/run.mjs';
+import { buildArms, buildForkArm, fetchSuperpowers, writeArmsFile } from '../evals/benchmark/arms.mjs';
+
+const base = { prompt: 'hi', model: 'haiku', mcpConfig: '/tmp/mcp.json', sessionId: 'sid' };
+const init = (sources) => ({ type: 'system', subtype: 'init', plugins: sources.map((source) => ({ name: source.split('@')[0], source })) });
+
+test('claudeArgs emits one --plugin-dir per plugin dir', () => {
+  const args = claudeArgs({ ...base, pluginDirs: ['/a/superpowers', '/b/dist'] });
+  const dirs = args.flatMap((a, i) => (a === '--plugin-dir' ? [args[i + 1]] : []));
+  assert.deepEqual(dirs, ['/a/superpowers', '/b/dist']);
+});
+
+test('isolation passes only for the exact expected plugin set', () => {
+  const expect = ['superpowers@inline', 'canonspec-kit@inline'];
+  const ok = checkIsolation(init(['superpowers@inline', 'canonspec-kit@inline', 'cc-plugin-x@builtin']), expect);
+  assert.equal(ok.type, 'isolated');
+  assert.equal(ok.pass, true, ok.detail);
+  const extra = checkIsolation(init(['superpowers@inline', 'canonspec-kit@inline', 'cc-plugin-x@builtin', 'superpowers@claude-plugins-official']), expect);
+  assert.equal(extra.pass, false);
+  assert.match(extra.detail, /superpowers@claude-plugins-official/);
+  const missing = checkIsolation(init(['canonspec-kit@inline']), expect);
+  assert.equal(missing.pass, false);
+  assert.match(missing.detail, /superpowers@inline/);
+  assert.equal(checkIsolation(undefined, expect).pass, false);
+});
+
+test('distDir is shorthand for one plugin dir named by its manifest', () => {
+  const dist = mkdtempSync(join(tmpdir(), 'cs-arms-dist-'));
+  mkdirSync(join(dist, '.claude-plugin'));
+  writeFileSync(join(dist, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'canonspec-kit' }));
+  assert.deepEqual(resolveKit({ distDir: dist }), { pluginDirs: [dist], expectPlugins: ['canonspec-kit@inline'] });
+  const kit = { pluginDirs: ['/x', '/y'], expectPlugins: ['superpowers@inline', 'canonspec-kit@inline'] };
+  assert.equal(resolveKit({ kit, distDir: dist }), kit);
+  assert.throws(() => resolveKit({}), /kit or distDir/);
+});
+
+test('writeArmsFile writes the arms as JSON', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'cs-arms-file-')), 'sub', 'arms.json');
+  const arms = { fork: { pluginDirs: ['/f/dist'], expectPlugins: ['canonspec-agent@inline'] } };
+  writeArmsFile(arms, file);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), arms);
+});
+
+test('buildArms: A and AB are not built yet, unknown arms are refused', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'cs-arms-root-'));
+  await assert.rejects(buildArms(root, { arms: ['A'] }), /not built yet/);
+  await assert.rejects(buildArms(root, { arms: ['AB'] }), /not built yet/);
+  await assert.rejects(buildArms(root, { arms: ['nope'] }), /unknown arm/);
+});
+
+test('fetchSuperpowers clones the tag shallowly and reuses the clone', async () => {
+  // A local repository stands in for upstream: no network.
+  const repo = mkdtempSync(join(tmpdir(), 'cs-arms-sp-'));
+  const g = (...args) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', ...args], { cwd: repo });
+  g('init', '-q', '-b', 'main');
+  writeFileSync(join(repo, 'v.txt'), '1');
+  g('add', '-A'); g('commit', '-q', '-m', 'one'); g('tag', 'v1');
+  writeFileSync(join(repo, 'v.txt'), '2');
+  g('commit', '-qam', 'two');
+  const cache = mkdtempSync(join(tmpdir(), 'cs-arms-cache-'));
+  const dir = await fetchSuperpowers('v1', cache, { repo: `file://${repo}` });
+  assert.equal(dir, join(cache, 'superpowers-v1'));
+  assert.equal(readFileSync(join(dir, 'v.txt'), 'utf8'), '1');
+  writeFileSync(join(dir, 'marker'), 'kept');
+  assert.equal(await fetchSuperpowers('v1', cache, { repo: `file://${repo}` }), dir);
+  assert.ok(existsSync(join(dir, 'marker')), 'reused, not cloned again');
+});
+
+test('buildForkArm builds canonspec-agent from 0914ea7', async () => {
+  const out = realpathSync(mkdtempSync(join(tmpdir(), 'cs-arms-fork-')));
+  const arm = await buildForkArm('0914ea7', out);
+  assert.deepEqual(arm, { pluginDirs: [join(out, 'dist')], expectPlugins: ['canonspec-agent@inline'] });
+  assert.equal(JSON.parse(readFileSync(join(out, 'dist', '.claude-plugin', 'plugin.json'), 'utf8')).name, 'canonspec-agent');
+  assert.ok(readFileSync(join(out, 'dist', 'skills', 'brainstorming', 'SKILL.md'), 'utf8').includes('canonspec:begin'));
+});

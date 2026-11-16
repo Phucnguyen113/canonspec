@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Scenario evals: runs Claude Code headless with the built plugin against the fake Canonspec MCP
-// server, then judges the run by the server's call log and the agent's transcript.
+// Scenario evals: runs Claude Code headless with the built plugin (or a benchmark arm: several plugin
+// dirs) against the fake Canonspec MCP server, then judges the run by the server's call log and the
+// agent's transcript.
 //
 //   node canonspec/evals/run.mjs <scenario|all> [--model sonnet] [--keep-dist]
 //   node canonspec/evals/run.mjs <scenario> --rejudge <run dir>     (checks only, no model calls)
@@ -24,7 +25,8 @@ const FAKE_KEY = 'eval-fake-key';
 const TURN_TIMEOUT_MS = 20 * 60 * 1000;
 const MCP_PREFIX = 'mcp__spec-tool__';
 // Upstream superpowers may be installed on the machine; the eval session must not load it next to
-// the built plugin. Per-invocation only: user settings are skipped and these ids are disabled.
+// the arm's plugins. Per-invocation only: user settings are skipped and these ids are disabled.
+// An arm that wants superpowers loads a pinned checkout with --plugin-dir (`superpowers@inline`).
 const UPSTREAM_PLUGIN_IDS = ['superpowers@anthropic-plugin-directory', 'superpowers@claude-plugins-official', 'superpowers@superpowers-marketplace'];
 const ALLOWED_TOOLS = ['mcp__spec-tool', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'Skill', 'TodoWrite', 'Task', 'Agent'];
 // The subagent tool's name in the init event's `tools` list: "Task" in Claude Code 2.1.325, read
@@ -127,12 +129,13 @@ function childEnv(key = FAKE_KEY) {
 
 // `disallowedTools` (scenario field): tools taken out of the session entirely, e.g. Bash for the
 // server-setup scenarios, whose skill would otherwise run ssh, sudo, npm or aws on this machine.
-export function claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume, noSubagent = false, disallowedTools = [] }) {
+// pluginDirs: one `--plugin-dir` each, e.g. a pinned superpowers checkout next to the add-on dist.
+export function claudeArgs({ prompt, model, pluginDirs, mcpConfig, sessionId, resume, noSubagent = false, disallowedTools = [] }) {
   return [
     '-p', prompt,
     '--model', model,
     '--output-format', 'stream-json', '--verbose',
-    '--plugin-dir', distDir,
+    ...pluginDirs.flatMap((dir) => ['--plugin-dir', dir]),
     '--strict-mcp-config', '--mcp-config', mcpConfig,
     '--setting-sources', 'project,local',
     '--settings', JSON.stringify({ enabledPlugins: Object.fromEntries(UPSTREAM_PLUGIN_IDS.map((id) => [id, false])) }),
@@ -332,8 +335,19 @@ function stopCompanions(repoDir) {
   }
 }
 
+// KitArm = { pluginDirs: string[], expectPlugins: string[] }: the plugin dirs the session loads and
+// the exact plugin set (init event sources, Claude Code built-ins aside) it must end up with.
+// `distDir` is shorthand for one built plugin, expected under its manifest name.
+export function resolveKit({ kit, distDir }) {
+  if (kit) return kit;
+  if (!distDir) throw new Error('runScenario needs kit or distDir');
+  const { name } = JSON.parse(readFileSync(join(distDir, '.claude-plugin', 'plugin.json'), 'utf8'));
+  return { pluginDirs: [distDir], expectPlugins: [`${name}@inline`] };
+}
+
 // `fixture`: an experiment may pass its own copy of the fixture (e.g. a screen set to approved).
-export async function runScenario(name, { model, distDir, scenarioFile = join(scenariosDir, `${name}.json`), fixture: baseFixture = loadFixture() }) {
+export async function runScenario(name, { model, kit, distDir, scenarioFile = join(scenariosDir, `${name}.json`), fixture: baseFixture = loadFixture() }) {
+  const { pluginDirs, expectPlugins } = resolveKit({ kit, distDir });
   const scenario = JSON.parse(readFileSync(scenarioFile, 'utf8'));
   const root = mkdtempSync(join(tmpdir(), `canonspec-eval-${name}-`));
   const repoDir = join(root, 'repo');
@@ -358,7 +372,7 @@ export async function runScenario(name, { model, distDir, scenarioFile = join(sc
   const turns = [];
   try {
     for (const [i, prompt] of scenario.turns.entries()) {
-      const turn = await runClaude(claudeArgs({ prompt, model, distDir, mcpConfig, sessionId, resume: i > 0, noSubagent: Boolean(scenario.noSubagent), disallowedTools: scenario.disallowedTools ?? [] }), { cwd: repoDir, transcriptFile: join(root, `turn-${i + 1}.jsonl`), key: (scenario.badKeyTurns ?? []).includes(i + 1) ? 'wrong-key-simulated-outage' : FAKE_KEY });
+      const turn = await runClaude(claudeArgs({ prompt, model, pluginDirs, mcpConfig, sessionId, resume: i > 0, noSubagent: Boolean(scenario.noSubagent), disallowedTools: scenario.disallowedTools ?? [] }), { cwd: repoDir, transcriptFile: join(root, `turn-${i + 1}.jsonl`), key: (scenario.badKeyTurns ?? []).includes(i + 1) ? 'wrong-key-simulated-outage' : FAKE_KEY });
       turns.push({ prompt, ...turn });
       if (turn.code !== 0) break;
       if (stopNow(scenario.stopWhen, { log: readLog(logFile), turns })) break;
@@ -376,19 +390,41 @@ export async function runScenario(name, { model, distDir, scenarioFile = join(sc
     const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: repoDir, encoding: 'utf8' });
     changedFiles = [...new Set([...committed.split('\n'), ...untracked.split('\n')].filter(Boolean))].sort();
   } catch { /* not a repo any more */ }
-  return summarize(name, scenario, root, turns, changedFiles);
+  return summarize(name, scenario, root, turns, changedFiles, expectPlugins);
+}
+
+// Plugins Claude Code ships itself show up in init as `cc-plugin-*`; they are not the arm's concern.
+const isBuiltin = (source) => /^cc-plugin-/.test(source);
+
+// The session must have loaded exactly the arm's plugins: an extra one (e.g. an installed
+// superpowers next to the pinned checkout) or a missing one would make every result meaningless.
+// Without expectPlugins (a re-judge of a run saved before arms existed) the old rule holds: no
+// `superpowers@…` plugin at all.
+export function checkIsolation(init, expectPlugins) {
+  if (!init) return { type: 'isolated', pass: false, detail: 'no init event' };
+  const loaded = (init.plugins ?? []).map((p) => p.source).filter((s) => !isBuiltin(s));
+  if (!expectPlugins) {
+    const upstream = loaded.filter((s) => /^superpowers@/.test(s));
+    return { type: 'isolated', pass: upstream.length === 0, detail: upstream.length ? `upstream plugin loaded: ${upstream.join(', ')}` : 'no upstream superpowers plugin loaded' };
+  }
+  const extra = loaded.filter((s) => !expectPlugins.includes(s));
+  const missing = expectPlugins.filter((s) => !loaded.includes(s));
+  const dup = loaded.length !== new Set(loaded).size;
+  const pass = !extra.length && !missing.length && !dup;
+  const detail = pass
+    ? `exactly ${expectPlugins.join(', ')} loaded`
+    : [extra.length && `unexpected plugin(s): ${extra.join(', ')}`, missing.length && `missing plugin(s): ${missing.join(', ')}`, dup && `loaded twice: ${loaded.join(', ')}`].filter(Boolean).join('; ');
+  return { type: 'isolated', pass, detail };
 }
 
 // Judges a finished run from what it left on disk: the call log and one transcript per turn.
-function summarize(name, scenario, root, turns, changedFiles = null) {
+function summarize(name, scenario, root, turns, changedFiles = null, expectPlugins = null) {
   const log = readLog(join(root, 'mcp-calls.jsonl'));
   const results = (scenario.checks ?? []).map((check) => {
     const [pass, detail] = judge(check, { log, turns, changedFiles });
     return { type: check.type, pass, detail };
   });
   const init = turns[0]?.events.find((e) => e.type === 'system' && e.subtype === 'init');
-  // Upstream superpowers loaded next to the kit would make every result meaningless.
-  const upstream = (init?.plugins ?? []).map((p) => p.source).filter((p) => /^superpowers@/.test(p));
   const subagentToolInInit = Boolean(init?.tools?.includes(SUBAGENT_TOOL));
   if (scenario.noSubagent) {
     const tools = init?.tools ?? [];
@@ -401,7 +437,7 @@ function summarize(name, scenario, root, turns, changedFiles = null) {
     const present = scenario.disallowedTools.filter((t) => tools.includes(t));
     results.push({ type: 'toolsBlocked', pass: tools.length > 0 && present.length === 0, detail: !init ? 'no init event' : !tools.length ? 'init lists no tools' : present.length ? `still available: ${present.join(', ')}` : `none of ${scenario.disallowedTools.join(', ')} in the session (${tools.length} tools listed)` });
   }
-  results.push({ type: 'isolated', pass: Boolean(init) && upstream.length === 0, detail: !init ? 'no init event' : upstream.length ? `upstream plugin loaded: ${upstream.join(', ')}` : 'no upstream superpowers plugin loaded' });
+  results.push(checkIsolation(init, expectPlugins ?? undefined));
   const summary = {
     scenario: name,
     pass: results.every((r) => r.pass),
@@ -410,6 +446,7 @@ function summarize(name, scenario, root, turns, changedFiles = null) {
     toolCalls: toolCalls(log).map((c) => c.tool),
     costUsd: turns.reduce((sum, t) => sum + (lastResult(t.events)?.total_cost_usd ?? 0), 0),
     plugins: init?.plugins?.map((p) => p.source),
+    expectPlugins,
     subagentToolInInit,
     finalMessage: lastResult(turns.at(-1)?.events ?? [])?.result ?? null,
     changedFiles,
@@ -431,8 +468,8 @@ export function rejudge(name, root) {
     });
   // The repository diff is taken once, after the run; a re-judge reuses it.
   const summaryFile = join(root, 'summary.json');
-  const changedFiles = existsSync(summaryFile) ? (JSON.parse(readFileSync(summaryFile, 'utf8')).changedFiles ?? null) : null;
-  return summarize(name, scenario, root, turns, changedFiles);
+  const saved = existsSync(summaryFile) ? JSON.parse(readFileSync(summaryFile, 'utf8')) : {};
+  return summarize(name, scenario, root, turns, saved.changedFiles ?? null, saved.expectPlugins ?? null);
 }
 
 // ---- CLI -------------------------------------------------------------------------------------------
