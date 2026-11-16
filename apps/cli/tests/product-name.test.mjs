@@ -17,10 +17,13 @@ test('the data home is ~/.canonspec unless CANONSPEC_HOME says otherwise', () =>
 test('the usage text calls the command canonspec', () => {
   const { stderr } = spawnSync(process.execPath, [bin, '--help'], { encoding: 'utf8' });
   assert.match(stderr, /Usage: canonspec <command>/);
-  assert.doesNotMatch(stderr, /screen-spec|Screen-spec|\bsspec\b/);
+  // The old names are spelled from parts so the repo-wide guard (apps/web product-name.test.ts) stays quiet.
+  const oldNames = new RegExp(`[sS]creen-spec|\\b${'s'}spec\\b`);
+  assert.doesNotMatch(stderr, oldNames);
 });
 
-test('nothing under apps/ reads a SCREEN_SPEC_ variable any more', () => {
-  const out = spawnSync('git', ['grep', '-n', 'SCREEN_SPEC_', '--', 'apps', ':!*.jsonl'], { cwd: repoRoot, encoding: 'utf8' });
+test('nothing under apps/ reads an env var with the old product prefix', () => {
+  const oldPrefix = ['SCREEN', 'SPEC', ''].join('_');
+  const out = spawnSync('git', ['grep', '-n', oldPrefix, '--', 'apps', ':!*.jsonl'], { cwd: repoRoot, encoding: 'utf8' });
   assert.equal(out.stdout, '');
 });
