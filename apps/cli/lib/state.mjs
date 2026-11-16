@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, chmodSync, linkSync, unlinkSync, realpathSync, renameSync, statSync } from 'node:fs';
+import { uptime as osUptime } from 'node:os';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -139,26 +140,41 @@ export function processIdentity(pid, { platform = process.platform, readFile = r
 
 const schemeOf = (identity) => identity.slice(0, identity.indexOf(':'));
 
-// A lock-style file: the holder's pid, then its identity when one could be read.
+// A lock-style file: the holder's pid, then its identity when one could be read, and when the
+// file was last written.
 function readHolder(file) {
   let text;
+  let mtimeMs = null;
   try {
     text = readFileSync(file, 'utf8');
+    mtimeMs = statSync(file).mtimeMs;
   } catch {
-    return null;
+    if (text === undefined) return null;
   }
   const [pidLine, identity = ''] = text.split('\n');
   const pid = Number.parseInt(pidLine, 10);
   if (!Number.isInteger(pid) || pid <= 0) return null;
-  return { pid, identity: identity.trim() || null, text };
+  return { pid, identity: identity.trim() || null, text, mtimeMs };
 }
+
+// The boot time is now minus the uptime, give or take the clock; a minute's margin keeps a lock
+// written just after boot from looking older than it.
+const BOOT_MARGIN_MS = 60_000;
 
 // Whether the process that wrote this holder record still runs. A live pid with another identity
 // is a different process that got the same pid (after a reboot, say). With no identity to
 // compare like with like (none recorded, none readable now, another scheme), a live pid is all
-// there is to go on.
-function holderAlive(holder, identity = processIdentity) {
+// there is to go on. On Windows, where an identity costs a PowerShell run, a record last written
+// before this boot is stale before any identity is read.
+function holderAlive(
+  holder,
+  identity = processIdentity,
+  { platform = process.platform, uptime = osUptime, now: clock = Date.now } = {},
+) {
   if (!holder || !pidAlive(holder.pid)) return false;
+  if (platform === 'win32' && holder.mtimeMs !== null && holder.mtimeMs < clock() - uptime() * 1000 - BOOT_MARGIN_MS) {
+    return false;
+  }
   if (!holder.identity) return true;
   const now = identity(holder.pid);
   if (now === null || schemeOf(now) !== schemeOf(holder.identity)) return true;
@@ -183,10 +199,11 @@ function unreadableLock(file) {
   }
 }
 
-/** The pid of the live process holding launcher.lock, or null when the lock is free or stale. */
-export function liveLockHolder(paths, identity = processIdentity) {
+/** The pid of the live process holding launcher.lock, or null when the lock is free or stale.
+ * `options` ({ platform, uptime, now }) are for tests. */
+export function liveLockHolder(paths, identity = processIdentity, options = {}) {
   const holder = readHolder(paths.lockFile);
-  return holderAlive(holder, identity) ? holder.pid : null;
+  return holderAlive(holder, identity, options) ? holder.pid : null;
 }
 
 /**

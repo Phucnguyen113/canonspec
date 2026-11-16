@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { homePaths } from '../lib/paths.mjs';
 import { readState, writeState } from '../lib/state.mjs';
 import { serverStatus } from '../lib/server-control.mjs';
-import { ensureServer, runBridge } from '../lib/bridge.mjs';
+import { ensureServer, runBridge, stillServing } from '../lib/bridge.mjs';
 
 // The import probe (fixtures/import-probe.mjs) needs module.registerHooks, Node 22.15 and newer.
 const noRegisterHooks = typeof nodeModule.registerHooks === 'function' ? false : `module.registerHooks needs Node 22.15+ (this is ${process.version})`;
@@ -356,4 +356,27 @@ test('importing the bridge loads neither embedded-postgres nor pg and installs n
   const probe = join(here, 'fixtures', 'import-probe.mjs');
   const report = JSON.parse(execFileSync(process.execPath, [probe, join(here, '..', 'lib', 'bridge.mjs')], { encoding: 'utf8' }));
   assert.deepEqual(report, { heavy: [], listeners: { SIGINT: 0, SIGTERM: 0, beforeExit: 0, exit: 0 } });
+});
+
+// I6: the bridge checks this before every message; on Windows an identity is a PowerShell spawn.
+test('stillServing on Windows trusts the live pid and never looks up its identity', () => {
+  const paths = tmpPaths();
+  writeState(paths, { port: 4321, pid: process.pid });
+  writeFileSync(paths.lockFile, `${process.pid}\nwin:2026-11-16T01:02:03.0000000Z\n`);
+  const server = { port: 4321, pid: process.pid };
+  const noIdentity = () => assert.fail('no identity lookup expected on Windows');
+  assert.equal(stillServing(paths, server, { platform: 'win32', identity: noIdentity }), true);
+  assert.equal(stillServing(paths, { ...server, port: 4322 }, { platform: 'win32', identity: noIdentity }), false);
+  writeState(paths, { pid: DEAD_PID });
+  writeFileSync(paths.lockFile, `${DEAD_PID}\n`);
+  assert.equal(stillServing(paths, { port: 4321, pid: DEAD_PID }, { platform: 'win32', identity: noIdentity }), false);
+});
+
+test('stillServing elsewhere still compares the identity', () => {
+  const paths = tmpPaths();
+  writeState(paths, { port: 4321, pid: process.pid });
+  writeFileSync(paths.lockFile, `${process.pid}\nps:Mon Nov 16 01:02:03 2026\n`);
+  const server = { port: 4321, pid: process.pid };
+  assert.equal(stillServing(paths, server, { platform: 'darwin', identity: () => 'ps:Mon Nov 16 01:02:03 2026' }), true);
+  assert.equal(stillServing(paths, server, { platform: 'darwin', identity: () => 'ps:Tue Nov 17 09:09:09 2026' }), false);
 });
