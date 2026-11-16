@@ -1,6 +1,6 @@
 // Child processes the launcher runs (Next, realtime, Caddy): output appended to a file under logs/,
-// a promise for their exit, and a stop that escalates from SIGTERM to SIGKILL.
-import { spawn } from 'node:child_process';
+// a promise for their exit, and a stop that escalates (SIGTERM to SIGKILL; IPC disconnect to taskkill on Windows).
+import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, closeSync, mkdirSync, openSync } from 'node:fs';
 import net from 'node:net';
 import { join } from 'node:path';
@@ -12,6 +12,34 @@ const CHILD_STOP_GRACE_MS = 10_000;
 // happens when the launcher is SIGKILLed, so no orphan keeps a port or a database connection.
 export const EXIT_WITH_LAUNCHER =
   "data:text/javascript,process.channel?.unref();process.on('disconnect',()=>process.exit(0))";
+
+/** Windows: ends `pid` and every process under it. */
+export function taskkillTree(pid) {
+  spawnSync('taskkill', ['/pid', String(pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' });
+}
+
+/** Stops `child` and resolves once `exited` does. POSIX: SIGTERM, then SIGKILL after `graceMs`.
+ * Windows has no signals (kill() is TerminateProcess): an IPC child is disconnected so it exits on
+ * its own, and whatever is still alive after `graceMs` is taken down with its whole tree. */
+export async function stopProcess(
+  child,
+  exited,
+  { graceMs = CHILD_STOP_GRACE_MS, platform = process.platform, killTree = taskkillTree } = {},
+) {
+  const win = platform === 'win32';
+  if (win) {
+    if (child.connected) child.disconnect();
+    else child.kill();
+  } else {
+    child.kill('SIGTERM');
+  }
+  const timer = setTimeout(() => (win ? killTree(child.pid) : child.kill('SIGKILL')), graceMs);
+  try {
+    await exited;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function onlyDefined(env) {
   return Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]));
@@ -27,6 +55,7 @@ export function spawnLogged(paths, name, command, args, env, { ipc = false, logF
   try {
     child = spawn(command, args, {
       env: onlyDefined(env),
+      windowsHide: true,
       stdio: ['ignore', logFd, logFd, ...(ipc ? ['ipc'] : [])],
     });
   } finally {
@@ -51,10 +80,7 @@ export function spawnLogged(paths, name, command, args, env, { ipc = false, logF
     running: () => !spawnFailed && child.exitCode === null && child.signalCode === null,
     async stop() {
       if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return;
-      child.kill('SIGTERM');
-      const timer = setTimeout(() => child.kill('SIGKILL'), CHILD_STOP_GRACE_MS);
-      await exited;
-      clearTimeout(timer);
+      await stopProcess(child, exited);
     },
   };
 }

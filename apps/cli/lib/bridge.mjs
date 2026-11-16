@@ -24,6 +24,7 @@ export function spawnLauncherProcess(paths) {
   try {
     const child = spawn(process.execPath, [BIN, '__launcher'], {
       detached: true,
+      windowsHide: true,
       stdio: ['ignore', log, log],
       env: { ...process.env, CANONSPEC_HOME: paths.home },
     });

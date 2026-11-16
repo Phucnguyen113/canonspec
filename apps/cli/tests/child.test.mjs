@@ -5,7 +5,8 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { homePaths } from '../lib/paths.mjs';
-import { spawnLogged, waitForPort } from '../lib/child.mjs';
+import { spawn } from 'node:child_process';
+import { spawnLogged, stopProcess, waitForPort } from '../lib/child.mjs';
 
 const tmpPaths = () => homePaths(mkdtempSync(join(tmpdir(), 'ss-child-')));
 const env = () => ({ PATH: process.env.PATH, HOME: process.env.HOME });
@@ -54,4 +55,32 @@ test('a command that cannot be spawned is not running, is logged, and waitForPor
   await assert.rejects(waitForPort(proc, 1), /ghost exited before listening/);
   assert.ok(Date.now() - started < 5000);
   assert.match(readFileSync(join(paths.logs, 'ghost.log'), 'utf8'), /ENOENT/);
+});
+
+const exitPromise = (child) => new Promise((resolve) => child.once('exit', (code, signal) => resolve(code ?? signal)));
+
+test('windows stop disconnects an IPC child and it exits on its own', async () => {
+  const child = spawn(process.execPath, ['-e', "process.on('disconnect',()=>process.exit(0));setInterval(()=>{},1000)"], {
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+  });
+  const exited = exitPromise(child);
+  const killed = [];
+  await stopProcess(child, exited, { graceMs: 5000, platform: 'win32', killTree: (pid) => killed.push(pid) });
+  assert.equal(await exited, 0);
+  assert.deepEqual(killed, []);
+});
+
+test('windows stop kills the tree when the child ignores disconnect', async () => {
+  const child = spawn(process.execPath, ['-e', "process.channel.ref();process.on('disconnect',()=>{});setInterval(()=>{},1000)"], {
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+  });
+  const exited = exitPromise(child);
+  const killed = [];
+  await stopProcess(child, exited, {
+    graceMs: 200,
+    platform: 'win32',
+    killTree: (pid) => { killed.push(pid); child.kill(); },
+  });
+  await exited;
+  assert.deepEqual(killed, [child.pid]);
 });
