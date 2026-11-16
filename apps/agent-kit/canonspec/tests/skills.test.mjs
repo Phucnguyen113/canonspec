@@ -508,6 +508,10 @@ test('canonspec-setup points Windows users at windows.md', () => {
     'canonspec.mjs',
     'SetEnvironmentVariable',
     'Edit environment variables for your account',
+    // A user folder with letters outside ASCII: the CLI's message, and where the skill installs instead.
+    'cannot use the folder',
+    'CANONSPEC_HOME',
+    '\\uXXXX',
   ]) {
     assert.ok(win.includes(needle), `windows.md is missing ${needle}`);
   }
