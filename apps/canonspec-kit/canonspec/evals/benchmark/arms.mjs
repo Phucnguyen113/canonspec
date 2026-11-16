@@ -15,14 +15,17 @@ import { buildDist } from '../../release/build-dist.mjs';
 const run = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
 
+const KIT_ROOT = join(here, '..', '..', '..');
+const KIT_CONFIG = JSON.parse(readFileSync(join(KIT_ROOT, 'canonspec', 'kit.config.json'), 'utf8'));
+
 export const FORK_COMMIT = '0914ea7';
-export const SUPERPOWERS_TAG = 'v7.0.2';
-export const SUPERPOWERS_REPO = 'https://github.com/obra/superpowers';
+// The superpowers the add-on is tested against: kit.config.json, the same pin the installer uses.
+export const SUPERPOWERS_TAG = KIT_CONFIG.superpowers.testedTag;
+export const SUPERPOWERS_REPO = KIT_CONFIG.superpowers.repo;
 export const ARM_NAMES = ['fork', 'A', 'AB'];
 // Where the kit lived, and the plugin name it built as, at FORK_COMMIT.
 const FORK_KIT_PATH = 'apps/agent-kit';
 const FORK_PLUGIN = 'canonspec-agent@inline';
-const KIT_ROOT = join(here, '..', '..', '..');
 
 const git = (cwd, ...args) => run('git', args, { cwd, maxBuffer: 1 << 26 }).then((r) => r.stdout.trim());
 

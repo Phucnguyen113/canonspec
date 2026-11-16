@@ -1,6 +1,10 @@
 # Scenario evals
 
-These evals check what an agent actually does with the kit. Each scenario runs Claude Code headless with the built plugin (`dist/`, plugin name from `kit.config.json`) against a fake Canonspec MCP server, then checks the server's call log and the agent's transcript.
+These evals check what an agent actually does with the kit. Each scenario runs Claude Code headless with a benchmark arm (`benchmark/arms.mjs`) against a fake Canonspec MCP server, then checks the server's call log and the agent's transcript.
+
+The kit is an add-on: its dist alone has no superpowers skills (brainstorming, writing-plans, …), so a run with the dist alone would test a setup no user has. A standalone run therefore loads **arm A** by default: the add-on dist (plugin name from `kit.config.json`) beside a pinned superpowers checkout (`kit.config.json` `superpowers.testedTag`, shallow-cloned from `superpowers.repo`). `--arm AB` adds the skill reminder hook; `--arm fork` builds the old fork (commit `0914ea7`). The arms are built under `os.tmpdir()/canonspec-eval-arms/<superpowers tag>/`, and the clone needs network access the first time.
+
+The full comparison of the arms (every scenario × fork / A / AB × models, with the experiments and the analysis) is the benchmark: see `benchmark/README.md`.
 
 They are **not** part of `pnpm --filter @canonspec/canonspec-kit test`, because they cost model tokens and need a logged-in `claude` CLI. The only test that runs in `pnpm test` is the fake server's smoke test (`canonspec/tests/fake-mcp.test.mjs`).
 
@@ -11,7 +15,7 @@ They are **not** part of `pnpm --filter @canonspec/canonspec-kit test`, because 
 | `fake-mcp.mjs` | A zero-dependency MCP server: JSON-RPC 2.0 over POST, answered as plain `application/json`, which is enough Streamable HTTP for Claude Code. It serves 23 tools copied in name and shape from `apps/web/src/lib/mcp/*.ts`, answers from `fixture.json`, and keeps writes in memory so later reads see them. It logs every request to a JSONL file. `--no-design-tool` leaves out `create_design_from_html`; `--fail-tools a,b` (scenario `failTools`) makes those tools answer `internal error`. It checks `Authorization: Bearer <key>` and returns 401 when the key is wrong. |
 | `fixture.json` | One project (`prj_shop01`, English only, `allowAgentAnchorConfirm` on) with seven screens: Cart (draft, full spec), Wishlist (draft, empty), Order history (approved), Profile (draft), Checkout (draft, spec but no design), Payment `PAY-01` (draft, an HTML design with a candidate pool and five anchors `suggested`, used by the anchor-review experiment; it stays at `screens[5]` because that experiment's fixture patches address it by index), and Sign in (draft, an HTML design whose items carry `data-spec-id` and are anchored `confirmed`; its spec says the button reads "Continue", the design still says "Sign in"). |
 | `scenarios/*.json` | For each scenario: the prompt turns, an optional `stopWhen`, and the checks. |
-| `run.mjs` | Builds `dist/`, creates a throwaway git repo under `os.tmpdir()`, starts the fake server, runs `claude -p` once per turn (later turns use `--resume <session>`), and judges the result. |
+| `run.mjs` | Builds the arm (default A), creates a throwaway git repo under `os.tmpdir()`, starts the fake server, runs `claude -p` once per turn (later turns use `--resume <session>`), and judges the result. |
 
 ## Running
 
@@ -19,7 +23,9 @@ They are **not** part of `pnpm --filter @canonspec/canonspec-kit test`, because 
 cd apps/canonspec-kit
 node canonspec/evals/run.mjs all                    # every scenario, model sonnet
 node canonspec/evals/run.mjs 4-draft-drift-option-1 # one scenario
-node canonspec/evals/run.mjs 3-approved-drift --keep-dist   # skip the rebuild (for parallel runs)
+node canonspec/evals/run.mjs 3-approved-drift --keep-dist   # reuse the built arm (for parallel runs)
+node canonspec/evals/run.mjs 3-approved-drift --arm fork     # the fork baseline (0914ea7) instead of arm A
+node canonspec/evals/run.mjs L1-long-plan                    # benchmark scenarios (benchmark/scenarios) by name too
 node canonspec/evals/run.mjs 5-server-down --rejudge <run dir>  # re-run only the checks on a saved run
 ```
 
@@ -29,14 +35,14 @@ Each run keeps its directory, which is printed with the result: `repo/`, `mcp-ca
 
 Everything is set per invocation. No user-level config (`~/.claude*`) is changed.
 
-- `--plugin-dir dist` loads the built plugin as `canonspec-kit@inline`.
+- One `--plugin-dir` per plugin of the arm: arm A loads the superpowers checkout as `superpowers@inline` and the add-on as `canonspec-kit@inline`; the fork arm loads the fork's own plugin alone (its old name, see `benchmark/arms.mjs`).
 - `--setting-sources project,local` skips user settings, so user hooks, user plugins and user skills stay out. `--settings` also disables the upstream `superpowers@…` plugin ids explicitly. The throwaway repo has no project or local settings.
 - `--strict-mcp-config --mcp-config <file>` makes the fake server the only MCP server. The file is what the installer writes for Claude (`spec-tool`, `Authorization: Bearer ${SPEC_TOOL_KEY:-}`). `SPEC_TOOL_KEY` is set only in the child's environment, and the fake checks it, so the run also confirms that the CLI expands `${VAR:-}` in headers.
 - The child runs without the parent session's `CLAUDE*` variables.
 - `--permission-mode acceptEdits` with `--allowedTools mcp__spec-tool,Read,Write,Edit,Glob,Grep,Bash,Skill,TodoWrite`. `AskUserQuestion` is disallowed, so questions come back as text. `Bash(open:*)` is disallowed too, because one 7b run opened the mockup in a browser on the host.
 - A scenario's `disallowedTools` takes those tools out of the session entirely (removed from `--allowedTools`, added to `--disallowedTools`). Scenarios 13–16 remove `Bash`, `Monitor`, `PowerShell`, `Task`, `Agent` and `Workflow`: their skills would otherwise run `ssh`, `sudo`, `npm install`, `curl … | sh` or `aws` on the machine running the evals. Each such run adds a `toolsBlocked` result, which fails unless the init event lists none of them.
 
-Every summary has an `isolated` check, which fails the scenario if the init event lists any `superpowers@…` plugin.
+Every summary has an `isolated` check: the init event must list exactly the arm's plugins (Claude Code's built-in `cc-plugin-*` aside), so an installed superpowers next to the pinned checkout, or a missing plugin, fails the scenario. A `--rejudge` of a run saved before arms existed falls back to the old rule (no `superpowers@…` plugin at all). `--rejudge` finds the scenario through the run's `summary.json`, else by name in `scenarios/` or `benchmark/scenarios/`.
 
 Checked from the saved `turn-1.jsonl` init events of all 8 runs:
 - Plugins: only `canonspec-kit@inline` plus Claude Code's built-in `cc-plugin-*` plugins.

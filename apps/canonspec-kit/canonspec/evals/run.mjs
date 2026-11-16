@@ -1,25 +1,28 @@
 #!/usr/bin/env node
-// Scenario evals: runs Claude Code headless with the built plugin (or a benchmark arm: several plugin
-// dirs) against the fake Canonspec MCP server, then judges the run by the server's call log and the
-// agent's transcript.
+// Scenario evals: runs Claude Code headless with a benchmark arm (one or more plugin dirs) against the
+// fake Canonspec MCP server, then judges the run by the server's call log and the agent's transcript.
 //
-//   node canonspec/evals/run.mjs <scenario|all> [--model sonnet] [--keep-dist]
+//   node canonspec/evals/run.mjs <scenario|all> [--model sonnet] [--arm A|AB|fork] [--superpowers-tag v7.0.2] [--keep-dist]
 //   node canonspec/evals/run.mjs <scenario> --rejudge <run dir>     (checks only, no model calls)
+//
+// The default arm is A: the add-on dist beside the pinned superpowers checkout (kit.config.json
+// superpowers.testedTag), which is what a user installs. The dist alone has no superpowers skills.
+// <scenario> is a name from scenarios/ or benchmark/scenarios/ (`all` = scenarios/ only).
 //
 // Not part of `pnpm test`: it costs model tokens and needs a logged-in `claude` CLI.
 import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildDist } from '../release/build-dist.mjs';
+import { buildArms, writeArmsFile, ARM_NAMES, SUPERPOWERS_TAG } from './benchmark/arms.mjs';
 import { startFakeMcp, loadFixture, applyFixturePatch } from './fake-mcp.mjs';
 
 const evalsDir = dirname(fileURLToPath(import.meta.url));
-const kitRoot = join(evalsDir, '..', '..');
 const scenariosDir = join(evalsDir, 'scenarios');
+const benchmarkScenariosDir = join(evalsDir, 'benchmark', 'scenarios');
 const KEY_ENV = 'SPEC_TOOL_KEY';
 const FAKE_KEY = 'eval-fake-key';
 const TURN_TIMEOUT_MS = 20 * 60 * 1000;
@@ -352,8 +355,17 @@ export function resolveKit({ kit, distDir }) {
   return { pluginDirs: [distDir], expectPlugins: [`${name}@inline`] };
 }
 
+// The file of a scenario by name: scenarios/ first, then benchmark/scenarios/.
+export function scenarioPath(name) {
+  for (const dir of [scenariosDir, benchmarkScenariosDir]) {
+    const file = join(dir, `${name}.json`);
+    if (existsSync(file)) return file;
+  }
+  throw new Error(`unknown scenario ${name} (looked in scenarios/ and benchmark/scenarios/)`);
+}
+
 // `fixture`: an experiment may pass its own copy of the fixture (e.g. a screen set to approved).
-export async function runScenario(name, { model, kit, distDir, scenarioFile = join(scenariosDir, `${name}.json`), fixture: baseFixture = loadFixture() }) {
+export async function runScenario(name, { model, kit, distDir, scenarioFile = scenarioPath(name), fixture: baseFixture = loadFixture() }) {
   const { pluginDirs, expectPlugins } = resolveKit({ kit, distDir });
   const scenario = JSON.parse(readFileSync(scenarioFile, 'utf8'));
   const root = mkdtempSync(join(tmpdir(), `canonspec-eval-${name}-`));
@@ -397,7 +409,7 @@ export async function runScenario(name, { model, kit, distDir, scenarioFile = jo
     const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: repoDir, encoding: 'utf8' });
     changedFiles = [...new Set([...committed.split('\n'), ...untracked.split('\n')].filter(Boolean))].sort();
   } catch { /* not a repo any more */ }
-  return summarize(name, scenario, root, turns, changedFiles, expectPlugins);
+  return summarize(name, scenario, root, turns, changedFiles, expectPlugins, scenarioFile);
 }
 
 // Plugins Claude Code ships itself show up in init as `cc-plugin-*`; they are not the arm's concern.
@@ -425,7 +437,7 @@ export function checkIsolation(init, expectPlugins) {
 }
 
 // Judges a finished run from what it left on disk: the call log and one transcript per turn.
-function summarize(name, scenario, root, turns, changedFiles = null, expectPlugins = null) {
+function summarize(name, scenario, root, turns, changedFiles = null, expectPlugins = null, scenarioFile = null) {
   const log = readLog(join(root, 'mcp-calls.jsonl'));
   const results = (scenario.checks ?? []).map((check) => {
     const [pass, detail] = judge(check, { log, turns, changedFiles });
@@ -457,14 +469,21 @@ function summarize(name, scenario, root, turns, changedFiles = null, expectPlugi
     subagentToolInInit,
     finalMessage: lastResult(turns.at(-1)?.events ?? [])?.result ?? null,
     changedFiles,
+    scenarioFile,
     dir: root,
   };
   writeFileSync(join(root, 'summary.json'), JSON.stringify(summary, null, 2));
   return summary;
 }
 
-export function rejudge(name, root) {
-  const scenario = JSON.parse(readFileSync(join(scenariosDir, `${name}.json`), 'utf8'));
+// scenarioFile: the scenario the run used. Default: the one saved in the run's summary.json, else the
+// scenario of that name in scenarios/ or benchmark/scenarios/.
+export function rejudge(name, root, { scenarioFile } = {}) {
+  // The repository diff is taken once, after the run; a re-judge reuses it.
+  const summaryFile = join(root, 'summary.json');
+  const saved = existsSync(summaryFile) ? JSON.parse(readFileSync(summaryFile, 'utf8')) : {};
+  const file = scenarioFile ?? (saved.scenarioFile && existsSync(saved.scenarioFile) ? saved.scenarioFile : scenarioPath(name));
+  const scenario = JSON.parse(readFileSync(file, 'utf8'));
   const turns = readdirSync(root)
     .filter((f) => /^turn-\d+\.jsonl$/.test(f))
     .sort((a, b) => parseInt(a.slice(5), 10) - parseInt(b.slice(5), 10))
@@ -473,21 +492,37 @@ export function rejudge(name, root) {
       const result = lastResult(events);
       return { events, code: result ? 0 : 1 };
     });
-  // The repository diff is taken once, after the run; a re-judge reuses it.
-  const summaryFile = join(root, 'summary.json');
-  const saved = existsSync(summaryFile) ? JSON.parse(readFileSync(summaryFile, 'utf8')) : {};
-  return summarize(name, scenario, root, turns, saved.changedFiles ?? null, saved.expectPlugins ?? null);
+  return summarize(name, scenario, root, turns, saved.changedFiles ?? null, saved.expectPlugins ?? null, file);
+}
+
+// The arm a standalone run loads, built under os.tmpdir() (one directory per superpowers tag) and
+// reused with --keep-dist.
+async function standaloneKit(arm, superpowersTag, keep) {
+  const root = join(tmpdir(), 'canonspec-eval-arms', superpowersTag);
+  const armsFile = join(root, 'arms.json');
+  if (keep && existsSync(armsFile)) {
+    const saved = JSON.parse(readFileSync(armsFile, 'utf8'));
+    if (saved[arm]?.pluginDirs.every((d) => existsSync(d))) return saved[arm];
+  }
+  const built = await buildArms(root, { arms: [arm], superpowersTag });
+  const saved = existsSync(armsFile) ? JSON.parse(readFileSync(armsFile, 'utf8')) : {};
+  writeArmsFile({ ...saved, ...built }, armsFile);
+  return built[arm];
 }
 
 // ---- CLI -------------------------------------------------------------------------------------------
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const args = process.argv.slice(2);
-  const target = args.find((a) => !a.startsWith('--'));
+  const VALUE_OPTS = ['--model', '--arm', '--superpowers-tag', '--rejudge'];
+  const target = args.find((a, i) => !a.startsWith('--') && !VALUE_OPTS.includes(args[i - 1]));
   const model = args.includes('--model') ? args[args.indexOf('--model') + 1] : 'sonnet';
+  const opt = (n, d) => (args.includes(n) ? args[args.indexOf(n) + 1] : d);
   const all = readdirSync(scenariosDir).filter((f) => f.endsWith('.json')).map((f) => basename(f, '.json')).sort();
-  if (!target || (target !== 'all' && !all.includes(target))) {
-    console.error(`usage: run.mjs <scenario|all> [--model sonnet] [--keep-dist] | run.mjs <scenario> --rejudge <dir>\nscenarios: ${all.join(', ')}`);
+  const bench = readdirSync(benchmarkScenariosDir).filter((f) => f.endsWith('.json')).map((f) => basename(f, '.json')).sort();
+  const arm = opt('--arm', 'A');
+  if (!target || (target !== 'all' && !all.includes(target) && !bench.includes(target)) || !ARM_NAMES.includes(arm)) {
+    console.error(`usage: run.mjs <scenario|all> [--model sonnet] [--arm ${ARM_NAMES.join('|')}] [--superpowers-tag ${SUPERPOWERS_TAG}] [--keep-dist] | run.mjs <scenario> --rejudge <dir>\nscenarios: ${all.join(', ')}\nbenchmark scenarios: ${bench.join(', ')}`);
     process.exit(2);
   }
   const report = (s) => {
@@ -501,16 +536,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     report(s);
     process.exit(s.pass ? 0 : 1);
   }
-  const distDir = join(kitRoot, 'dist');
-  if (!args.includes('--keep-dist')) {
-    rmSync(distDir, { recursive: true, force: true });
-    // Local build: the provisional distRepo is fine here, only releases refuse it.
-    const config = JSON.parse(readFileSync(join(kitRoot, 'canonspec', 'kit.config.json'), 'utf8'));
-    await buildDist(kitRoot, distDir, config, { allowPlaceholder: true });
-  }
+  const kit = await standaloneKit(arm, opt('--superpowers-tag', SUPERPOWERS_TAG), args.includes('--keep-dist'));
+  console.log(`arm ${arm}: ${kit.pluginDirs.join(' + ')}`);
   let failed = 0;
   for (const name of target === 'all' ? all : [target]) {
-    const s = await runScenario(name, { model, distDir });
+    const s = await runScenario(name, { model, kit });
     if (!s.pass) failed += 1;
     report(s);
   }

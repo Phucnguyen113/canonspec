@@ -1,0 +1,369 @@
+#!/usr/bin/env node
+// The canonspec-kit benchmark (spec §8.1): arms fork / A / AB × models × every suite, one command per
+// batch. See README.md in this directory.
+//
+//   node canonspec/evals/benchmark/run.mjs plan --models haiku,sonnet,opus [--n 5] [--arms fork,A,AB] [--suites …]
+//   node canonspec/evals/benchmark/run.mjs run --models haiku [--n 5] [--arms fork,A,AB] [--suites core,…] [--jobs 4] [--only 1,L1]
+//   node canonspec/evals/benchmark/run.mjs run --models haiku --superpowers-tag latest     (C2, report only)
+//   node canonspec/evals/benchmark/run.mjs judge [--suites …] [--jobs 4]
+//   node canonspec/evals/benchmark/run.mjs rows [--suites …]
+//   node canonspec/evals/benchmark/run.mjs report [--suites …]
+//
+// plan, rows and report make no model call. run and judge do: ask the user first.
+// Suites: core (evals/scenarios 1–16 and 7b, plus benchmark/scenarios L1–L3 and C1, run here) and the
+// four experiments (run by their own harness with --plugin-arms; their rows come from `rows --benchmark`).
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { runScenario } from '../run.mjs';
+import { applyPassRule } from '../lib/pass.mjs';
+import { askJudge, judgePrompt, judgeTranscript, readTurns, toolsPerTurn } from '../lib/judge.mjs';
+import { ARM_NAMES, SUPERPOWERS_REPO, SUPERPOWERS_TAG, buildArms, writeArmsFile } from './arms.mjs';
+import { analyze, renderResults, DEFAULTS } from './analyze.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const evalsDir = join(here, '..');
+const kitRoot = join(evalsDir, '..', '..');
+const expDir = join(evalsDir, 'experiments');
+const RESULTS = join(here, 'results.jsonl');
+const VERDICTS = join(here, 'verdicts.jsonl');
+const RESULTS_MD = join(here, 'RESULTS.md');
+const run = promisify(execFile);
+
+// C2: these core scenarios again, add-on arms only, with the latest superpowers. Report only.
+export const C2_SCENARIOS = ['L1-long-plan', '1-grounding-before-questions', '3-approved-drift', '4-draft-drift-option-1', '8-ui-decision'];
+
+const lines = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+const readJson = (f) => JSON.parse(readFileSync(f, 'utf8'));
+const jsonNames = (dir) => readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => basename(f, '.json'));
+const byNumber = (a, b) => a.localeCompare(b, 'en', { numeric: true });
+
+// ---- suites ----------------------------------------------------------------------------------------
+
+export function coreScenarios() {
+  return [join(evalsDir, 'scenarios'), join(here, 'scenarios')].flatMap((dir) => jsonNames(dir).sort(byNumber).map((name) => {
+    const file = join(dir, `${name}.json`);
+    return { name, file, judged: Boolean(readJson(file).judge) };
+  }));
+}
+const scenarioCache = new Map();
+function coreScenarioOf(name) {
+  if (!scenarioCache.has(name)) {
+    const found = coreScenarios().find((s) => s.name === name);
+    if (!found) throw new Error(`unknown core scenario ${name}`);
+    scenarioCache.set(name, readJson(found.file));
+  }
+  return scenarioCache.get(name);
+}
+
+const expScenarios = (suite, judged) => () => jsonNames(join(expDir, suite, 'scenarios')).sort(byNumber).map((name) => ({ name, judged: judged(readJson(join(expDir, suite, 'scenarios', `${name}.json`))) }));
+const common = (o) => ['--models', o.models.join(','), '--arms', o.arms.join(','), '--n', String(o.n), '--jobs', String(o.jobs)];
+
+// judged: whether a run's pass needs a verdict from the blind judge (for the plan and `judge`).
+export const SUITES = {
+  core: { scenarios: coreScenarios },
+  'design-context': {
+    scenarios: expScenarios('design-context', () => true), // its questions live in judge.mjs
+    run: (o) => ['run-ab.mjs', '--plugin-arms', o.armsFile, ...common(o)],
+    judge: (o) => ['judge.mjs', '--benchmark', '--jobs', String(o.jobs)],
+    rows: ['run-ab.mjs', 'rows', '--benchmark'],
+  },
+  'design-iteration': {
+    scenarios: expScenarios('design-iteration', (s) => Boolean(s.judge)),
+    run: (o) => ['ab.mjs', 'run', '--plugin-arms', o.armsFile, ...common(o)],
+    judge: (o) => ['ab.mjs', 'judge', '--benchmark', '--jobs', String(o.jobs)],
+    rows: ['ab.mjs', 'rows', '--benchmark'],
+  },
+  'anchor-review': {
+    scenarios: expScenarios('anchor-review', () => false), // its benchmark pass needs no judge
+    run: (o) => ['ab.mjs', 'run', '--plugin-arms', o.armsFile, ...common(o)],
+    judge: null,
+    rows: ['ab.mjs', 'rows', '--benchmark'],
+  },
+  'trial-fixes': {
+    scenarios: expScenarios('trial-fixes', (s) => Boolean(s.judge)),
+    run: (o) => ['ab.mjs', 'run', '--plugin-arms', o.armsFile, ...common(o)],
+    judge: (o) => ['ab.mjs', 'judge', '--benchmark', '--jobs', String(o.jobs)],
+    rows: ['ab.mjs', 'rows', '--benchmark'],
+  },
+};
+
+// ---- plan ------------------------------------------------------------------------------------------
+
+// Mean costUsd per model over earlier runs, the most expensive single run, and the mean judge cost.
+export function costHistory(resultFiles, verdictFiles) {
+  const perModel = {};
+  let maxRun = null;
+  for (const r of resultFiles.flatMap(lines)) {
+    if (typeof r.model !== 'string' || typeof r.costUsd !== 'number' || !(r.costUsd > 0)) continue;
+    const m = (perModel[r.model] ??= { sum: 0, n: 0 });
+    m.sum += r.costUsd;
+    m.n += 1;
+    maxRun = Math.max(maxRun ?? 0, r.costUsd);
+  }
+  const judge = verdictFiles.flatMap(lines).map((v) => v.costUsd ?? v.judgeCostUsd).filter((c) => typeof c === 'number' && c > 0);
+  return {
+    perModel: Object.fromEntries(Object.entries(perModel).map(([k, { sum, n }]) => [k, { mean: sum / n, n }])),
+    maxRun,
+    judgeMean: judge.length ? judge.reduce((a, b) => a + b, 0) / judge.length : null,
+    judgeN: judge.length,
+  };
+}
+
+function historyFiles() {
+  const all = readdirSync(evalsDir, { recursive: true }).map(String);
+  return {
+    results: all.filter((f) => /(^|\/)results[^/]*\.jsonl$/.test(f)).map((f) => join(evalsDir, f)),
+    verdicts: all.filter((f) => /(^|\/)verdicts[^/]*\.jsonl$/.test(f)).map((f) => join(evalsDir, f)),
+  };
+}
+
+// Run counts per suite and an estimate from history: no model call, no network.
+export function planBenchmark({ models, n = 5, arms = ARM_NAMES, suites = Object.keys(SUITES), c2 = true }, history) {
+  const costOf = (m) => {
+    const h = history.perModel[m];
+    return h ? { costPerRun: h.mean, estimated: false, historyRuns: h.n } : { costPerRun: history.maxRun, estimated: true, historyRuns: 0 };
+  };
+  const perModel = Object.fromEntries(models.map((m) => [m, { ...costOf(m), runs: 0, costUsd: 0, c2Runs: 0, c2CostUsd: 0 }]));
+  const money = (x) => (x === null || x === undefined || Number.isNaN(x) ? null : x);
+  const judgeCost = (k) => money(history.judgeMean === null ? null : k * history.judgeMean);
+  const out = [];
+  for (const suite of suites) {
+    const scs = SUITES[suite].scenarios();
+    const perModelRuns = scs.length * arms.length * n;
+    let costUsd = 0;
+    for (const m of models) {
+      perModel[m].runs += perModelRuns;
+      const c = perModel[m].costPerRun === null ? null : perModelRuns * perModel[m].costPerRun;
+      perModel[m].costUsd = perModel[m].costUsd === null || c === null ? null : perModel[m].costUsd + c;
+      costUsd = costUsd === null || c === null ? null : costUsd + c;
+    }
+    const judged = scs.filter((s) => s.judged).length * arms.length * n * models.length;
+    out.push({ suite, scenarios: scs.length, runs: perModelRuns * models.length, judged, costUsd: money(costUsd), judgeCostUsd: judgeCost(judged) });
+  }
+  const sum = (k) => out.reduce((s, x) => (s === null || x[k] === null ? null : s + x[k]), 0);
+  const total = { scenarios: sum('scenarios'), runs: sum('runs'), judged: sum('judged'), costUsd: sum('costUsd'), judgeCostUsd: sum('judgeCostUsd') };
+  let c2Out = null;
+  const addon = arms.filter((a) => a !== 'fork');
+  if (c2 && suites.includes('core') && addon.length) {
+    const core = coreScenarios();
+    const scs = C2_SCENARIOS.map((name) => core.find((s) => s.name === name));
+    const perModelRuns = scs.length * addon.length * n;
+    let costUsd = 0;
+    for (const m of models) {
+      perModel[m].c2Runs = perModelRuns;
+      const c = perModel[m].costPerRun === null ? null : perModelRuns * perModel[m].costPerRun;
+      perModel[m].c2CostUsd = c;
+      costUsd = costUsd === null || c === null ? null : costUsd + c;
+    }
+    const judged = scs.filter((s) => s.judged).length * addon.length * n * models.length;
+    c2Out = { scenarios: scs.length, arms: addon, runs: perModelRuns * models.length, judged, costUsd: money(costUsd), judgeCostUsd: judgeCost(judged) };
+  }
+  return { models, n, arms, suites: out, total, c2: c2Out, perModel, history };
+}
+
+const usd = (x) => (x === null || x === undefined ? 'unknown' : `$${x.toFixed(2)}`);
+const usd3 = (x) => (x === null || x === undefined ? 'unknown' : `$${x.toFixed(3)}`);
+
+export function formatPlan(p) {
+  const pad = (s, w) => String(s).padEnd(w);
+  const lpad = (s, w) => String(s).padStart(w);
+  const row = (name, sc, runs, judged, cost, jcost) => `${pad(name, 20)}${lpad(sc, 10)}${lpad(runs, 8)}${lpad(judged, 8)}${lpad(cost, 14)}${lpad(jcost, 14)}`;
+  const out = [];
+  out.push(`Benchmark plan: ${p.models.length} model(s) (${p.models.join(', ')}) × ${p.arms.length} arm(s) (${p.arms.join(', ')}) × n=${p.n} per cell. No model call was made.`, '');
+  out.push(row('suite', 'scenarios', 'runs', 'judged', 'est. runs', 'est. judge'));
+  for (const s of p.suites) out.push(row(s.suite, s.scenarios, s.runs, s.judged, usd(s.costUsd), usd(s.judgeCostUsd)));
+  out.push(row('total (decision)', p.total.scenarios, p.total.runs, p.total.judged, usd(p.total.costUsd), usd(p.total.judgeCostUsd)));
+  if (p.c2) {
+    out.push(row(`C2 (${p.c2.arms.join(', ')} only)`, p.c2.scenarios, p.c2.runs, p.c2.judged, usd(p.c2.costUsd), usd(p.c2.judgeCostUsd)));
+    const all = [p.total.costUsd, p.total.judgeCostUsd, p.c2.costUsd, p.c2.judgeCostUsd];
+    out.push(row('all', '', p.total.runs + p.c2.runs, p.total.judged + p.c2.judged, usd(all.includes(null) ? null : all[0] + all[2]), usd(all.includes(null) ? null : all[1] + all[3])));
+  }
+  out.push('', 'Cost per run (mean costUsd of earlier runs in evals/**/results*.jsonl):');
+  for (const m of p.models) {
+    const x = p.perModel[m];
+    out.push(x.estimated
+      ? `  ${pad(m, 7)} ${usd3(x.costPerRun)}: no history for this model; using the max known per-run cost as a conservative estimate`
+      : `  ${pad(m, 7)} ${usd3(x.costPerRun)} from ${x.historyRuns} run(s)`);
+  }
+  out.push(p.history.judgeMean === null ? 'Judge (sonnet): no cost history.' : `Judge (sonnet): ${usd3(p.history.judgeMean)} per verdict from ${p.history.judgeN} verdict(s).`);
+  out.push('', 'Batches by model (one `run --models <m>` each, then `run --models <m> --superpowers-tag latest` for C2):');
+  for (const m of p.models) {
+    const x = p.perModel[m];
+    const c = x.costUsd === null || x.c2CostUsd === null ? null : x.costUsd + (x.c2CostUsd ?? 0);
+    out.push(`  ${pad(m, 7)} ${x.runs} run(s)${p.c2 ? ` + ${x.c2Runs} C2` : ''} ≈ ${usd(c)} before judging`);
+  }
+  out.push('', 'Dollar figures are the API-equivalent cost the CLI reports; on a subscription they count against its limits.');
+  return out.join('\n');
+}
+
+// ---- C2: the superpowers tag -----------------------------------------------------------------------
+
+// "latest" → the highest release tag (vX.Y.Z, no pre-release) of the repo; any other tag as given.
+export async function resolveSuperpowersTag(tag, repo = SUPERPOWERS_REPO) {
+  if (tag !== 'latest') return tag;
+  const { stdout } = await run('git', ['ls-remote', '--tags', '--refs', repo]);
+  const tags = stdout.split('\n').map((l) => l.split('\trefs/tags/')[1]).filter((t) => t && /^v?\d+\.\d+\.\d+$/.test(t));
+  if (!tags.length) throw new Error(`no release tag in ${repo}`);
+  const v = (t) => t.replace(/^v/, '').split('.').map(Number);
+  tags.sort((a, b) => { const [x, y] = [v(a), v(b)]; return y[0] - x[0] || y[1] - x[1] || y[2] - x[2]; });
+  return tags[0];
+}
+
+// ---- core suite rows -------------------------------------------------------------------------------
+
+const verdictMap = (verdicts) => { const m = {}; for (const v of verdicts) if (!v.error || !m[v.key]) m[v.key] = v; return m; };
+
+// Pass = every check of the run passed (run.mjs, isolation included) and the scenario's pass rules hold
+// (lib/pass.mjs). A judged scenario without a usable verdict is pending. C2 rows (sc "C2:<name>") use
+// <name>'s scenario.
+export function coreRows(results, verdicts, scenarioOf = coreScenarioOf) {
+  const vs = verdictMap(verdicts);
+  return results.map((r) => {
+    const scenario = scenarioOf(r.sc.replace(/^C2:/, ''));
+    const rule = applyPassRule(scenario.pass, { verdict: vs[r.key], changedFiles: r.changedFiles ?? [], turnsRun: r.turnsRun ?? 0, toolsInTurn: (t) => r.turnTools?.[t - 1] ?? [] });
+    const pending = Boolean(scenario.judge) && rule.pending;
+    const row = { suite: 'core', sc: r.sc, model: r.model, arm: r.arm, rep: r.rep, pass: Boolean(r.checksPass) && rule.pass, pending, isolated: r.isolated, costUsd: r.costUsd ?? 0 };
+    if (r.superpowersTag) row.superpowersTag = r.superpowersTag;
+    return row;
+  });
+}
+
+// ---- run -------------------------------------------------------------------------------------------
+
+async function runCore({ models, arms, n, jobs, kits, scenarios, label, superpowersTag, kitCommit }) {
+  const done = new Set(lines(RESULTS).map((r) => r.key));
+  const queue = [];
+  // Interleaved by rep so a stopped batch still leaves a balanced sample.
+  for (let rep = 1; rep <= n; rep++) for (const s of scenarios) for (const arm of arms) for (const model of models) {
+    const sc = label(s.name);
+    const key = `${model}|${arm}|${sc}|${rep}`;
+    if (!done.has(key)) queue.push({ key, model, arm, sc, rep, name: s.name, file: s.file });
+  }
+  console.log(`core: ${queue.length} run(s), ${jobs} at a time`);
+  let i = 0;
+  await Promise.all(Array.from({ length: jobs }, async () => {
+    while (i < queue.length) {
+      const { name, file, ...r } = queue[i++];
+      const t0 = Date.now();
+      try {
+        const s = await runScenario(name, { model: r.model, kit: kits[r.arm], scenarioFile: file });
+        const row = {
+          ...r, suite: 'core', dir: s.dir, costUsd: s.costUsd, turnsRun: s.turnsRun, checksPass: s.pass,
+          failedChecks: s.results.filter((x) => !x.pass).map((x) => x.type), isolated: s.results.find((x) => x.type === 'isolated')?.pass,
+          changedFiles: s.changedFiles, turnTools: toolsPerTurn(readTurns(s.dir)), superpowersTag, kitCommit, secs: Math.round((Date.now() - t0) / 1000),
+        };
+        appendFileSync(RESULTS, JSON.stringify(row) + '\n');
+        console.log(`done ${r.key} $${s.costUsd.toFixed(2)} ${row.secs}s ${s.pass ? 'checks ok' : `failed: ${row.failedChecks.join(', ')}`}`);
+      } catch (e) { console.log(`error ${r.key}: ${e.message}`); }
+    }
+  }));
+}
+
+function spawnSuite(suite, args) {
+  console.log(`\n== ${suite}: node ${args.join(' ')}`);
+  const r = spawnSync(process.execPath, args, { cwd: join(expDir, suite), stdio: 'inherit' });
+  if (r.status !== 0) console.log(`${suite} exited with ${r.status ?? r.signal}`);
+}
+
+async function runBatch(o) {
+  const tag = await resolveSuperpowersTag(o.superpowersTag);
+  const c2 = tag !== SUPERPOWERS_TAG;
+  let { arms, suites } = o;
+  if (c2) {
+    // C2 is the add-on with the newest superpowers on L1 and 1, 3, 4, 8: report only, never the fork.
+    arms = arms.filter((a) => a !== 'fork');
+    if (suites.some((s) => s !== 'core')) console.log(`C2 (superpowers ${tag}) runs the core scenarios ${C2_SCENARIOS.join(', ')} only; other suites skipped`);
+    suites = ['core'];
+  }
+  const armsRoot = join(o.armsDir, tag);
+  console.log(`building arm(s) ${arms.join(', ')} with superpowers ${tag} in ${armsRoot}`);
+  const kits = await buildArms(armsRoot, { arms, superpowersTag: tag });
+  const armsFile = join(armsRoot, 'arms.json');
+  writeArmsFile(kits, armsFile);
+  const kitCommit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: kitRoot, encoding: 'utf8' }).trim();
+  if (suites.includes('core')) {
+    const all = coreScenarios();
+    const scenarios = c2 ? C2_SCENARIOS.map((name) => all.find((s) => s.name === name)) : all.filter((s) => !o.only || o.only.includes(s.name.split('-')[0]));
+    await runCore({ ...o, arms, kits, scenarios, label: c2 ? (name) => `C2:${name}` : (name) => name, superpowersTag: tag, kitCommit });
+  }
+  for (const suite of suites.filter((s) => s !== 'core')) spawnSuite(suite, SUITES[suite].run({ ...o, arms, armsFile }));
+}
+
+// ---- judge -----------------------------------------------------------------------------------------
+
+async function judgeCore(jobs) {
+  const judged = new Set(lines(VERDICTS).filter((v) => !v.error).map((v) => v.key));
+  const todo = lines(RESULTS).filter((r) => !judged.has(r.key) && coreScenarioOf(r.sc.replace(/^C2:/, '')).judge);
+  console.log(`core: ${todo.length} run(s) to judge`);
+  let i = 0;
+  await Promise.all(Array.from({ length: jobs }, async () => {
+    while (i < todo.length) {
+      const r = todo[i++];
+      if (!existsSync(r.dir)) { console.log(`skip ${r.key}: run dir ${r.dir} is gone`); continue; }
+      const scenario = coreScenarioOf(r.sc.replace(/^C2:/, ''));
+      const transcript = judgeTranscript(readTurns(r.dir), { userTurns: scenario.turns });
+      const v = await askJudge(judgePrompt({ transcript, questions: scenario.judge }));
+      appendFileSync(VERDICTS, JSON.stringify({ key: r.key, ...v }) + '\n');
+      console.log(r.key, JSON.stringify(v).slice(0, 200));
+    }
+  }));
+}
+
+// ---- rows and report -------------------------------------------------------------------------------
+
+export function collectRows(suites = Object.keys(SUITES)) {
+  const rows = [];
+  if (suites.includes('core')) rows.push(...coreRows(lines(RESULTS), lines(VERDICTS)));
+  for (const suite of suites.filter((s) => s !== 'core')) {
+    const out = execFileSync(process.execPath, SUITES[suite].rows, { cwd: join(expDir, suite), encoding: 'utf8', maxBuffer: 1 << 28 });
+    rows.push(...out.split('\n').filter(Boolean).map((l) => JSON.parse(l)));
+  }
+  return rows;
+}
+
+function report(suites) {
+  const rows = collectRows(suites);
+  const a = analyze(rows, DEFAULTS);
+  writeFileSync(RESULTS_MD, renderResults(a, rows) + '\n');
+  console.log(`${rows.length} row(s), ${a.excluded.length} left out; proposed winner: ${a.decision.winner}`);
+  for (const r of a.decision.reasons) console.log(`  - ${r}`);
+  console.log(`wrote ${RESULTS_MD}`);
+}
+
+// ---- CLI -------------------------------------------------------------------------------------------
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const argv = process.argv.slice(2);
+  const opt = (name, def) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : def; };
+  const list = (name, def) => opt(name, def)?.split(',').filter(Boolean);
+  const cmd = argv[0];
+  const suites = list('--suites', Object.keys(SUITES).join(','));
+  const unknown = suites.filter((s) => !SUITES[s]);
+  const arms = list('--arms', ARM_NAMES.join(','));
+  const usage = 'usage: run.mjs plan|run|judge|rows|report [--models a,b] [--n 5] [--arms fork,A,AB] [--suites core,design-context,design-iteration,anchor-review,trial-fixes] [--jobs 4] [--only 1,L1] [--superpowers-tag <tag|latest>] [--arms-dir <dir>]';
+  if (unknown.length || arms.some((a) => !ARM_NAMES.includes(a))) { console.error(`${usage}\nunknown suite or arm: ${[...unknown, ...arms.filter((a) => !ARM_NAMES.includes(a))].join(', ')}`); process.exit(2); }
+  if (cmd === 'plan') {
+    const models = list('--models', 'haiku,sonnet,opus');
+    const files = historyFiles();
+    console.log(formatPlan(planBenchmark({ models, n: Number(opt('--n', '5')), arms, suites }, costHistory(files.results, files.verdicts))));
+  } else if (cmd === 'run') {
+    const models = list('--models', null);
+    if (!models?.length) { console.error(`${usage}\nrun needs --models (one batch per model keeps the spend predictable)`); process.exit(2); }
+    await runBatch({ models, arms, suites, n: Number(opt('--n', '5')), jobs: Number(opt('--jobs', '4')), only: list('--only', null), superpowersTag: opt('--superpowers-tag', SUPERPOWERS_TAG), armsDir: opt('--arms-dir', join(tmpdir(), 'canonspec-benchmark')) });
+  } else if (cmd === 'judge') {
+    const jobs = Number(opt('--jobs', '4'));
+    if (suites.includes('core')) await judgeCore(jobs);
+    for (const suite of suites.filter((s) => s !== 'core' && SUITES[s].judge)) spawnSuite(suite, SUITES[suite].judge({ jobs }));
+  } else if (cmd === 'rows') {
+    for (const r of collectRows(suites)) console.log(JSON.stringify(r));
+  } else if (cmd === 'report') {
+    report(suites);
+  } else {
+    console.error(usage);
+    process.exit(2);
+  }
+}

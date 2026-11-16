@@ -4,6 +4,11 @@
 //   node ab.mjs judge [--jobs 4]
 //   node ab.mjs report
 //   node ab.mjs recheck   (extra checks recomputed from the run dirs; no model calls)
+// Benchmark mode (benchmark/run.mjs drives it): arms from a plugin-arms file instead of buildArm, results
+// in results-benchmark.jsonl / verdicts-benchmark.jsonl, no budget cap unless --budget is given.
+//   node ab.mjs run --plugin-arms <file> [--models …] [--arms fork,A,AB] [--n 5] [--jobs 4]
+//   node ab.mjs judge --benchmark
+//   node ab.mjs rows --benchmark       (normalized JSONL rows for benchmark/analyze.mjs; no model calls)
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -12,13 +17,16 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runScenario } from '../../run.mjs';
 import { loadFixture } from '../../fake-mcp.mjs';
+import { fisher } from '../../lib/stats.mjs';
 import { buildArm } from './arms.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const kitRoot = join(here, '..', '..', '..', '..');
 const opt = (n, d) => { const i = process.argv.indexOf(n); return i >= 0 ? process.argv[i + 1] : d; };
-const RESULTS = join(here, 'results.jsonl');
-const VERDICTS = join(here, 'verdicts.jsonl');
+const PLUGIN_ARMS = opt('--plugin-arms', null);
+const BENCHMARK = Boolean(PLUGIN_ARMS) || process.argv.includes('--benchmark');
+const RESULTS = join(here, BENCHMARK ? 'results-benchmark.jsonl' : 'results.jsonl');
+const VERDICTS = join(here, BENCHMARK ? 'verdicts-benchmark.jsonl' : 'verdicts.jsonl');
 const SPEC = 'mcp__spec-tool__';
 const lines = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 const scenarioOf = (sc) => JSON.parse(readFileSync(join(here, 'scenarios', `${sc}.json`), 'utf8'));
@@ -139,14 +147,18 @@ function metrics(dir, changedFiles) {
 
 async function run() {
   const models = opt('--models', 'haiku,opus').split(',');
-  const arms = opt('--arms', 'base,iter').split(',');
+  const fileArms = PLUGIN_ARMS ? JSON.parse(readFileSync(PLUGIN_ARMS, 'utf8')) : null;
+  const arms = opt('--arms', fileArms ? Object.keys(fileArms).join(',') : 'base,iter').split(',');
   const n = Number(opt('--n', '5'));
   const jobs = Math.min(4, Number(opt('--jobs', '4')));
-  const budget = Number(opt('--budget', '60'));
+  const budget = Number(opt('--budget', BENCHMARK ? 'Infinity' : '60'));
   const only = opt('--only', null)?.split(',');
   const scratch = mkdtempSync(join(tmpdir(), 'design-iteration-'));
-  const dists = {};
-  for (const arm of arms) dists[arm] = await buildArm(arm, kitRoot, scratch);
+  const kits = {};
+  for (const arm of arms) {
+    if (fileArms && !fileArms[arm]) throw new Error(`arm ${arm} is not in ${PLUGIN_ARMS}`);
+    kits[arm] = fileArms ? { kit: fileArms[arm] } : { distDir: await buildArm(arm, kitRoot, scratch) };
+  }
   const resolvedDir = join(scratch, 'scenarios');
   mkdirSync(resolvedDir);
   const scenarios = readdirSync(join(here, 'scenarios')).map((f) => basename(f, '.json')).filter((s) => !only || only.some((o) => s.startsWith(o))).sort();
@@ -165,7 +177,7 @@ async function run() {
       const r = queue[i++];
       try {
         const { file, fixture, server } = resolved[r.sc];
-        const s = await runScenario(r.sc, { model: r.model, distDir: dists[r.arm], scenarioFile: file, fixture });
+        const s = await runScenario(r.sc, { model: r.model, ...kits[r.arm], scenarioFile: file, fixture });
         const sc = scenarioOf(r.sc);
         const checks = s.results.map(({ type, pass, detail }) => ({ type, pass, detail }));
         const extra = (sc.extra ?? []).map((c) => { const [pass, detail] = extraCheck(c, s.dir, server); return { type: c.type, pass, detail }; });
@@ -255,20 +267,31 @@ async function judge() {
 
 // ---- report ---------------------------------------------------------------------------------------
 
-function lfact(n) { let s = 0; for (let i = 2; i <= n; i++) s += Math.log(i); return s; }
-function fisher(a, b, c, d) { const n = a + b + c + d, r1 = a + b, c1 = a + c; const p = (x) => Math.exp(lfact(r1) + lfact(n - r1) + lfact(c1) + lfact(n - c1) - lfact(n) - lfact(x) - lfact(r1 - x) - lfact(c1 - x) - lfact(n - r1 - c1 + x)); const p0 = p(a); let s = 0; for (let x = Math.max(0, c1 - (n - r1)); x <= Math.min(r1, c1); x++) { const px = p(x); if (px <= p0 * (1 + 1e-9)) s += px; } return Math.min(1, s); }
-
-export function rows() {
+export function rowsFrom(results, verdictLines) {
   const verdicts = {};
   // Superseded verdicts (asked with an earlier wording) stay in the file for the cost record only.
-  for (const v of lines(VERDICTS).filter((x) => !x.superseded)) if (!v.error || !verdicts[v.key]) verdicts[v.key] = v;
-  return lines(RESULTS).map((r) => {
+  for (const v of verdictLines.filter((x) => !x.superseded)) if (!v.error || !verdicts[v.key]) verdicts[v.key] = v;
+  return results.map((r) => {
     const sc = scenarioOf(r.sc);
     const v = verdicts[r.key] ?? {};
     const failed = [...r.checks, ...r.extra].filter((c) => !c.pass).map((c) => c.type);
     for (const k of sc.pass?.judgeTrue ?? []) if (v[k] !== true) failed.push(`judge:${k}${v[k] === undefined ? '(missing)' : ''}`);
     return { ...r, v, failed, pass: failed.length === 0 };
   });
+}
+
+export function rows() {
+  return rowsFrom(lines(RESULTS), lines(VERDICTS));
+}
+
+// Normalized rows for benchmark/analyze.mjs: the pass above; pending = a judge answer is missing.
+export function benchmarkRows(results, verdictLines) {
+  return rowsFrom(results, verdictLines).map((r) => ({
+    suite: 'design-iteration', sc: r.sc, model: r.model, arm: r.arm, rep: r.rep, pass: r.pass,
+    pending: r.failed.some((f) => f.endsWith('(missing)')),
+    isolated: r.checks.find((c) => c.type === 'isolated')?.pass,
+    costUsd: r.costUsd ?? 0,
+  }));
 }
 
 function report() {
@@ -320,5 +343,7 @@ function recheck() {
 
 const cmd = process.argv[2];
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  if (cmd === 'run') await run(); else if (cmd === 'judge') await judge(); else if (cmd === 'report') report(); else if (cmd === 'recheck') recheck(); else console.error('usage: ab.mjs run|judge|report|recheck');
+  if (cmd === 'run') await run(); else if (cmd === 'judge') await judge(); else if (cmd === 'report') report(); else if (cmd === 'recheck') recheck();
+  else if (cmd === 'rows') for (const r of benchmarkRows(lines(RESULTS), lines(VERDICTS))) console.log(JSON.stringify(r));
+  else console.error('usage: ab.mjs run|judge|report|recheck|rows [--plugin-arms <file> | --benchmark]');
 }

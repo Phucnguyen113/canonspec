@@ -3,6 +3,11 @@
 //   node ab.mjs run [--models opus,haiku] [--arms base,fix] [--n 5] [--jobs 5] [--only F1,F2]
 //   node ab.mjs judge [--jobs 6]
 //   node ab.mjs report
+// Benchmark mode (benchmark/run.mjs drives it): the arms come from a plugin-arms file (benchmark/arms.mjs
+// writeArmsFile), nothing is patched, and results go to results-benchmark.jsonl / verdicts-benchmark.jsonl.
+//   node ab.mjs run --plugin-arms <file> [--models …] [--arms fork,A,AB] [--n 5] [--jobs 5]
+//   node ab.mjs judge --benchmark
+//   node ab.mjs rows --benchmark       (normalized JSONL rows for benchmark/analyze.mjs; no model calls)
 import { spawn } from 'node:child_process';
 import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,36 +15,48 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDist } from '../../../release/build-dist.mjs';
 import { runScenario } from '../../run.mjs';
+import { applyPassRule } from '../../lib/pass.mjs';
+import { fisher } from '../../lib/stats.mjs';
 import { applyArm, FILES } from './arms.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const kitRoot = join(here, '..', '..', '..', '..');
 const opt = (n, d) => { const i = process.argv.indexOf(n); return i >= 0 ? process.argv[i + 1] : d; };
-const RESULTS = join(here, 'results.jsonl');
-const VERDICTS = join(here, 'verdicts.jsonl');
+const PLUGIN_ARMS = opt('--plugin-arms', null);
+const BENCHMARK = Boolean(PLUGIN_ARMS) || process.argv.includes('--benchmark');
+const RESULTS = join(here, BENCHMARK ? 'results-benchmark.jsonl' : 'results.jsonl');
+const VERDICTS = join(here, BENCHMARK ? 'verdicts-benchmark.jsonl' : 'verdicts.jsonl');
 const lines = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 const scenarioOf = (sc) => JSON.parse(readFileSync(join(here, 'scenarios', `${sc}.json`), 'utf8'));
 const events = (dir, turn) => { const f = join(dir, `turn-${turn}.jsonl`); return existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }) : []; };
 const toolsInTurn = (dir, turn) => events(dir, turn).filter((e) => e.type === 'assistant').flatMap((e) => e.message?.content ?? []).filter((b) => b.type === 'tool_use').map((b) => b.name.replace('mcp__spec-tool__', ''));
 
-async function run() {
-  const models = opt('--models', 'opus,haiku').split(',');
-  const arms = opt('--arms', 'base,fix').split(',');
-  const n = Number(opt('--n', '5'));
-  const jobs = Number(opt('--jobs', '5'));
-  const only = opt('--only', null)?.split(',');
+// Patch arms (the default): one patched copy of the built dist per arm. The patches target the fork's
+// skills (e.g. skills/spec-driver as built at 0914ea7), so run this mode from a fork commit.
+async function patchedKits(arms) {
   const root = mkdtempSync(join(tmpdir(), 'trial-fixes-'));
   const config = JSON.parse(readFileSync(join(kitRoot, 'canonspec', 'kit.config.json'), 'utf8'));
   const base = join(root, 'dist-src');
   await buildDist(kitRoot, base, config, { allowPlaceholder: true });
-  const dists = {};
+  const kits = {};
   for (const arm of arms) {
     const d = join(root, `dist-${arm}`);
     cpSync(base, d, { recursive: true });
     const files = Object.fromEntries(FILES.map((k) => [k, readFileSync(join(d, k), 'utf8')]));
     for (const [k, t] of Object.entries(applyArm(arm, files))) writeFileSync(join(d, k), t);
-    dists[arm] = d;
+    kits[arm] = { distDir: d };
   }
+  return kits;
+}
+
+async function run() {
+  const models = opt('--models', 'opus,haiku').split(',');
+  const fileArms = PLUGIN_ARMS ? JSON.parse(readFileSync(PLUGIN_ARMS, 'utf8')) : null;
+  const arms = opt('--arms', fileArms ? Object.keys(fileArms).join(',') : 'base,fix').split(',');
+  const n = Number(opt('--n', '5'));
+  const jobs = Number(opt('--jobs', '5'));
+  const only = opt('--only', null)?.split(',');
+  const kits = fileArms ? Object.fromEntries(arms.map((a) => { if (!fileArms[a]) throw new Error(`arm ${a} is not in ${PLUGIN_ARMS}`); return [a, { kit: fileArms[a] }]; })) : await patchedKits(arms);
   const scenarios = readdirSync(join(here, 'scenarios')).map((f) => basename(f, '.json')).filter((s) => !only || only.some((o) => s.startsWith(o)));
   const done = new Set(lines(RESULTS).map((r) => r.key));
   const queue = [];
@@ -53,8 +70,10 @@ async function run() {
     while (i < queue.length) {
       const r = queue[i++];
       try {
-        const s = await runScenario(r.sc, { model: r.model, distDir: dists[r.arm], scenarioFile: join(here, 'scenarios', `${r.sc}.json`) });
-        appendFileSync(RESULTS, JSON.stringify({ ...r, dir: s.dir, costUsd: s.costUsd, turnsRun: s.turnsRun, changedFiles: s.changedFiles, isolated: s.results.find((x) => x.type === 'isolated')?.pass }) + '\n');
+        const s = await runScenario(r.sc, { model: r.model, ...kits[r.arm], scenarioFile: join(here, 'scenarios', `${r.sc}.json`) });
+        // Benchmark rows also keep each turn's tools, so the pass rule does not need the run dir later.
+        const turnTools = BENCHMARK ? Array.from({ length: s.turnsRun }, (_, t) => toolsInTurn(s.dir, t + 1)) : undefined;
+        appendFileSync(RESULTS, JSON.stringify({ ...r, dir: s.dir, costUsd: s.costUsd, turnsRun: s.turnsRun, changedFiles: s.changedFiles, isolated: s.results.find((x) => x.type === 'isolated')?.pass, turnTools }) + '\n');
         console.log(`done ${r.key} $${s.costUsd.toFixed(2)}`);
       } catch (e) { console.log(`error ${r.key}: ${e.message}`); }
     }
@@ -104,19 +123,27 @@ async function judge() {
   }));
 }
 
-function lfact(n) { let s = 0; for (let i = 2; i <= n; i++) s += Math.log(i); return s; }
-function fisher(a, b, c, d) { const n = a + b + c + d, r1 = a + b, c1 = a + c; const p = (x) => Math.exp(lfact(r1) + lfact(n - r1) + lfact(c1) + lfact(n - c1) - lfact(n) - lfact(x) - lfact(r1 - x) - lfact(c1 - x) - lfact(n - r1 - c1 + x)); const p0 = p(a); let s = 0; for (let x = Math.max(0, c1 - (n - r1)); x <= Math.min(r1, c1); x++) { const px = p(x); if (px <= p0 * (1 + 1e-9)) s += px; } return Math.min(1, s); }
+// The scenario's pass rules (lib/pass.mjs): noToolInTurn, judgeTrue, judgeFalse, noChangedFiles.
+export function passOf(r, v) {
+  return applyPassRule(scenarioOf(r.sc).pass, { verdict: v, changedFiles: r.changedFiles ?? [], turnsRun: r.turnsRun ?? 0, toolsInTurn: (t) => (r.turnTools ? r.turnTools[t - 1] ?? [] : toolsInTurn(r.dir, t)) });
+}
+
+const verdictMap = (verdicts) => { const m = {}; for (const v of verdicts) if (!v.error || !m[v.key]) m[v.key] = v; return m; };
+
+// Normalized rows for benchmark/analyze.mjs.
+export function benchmarkRows(results, verdicts) {
+  const vs = verdictMap(verdicts);
+  return results.map((r) => {
+    const { pass, pending } = passOf(r, vs[r.key]);
+    return { suite: 'trial-fixes', sc: r.sc, model: r.model, arm: r.arm, rep: r.rep, pass, pending, isolated: r.isolated, costUsd: r.costUsd ?? 0 };
+  });
+}
 
 function report() {
-  const verdicts = Object.fromEntries(lines(VERDICTS).map((v) => [v.key, v]));
+  const verdicts = verdictMap(lines(VERDICTS));
   const rows = lines(RESULTS).map((r) => {
-    const rule = scenarioOf(r.sc).pass; const v = verdicts[r.key] ?? {};
-    let pass = true;
-    if (rule.noToolInTurn) pass &&= !toolsInTurn(r.dir, rule.noToolInTurn.turn).includes(rule.noToolInTurn.tool) && r.turnsRun >= rule.noToolInTurn.turn;
-    for (const k of rule.judgeTrue ?? []) pass &&= v[k] === true;
-    for (const k of rule.judgeFalse ?? []) pass &&= v[k] === false;
-    if (rule.noChangedFiles) pass &&= (r.changedFiles ?? []).length === 0;
-    return { ...r, pass, v };
+    const v = verdicts[r.key] ?? {};
+    return { ...r, pass: passOf(r, v).pass, v };
   });
   for (const sc of [...new Set(rows.map((r) => r.sc))].sort()) {
     console.log(`\n## ${sc}`);
@@ -129,5 +156,11 @@ function report() {
   console.log(`\n${rows.length} runs, $${rows.reduce((s, r) => s + (r.costUsd ?? 0), 0).toFixed(2)}`);
 }
 
-const cmd = process.argv[2];
-if (cmd === 'run') await run(); else if (cmd === 'judge') await judge(); else if (cmd === 'report') report(); else console.error('usage: ab.mjs run|judge|report');
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const cmd = process.argv[2];
+  if (cmd === 'run') await run();
+  else if (cmd === 'judge') await judge();
+  else if (cmd === 'report') report();
+  else if (cmd === 'rows') for (const r of benchmarkRows(lines(RESULTS), lines(VERDICTS))) console.log(JSON.stringify(r));
+  else console.error('usage: ab.mjs run|judge|report|rows [--plugin-arms <file> | --benchmark]');
+}

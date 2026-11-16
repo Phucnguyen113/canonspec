@@ -3,6 +3,7 @@
 // it shows a judge model the transcript (no arm, no model name) and asks fixed yes/no questions.
 //
 //   node judge.mjs [--model sonnet] [--jobs 4]
+//   node judge.mjs --benchmark   (results-benchmark.jsonl → verdicts-benchmark.jsonl; failed verdicts are asked again)
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdtempSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,9 +14,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 const opt = (name, def) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] : def; };
 const model = opt('--model', 'sonnet');
 const jobs = Number(opt('--jobs', '4'));
-const runs = readFileSync(join(here, 'results.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
-const verdictFile = join(here, 'verdicts.jsonl');
-const judged = new Set(existsSync(verdictFile) ? readFileSync(verdictFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l).key) : []);
+const BENCHMARK = process.argv.includes('--benchmark') || process.argv.includes('--plugin-arms');
+const resultsFile = join(here, BENCHMARK ? 'results-benchmark.jsonl' : 'results.jsonl');
+const runs = existsSync(resultsFile) ? readFileSync(resultsFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
+const verdictFile = join(here, BENCHMARK ? 'verdicts-benchmark.jsonl' : 'verdicts.jsonl');
+const judged = new Set(existsSync(verdictFile) ? readFileSync(verdictFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((v) => !BENCHMARK || !v.error).map((v) => v.key) : []);
 const cwd = mkdtempSync(join(tmpdir(), 'judge-'));
 
 function transcript(dir) {

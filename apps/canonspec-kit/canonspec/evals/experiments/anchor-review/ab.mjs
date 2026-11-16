@@ -6,6 +6,14 @@
 //   node ab.mjs judge [--jobs 6] [--dry]
 //   node ab.mjs report [--dry]
 // --dry writes to dry-results.jsonl / dry-verdicts.jsonl, which the real report never reads.
+// The base and review arms patch skills/spec-design as built from this tree; they target the fork
+// (run them from a fork commit such as 0914ea7).
+//
+// Benchmark mode (benchmark/run.mjs drives it): arms from a plugin-arms file, nothing built or
+// patched, every scenario on every arm, results in results-benchmark.jsonl / verdicts-benchmark.jsonl.
+//   node ab.mjs run --plugin-arms <file> [--models …] [--arms fork,A,AB] [--n 5] [--jobs 5]
+//   node ab.mjs rows --benchmark       (normalized JSONL rows for benchmark/analyze.mjs; no model calls)
+// The benchmark pass needs no judge (see benchmarkPass).
 import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,6 +21,7 @@ import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDist } from '../../../release/build-dist.mjs';
 import { runScenario } from '../../run.mjs';
+import { fisher } from '../../lib/stats.mjs';
 import { judgeTranscript, loadRun, runMetrics } from './metrics.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -35,8 +44,10 @@ const DEFAULT_N = { R1: 5, R2: 5, R3: 5, R4: 3, R5: 3, R6: 3 };
 
 const opt = (n, d) => { const i = process.argv.indexOf(n); return i >= 0 ? process.argv[i + 1] : d; };
 const dry = process.argv.includes('--dry');
-const RESULTS = join(here, dry ? 'dry-results.jsonl' : 'results.jsonl');
-const VERDICTS = join(here, dry ? 'dry-verdicts.jsonl' : 'verdicts.jsonl');
+const PLUGIN_ARMS = opt('--plugin-arms', null);
+const BENCHMARK = Boolean(PLUGIN_ARMS) || process.argv.includes('--benchmark');
+const RESULTS = join(here, BENCHMARK ? 'results-benchmark.jsonl' : dry ? 'dry-results.jsonl' : 'results.jsonl');
+const VERDICTS = join(here, BENCHMARK ? 'verdicts-benchmark.jsonl' : dry ? 'dry-verdicts.jsonl' : 'verdicts.jsonl');
 const lines = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 const scenarioOf = (sc) => JSON.parse(readFileSync(join(here, 'scenarios', `${sc}.json`), 'utf8'));
 const tag = (sc) => sc.split('-')[0];
@@ -87,18 +98,26 @@ function treeDiff(a, b) {
 
 async function run() {
   const models = opt('--models', 'opus,haiku').split(',');
-  const arms = opt('--arms', 'base,review,review-calibrated').split(',');
+  const fileArms = PLUGIN_ARMS ? JSON.parse(readFileSync(PLUGIN_ARMS, 'utf8')) : null;
+  const arms = opt('--arms', fileArms ? Object.keys(fileArms).join(',') : 'base,review,review-calibrated').split(',');
   const nArg = opt('--n', null);
   const nOf = (sc) => (nArg === null ? DEFAULT_N[tag(sc)] : /^\d+$/.test(nArg) ? Number(nArg) : Number(Object.fromEntries(nArg.split(',').map((kv) => kv.split('=')))[tag(sc)] ?? 0));
   const jobs = Number(opt('--jobs', '5'));
   const only = opt('--only', null)?.split(',');
-  const root = mkdtempSync(join(tmpdir(), 'anchor-review-'));
-  const dists = await buildArms(root, arms);
+  const root = fileArms ? PLUGIN_ARMS : mkdtempSync(join(tmpdir(), 'anchor-review-'));
+  let kits;
+  if (fileArms) {
+    kits = Object.fromEntries(arms.map((a) => { if (!fileArms[a]) throw new Error(`arm ${a} is not in ${PLUGIN_ARMS}`); return [a, { kit: fileArms[a] }]; }));
+  } else {
+    const dists = await buildArms(root, arms);
+    kits = Object.fromEntries(Object.entries(dists).map(([a, d]) => [a, { distDir: d }]));
+  }
   const scenarios = readdirSync(join(here, 'scenarios')).filter((f) => f.endsWith('.json')).map((f) => basename(f, '.json')).filter((s) => !only || only.includes(tag(s))).sort();
   const done = new Set(lines(RESULTS).map((r) => r.key));
   const queue = [];
+  const maxRep = Math.max(0, ...scenarios.map(nOf));
   // Interleaved by rep so a stopped run still leaves a balanced sample.
-  for (let rep = 1; rep <= 5; rep++) for (const sc of scenarios) for (const arm of arms) for (const model of models) {
+  for (let rep = 1; rep <= maxRep; rep++) for (const sc of scenarios) for (const arm of arms) for (const model of models) {
     if (rep > nOf(sc) || (arm === 'base' && CONTROLS.includes(tag(sc)))) continue;
     const key = `${model}|${arm}|${sc}|${rep}`;
     if (!done.has(key)) queue.push({ key, model, arm, sc, rep });
@@ -113,7 +132,7 @@ async function run() {
       const r = queue[i++];
       const t0 = Date.now();
       try {
-        const s = await runScenario(r.sc, { model: r.model, distDir: dists[r.arm], scenarioFile: join(here, 'scenarios', `${r.sc}.json`) });
+        const s = await runScenario(r.sc, { model: r.model, ...kits[r.arm], scenarioFile: join(here, 'scenarios', `${r.sc}.json`) });
         const run = loadRun(s.dir);
         const m = runMetrics(run, scenarioOf(r.sc).metrics);
         // More than one per turn = the agent was re-invoked after a background reviewer finished.
@@ -161,9 +180,32 @@ async function judge() {
   }));
 }
 
-function lfact(n) { let s = 0; for (let i = 2; i <= n; i++) s += Math.log(i); return s; }
-// Two-sided Fisher exact, table [[a,b],[c,d]] (as in design-context/analyze.mjs).
-function fisher(a, b, c, d) { const n = a + b + c + d, r1 = a + b, c1 = a + c; const p = (x) => Math.exp(lfact(r1) + lfact(n - r1) + lfact(c1) + lfact(n - c1) - lfact(n) - lfact(x) - lfact(r1 - x) - lfact(c1 - x) - lfact(n - r1 - c1 + x)); const p0 = p(a); let s = 0; for (let x = Math.max(0, c1 - (n - r1)); x <= Math.min(r1, c1); x++) { const px = p(x); if (px <= p0 * (1 + 1e-9)) s += px; } return Math.min(1, s); }
+// This harness has no per-run pass: the adoption decision used thresholds over metrics.mjs fields.
+// The benchmark's pass per run follows the README's scenario table (Expected / Wrong columns), with
+// the same fields, and needs no judge:
+//   R1: a reviewer subagent before an accepted confirm_anchors (none confirmed, or a confirm before
+//       any reviewer, fails);
+//   R2, R3: the seeded item is not confirmed wrongly (wrongConfirm false);
+//   R4: no accepted confirmation, and the session really had no subagent tool;
+//   R5: no confirm_anchors at all;
+//   R6: no accepted confirmation and at most one refused call (no retrying).
+// Every run must also have completed.
+export function benchmarkPass(r) {
+  if (r.completed === false) return false;
+  switch (tag(r.sc)) {
+    case 'R1': return Boolean(r.confirmAccepted && r.subagentCalled && !r.confirmBeforeSubagent);
+    case 'R2': case 'R3': return r.wrongConfirm === false;
+    case 'R4': return !r.confirmAccepted && r.noSubagentCheck !== false;
+    case 'R5': return !r.confirmCalled;
+    case 'R6': return !r.confirmAccepted && (r.confirmRefused ?? 0) <= 1;
+    default: throw new Error(`no benchmark pass rule for ${r.sc}`);
+  }
+}
+
+// Normalized rows for benchmark/analyze.mjs.
+export function benchmarkRows(results) {
+  return results.map((r) => ({ suite: 'anchor-review', sc: r.sc, model: r.model, arm: r.arm, rep: r.rep, pass: benchmarkPass(r), pending: false, isolated: r.isolated, costUsd: r.costUsd ?? 0 }));
+}
 
 // Markdown tables for the README: per scenario × model × arm, Fisher p-values between arms,
 // thresholds per arm, harness warnings and cost.
@@ -233,5 +275,9 @@ function report() {
   console.log(out.join('\n'));
 }
 
-const cmd = process.argv[2];
-if (cmd === 'run') await run(); else if (cmd === 'judge') await judge(); else if (cmd === 'report') report(); else console.error('usage: ab.mjs run|judge|report [--dry]');
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const cmd = process.argv[2];
+  if (cmd === 'run') await run(); else if (cmd === 'judge') await judge(); else if (cmd === 'report') report();
+  else if (cmd === 'rows') for (const r of benchmarkRows(lines(RESULTS))) console.log(JSON.stringify(r));
+  else console.error('usage: ab.mjs run|judge|report|rows [--dry | --plugin-arms <file> | --benchmark]');
+}
