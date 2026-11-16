@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { existsSync, readFileSync, readlinkSync, realpathSync, rmSync, mkdirSync, mkdtempSync, appendFileSync } from 'node:fs';
+import { existsSync, readFileSync, readlinkSync, realpathSync, rmSync, mkdirSync, mkdtempSync, appendFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import EmbeddedPostgres from 'embedded-postgres';
@@ -65,13 +65,15 @@ function processCwd(pid) {
  */
 export async function stopOrphanedPostgres(
   paths,
-  { platform = process.platform, run = spawnSync, killTree = taskkillTree, pgCtl } = {},
+  { platform = process.platform, run = spawnSync, killTree = taskkillTree, pgCtl, shortPath } = {},
 ) {
   if (platform === 'win32') {
+    if (!existsSync(paths.pgData)) return false;
+    const pgData = pgSafePath(paths.pgData, { platform, shortPath });
     const exe = pgCtl ?? (await windowsPgCtl());
-    const res = run(exe, pgCtlArgs('status', { pgData: paths.pgData }), { windowsHide: true, stdio: 'ignore' });
+    const res = run(exe, pgCtlArgs('status', { pgData }), { windowsHide: true, stdio: 'ignore' });
     if (res?.status !== 0 || res.error) return false;
-    await stopWindowsPostgres({ pgData: paths.pgData, run, killTree, pgCtl: exe });
+    await stopWindowsPostgres({ pgData, run, killTree, pgCtl: exe });
     return true;
   }
   const file = join(paths.pgData, 'postmaster.pid');
@@ -96,10 +98,66 @@ export async function stopOrphanedPostgres(
  * directly (it refuses an admin token), so start and stop go through pg_ctl, which shuts down
  * cleanly and drops admin rights itself.
  */
-export async function windowsPgCtl() {
+export async function windowsPgBin() {
   const require = createRequire(createRequire(import.meta.url).resolve('embedded-postgres'));
   const entry = require.resolve('@embedded-postgres/windows-x64');
-  return (await import(pathToFileURL(entry).href)).pg_ctl;
+  const { pg_ctl, initdb } = await import(pathToFileURL(entry).href);
+  return { pg_ctl, initdb };
+}
+
+export async function windowsPgCtl() {
+  return (await windowsPgBin()).pg_ctl;
+}
+
+// A fixed encoding and locale, whatever the shell's LANG/LC_* say (initdb refuses a locale the
+// system does not have).
+const INITDB_FLAGS = ['--encoding=UTF8', '--locale=C'];
+
+/** initdb's arguments as embedded-postgres's initialise() passes them on Windows (its locale
+ * there is always C), plus INITDB_FLAGS. */
+export function initdbArgs({ pgData, user, pwfile }) {
+  return [`--pgdata=${pgData}`, '--auth=password', `--username=${user}`, `--pwfile=${pwfile}`, '--lc-messages=C', ...INITDB_FLAGS];
+}
+
+const PLAIN_ASCII = /^[\x20-\x7e]*$/;
+
+/** The 8.3 short form of an existing `path` (cmd.exe's %~sI, no admin rights needed), or null
+ * when there is none. cmd /u prints it in UTF-16; a result that names no existing path (8.3 names
+ * turned off on the volume, or a character the code page turned into ?) is no answer. */
+export function windowsShortPath(path, { run = spawnSync, exists = existsSync } = {}) {
+  try {
+    const res = run('cmd.exe', ['/d', '/u', '/s', '/c', `"for %I in ("${path}") do @echo %~sI"`], {
+      windowsHide: true,
+      windowsVerbatimArguments: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 10_000,
+    });
+    if (res?.error || res?.status !== 0) return null;
+    const out = Buffer.from(res.stdout ?? []).toString('utf16le').trim();
+    return out && exists(out) ? out : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `path` as Postgres on Windows can read it. initdb, pg_ctl and postgres take paths in the ANSI
+ * code page, so a path with other characters (a user named Nguyễn) is handed over by its 8.3
+ * short form, all ASCII. Unchanged off Windows and for a plain ASCII path; `path` must exist.
+ */
+export function pgSafePath(path, { platform = process.platform, shortPath = windowsShortPath } = {}) {
+  if (platform !== 'win32' || PLAIN_ASCII.test(path)) return path;
+  let short = null;
+  try {
+    short = shortPath(path);
+  } catch {
+    short = null;
+  }
+  if (short && PLAIN_ASCII.test(short)) return short;
+  throw new Error(
+    `Canonspec's local database cannot use the folder ${path} because its name has characters Postgres on Windows ` +
+      'cannot read. Set CANONSPEC_HOME to a folder with a plain ASCII path (for example C:\\canonspec), or use a team server.',
+  );
 }
 
 export function pgCtlArgs(action, { pgData, port, logFile } = {}) {
@@ -111,10 +169,15 @@ export function pgCtlArgs(action, { pgData, port, logFile } = {}) {
   throw new Error(`unknown pg_ctl action: ${action}`);
 }
 
+/** Stops the server in `pgData` (a path pgSafePath gave) with pg_ctl. When that fails, the
+ * postmaster.pid process tree is killed, but only while pg_ctl status still says a server runs
+ * there: after a reboot that pid may be any process. */
 export async function stopWindowsPostgres({ pgData, run = spawnSync, killTree = taskkillTree, pgCtl } = {}) {
   const exe = pgCtl ?? (await windowsPgCtl());
   const res = run(exe, pgCtlArgs('stop', { pgData }), { windowsHide: true, stdio: 'ignore' });
   if (res?.status === 0 && !res.error) return;
+  const status = run(exe, pgCtlArgs('status', { pgData }), { windowsHide: true, stdio: 'ignore' });
+  if (status?.status !== 0 || status.error) return;
   const file = join(pgData, 'postmaster.pid');
   if (!existsSync(file)) return;
   const pid = Number(readFileSync(file, 'utf8').split('\n')[0]);
@@ -169,18 +232,71 @@ async function withEnv(patch, fn) {
 }
 
 /**
+ * Windows: runs initdb itself rather than through embedded-postgres, whose initialise() spawns it
+ * without windowsHide, so a console window would open under the windowless launcher. Same
+ * arguments; the password file sits in a private directory in the data home and is removed after.
+ */
+function initdbWindows({ paths, pgData, password, initdb, run, shortPath, log, logFile }) {
+  mkdirSync(paths.home, { recursive: true, mode: 0o700 });
+  const privateTmp = mkdtempSync(join(paths.home, '.initdb-'));
+  try {
+    const pwfileLocal = join(privateTmp, 'pwfile');
+    writeFileSync(pwfileLocal, `${password}\n`, { mode: 0o600 });
+    const pwfile = join(pgSafePath(privateTmp, { platform: 'win32', shortPath }), 'pwfile');
+    const res = run(initdb, initdbArgs({ pgData, user: DB_USER, pwfile }), {
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      encoding: 'utf8',
+      env: { ...process.env, LC_ALL: 'C', LC_MESSAGES: 'C' },
+    });
+    if (res?.stdout) log(res.stdout);
+    if (res?.stderr) log(`[STDERR] ${res.stderr}`);
+    if (res?.error || res?.status !== 0) {
+      throw new Error(`initdb failed (${res?.error?.message ?? `exit ${res?.status}`}); see ${logFile}`);
+    }
+  } finally {
+    rmSync(privateTmp, { recursive: true, force: true });
+  }
+}
+
+/**
  * Starts the embedded Postgres for this data home, initialising it on first use, and makes sure
  * the role's password is `password` (server.json dbPassword) and the database exists.
  */
 export async function startPostgres(
   paths,
-  { port, password, platform = process.platform, run = spawnSync } = {},
+  { port, password, platform = process.platform, run = spawnSync, pgBin, shortPath } = {},
 ) {
   if (!password) throw new Error('startPostgres needs the database password');
   mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
   const logFile = join(paths.logs, 'postgres.log');
   const log = (m) => appendFileSync(logFile, String(m).endsWith('\n') ? String(m) : `${m}\n`);
   const usePort = port ?? (await freePort());
+
+  if (platform === 'win32') {
+    mkdirSync(paths.pgData, { recursive: true, mode: 0o700 });
+    const pgData = pgSafePath(paths.pgData, { platform, shortPath });
+    const pgLogFile = join(pgSafePath(paths.logs, { platform, shortPath }), 'postgres.log');
+    const bin = pgBin ?? (await windowsPgBin());
+    if (!existsSync(join(paths.pgData, 'PG_VERSION'))) {
+      initdbWindows({ paths, pgData, password, initdb: bin.initdb, run, shortPath, log, logFile });
+    }
+    const started = run(bin.pg_ctl, pgCtlArgs('start', { pgData, port: usePort, logFile: pgLogFile }), {
+      windowsHide: true,
+      stdio: 'ignore',
+    });
+    if (started?.error || started?.status !== 0) {
+      throw new Error(`pg_ctl start failed (${started?.error?.message ?? `exit ${started?.status}`}); see ${logFile}`);
+    }
+    const stop = () => stopWindowsPostgres({ pgData, run, pgCtl: bin.pg_ctl });
+    try {
+      await ensureDatabase(usePort, password);
+    } catch (e) {
+      await stop().catch(() => {});
+      throw e;
+    }
+    return { port: usePort, databaseUrl: embeddedDatabaseUrl(usePort, password), stop };
+  }
 
   const create = () =>
     new EmbeddedPostgres({
@@ -189,9 +305,7 @@ export async function startPostgres(
       password,
       port: usePort,
       persistent: true,
-      // A fixed encoding and locale, whatever the shell's LANG/LC_* say (initdb refuses a locale
-      // the system does not have).
-      initdbFlags: ['--encoding=UTF8', '--locale=C'],
+      initdbFlags: INITDB_FLAGS,
       // Loopback TCP only: no ::1 listener, no unix socket.
       postgresFlags: ['-c', 'listen_addresses=127.0.0.1', '-c', 'unix_socket_directories='],
       onLog: log,
@@ -205,29 +319,10 @@ export async function startPostgres(
     mkdirSync(paths.home, { recursive: true, mode: 0o700 });
     const privateTmp = mkdtempSync(join(paths.home, '.initdb-'));
     try {
-      await withEnv({ TMPDIR: privateTmp, ...(platform === 'win32' ? { TEMP: privateTmp, TMP: privateTmp } : {}), LC_ALL: 'C' }, () => server.initialise());
+      await withEnv({ TMPDIR: privateTmp, LC_ALL: 'C' }, () => server.initialise());
     } finally {
       rmSync(privateTmp, { recursive: true, force: true });
     }
-  }
-
-  if (platform === 'win32') {
-    const pgCtl = await windowsPgCtl();
-    const started = run(pgCtl, pgCtlArgs('start', { pgData: paths.pgData, port: usePort, logFile }), {
-      windowsHide: true,
-      stdio: 'ignore',
-    });
-    if (started?.error || started?.status !== 0) {
-      throw new Error(`pg_ctl start failed (${started?.error?.message ?? `exit ${started?.status}`}); see ${logFile}`);
-    }
-    const stop = () => stopWindowsPostgres({ pgData: paths.pgData, run, pgCtl });
-    try {
-      await ensureDatabase(usePort, password);
-    } catch (e) {
-      await stop().catch(() => {});
-      throw e;
-    }
-    return { port: usePort, databaseUrl: embeddedDatabaseUrl(usePort, password), stop };
   }
 
   // After a SIGKILL the orphaned backends can still hold the shared memory

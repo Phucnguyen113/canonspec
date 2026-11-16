@@ -7,7 +7,15 @@ import { connect } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { homePaths } from '../lib/paths.mjs';
-import { startPostgres, pgCtlArgs, stopWindowsPostgres, stopOrphanedPostgres } from '../lib/postgres.mjs';
+import {
+  startPostgres,
+  pgCtlArgs,
+  initdbArgs,
+  pgSafePath,
+  windowsShortPath,
+  stopWindowsPostgres,
+  stopOrphanedPostgres,
+} from '../lib/postgres.mjs';
 import { migrate } from '../lib/migrate.mjs';
 import { ensureLocalUserAndKey } from '../lib/local-user.mjs';
 
@@ -148,7 +156,7 @@ test('pgCtlArgs keeps a data directory with spaces as one argument', () => {
   assert.deepEqual(pgCtlArgs('status', { pgData: 'd' }), ['status', '-D', 'd']);
 });
 
-test('windows Postgres stop falls back to killing the postmaster tree', async () => {
+test('windows Postgres stop falls back to killing the postmaster tree while pg_ctl status says it runs', async () => {
   const pgData = mkdtempSync(join(tmpdir(), 'ss-pgdata-'));
   writeFileSync(join(pgData, 'postmaster.pid'), '4242\nC:/data\n');
   const calls = [];
@@ -156,13 +164,27 @@ test('windows Postgres stop falls back to killing the postmaster tree', async ()
   await stopWindowsPostgres({
     pgData,
     pgCtl: 'pg_ctl.exe',
-    run: (cmd, args, opts) => { calls.push({ cmd, args, opts }); return { status: 1 }; },
+    run: (cmd, args, opts) => { calls.push({ cmd, args, opts }); return { status: args[0] === 'status' ? 0 : 1 }; },
     killTree: (pid) => killed.push(pid),
   });
   assert.equal(calls[0].cmd, 'pg_ctl.exe');
-  assert.equal(calls[0].args[0], 'stop');
-  assert.equal(calls[0].opts.windowsHide, true);
+  assert.deepEqual(calls.map((c) => c.args[0]), ['stop', 'status']);
+  assert.ok(calls.every((c) => c.opts.windowsHide === true));
   assert.deepEqual(killed, [4242]);
+});
+
+// I5: after a reboot the pid in a stale postmaster.pid may belong to any process.
+test('windows Postgres stop kills nothing when pg_ctl status says no server runs', async () => {
+  const pgData = mkdtempSync(join(tmpdir(), 'ss-pgdata-'));
+  writeFileSync(join(pgData, 'postmaster.pid'), '4242\nC:/data\n');
+  const actions = [];
+  await stopWindowsPostgres({
+    pgData,
+    pgCtl: 'pg_ctl.exe',
+    run: (cmd, args) => { actions.push(args[0]); return { status: args[0] === 'status' ? 3 : 1 }; },
+    killTree: () => assert.fail('no kill expected'),
+  });
+  assert.deepEqual(actions, ['stop', 'status']);
 });
 
 test('windows orphan check stops only a running server', async () => {
@@ -180,4 +202,145 @@ test('windows orphan check stops only a running server', async () => {
     assert.equal(result, expectStop);
     assert.deepEqual(actions, expectStop ? ['status', 'stop'] : ['status']);
   }
+});
+
+test('initdbArgs mirrors embedded-postgres and keeps a data directory with spaces as one argument', () => {
+  const pgData = 'C:\\Users\\Ada Lovelace\\.canonspec\\pgdata';
+  const pwfile = 'C:\\Users\\Ada Lovelace\\.canonspec\\.initdb-x\\pwfile';
+  assert.deepEqual(initdbArgs({ pgData, user: 'canonspec', pwfile }), [
+    `--pgdata=${pgData}`,
+    '--auth=password',
+    '--username=canonspec',
+    `--pwfile=${pwfile}`,
+    '--lc-messages=C',
+    '--encoding=UTF8',
+    '--locale=C',
+  ]);
+});
+
+// A fake Windows: initdb and pg_ctl are names, `run` records each spawnSync call. pg_ctl start
+// fails, so startPostgres stops before it would connect to a server that is not there.
+function fakeWindows({ initdbResult = { status: 0, stdout: 'ok\n', stderr: '' } } = {}) {
+  const calls = [];
+  const run = (cmd, args, opts) => {
+    const call = { cmd, args, opts };
+    if (cmd === 'initdb.exe') {
+      const pw = args.find((a) => a.startsWith('--pwfile=')).slice('--pwfile='.length);
+      call.pwfile = pw;
+      call.pwfileText = existsSync(pw) ? readFileSync(pw, 'utf8') : null;
+    }
+    calls.push(call);
+    if (cmd === 'initdb.exe') return initdbResult;
+    return { status: 1 };
+  };
+  return { calls, run, pgBin: { initdb: 'initdb.exe', pg_ctl: 'pg_ctl.exe' } };
+}
+
+// I1: embedded-postgres spawns initdb without windowsHide, so a console window opened.
+test('on Windows initdb runs hidden, with the password in a private file removed afterwards', async () => {
+  const paths = homePaths(tmpHome());
+  const win = fakeWindows();
+  await assert.rejects(
+    startPostgres(paths, { password: PASSWORD, platform: 'win32', run: win.run, pgBin: win.pgBin, port: 5999 }),
+    /pg_ctl start failed/,
+  );
+  const [initdb, start] = win.calls;
+  assert.equal(initdb.cmd, 'initdb.exe');
+  assert.equal(initdb.opts.windowsHide, true);
+  assert.notEqual(initdb.opts.stdio, 'inherit');
+  assert.equal(initdb.opts.env.LC_MESSAGES, 'C');
+  assert.ok(initdb.pwfile.startsWith(join(paths.home, '.initdb-')), initdb.pwfile);
+  assert.equal(initdb.pwfileText, `${PASSWORD}\n`);
+  assert.equal(existsSync(initdb.pwfile), false);
+  assert.deepEqual(initdb.args, initdbArgs({ pgData: paths.pgData, user: 'canonspec', pwfile: initdb.pwfile }));
+  assert.match(readFileSync(join(paths.logs, 'postgres.log'), 'utf8'), /ok/);
+  assert.equal(start.cmd, 'pg_ctl.exe');
+  assert.equal(start.args[0], 'start');
+  assert.equal(start.opts.windowsHide, true);
+});
+
+test('a failed Windows initdb names the log and leaves no password file', async () => {
+  const paths = homePaths(tmpHome());
+  const win = fakeWindows({ initdbResult: { status: 1, stdout: '', stderr: 'initdb: boom\n' } });
+  const logFile = join(paths.logs, 'postgres.log');
+  await assert.rejects(
+    startPostgres(paths, { password: PASSWORD, platform: 'win32', run: win.run, pgBin: win.pgBin, port: 5999 }),
+    (err) => err.message.includes('initdb failed') && err.message.includes(logFile),
+  );
+  assert.equal(win.calls.length, 1);
+  assert.equal(existsSync(win.calls[0].pwfile), false);
+  assert.match(readFileSync(logFile, 'utf8'), /initdb: boom/);
+});
+
+// I4: Postgres on Windows reads paths in the ANSI code page.
+test('a non-ASCII data home on Windows is handed to initdb and pg_ctl by its short path', async () => {
+  const paths = homePaths(join(tmpHome(), 'Nguyễn Văn A', '.canonspec'));
+  const win = fakeWindows();
+  const asked = [];
+  const shortPath = (p) => {
+    asked.push(p);
+    return p.replace('Nguyễn Văn A', 'NGUYEN~1');
+  };
+  await assert.rejects(
+    startPostgres(paths, { password: PASSWORD, platform: 'win32', run: win.run, pgBin: win.pgBin, port: 5999, shortPath }),
+    /pg_ctl start failed/,
+  );
+  const short = (p) => p.replace('Nguyễn Văn A', 'NGUYEN~1');
+  const [initdb, start] = win.calls;
+  assert.ok(initdb.args.includes(`--pgdata=${short(paths.pgData)}`), initdb.args.join(' '));
+  assert.ok(!initdb.args.join(' ').includes('Nguyễn'), initdb.args.join(' '));
+  assert.equal(start.args[start.args.indexOf('-D') + 1], short(paths.pgData));
+  assert.equal(start.args[start.args.indexOf('-l') + 1], join(short(paths.logs), 'postgres.log'));
+  assert.ok(asked.includes(paths.pgData));
+});
+
+test('a non-ASCII data home with no ASCII short path fails with a message that says what to do', async () => {
+  const paths = homePaths(join(tmpHome(), 'Nguyễn Văn A', '.canonspec'));
+  const win = fakeWindows();
+  for (const shortPath of [() => null, (p) => p, () => { throw new Error('cmd failed'); }]) {
+    await assert.rejects(
+      startPostgres(paths, { password: PASSWORD, platform: 'win32', run: win.run, pgBin: win.pgBin, port: 5999, shortPath }),
+      new Error(
+        `Canonspec's local database cannot use the folder ${paths.pgData} because its name has characters Postgres on Windows cannot read. Set CANONSPEC_HOME to a folder with a plain ASCII path (for example C:\\canonspec), or use a team server.`,
+      ),
+    );
+  }
+  assert.equal(win.calls.length, 0);
+});
+
+test('pgSafePath leaves an ASCII path alone and every path off Windows', () => {
+  const never = () => assert.fail('no short-path lookup expected');
+  assert.equal(pgSafePath('C:\\Users\\Ada Lovelace\\.canonspec\\pgdata', { platform: 'win32', shortPath: never }), 'C:\\Users\\Ada Lovelace\\.canonspec\\pgdata');
+  assert.equal(pgSafePath('/home/nguyễn/.canonspec/pgdata', { platform: 'linux', shortPath: never }), '/home/nguyễn/.canonspec/pgdata');
+});
+
+test('windowsShortPath asks a hidden cmd.exe for the 8.3 name and reads its UTF-16 output', () => {
+  const calls = [];
+  const run = (cmd, args, opts) => {
+    calls.push({ cmd, args, opts });
+    return { status: 0, stdout: Buffer.from('C:\\Users\\NGUYEN~1\\CANONS~1\\pgdata\r\n', 'utf16le') };
+  };
+  const long = 'C:\\Users\\Nguyễn Văn A\\.canonspec\\pgdata';
+  assert.equal(windowsShortPath(long, { run, exists: () => true }), 'C:\\Users\\NGUYEN~1\\CANONS~1\\pgdata');
+  assert.equal(calls[0].cmd, 'cmd.exe');
+  assert.equal(calls[0].opts.windowsHide, true);
+  assert.equal(calls[0].opts.windowsVerbatimArguments, true);
+  assert.ok(calls[0].args.join(' ').includes(`"${long}"`));
+  assert.ok(calls[0].args.includes('/u'));
+  // Output that names no existing path (8.3 names off, a ? for an unmappable character) is no answer.
+  assert.equal(windowsShortPath(long, { run, exists: () => false }), null);
+  assert.equal(windowsShortPath(long, { run: () => ({ status: 1, stdout: Buffer.alloc(0) }), exists: () => true }), null);
+});
+
+test('the Windows orphan check reads a non-ASCII data home by its short path', async () => {
+  const paths = homePaths(join(tmpHome(), 'Nguyễn', '.canonspec'));
+  mkdirSync(paths.pgData, { recursive: true });
+  const seen = [];
+  await stopOrphanedPostgres(paths, {
+    platform: 'win32',
+    pgCtl: 'pg_ctl.exe',
+    shortPath: (p) => p.replace('Nguyễn', 'NGUYEN~1'),
+    run: (cmd, args) => { seen.push(args[2]); return { status: 3 }; },
+  });
+  assert.deepEqual(seen, [paths.pgData.replace('Nguyễn', 'NGUYEN~1')]);
 });
