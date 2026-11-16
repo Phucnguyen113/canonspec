@@ -1,32 +1,32 @@
 ---
 name: spec-design
-description: Use when a screen in a repository with a .screen-spec.json file has no design, needs designs for more states, or needs its HTML design changed, and the developer wants the agent to make them as HTML
+description: Use when a screen in a repository with a .canonspec.json file has no design, needs designs for more states, or needs its HTML design changed, and the developer wants the agent to make them as HTML
 ---
 
 # Spec Design
 
 ## Overview
 
-Make a screen's design without a designer or Figma: write it as one HTML document kept in the repository, let the developer preview it, push it to Screen-spec only after the dev approves, then check the anchors the server made, anchor what is left, and have a fresh-context reviewer check them before any is confirmed. Later changes edit that same document and replace the design in place. Operation names and write rules come from **superpowers:spec-driver**; this skill does not repeat them. The operations used here are `createDesign`, `replaceDesign`, `previewDesign`, `readDesignHtml`, `listDesignCandidates`, `anchorItem` and `confirmAnchors` (server tools `create_design_from_html`, `replace_design_html`, `preview_design_html`, `get_design_html`, `list_design_candidates`, `anchor_spec_item`, `confirm_anchors`), plus `readScreenSpec`, `readOverview` and `screenState`. Attribute reference and limits: `references/html-design-rules.md`.
+Make a screen's design without a designer or Figma: write it as one HTML document kept in the repository, let the developer preview it, push it to Canonspec only after the dev approves, then check the anchors the server made, anchor what is left, and have a fresh-context reviewer check them before any is confirmed. Later changes edit that same document and replace the design in place. Operation names and write rules come from **superpowers:spec-driver**; this skill does not repeat them. The operations used here are `createDesign`, `replaceDesign`, `previewDesign`, `readDesignHtml`, `listDesignCandidates`, `anchorItem` and `confirmAnchors` (server tools `create_design_from_html`, `replace_design_html`, `preview_design_html`, `get_design_html`, `list_design_candidates`, `anchor_spec_item`, `confirm_anchors`), plus `readScreenSpec`, `readOverview` and `screenState`. Attribute reference and limits: `references/html-design-rules.md`.
 
 Called by brainstorming when a screen's mockup is approved or the developer picks the design path in its UI decision, by a plan's design task, and by **superpowers:spec-grounding** when a screen has no design or a change is not on it. The developer decides whether to use it. The design you push is the target the UI code is built to, so make it a real design, not a wireframe.
 
 ## 1. Preconditions
 
 - spec-driver's connection check passed. Not connected → no design push; the mockup stays a brainstorming mockup.
-- spec-driver's feature detection found `createDesign` (server tool `create_design_from_html`). Missing → tell the developer "this Screen-spec server cannot create designs from HTML (no create_design_from_html tool)" and stop this flow. Everything else carries on.
-- Other missing tools only narrow the flow: no `replaceDesign` → an existing design cannot be changed in place; tell the developer "this Screen-spec server cannot replace a design in place (no replace_design_html tool)" and offer the create flow (a new design beside the old one, whose anchors stay on the old one). No `previewDesign` → preview only in the browser (step 4). No `readDesignHtml` → the repository file is the only starting point, and replaces go without `expectedSourceHash`.
+- spec-driver's feature detection found `createDesign` (server tool `create_design_from_html`). Missing → tell the developer "this Canonspec server cannot create designs from HTML (no create_design_from_html tool)" and stop this flow. Everything else carries on.
+- Other missing tools only narrow the flow: no `replaceDesign` → an existing design cannot be changed in place; tell the developer "this Canonspec server cannot replace a design in place (no replace_design_html tool)" and offer the create flow (a new design beside the old one, whose anchors stay on the old one). No `previewDesign` → preview only in the browser (step 4). No `readDesignHtml` → the repository file is the only starting point, and replaces go without `expectedSourceHash`.
 - Know the screen (spec-grounding step 2). No screen yet → spec-grounding creates it first.
 - `readScreenSpec` and `screenState`. Only a `draft` screen takes a design. `review` or `approved` → say the screen is locked, push nothing, and stop; a missing design on a locked screen is a person's call.
 - Read the allowlist of CDN hosts from the `create_design_from_html` tool description (the sentence "External resources ... only over https from: ..."). Never use a host that is not on it, and never assume a list from memory. Empty list → inline everything.
 
 ## 2. The file and where to start
 
-The HTML lives in the repository, one file per screen: `design/screens/<screen code>.html`, or `<designDir>/<screen code>.html` when `.screen-spec.json` sets `designDir`. Not in `/tmp` or the companion's folder: it is the source of the design, and the next change starts from it. Suggest committing it so the design has a git history; committing is the developer's call, not yours.
+The HTML lives in the repository, one file per screen: `design/screens/<screen code>.html`, or `<designDir>/<screen code>.html` when `.canonspec.json` sets `designDir`. Not in `/tmp` or the companion's folder: it is the source of the design, and the next change starts from it. Suggest committing it so the design has a git history; committing is the developer's call, not yours.
 
 The screen already has designs → before changing anything, `readDesignHtml` on its designs (a design not made from HTML is refused; that one has nothing to edit). For an HTML design you get `html`, `sourceHash` and the other `designs` made from the same file.
 
-- Repository file present: compare its sha256 (`shasum -a 256 <file>`) with `sourceHash`. Same → edit the file. Different → tell the developer the version on Screen-spec differs from the repository file and ask which to start from; someone may have replaced it on the web, or the file may hold unpushed work. Never pick one yourself.
+- Repository file present: compare its sha256 (`shasum -a 256 <file>`) with `sourceHash`. Same → edit the file. Different → tell the developer the version on Canonspec differs from the repository file and ask which to start from; someone may have replaced it on the web, or the file may hold unpushed work. Never pick one yourself.
 - No repository file → write `html` to the path above, byte for byte, and edit that.
 - `expectedSourceHash` is always the server's `sourceHash` you just read with `readDesignHtml`, even when the developer chose the repository file as the base: it guards against overwriting a change made on the server since then.
 
@@ -94,10 +94,10 @@ New anchors, yours and the server's, land `suggested`. A reviewer in a fresh con
 
 Run this once per screen, after step 6, on the `suggested` anchors this push produced: `anchoring.anchored`, the items you anchored in step 6, and after a replace the `reconcile` items demoted, rematched or upgraded that are now `suggested`. Kept anchors were not touched by the change: leave them out. Nothing in scope → go to step 8. The developer asks you to confirm `suggested` anchors that already exist → run the same steps on those anchors; the request alone never confirms anything. Only these anchors are in scope: fix and confirm nothing else, and pass the reviewer's findings on other items to the developer.
 
-0. **Gate.** Skip steps 1–4 and leave every anchor `suggested` when any of these holds; step 8 then tells the developer to confirm them on the Screen-spec web app:
+0. **Gate.** Skip steps 1–4 and leave every anchor `suggested` when any of these holds; step 8 then tells the developer to confirm them on the Canonspec web app:
    - `readOverview` (`get_project_overview`) does not show `project.allowAgentAnchorConfirm` as `true`;
    - spec-driver's feature detection found no `confirmAnchors` (no `confirm_anchors` tool);
-   - you have no subagent tool that can start a reviewer in a fresh context (in Claude Code: the Task/Agent tool with a new agent, not `fork`), or the subagent cannot reach the Screen-spec tools;
+   - you have no subagent tool that can start a reviewer in a fresh context (in Claude Code: the Task/Agent tool with a new agent, not `fork`), or the subagent cannot reach the Canonspec tools;
    - `screenState` is not `draft`.
 1. **Dispatch a reviewer**: one new subagent that starts with no conversation history: not a fork, not a resumed or continued agent, not a teammate already in the session. Its brief holds only:
    - the screen (code and id), the designs to review (label and `designDbId`), and the names of the items in scope when that is not every boxed item;
@@ -109,7 +109,7 @@ Run this once per screen, after step 6, on the `suggested` anchors this push pro
 
    Nothing else: none of your conclusions, no "I already checked X", no summary of the conversation, no hint about which items worry you.
 
-   A reply that does not state it read both, reports a read failure, or could not reach the Screen-spec tools counts as no review for every item; an item the reply skips counts as no review for that item. No review → step 0's outcome for those items: they stay `suggested`, and you tell the developer.
+   A reply that does not state it read both, reports a read failure, or could not reach the Canonspec tools counts as no review for every item; an item the reply skips counts as no review for that item. No review → step 0's outcome for those items: they stay `suggested`, and you tell the developer.
 2. **Sort the findings**, per item:
    - **Anchor issue** (the box is on the wrong element) → re-anchor the item to the candidate that is the right element (`listDesignCandidates`, then `anchorItem` as in step 6). Not sure which candidate that is, or it is taken (`anchoredByNodeId` set) → `unanchor_spec_item` and list the item for the developer as ambiguous.
    - **Wording issue** (unclear, but what it means is not in doubt) → reword it with `writeSpecItem`, same meaning, in every configured language. This is the one case where you rewrite existing spec text.
@@ -126,7 +126,7 @@ Tell the developer:
 - how many items were anchored, and which stayed unanchored and why,
 - after a replace: how many anchors were kept, each demoted item by name with its old text → new text (from `reconcile`), each upgraded item that is now `suggested` by name, with its old text → new text when `reconcile` gives one, and each stale item by name. Never leave these out because the server or the review handled the rest,
 - how many anchors you confirmed after review, with a short summary of the review note; they show as "Agent-confirmed" on the curate page, where a person can mark them "Checked",
-- which anchors stayed `suggested` and why (gate, reviewer finding, round limit, refusal), and that a person confirms them on the Screen-spec web app,
+- which anchors stayed `suggested` and why (gate, reviewer finding, round limit, refusal), and that a person confirms them on the Canonspec web app,
 - the questions the review left for them,
 - the path of the HTML file, suggesting they commit it.
 

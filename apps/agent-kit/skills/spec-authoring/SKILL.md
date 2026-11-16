@@ -1,6 +1,6 @@
 ---
 name: spec-authoring
-description: Use when building or extending the spec itself in a repository with a .screen-spec.json file (a product or feature's overview, actors, flows, screen list, screen items, designs or acceptance criteria), including when the developer says "just propose it yourself" or "do an MVP"
+description: Use when building or extending the spec itself in a repository with a .canonspec.json file (a product or feature's overview, actors, flows, screen list, screen items, designs or acceptance criteria), including when the developer says "just propose it yourself" or "do an MVP"
 ---
 
 # Spec Authoring
@@ -22,11 +22,11 @@ Changing code for a screen that already has a spec is not this skill: that is br
 
 ### 1. Read what exists
 
-`listProjects`, `readOverview`, `listScreens` and `readFlows` for every project in `.screen-spec.json`. Never rebuild what exists; extend it. A project with nothing in it → step 2.
+`listProjects`, `readOverview`, `listScreens` and `readFlows` for every project in `.canonspec.json`. Never rebuild what exists; extend it. A project with nothing in it → step 2.
 
 ### 2. Scope, as one read-back
 
-Propose (or play back what they said): what the product is for, the actors, what is out of scope, the flows, and the screen list (code and name per screen). Mark what you decided yourself, with a short reason. One message, then wait. Write nothing to Screen-spec before their yes.
+Propose (or play back what they said): what the product is for, the actors, what is out of scope, the flows, and the screen list (code and name per screen). Mark what you decided yourself, with a short reason. One message, then wait. Write nothing to Canonspec before their yes.
 
 A yes with changes ("ok, but add X") is not yet a yes to write. Work the change into the scope and read back what changed: screens, flows or actors added or removed, and anything you had to decide to make the change. Write after their yes to that. Only a pure wording change or rename is applied without another read-back.
 
@@ -36,7 +36,7 @@ After the yes: `writeOverview` (overview, actors), the screens (`writeSpecItem` 
 
 ### 4. UI decision, right after the screen list is written
 
-Ask it now, alone in its own message, in brainstorming's words: should the UI follow a design on Screen-spec (each screen drawn as HTML with spec-design and approved before UI code), or go code-first with no design? Recommend the design path and say why. Never put it into a list of next steps as one option among others: it is a decision about every later step.
+Ask it now, alone in its own message, in brainstorming's words: should the UI follow a design on Canonspec (each screen drawn as HTML with spec-design and approved before UI code), or go code-first with no design? Recommend the design path and say why. Never put it into a list of next steps as one option among others: it is a decision about every later step.
 
 Record the answer in the design doc (`docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`; create it if there is none). The design doc holds what belongs to no screen: the UI decision, the visual system, cross-screen rules, technical choices. Writing it is part of this process: write it and say where; do not ask for permission to write it.
 

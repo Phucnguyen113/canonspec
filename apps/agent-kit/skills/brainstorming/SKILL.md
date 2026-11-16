@@ -49,16 +49,16 @@ parts work today and what this change would touch. Never ask what the
 project or their context already answers, or reopen what they've
 already decided.
 
-<!-- screen-spec:begin -->
-In a repository with .screen-spec.json:
+<!-- canonspec:begin -->
+In a repository with .canonspec.json:
 - Before you ask anything about a screen, run superpowers:spec-grounding for it. Never ask what its spec already answers.
-- Screen decisions (fields, rules, states, messages, behavior) go to Screen-spec through spec-grounding, not into the design doc. The design doc keeps only the parts that belong to no screen, and links to the screens it touches.
-- Handed you the how ("just propose it", "do an MVP"): make the calls, but keep the process. When the work is mainly writing the spec (a new product or feature with no screens yet, or "write the spec for X"), hand off to superpowers:spec-authoring before writing anything to Screen-spec.
+- Screen decisions (fields, rules, states, messages, behavior) go to Canonspec through spec-grounding, not into the design doc. The design doc keeps only the parts that belong to no screen, and links to the screens it touches.
+- Handed you the how ("just propose it", "do an MVP"): make the calls, but keep the process. When the work is mainly writing the spec (a new product or feature with no screens yet, or "write the spec for X"), hand off to superpowers:spec-authoring before writing anything to Canonspec.
 - On the design path, a change that adds something visible to a screen whose designs do not show it → superpowers:spec-design for that part before its UI is coded (spec-grounding step 7).
-- **UI decision.** When the work adds screens or changes what a screen looks like, ask once, in its own message: "Should the UI follow a design on Screen-spec (I draw each screen as HTML with superpowers:spec-design; you approve it before any UI code), or go code-first with no design?" Ask it as soon as the screen list is settled. Recommend the design path, and never fold it into a list of next steps as one option among others. "Only code is delivered", "the tech doesn't matter" or a vague scope do not answer it: that code still has a UI. Record the answer in the design doc. Skip the question when every screen in scope already has a design, or spec-driver found no `createDesign` (say so instead).
+- **UI decision.** When the work adds screens or changes what a screen looks like, ask once, in its own message: "Should the UI follow a design on Canonspec (I draw each screen as HTML with superpowers:spec-design; you approve it before any UI code), or go code-first with no design?" Ask it as soon as the screen list is settled. Recommend the design path, and never fold it into a list of next steps as one option among others. "Only code is delivered", "the tech doesn't matter" or a vague scope do not answer it: that code still has a UI. Record the answer in the design doc. Skip the question when every screen in scope already has a design, or spec-driver found no `createDesign` (say so instead).
 - Design path: the visual system (palette, type, spacing, components) belongs to no screen, so it goes in the design doc. Every screen in scope that has no design goes through spec-design once its spec items are written, before its UI is coded, including screens created later in the plan.
 - When your human partner approves a mockup of a screen, offer superpowers:spec-design to push it as that screen's design (if spec-driver's feature detection found `createDesign`). They decide.
-<!-- screen-spec:end -->
+<!-- canonspec:end -->
 ## Your First Message
 
 Move the work forward, with one of these:

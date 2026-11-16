@@ -1,6 +1,6 @@
 ---
 name: spec-audit
-description: Use when finishing work, verifying it, or preparing a review on a branch in a repository with a .screen-spec.json file, to check that the screens the branch touched still match their spec
+description: Use when finishing work, verifying it, or preparing a review on a branch in a repository with a .canonspec.json file, to check that the screens the branch touched still match their spec
 ---
 
 # Spec Audit
@@ -20,7 +20,7 @@ spec-drift-guard catches drift while the agent changes code. The audit catches w
 
 ## 1. Opt-in and connection check
 
-Run spec-driver's connection check first. No `.screen-spec.json` → do nothing; the calling skill carries on as plain superpowers. Not connected → say "spec audit skipped: screen-spec not reachable; not checked against spec" and return. The audit never blocks.
+Run spec-driver's connection check first. No `.canonspec.json` → do nothing; the calling skill carries on as plain superpowers. Not connected → say "spec audit skipped: canonspec not reachable; not checked against spec" and return. The audit never blocks.
 
 Already audited this branch in this session (e.g. before code review) and nothing changed since, neither the code nor your human partner's decisions on its findings → do not run it again; reuse that result and its open findings.
 
@@ -28,7 +28,7 @@ Already audited this branch in this session (e.g. before code review) and nothin
 
 1. Get the branch diff: committed changes since the merge base with the base branch (`git merge-base HEAD <base>`; base = the branch the work will merge into, usually the default branch) plus uncommitted changes. The developer named screens instead → use those and skip the diff.
 2. Drop files that cannot change screen behavior: tests only, docs, build config, pure renames or refactors.
-3. Map the rest to screens with spec-grounding step 2 (code, route, component, UI text; text search; every project in `.screen-spec.json`). Backend, API or validation changes count for every screen where their effect shows.
+3. Map the rest to screens with spec-grounding step 2 (code, route, component, UI text; text search; every project in `.canonspec.json`). Backend, API or validation changes count for every screen where their effect shows.
 4. Before comparing anything, show the developer the list: each screen (code, name, project) with the files that map to it, and the files that matched no screen. They can correct the list. Files that match no screen and that the developer cannot place are reported as "not audited"; never invent a screen.
 
 ## 3. Compare code with spec, per screen

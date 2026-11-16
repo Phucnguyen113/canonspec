@@ -22,6 +22,6 @@
     ]
   },
   "scripts": {
-    "test": "node --test \"screen-spec/tests/**/*.test.mjs\""
+    "test": "node --test \"canonspec/tests/**/*.test.mjs\""
   }
 }

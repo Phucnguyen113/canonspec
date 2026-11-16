@@ -29,11 +29,11 @@ BASE_SHA=$(git rev-parse HEAD~1)  # or: git merge-base origin/main HEAD
 HEAD_SHA=$(git rev-parse HEAD)
 ```
 
-<!-- screen-spec:begin -->
-In a repository with .screen-spec.json:
+<!-- canonspec:begin -->
+In a repository with .canonspec.json:
 - Before dispatching the reviewer, run superpowers:spec-audit on the screens the change touched.
 - Put its open findings and the screens it could not audit into `{PLAN_OR_REQUIREMENTS}`, so the reviewer checks the code against the spec too. The audit never blocks the review.
-<!-- screen-spec:end -->
+<!-- canonspec:end -->
 **2. Dispatch code reviewer subagent:**
 
 Dispatch a `general-purpose` subagent, filling the template at [code-reviewer.md](code-reviewer.md)

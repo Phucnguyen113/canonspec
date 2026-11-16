@@ -1,6 +1,6 @@
 ---
 name: spec-drift-guard
-description: Use when about to change the behavior of a screen in a repository with a .screen-spec.json file - a plan task, a bug fix, or a plain chat request - before editing code
+description: Use when about to change the behavior of a screen in a repository with a .canonspec.json file - a plan task, a bug fix, or a plain chat request - before editing code
 ---
 
 # Spec Drift Guard
@@ -19,7 +19,7 @@ Skip it for changes that leave screen behavior the same, such as a refactor, ren
 
 ## 1. Opt-in and connection check
 
-Run spec-driver's connection check first. No `.screen-spec.json` → do nothing and work as plain superpowers. Not connected → no gate: make the change, and tell the developer it was not checked against the spec.
+Run spec-driver's connection check first. No `.canonspec.json` → do nothing and work as plain superpowers. Not connected → no gate: make the change, and tell the developer it was not checked against the spec.
 
 ## 2. Resolve the screen
 
@@ -71,13 +71,13 @@ Spec: <what the spec says>. Code now: <new behavior>.
 - Otherwise (screen in `draft`, item not shared, key can write) → `writeSpecItem` to change the item (or add one for new behavior) **and** `noteDrift` on that item. Both, every time: the comment is what puts the change in front of a reviewer.
 - On a locked screen, new behavior may have no item to attach to → comment on the screen's closest related item, add to the second line that the new behavior has no item of its own, and tell the developer which item you used.
 
-Then make the code change. Afterwards, tell the developer what you wrote to Screen-spec and where.
+Then make the code change. Afterwards, tell the developer what you wrote to Canonspec and where.
 
 The change can make other parts of the screen's spec stale: acceptance criteria that test the old value or behavior, and designs that show it. Read them (`readScreenSpec` gives both) and, on a `draft` screen, update the criteria with `writeAC`; on a locked screen, or for a design, put them in the `noteDrift` comment. Then list them for the developer: which AC and designs were updated, and which still show the old behavior.
 
 **(2) Follow the spec, drop the request**
 
-Make the code match the spec and leave out the part that drifted. Write nothing to Screen-spec. Tell the developer what was left out.
+Make the code match the spec and leave out the part that drifted. Write nothing to Canonspec. Tell the developer what was left out.
 
 **(3) Stop and ask BrSE/PM first**
 

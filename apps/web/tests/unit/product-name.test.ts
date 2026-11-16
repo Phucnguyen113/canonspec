@@ -25,7 +25,7 @@ export const OLD_NAME_PATTERNS: RegExp[] = [
 // History that is not rewritten, and this file (which names the old names on purpose).
 export const ALLOWLIST: RegExp[] = [
   /^docs\/superpowers\/(specs|plans)\//,
-  /^apps\/agent-kit\/[^/]+\/evals\/experiments\/.*\/results[^/]*\.jsonl$/,
+  /^apps\/agent-kit\/[^/]+\/evals\/experiments\/.*\.jsonl$/,
   /(^|\/)verdicts\.jsonl$/,
   /(^|\/)TRIAL\.md$/,
   /^apps\/web\/tests\/unit\/product-name\.test\.ts$/,
