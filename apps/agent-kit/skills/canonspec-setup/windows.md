@@ -80,7 +80,7 @@ Git Bash:
 
 `canonspec version` printing a message that starts with "canonspec needs Node 22.12 or newer" is covered in step 2 (show it, stop). One that says "canonspec runs on Windows x64 only" is step 8.
 
-`init --json` writes `canonspec.cmd` and `cspec.cmd` into `%APPDATA%\npm` and reports it as `commands.dir`; the developer can type `cspec ui --open` in a new terminal. `commands.hint` is `node "<script>"`: show it as the line to run.
+`init --json` reports what it did about `cspec` in `commands`. `commands.dir` set → it wrote `canonspec.cmd` and `cspec.cmd` there (usually `%APPDATA%\npm`), for terminals opened after the restart. `commands.hint` set → it found no folder on the developer's Path; show `node "<script>"` as the line to run. Either way, do not promise that `cspec` works yet: step 7 checks it.
 
 ## 5. Config
 
@@ -113,6 +113,14 @@ The developer runs that themselves with the key in place of the placeholder. Or 
 ## 7. Restart
 
 A harness only sees a new `Path` or a new variable when it starts. Tell the developer to quit it completely, including the terminal or VS Code window it was started from, then reopen it. Closing a tab or `/mcp` is not enough. Then run this skill again to verify.
+
+In that new session, before SKILL.md's verify step, check the short command (local setup):
+
+```
+cspec status
+```
+
+It prints the server status → tell the developer `cspec ui --open` and `cspec status` work in any new terminal. Not found → run `status` in the full Node form of step 4 instead, which always works, and run `init --json` once more the same way: this session has the new Path, so it can usually write the commands now. Until `cspec status` works, give the developer the full Node form to type.
 
 ## 8. Windows on ARM
 

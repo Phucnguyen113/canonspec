@@ -55,9 +55,10 @@ const userHome = join(root, 'user');
 const userBin = join(userHome, '.local', 'bin');
 mkdirSync(userBin, { recursive: true });
 // On Windows init writes canonspec.cmd and cspec.cmd into %APPDATA%\npm when that folder is on PATH.
+// The folder is not created here: on a machine with an MSI Node it is on PATH before the first
+// `npm -g` makes it, and init has to create it.
 const appData = join(root, 'appdata');
 const npmShimDir = join(appData, 'npm');
-if (win) mkdirSync(npmShimDir, { recursive: true });
 const env = { ...process.env, CANONSPEC_HOME: home };
 if (win) {
   // The inherited key is `Path` on Windows: overwrite that key, never add a second spelling.
