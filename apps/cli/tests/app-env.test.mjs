@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { appEnvironment } from '../lib/app-env.mjs';
+import { appEnvironment, systemEnv } from '../lib/app-env.mjs';
 import { homePaths } from '../lib/paths.mjs';
 
 const paths = homePaths('/data/home');
@@ -120,4 +120,21 @@ test('every value is a string and unset base variables are left out', () => {
   } finally {
     if (saved !== undefined) process.env.HOME = saved;
   }
+});
+
+test('systemEnv on Windows keeps SystemRoot, TEMP and the profile folders', () => {
+  const env = { PATH: 'p', SystemRoot: 'C:\\Windows', TEMP: 't', USERPROFILE: 'u', FOO: 'x' };
+  assert.deepEqual(systemEnv({ env, platform: 'win32' }), { PATH: 'p', SystemRoot: 'C:\\Windows', TEMP: 't', USERPROFILE: 'u' });
+});
+
+test('systemEnv on macOS is PATH and HOME only', () => {
+  const env = { PATH: 'p', HOME: 'h', SystemRoot: 'C:\\Windows', FOO: 'x' };
+  assert.deepEqual(systemEnv({ env, platform: 'darwin' }), { PATH: 'p', HOME: 'h' });
+});
+
+test('appEnvironment passes SystemRoot to both children on Windows', () => {
+  const system = systemEnv({ env: { PATH: 'p', SystemRoot: 'C:\\Windows' }, platform: 'win32' });
+  const { next, realtime } = appEnvironment({ paths, distDir, secrets, ports, databaseUrl, system });
+  assert.equal(next.SystemRoot, 'C:\\Windows');
+  assert.equal(realtime.SystemRoot, 'C:\\Windows');
 });
