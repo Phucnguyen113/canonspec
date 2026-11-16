@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import type { UiLocale } from '@screen-spec/shared';
+import type { UiLocale } from '@canonspec/shared';
 import { getRefBacklinks, type BacklinkDTO } from '@/lib/actions/spec-refs';
 import { BacklinkRow } from '@/components/spec-backlinks';
 

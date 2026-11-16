@@ -2,7 +2,7 @@
 // minimal structural type rather than Figma's SceneNode so it runs (and is tested) outside Figma.
 // The plugin reads everything and filters nothing: hidden layers are sent with visible:false and
 // dropped by extractNodes on the server, the single place that rule lives.
-import type { PluginFrameNode, PluginNodeVisual } from '@screen-spec/shared/frame-hash';
+import type { PluginFrameNode, PluginNodeVisual } from '@canonspec/shared/frame-hash';
 
 export interface SourceNode {
   id: string;

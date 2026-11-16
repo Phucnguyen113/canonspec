@@ -1,5 +1,5 @@
 import 'server-only';
-import { TEAM_GRANTABLE_ROLES } from '@screen-spec/shared';
+import { TEAM_GRANTABLE_ROLES } from '@canonspec/shared';
 import type { SessionUser } from '@/lib/auth-guard';
 import { prisma } from '@/lib/prisma';
 import { accessibleProjectIds } from '@/lib/project-access';

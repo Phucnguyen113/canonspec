@@ -2,7 +2,7 @@
 
 // Admin-only user management (Phase 4, 2026-08-13-audit-collaboration).
 import { revalidatePath } from 'next/cache';
-import { isRole } from '@screen-spec/shared';
+import { isRole } from '@canonspec/shared';
 import { Prisma } from '@/generated/prisma/client';
 import { ADMIN_USER_ERROR } from '@/lib/admin-user-errors';
 import { DEV_FALLBACK_USER_ID, requireRole } from '@/lib/auth-guard';

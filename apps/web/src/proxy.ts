@@ -1,6 +1,6 @@
 import createMiddleware from 'next-intl/middleware';
 import { NextResponse, type NextRequest } from 'next/server';
-import { isLinkPreviewBot, matchScreenLink } from '@screen-spec/shared/link-preview';
+import { isLinkPreviewBot, matchScreenLink } from '@canonspec/shared/link-preview';
 import { routing } from './i18n/routing';
 
 const intl = createMiddleware(routing);

@@ -5,7 +5,7 @@
 // available; it is not counted as a change. Informational only: nothing here blocks a review.
 import 'server-only';
 import { getTranslations } from 'next-intl/server';
-import type { DesignChangeKind } from '@screen-spec/shared';
+import type { DesignChangeKind } from '@canonspec/shared';
 import { Link } from '@/i18n/navigation';
 import { withBasePath } from '@/lib/base-path';
 import { formatDate } from '@/lib/format-date';

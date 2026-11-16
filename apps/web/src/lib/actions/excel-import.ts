@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { DEFAULT_IMPORT_LANGUAGE_MAP, languagesUsedBy, parseSheet, specLanguageLabel, type CellMatrix, type ImportLanguageMap } from '@screen-spec/shared';
+import { DEFAULT_IMPORT_LANGUAGE_MAP, languagesUsedBy, parseSheet, specLanguageLabel, type CellMatrix, type ImportLanguageMap } from '@canonspec/shared';
 import { authorize } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';
 import { languageConfigFor } from '@/lib/spec-write/project-language';

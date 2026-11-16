@@ -12,7 +12,7 @@ import 'server-only';
 import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { getServerSession } from 'next-auth';
-import { hasRole, parseBearerToken, type Role } from '@screen-spec/shared';
+import { hasRole, parseBearerToken, type Role } from '@canonspec/shared';
 import { authOptions } from '@/lib/auth';
 import { hashApiKey } from '@/lib/api-key';
 import { localUserAllowed } from '@/lib/local-mode-core';

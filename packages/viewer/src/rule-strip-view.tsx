@@ -1,6 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { RefsContext } from './refs-context';
-import type { SpecBundle } from '@screen-spec/shared';
+import type { SpecBundle } from '@canonspec/shared';
 import { RefChip } from './ref-chip';
 import { fitCount, stripToggleState, rulesInView, stripOverflow } from './rule-strip';
 import type { ViewerLabels } from './i18n';

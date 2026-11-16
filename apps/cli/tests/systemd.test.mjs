@@ -12,7 +12,7 @@ Wants=network-online.target
 Type=simple
 User=alice
 Environment=SCREEN_SPEC_HOME=/home/alice/.screen-spec
-ExecStart=/usr/bin/node /home/alice/.screen-spec/runtime/node_modules/screen-spec/bin/screen-spec.mjs __serve
+ExecStart=/usr/bin/node /home/alice/.screen-spec/runtime/node_modules/screen-spec/bin/canonspec.mjs __serve
 Restart=on-failure
 RestartSec=5
 KillMode=mixed
@@ -28,7 +28,7 @@ const unitArgs = {
   user: 'alice',
   home: '/home/alice/.screen-spec',
   nodePath: '/usr/bin/node',
-  entry: '/home/alice/.screen-spec/runtime/node_modules/screen-spec/bin/screen-spec.mjs',
+  entry: '/home/alice/.screen-spec/runtime/node_modules/screen-spec/bin/canonspec.mjs',
 };
 
 test('unitFile is the exact unit text', () => {

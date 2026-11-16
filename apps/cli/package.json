@@ -1,11 +1,11 @@
 {
-  "name": "screen-spec",
+  "name": "canonspec",
   "version": "0.2.0",
   "description": "Screen-spec CLI: local stdio MCP bridge and team server",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/Phucnguyen113/Screen-spec.git", "directory": "apps/cli" },
   "type": "module",
-  "bin": { "screen-spec": "bin/screen-spec.mjs", "sspec": "bin/screen-spec.mjs" },
+  "bin": { "canonspec": "bin/canonspec.mjs", "cspec": "bin/canonspec.mjs" },
   "files": ["bin", "lib", "dist", "LICENSE"],
   "engines": { "node": ">=22.12" },
   "os": ["darwin", "linux"],

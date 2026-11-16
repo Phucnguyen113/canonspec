@@ -1,6 +1,6 @@
 'use client';
 
-import type { LocMap } from '@screen-spec/shared';
+import type { LocMap } from '@canonspec/shared';
 import { SpecMarkdownField } from '@/components/spec-markdown-field';
 
 export type SharedSpecFormLabels = {

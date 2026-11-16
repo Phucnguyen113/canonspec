@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { extractNodes, type FigmaNode } from '@screen-spec/shared';
+import { extractNodes, type FigmaNode } from '@canonspec/shared';
 import { buildFrameTree, jsonSafe, type SourceNode } from '../src/tree';
 
 function restFixture(file: string): FigmaNode {

@@ -1,5 +1,5 @@
 {
-  "name": "@screen-spec/figma-plugin",
+  "name": "@canonspec/figma-plugin",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",
-    "@screen-spec/shared": "workspace:*",
+    "@canonspec/shared": "workspace:*",
     "preact": "^10.29.7"
   },
   "devDependencies": {

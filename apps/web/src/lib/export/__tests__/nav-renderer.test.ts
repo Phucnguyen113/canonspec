@@ -3,7 +3,7 @@ import { readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { SpecBundle } from '@screen-spec/shared';
+import type { SpecBundle } from '@canonspec/shared';
 import { renderExportHtml, type ExportNav } from '../render-html';
 
 // Same cwd-relative lookup as build-html.ts's VIEWER_IIFE_PATH / self-contained.test.ts --

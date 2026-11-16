@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { stripRefMarkdown } from '@screen-spec/shared';
+import { stripRefMarkdown } from '@canonspec/shared';
 import { saveScreenFixture } from '@/lib/actions/acceptance-criteria';
 import { AC_CONFLICT } from '@/lib/ac/ac-errors';
 import { acErrorMessage, acErrorMsgs, latestFixture } from '@/lib/ac/ac-view';

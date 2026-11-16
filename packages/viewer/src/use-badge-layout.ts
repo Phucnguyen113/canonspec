@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { RefObject } from 'preact';
-import { layoutBadges, type BadgePlacement, type SpecNode } from '@screen-spec/shared';
+import { layoutBadges, type BadgePlacement, type SpecNode } from '@canonspec/shared';
 import { assignBadgeHues } from './badge-hues';
 
 // Must match .sv-badge's width/height in styles.ts. The chip's size is fixed in SCREEN

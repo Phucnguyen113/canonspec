@@ -302,7 +302,7 @@ function liveInstall(runtime) {
   writeFileSync(join(pkgBin, 'screen-spec.mjs'), '#!/usr/bin/env node\n', { mode: 0o755 });
   const binDir = join(runtime, 'node_modules', '.bin');
   mkdirSync(binDir, { recursive: true });
-  for (const name of ['screen-spec', 'sspec']) symlinkSync('../screen-spec/bin/screen-spec.mjs', join(binDir, name));
+  for (const name of ['screen-spec', 'sspec']) symlinkSync('../screen-spec/bin/canonspec.mjs', join(binDir, name));
   return binDir;
 }
 

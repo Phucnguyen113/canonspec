@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { formatRefTargetLabel, formatSpecRefMarkdown, locTextOrAny, type SpecRefTarget } from '@screen-spec/shared';
+import { formatRefTargetLabel, formatSpecRefMarkdown, locTextOrAny, type SpecRefTarget } from '@canonspec/shared';
 import { createAcceptanceCriterion, updateAcceptanceCriterion } from '@/lib/actions/acceptance-criteria';
 import { AC_CONFLICT } from '@/lib/ac/ac-errors';
 import { acErrorMessage, acErrorMsgs, expectedStamp, insertRefAt, targetOptions, type AcNodeOption } from '@/lib/ac/ac-view';

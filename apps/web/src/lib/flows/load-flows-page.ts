@@ -9,7 +9,7 @@ import {
   type NarrativeCompleteness,
   type SubmitVerdict,
   type TranslationCoverage,
-} from '@screen-spec/shared';
+} from '@canonspec/shared';
 import { FLOW_INCLUDE, OVERVIEW_INCLUDE, toFlowDTO, toOverviewDTO, type OverviewDTO } from '@/lib/flow-dto';
 import { loadOverviewReadiness, toNarrativeEventDTO } from '@/lib/spec-write/narrative-review-core';
 import type { ReviewEventDTO } from '@/lib/review-dto';

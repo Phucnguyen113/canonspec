@@ -314,7 +314,7 @@ Cửa sổ dòng lệnh chạy `pnpm dev` phải **để mở** suốt thời gi
 | `Port 3000 is already in use` | App đã chạy ở một cửa sổ khác | Tìm cửa sổ đó bấm `Ctrl + C`, hoặc đóng hết cửa sổ dòng lệnh rồi mở lại |
 | `port 5432 ... address already in use` khi `docker compose up` | Máy bạn đã cài sẵn PostgreSQL riêng, nó đang giữ cổng đó | Tắt dịch vụ PostgreSQL đó, hoặc nhờ developer đổi cổng trong `docker-compose.yml` |
 | `prisma: command not found` | Thư viện cài chưa trọn | Chạy lại `pnpm install` ở thư mục gốc |
-| `Cannot find module '@screen-spec/viewer'` | Chạy lệnh từ sai thư mục | `cd` về thư mục gốc rồi chạy lại `pnpm dev` |
+| `Cannot find module '@canonspec/viewer'` | Chạy lệnh từ sai thư mục | `cd` về thư mục gốc rồi chạy lại `pnpm dev` |
 | Sửa `.env` rồi mà app không thay đổi gì | App chỉ đọc `.env` lúc khởi động | `Ctrl + C` rồi chạy lại `pnpm dev` |
 | Trang trắng / lỗi lạ sau khi cập nhật code mới | Thư viện hoặc database đã cũ so với code | Chạy `pnpm install`, rồi `pnpm prisma migrate dev`, rồi khởi động lại `pnpm dev` |
 | **(Windows)** lỗi nhắc tới đường dẫn quá dài, hoặc `EPERM` | Thư mục quá sâu, hoặc nằm trong OneDrive | Chuyển toàn bộ thư mục code sang `C:\dev` và làm lại từ mục 2 |

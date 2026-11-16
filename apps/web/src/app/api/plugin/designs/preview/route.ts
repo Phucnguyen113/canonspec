@@ -1,4 +1,4 @@
-import type { PluginPreviewResponse } from '@screen-spec/shared';
+import type { PluginPreviewResponse } from '@canonspec/shared';
 import { z } from 'zod';
 import { previewResync } from '@/lib/design-ingest';
 import { PluginApiError, pluginPreflight, pluginRoute } from '@/lib/plugin-api/http';

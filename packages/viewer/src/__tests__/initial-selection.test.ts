@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SpecBundle } from '@screen-spec/shared';
+import type { SpecBundle } from '@canonspec/shared';
 import { resolveInitialSelection } from '../initial-selection';
 
 function bundle(overrides: Partial<SpecBundle> = {}): SpecBundle {

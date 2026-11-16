@@ -9,7 +9,7 @@
 //   build.json         { version, builtAt }
 //   THIRD_PARTY_NOTICES licences of the npm packages whose code is in app/, realtime.mjs,
 //                      backup.mjs and viewer/
-// Run with `pnpm --filter screen-spec build`. Nothing platform-specific may stay in dist/: the
+// Run with `pnpm --filter canonspec build`. Nothing platform-specific may stay in dist/: the
 // release builds once on Linux and the tarball installs on macOS and Linux.
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -48,7 +48,7 @@ function run(command, args, { cwd, env = {} }) {
 }
 
 function buildWeb() {
-  run('pnpm', ['--filter', '@screen-spec/viewer', 'build'], { cwd: REPO });
+  run('pnpm', ['--filter', '@canonspec/viewer', 'build'], { cwd: REPO });
   // Each variable is set explicitly: Next never overrides a variable already in the environment,
   // so apps/web/.env cannot leak a base path or realtime URL into the package.
   run('pnpm', ['exec', 'next', 'build'], {
@@ -128,7 +128,7 @@ function writeThirdPartyNotices(bundledInputs) {
 // without writing anything, only to list them.
 async function copyViewer() {
   if (!existsSync(VIEWER_IIFE)) {
-    throw new Error(`${VIEWER_IIFE} is missing: \`pnpm --filter @screen-spec/viewer build\` should have written it`);
+    throw new Error(`${VIEWER_IIFE} is missing: \`pnpm --filter @canonspec/viewer build\` should have written it`);
   }
   cpSync(VIEWER_IIFE, join(DIST, 'viewer', 'viewer.iife.js'));
   const { metafile } = await build({

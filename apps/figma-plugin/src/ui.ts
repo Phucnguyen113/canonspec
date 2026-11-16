@@ -1,14 +1,14 @@
 // Plugin UI (iframe): settings, the file overview with per-frame sync status, and pushing the
 // current selection. Owns every network call; asks the main thread for trees and PNGs.
-import { compareFrameHashes, type FrameHashes, type PluginFrameNode } from '@screen-spec/shared/frame-hash';
+import { compareFrameHashes, type FrameHashes, type PluginFrameNode } from '@canonspec/shared/frame-hash';
 import {
   PLUGIN_MAX_IMAGE_BYTES,
   type PluginDesignSummary,
   type PluginMe,
   type PluginProject,
   type PluginScreen,
-} from '@screen-spec/shared/plugin-api';
-import { formatPluginVersion } from '@screen-spec/shared/plugin-version';
+} from '@canonspec/shared/plugin-api';
+import { formatPluginVersion } from '@canonspec/shared/plugin-version';
 import { createElement, render as renderDom, type ComponentChild, type VNode } from 'preact';
 import { ApiError, createApi, type PluginApi } from './api';
 import { formatPreview, friendlyError, isCurrentLoad, keepsStatus, newScreenDefaults, pickProjectId, planUpdate, STATUS_LABEL, updateNotice, type DesignStatus } from './logic';

@@ -1,4 +1,4 @@
-import type { BBoxPercent } from '@screen-spec/shared';
+import type { BBoxPercent } from '@canonspec/shared';
 
 export interface RectPercent {
   left: string;

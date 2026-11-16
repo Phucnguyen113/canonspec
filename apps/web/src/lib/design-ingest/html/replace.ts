@@ -22,7 +22,7 @@ import {
   type HtmlItemFacts,
   type HtmlPoolCandidate,
   type HtmlReconcileAction,
-} from '@screen-spec/shared';
+} from '@canonspec/shared';
 import type { Prisma } from '@/generated/prisma/client';
 import { screenFingerprint, type PrismaClientOrTx } from '@/lib/agent-spec/build-input';
 import {

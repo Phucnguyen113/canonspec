@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import type { SpecRefKind } from '@screen-spec/shared';
+import type { SpecRefKind } from '@canonspec/shared';
 
 // A glyph per kind so a screen ref and an item ref read differently at a glance; text-only so
 // the chip adds no icon dependency (same reason the toolbar inlines Lucide paths).

@@ -58,7 +58,7 @@ import {
   type DesignOverlayItem,
   type Loc,
   type LocMap,
-} from '@screen-spec/shared';
+} from '@canonspec/shared';
 
 // ---- list_projects -------------------------------------------------------------------------
 

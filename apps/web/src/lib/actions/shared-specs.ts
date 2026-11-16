@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { NOT_FOUND_ERROR } from '@/lib/spec-write/errors';
 import { tryAuthorize } from '@/lib/project-access';
 import type { NodeDTO, SpecDetailDTO } from '@/lib/node-dto';
-import type { LocMap } from '@screen-spec/shared';
+import type { LocMap } from '@canonspec/shared';
 import {
   createSharedSpecCore,
   createSharedSpecFromGroupCore,

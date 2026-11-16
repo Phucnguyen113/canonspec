@@ -8,7 +8,7 @@
 import 'server-only';
 import { cache } from 'react';
 import { notFound } from 'next/navigation';
-import { hasProjectRole, resolveProjectRoles, type ProjectRole } from '@screen-spec/shared';
+import { hasProjectRole, resolveProjectRoles, type ProjectRole } from '@canonspec/shared';
 import { ForbiddenError, requirePageSession, requireSession, type SessionUser } from '@/lib/auth-guard';
 import { loadProjectAccessFor, type ProjectAccess } from '@/lib/project-access-core';
 import { prisma } from '@/lib/prisma';

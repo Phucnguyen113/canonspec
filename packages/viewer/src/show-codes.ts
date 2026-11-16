@@ -1,4 +1,4 @@
-import type { SpecBundle } from '@screen-spec/shared';
+import type { SpecBundle } from '@canonspec/shared';
 
 export const SHOW_CODES_KEY = 'sv.showCodes';
 

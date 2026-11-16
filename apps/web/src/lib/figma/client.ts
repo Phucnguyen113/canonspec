@@ -8,7 +8,7 @@ import {
   normalizeFigmaNodeId,
   pickEnclosingRoot,
   type FigmaNode,
-} from '@screen-spec/shared';
+} from '@canonspec/shared';
 
 // Figma's image render scale. Design.width/height must match the ACTUAL downloaded PNG's
 // pixel dimensions (docs/system-architecture.md documents these as "pixel width/height of
@@ -86,7 +86,7 @@ export function parseFigmaUrl(url: string): { fileKey: string; nodeId: string | 
     throw new Error(`Not a valid URL: "${url}"`);
   }
 
-  // The reading itself lives in @screen-spec/shared so the bulk-import row list can decide in
+  // The reading itself lives in @canonspec/shared so the bulk-import row list can decide in
   // the browser whether two pasted URLs address the same frame using the very same rules. Those
   // helpers return null; turning each null into the specific message a pasted URL deserves is
   // this function's job.

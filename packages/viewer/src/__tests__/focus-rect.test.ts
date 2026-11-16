@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SpecNode } from '@screen-spec/shared';
+import type { SpecNode } from '@canonspec/shared';
 import { focusRect, focusTagPlacement, withFocusRect, FOCUS_MIN_PX } from '../focus-rect';
 
 const stage = { width: 1000, height: 500 };

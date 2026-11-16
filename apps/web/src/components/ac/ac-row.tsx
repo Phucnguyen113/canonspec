@@ -1,6 +1,6 @@
 'use client';
 
-import { locTextOrAny, stripRefMarkdown } from '@screen-spec/shared';
+import { locTextOrAny, stripRefMarkdown } from '@canonspec/shared';
 import { AcRuleChip } from './ac-rule-chip';
 import { AcEditForm } from './ac-edit-form';
 import type { AcNodeOption } from '@/lib/ac/ac-view';

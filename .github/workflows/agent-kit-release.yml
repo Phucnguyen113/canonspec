@@ -51,7 +51,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm --filter @screen-spec/agent-kit test
+      - run: pnpm --filter @canonspec/agent-kit test
 
       - run: node apps/agent-kit/screen-spec/release/build-dist.mjs dist
 

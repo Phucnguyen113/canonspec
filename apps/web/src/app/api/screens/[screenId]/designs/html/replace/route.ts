@@ -1,5 +1,5 @@
 import { revalidatePath } from 'next/cache';
-import type { UiLocale } from '@screen-spec/shared';
+import type { UiLocale } from '@canonspec/shared';
 import { pendingReviewCount } from '@/lib/design-ingest/html/pending-review';
 import { pickUiLocale, reconcileItemNames } from '@/lib/design-ingest/html/replace-names';
 import { logHtmlRejection, replaceDesignsFromHtml } from '@/lib/design-ingest/html';

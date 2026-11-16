@@ -11,7 +11,7 @@ import { Prisma } from '@/generated/prisma/client';
 import type { SessionUser } from '@/lib/auth-guard';
 import { assertScreenEditable } from '@/lib/screen-editable';
 import { NODE_STATUSES, toNodeDTO, toSpecDetailDTO, type NodeDTO, type NodeStatus, type SpecDetailDTO } from '@/lib/node-dto';
-import { ITEM_TYPES, findPlainRuleCodes, locHasText, mergeLoc, specLanguageLabel, type ItemType, type Loc, type SpecRevisionSnapshot, type LocMap, type PlainRuleCodeHit } from '@screen-spec/shared';
+import { ITEM_TYPES, findPlainRuleCodes, locHasText, mergeLoc, specLanguageLabel, type ItemType, type Loc, type SpecRevisionSnapshot, type LocMap, type PlainRuleCodeHit } from '@canonspec/shared';
 import { primaryLanguageFor } from '@/lib/spec-write/project-language';
 import type { ActionResult } from './action-result';
 import { assertMayPublishScope, assertNodeIncluded, BusinessError, classifySpecWriteError, SharedSpecEditBlockedError, SpecConflictError } from './errors';

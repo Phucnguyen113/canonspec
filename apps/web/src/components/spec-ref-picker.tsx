@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import type { SpecRefTarget } from '@screen-spec/shared';
+import type { SpecRefTarget } from '@canonspec/shared';
 import { searchRefTargets } from '@/lib/actions/spec-refs';
 import { useSpecRefs } from '@/components/spec-ref-context';
 

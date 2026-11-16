@@ -25,7 +25,7 @@ import { createScreenCore } from '@/lib/spec-write/screens-core';
 import { createCommentCore, resolveCommentCore } from '@/lib/spec-write/comments-core';
 import { transitionScreenStatusCore } from '@/lib/spec-write/review-core';
 import { createSharedSpecCore, linkSpecToSharedCore, updateSharedSpecCore } from '@/lib/spec-write/shared-spec-core';
-import { itemCodeLabel, locTextOrAny, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, refKey } from '@screen-spec/shared';
+import { itemCodeLabel, locTextOrAny, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, refKey } from '@canonspec/shared';
 import { findBrokenRefs, loadIncomingRefs, projectIdForRefKey } from '@/lib/spec-graph/load-graph';
 import {
   bboxSchema,

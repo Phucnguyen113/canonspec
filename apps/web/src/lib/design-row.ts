@@ -1,4 +1,4 @@
-import type { DesignSource } from '@screen-spec/shared';
+import type { DesignSource } from '@canonspec/shared';
 import type { DesignRow } from '@/components/design-manager';
 import type { DriftSummary } from '@/lib/actions/design-drift';
 

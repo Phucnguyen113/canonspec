@@ -1,5 +1,5 @@
 import { useContext, useState } from 'preact/hooks';
-import type { SpecRefKind } from '@screen-spec/shared';
+import type { SpecRefKind } from '@canonspec/shared';
 import { actionAtDepth, locPick, peekTextFor, refAction, refChipParts, refTargetOf, type FollowAction } from './refs';
 import { RefsContext, type RefsContextValue } from './refs-context';
 import { SpecText } from './spec-text';

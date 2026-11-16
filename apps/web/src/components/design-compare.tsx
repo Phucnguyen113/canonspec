@@ -9,7 +9,7 @@
 import Image from 'next/image';
 import { useState, type PointerEvent } from 'react';
 import { useTranslations } from 'next-intl';
-import type { BBoxPercent, DesignChangeKind } from '@screen-spec/shared';
+import type { BBoxPercent, DesignChangeKind } from '@canonspec/shared';
 import type { ComparedChange, ComparedSide } from '@/lib/design-history/compare';
 
 export type CompareMode = 'side' | 'slider';

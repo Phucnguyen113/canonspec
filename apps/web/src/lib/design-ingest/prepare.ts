@@ -2,7 +2,7 @@
 // so callers run it BEFORE paying for an image (REST render, or the plugin's upload check) and a
 // frame with nothing to anchor is refused early.
 import 'server-only';
-import { extractNodes, type ExtractedNode, type FigmaNode } from '@screen-spec/shared';
+import { extractNodes, type ExtractedNode, type FigmaNode } from '@canonspec/shared';
 import type { Prisma } from '@/generated/prisma/client';
 import { IMAGE_SCALE } from '@/lib/figma/client';
 import { IngestError } from './errors';

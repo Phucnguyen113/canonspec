@@ -5,7 +5,7 @@
 // to spec-write/review-core.ts (2026-08-27-mcp-write-tools, phase 2) -- see that file's header
 // for the race-safety argument (conditional updateMany, no assertScreenEditable).
 import { revalidatePath } from 'next/cache';
-import type { ReviewAction } from '@screen-spec/shared';
+import type { ReviewAction } from '@canonspec/shared';
 import { tryAuthorize } from '@/lib/project-access';
 import { transitionScreenStatusCore } from '@/lib/spec-write/review-core';
 import type { ReviewEventDTO } from '@/lib/review-dto';

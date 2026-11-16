@@ -15,7 +15,7 @@ import { writeTeamConfig } from '../lib/team-config.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const bin = join(here, '..', 'bin', 'screen-spec.mjs');
 const built = existsSync(join(here, '..', 'dist', 'build.json'));
-const skipBuilt = built ? false : 'apps/cli/dist/build.json is missing; run "pnpm --filter screen-spec build"';
+const skipBuilt = built ? false : 'apps/cli/dist/build.json is missing; run "pnpm --filter canonspec build"';
 
 const home = mkdtempSync(join(tmpdir(), 'ss-cmd-'));
 const env = { PATH: process.env.PATH, HOME: process.env.HOME, SCREEN_SPEC_HOME: home, SCREEN_SPEC_SKIP_BROWSER: '1' };
@@ -410,8 +410,8 @@ function fakeRuntime() {
   for (const part of ['bin', 'lib', 'package.json']) cpSync(join(here, '..', part), join(pkg, part), { recursive: true });
   const binDir = join(paths.runtime, 'node_modules', '.bin');
   mkdirSync(binDir, { recursive: true });
-  symlinkSync('../screen-spec/bin/screen-spec.mjs', join(binDir, 'screen-spec'));
-  symlinkSync('../screen-spec/bin/screen-spec.mjs', join(binDir, 'sspec'));
+  symlinkSync('../screen-spec/bin/canonspec.mjs', join(binDir, 'screen-spec'));
+  symlinkSync('../screen-spec/bin/canonspec.mjs', join(binDir, 'sspec'));
   const localBin = join(userHome, '.local', 'bin');
   mkdirSync(localBin, { recursive: true });
   const env = { HOME: userHome, PATH: localBin, SCREEN_SPEC_HOME: paths.home, SHELL: '/bin/zsh' };

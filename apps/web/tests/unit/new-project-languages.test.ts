@@ -1,7 +1,7 @@
 // The create-project language field can only be edited through these transitions, so the list it
 // posts is valid by construction: never empty, never without its primary, never an unknown code.
 import { describe, expect, it } from 'vitest';
-import { validateProjectLanguages, type ProjectLanguageConfig } from '@screen-spec/shared';
+import { validateProjectLanguages, type ProjectLanguageConfig } from '@canonspec/shared';
 import { addLanguage, initialNewProjectLanguages, makePrimary, removeLanguage } from '@/lib/new-project-languages';
 
 const cfg = (languages: string[], primaryLanguage: string): ProjectLanguageConfig => ({ languages, primaryLanguage });

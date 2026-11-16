@@ -13,7 +13,7 @@ import {
   type DriftSummary,
   type FigmaNode,
   type LocMap,
-} from '@screen-spec/shared';
+} from '@canonspec/shared';
 import { Prisma } from '@/generated/prisma/client';
 import { IMAGE_SCALE } from '@/lib/figma/client';
 import { prisma } from '@/lib/prisma';

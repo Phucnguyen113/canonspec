@@ -3,7 +3,7 @@
 // lead of a team) so the UI action and MCP's create_project cannot drift; grants the creator
 // `editor` + `maintainer` and, for a team project, the team viewer.
 import 'server-only';
-import { NEW_PROJECT_PRIMARY_SPEC_LANGUAGE, NEW_PROJECT_SPEC_LANGUAGES, validateProjectLanguages, type ProjectLanguageConfig } from '@screen-spec/shared';
+import { NEW_PROJECT_PRIMARY_SPEC_LANGUAGE, NEW_PROJECT_SPEC_LANGUAGES, validateProjectLanguages, type ProjectLanguageConfig } from '@canonspec/shared';
 import { prisma } from '@/lib/prisma';
 import { lockActiveUser } from '@/lib/org-users-core';
 import type { SessionUser } from '@/lib/auth-guard';

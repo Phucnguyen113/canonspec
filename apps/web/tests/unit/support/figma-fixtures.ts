@@ -3,7 +3,7 @@
 // so there is exactly one captured tree to keep honest.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { FigmaNode, PluginFrameNode } from '@screen-spec/shared';
+import type { FigmaNode, PluginFrameNode } from '@canonspec/shared';
 
 const RAW_NODES = path.resolve(__dirname, '../../../../../packages/shared/__tests__/fixtures/raw-nodes.json');
 export const LOGIN_ROOT_ID = '239:3454';

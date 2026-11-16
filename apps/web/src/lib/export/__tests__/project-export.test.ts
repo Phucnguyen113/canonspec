@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { unzipSync, strFromU8 } from 'fflate';
-import type { SpecBundle } from '@screen-spec/shared';
+import type { SpecBundle } from '@canonspec/shared';
 import { renderExportHtml, type ExportNav } from '../render-html';
 import { renderFlowHtml } from '../render-flow-html';
 import { renderIndexHtml, type IndexLabels } from '../render-index-html';

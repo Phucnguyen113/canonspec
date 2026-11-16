@@ -7,7 +7,7 @@
 // justify pre-loading, and unlike a comment thread, a revision list only grows (no retention
 // policy, per plan.md) so pulling every node's full history on every page load doesn't scale.
 import { useEffect, useMemo, useState } from 'react';
-import { diffSpecRevisions, specLanguageLabel, type UiLocale, type SpecRevisionDiff, type SpecRevisionSnapshot } from '@screen-spec/shared';
+import { diffSpecRevisions, specLanguageLabel, type UiLocale, type SpecRevisionDiff, type SpecRevisionSnapshot } from '@canonspec/shared';
 import { listSpecRevisions, restoreSpecRevision } from '@/lib/actions/spec-revisions';
 import type { SpecRevisionDTO } from '@/lib/spec-revision-dto';
 import type { NodeDTO, SectionDTO, SpecDetailDTO } from '@/lib/node-dto';

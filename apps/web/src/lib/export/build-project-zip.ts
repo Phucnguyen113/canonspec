@@ -11,7 +11,7 @@ import {
   type SpecGraph,
   type SpecRefKind,
   type UiLocale,
-} from '@screen-spec/shared';
+} from '@canonspec/shared';
 import { prisma } from '@/lib/prisma';
 import { STEP_ACTORS_SELECT } from '@/lib/flow-dto';
 import { toExportCoverageInput } from './export-inclusion-input';

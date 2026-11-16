@@ -1,4 +1,4 @@
-import type { PluginCreateResponse } from '@screen-spec/shared';
+import type { PluginCreateResponse } from '@canonspec/shared';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { createDesignFromFrame, prepareFrame, type CreateDesignTarget } from '@/lib/design-ingest';

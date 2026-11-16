@@ -2,7 +2,7 @@
 // person). The plan is shared and pure (planAutoAnchor); this applies it inside the upload's
 // transaction. The caller announces the change (one nodes.bulk event) if anything anchored.
 import 'server-only';
-import { planAutoAnchor, type AutoAnchorSkipReason } from '@screen-spec/shared';
+import { planAutoAnchor, type AutoAnchorSkipReason } from '@canonspec/shared';
 import type { PrismaTx } from '@/lib/prisma';
 import { applyAnchorInTx } from '@/lib/spec-write/spec-items-core';
 

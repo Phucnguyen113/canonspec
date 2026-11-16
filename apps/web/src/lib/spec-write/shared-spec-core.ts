@@ -9,7 +9,7 @@ import { Prisma } from '@/generated/prisma/client';
 import type { SessionUser } from '@/lib/auth-guard';
 import { assertScreenEditable, ScreenLockedError } from '@/lib/screen-editable';
 import { toNodeDTO, toSpecDetailDTO, type NodeDTO, type SpecDetailDTO } from '@/lib/node-dto';
-import { locHasText, mergeLoc, specLanguageLabel, type Loc, type SpecRevisionSnapshot, type LocMap } from '@screen-spec/shared';
+import { locHasText, mergeLoc, specLanguageLabel, type Loc, type SpecRevisionSnapshot, type LocMap } from '@canonspec/shared';
 import { primaryLanguageFor } from '@/lib/spec-write/project-language';
 import type { ActionResult } from './action-result';
 import { StaleSharedSpecVersionError } from '@/lib/mcp/write-guards';

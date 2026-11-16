@@ -2,7 +2,7 @@
 
 import { mergeAttributes, Node } from '@tiptap/core';
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react';
-import { formatRefTargetLabel, refKey, SPEC_REF_KINDS, type SpecRefKind } from '@screen-spec/shared';
+import { formatRefTargetLabel, refKey, SPEC_REF_KINDS, type SpecRefKind } from '@canonspec/shared';
 import { SpecRefChip } from '@/components/spec-ref-chip';
 import { useSpecRefs } from '@/components/spec-ref-context';
 

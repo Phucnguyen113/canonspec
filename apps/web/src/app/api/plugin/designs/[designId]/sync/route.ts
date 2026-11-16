@@ -1,4 +1,4 @@
-import type { PluginSyncResponse } from '@screen-spec/shared';
+import type { PluginSyncResponse } from '@canonspec/shared';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { prepareFrame, resyncDesignFromFrame } from '@/lib/design-ingest';

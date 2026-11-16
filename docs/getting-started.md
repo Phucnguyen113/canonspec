@@ -173,13 +173,13 @@ pnpm prisma db seed
 pnpm dev
 ```
 
-This builds `@screen-spec/viewer` (the Preact SpecViewer engine, a separate build step
+This builds `@canonspec/viewer` (the Preact SpecViewer engine, a separate build step
 since apps/web imports its compiled output, not raw source) and then starts two processes
 side by side: the Next dev server and the realtime presence server (`apps/web/realtime/server.ts`,
 port `REALTIME_PORT`, default 3401; it reads the same `apps/web/.env`).
 
 If you instead run `pnpm --filter web dev` directly, build the viewer package first with
-`pnpm --filter @screen-spec/viewer build` or its import will fail; that starts only the Next
+`pnpm --filter @canonspec/viewer build` or its import will fail; that starts only the Next
 server, not realtime (`pnpm --filter web dev:realtime` starts the realtime server alone).
 
 Realtime is optional: to see who else is on a screen and get live refreshes, set
@@ -340,7 +340,7 @@ The render suite drives the real container and reuses the `screenspec_unit_test`
 pnpm --filter web test:render
 ```
 
-Renderer proxy tests (no Docker, fake browser): `pnpm --filter @screen-spec/renderer test`.
+Renderer proxy tests (no Docker, fake browser): `pnpm --filter @canonspec/renderer test`.
 
 ### Next Steps
 

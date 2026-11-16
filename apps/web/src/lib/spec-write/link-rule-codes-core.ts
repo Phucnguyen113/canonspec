@@ -5,7 +5,7 @@
 import 'server-only';
 import { prisma } from '@/lib/prisma';
 import type { SessionUser } from '@/lib/auth-guard';
-import { formatRefTargetLabel, itemCodeLabel, linkPlainRuleCodes, type LocMap } from '@screen-spec/shared';
+import { formatRefTargetLabel, itemCodeLabel, linkPlainRuleCodes, type LocMap } from '@canonspec/shared';
 import { screenFingerprint } from '@/lib/agent-spec/build-input';
 import { StaleFingerprintError } from '@/lib/mcp/write-guards';
 import { classifySpecWriteError } from './errors';

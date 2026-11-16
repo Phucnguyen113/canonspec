@@ -26,7 +26,7 @@ const stubsUrl = pathToFileURL(join(here, 'fixtures', 'team-stubs.mjs')).href;
 const VERSION = '0.0.0-launcher-test';
 const needsDist = existsSync(join(distDir, 'build.json'))
   ? false
-  : 'dist/ is missing: run `pnpm --filter screen-spec build` first';
+  : 'dist/ is missing: run `pnpm --filter canonspec build` first';
 
 const tmpPaths = () => homePaths(mkdtempSync(join(tmpdir(), 'ss-launch-')));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

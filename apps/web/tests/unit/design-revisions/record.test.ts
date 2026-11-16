@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { HtmlRawElement, HtmlRect } from '@screen-spec/shared';
+import type { HtmlRawElement, HtmlRect } from '@canonspec/shared';
 
 const { prisma } = await import('@/lib/prisma');
 const { createDesignFromFrame, createDesignFromImage, createDesignsFromHtml, prepareFrame, writeFilesThenTransact } = await import('@/lib/design-ingest');

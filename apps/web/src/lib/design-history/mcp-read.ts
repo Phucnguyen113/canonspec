@@ -5,7 +5,7 @@
 // `{ number: null, kind: 'current' }`. The English sentences are the MCP's; the web maps the
 // structured results to its own strings.
 import 'server-only';
-import { diffDesignRevisions, type RevisionPoolElement } from '@screen-spec/shared';
+import { diffDesignRevisions, type RevisionPoolElement } from '@canonspec/shared';
 import { prisma } from '@/lib/prisma';
 import { mapChangesToItems } from './since-approval';
 

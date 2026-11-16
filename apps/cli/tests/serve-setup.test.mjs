@@ -139,7 +139,7 @@ test('refuses, before writing anything, when screen-spec-team.service is a unit 
 test('a rerun replaces the screen-spec-team unit an earlier serve installed', async () => {
   const s = setup({
     flags: fullFlags(),
-    readUnit: () => '[Service]\nExecStart=/usr/bin/node /x/runtime/node_modules/screen-spec/bin/screen-spec.mjs __serve\n',
+    readUnit: () => '[Service]\nExecStart=/usr/bin/node /x/runtime/node_modules/screen-spec/bin/canonspec.mjs __serve\n',
   });
   withCaddy(s.paths);
   assert.equal(await runServeSetup(s.options), 0);

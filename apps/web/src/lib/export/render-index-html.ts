@@ -1,4 +1,4 @@
-import type { SpecBundle } from '@screen-spec/shared';
+import type { SpecBundle } from '@canonspec/shared';
 
 // Table-of-contents page for a project-wide export bundle: the project overview and its business
 // flows (linking to ./flows/<slug>.html) when the project has them, then one row per exported

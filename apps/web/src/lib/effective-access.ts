@@ -3,7 +3,7 @@
 // Read-only, for the Access section. Admins reach every project without a grant and are only
 // listed when they also hold one.
 import 'server-only';
-import { PROJECT_ROLES, TEAM_GRANTABLE_ROLES, resolveProjectRoles, type ProjectRole } from '@screen-spec/shared';
+import { PROJECT_ROLES, TEAM_GRANTABLE_ROLES, resolveProjectRoles, type ProjectRole } from '@canonspec/shared';
 import { prisma } from '@/lib/prisma';
 
 export interface EffectiveAccessRow {

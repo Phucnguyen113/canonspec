@@ -12,7 +12,7 @@ import { viaOf } from '@/lib/realtime/publish';
 import { publishScreenChange } from '@/lib/realtime/publish-screen';
 import { assertScreenEditable } from '@/lib/screen-editable';
 import { toSectionDTO, type SectionDTO } from '@/lib/node-dto';
-import { locHasText, specLanguageLabel, type LocMap } from '@screen-spec/shared';
+import { locHasText, specLanguageLabel, type LocMap } from '@canonspec/shared';
 import { primaryLanguageFor } from '@/lib/spec-write/project-language';
 import type { ActionResult } from './action-result';
 import { BusinessError, classifySpecWriteError } from './errors';

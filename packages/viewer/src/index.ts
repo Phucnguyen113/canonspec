@@ -1,5 +1,5 @@
 import { h, render } from 'preact';
-import type { SpecBundle } from '@screen-spec/shared';
+import type { SpecBundle } from '@canonspec/shared';
 import { App } from './App';
 import { injectStyles } from './styles';
 

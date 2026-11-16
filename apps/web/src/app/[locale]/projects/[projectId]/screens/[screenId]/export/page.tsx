@@ -6,7 +6,7 @@ import { requireProjectPage } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';
 import { buildExportHtml, customerRefs } from '@/lib/export/build-html';
 import { loadExportCoverage } from '@/lib/export/export-coverage';
-import type { UiLocale } from '@screen-spec/shared';
+import type { UiLocale } from '@canonspec/shared';
 import { withBasePath } from '@/lib/base-path';
 import { recordPageView } from '@/lib/usage/record';
 import { ProjectBreadcrumbs } from '@/components/project-breadcrumbs';

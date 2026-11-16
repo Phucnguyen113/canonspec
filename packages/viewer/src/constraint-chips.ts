@@ -1,4 +1,4 @@
-import type { ItemType, SpecDetail } from '@screen-spec/shared';
+import type { ItemType, SpecDetail } from '@canonspec/shared';
 import type { ViewerLabels } from './i18n';
 
 export interface ConstraintChip {

@@ -1,4 +1,4 @@
-import { normalizeSearchText, type ScreenCompletenessCounts, type TranslationCoverage } from '@screen-spec/shared';
+import { normalizeSearchText, type ScreenCompletenessCounts, type TranslationCoverage } from '@canonspec/shared';
 
 /** The four "unfinished work" dimensions, one per chip. They map 1:1 onto the chips already
  * rendered on each screen row, so a filter chip and a row chip can never disagree about what

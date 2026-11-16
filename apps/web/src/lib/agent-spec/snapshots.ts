@@ -3,7 +3,7 @@
 // saw" against the current one. Unpinned rows are pruned to the newest SNAPSHOT_KEEP per
 // screen; pinned rows (captured at approve) are never pruned.
 import 'server-only';
-import { canonicalizeAgentSpecInput, type AgentSpecContent, type AgentSpecInput } from '@screen-spec/shared';
+import { canonicalizeAgentSpecInput, type AgentSpecContent, type AgentSpecInput } from '@canonspec/shared';
 import type { PrismaClientOrTx } from './build-input';
 
 export const SNAPSHOT_KEEP = 30;

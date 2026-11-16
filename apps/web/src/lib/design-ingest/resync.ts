@@ -10,7 +10,7 @@ import {
   type FrameHashes,
   type ReconcileAnchoredNode,
   type ReconcilePoolCandidate,
-} from '@screen-spec/shared';
+} from '@canonspec/shared';
 import { Prisma } from '@/generated/prisma/client';
 import { poolOf, recordOverwriteInTx, settleRevisionImages, stageBaselineImage, stageRevisionImage, type RecordedRevision, type RevisionVia } from '@/lib/design-history/record';
 import { prisma } from '@/lib/prisma';

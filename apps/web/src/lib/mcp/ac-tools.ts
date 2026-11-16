@@ -6,7 +6,7 @@ import 'server-only';
 import { revalidatePath } from 'next/cache';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { locTextOrAny, type LocMap } from '@screen-spec/shared';
+import { locTextOrAny, type LocMap } from '@canonspec/shared';
 import type { SessionUser } from '@/lib/auth-guard';
 import { prisma } from '@/lib/prisma';
 import { mcpAuthorize } from '@/lib/mcp/authorize';

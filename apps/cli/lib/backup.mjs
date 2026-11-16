@@ -22,7 +22,7 @@ async function loadBundle() {
     return await import('../dist/backup.mjs');
   } catch (err) {
     if (err?.code !== 'ERR_MODULE_NOT_FOUND' || !String(err.message).includes('backup.mjs')) throw err;
-    throw new Error('dist/backup.mjs is missing: run "pnpm --filter screen-spec build" first.');
+    throw new Error('dist/backup.mjs is missing: run "pnpm --filter canonspec build" first.');
   }
 }
 

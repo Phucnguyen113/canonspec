@@ -11,7 +11,7 @@ test('upstream LICENSE keeps Jesse Vincent copyright', () => {
 
 test('package.json is the private workspace package', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert.equal(pkg.name, '@screen-spec/agent-kit');
+  assert.equal(pkg.name, '@canonspec/agent-kit');
   assert.equal(pkg.private, true);
 });
 

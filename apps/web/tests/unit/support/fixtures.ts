@@ -4,7 +4,7 @@
 // header for why this harness CAN use it directly) so ids come from the schema's own
 // `@default(cuid())` rather than hand-picked fixture strings.
 import { prisma } from '@/lib/prisma';
-import type { Loc, LocMap } from '@screen-spec/shared';
+import type { Loc, LocMap } from '@canonspec/shared';
 
 export function loc(text: string): Loc {
   return { vi: text, en: text, ja: text };

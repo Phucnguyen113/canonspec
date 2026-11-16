@@ -3,7 +3,7 @@
 import { useState, useTransition } from 'react';
 import { useTranslations } from 'next-intl';
 import { Link, useRouter } from '@/i18n/navigation';
-import { specLanguageLabel, type LocMap } from '@screen-spec/shared';
+import { specLanguageLabel, type LocMap } from '@canonspec/shared';
 import { SpecMarkdownField } from '@/components/spec-markdown-field';
 import { Popover } from '@/components/ui/popover';
 import { StatusBadge } from '@/components/ui/status-badge';

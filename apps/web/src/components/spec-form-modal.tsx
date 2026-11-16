@@ -2,7 +2,7 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { ITEM_TYPES, type ItemType, type Loc, type UiLocale, type SpecRevisionSnapshot, type LocMap, type PlainRuleCodeHit, isRuleNameTooLong, locTextOrAny, specLanguageLabel } from '@screen-spec/shared';
+import { ITEM_TYPES, type ItemType, type Loc, type UiLocale, type SpecRevisionSnapshot, type LocMap, type PlainRuleCodeHit, isRuleNameTooLong, locTextOrAny, specLanguageLabel } from '@canonspec/shared';
 import { NODE_STATUSES, type NodeDTO, type NodeStatus, type SectionDTO, type SpecDetailDTO } from '@/lib/node-dto';
 import type { Labels, OpenedSpec, PendingCreate } from '@/components/authoring-board';
 import { CommentThread, type CommentThreadLabels } from '@/components/comment-thread';

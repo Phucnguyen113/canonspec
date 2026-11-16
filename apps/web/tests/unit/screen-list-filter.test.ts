@@ -4,7 +4,7 @@
 // it should OR just shows fewer screens, and "fewer screens" is exactly what the user asked
 // for, so nothing about the UI looks wrong while work quietly disappears from the list.
 import { describe, expect, it } from 'vitest';
-import type { LanguageCoverage, ScreenCompletenessCounts, TranslationCoverage } from '@screen-spec/shared';
+import type { LanguageCoverage, ScreenCompletenessCounts, TranslationCoverage } from '@canonspec/shared';
 import {
   DEFAULT_SORT,
   EMPTY_FILTER,

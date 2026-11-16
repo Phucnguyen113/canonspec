@@ -29,7 +29,7 @@ import { locSchema, logicLocSchema, proseFieldSchema } from '@/lib/mcp/write-sch
 import { createFlowCore, setFlowStepsCore, updateFlowCore, type FlowStepSync } from '@/lib/spec-write/flows-core';
 import { createActorCore, updateActorCore, updateOverviewCore } from '@/lib/spec-write/overview-core';
 import { loadFlowReadiness, transitionFlowStatusCore } from '@/lib/spec-write/narrative-review-core';
-import { SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, flowStepKind, locHasText, locText, type LocMap } from '@screen-spec/shared';
+import { SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, flowStepKind, locHasText, locText, type LocMap } from '@canonspec/shared';
 
 const USERS_ARE_ROLES =
   '"Actors" are the users of the product being specified -- its user types / business roles, e.g. Candidate, HR, ' +

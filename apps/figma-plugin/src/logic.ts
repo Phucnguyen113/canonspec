@@ -1,7 +1,7 @@
 // Pure decisions behind the plugin UI, kept out of ui.ts so they can be tested without a DOM.
-import type { FrameSyncStatus } from '@screen-spec/shared/frame-hash';
-import type { DriftSummary } from '@screen-spec/shared/plugin-api';
-import { formatPluginVersion, isPluginOutdated, type PluginBuildInfo } from '@screen-spec/shared/plugin-version';
+import type { FrameSyncStatus } from '@canonspec/shared/frame-hash';
+import type { DriftSummary } from '@canonspec/shared/plugin-api';
+import { formatPluginVersion, isPluginOutdated, type PluginBuildInfo } from '@canonspec/shared/plugin-version';
 
 export type DesignStatus = FrameSyncStatus | 'missing' | 'checking';
 export type UpdatePlan = 'none' | 'sync' | 'preview';

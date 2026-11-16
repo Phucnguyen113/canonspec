@@ -2,7 +2,7 @@
 // package's *built* dist output (see vite.config.ts's comment on why), not raw source, so
 // there's no source .ts for the compiler to derive types from automatically. Keep this in
 // sync with src/index.ts's actual exports; the surface is intentionally tiny.
-import type { SpecBundle } from '@screen-spec/shared';
+import type { SpecBundle } from '@canonspec/shared';
 
 export interface ViewerHandle {
   update(bundle: SpecBundle): void;

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { copyText, type CopyResult } from '@screen-spec/shared';
+import { copyText, type CopyResult } from '@canonspec/shared';
 
 // How long "Copied" stays before the button reads "Copy link" again.
 const COPIED_MS = 2000;

@@ -9,7 +9,7 @@ import { mcpAuthorize } from '@/lib/mcp/authorize';
 import type { ToolGuard } from '@/lib/mcp/tool-guard';
 import { businessError } from '@/lib/mcp/write-guards';
 import { loadProjectSpecGraph } from '@/lib/spec-graph/load-graph';
-import { pickUrlLocale, refKey, refTargetPath, resolveLoc, SPEC_REF_KINDS, type RefKey } from '@screen-spec/shared';
+import { pickUrlLocale, refKey, refTargetPath, resolveLoc, SPEC_REF_KINDS, type RefKey } from '@canonspec/shared';
 
 // ---- get_related_specs ---------------------------------------------------------------------
 // The spec graph for an agent (2026-09-30-spec-references): start at one item/screen/section/

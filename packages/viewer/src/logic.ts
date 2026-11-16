@@ -1,4 +1,4 @@
-import type { UiLocale, SpecBundle, SpecLogicItem } from '@screen-spec/shared';
+import type { UiLocale, SpecBundle, SpecLogicItem } from '@canonspec/shared';
 
 // Selection and labelling for the business-logic panel, kept out of the component so it is
 // testable in this package's node environment -- packages/viewer has no DOM test harness and

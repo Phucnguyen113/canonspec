@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { GRANTABLE_ROLES, TEAM_GRANTABLE_ROLES } from '@screen-spec/shared';
+import { GRANTABLE_ROLES, TEAM_GRANTABLE_ROLES } from '@canonspec/shared';
 import { Link, useRouter } from '@/i18n/navigation';
 import { ACCESS_ERROR } from '@/lib/project-access-errors';
 import { removeProjectMember, removeProjectTeam, setProjectMemberRoles, setProjectTeamRoles } from '@/lib/actions/project-access';

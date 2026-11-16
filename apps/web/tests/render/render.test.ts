@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { extractHtmlCandidates, type HtmlRawElement } from '@screen-spec/shared';
+import { extractHtmlCandidates, type HtmlRawElement } from '@canonspec/shared';
 import { IngestError } from '@/lib/design-ingest/errors';
 import {
   FETCH_MAX_BYTES,

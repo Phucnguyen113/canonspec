@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
-import type { UiLocale, SpecBundle, SpecNode } from '@screen-spec/shared';
+import type { UiLocale, SpecBundle, SpecNode } from '@canonspec/shared';
 import { toRectPercent } from '../scale';
 import { tourIndex, tourStep } from '../tour';
 import {

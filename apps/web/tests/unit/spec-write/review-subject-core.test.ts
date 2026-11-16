@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, type SubmitVerdict } from '@screen-spec/shared';
+import { SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, type SubmitVerdict } from '@canonspec/shared';
 import { transitionReviewSubject, type ReviewSubject } from '@/lib/spec-write/review-subject-core';
 import { actorFor, createTestProject, createTestUser, grantProject } from '../support/fixtures';
 import { resetUnitTestDb } from '../support/reset-db';

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { RefObject } from 'preact';
-import { centerTransform, clampPan, zoomAt, type Point, type Size, type Transform } from '@screen-spec/shared';
+import { centerTransform, clampPan, zoomAt, type Point, type Size, type Transform } from '@canonspec/shared';
 
 const ZOOM_STEP = 1.25;
 

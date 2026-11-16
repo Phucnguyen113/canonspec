@@ -5,7 +5,7 @@
 import 'server-only';
 import { prisma, type PrismaTx } from '@/lib/prisma';
 import { lockScreen } from '@/lib/screen-editable';
-import { acCode } from '@screen-spec/shared';
+import { acCode } from '@canonspec/shared';
 import { publishScreenChange } from '@/lib/realtime/publish-screen';
 import type { ActionResult } from '@/lib/spec-write/action-result';
 import { BusinessError, classifySpecWriteError, NOT_FOUND_ERROR } from '@/lib/spec-write/errors';

@@ -3,7 +3,7 @@ import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { Link, redirect } from '@/i18n/navigation';
 import { requireProjectPage } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';
-import { normalizeGrantRoles, normalizeTeamGrantRoles } from '@screen-spec/shared';
+import { normalizeGrantRoles, normalizeTeamGrantRoles } from '@canonspec/shared';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
 import { ProjectMembers } from '@/components/project-members';
 import { ProjectLanguageSettings } from '@/components/project-language-settings';

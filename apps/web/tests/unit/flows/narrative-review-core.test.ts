@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/lib/prisma';
-import { SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR } from '@screen-spec/shared';
+import { SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR } from '@canonspec/shared';
 import { loadFlowReadiness, transitionFlowStatusCore, transitionOverviewStatusCore } from '@/lib/spec-write/narrative-review-core';
 import { actorFor, createTestFlow, createTestFlowStep, createTestOverview, createTestProject, createTestScreen, createTestUser, loc } from '../support/fixtures';
 import { resetUnitTestDb } from '../support/reset-db';

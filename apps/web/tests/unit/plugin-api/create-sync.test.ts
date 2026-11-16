@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 vi.mock('next/cache', () => ({ revalidatePath: () => {} }));
 
-const { computeFrameHashes, PLUGIN_MAX_IMAGE_BYTES } = await import('@screen-spec/shared');
+const { computeFrameHashes, PLUGIN_MAX_IMAGE_BYTES } = await import('@canonspec/shared');
 const { prisma } = await import('@/lib/prisma');
 const create = await import('@/app/api/plugin/designs/route');
 const sync = await import('@/app/api/plugin/designs/[designId]/sync/route');

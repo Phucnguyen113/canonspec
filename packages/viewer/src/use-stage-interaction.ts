@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
-import type { SpecNode } from '@screen-spec/shared';
+import type { SpecNode } from '@canonspec/shared';
 import { hitTest, resolveHit, type CycleState } from './hit-test';
 import { tourStep } from './tour';
 

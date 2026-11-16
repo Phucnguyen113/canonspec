@@ -1,4 +1,4 @@
-import type { UiLocale } from '@screen-spec/shared';
+import type { UiLocale } from '@canonspec/shared';
 
 // The viewer has no next-intl (and no server) available to it -- it has to carry its own
 // tiny chrome-text dictionary so the SAME build works mounted in the app (Phase 5) and

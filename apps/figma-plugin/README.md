@@ -6,9 +6,9 @@ Push Figma frames into X-Frame-Spec and keep them up to date, from inside Figma.
 ## Build
 
 ```bash
-pnpm --filter @screen-spec/figma-plugin build                       # talks to http://localhost:3000
-FIGMA_PLUGIN_SERVER_URL=https://<domain>/screen-spec pnpm --filter @screen-spec/figma-plugin build
-pnpm --filter @screen-spec/figma-plugin watch                       # rebuild on change
+pnpm --filter @canonspec/figma-plugin build                       # talks to http://localhost:3000
+FIGMA_PLUGIN_SERVER_URL=https://<domain>/screen-spec pnpm --filter @canonspec/figma-plugin build
+pnpm --filter @canonspec/figma-plugin watch                       # rebuild on change
 ```
 
 Output: `dist/manifest.json`, `dist/code.js`, `dist/ui.html`, and `dist/version.json`.
@@ -19,7 +19,7 @@ The build prints and records `<version> (<buildId>)`, e.g. `1.0.0 (da3b1f40)`:
 
 - `version` is `package.json`'s, bumped by hand for people to read.
 - `buildId` is a hash of the built files (`scripts/build-info.mjs`), so it changes with every code
-  change, a change in `@screen-spec/shared`, or a different `FIGMA_PLUGIN_SERVER_URL`, even when
+  change, a change in `@canonspec/shared`, or a different `FIGMA_PLUGIN_SERVER_URL`, even when
   nobody bumps `version`. Same inputs give the same id.
 
 `dist/version.json` holds both plus `builtAt`. The app reads it on every request, so a rebuild on
@@ -56,7 +56,7 @@ this block uploads fail with `413 Request Entity Too Large` from nginx. Then bui
 production URL (base path included). Users then download it from *Settings → API keys*:
 
 ```bash
-FIGMA_PLUGIN_SERVER_URL=https://<domain>/screen-spec pnpm --filter @screen-spec/figma-plugin build
+FIGMA_PLUGIN_SERVER_URL=https://<domain>/screen-spec pnpm --filter @canonspec/figma-plugin build
 ```
 
 ## Install (development plugin, desktop app only)

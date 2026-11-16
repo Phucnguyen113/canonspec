@@ -2,7 +2,7 @@
 // gate) and the curate/view pages (the explanation), so the two can never disagree about how
 // ready a screen is. Takes a tx so the core can read under the same lock it writes under.
 import 'server-only';
-import { assessSubmitReadiness, screenCompleteness, type LocMap, type SubmitReadiness } from '@screen-spec/shared';
+import { assessSubmitReadiness, screenCompleteness, type LocMap, type SubmitReadiness } from '@canonspec/shared';
 import { prisma, type PrismaClientExtended, type PrismaTx } from '@/lib/prisma';
 import { countDesignChangesSinceApproval } from '@/lib/design-history/since-approval';
 

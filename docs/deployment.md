@@ -522,7 +522,7 @@ location /screen-spec/api/plugin/ {
 Build the plugin against the production URL (base path included):
 
 ```bash
-FIGMA_PLUGIN_SERVER_URL=https://<domain>/screen-spec pnpm --filter @screen-spec/figma-plugin build
+FIGMA_PLUGIN_SERVER_URL=https://<domain>/screen-spec pnpm --filter @canonspec/figma-plugin build
 ```
 
 and distribute `apps/figma-plugin/dist/` (see `apps/figma-plugin/README.md`).

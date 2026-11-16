@@ -46,15 +46,15 @@ jobs:
 
       - run: pnpm typecheck
 
-      - run: pnpm --filter @screen-spec/shared test
+      - run: pnpm --filter @canonspec/shared test
 
       # The viewer's tests import the built bundle, so the build has to come first.
-      - run: pnpm --filter @screen-spec/viewer build
-      - run: pnpm --filter @screen-spec/viewer test
+      - run: pnpm --filter @canonspec/viewer build
+      - run: pnpm --filter @canonspec/viewer test
 
       # Zero-dependency node:test suite for the agent kit (config writer, installer,
       # release build, skill checks). Evals are manual and not run here.
-      - run: pnpm --filter @screen-spec/agent-kit test
+      - run: pnpm --filter @canonspec/agent-kit test
 
   # Separate job, not more steps in `packages`: the CLI tests start a real embedded
   # Postgres, which makes them slower than the 10-minute budget of the job above.
@@ -86,4 +86,4 @@ jobs:
       # that need dist/ (launcher, bridge-to-Next, commands end to end) are skipped
       # here. The packed smoke test in cli-release.yml, run on cli-v* tags, exercises
       # the built package.
-      - run: pnpm --filter screen-spec test
+      - run: pnpm --filter canonspec test

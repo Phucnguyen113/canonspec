@@ -1,16 +1,16 @@
 {
-  "name": "interactive-screen-spec",
+  "name": "canonspec-monorepo",
   "version": "0.0.0",
   "private": true,
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "dev": "pnpm --filter @screen-spec/viewer build && pnpm --filter web --parallel run \"/^dev(:realtime)?$/\"",
-    "build": "pnpm --filter @screen-spec/viewer build && pnpm --filter web build",
+    "dev": "pnpm --filter @canonspec/viewer build && pnpm --filter web --parallel run \"/^dev(:realtime)?$/\"",
+    "build": "pnpm --filter @canonspec/viewer build && pnpm --filter web build",
     "lint": "pnpm --filter web lint",
-    "typecheck": "pnpm --filter @screen-spec/shared typecheck && pnpm --filter @screen-spec/viewer typecheck && pnpm --filter @screen-spec/figma-plugin typecheck",
-    "test": "pnpm run typecheck && pnpm --filter @screen-spec/shared test && pnpm --filter @screen-spec/figma-plugin test && pnpm --filter @screen-spec/viewer build && pnpm --filter @screen-spec/viewer test && pnpm --filter web test && pnpm --filter @screen-spec/agent-kit test && pnpm --filter screen-spec test",
+    "typecheck": "pnpm --filter @canonspec/shared typecheck && pnpm --filter @canonspec/viewer typecheck && pnpm --filter @canonspec/figma-plugin typecheck",
+    "test": "pnpm run typecheck && pnpm --filter @canonspec/shared test && pnpm --filter @canonspec/figma-plugin test && pnpm --filter @canonspec/viewer build && pnpm --filter @canonspec/viewer test && pnpm --filter web test && pnpm --filter @canonspec/agent-kit test && pnpm --filter canonspec test",
     "test:mcp": "pnpm --filter web test:mcp",
     "test:unit": "pnpm --filter web test:unit",
     "test:render": "pnpm --filter web test:render",

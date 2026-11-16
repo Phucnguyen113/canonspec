@@ -1,5 +1,5 @@
 import { useContext, useState } from 'preact/hooks';
-import type { UiLocale, SpecBundle } from '@screen-spec/shared';
+import type { UiLocale, SpecBundle } from '@canonspec/shared';
 import { chromeFor } from './i18n';
 import { logicCodeLabel, logicItemName, logicItemText, selectLogicItems } from './logic';
 import { SpecText } from './spec-text';

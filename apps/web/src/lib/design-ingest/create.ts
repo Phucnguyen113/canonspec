@@ -2,7 +2,7 @@
 // lib/actions/figma-import.ts; the comments on ordering are the ones that lived there.
 import 'server-only';
 import { randomUUID } from 'node:crypto';
-import type { FrameHashes } from '@screen-spec/shared';
+import type { FrameHashes } from '@canonspec/shared';
 import { Prisma } from '@/generated/prisma/client';
 import { settleRevisionImages, stageRevisionImage, type RevisionVia } from '@/lib/design-history/record';
 import { prisma } from '@/lib/prisma';

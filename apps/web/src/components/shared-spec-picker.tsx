@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { locHasText, specLanguageLabel, writtenLanguages, type UiLocale, type LocMap } from '@screen-spec/shared';
+import { locHasText, specLanguageLabel, writtenLanguages, type UiLocale, type LocMap } from '@canonspec/shared';
 import { LocPreview, type LocPreviewLabels } from '@/components/loc-preview';
 import { createSharedSpec, linkSpecToShared, listSharedSpecs } from '@/lib/actions/shared-specs';
 import type { SharedSpecDTO } from '@/lib/spec-write/shared-spec-core';

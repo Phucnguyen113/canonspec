@@ -3,7 +3,7 @@
 import { useState, type ChangeEvent } from 'react';
 import * as XLSX from 'xlsx';
 import { Link } from '@/i18n/navigation';
-import { isReferenceSheet, parseSheet, type CellMatrix, type ParseResult, DEFAULT_IMPORT_LANGUAGE_MAP, specLanguageLabel, type ImportLanguageMap } from '@screen-spec/shared';
+import { isReferenceSheet, parseSheet, type CellMatrix, type ParseResult, DEFAULT_IMPORT_LANGUAGE_MAP, specLanguageLabel, type ImportLanguageMap } from '@canonspec/shared';
 import { importExcelMatrix } from '@/lib/actions/excel-import';
 import type { ImportReport } from '@/lib/excel/import';
 import { useTranslations } from 'next-intl';

@@ -2,7 +2,7 @@
 
 These evals check what an agent actually does with the kit. Each scenario runs Claude Code headless with the built plugin (`dist/`, plugin name from `kit.config.json`) against a fake Screen-spec MCP server, then checks the server's call log and the agent's transcript.
 
-They are **not** part of `pnpm --filter @screen-spec/agent-kit test`, because they cost model tokens and need a logged-in `claude` CLI. The only test that runs in `pnpm test` is the fake server's smoke test (`screen-spec/tests/fake-mcp.test.mjs`).
+They are **not** part of `pnpm --filter @canonspec/agent-kit test`, because they cost model tokens and need a logged-in `claude` CLI. The only test that runs in `pnpm test` is the fake server's smoke test (`screen-spec/tests/fake-mcp.test.mjs`).
 
 ## Files
 

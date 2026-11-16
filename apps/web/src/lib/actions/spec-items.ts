@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { authorize, tryAuthorize } from '@/lib/project-access';
 import type { NodeDTO, NodeStatus } from '@/lib/node-dto';
-import type { BBoxPercent, ItemType, SpecScope, LocMap } from '@screen-spec/shared';
+import type { BBoxPercent, ItemType, SpecScope, LocMap } from '@canonspec/shared';
 import {
   acknowledgeAgentAnchorsCore,
   bulkConfirmAnchorsCore,

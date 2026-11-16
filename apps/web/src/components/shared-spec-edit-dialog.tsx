@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import type { LocMap, UiLocale } from '@screen-spec/shared';
+import type { LocMap, UiLocale } from '@canonspec/shared';
 import { deleteSharedSpec, getSharedSpecConsumers, unlinkAllConsumers, updateSharedSpec } from '@/lib/actions/shared-specs';
 import type { SharedSpecDTO } from '@/lib/spec-write/shared-spec-core';
 import type { SharedSpecLabels } from '@/components/shared-spec-picker';

@@ -5,7 +5,7 @@ import 'server-only';
 import { prisma, type PrismaTx } from '@/lib/prisma';
 import { Prisma } from '@/generated/prisma/client';
 import type { SessionUser } from '@/lib/auth-guard';
-import { locHasText, mergeLoc, nextFlowCode, specLanguageLabel, trimLoc, type LocMap } from '@screen-spec/shared';
+import { locHasText, mergeLoc, nextFlowCode, specLanguageLabel, trimLoc, type LocMap } from '@canonspec/shared';
 import { primaryLanguageFor } from '@/lib/spec-write/project-language';
 import { FLOW_INCLUDE, toFlowDTO, type FlowDTO } from '@/lib/flow-dto';
 import type { ActionResult } from './action-result';

@@ -39,7 +39,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm --filter screen-spec build
+      - run: pnpm --filter canonspec build
 
       - name: Pack
         working-directory: apps/cli

@@ -2,7 +2,7 @@
 // or copy-pastes a table row? The REST spike could not finish those two cases before the rate
 // limit stopped it; the plugin can, at no cost. Geometry is relative to the frame so dragging the
 // whole frame does not register as every node moving.
-import type { PluginFrameNode } from '@screen-spec/shared/frame-hash';
+import type { PluginFrameNode } from '@canonspec/shared/frame-hash';
 
 export interface IdSnapshotEntry {
   id: string;

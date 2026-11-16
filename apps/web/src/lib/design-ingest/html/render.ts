@@ -35,7 +35,7 @@
 import 'server-only';
 import { randomBytes } from 'node:crypto';
 import { chromium, type Browser, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
-import type { HtmlRawElement, HtmlRect } from '@screen-spec/shared';
+import type { HtmlRawElement, HtmlRect } from '@canonspec/shared';
 import { IngestError } from '../errors';
 import { COLLECTOR_SOURCE, type CollectInput } from './collect';
 import { htmlDesignConfig, readRendererStatus, RENDERER_DISABLED_MESSAGE, RENDERER_DOWNLOADING_MESSAGE, RENDERER_FAILED_MESSAGE } from './config';

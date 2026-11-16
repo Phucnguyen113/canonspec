@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { buildAcTsv, copyText, locTextOrAny, type CopyResult } from '@screen-spec/shared';
+import { buildAcTsv, copyText, locTextOrAny, type CopyResult } from '@canonspec/shared';
 import {
   confirmAcceptanceCriteria,
   deleteAcceptanceCriterion,

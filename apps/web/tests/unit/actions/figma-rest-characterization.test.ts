@@ -7,7 +7,7 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FigmaNode } from '@screen-spec/shared';
+import type { FigmaNode } from '@canonspec/shared';
 
 const actorRef: { current: { id: string; role: string; githubLogin: string | null } | null } = { current: null };
 const figma: { frame: FigmaNode | null; image: Buffer; rateLimited: boolean } = {
@@ -43,7 +43,7 @@ vi.mock('@/lib/figma/client', async (importOriginal) => {
   };
 });
 
-const { extractNodes } = await import('@screen-spec/shared');
+const { extractNodes } = await import('@canonspec/shared');
 const { prisma } = await import('@/lib/prisma');
 const { importFigmaFrame } = await import('@/lib/actions/figma-import');
 const { checkDesignDrift } = await import('@/lib/actions/design-drift');

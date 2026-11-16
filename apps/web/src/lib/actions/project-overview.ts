@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import type { LocMap, ReviewAction } from '@screen-spec/shared';
+import type { LocMap, ReviewAction } from '@canonspec/shared';
 import { tryAuthorize } from '@/lib/project-access';
 import { withUsage } from '@/lib/usage/with-usage';
 import { createActorCore, deleteActorCore, ensureOverviewCore, moveActorCore, updateActorCore, updateOverviewCore } from '@/lib/spec-write/overview-core';

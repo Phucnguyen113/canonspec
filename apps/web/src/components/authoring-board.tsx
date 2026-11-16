@@ -26,7 +26,7 @@ import {
   type ItemType,
   type UiLocale,
   type PickTarget,
-} from '@screen-spec/shared';
+} from '@canonspec/shared';
 import {
   acknowledgeAgentAnchors,
   bulkConfirmAnchors,
@@ -52,7 +52,7 @@ import type { CommentThreadLabels } from '@/components/comment-thread';
 import type { SpecHistoryLabels } from '@/components/spec-history';
 import type { SharedSpecLabels } from '@/components/shared-spec-picker';
 import type { SharedSpecDTO } from '@/lib/spec-write/shared-spec-core';
-import { clampPan, fitTransform, refKeysIn, zoomAt, type PlainRuleCodeHit, type Size, type Transform } from '@screen-spec/shared';
+import { clampPan, fitTransform, refKeysIn, zoomAt, type PlainRuleCodeHit, type Size, type Transform } from '@canonspec/shared';
 import { useSpecRefs } from '@/components/spec-ref-context';
 import { withBasePath } from '@/lib/base-path';
 import { toExportInclusionInput } from '@/lib/export/export-inclusion-input';

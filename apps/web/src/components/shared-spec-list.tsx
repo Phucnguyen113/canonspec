@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
-import { type UiLocale } from '@screen-spec/shared';
+import { type UiLocale } from '@canonspec/shared';
 import { LocPreview, type LocPreviewLabels } from '@/components/loc-preview';
 import type { SharedSpecUsageDTO } from '@/lib/spec-write/shared-spec-core';
 import { deleteSharedSpec } from '@/lib/actions/shared-specs';

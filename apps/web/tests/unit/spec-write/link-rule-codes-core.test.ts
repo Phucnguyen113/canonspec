@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { formatRefTargetLabel } from '@screen-spec/shared';
+import { formatRefTargetLabel } from '@canonspec/shared';
 import { prisma } from '@/lib/prisma';
 import { saveSpecDetailCore } from '@/lib/spec-write/spec-detail-core';
 import { linkSpecToSharedCore } from '@/lib/spec-write/shared-spec-core';

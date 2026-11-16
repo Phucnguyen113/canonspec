@@ -1,6 +1,6 @@
 import 'server-only';
 import { prisma } from '@/lib/prisma';
-import { flowActorIds, screensWithoutFlow, type LocMap } from '@screen-spec/shared';
+import { flowActorIds, screensWithoutFlow, type LocMap } from '@canonspec/shared';
 import { OVERVIEW_INCLUDE, STEP_ACTORS_SELECT, toOverviewDTO, type OverviewDTO } from '@/lib/flow-dto';
 
 export interface GuideFlow {

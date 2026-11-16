@@ -20,7 +20,7 @@ import {
   type ItemLinkTarget,
   type LocMap,
   type SearchSpecRow,
-} from '@screen-spec/shared';
+} from '@canonspec/shared';
 
 // ---- search_spec ----------------------------------------------------------------------------
 // One call across every screen of a project, for an agent answering a person's question about the

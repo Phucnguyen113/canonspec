@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { withItemParam, type SpecBundle } from '@screen-spec/shared';
-import { mountSpecViewer, type ViewerHandle } from '@screen-spec/viewer';
+import { withItemParam, type SpecBundle } from '@canonspec/shared';
+import { mountSpecViewer, type ViewerHandle } from '@canonspec/viewer';
 
 // Thin bridge between the Next/React page and the Preact-rendered engine -- mounts once
 // into an owned div (Preact renders inside it, React never looks inside), then hands later

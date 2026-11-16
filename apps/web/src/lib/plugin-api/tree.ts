@@ -2,7 +2,7 @@
 // extractNodes, so it checks shape, identity (the root must be the frame the request is about)
 // and size before anything else touches it.
 import 'server-only';
-import { isScreenRootType, PLUGIN_MAX_TREE_NODES, type PluginFrameNode } from '@screen-spec/shared';
+import { isScreenRootType, PLUGIN_MAX_TREE_NODES, type PluginFrameNode } from '@canonspec/shared';
 import { z } from 'zod';
 import { PluginApiError } from './http';
 

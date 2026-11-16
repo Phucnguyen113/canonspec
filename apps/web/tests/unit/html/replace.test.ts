@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HtmlRawElement, HtmlRect } from '@screen-spec/shared';
+import type { HtmlRawElement, HtmlRect } from '@canonspec/shared';
 
 const actorRef: { current: { id: string; role: string; githubLogin: string | null } | null } = { current: null };
 vi.mock('next/cache', () => ({ revalidatePath: () => {} }));

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { UiLocale, SpecBundle, SpecNode } from '@screen-spec/shared';
+import type { UiLocale, SpecBundle, SpecNode } from '@canonspec/shared';
 import { toRectPercent } from '../scale';
 import { nestedHotspotOrigin, spotlightClipPath, spotlightOrigin } from '../spotlight';
 import { chromeFor } from '../i18n';

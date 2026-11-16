@@ -1,6 +1,6 @@
 // Plain mapping helper for the hidden Figma candidate pool, same rationale as node-dto.ts:
 // kept out of any 'use server' actions file so it can stay a synchronous mapper.
-import type { BBoxPercent } from '@screen-spec/shared';
+import type { BBoxPercent } from '@canonspec/shared';
 
 export interface CandidateDTO {
   id: string;

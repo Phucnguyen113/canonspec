@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SpecNode } from '@screen-spec/shared';
+import type { SpecNode } from '@canonspec/shared';
 import { tourIndex, tourStep } from '../tour';
 
 function node(id: string, badge: number): SpecNode {

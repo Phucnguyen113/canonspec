@@ -6,7 +6,7 @@
 // buttons a given role/status combination could actually use, same "UI hides what the
 // server would reject anyway" posture as AuthoringBoard's canMutate.
 import { useState, type ReactNode } from 'react';
-import { resolveReviewTransition, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, type ProjectRole, type ReviewAction, type SubmitReadiness, type SubmitVerdict } from '@screen-spec/shared';
+import { resolveReviewTransition, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, type ProjectRole, type ReviewAction, type SubmitReadiness, type SubmitVerdict } from '@canonspec/shared';
 import { transitionScreenStatus } from '@/lib/actions/review';
 import type { ReviewEventDTO } from '@/lib/review-dto';
 import { formatMessage } from '@/lib/format-message';

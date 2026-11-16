@@ -1,4 +1,4 @@
-import type { SpecBundle } from '@screen-spec/shared';
+import type { SpecBundle } from '@canonspec/shared';
 
 // Pure decisions for the "Rules in view" strip; the component only measures and renders.
 

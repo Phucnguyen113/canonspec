@@ -1,4 +1,4 @@
-import type { SpecNode } from '@screen-spec/shared';
+import type { SpecNode } from '@canonspec/shared';
 
 // Sequential walk through one design's spec items. Both modes hand this the list they
 // already sorted by badge, so "tour order" and "the order the badges read in" are the same

@@ -15,7 +15,7 @@ import {
   type AgentSpecItem,
   type AnchorState,
   type Loc,
-} from '@screen-spec/shared';
+} from '@canonspec/shared';
 
 // Accepts either the app's default singleton or a `$transaction` callback's tx client --
 // write tools (write-tools plan, phase 1) need to compute the fingerprint INSIDE the same

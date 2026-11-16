@@ -1,7 +1,7 @@
 // State transitions for the create-project language field. Every transition that would leave an
 // invalid config (empty list, primary missing, unknown or duplicate code) returns the input
 // unchanged, so whatever the form posts already passes validateProjectLanguages.
-import { NEW_PROJECT_PRIMARY_SPEC_LANGUAGE, NEW_PROJECT_SPEC_LANGUAGES, isSpecLanguageCode, type ProjectLanguageConfig } from '@screen-spec/shared';
+import { NEW_PROJECT_PRIMARY_SPEC_LANGUAGE, NEW_PROJECT_SPEC_LANGUAGES, isSpecLanguageCode, type ProjectLanguageConfig } from '@canonspec/shared';
 
 export function initialNewProjectLanguages(): ProjectLanguageConfig {
   return { languages: [...NEW_PROJECT_SPEC_LANGUAGES], primaryLanguage: NEW_PROJECT_PRIMARY_SPEC_LANGUAGE };

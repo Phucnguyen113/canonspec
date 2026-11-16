@@ -1,4 +1,4 @@
-import type { SpecDesign } from '@screen-spec/shared';
+import type { SpecDesign } from '@canonspec/shared';
 
 /**
  * The two numbers the stage sizing rule in styles.ts reads off the active design.

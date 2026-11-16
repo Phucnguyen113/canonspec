@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SpecNode } from '@screen-spec/shared';
+import type { SpecNode } from '@canonspec/shared';
 import { countByDesign } from '../counts';
 
 function node(id: string, designId: string): SpecNode {

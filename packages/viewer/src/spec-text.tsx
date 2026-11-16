@@ -1,6 +1,6 @@
 import type { JSX } from 'preact';
 import { RefChip } from './ref-chip';
-import { parseSpecMarkdown, type SpecMdBlock, type SpecMdInline, type SpecMdList } from '@screen-spec/shared';
+import { parseSpecMarkdown, type SpecMdBlock, type SpecMdInline, type SpecMdList } from '@canonspec/shared';
 
 // Spec logic, formatted. All structure comes from parseSpecMarkdown (packages/shared, where the
 // tests are); this only maps the tree to elements. Elements only, never innerHTML, so author

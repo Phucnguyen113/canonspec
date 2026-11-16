@@ -190,7 +190,7 @@ test('restarts a server running an older version', async () => {
 });
 
 // After `npm install screen-spec@latest`, a harness session still runs the bridge it started
-// with, while the launcher it spawns (bin/screen-spec.mjs) is the new code.
+// with, while the launcher it spawns (bin/canonspec.mjs) is the new code.
 test('an older bridge uses a newer server and does not stop it', async () => {
   const paths = tmpPaths();
   const newer = startFake(paths, NEWER);

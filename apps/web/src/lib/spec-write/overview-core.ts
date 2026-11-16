@@ -5,7 +5,7 @@ import 'server-only';
 import { prisma, type PrismaTx } from '@/lib/prisma';
 import type { Prisma } from '@/generated/prisma/client';
 import type { SessionUser } from '@/lib/auth-guard';
-import { mergeLoc, trimLoc, type LocMap } from '@screen-spec/shared';
+import { mergeLoc, trimLoc, type LocMap } from '@canonspec/shared';
 import { OVERVIEW_INCLUDE, toOverviewDTO, type OverviewDTO } from '@/lib/flow-dto';
 import type { ActionResult } from './action-result';
 import { BusinessError, NOT_FOUND_ERROR, classifySpecWriteError } from './errors';

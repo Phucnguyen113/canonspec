@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
-import { parseAppUrlBase } from '@screen-spec/shared';
+import { parseAppUrlBase } from '@canonspec/shared';
 import { sessionCookieName } from '../src/lib/auth-cookie';
 import { loadProjectAccessFor, type ProjectAccessDb } from '../src/lib/project-access-core';
 import {

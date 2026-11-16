@@ -315,7 +315,7 @@ Per-user Figma Personal Access Token (PAT), encrypted at rest (Phase 3+).
 **Integration with app:**
 - New route `apps/web/src/app/[locale]/projects/[projectId]/screens/[screenId]/view/page.tsx` (Server Component: fetches screen + builds bundle, catches "no design" throw into empty state)
 - React↔Preact bridge `apps/web/src/components/viewer-mount.tsx` mounts once via `[]` deps; later bundle changes go through `update()`, not unmount/remount, so the viewer's internal mode/lang/active-node state persists across parent re-renders
-- Build dependency: `packages/viewer` must be built (`vite build`) before `apps/web` imports the dist output — root `package.json` scripts updated (`dev`/`build` run `pnpm --filter @screen-spec/viewer build` first)
+- Build dependency: `packages/viewer` must be built (`vite build`) before `apps/web` imports the dist output — root `package.json` scripts updated (`dev`/`build` run `pnpm --filter @canonspec/viewer build` first)
 
 ## Phase 6: Export Artifact (Self-Contained HTML)
 
@@ -336,7 +336,7 @@ Route Handlers under `[locale]/...` do NOT inherit the layout tree's `hasLocale`
 - **`apps/web/src/lib/export/__tests__/self-contained.test.ts`** — Playwright Test suite; the phase's correctness-critical self-containment guarantee. Uses real headless Chromium to open the generated HTML from `file://` URLs and asserts zero network requests start with `http://` or `https://` (static string scans would false-positive on benign XML-namespace URIs baked into Preact's compiled output). Exercises Explore→Table mode switching and multilingual UI (vi/en/ja language toggle) to prove the interactive surface works fully offline.
 - **`apps/web/playwright.config.ts`** — Test configuration with testDir scoped to the export test folder
 - **`apps/web/package.json`** gains `@playwright/test`, `pretest: "playwright install chromium"` script, and `test: "playwright test"`
-- **Root `package.json`** build script now builds `@screen-spec/viewer` before running `apps/web`'s tests (the export code reads the built dist at runtime)
+- **Root `package.json`** build script now builds `@canonspec/viewer` before running `apps/web`'s tests (the export code reads the built dist at runtime)
 
 **UI integration:**
 View page (`.../screens/[screenId]/view/page.tsx`) now has an "Export" link next to "Manage designs" and "Edit in Curate". New i18n keys: `ViewPage.exportAction` and `ExportPage.*` translation block across en/vi/ja.
@@ -596,9 +596,9 @@ Earlier Phase 2 findings (implicit `revalidatePath`-only freshness on `/[locale]
 ## Code Organization Conventions
 
 - **Server-only code:** `lib/{prisma,auth,build-bundle}.ts` — imported only from Server Actions/pages
-- **Client components:** `'use client'` at top; import shared types from `@screen-spec/shared`
+- **Client components:** `'use client'` at top; import shared types from `@canonspec/shared`
 - **Server Actions:** `lib/actions/*.ts` — named exports, called from form `action="..."` or direct invocation
-- **Types:** Share via `@screen-spec/shared` (re-exports SpecBundle) or app-local `src/types/`
+- **Types:** Share via `@canonspec/shared` (re-exports SpecBundle) or app-local `src/types/`
 - **Prisma client:** Always use the singleton from `lib/prisma.ts` (not `new PrismaClient()` directly) to avoid connection leaks
 - **Pure logic lives in `packages/shared`:** decision logic that can be expressed as a pure function (role checks, transition matrices, matching heuristics, diffing) belongs there with a Vitest suite, because `apps/web` has no unit-test runner. Enforcement that needs the database stays in the action.
 - **Every mutate action opens with a guard pair:** per-project `authorize`/`tryAuthorize` first (lib/project-access.ts), then `assertScreenEditable(screenId)` as the first statement *inside* the write transaction.
