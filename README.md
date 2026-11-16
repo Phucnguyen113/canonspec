@@ -258,7 +258,7 @@ cd ../..
 pnpm dev
 ```
 
-The app runs at `http://localhost:3000/vi`. For GitHub sign-in, set `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `ADMIN_GITHUB_LOGINS` in `apps/web/.env`.
+The app runs at `http://localhost:3000`, which opens in your browser's language if it is Vietnamese or Japanese and in English (`/en`) otherwise. For GitHub sign-in, set `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `ADMIN_GITHUB_LOGINS` in `apps/web/.env`.
 
 HTML designs need the renderer container:
 

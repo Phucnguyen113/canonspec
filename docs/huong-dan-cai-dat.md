@@ -273,7 +273,7 @@ Mở trình duyệt vào:
 
 **<http://localhost:3000>**
 
-Trang sẽ tự chuyển sang `http://localhost:3000/vi` (tiếng Việt). Đổi ngôn ngữ Việt / English /
+Trang sẽ tự chuyển theo ngôn ngữ trình duyệt: `http://localhost:3000/vi` nếu trình duyệt dùng tiếng Việt, còn không thì `/en` (tiếng Anh, mặc định). Đổi ngôn ngữ Việt / English /
 日本語 bằng ô chọn ở góc trên bên phải.
 
 ### Cách tắt và mở lại

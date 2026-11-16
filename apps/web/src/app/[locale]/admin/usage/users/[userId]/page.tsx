@@ -54,7 +54,7 @@ export default async function AdminUsageUserPage({ params, searchParams }: Props
       <Link href={`/admin/usage?days=${days}`} className="link mb-4 inline-block text-sm">
         ← {t('title')}
       </Link>
-      <h1 className="text-2xl font-semibold">{title}</h1>
+      <h1 className="text-2xl font-extrabold">{title}</h1>
       {subtitle ? <p className="mb-6 text-sm text-ink-muted">{subtitle}</p> : <div className="mb-6" />}
 
       <UsageRangeNav

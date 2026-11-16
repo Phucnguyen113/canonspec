@@ -10,6 +10,7 @@ import type { ScreenListRow } from '@/lib/screen-list-filter';
 import { withBasePath } from '@/lib/base-path';
 import { ProjectRealtime } from '@/components/realtime/project-realtime';
 import { recordPageView } from '@/lib/usage/record';
+import { FxBackdrop } from '@/components/fx-backdrop';
 
 type Props = {
   params: Promise<{ locale: string; projectId: string }>;
@@ -25,6 +26,8 @@ export default async function ScreensPage({ params }: Props) {
   await recordPageView('project-detail', { projectId });
 
   const t = await getTranslations('ScreensPage');
+
+  const eyebrow = await getTranslations('Eyebrow');
 
   const project = await prisma.project.findUnique({
     where: { id: projectId },
@@ -109,14 +112,16 @@ export default async function ScreensPage({ params }: Props) {
   const canEdit = access.roles.has('editor');
 
   return (
-    <div className="shell">
+    <div className="shell relative isolate">
+      <FxBackdrop />
       {/* Type scale steps down on a phone. `text-3xl` is 30px: a project name of any real
           length takes three lines of it at 390px and pushes the screen list below the fold
           before the reader has seen a single screen. Shared specs, export and settings are in
           the sidebar under this project; the header keeps only the one action that starts work. */}
       <div className="page-header">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-semibold sm:text-3xl">{project.name}</h1>
+        <div className="animate-blur-in min-w-0">
+          <p className="eyebrow mb-1.5">{eyebrow('screens')}</p>
+          <h1 className="text-2xl font-extrabold sm:text-3xl">{project.name}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-ink-muted">
             <span>{t('screensCount', { count: project.screens.length })}</span>
             {/* Labelled as the project total, so it keeps counting the whole project even while

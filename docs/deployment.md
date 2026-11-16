@@ -174,7 +174,7 @@ production-only.
 Internet ──HTTPS (443)──▶ nginx (existing, shared)
                              │
                              ├─ /                → other app (unchanged)
-                             ├─ /screen-spec      → 301 → /screen-spec/vi
+                             ├─ /screen-spec      → 301 → /screen-spec/en
                              ├─ /screen-spec/realtime → 127.0.0.1:<REALTIME_PORT> (WebSocket, systemd)
                              └─ /screen-spec/...  → 127.0.0.1:<PORT> (this app, systemd)
                                                        │
@@ -444,10 +444,10 @@ Insert these blocks inside the domain's existing `server { listen 443 ssl; ... }
 
 ```nginx
 # Bare basePath root has no real page of its own (all content lives under a locale prefix,
-# e.g. /screen-spec/vi) -- send it straight to the default locale instead of a bare 301 to
+# e.g. /screen-spec/en) -- send it straight to the default locale instead of a bare 301 to
 # a trailing-slash form (see the warning below for why that specific alternative loops).
 location = /screen-spec {
-    return 301 /screen-spec/vi;
+    return 301 /screen-spec/en;
 }
 
 # WebSocket for realtime presence -- must come BEFORE `location /screen-spec/`.
@@ -484,12 +484,12 @@ location /screen-spec/ {
 > *opposite* normalization internally (redirecting `/screen-spec/` → `/screen-spec`,
 > stripping the slash) — the two redirects fight forever
 > (`ERR_TOO_MANY_REDIRECTS`/`net::ERR_TOO_MANY_REDIRECTS`). Redirecting straight to a real
-> localized path (`/screen-spec/vi`) sidesteps this instead of trying to make nginx and
+> localized path (`/screen-spec/en`) sidesteps this instead of trying to make nginx and
 > Next.js agree on trailing-slash conventions.
 >
-> This does mean the bare `/screen-spec` link always lands on the `vi` locale rather than
-> auto-detecting the visitor's browser language — direct links to `/screen-spec/en` or
-> `/screen-spec/ja` are unaffected. Acceptable for an internal tool; revisit if that ever
+> This does mean the bare `/screen-spec` link always lands on the `en` locale (the app's
+> fallback) rather than auto-detecting the visitor's browser language — direct links to
+> `/screen-spec/vi` or `/screen-spec/ja` are unaffected, and the language switcher remembers a pick. Acceptable for an internal tool; revisit if that ever
 > matters.
 
 `proxy_pass` deliberately has **no path** after the port — that forwards the full incoming
@@ -536,8 +536,8 @@ Test **through nginx**, not the `curl 127.0.0.1:3001` shortcut above:
 
 ```bash
 curl -I https://<domain>/                 # other app: must be unaffected
-curl -I https://<domain>/screen-spec      # must 301 -> /screen-spec/vi
-curl -I https://<domain>/screen-spec/vi   # must load the app
+curl -I https://<domain>/screen-spec      # must 301 -> /screen-spec/en
+curl -I https://<domain>/screen-spec/en   # must load the app
 curl -i https://<domain>/screen-spec/realtime/healthz   # must be 200 (503 = realtime lost its Postgres LISTEN)
 ```
 
@@ -579,7 +579,7 @@ A changed limit only needs a restart, not a rebuild.
 From an external browser (not the EC2 box), in a private/incognito window (to avoid a stale
 cached redirect from earlier testing):
 
-1. `https://<domain>/screen-spec` → redirects once to `/screen-spec/vi`, loads cleanly.
+1. `https://<domain>/screen-spec` → redirects once to `/screen-spec/en`, loads cleanly.
 2. Sign in with GitHub. Confirm in devtools the session cookie's `Path` is `/screen-spec`,
    not `/` — it must **not** be sent to the other app sharing this domain.
 3. Open a project → screen → curate board; confirm a design's background image renders (no

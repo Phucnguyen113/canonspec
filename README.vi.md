@@ -258,7 +258,7 @@ cd ../..
 pnpm dev
 ```
 
-App chạy tại `http://localhost:3000/vi`. Để đăng nhập bằng GitHub, điền `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` và `ADMIN_GITHUB_LOGINS` trong `apps/web/.env`.
+App chạy tại `http://localhost:3000`: trình duyệt dùng tiếng Việt hoặc tiếng Nhật sẽ vào đúng ngôn ngữ đó, còn lại vào tiếng Anh (`/en`). Để đăng nhập bằng GitHub, điền `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` và `ADMIN_GITHUB_LOGINS` trong `apps/web/.env`.
 
 Thiết kế HTML cần container renderer:
 

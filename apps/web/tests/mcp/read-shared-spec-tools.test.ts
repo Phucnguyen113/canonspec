@@ -15,7 +15,7 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { FIXTURE_HANDOFF_PATH, MCP_ENDPOINT_URL, createTestDbClient, localeText, type FixtureHandoff } from './fixtures';
+import { FIXTURE_HANDOFF_PATH, MCP_ENDPOINT_URL, createTestDbClient, localeText, type FixtureHandoff, useThreeLanguages } from './fixtures';
 
 let handoff: FixtureHandoff;
 let editorClient: Client;
@@ -36,6 +36,7 @@ test.beforeAll(async () => {
 
   const project = await editorClient.callTool({ name: 'create_project', arguments: { name: 'MCP Read Shared Spec Project' } });
   projectId = (project.structuredContent as { projectId: string }).projectId;
+  await useThreeLanguages(projectId);
 
   const screen = await editorClient.callTool({
     name: 'create_screen',

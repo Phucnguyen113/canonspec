@@ -178,8 +178,8 @@ export function SharedSpecEditDialog({
   }
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-scrim p-4" role="dialog" aria-modal="true" onClick={onClose}>
-      <div className="w-full max-w-lg rounded-md bg-surface p-4 shadow-pop" onClick={(e) => e.stopPropagation()}>
+    <div className="animate-fade-in fixed inset-0 z-[60] flex items-center justify-center bg-scrim p-4" role="dialog" aria-modal="true" onClick={onClose}>
+      <div className="animate-dialog-in w-full max-w-lg rounded-md bg-surface p-4 shadow-pop" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold">
             {labels.editDialogTitle} · {sharedSpec.code}

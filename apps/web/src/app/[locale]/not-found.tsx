@@ -18,7 +18,7 @@ export default async function NotFound() {
     <div className="shell">
       <div className="shell-narrow py-10 sm:py-20">
         <p className="font-mono text-sm text-ink-faint">404</p>
-        <h1 className="mt-2 text-2xl font-semibold sm:text-3xl">{t('title')}</h1>
+        <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">{t('title')}</h1>
         <p className="mt-3 text-ink-muted">{t('body')}</p>
         {/* A link, not a "go back" button: the reader arrived here from a URL that does not
             exist, and history.back() would very often just return them to whatever produced

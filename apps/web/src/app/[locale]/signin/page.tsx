@@ -4,6 +4,7 @@ import { getOptionalSession } from '@/lib/auth-guard';
 import { SignInButton } from '@/components/sign-in-button';
 import { localModeEnabled } from '@/lib/local-mode';
 import { recordPageView } from '@/lib/usage/record';
+import { FxBackdrop } from '@/components/fx-backdrop';
 
 // Reads the live session and the query string -- neither can be prerendered.
 export const dynamic = 'force-dynamic';
@@ -51,14 +52,15 @@ export default async function SignInPage({ params, searchParams }: Props) {
 
   return (
     // No sidebar on this page (components/app-shell.tsx), so the mark sits above the title.
-    <div className="flex flex-1 items-center py-16">
+    <div className="relative isolate flex flex-1 items-center py-16">
+      <FxBackdrop beams={3} className="inset-0" />
       <div className="shell">
-        <div className="max-w-xl">
+        <div className="animate-blur-in max-w-xl">
           <svg viewBox="0 0 20 20" aria-hidden className="mb-6 h-10 w-10 text-accent">
             <rect x="1.5" y="1.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" strokeWidth="2" />
             <rect x="6" y="6" width="8" height="8" rx="1.5" fill="currentColor" />
           </svg>
-          <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">
+          <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl">
             {nav('appName')}
           </h1>
 
@@ -99,10 +101,11 @@ async function LocalSignIn() {
   const t = await getTranslations('SignInPage');
   const nav = await getTranslations('Nav');
   return (
-    <div className="flex flex-1 items-center py-16">
+    <div className="relative isolate flex flex-1 items-center py-16">
+      <FxBackdrop beams={3} className="inset-0" />
       <div className="shell">
-        <div className="max-w-xl">
-          <h1 className="text-4xl font-semibold tracking-tight">{nav('appName')}</h1>
+        <div className="animate-blur-in max-w-xl">
+          <h1 className="text-4xl font-extrabold tracking-tight">{nav('appName')}</h1>
           <h2 className="mt-6 text-xl font-semibold">{t('localTitle')}</h2>
           <p className="mt-3 leading-relaxed text-ink-muted">{t('localBody')}</p>
           <pre className="mt-5 overflow-x-auto rounded-md bg-surface-2 px-3.5 py-2.5 text-sm">

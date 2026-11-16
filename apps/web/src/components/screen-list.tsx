@@ -1,9 +1,10 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { specLanguageLabel, type ScreenCompletenessCounts } from '@screen-spec/shared';
 import { Link, useRouter } from '@/i18n/navigation';
+import { screenRowLinks } from '@/lib/screen-links';
 import {
   DEFAULT_SORT,
   sortScreens,
@@ -20,6 +21,7 @@ import { Popover } from '@/components/ui/popover';
 import { RowMenu } from '@/components/ui/row-menu';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { ScreenPresence } from '@/components/realtime/screen-presence';
+import { ENTRANCE_SETTLE_MS, entranceFor } from '@/lib/motion';
 
 // scaleX rather than `width`: animating width relayouts the row every frame. The rounding
 // and clipping stay on the parent, so scaling the child cannot distort the corners. Must
@@ -79,7 +81,17 @@ function toggle<T>(list: T[], value: T): T[] {
 export function ScreenList({ projectId, rows, canEdit }: { projectId: string; rows: ScreenListRow[]; canEdit: boolean }) {
   const t = useTranslations('ScreensPage');
   const ts = useTranslations('ScreenStatus');
+  const tabsT = useTranslations('ScreenTabs');
   const router = useRouter();
+  // The entrance belongs to the first render only (lib/motion.ts entranceFor): each row keeps the
+  // index it had then, and after ENTRANCE_SETTLE_MS nothing animates, whatever search, sort or a
+  // realtime refresh does to the list.
+  const [firstRender] = useState(() => new Map(rows.map((row, i) => [row.id, i])));
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(true), ENTRANCE_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, []);
   const [filter, setFilter] = useState<ScreenFilterState>(EMPTY_FILTER);
   // Union with whatever is currently selected: `rows` refreshes after any bulk action, so the
   // last `review` screen becoming `approved` would otherwise remove the `review` chip while
@@ -112,11 +124,6 @@ export function ScreenList({ projectId, rows, canEdit }: { projectId: string; ro
     { kind: 'anchor', label: t('filterNeedsAnchor') },
   ];
 
-  const primaryHref = (row: ScreenListRow) => {
-    const base = `/projects/${projectId}/screens/${row.id}`;
-    if (!canEdit) return `${base}/view`;
-    return row.designCount > 0 ? `${base}/curate` : `${base}/import`;
-  };
 
   return (
     <>
@@ -215,13 +222,15 @@ export function ScreenList({ projectId, rows, canEdit }: { projectId: string; ro
         <p className="empty-state">{t('filterNoResults')}</p>
       ) : (
         <ul className="list">
-          {visible.map((row, index) => {
+          {visible.map((row) => {
             const base = `/projects/${projectId}/screens/${row.id}`;
+            const links = screenRowLinks({ projectId, screenId: row.id, canEdit, designCount: row.designCount, nodeCount: row.nodeCount });
+            const entrance = entranceFor(row.id, firstRender, settled);
             return (
               <li
                 key={row.id}
-                style={{ '--i': index } as React.CSSProperties}
-                className="animate-rise group relative flex items-center gap-4 px-4 py-3 transition-colors duration-150 hover:bg-surface-2"
+                style={entrance?.style}
+                className={`${entrance?.className ?? ''} group relative flex items-center gap-4 px-4 py-3 transition-colors duration-150 hover:bg-surface-2`}
               >
                 <div className="hidden h-12 w-[4.5rem] shrink-0 overflow-hidden rounded-md border border-line bg-surface-2 sm:block">
                   {row.thumbnail ? (
@@ -236,7 +245,7 @@ export function ScreenList({ projectId, rows, canEdit }: { projectId: string; ro
                     {/* Stretched link: the whole row is the target, while the `⋯` menu above it
                         stays its own button (a button nested in a link is invalid HTML). */}
                     <Link
-                      href={primaryHref(row)}
+                      href={links.primary}
                       className="min-w-0 font-medium break-words after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-md focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent"
                     >
                       {row.name}
@@ -258,6 +267,16 @@ export function ScreenList({ projectId, rows, canEdit }: { projectId: string; ro
                 </div>
                 <ScreenPresence screenId={row.id} />
                 <StatusBadge status={row.status} />
+                {/* Above the stretched link like the ⋯ menu. Hidden until the row is hovered or
+                    focused; always shown where there is no hover (touch). */}
+                {links.view && (
+                  <Link
+                    href={links.view}
+                    className="btn btn-sm btn-ghost relative z-10 shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+                  >
+                    {tabsT('viewRow')}
+                  </Link>
+                )}
                 <div className="relative z-10">
                   <RowMenu
                     items={[

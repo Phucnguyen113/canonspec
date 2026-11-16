@@ -6,10 +6,11 @@ The web app's visual system is defined in one place: `apps/web/src/app/globals.c
 
 Set in `apps/web/src/app/[locale]/layout.tsx` via `next/font`:
 
-- **Be Vietnam Pro** (`--font-sans-base`) — UI text. Chosen for full Vietnamese diacritic coverage (the app is vi/en/ja; Geist/Inter lack the `vietnamese` subset). Japanese glyphs fall through to the system stack declared in `globals.css`.
-- **IBM Plex Mono** (`--font-mono-base`) — screen IDs, badge numbers, zoom percentages. Pair numeric UI text with `tabular-nums`.
+- **Be Vietnam Pro** (`--font-sans-base`) — UI text. Chosen for full Vietnamese diacritic coverage (the app is en (default)/vi/ja; Geist/Inter lack the `vietnamese` subset). Japanese glyphs fall through to the system stack declared in `globals.css`.
+- **Archivo** (`--font-display-base`, used through `--font-display`) — h1–h3 and the brand name, widened to `font-stretch: 112%` on its `wdth` axis (the base layer sets both on `h1, h2, h3`). Variable font with the `vietnamese` subset; `--font-display` falls through to the body chain, so ja headings use the same Japanese faces as the text under them.
+- **JetBrains Mono** (`--font-mono-base`) — screen IDs, badge numbers, zoom percentages, tags and the `//` eyebrows. Pair numeric UI text with `tabular-nums`.
 
-Page titles are `text-2xl font-semibold`; `h1–h3` get tight tracking and `text-wrap: balance` from the base layer.
+Page titles are `text-2xl font-extrabold sm:text-3xl`; `h1–h3` get Archivo, tight tracking and `text-wrap: balance` from the base layer. h2/h3 keep their own (lighter) class weights: an 800-weight small label reads as shouting.
 
 ## Color tokens
 
@@ -19,45 +20,45 @@ Keeping the light branches written all along is what made turning the light them
 
 ### How a theme is chosen
 
-Three states, and "system" is a real one rather than a synonym for whichever branch the OS currently sits on — a reader on System who crosses their OS's sunset schedule expects the app to follow them across it. Absence of the `data-theme` attribute *is* system; the attribute is only ever written for an explicit pick.
+**Dark is the default.** The locale layout renders `<html data-theme="dark">`, so a reader who has never chosen gets dark from the first byte. Three states remain, and "System" is a real one rather than a synonym for whichever branch the OS currently sits on — a reader on System who crosses their OS's sunset schedule expects the app to follow them across it. No `data-theme` attribute *is* System; it is removed only for a stored System choice.
 
-- `ThemeToggle` (`apps/web/src/components/theme-toggle.tsx`) cycles System → Light → Dark and persists the explicit picks under `localStorage['screen-spec-theme']`. A two-way toggle would delete System permanently the first time anyone touched the control, which is the usual reason apps that "support" the OS setting quietly stop following it.
-- `THEME_INIT_SCRIPT` (`apps/web/src/lib/init-scripts.ts`) is inlined by the locale layout through `next/script` with `strategy="beforeInteractive"`, which Next hoists into the initial HTML's `<head>`. It has to run before first paint or a reader on a light OS watches the dark theme flash white. It is `next/script` and not a raw `<script>` because React warns on raw script tags inside components, and it sits inside `<body>` rather than as a child of `<html>` because a `<script>` directly inside `<html>` is invalid HTML and a hydration error. `<html>` carries `suppressHydrationWarning` for the attributes the script adds ahead of React (`data-theme`, and the sidebar's `data-sidebar`). The script lives in a plain module, not in the `'use client'` toggle: a value exported from a client module reaches the server layout as a client reference rather than the string, and interpolated into the inline script it renders the reference's stub — which is exactly what happened the moment a second script was concatenated onto it.
+- `ThemeToggle` (`apps/web/src/components/theme-toggle.tsx`) cycles Dark → Light → System and stores every choice, System included, under `localStorage['screen-spec-theme']` (`'dark' | 'light' | 'system'`). Nothing stored means dark, so System has to be written down or the next load would put that reader back on dark. A two-way toggle would delete System permanently the first time anyone touched the control.
+- `THEME_INIT_SCRIPT` (`apps/web/src/lib/init-scripts.ts`) is a plain inline `<script>` in the layout's `<head>`: `'light'` sets light, `'system'` removes the attribute, anything else leaves the server's dark. It is **not** `next/script` with `strategy="beforeInteractive"`: in the App Router that strategy serialises the script into a `self.__next_s` queue which Next's client runtime drains after the JS bundle loads, so the page had already painted — measured, `data-theme` was still the server value at DOMContentLoaded. A parser-blocking script in `<head>` runs before `<body>` exists. `<html>` carries `suppressHydrationWarning` for the attributes the script changes ahead of React (`data-theme`, and the sidebar's `data-sidebar`). The script lives in a plain module, not in the `'use client'` toggle: a value exported from a client module reaches the server layout as a client reference rather than the string, and interpolated into the inline script it renders the reference's stub. `apps/web/tests/unit/theme-init-script.test.ts` runs it against every stored value.
 - Which of the toggle's three glyphs shows is decided **in CSS** (`.theme-icon` in the base layer), off the same attribute. Choosing it in JS would render one glyph on the server and correct it after hydration — a visible pop in the header on every page load.
 
 `.theme-icon` lives in `@layer base`, not `@layer components` with the other component classes, because Tailwind drops it from the components layer. `.page-actions` and `.progress-fill` survive there and these rules did not; a silently-missing rule is the worse trade.
 
 | Token | Role | Light value | Dark value |
 | --- | --- | --- | --- |
-| `canvas` / `surface` / `surface-2` | page background / cards & popovers / hover fills | `#f7f7f8` / `#ffffff` / `#f1f1f4` | `#0a0a0f` / `#131320` / `#1e1e30` |
-| `ink` / `ink-muted` / `ink-faint` | primary / secondary / tertiary text | `#1b1b22` / `#6d6d7b` / `#7c7c8a` | `#ecebf5` / `#a5a2bd` / `#6e6b88` |
-| `line` / `line-strong` | hairline borders / input & control borders | `#e6e6ec` / `#d2d2dc` | `#242438` / `#383852` |
-| `accent`, `accent-strong`, `accent-text`, `accent-soft` | the one accent (violet — shared with the SpecViewer engine); fill / hover fill / text on canvas / selected-state background. The SpecViewer callout connector is the single documented exception, see below | `#5b4ccc` / `#4c3eb6` / `#5141c2` / `#efedfb` | `#6655d8` / `#5847c4` / `#b3a8f5` / `rgba(124,108,232,.16)` |
-| `positive-*`, `warning-*`, `danger-*` | status pairs (`-soft` background + `-text` foreground), never used as accents | `#047857` / `#b45309` / `#dc2626` | `#4ade80` / `#fbbf24` / `#fb7185` |
+| `canvas` / `surface` / `surface-2` | page background / cards & popovers / hover fills | `#fafafa` / `#ffffff` / `#f4f4f5` | `#09090b` / `#111114` / `#18181b` |
+| `ink` / `ink-muted` / `ink-faint` | primary / secondary / tertiary text | `#18181b` / `#52525b` / `#71717a` | `#f4f4f5` / `#a1a1aa` / `#71717a` |
+| `line` / `line-strong` | hairline borders / input & control borders | `#e4e4e7` / `#d4d4d8` | `#27272a` / `#3f3f46` |
+| `accent`, `accent-strong`, `accent-text`, `accent-soft` | the one accent (emerald — shared with the SpecViewer engine); fill / hover fill / text on canvas / selected-state background | `#047857` / `#065f46` / `#047857` / `#ecfdf5` | `#10b981` / `#34d399` / `#34d399` / `rgba(16,185,129,.12)` |
+| `on-accent` | text and icons sitting on an `accent` fill | `#ffffff` | `#022c22` |
+| `positive-*`, `warning-*`, `danger-*` | status pairs (`-soft` background + `-text` foreground), never used as accents. Positive is **sky**, not green, so "approved" never reads as the accent; `.tag-positive` also carries a ✓ | `#0369a1` / `#b45309` / `#dc2626` | `#38bdf8` / `#fbbf24` / `#fb7185` |
 | `scrim` | modal backdrop | `rgba(27,27,34,.32)` | `rgba(0,0,0,.5)` |
-| `bbox-active` / `bbox-anchored` / `bbox-pending` | authoring-canvas bbox overlays | `#c026d3` / `#059669` / `#d97706` | `#e879f9` / `#34d399` / `#fbbf24` |
+| `bbox-active` / `bbox-anchored` / `bbox-pending` | authoring-canvas bbox overlays | `#c026d3` / `#0284c7` / `#d97706` | `#e879f9` / `#38bdf8` / `#fbbf24` |
 
-In dark, `ink-muted` and `ink-faint` run one step brighter than they need to on a laptop. Meeting-room projectors crush the dark end of the range, and secondary text at the "correct" value disappears entirely on one; legibility on the projector wins over refinement on the screen.
-
-Measured contrast on the canvas: `ink` 16.0 light / 15.6 dark, `ink-muted` 4.76 / 8.0, `ink-faint` 3.84 / 3.88. `ink-faint` sits below AA 4.5 in **both** schemes by design — it is the third tier (screen IDs, inactive language percentages) and has to stay visibly quieter than `ink-muted`. Its light value was `#9c9ca8` while the app was dark-only, which measured 2.54 and was under even the 3:1 large-text floor; nothing caught it because it had never been rendered. It was raised to `#7c7c8a` to match the dark branch, not to a clean 4.5, so that the app has the same number of type tiers in both themes.
+Measured contrast on the canvas: `ink` 17.0 light / 18.1 dark, `ink-muted` 7.4 / 7.8, `ink-faint` 4.6 / 4.1. `ink-faint` is the third tier (screen IDs, inactive language percentages) and has to stay visibly quieter than `ink-muted`, so the app has the same three tiers in both themes. `apps/web/tests/unit/design-tokens.test.ts` measures every floor in this section — change a value and the test tells you which pair broke.
 
 The **bbox overlays** are the one place a hue outside the accent is allowed in the app (the viewer's callout connector is the other, below). They sit on a Figma screenshot whose colours the app neither controls nor knows, so they have to stay legible over anything; the light branches run darker and more saturated because an overlay tuned for a dark canvas washes out over a white one. The badge chip on each bbox (`bg-black/70` + white text) is the single element in the app that does **not** theme, for the same reason: a themed chip would follow the page instead of the thing it labels.
 
-**There is no brand gradient.** `--gradient-brand` (violet → fuchsia) used to fill `.btn-primary`, with an accent glow under it and two drifting glow orbs behind the sign-in hero. Together they read as "student project": a gradient on every primary button, a halo under every popover, and colour spent on decoration rather than on "this is the thing to press". The accent is now one flat violet, desaturated from the old near-full-saturation pair, and nothing in the app draws a gradient (the viewer's callout connector, below, is a line, not a surface). Headings stay plain `ink`; weight and scale carry hierarchy.
+**One flat emerald, and it glows in one place.** The direction (2026-11, modelled on pestphp.com) is a zinc page with a single emerald accent. Nothing draws a gradient surface. `--shadow-glow` is a halo in dark and a soft tinted drop in light; it belongs to the primary action on hover, the active Curate | View tab and the progress fill — spent anywhere else it stops meaning "this is the thing to press". Headings stay plain `ink`; weight and scale carry hierarchy.
 
-**Anything white text sits on must clear 4.5:1.** White on `accent` measures 6.27:1 light / 5.45:1 dark, and on `accent-strong` (hover) 7.86 / 6.75. Lighter violets look fine at a glance and fail: white on violet-500 `#8b5cf6` is 4.23:1. `accent-text` (`#b3a8f5`) is the opposite direction — light violet *on* the dark canvas — and is not bound by this. `apps/web/src/lib/export/__tests__/stage-navigation.test.ts` enforces the rule on the viewer's filled tour button; it is the reason the regression was caught rather than shipped.
+**Text on the accent fill uses `on-accent`, never white.** The dark accent is a bright `#10b981`, and white on it measures 2.54:1; `on-accent` (`#022c22`) measures 5.97 on it and 7.88 on the hover fill. The light accent is the deeper `#047857` so that white clears 5.48 (`#059669` would only reach 3.77). `design-tokens.test.ts` also scans every component for `bg-accent` paired with `text-white`.
 
 `--shadow-pop` is for things that float over the page (popovers, dialogs, the slide-over): a hairline edge — dark on light, a faint white highlight on dark, where a black shadow on near-black renders nothing — plus a neutral low-opacity drop. It no longer carries an accent glow.
 
-Canvas annotation overlays in the authoring board (saved = `emerald-500`, selection = `fuchsia-500`) are deliberately theme-independent because they sit on top of design screenshots.
-
 ## Component classes
 
-- Buttons: `btn` + one of `btn-primary` / `btn-outline` / `btn-ghost` / `btn-danger`; add `btn-sm` for compact contexts. Hover, active-press scale, focus ring, and disabled states are built in. `btn-primary` is a flat `accent` fill that darkens to `accent-strong` on hover.
-- Type: page titles are plain `ink` at `text-3xl font-bold` (the sign-in hero goes larger). There is no gradient-text utility.
+- Buttons: `btn` + one of `btn-primary` / `btn-outline` / `btn-ghost` / `btn-danger`; add `btn-sm` for compact contexts. Hover, active-press scale, focus ring, and disabled states are built in. `btn-primary` is a flat `accent` fill with `on-accent` text that moves to `accent-strong` and picks up `--shadow-glow` on hover.
+- Type: page titles are plain `ink` in Archivo at `font-extrabold` (the sign-in hero goes larger). There is no gradient-text utility.
 - Links: `link`.
 - Forms: `label.field` wrapping the caption text and an `input`/`select`/`textarea` with `.input` (add `.input-sm` when space is tight).
 - Surfaces: `card` for bordered panels, `empty-state` for dashed "nothing here yet" placeholders.
+- Labels: `eyebrow` is the mono, lowercase `// screens` line above a page title and over each sidebar group; the `//` is a `::before` with empty alt text, so a screen reader reads only the word. Page eyebrows come from the `Eyebrow` message namespace.
+- Navigation: `nav-active` marks the current sidebar item — `surface-2` fill plus a 2px accent bar on the left edge.
+- Tags: `tag` + a tone (`tag-neutral` / `tag-accent` / `tag-positive` / `tag-warning` / `tag-danger`). Mono 11px, 4px corners, a hairline in the tag's own colour. `tag-positive` adds a ✓ so "approved" never rests on hue alone.
 - Badges: `tag` + `tag-neutral` / `tag-accent` / `tag-positive` / `tag-warning`.
 - Lists: `list` (one bordered panel, hairline-divided, deliberately no `overflow: hidden` so row popovers escape it) + `list-row`; `section-head` for a section's title-and-add-action row. Management pages (project settings, teams, users) use lists, not tables with an "Actions" column.
 - Danger fill: `btn-danger-solid` (`danger` / `danger-strong`, one value in both schemes) for the confirm step of a destructive action only.
@@ -78,6 +79,18 @@ Built once, used by every management screen. Client components read their string
 Two save models, chosen per job and never mixed in one section: a single-field change (a role, a lead, a member) saves the moment it is made and confirms with a toast; a multi-step edit whose steps only make sense together (language order + primary language) is a draft with a sticky save bar that appears only while something is unsaved.
 
 Dates shown to the reader go through `formatDateTime(value, locale)` (`lib/format-date.ts`) with the app locale; bare `toLocaleString()` follows the browser's language instead.
+
+## Motion
+
+CSS keyframes and transitions only — no animation library. Everything is off under `prefers-reduced-motion` (the block at the end of `globals.css` stays last; looping beams are hidden there rather than shortened, which would only make them flicker).
+
+**Front screens** — sign-in, the project list, teams, the screen-list header of a project, Start here:
+
+- `FxBackdrop` (`components/fx-backdrop.tsx`): a 40px grid fading out from the top, an accent spotlight that follows the pointer (`--spot-x/y`, set at most once a frame through `rafThrottle`; not attached under reduced motion or without hover), and two or three beams sliding along grid lines. Render it as a direct child of the page's `.shell relative isolate`, never inside the header row: its `-z-10` only stays under the content when both share one stacking context. Because the shell becomes a stacking context, do not put it on a page that opens a `fixed` dialog from inside the shell.
+- Title and rows blur in on first render: `animate-blur-in` on the title block, `entranceStyle(index)` (or `entranceFor(id, index, initialIds)` for a live list) on rows. Only the first `MAX_STAGGERED` (12) rows animate; a row a realtime refresh adds later just appears.
+- `empty-state` carries a static grid, no motion.
+
+**Work screens** — Curate, View, the spec editor, forms, admin, settings — get only short motion (150–250 ms) on things that appear or change state: `animate-pop-in` (popovers, toasts), `animate-dialog-in` + `animate-fade-in` (dialogs and their scrim), `animate-slide-in-left` (mobile sidebar), and transitions on hover, focus and the Curate | View tab. No grid, beam or spotlight there, and no per-row animation on Curate's list.
 
 ## Responsive
 
@@ -138,7 +151,7 @@ The spotlight dim is one scrim for both colour schemes: `brightness(var(--sv-dim
 
 Spec: `docs/superpowers/specs/2026-10-02-viewer-focus-state-design.md`. `stage-navigation.test.ts` pins the focus column.
 
-The callout connector — the line from the spotlighted node to the spec card — is **the one deliberate exception to the single-accent rule**. It is an amber→cyan gradient (`--sv-callout-from` / `--sv-callout-to`) rather than the violet accent, because it has to be picked out of a dimmed screenshot along a length that often spans most of the stage, and a second hue reads as one continuous thread instead of another UI element wearing the accent. It used to run violet→cyan, back when the accent was indigo; when the accent became violet the old start stop *was* the accent and the line lost the contrast it exists for, so the exception moved to a hue the accent does not occupy. Both stops sit far from violet/fuchsia on the wheel and stay saturated enough to read over the dim. (`--sv-callout-from` shares a value with `warning-text`; the two never meet — one is drawn over a dimmed stage, the other inside a panel.) Its endpoints take the nearest gradient stop: a hollow ring where it leaves the node, a glowing dot where it meets the card. The gradient is defined per viewer instance in `explore.tsx` with `gradientUnits="userSpaceOnUse"` tied to the line's own endpoints — the default `objectBoundingBox` would be degenerate, since a near-horizontal line has an almost zero-height bounding box. Do not reach for a second hue anywhere else without the same kind of reason.
+The callout connector — the line from the spotlighted node to the spec card — is **the one deliberate exception to the single-accent rule**. It is an amber→cyan gradient (`--sv-callout-from` / `--sv-callout-to`) rather than the accent, because it has to be picked out of a dimmed screenshot along a length that often spans most of the stage, and a second hue reads as one continuous thread instead of another UI element wearing the accent. It used to run violet→cyan; when the accent became violet the start stop *was* the accent, so the exception moved to amber, which also sits far from today's emerald. Both stops stay saturated enough to read over the dim. (`--sv-callout-from` shares a value with `warning-text`; the two never meet — one is drawn over a dimmed stage, the other inside a panel.) Its endpoints take the nearest gradient stop: a hollow ring where it leaves the node, a glowing dot where it meets the card. The gradient is defined per viewer instance in `explore.tsx` with `gradientUnits="userSpaceOnUse"` tied to the line's own endpoints — the default `objectBoundingBox` would be degenerate, since a near-horizontal line has an almost zero-height bounding box. Do not reach for a second hue anywhere else without the same kind of reason.
 
 Spec rows in the callout card are each marked with a 15px stroke icon (`packages/viewer/src/spec-icons.tsx`), hand-drawn rather than pulled from an icon package because the viewer ships as a single self-contained bundle with zero network requests. Every icon is `aria-hidden`: the label beside it already names the field, so an icon is never the only way to read a row.
 

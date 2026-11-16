@@ -34,7 +34,7 @@ export default async function NewScreenPage({ params }: Props) {
     <div className="shell">
       <div className="shell-narrow">
         <ProjectBreadcrumbs projectId={projectId} current={t('title')} />
-        <h1 className="mb-6 text-2xl font-semibold">{t('title')}</h1>
+        <h1 className="mb-6 text-2xl font-extrabold">{t('title')}</h1>
 
         <form action={createScreenForProject} className="card flex flex-col gap-4 p-5">
           <label className="field">

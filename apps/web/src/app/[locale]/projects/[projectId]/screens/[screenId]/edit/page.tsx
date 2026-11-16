@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { ScreenTabs } from '@/components/screen-tabs';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { redirect } from '@/i18n/navigation';
 import { requireProjectPage } from '@/lib/project-access';
@@ -39,7 +40,8 @@ export default async function EditScreenPage({ params }: Props) {
     <div className="shell">
       <div className="shell-narrow">
         <ProjectBreadcrumbs projectId={projectId} screen={{ name: screen.name, href: `/projects/${projectId}/screens/${screenId}/curate` }} current={t('editTitle')} />
-        <h1 className="mb-6 text-2xl font-semibold">{t('editTitle')}</h1>
+        <ScreenTabs projectId={projectId} screenId={screenId} canEdit={access.roles.has('editor')} active={null} />
+        <h1 className="mb-6 text-2xl font-extrabold">{t('editTitle')}</h1>
 
         <ScreenEditForm
           screenDbId={screen.id}

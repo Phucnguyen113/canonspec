@@ -44,6 +44,12 @@ export type SpecLanguageCode = (typeof SPEC_LANGUAGES)[number]['code'];
 export const DEFAULT_SPEC_LANGUAGES: readonly string[] = ['vi', 'en', 'ja'];
 export const DEFAULT_PRIMARY_SPEC_LANGUAGE = 'vi';
 
+// What a project created today starts with when its creator picks nothing (the web form offers a
+// choice; MCP create_project and the CLI do not). Separate from DEFAULT_* above, which stays the
+// legacy backfill and the database column default that existing rows and test fixtures rely on.
+export const NEW_PROJECT_SPEC_LANGUAGES: readonly string[] = ['en'];
+export const NEW_PROJECT_PRIMARY_SPEC_LANGUAGE = 'en';
+
 // A type predicate, not a plain boolean, for the same reason isRole is one: `Project.languages`
 // arrives from Prisma as bare `string[]`, and this is the boundary where it stops being bare.
 export function isSpecLanguageCode(code: string): code is SpecLanguageCode {

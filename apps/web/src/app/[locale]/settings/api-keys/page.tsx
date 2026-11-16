@@ -25,7 +25,7 @@ export default async function ApiKeysPage({ params }: Props) {
   return (
     <div className="shell">
       <div className="shell-narrow">
-        <h1 className="text-2xl font-semibold sm:text-3xl">{t('title')}</h1>
+        <h1 className="text-2xl font-extrabold sm:text-3xl">{t('title')}</h1>
         <p className="mt-1.5 mb-8 text-sm text-ink-muted">{t('description')}</p>
 
         <ApiKeysManager initialKeys={keys} />

@@ -47,6 +47,13 @@
     "title": "Dự án",
     "newProjectName": "Tên dự án",
     "createProject": "Tạo dự án",
+    "specLanguages": "Ngôn ngữ spec",
+    "specLanguagesHint": "Các ngôn ngữ dùng để viết spec. Có thể đổi sau trong cài đặt dự án.",
+    "addSpecLanguage": "Thêm ngôn ngữ",
+    "primaryLanguageTag": "Chính",
+    "makePrimaryLanguage": "Đặt làm chính",
+    "removeSpecLanguage": "Bỏ {language}",
+    "allSpecLanguagesAdded": "Đã thêm mọi ngôn ngữ",
     "createForTeam": "Team",
     "noTeam": "Không thuộc team nào",
     "noProjects": "Chưa có dự án nào.",
@@ -1360,5 +1367,20 @@
       "revision_not_found": "Bản này không còn tồn tại.",
       "not_html": "Chỉ khôi phục được design tạo từ HTML."
     }
+  },
+  "ScreenTabs": {
+    "label": "Chế độ xem màn hình",
+    "curate": "Curate",
+    "view": "Xem",
+    "viewRow": "Xem ↗"
+  },
+  "Eyebrow": {
+    "projects": "dự án",
+    "teams": "nhóm",
+    "screens": "màn hình",
+    "guide": "tổng quan",
+    "flows": "luồng",
+    "sharedSpecs": "spec dùng chung",
+    "settings": "cài đặt"
   }
 }

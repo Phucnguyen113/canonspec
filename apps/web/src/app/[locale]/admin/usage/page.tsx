@@ -86,7 +86,7 @@ export default async function AdminUsagePage({ params, searchParams }: Props) {
 
   return (
     <div className="shell">
-      <h1 className="mb-6 text-2xl font-semibold sm:text-3xl">{t('title')}</h1>
+      <h1 className="mb-6 text-2xl font-extrabold sm:text-3xl">{t('title')}</h1>
 
       <UsageRangeNav basePath="/admin/usage" days={days} label={t('rangeLabel')} rangeLabels={{ 7: t('range7'), 30: t('range30'), 90: t('range90') }} />
 

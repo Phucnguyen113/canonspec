@@ -66,7 +66,7 @@ export function Popover({
       {open && (
         <div
           id={panelId}
-          className={`absolute top-full z-40 mt-1.5 rounded-lg border border-line bg-surface p-1 shadow-pop ${align === 'end' ? 'right-0' : 'left-0'} ${panelClassName}`}
+          className={`animate-pop-in absolute top-full z-40 mt-1.5 rounded-lg border border-line bg-surface p-1 shadow-pop ${align === 'end' ? 'right-0 origin-top-right' : 'left-0 origin-top-left'} ${panelClassName}`}
         >
           {children(() => setOpen(false))}
         </div>

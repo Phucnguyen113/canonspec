@@ -5,9 +5,12 @@ import { accessibleProjectIds, projectWhere } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';
 import { teamsForProjectCreation } from '@/lib/team-access';
 import { createProject } from '@/lib/actions/projects';
+import { NewProjectLanguagesField } from '@/components/new-project-languages-field';
 import { ProjectRow, type ProjectRowStats } from '@/components/project-row';
 import { withBasePath } from '@/lib/base-path';
 import { recordPageView } from '@/lib/usage/record';
+import { FxBackdrop } from '@/components/fx-backdrop';
+import { entranceStyle } from '@/lib/motion';
 
 // Reads live Project rows -- force dynamic rendering rather than relying on the
 // Server Actions' revalidatePath calls to keep an otherwise-static page fresh.
@@ -43,6 +46,8 @@ export default async function ProjectsPage({ params }: Props) {
   await recordPageView('home');
 
   const t = await getTranslations('ProjectsPage');
+
+  const eyebrow = await getTranslations('Eyebrow');
   const format = await getFormatter();
   // Screen *statuses* only -- deliberately not the nodes+specs that screenCompleteness()
   // needs. That rollup is affordable on one project's detail page; running it for every
@@ -178,10 +183,12 @@ export default async function ProjectsPage({ params }: Props) {
   };
 
   return (
-    <div className="shell">
+    <div className="shell relative isolate">
+      <FxBackdrop />
       <div className="page-header">
-        <div>
-          <h1 className="text-2xl font-semibold sm:text-3xl">{t('title')}</h1>
+        <div className="animate-blur-in">
+          <p className="eyebrow mb-1.5">{eyebrow('projects')}</p>
+          <h1 className="text-2xl font-extrabold sm:text-3xl">{t('title')}</h1>
           {/* Inline under the title rather than three big numbers floating at the far edge of
               the header, where they read as a dashboard that never arrived. */}
           <p className="mt-1.5 text-sm text-ink-muted tabular-nums">
@@ -206,7 +213,7 @@ export default async function ProjectsPage({ params }: Props) {
             </summary>
             <form
               action={createProject}
-              className="absolute right-0 z-30 mt-2 flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-3 rounded-lg border border-line bg-surface p-4 shadow-pop"
+              className="absolute right-0 z-30 mt-2 flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-3 rounded-lg border border-line bg-surface p-4 shadow-pop"
             >
               <input name="name" required autoFocus placeholder={t('newProjectName')} className="input" />
               {(creatableTeams.length > 1 || (user.role === 'admin' && creatableTeams.length > 0)) && (
@@ -218,6 +225,7 @@ export default async function ProjectsPage({ params }: Props) {
                 </select>
               )}
               {creatableTeams.length === 1 && user.role !== 'admin' && <input type="hidden" name="teamId" value={creatableTeams[0].id} />}
+              <NewProjectLanguagesField />
               <button type="submit" className="btn btn-primary">
                 {t('createProject')}
               </button>
@@ -247,7 +255,7 @@ export default async function ProjectsPage({ params }: Props) {
                 };
 
                 return (
-                  <div key={project.id} className="animate-rise" style={{ '--i': index } as React.CSSProperties}>
+                  <div key={project.id} {...entranceStyle(index)}>
                     <ProjectRow name={project.name} href={`/projects/${project.id}`} stats={stats} labels={rowLabels} />
                   </div>
                 );
@@ -263,7 +271,7 @@ export default async function ProjectsPage({ params }: Props) {
                   const thumbnail = thumbnails.get(screen.id);
                   const status = statusTag[screen.status] ?? statusTag.draft;
                   return (
-                    <li key={screen.id} className="animate-rise" style={{ '--i': index + projects.length } as React.CSSProperties}>
+                    <li key={screen.id} {...entranceStyle(index + projects.length)}>
                       <Link
                         href={`/projects/${screen.projectId}/screens/${screen.id}/view`}
                         className="card card-interactive group block overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"

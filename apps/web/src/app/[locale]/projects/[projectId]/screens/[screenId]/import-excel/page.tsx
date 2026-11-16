@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { ScreenTabs } from '@/components/screen-tabs';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { requireProjectPage } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';
@@ -41,8 +42,9 @@ export default async function ImportExcelScreenPage({ params }: Props) {
     <div className="shell">
       <div className="shell-narrow">
         <ProjectBreadcrumbs projectId={projectId} screen={{ name: screen.name, href: `/projects/${projectId}/screens/${screenId}/curate` }} current={t('title')} />
+        <ScreenTabs projectId={projectId} screenId={screenId} canEdit={access.roles.has('editor')} active={null} />
 
-        <h1 className="mb-6 text-2xl font-semibold">
+        <h1 className="mb-6 text-2xl font-extrabold">
           {t('title')} <span className="font-normal text-ink-faint">&mdash; {screen.name}</span>
         </h1>
 

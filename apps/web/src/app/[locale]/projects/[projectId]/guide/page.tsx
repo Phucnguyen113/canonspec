@@ -12,6 +12,7 @@ import { SpecMarkdownField } from '@/components/spec-markdown-field';
 import { LocPreview } from '@/components/loc-preview';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { GuideFlowFilter } from '@/components/flows/guide-flow-filter';
+import { FxBackdrop } from '@/components/fx-backdrop';
 
 type Props = {
   params: Promise<{ locale: string; projectId: string }>;
@@ -32,6 +33,7 @@ export default async function GuidePage({ params, searchParams }: Props) {
   const data = await loadGuide(projectId);
   if (!data) notFound();
   const t = await getTranslations('Guide');
+  const eyebrow = await getTranslations('Eyebrow');
   const ts = await getTranslations('SharedSpec');
   const { project, overview, flows } = data;
   const canEdit = access.roles.has('editor');
@@ -51,7 +53,8 @@ export default async function GuidePage({ params, searchParams }: Props) {
   const overviewWritten = overview ? resolveForAuthoring(overview.body, contentLanguage, project.primaryLanguage) : null;
 
   return (
-    <div className="shell">
+    <div className="shell relative isolate">
+      <FxBackdrop />
       <SpecRefProvider surface="view"
         projectId={projectId}
         locale={locale as UiLocale}
@@ -62,9 +65,12 @@ export default async function GuidePage({ params, searchParams }: Props) {
       >
         <ProjectBreadcrumbs projectId={projectId} current={t('title')} />
         <div className="page-header">
-          <h1 className="text-xl font-semibold sm:text-2xl">
-            {t('title')} <span className="font-normal text-ink-faint">&mdash; {project.name}</span>
-          </h1>
+          <div className="animate-blur-in">
+            <p className="eyebrow mb-1.5">{eyebrow('guide')}</p>
+            <h1 className="text-xl font-extrabold sm:text-2xl">
+              {t('title')} <span className="font-normal text-ink-faint">&mdash; {project.name}</span>
+            </h1>
+          </div>
         </div>
 
         {!overview && flows.length === 0 ? (

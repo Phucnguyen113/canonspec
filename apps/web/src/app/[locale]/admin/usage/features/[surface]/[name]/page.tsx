@@ -58,7 +58,7 @@ export default async function AdminUsageFeaturePage({ params, searchParams }: Pr
       <Link href={`/admin/usage?days=${days}`} className="link mb-4 inline-block text-sm">
         ← {t('title')}
       </Link>
-      <h1 className="font-mono text-2xl font-semibold">{name}</h1>
+      <h1 className="font-mono text-2xl font-extrabold">{name}</h1>
       <p className="mb-6 text-sm text-ink-muted">{t(`surfaces.${surface}`)}</p>
 
       <UsageRangeNav

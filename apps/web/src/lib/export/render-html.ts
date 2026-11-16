@@ -63,22 +63,22 @@ export interface ExportNav {
 // product depending on who opened it.
 const PAGE_CSS = `<style>
 :root{color-scheme:dark}
-body{margin:0;padding:16px;background:#0a0a0f;color:#ecebf5;font:14px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif}
-@media print{body{padding:0;background:#fff;color:#1b1b22}}
+body{margin:0;padding:16px;background:#09090b;color:#f4f4f5;font:14px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif}
+@media print{body{padding:0;background:#fff;color:#18181b}}
 </style>
 `;
 
 // Scoped under .sv-export-nav so this block cannot leak into the viewer, which deliberately
 // scopes its own CSS under .sv-root.
 const NAV_CSS = `<style>
-.sv-export-nav{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:0 0 12px;padding:8px 12px;border:1px solid #383852;border-radius:8px;background:#131320;color:#ecebf5;font:14px/1.4 -apple-system,"Segoe UI",Roboto,sans-serif}
-.sv-export-nav a{color:#c4b5fd;text-decoration:none}
+.sv-export-nav{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:0 0 12px;padding:8px 12px;border:1px solid #3f3f46;border-radius:8px;background:#111114;color:#f4f4f5;font:14px/1.4 -apple-system,"Segoe UI",Roboto,sans-serif}
+.sv-export-nav a{color:#34d399;text-decoration:none}
 .sv-export-nav a:hover{text-decoration:underline}
-.sv-export-nav-pos{color:#a5a2bd;font-size:13px}
+.sv-export-nav-pos{color:#a1a1aa;font-size:13px}
 .sv-export-nav-steps{margin-left:auto;display:flex;flex-wrap:wrap;gap:12px}
 .sv-export-nav-flows{flex-basis:100%;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px}
-.sv-export-nav-flows-label{color:#a5a2bd}
-@media print{.sv-export-nav{background:#fff;border-color:#d2d2dc;color:#1b1b22}.sv-export-nav a{color:#4338ca}.sv-export-nav-pos,.sv-export-nav-flows-label{color:#6d6d7b}}
+.sv-export-nav-flows-label{color:#a1a1aa}
+@media print{.sv-export-nav{background:#fff;border-color:#d4d4d8;color:#18181b}.sv-export-nav a{color:#047857}.sv-export-nav-pos,.sv-export-nav-flows-label{color:#52525b}}
 </style>
 `;
 

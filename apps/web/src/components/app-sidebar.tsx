@@ -116,8 +116,8 @@ export function AppSidebar() {
 
       {open && (
         <div className="fixed inset-0 z-50 md:hidden">
-          <button type="button" aria-label={t('menuClose')} className="absolute inset-0 bg-scrim" onClick={() => setOpen(false)} />
-          <aside id={panelId} className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-line bg-surface">
+          <button type="button" aria-label={t('menuClose')} className="animate-fade-in absolute inset-0 bg-scrim" onClick={() => setOpen(false)} />
+          <aside id={panelId} className="animate-slide-in-left absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-line bg-surface">
             <SidebarBody nav={nav} pathname={pathname} activeProjectId={activeProjectId} rail={false} onClose={() => setOpen(false)} />
           </aside>
         </div>
@@ -127,7 +127,7 @@ export function AppSidebar() {
           <html data-sidebar>, never React state: the attribute is set before first paint, React
           is not, and a JS-driven rail would render expanded content into the narrow column on
           every full page load until hydration caught up. */}
-      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-200 md:flex collapsed:w-14">
+      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-200 [view-transition-name:app-sidebar] md:flex collapsed:w-14">
         <SidebarBody nav={nav} pathname={pathname} activeProjectId={activeProjectId} rail />
       </aside>
     </>
@@ -149,7 +149,7 @@ function Brand({ rail }: { rail: boolean }) {
         <rect x="1.5" y="1.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" strokeWidth="2" />
         <rect x="6" y="6" width="8" height="8" rx="1.5" fill="currentColor" />
       </svg>
-      <span className={`truncate ${rc(rail, 'collapsed:sr-only')}`}>{t('appName')}</span>
+      <span className={`truncate font-[family-name:var(--font-display)] font-extrabold [font-stretch:112%] ${rc(rail, 'collapsed:sr-only')}`}>{t('appName')}</span>
     </Link>
   );
 }
@@ -291,7 +291,7 @@ function SidebarBody({ nav, pathname, activeProjectId, rail, onClose }: BodyProp
 function SectionLabel({ rail, children }: { rail: boolean; children: ReactNode }) {
   return (
     <>
-      <p className={`px-2.5 pb-1 text-xs font-medium text-ink-faint ${rc(rail, 'collapsed:hidden')}`}>{children}</p>
+      <p className={`eyebrow px-2.5 pb-1 ${rc(rail, 'collapsed:hidden')}`}>{children}</p>
       {rail && <span aria-hidden className="mx-auto mb-1 hidden h-px w-6 bg-line collapsed:block" />}
     </>
   );
@@ -321,7 +321,7 @@ function NavItem({ href, label, rail, active = false, emphasis = false, compact 
         compact ? 'py-1' : 'py-1.5'
       } ${rc(rail, 'collapsed:h-9 collapsed:justify-center collapsed:px-0 collapsed:py-0')} ${
         active
-          ? 'bg-accent-soft font-medium text-accent-text'
+          ? 'nav-active'
           : emphasis
             ? 'font-medium text-ink hover:bg-surface-2'
             : 'text-ink-muted hover:bg-surface-2 hover:text-ink'
@@ -338,7 +338,7 @@ function ProjectMark({ name, active }: { name: string; active: boolean }) {
     <span
       aria-hidden
       className={`grid h-5 w-5 shrink-0 place-items-center rounded text-[11px] leading-none font-semibold uppercase ${
-        active ? 'bg-accent text-white' : 'bg-surface-2 text-ink-muted group-hover:text-ink'
+        active ? 'bg-accent text-on-accent' : 'bg-surface-2 text-ink-muted group-hover:text-ink'
       }`}
     >
       {name.trim().slice(0, 1) || '·'}

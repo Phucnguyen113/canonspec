@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { ScreenTabs } from '@/components/screen-tabs';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { Link } from '@/i18n/navigation';
 import { requireProjectPage } from '@/lib/project-access';
@@ -27,7 +28,7 @@ export default async function ExportScreenPage({ params }: Props) {
 
   // Gate at the data source, not in layout.tsx (a layout does not re-render on client-side
   // navigation). No access to this project is a 404, exactly like a project that does not exist.
-  await requireProjectPage(projectId);
+  const { access } = await requireProjectPage(projectId);
   await recordPageView('screen-export', { projectId, screenId });
   const t = await getTranslations('ExportPage');
 
@@ -52,8 +53,9 @@ export default async function ExportScreenPage({ params }: Props) {
     <div className="shell">
       <div className="shell-narrow">
         <ProjectBreadcrumbs projectId={projectId} screen={{ name: screen.name, href: `/projects/${projectId}/screens/${screenId}/view` }} current={t('title')} />
+        <ScreenTabs projectId={projectId} screenId={screenId} canEdit={access.roles.has('editor')} active={null} />
 
-        <h1 className="mb-6 text-2xl font-semibold">
+        <h1 className="mb-6 text-2xl font-extrabold">
           {t('title')} <span className="font-normal text-ink-faint">&mdash; {screen.name}</span>
         </h1>
 

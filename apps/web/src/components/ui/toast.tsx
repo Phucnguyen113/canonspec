@@ -41,7 +41,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div
             key={toast.id}
             role={toast.tone === 'error' ? 'alert' : 'status'}
-            className="animate-rise pointer-events-auto flex items-center gap-3 rounded-lg border border-line bg-surface px-3.5 py-2.5 text-sm shadow-pop"
+            className="animate-pop-in pointer-events-auto flex origin-bottom-right items-center gap-3 rounded-lg border border-line bg-surface px-3.5 py-2.5 text-sm shadow-pop"
           >
             <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${toast.tone === 'error' ? 'bg-danger-text' : toast.tone === 'info' ? 'bg-accent-text' : 'bg-positive-text'}`} />
             <span className="min-w-0 flex-1">{toast.message}</span>

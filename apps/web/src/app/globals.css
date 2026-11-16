@@ -19,43 +19,40 @@
 @theme {
   /* Type — set by next/font in the locale layout; fallbacks cover ja glyphs. */
   --font-sans: var(--font-sans-base), ui-sans-serif, system-ui, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
-  --font-mono: var(--font-mono-base), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-mono: var(--font-mono-base), ui-monospace, SFMono-Regular, Menlo, "Hiragino Kaku Gothic ProN", "Noto Sans JP", monospace;
+  /* Headings. Falls through to the body chain, so ja headings use the same Japanese faces as
+     the text under them instead of a mismatched system default. */
+  --font-display: var(--font-display-base), var(--font-sans);
 
-  /* Neutrals — one cool gray family, violet-tinted to sit with the accent. */
-  --color-canvas: light-dark(#f7f7f8, #0a0a0f);
-  --color-surface: light-dark(#ffffff, #131320);
-  --color-surface-2: light-dark(#f1f1f4, #1e1e30);
-  --color-ink: light-dark(#1b1b22, #ecebf5);
-  /* ink-muted and ink-faint run one step brighter than they need to on a laptop:
-     meeting-room projectors crush the dark end of the range, and secondary text at
-     the "correct" value disappears entirely on one. Legibility on the projector wins
-     over refinement on the screen. */
-  --color-ink-muted: light-dark(#6d6d7b, #a5a2bd);
-  /* The light branch was #9c9ca8, which measured 2.54:1 on the canvas -- under AA for body
-     text AND under the 3:1 large-text floor. It had never been rendered while the app was
-     dark-only, so nothing caught it. #7c7c8a puts it at 3.84:1 on canvas and 4.11:1 on
-     surface, which matches the dark branch's 3.88 / 3.61 almost exactly.
-     Matching the dark branch, rather than pushing light to a clean AA 4.5, is deliberate:
-     ink-faint is the third tier (screen IDs, inactive language percentages, the "404" label)
-     and it has to stay visibly quieter than ink-muted above it. Raising only the light side
-     to 4.5 would collapse the two tiers into each other in light mode and leave the app with
-     a different number of type tiers depending on the theme. */
-  --color-ink-faint: light-dark(#7c7c8a, #6e6b88);
-  --color-line: light-dark(#e6e6ec, #242438);
-  --color-line-strong: light-dark(#d2d2dc, #383852);
+  /* Neutrals — zinc, untinted, so the one emerald accent is the only colour on the page.
+     The dark side is the default theme (Pest-like direction, spec 2026-11-15 step 3). */
+  --color-canvas: light-dark(#fafafa, #09090b);
+  --color-surface: light-dark(#ffffff, #111114);
+  --color-surface-2: light-dark(#f4f4f5, #18181b);
+  --color-ink: light-dark(#18181b, #f4f4f5);
+  /* Three text tiers in both themes: ink > ink-muted > ink-faint by contrast. ink-faint is the
+     third tier (screen IDs, the "404" label) and has to stay visibly quieter than ink-muted, so it
+     is held near 4:1 rather than pushed to the same AA 4.5 as muted. tests/unit/design-tokens.test.ts
+     measures every floor in this block. */
+  --color-ink-muted: light-dark(#52525b, #a1a1aa);
+  --color-ink-faint: light-dark(#71717a, #71717a);
+  --color-line: light-dark(#e4e4e7, #27272a);
+  --color-line-strong: light-dark(#d4d4d8, #3f3f46);
 
-  /* Accent — one flat violet (shared with the SpecViewer stage). Pulled back from the old
-     #4f46e5 / #7c3aed pair, which sat near full saturation and, paired with a fuchsia
-     gradient, read as decoration rather than as "this is the thing to press". Both fills
-     keep white button text above 4.5:1. */
-  --color-accent: light-dark(#5b4ccc, #6655d8);
-  --color-accent-strong: light-dark(#4c3eb6, #5847c4);
-  --color-accent-text: light-dark(#5141c2, #b3a8f5);
-  --color-accent-soft: light-dark(#efedfb, rgba(124, 108, 232, 0.16));
+  /* Accent — one emerald. Dark: the bright #10b981 fill with near-black text on it (white on it
+     is 2.5:1). Light: the deeper #047857, which keeps white text at 5.5:1 -- #059669 would only
+     reach 3.8:1. Text sitting ON the fill always uses --color-on-accent, never white. */
+  --color-accent: light-dark(#047857, #10b981);
+  --color-accent-strong: light-dark(#065f46, #34d399);
+  --color-accent-text: light-dark(#047857, #34d399);
+  --color-accent-soft: light-dark(#ecfdf5, rgba(16, 185, 129, 0.12));
+  --color-on-accent: light-dark(#ffffff, #022c22);
 
   /* Status — soft fill + readable text pairs, never used as accents. */
-  --color-positive-text: light-dark(#047857, #4ade80);
-  --color-positive-soft: light-dark(#ecfdf5, rgba(16, 185, 129, 0.14));
+  /* Positive is sky, not green: an emerald "approved" would read as the accent. Tags in this
+     tone also carry a ✓ so the state never rests on hue alone. */
+  --color-positive-text: light-dark(#0369a1, #38bdf8);
+  --color-positive-soft: light-dark(#f0f9ff, rgba(56, 189, 248, 0.14));
   --color-warning-text: light-dark(#b45309, #fbbf24);
   --color-warning-soft: light-dark(#fffbeb, rgba(245, 158, 11, 0.14));
   --color-danger-text: light-dark(#dc2626, #fb7185);
@@ -78,7 +75,7 @@
      branches run darker and more saturated because the same overlay that reads clearly
      over a dark canvas washes out over a white one. */
   --color-bbox-active: light-dark(#c026d3, #e879f9);
-  --color-bbox-anchored: light-dark(#059669, #34d399);
+  --color-bbox-anchored: light-dark(#0284c7, #38bdf8);
   --color-bbox-pending: light-dark(#d97706, #fbbf24);
 
   /* Design history compare (spec §4): added green, removed red (drawn dashed), text or type
@@ -95,13 +92,21 @@
      look lit up, and it stopped meaning anything. */
   --shadow-pop: 0 0 0 1px light-dark(rgba(17, 17, 26, 0.08), rgba(255, 255, 255, 0.06)),
     0 12px 32px -12px light-dark(rgba(17, 17, 26, 0.22), rgba(0, 0, 0, 0.6));
+
+  /* The one place the accent glows: the primary action and progress. In dark it is a halo;
+     on a light page a halo reads as a smudge, so the light side is a soft tinted drop instead.
+     Two shadows, each switched off on one side by a transparent colour: light-dark() takes
+     colours only, and a whole shadow list inside it makes box-shadow compute to none. */
+  --shadow-glow: 0 6px 16px -8px light-dark(rgba(4, 120, 87, 0.5), transparent),
+    0 0 18px -4px light-dark(transparent, rgba(16, 185, 129, 0.65));
 }
 
 @layer base {
   :root {
-    /* Follows the OS by default; `data-theme` on <html> wins when the reader has picked
-       a side. The attribute is set by the inline script in the locale layout BEFORE
-       first paint — set it any later and the page flashes the OS theme first.
+    /* The server renders `data-theme="dark"` on <html>, so a reader who has not chosen gets
+       dark from the very first byte. The inline script in the locale layout switches it to
+       `light`, or removes it for a stored "System" choice, BEFORE first paint. With no
+       attribute this `light dark` follows the OS.
        `color-scheme` (not a class) is what drives `light-dark()`, and it also themes the
        things CSS cannot reach: form controls, scrollbars, and the canvas behind an
        overscroll bounce. */
@@ -109,9 +114,9 @@
 
   }
 
-  /* The explicit override. Written as two attribute rules rather than one `:root:not(...)`
-     so that an unrecognised attribute value falls back to the OS setting instead of to
-     whichever branch happened to be written last. */
+  /* The two sides. Written as two attribute rules rather than one `:root:not(...)` so that an
+     unrecognised attribute value falls back to the OS setting instead of to whichever branch
+     happened to be written last. */
   :root[data-theme='light'] {
     color-scheme: light;
   }
@@ -123,8 +128,8 @@
      `data-theme` attribute the inline <head> script sets before first paint. Picking the
      icon in JS instead would mean the button renders one glyph on the server and corrects
      it after hydration — a visible pop in the header on every page load.
-     No `data-theme` at all means System, so the system glyph is matched with :not()
-     rather than an explicit value: the attribute is only ever written for an explicit pick.
+     No `data-theme` at all means System (the server always writes `dark`; only a stored
+     System choice removes it), so the system glyph is matched with :not().
      These live in the base layer beside the rules they depend on, and not in `@layer
      components` with the rest of the component classes, because Tailwind drops them from
      that layer — `.page-actions` and `.progress-fill` survive there but these did not, and
@@ -148,6 +153,8 @@
   h1,
   h2,
   h3 {
+    font-family: var(--font-display);
+    font-stretch: 112%;
     letter-spacing: -0.02em;
     text-wrap: balance;
   }
@@ -170,7 +177,7 @@
     @apply gap-1 rounded px-2 py-1 text-xs;
   }
   .btn-primary {
-    @apply bg-accent text-white hover:bg-accent-strong;
+    @apply bg-accent text-on-accent hover:bg-accent-strong hover:shadow-glow;
   }
   .btn-outline {
     @apply border border-line-strong bg-surface text-ink hover:bg-surface-2;
@@ -292,20 +299,125 @@
 
   /* Motion ----------------------------------------------------------------- */
   /* Staggered entrance without JS: the index rides in on a custom property set in markup
-     (`style={{ '--i': index }}`), so a Server Component stays a Server Component.
-     `backwards` matters — without it the element paints in full during its delay and then
-     snaps back to the start frame, which reads as a flash.
-     The delay is capped: a project with 30 screens should not make its last row wait a
-     second and a half. */
-  @keyframes rise {
+     (`--i`, via lib/motion.ts entranceStyle), so a Server Component stays a Server Component.
+     `backwards` matters -- without it the element paints in full during its delay and then
+     snaps back to the start frame, which reads as a flash. */
+  /* Front-screen entrance (lib/motion.ts entranceStyle): fades in from a blur, staggered by
+     `--i`, capped so row 12 waits at most ~0.45s. Only the first MAX_STAGGERED rows get it. */
+  @keyframes blur-in {
     from {
       opacity: 0;
-      transform: translate3d(0, 12px, 0);
+      filter: blur(8px);
+      transform: translate3d(0, 6px, 0);
     }
   }
-  .animate-rise {
-    animation: rise 0.4s cubic-bezier(0.22, 0.9, 0.24, 1) backwards;
-    animation-delay: min(calc(var(--i, 0) * 50ms), 400ms);
+  .animate-blur-in {
+    animation: blur-in 0.5s cubic-bezier(0.22, 0.9, 0.24, 1) backwards;
+    animation-delay: min(calc(var(--i, 0) * 40ms), 440ms);
+  }
+
+  /* Work-screen motion: short (150–250ms) and only on things that appear -- a popover, a
+     dialog and its scrim, a toast, the mobile sidebar. Nothing loops. */
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+  .animate-pop-in {
+    animation: pop-in 160ms cubic-bezier(0.22, 0.9, 0.24, 1) backwards;
+  }
+  @keyframes dialog-in {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 8px, 0) scale(0.98);
+    }
+  }
+  .animate-dialog-in {
+    animation: dialog-in 200ms cubic-bezier(0.22, 0.9, 0.24, 1) backwards;
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  .animate-fade-in {
+    animation: fade-in 150ms ease-out backwards;
+  }
+  @keyframes slide-in-left {
+    from {
+      transform: translate3d(-100%, 0, 0);
+    }
+  }
+  .animate-slide-in-left {
+    animation: slide-in-left 220ms cubic-bezier(0.22, 0.9, 0.24, 1) backwards;
+  }
+
+  /* Front-screen backdrop (components/fx-backdrop.tsx) ------------------- */
+  /* Only on sign-in, the project and team lists, the screen-list header and Start here. Never
+     on a work screen. All of it sits behind content in an `isolate` parent. */
+  /* Must sit directly in the `relative isolate` element that also holds the page content: its
+     -z-10 then paints below every in-flow block of that context. Inside a smaller positioned
+     box (the header row) it would paint OVER the content after that box instead. */
+  .fx-backdrop {
+    @apply pointer-events-none absolute -z-10 overflow-hidden;
+  }
+  /* The top band of a list page: from the top of <main> down past the title, under the first
+     rows. Vertical bleed only -- a horizontal one would scroll the page sideways on a phone. */
+  .fx-hero {
+    @apply inset-x-0 -top-16 h-[28rem];
+  }
+  /* 1px lines every 40px, fading out from the top so the grid never reaches the content below. */
+  .fx-grid {
+    background-image:
+      linear-gradient(to right, var(--color-line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--color-line) 1px, transparent 1px);
+    background-size: 40px 40px;
+    @apply absolute inset-0;
+    mask-image: radial-gradient(ellipse 70% 90% at 30% 0%, #000 35%, transparent 80%);
+  }
+  /* Starts off-screen (-200px) until the pointer moves; FxBackdrop sets --spot-x/y in px. */
+  .fx-spot {
+    @apply absolute inset-0;
+    background: radial-gradient(240px circle at var(--spot-x, 50%) var(--spot-y, -200px), var(--color-accent-soft), transparent 70%);
+  }
+  /* A short gradient dash sliding along one grid line (--line × 40px), each beam on its own
+     timing. Transform-only animation: no layout, no paint of the grid itself. */
+  .fx-beam {
+    @apply absolute;
+    animation: var(--beam) var(--dur, 8s) linear var(--delay, 0s) infinite backwards;
+  }
+  .fx-beam-y {
+    --beam: beam-y;
+    left: calc(var(--line) * 40px);
+    top: 0;
+    width: 1px;
+    height: 80px;
+    background: linear-gradient(to bottom, transparent, var(--color-accent), transparent);
+  }
+  .fx-beam-x {
+    --beam: beam-x;
+    top: calc(var(--line) * 40px);
+    left: 0;
+    width: 80px;
+    height: 1px;
+    background: linear-gradient(to right, transparent, var(--color-accent), transparent);
+  }
+  @keyframes beam-y {
+    from {
+      transform: translate3d(0, -80px, 0);
+    }
+    to {
+      transform: translate3d(0, 420px, 0);
+    }
+  }
+  @keyframes beam-x {
+    from {
+      transform: translate3d(-80px, 0, 0);
+    }
+    to {
+      transform: translate3d(1200px, 0, 0);
+    }
   }
 
   /* Progress bars grow with scaleX, never `width`: animating width relayouts the row on
@@ -321,6 +433,7 @@
     transform-origin: left;
     animation: fill 0.6s cubic-bezier(0.22, 0.9, 0.24, 1) backwards;
     animation-delay: 0.15s;
+    box-shadow: var(--shadow-glow);
   }
 
   /* Only for cards that are actually links. A static card that lifts under the cursor is
@@ -329,7 +442,8 @@
     @apply transition-[transform,border-color,box-shadow] duration-200;
   }
   .card-interactive:hover {
-    @apply -translate-y-0.5 border-accent shadow-pop;
+    @apply -translate-y-0.5 border-accent;
+    box-shadow: var(--shadow-pop), var(--shadow-glow);
   }
 
   /* Surfaces --------------------------------------------------------------- */
@@ -348,22 +462,49 @@
   .card {
     @apply rounded-lg border border-line bg-surface;
   }
+  /* A static grid behind "nothing here yet" -- the front-screen texture without any motion. */
   .empty-state {
     @apply rounded-lg border border-dashed border-line-strong px-4 py-8 text-center text-sm text-ink-muted;
+    background-image:
+      linear-gradient(to right, color-mix(in srgb, var(--color-line) 60%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in srgb, var(--color-line) 60%, transparent) 1px, transparent 1px);
+    background-size: 24px 24px;
+    background-position: center;
   }
 
   /* Tags ------------------------------------------------------------------- */
+  /* Mono, 4px corners and a hairline in the tag's own colour -- the Pest-like label look. */
   .tag {
-    @apply inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-px text-xs font-medium;
+    @apply inline-flex shrink-0 items-center gap-1 rounded border border-current/20 px-1.5 py-px font-mono text-[11px] font-medium;
   }
   .tag-neutral {
-    @apply bg-surface-2 text-ink-muted;
+    @apply border-line bg-surface-2 text-ink-muted;
   }
   .tag-accent {
     @apply bg-accent-soft text-accent-text;
   }
   .tag-positive {
     @apply bg-positive-soft text-positive-text;
+  }
+  /* "Approved" never rests on hue alone. The empty alt text keeps the glyph out of the
+     accessible name: the tag's own word already says it. */
+  .tag-positive::before {
+    content: '✓' / '';
+  }
+
+  /* Labels --------------------------------------------------------------- */
+  /* The mono `// screens` line above a page title and over each sidebar group. The slashes are
+     decoration (alt text ''), so a screen reader reads just the word. */
+  .eyebrow {
+    @apply font-mono text-xs text-ink-faint lowercase;
+  }
+  .eyebrow::before {
+    content: '// ' / '';
+    color: var(--color-accent-text);
+  }
+  /* The current page in the sidebar: a raised fill and an accent bar on the left edge. */
+  .nav-active {
+    @apply bg-surface-2 font-medium text-ink shadow-[inset_2px_0_0_var(--color-accent)];
   }
   .tag-warning {
     @apply bg-warning-soft text-warning-text;
@@ -373,11 +514,25 @@
   }
 }
 
+/* Curate | View page change (lib/view-transition.ts): a short crossfade of the page. The desktop
+   sidebar has its own view-transition-name, so it stays put instead of fading with the page. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+}
+::view-transition-group(app-sidebar) {
+  animation: none;
+}
+
 /* Last in the file so it outranks every animation declared above it.
    Durations collapse to ~0 rather than `animation: none`: an entrance animation with
    `backwards` fill would otherwise be cancelled at its FIRST frame, leaving the element
    invisible. Near-zero duration runs it to completion instantly instead. */
 @media (prefers-reduced-motion: reduce) {
+  /* Beams loop forever; the near-zero duration below would just make them flicker. */
+  .fx-beam {
+    display: none;
+  }
   *,
   *::before,
   *::after {

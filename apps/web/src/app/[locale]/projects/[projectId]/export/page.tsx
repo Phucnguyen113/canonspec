@@ -54,7 +54,7 @@ export default async function ProjectExportPage({ params }: Props) {
       <div className="shell-narrow">
         <ProjectBreadcrumbs projectId={projectId} current={nav('exportAll')} />
 
-        <h1 className="mb-6 text-2xl font-semibold">
+        <h1 className="mb-6 text-2xl font-extrabold">
           {t('title')} <span className="font-normal text-ink-faint">&mdash; {preflight.projectName}</span>
         </h1>
 
