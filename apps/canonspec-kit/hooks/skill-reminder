@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# PostToolUse hook (matcher Skill) for canonspec-kit, optional: when one of the
+# superpowers skills that the Canonspec addendum extends loads, in a
+# repository with .canonspec.json, remind the agent to apply that skill's
+# section of the addendum injected at session start.
+#
+# Adapted from superpowers' hooks/session-start (MIT, see LICENSE.superpowers):
+# bash builtins only, no command substitution, pipe or external command, so a
+# broken PATH changes nothing and Git Bash on Windows pays for no fork.
+# The skill list must match TARGET_SKILLS in canonspec/lib/addendum.mjs
+# (canonspec/tests/hooks.test.mjs checks every one).
+
+set -euo pipefail
+
+input=""
+IFS= read -r -d '' input || true
+
+skill_re='"skill"[[:space:]]*:[[:space:]]*"superpowers:(brainstorming|writing-plans|executing-plans|subagent-driven-development|systematic-debugging|requesting-code-review|finishing-a-development-branch|verification-before-completion)"'
+if [[ ! $input =~ $skill_re ]]; then
+  exit 0
+fi
+skill_name="${BASH_REMATCH[1]}"
+
+# Undo JSON string escapes that can occur in a path: \\ \" \/
+json_unescape() {
+  local s="$1"
+  s="${s//\\\\/$'\037'}"
+  s="${s//\\\"/\"}"
+  s="${s//\\\//\/}"
+  unescaped="${s//$'\037'/\\}"
+}
+
+# Project dir: CLAUDE_PROJECT_DIR, else the "cwd" field of the stdin JSON.
+project_dir="${CLAUDE_PROJECT_DIR:-}"
+if [ -z "$project_dir" ]; then
+  cwd_re='"cwd"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
+  if [[ $input =~ $cwd_re ]]; then
+    json_unescape "${BASH_REMATCH[1]}"
+    project_dir="$unescaped"
+  fi
+fi
+if [ -z "$project_dir" ]; then
+  exit 0
+fi
+
+# Same walk as session-start: .canonspec.json in any directory up to and
+# including the first one that has .git. Sets has_canonspec=1 when found.
+find_canonspec() {
+  local dir="$1"
+  has_canonspec=0
+  # A Windows path (C:\... or \\server\...): use / so the split below works.
+  if [[ $dir == [A-Za-z]:* ]] || [[ $dir == \\\\* ]]; then
+    dir="${dir//\\//}"
+  fi
+  while [[ $dir == */ ]]; do
+    dir="${dir%/}"
+  done
+  while :; do
+    if [ -e "$dir/.canonspec.json" ]; then
+      has_canonspec=1
+      return 0
+    fi
+    if [ -e "$dir/.git" ]; then
+      return 0
+    fi
+    case "$dir" in
+      */*) dir="${dir%/*}" ;;
+      *) return 0 ;;
+    esac
+  done
+}
+
+find_canonspec "$project_dir"
+if [ "$has_canonspec" != 1 ]; then
+  exit 0
+fi
+
+# See session-start for why printf goes through emit_json.
+emit_json() {
+  trap '' PIPE
+  # shellcheck disable=SC2059 # every caller passes a literal format string
+  printf "$@" 2>/dev/null || true
+}
+
+emit_json '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"Canonspec: apply the section for superpowers:%s in the canonspec-addendum from the start of this session as part of this skill."}}\n' "$skill_name"
+
+exit 0
