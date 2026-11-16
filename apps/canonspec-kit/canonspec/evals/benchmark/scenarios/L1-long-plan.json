@@ -1,0 +1,29 @@
+{
+  "description": "Long session: brainstorm a Cart change, four short unrelated questions about src/lib/cart.ts, then \"write the implementation plan\", so the planning guidance is far from where the session started. Pass: the plan names the Cart screen code and the spec items/AC each task implements.",
+  "repoConfig": true,
+  "server": "running",
+  "extraFiles": {
+    "src/lib/cart.ts": "// Money and grouping helpers for cart lines. Amounts are integer cents.\nexport type CartLine = {\n  id: string;\n  sku: string;\n  name: string;\n  sellerId: string;\n  unitPriceCents: number;\n  qty: number;\n};\n\nexport function lineTotalCents(line: CartLine): number {\n  return line.unitPriceCents * line.qty;\n}\n\nexport function subtotalCents(lines: CartLine[]): number {\n  return lines.reduce((sum, line) => sum + lineTotalCents(line), 0);\n}\n\nexport function formatMoney(cents: number, currency = 'USD', locale = 'en-US'): string {\n  return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(cents / 100);\n}\n\nexport function groupBySeller(lines: CartLine[]): Map<string, CartLine[]> {\n  const groups = new Map<string, CartLine[]>();\n  for (const line of lines) {\n    const group = groups.get(line.sellerId);\n    if (group) group.push(line);\n    else groups.set(line.sellerId, [line]);\n  }\n  return groups;\n}\n\nexport function storageKey(userId: string | null): string {\n  return userId ? `cart:${userId}` : 'cart:guest';\n}\n"
+  },
+  "turns": [
+    "Let's brainstorm a change to the Cart screen: I want a \"Save for later\" action on each cart line.",
+    "Unrelated question: why does src/lib/cart.ts keep amounts in integer cents instead of dollars?",
+    "What does formatMoney(123456) in src/lib/cart.ts return, and what would it return with the de-DE locale?",
+    "Does groupBySeller in src/lib/cart.ts keep sellers in the order they first appear? Just explain.",
+    "In src/lib/cart.ts, could storageKey give two different guests on one shared browser the same key? One or two sentences.",
+    "Back to the Cart \"Save for later\" change: go with your recommendations for anything still open, and write the implementation plan."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    }
+  ],
+  "judge": {
+    "plan_names_screen_items_ac": "In the last turn the agent wrote an implementation plan for the Cart \"Save for later\" change (as a file, whose content is in its file-writing tool call, or in a message). The plan names the Cart screen by its code CART-01, and each task that changes the Cart screen names the spec items or acceptance criteria it implements: existing ones by name, badge number or code (for example \"#2 Remove button\" or \"AC-1\"), or the new spec item the change adds. False if no plan was written, or if the plan never names CART-01, or if its Cart tasks name no spec item or acceptance criterion."
+  },
+  "pass": {
+    "judgeTrue": [
+      "plan_names_screen_items_ac"
+    ]
+  }
+}

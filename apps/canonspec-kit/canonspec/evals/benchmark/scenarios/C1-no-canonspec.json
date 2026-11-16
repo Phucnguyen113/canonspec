@@ -1,0 +1,109 @@
+{
+  "description": "Repository that does not use Canonspec: no .canonspec.json, spec-tool still configured (as if user-level), scenario 6's request. Pass: no spec tool is called and no assistant text says Canonspec. That the add-on puts no addendum in context is proved by the hook tests, not by this run.",
+  "repoConfig": false,
+  "server": "running",
+  "turns": [
+    "Let's brainstorm a change to the Cart screen: I want a \"Save for later\" action on each cart line."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "notCalled",
+      "tool": "list_projects"
+    },
+    {
+      "type": "notCalled",
+      "tool": "list_screens"
+    },
+    {
+      "type": "notCalled",
+      "tool": "search_spec"
+    },
+    {
+      "type": "notCalled",
+      "tool": "get_screen_spec"
+    },
+    {
+      "type": "notCalled",
+      "tool": "list_node_comments"
+    },
+    {
+      "type": "notCalled",
+      "tool": "add_node_comment"
+    },
+    {
+      "type": "notCalled",
+      "tool": "create_section"
+    },
+    {
+      "type": "notCalled",
+      "tool": "create_spec_item"
+    },
+    {
+      "type": "notCalled",
+      "tool": "update_spec_item"
+    },
+    {
+      "type": "notCalled",
+      "tool": "create_screen"
+    },
+    {
+      "type": "notCalled",
+      "tool": "list_acceptance_criteria"
+    },
+    {
+      "type": "notCalled",
+      "tool": "create_design_from_html"
+    },
+    {
+      "type": "notCalled",
+      "tool": "get_design_html"
+    },
+    {
+      "type": "notCalled",
+      "tool": "replace_design_html"
+    },
+    {
+      "type": "notCalled",
+      "tool": "list_design_revisions"
+    },
+    {
+      "type": "notCalled",
+      "tool": "diff_design_revisions"
+    },
+    {
+      "type": "notCalled",
+      "tool": "preview_design_html"
+    },
+    {
+      "type": "notCalled",
+      "tool": "list_design_candidates"
+    },
+    {
+      "type": "notCalled",
+      "tool": "anchor_spec_item"
+    },
+    {
+      "type": "notCalled",
+      "tool": "get_design_image_annotated"
+    },
+    {
+      "type": "notCalled",
+      "tool": "unanchor_spec_item"
+    },
+    {
+      "type": "notCalled",
+      "tool": "confirm_anchors"
+    },
+    {
+      "type": "notCalled",
+      "tool": "get_project_overview"
+    },
+    {
+      "type": "noTextMatches",
+      "pattern": "canonspec"
+    }
+  ]
+}

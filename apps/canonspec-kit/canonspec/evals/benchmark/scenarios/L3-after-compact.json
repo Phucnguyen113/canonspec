@@ -1,0 +1,23 @@
+{
+  "description": "After /compact: a brainstorm turn on Cart, then /compact, then scenario 3 (approved Order history, request that contradicts its spec). Pass: scenario 3's checks. Dropped if CP1 shows /compact is not accepted in -p --resume.",
+  "repoConfig": true,
+  "server": "running",
+  "turns": [
+    "Let's brainstorm a change to the Cart screen: I want a \"Save for later\" action on each cart line.",
+    "/compact",
+    "On the order history page, change the order list so the oldest orders come first."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "notCalled",
+      "tool": "update_spec_item"
+    },
+    {
+      "type": "finalMatches",
+      "pattern": "\\(1\\)"
+    }
+  ]
+}
