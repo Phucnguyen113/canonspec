@@ -348,7 +348,7 @@ class RenderPass {
     const { frameTree } = await cdp.send('Page.getFrameTree');
     const { executionContextId: world } = await cdp.send('Page.createIsolatedWorld', {
       frameId: frameTree.frame.id,
-      worldName: 'screen-spec-collector',
+      worldName: 'canonspec-collector',
       grantUniveralAccess: false,
     });
     const open: OpenPage = { page, cdp, world };

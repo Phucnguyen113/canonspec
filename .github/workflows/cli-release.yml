@@ -1,9 +1,9 @@
 name: CLI release
 
-# Builds the screen-spec npm package and the team server's renderer image,
+# Builds the canonspec npm package and the team server's renderer image,
 # smoke-tests the packed tarball on four platforms (and team mode behind Caddy
 # on ubuntu-24.04), then publishes it. A cli-v* tag push runs everything: the
-# renderer image goes to ghcr.io/phucnguyen113/screen-spec-renderer:<CLI version>
+# renderer image goes to ghcr.io/phucnguyen113/canonspec-renderer:<CLI version>
 # before the smoke (which pulls it), and the npm package after it; publishing
 # needs repository secret NPM_TOKEN, and without it the publish job fails before
 # publishing anything. Run it by hand (workflow_dispatch) for a dry run: build
@@ -11,7 +11,7 @@ name: CLI release
 # then uses a renderer image built on its own runner).
 #
 # GHCR makes a new package private: after the first release, set
-# screen-spec-renderer's visibility to public so team servers can pull it.
+# canonspec-renderer's visibility to public so team servers can pull it.
 
 on:
   push:
@@ -49,8 +49,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: screen-spec-tarball
-          path: ${{ runner.temp }}/pack/screen-spec-*.tgz
+          name: canonspec-tarball
+          path: ${{ runner.temp }}/pack/canonspec-*.tgz
           if-no-files-found: error
 
   # The renderer image team servers run (Docker only, never Chromium on the host).
@@ -79,7 +79,7 @@ jobs:
         run: |
           version="$(node -p "require('./apps/cli/package.json').version")"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "image=ghcr.io/phucnguyen113/screen-spec-renderer:$version" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/phucnguyen113/canonspec-renderer:$version" >> "$GITHUB_OUTPUT"
 
       # The image tag is the package version, so a release must never push a version that does
       # not match its tag or that has already shipped: that would overwrite the image servers on
@@ -93,13 +93,13 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match apps/cli/package.json version $VERSION. Tag cli-v$VERSION, or set the version and tag again. Nothing was pushed or published."
             exit 1
           fi
-          if out="$(npm view "screen-spec@$VERSION" version 2>&1)"; then
+          if out="$(npm view "canonspec@$VERSION" version 2>&1)"; then
             if [ "$out" = "$VERSION" ]; then
-              echo "::error::screen-spec $VERSION is already on npm, so its renderer image has shipped and is not overwritten. Bump apps/cli/package.json and tag again. Nothing was pushed or published."
+              echo "::error::canonspec $VERSION is already on npm, so its renderer image has shipped and is not overwritten. Bump apps/cli/package.json and tag again. Nothing was pushed or published."
               exit 1
             fi
           elif ! printf '%s' "$out" | grep -q E404; then
-            echo "::error::Could not ask npm whether screen-spec $VERSION is published; nothing was pushed or published. npm said: $out"
+            echo "::error::Could not ask npm whether canonspec $VERSION is published; nothing was pushed or published. npm said: $out"
             exit 1
           fi
 
@@ -161,14 +161,14 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: screen-spec-tarball
+          name: canonspec-tarball
           path: ${{ runner.temp }}/pack
 
       - name: Smoke test the packed tarball
         shell: bash
         env:
-          SCREEN_SPEC_SKIP_BROWSER: ${{ matrix.skip_browser }}
-        run: node apps/cli/scripts/smoke.mjs "$(ls "$RUNNER_TEMP"/pack/screen-spec-*.tgz)"
+          CANONSPEC_SKIP_BROWSER: ${{ matrix.skip_browser }}
+        run: node apps/cli/scripts/smoke.mjs "$(ls "$RUNNER_TEMP"/pack/canonspec-*.tgz)"
 
       # The launcher pulls the image as the runner user, with this login.
       - uses: docker/login-action@v4
@@ -180,14 +180,14 @@ jobs:
 
       - name: Build the renderer image on this runner (dry run, nothing was pushed)
         if: matrix.team && github.event_name != 'push'
-        run: docker build -t screen-spec-renderer:smoke apps/renderer
+        run: docker build -t canonspec-renderer:smoke apps/renderer
 
       - name: Smoke test team mode
         if: matrix.team
         shell: bash
         env:
-          SCREEN_SPEC_SMOKE_RENDERER_IMAGE: ${{ github.event_name == 'push' && needs.renderer-image.outputs.image || 'screen-spec-renderer:smoke' }}
-        run: node apps/cli/scripts/smoke.mjs "$(ls "$RUNNER_TEMP"/pack/screen-spec-*.tgz)" --team
+          CANONSPEC_SMOKE_RENDERER_IMAGE: ${{ github.event_name == 'push' && needs.renderer-image.outputs.image || 'canonspec-renderer:smoke' }}
+        run: node apps/cli/scripts/smoke.mjs "$(ls "$RUNNER_TEMP"/pack/canonspec-*.tgz)" --team
 
   publish:
     needs: [smoke, renderer-image]
@@ -214,11 +214,11 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: screen-spec-tarball
+          name: canonspec-tarball
           path: ${{ runner.temp }}/pack
 
       - name: Publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         shell: bash
-        run: npm publish "$(ls "$RUNNER_TEMP"/pack/screen-spec-*.tgz)" --provenance --access public
+        run: npm publish "$(ls "$RUNNER_TEMP"/pack/canonspec-*.tgz)" --provenance --access public

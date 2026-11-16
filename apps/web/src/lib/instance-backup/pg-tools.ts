@@ -111,7 +111,7 @@ const DUMP_FLAGS = ['-Fc', '--no-owner', '--no-acl'];
 const RESTORE_FLAGS = ['--no-owner', '--no-acl', '--single-transaction', '--exit-on-error'];
 
 function dockerPath(): string {
-  return `/tmp/screenspec-${crypto.randomUUID()}.dump`;
+  return `/tmp/canonspec-${crypto.randomUUID()}.dump`;
 }
 
 async function dockerExec(container: string, conn: DbConn, args: string[]): Promise<void> {

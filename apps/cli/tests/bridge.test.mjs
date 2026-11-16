@@ -31,7 +31,7 @@ const children = [];
 
 function startFake(paths, version = VERSION, env = {}) {
   const child = spawn(process.execPath, [fakeLauncher], {
-    env: { PATH: process.env.PATH, SCREEN_SPEC_HOME: paths.home, FAKE_VERSION: version, ...env },
+    env: { PATH: process.env.PATH, CANONSPEC_HOME: paths.home, FAKE_VERSION: version, ...env },
     stdio: ['ignore', 'inherit', 'inherit'],
   });
   child.exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve(code ?? signal)));
@@ -189,7 +189,7 @@ test('restarts a server running an older version', async () => {
   assert.notEqual(answer.result.pid, old.pid);
 });
 
-// After `npm install screen-spec@latest`, a harness session still runs the bridge it started
+// After `npm install canonspec@latest`, a harness session still runs the bridge it started
 // with, while the launcher it spawns (bin/canonspec.mjs) is the new code.
 test('an older bridge uses a newer server and does not stop it', async () => {
   const paths = tmpPaths();
@@ -247,7 +247,7 @@ test('answers a JSON-RPC error when the server never comes up', async () => {
   assert.deepEqual(lines.map((m) => m.id), [1, 2]);
   for (const m of lines) {
     assert.equal(m.error.code, -32000);
-    assert.match(m.error.message, /^Screen-spec could not start: .+\. Run "screen-spec logs"\.$/);
+    assert.match(m.error.message, /^Canonspec could not start: .+\. Run "canonspec logs"\.$/);
   }
   // Both requests were waiting on the same start, so they share its failure: one spawn.
   assert.equal(calls, 1);
@@ -350,7 +350,7 @@ test('ensureServer returns the port and key of a running server of the same vers
   });
 });
 
-// `screen-spec mcp` runs this module for as long as the harness session lasts: it must not load
+// `canonspec mcp` runs this module for as long as the harness session lasts: it must not load
 // the database stack, whose exit-hook would take over the bridge's SIGINT/SIGTERM.
 test('importing the bridge loads neither embedded-postgres nor pg and installs no handlers', { skip: noRegisterHooks }, () => {
   const probe = join(here, 'fixtures', 'import-probe.mjs');

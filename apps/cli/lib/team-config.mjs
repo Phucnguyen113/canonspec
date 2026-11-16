@@ -1,4 +1,4 @@
-// team.json: what turns a data home into a team server (`screen-spec serve`). Its presence means
+// team.json: what turns a data home into a team server (`canonspec serve`). Its presence means
 // team mode, so an unreadable or invalid file is an error, never "no team config". It holds the
 // GitHub OAuth client secret, so it is written 0600 like server.json, and no error here ever
 // quotes a field's value except the domain and logins.
@@ -18,7 +18,7 @@ const TEST_FIELDS = new Set(['tls', 'httpPort', 'httpsPort']);
 export const isGithubLogin = (login) => typeof login === 'string' && GITHUB_LOGIN.test(login);
 
 /**
- * The domain the team opens Screen-spec at, as the proxy and NEXTAUTH_URL need it: lowercase, no
+ * The domain the team opens Canonspec at, as the proxy and NEXTAUTH_URL need it: lowercase, no
  * scheme, no trailing slash or dot. Throws one sentence, naming the input and saying what to type,
  * for anything that is not a plain domain or subdomain name (port, path, wildcard, IP address,
  * localhost, a single label, a bad label, too long).
@@ -43,7 +43,7 @@ export function normalizeDomain(input) {
     throw new Error(`${quoted} has a port; give the domain name only, ${EXAMPLE}`);
   }
   if (slash !== -1) {
-    throw new Error(`${quoted} has a path; Screen-spec runs at the root of a domain or subdomain, so give the name only, ${EXAMPLE}`);
+    throw new Error(`${quoted} has a path; Canonspec runs at the root of a domain or subdomain, so give the name only, ${EXAMPLE}`);
   }
   if (d.includes('*')) throw new Error(`${quoted} is a wildcard; give the one domain name your team will open, ${EXAMPLE}`);
   if (d === 'localhost' || d.endsWith('.localhost')) {

@@ -3,8 +3,8 @@
 // 'use client' file reaches a Server Component as a client reference, not as the string, and
 // interpolating one into the layout's inline script renders the reference's stub instead.
 
-export const THEME_STORAGE_KEY = 'screen-spec-theme';
-export const SIDEBAR_STORAGE_KEY = 'screen-spec-sidebar';
+export const THEME_STORAGE_KEY = 'canonspec-theme';
+export const SIDEBAR_STORAGE_KEY = 'canonspec-sidebar';
 
 /**
  * Theme: the server renders `<html data-theme="dark">` -- dark is the default for a reader who

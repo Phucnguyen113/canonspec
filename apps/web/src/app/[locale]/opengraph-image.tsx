@@ -33,7 +33,7 @@ export default function OpengraphImage() {
           <rect x="12" y="12" width="8" height="8" rx="1.5" fill="#022c22" />
         </svg>
         <div style={{ marginTop: 48, fontSize: 96, letterSpacing: '-0.02em' }}>Screen Spec</div>
-        <div style={{ marginTop: 16, fontSize: 40, color: '#a1a1aa' }}>Interactive screen-spec authoring tool</div>
+        <div style={{ marginTop: 16, fontSize: 40, color: '#a1a1aa' }}>Interactive canonspec authoring tool</div>
       </div>
     ),
     size,

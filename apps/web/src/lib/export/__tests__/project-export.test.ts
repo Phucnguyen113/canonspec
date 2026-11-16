@@ -16,7 +16,7 @@ import { createZipStream, type ZipEntry } from '../zip-stream';
 // walked in a browser with the network cut. Everything below the Prisma line is covered here;
 // the DB half is verified against real data (see this phase's implementation log).
 
-const VIEWER_IIFE_PATH = path.join(process.cwd(), 'node_modules', '@screen-spec', 'viewer', 'dist', 'viewer.iife.js');
+const VIEWER_IIFE_PATH = path.join(process.cwd(), 'node_modules', '@canonspec', 'viewer', 'dist', 'viewer.iife.js');
 
 const TINY_PNG_DATA_URI =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';

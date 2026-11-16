@@ -26,7 +26,7 @@ import { Client as PgClient } from 'pg';
 // Hard-coded to the docker-compose Postgres's known credentials (docker-compose.yml) with the
 // database swapped to the dedicated test database -- never derived from `apps/web/.env`, so
 // this harness can never accidentally inherit a real DATABASE_URL.
-export const TEST_DATABASE_URL = 'postgresql://screenspec:screenspec@localhost:5432/screenspec_test?schema=public';
+export const TEST_DATABASE_URL = 'postgresql://canonspec:canonspec@localhost:5432/canonspec_test?schema=public';
 
 // A port the app's own dev server (3000) never uses, so `pnpm test:mcp` can run alongside
 // `pnpm dev`.
@@ -46,7 +46,7 @@ export const REVIEWER_GITHUB_LOGIN = 'mcp-fixture-reviewer-login';
 export const OUTSIDER_GITHUB_LOGIN = 'mcp-fixture-outsider-login';
 
 // Fixture-unique ids (never real cuids from a real import) so this harness's rows can never
-// collide with anything a developer's own local `screenspec` database might contain -- not
+// collide with anything a developer's own local `canonspec` database might contain -- not
 // that it matters for a dedicated `_test` database, but it also makes every id in this file
 // self-explanatory in test failure output.
 export const FIXTURE = {
@@ -175,7 +175,7 @@ export interface FixtureHandoff {
 }
 
 /** Hard guard: every destructive operation in this harness (migrate deploy, truncate) must
- * check this first. Protects the real `screenspec` database from ever being touched by a
+ * check this first. Protects the real `canonspec` database from ever being touched by a
  * config mistake in this file. */
 export function assertTestDatabase(databaseUrl: string): void {
   const dbName = new URL(databaseUrl).pathname.replace(/^\//, '');

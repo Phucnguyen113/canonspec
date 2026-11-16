@@ -137,7 +137,7 @@ test('health reports version and is not activity', async () => {
   const t = await setup();
   try {
     const host = `127.0.0.1:${t.proxy.port}`;
-    const res = await raw(t.proxy.port, { path: '/__screen-spec/health', host });
+    const res = await raw(t.proxy.port, { path: '/__canonspec/health', host });
     assert.equal(res.status, 200);
     assert.deepEqual(JSON.parse(res.body), { version: '9.9.9' });
     assert.equal(t.activity(), 0);
@@ -229,7 +229,7 @@ test('publicHost: /realtime upgrades with the domain are proxied, other hosts re
 test('publicHost: health with the canonical host is 200', async () => {
   const t = await setup({ publicHost: 'spec.example.com' });
   try {
-    const res = await raw(t.proxy.port, { path: '/__screen-spec/health', host: `127.0.0.1:${t.proxy.port}` });
+    const res = await raw(t.proxy.port, { path: '/__canonspec/health', host: `127.0.0.1:${t.proxy.port}` });
     assert.equal(res.status, 200);
     assert.deepEqual(JSON.parse(res.body), { version: '9.9.9' });
   } finally { await t.stop(); }

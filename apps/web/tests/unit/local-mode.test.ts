@@ -1,4 +1,4 @@
-// Local sign-in (CLI local mode): inert unless SCREEN_SPEC_LOCAL=1 on a loopback NEXTAUTH_URL.
+// Local sign-in (CLI local mode): inert unless CANONSPEC_LOCAL=1 on a loopback NEXTAUTH_URL.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const { prisma } = await import('@/lib/prisma');
@@ -6,15 +6,15 @@ const { LOCAL_USER_ID, localModeEnabled } = await import('@/lib/local-mode');
 const { GET } = await import('@/app/api/local-session/route');
 const { resetUnitTestDb } = await import('./support/reset-db');
 
-const ENV_KEYS = ['SCREEN_SPEC_LOCAL', 'NEXTAUTH_URL', 'SCREEN_SPEC_UI_TOKEN'] as const;
+const ENV_KEYS = ['CANONSPEC_LOCAL', 'NEXTAUTH_URL', 'CANONSPEC_UI_TOKEN'] as const;
 const saved = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
 const UI_TOKEN = 'ui-token-for-tests-0123456789abcdefABCDEF_-xyz';
 
 beforeEach(async () => {
   await resetUnitTestDb();
-  process.env.SCREEN_SPEC_LOCAL = '1';
+  process.env.CANONSPEC_LOCAL = '1';
   process.env.NEXTAUTH_URL = 'http://127.0.0.1:3911';
-  process.env.SCREEN_SPEC_UI_TOKEN = UI_TOKEN;
+  process.env.CANONSPEC_UI_TOKEN = UI_TOKEN;
 });
 
 afterEach(() => {
@@ -34,19 +34,19 @@ const call = (query = withToken(), host: string | null = '127.0.0.1:3911', heade
   GET(new Request(`http://127.0.0.1:45678/api/local-session${query}`, { headers: { ...(host ? { host } : {}), ...headers } }));
 
 describe('localModeEnabled', () => {
-  it('is off unless SCREEN_SPEC_LOCAL=1 and NEXTAUTH_URL is loopback', () => {
-    expect(localModeEnabled({ SCREEN_SPEC_LOCAL: '1', NEXTAUTH_URL: 'http://127.0.0.1:3911' })).toBe(true);
-    expect(localModeEnabled({ SCREEN_SPEC_LOCAL: '1', NEXTAUTH_URL: 'http://localhost:3911' })).toBe(true);
-    expect(localModeEnabled({ SCREEN_SPEC_LOCAL: '1', NEXTAUTH_URL: 'https://spec.example.com' })).toBe(false);
-    expect(localModeEnabled({ SCREEN_SPEC_LOCAL: '1', NEXTAUTH_URL: 'not a url' })).toBe(false);
-    expect(localModeEnabled({ SCREEN_SPEC_LOCAL: '1' })).toBe(false);
+  it('is off unless CANONSPEC_LOCAL=1 and NEXTAUTH_URL is loopback', () => {
+    expect(localModeEnabled({ CANONSPEC_LOCAL: '1', NEXTAUTH_URL: 'http://127.0.0.1:3911' })).toBe(true);
+    expect(localModeEnabled({ CANONSPEC_LOCAL: '1', NEXTAUTH_URL: 'http://localhost:3911' })).toBe(true);
+    expect(localModeEnabled({ CANONSPEC_LOCAL: '1', NEXTAUTH_URL: 'https://spec.example.com' })).toBe(false);
+    expect(localModeEnabled({ CANONSPEC_LOCAL: '1', NEXTAUTH_URL: 'not a url' })).toBe(false);
+    expect(localModeEnabled({ CANONSPEC_LOCAL: '1' })).toBe(false);
     expect(localModeEnabled({ NEXTAUTH_URL: 'http://127.0.0.1:3911' })).toBe(false);
   });
 });
 
 describe('GET /api/local-session', () => {
   it('answers 404 when local mode is off', async () => {
-    delete process.env.SCREEN_SPEC_LOCAL;
+    delete process.env.CANONSPEC_LOCAL;
     const res = await call();
     expect(res.status).toBe(404);
     expect(await prisma.session.count()).toBe(0);
@@ -58,13 +58,13 @@ describe('GET /api/local-session', () => {
     expect(await prisma.session.count()).toBe(0);
   });
 
-  // Another OS user of the machine can reach loopback too; only `screen-spec ui` knows the token.
+  // Another OS user of the machine can reach loopback too; only `canonspec ui` knows the token.
   it.each([
     ['no token', ''],
     ['an empty token', '?token='],
     ['a wrong token', withToken('', 'not-the-token')],
     ['a token one character short', withToken('', UI_TOKEN.slice(0, -1))],
-  ])('sends a request with %s to the page that says to run screen-spec ui, and creates no session', async (_label, query) => {
+  ])('sends a request with %s to the page that says to run canonspec ui, and creates no session', async (_label, query) => {
     const res = await call(query);
     expect(res.status).toBe(303);
     expect(res.headers.get('location')).toBe('/signin');
@@ -73,7 +73,7 @@ describe('GET /api/local-session', () => {
   });
 
   it('never signs in while the launcher set no token', async () => {
-    delete process.env.SCREEN_SPEC_UI_TOKEN;
+    delete process.env.CANONSPEC_UI_TOKEN;
     for (const query of ['', '?token=', withToken()]) {
       const res = await call(query);
       expect(res.headers.get('location')).toBe('/signin');
@@ -82,7 +82,7 @@ describe('GET /api/local-session', () => {
   });
 
   // An <img src>, an iframe or a fetch from another site never mints a session, even with the
-  // token; a user who followed such a link lands on the page that says to run screen-spec ui.
+  // token; a user who followed such a link lands on the page that says to run canonspec ui.
   it.each([
     ['cross-site', { 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'image' }],
     ['cross-site', { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' }],
@@ -98,7 +98,7 @@ describe('GET /api/local-session', () => {
     expect(await prisma.session.count()).toBe(0);
   });
 
-  // `screen-spec ui --open` opens a local file that redirects to the token link, so the browser
+  // `canonspec ui --open` opens a local file that redirects to the token link, so the browser
   // marks that top-level navigation cross-site (a file: page is another site).
   it('signs in a cross-site top-level navigation that carries the token', async () => {
     const res = await call(withToken(), '127.0.0.1:3911', {

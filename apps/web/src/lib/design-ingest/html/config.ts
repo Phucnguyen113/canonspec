@@ -63,7 +63,7 @@ function timeoutMs(raw: string | undefined): number {
 }
 
 export const RENDERER_DOWNLOADING_MESSAGE = 'The design renderer is still downloading (first run). Try again in a few minutes.';
-export const RENDERER_FAILED_MESSAGE = 'The design renderer could not be downloaded or started. Run "screen-spec logs" to see why; it retries on the next start.';
+export const RENDERER_FAILED_MESSAGE = 'The design renderer could not be downloaded or started. Run "canonspec logs" to see why; it retries on the next start.';
 
 export const RENDERER_DISABLED_MESSAGE = 'HTML designs are turned off on this server: it has no isolated renderer (Docker). Ask the person who runs the server to install Docker.';
 

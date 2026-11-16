@@ -1,8 +1,8 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-export function screenSpecHome(env = process.env) {
-  return env.SCREEN_SPEC_HOME || join(homedir(), '.screen-spec');
+export function canonspecHome(env = process.env) {
+  return env.CANONSPEC_HOME || join(homedir(), '.canonspec');
 }
 
 export function homePaths(home) {
@@ -16,7 +16,7 @@ export function homePaths(home) {
     stateFile: join(home, 'server.json'),
     lockFile: join(home, 'launcher.lock'),
     rendererStatusFile: join(home, 'renderer-status'),
-    // Team mode: its presence is what makes this home a team server (`screen-spec serve`).
+    // Team mode: its presence is what makes this home a team server (`canonspec serve`).
     teamFile: join(home, 'team.json'),
     caddy: join(home, 'caddy'),
     bin: join(home, 'bin'),

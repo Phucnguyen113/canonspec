@@ -8,7 +8,7 @@ import { renderExportHtml } from '../render-html';
 
 // Same cwd-relative lookup as self-contained.test.ts, kept independent of build-html.ts for
 // the same reason: importing it would drag in the Prisma chain and this must run with no DB.
-const VIEWER_IIFE_PATH = path.join(process.cwd(), 'node_modules', '@screen-spec', 'viewer', 'dist', 'viewer.iife.js');
+const VIEWER_IIFE_PATH = path.join(process.cwd(), 'node_modules', '@canonspec', 'viewer', 'dist', 'viewer.iife.js');
 
 const TINY_PNG_DATA_URI =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';

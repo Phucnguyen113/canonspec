@@ -42,7 +42,7 @@ export function generateStaticParams() {
 // from the running server's env, not whatever the build machine had. og:image has to be absolute
 // for Slack/Facebook to fetch the card from ./opengraph-image.tsx. The base path goes into
 // metadataBase by hand: Next does NOT prefix it onto the generated image path (verified with a
-// /screen-spec build -- origin alone yielded https://host/vi/opengraph-image, a 404).
+// /canonspec build -- origin alone yielded https://host/vi/opengraph-image, a 404).
 export function generateMetadata(): Metadata {
   let metadataBase: URL | undefined;
   try {

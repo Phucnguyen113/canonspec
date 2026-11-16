@@ -1,7 +1,7 @@
 // Signs the browser in as the local admin (see lib/local-mode.ts). 404 unless local mode is on.
-// `screen-spec ui` opens /api/local-session?token=<uiToken>; the browser then keeps an ordinary
+// `canonspec ui` opens /api/local-session?token=<uiToken>; the browser then keeps an ordinary
 // session cookie. Without the token the browser lands on the sign-in page, which says to run
-// `screen-spec ui`.
+// `canonspec ui`.
 import { NextResponse } from 'next/server';
 import { sessionCookieName } from '@/lib/auth-cookie';
 import {
@@ -42,7 +42,7 @@ function hostMatches(request: Request): boolean {
 }
 
 // Something another site embeds or fetches (an <img src>, an iframe, a fetch) never signs anyone
-// in, token or not. A top-level navigation from another site may: `screen-spec ui --open` opens a
+// in, token or not. A top-level navigation from another site may: `canonspec ui --open` opens a
 // local file that redirects to the token link, and browsers mark that navigation cross-site (a
 // file: page is another site); the token alone decides it. A missing header (curl, an old
 // browser) is judged by the token alone too.
@@ -57,7 +57,7 @@ function embeddedByAnotherSite(request: Request): boolean {
 export async function GET(request: Request) {
   if (!localModeEnabled() || !hostMatches(request)) return new NextResponse(null, { status: 404 });
 
-  // Refused requests land on the sign-in page, which says to run `screen-spec ui`.
+  // Refused requests land on the sign-in page, which says to run `canonspec ui`.
   const basePath = process.env.NEXT_PUBLIC_BASE_PATH;
   const toSignIn = () => new NextResponse(null, { status: 303, headers: { Location: `${basePath ?? ''}/signin` } });
   const params = new URL(request.url).searchParams;

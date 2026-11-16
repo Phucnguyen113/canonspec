@@ -1,5 +1,5 @@
 // Every reader of a design PNG must find it where the writers put it: under UPLOADS_DIR when that
-// is set. The CLI (apps/cli) runs the app with UPLOADS_DIR pointing at ~/.screen-spec/uploads or
+// is set. The CLI (apps/cli) runs the app with UPLOADS_DIR pointing at ~/.canonspec/uploads or
 // the team data home, never at <cwd>/uploads -- a reader that builds `<cwd>/uploads` itself makes
 // get_design_image answer "image unavailable" and the HTML export fail with ENOENT there.
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';

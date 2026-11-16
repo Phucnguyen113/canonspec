@@ -34,15 +34,15 @@ import { resetUnitTestDb } from '../support/reset-db';
 
 const target = testPgTarget();
 
-const RESTORE_DB = 'screenspec_restore_unit_test';
-const RESTORE_URL = `postgresql://screenspec:screenspec@localhost:5432/${RESTORE_DB}?schema=public`;
-const ADMIN_URL = 'postgresql://screenspec:screenspec@localhost:5432/postgres';
+const RESTORE_DB = 'canonspec_restore_unit_test';
+const RESTORE_URL = `postgresql://canonspec:canonspec@localhost:5432/${RESTORE_DB}?schema=public`;
+const ADMIN_URL = 'postgresql://canonspec:canonspec@localhost:5432/postgres';
 const webRoot = path.resolve(__dirname, '..', '..', '..');
 const migrationsDir = path.join(webRoot, 'prisma', 'migrations');
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4, 5]);
 const TIMEOUT = 120_000;
 const FORMAT1_REFUSAL =
-  'This backup is format 1 (made with pg_dump by an older Screen-spec). Update the old server\'s code, run "pnpm instance:export" there again, and restore the new file.';
+  'This backup is format 1 (made with pg_dump by an older Canonspec). Update the old server\'s code, run "pnpm instance:export" there again, and restore the new file.';
 
 let tmp: string;
 let srcUploads: string;
@@ -151,7 +151,7 @@ async function tableRows(url: string, table: string): Promise<string[]> {
   });
 }
 
-const leftoverImportDirs = async () => (await fs.readdir(os.tmpdir())).filter((n) => n.startsWith('screenspec-import-'));
+const leftoverImportDirs = async () => (await fs.readdir(os.tmpdir())).filter((n) => n.startsWith('canonspec-import-'));
 
 beforeAll(async () => {
   tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'roundtrip-test-'));
@@ -192,7 +192,7 @@ for (const f of FORMATS) {
       expect((await sha256File(path.join(dstUploads, screen.id, `${design1.id}.png`))).sha256).toBe(srcHash);
       expect(res.missingImages).toEqual([design2.id]);
       expect(lines.filter((l) => /^Import \d+\/12:/.test(l))).toHaveLength(11); // the --force step only runs with --force
-      expect(lines.join('\n')).not.toMatch(/screenspec:screenspec|postgresql:/);
+      expect(lines.join('\n')).not.toMatch(/canonspec:canonspec|postgresql:/);
       expect(res.rowCountWarnings).toEqual([]);
       expect(res.uploadsBackup).toBeNull();
     }, TIMEOUT);
@@ -325,7 +325,7 @@ describe('format 2 export and import', () => {
     const lines: string[] = [];
     const exp = await exportSource(srcUploads, { log: (m) => lines.push(m) });
     expect(path.dirname(exp.file)).toBe(outDir);
-    expect(path.basename(exp.file)).toMatch(/^screenspec-backup-\d{8}-\d{6}\.tar\.gz$/);
+    expect(path.basename(exp.file)).toMatch(/^canonspec-backup-\d{8}-\d{6}\.tar\.gz$/);
     expect(exp.bytes).toBe((await fs.stat(exp.file)).size);
     expect(exp.imageCount).toBe(1);
     expect(exp.warnings).toEqual([expect.stringContaining(design2.id)]);
@@ -353,7 +353,7 @@ describe('format 2 export and import', () => {
     expect((await sha256File(path.join(dstUploads, screen.id, `${design1.id}.png`))).sha256).toBe(srcHash);
     expect(res.missingImages).toEqual([design2.id]);
     expect(lines.filter((l) => /^Import \d+\/12:/.test(l))).toHaveLength(11);
-    expect(lines.join('\n')).not.toMatch(/screenspec:screenspec|postgresql:/);
+    expect(lines.join('\n')).not.toMatch(/canonspec:canonspec|postgresql:/);
     expect(await withClient(RESTORE_URL, appliedMigrations)).toEqual(manifest.migrations);
   }, TIMEOUT);
 

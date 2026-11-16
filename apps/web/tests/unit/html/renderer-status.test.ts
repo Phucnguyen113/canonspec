@@ -74,7 +74,7 @@ describe('renderer_unavailable message', () => {
     status('failed\n');
     const error = await renderError();
     expect(error.code).toBe('renderer_unavailable');
-    expect(error.message).toBe('The design renderer could not be downloaded or started. Run "screen-spec logs" to see why; it retries on the next start.');
+    expect(error.message).toBe('The design renderer could not be downloaded or started. Run "canonspec logs" to see why; it retries on the next start.');
   });
   it('says HTML designs are off, without trying to connect', async () => {
     status('disabled\n');
@@ -143,8 +143,8 @@ describe('what callers show for an unreachable renderer', () => {
   it('MCP tool and web route text: failed', async () => {
     status('failed\n');
     const error = await thrown();
-    expect(ingestErrorMessage(error)).toContain('screen-spec logs');
-    expect(((await errorResponse(error)!.json()) as { message: string }).message).toContain('screen-spec logs');
+    expect(ingestErrorMessage(error)).toContain('canonspec logs');
+    expect(((await errorResponse(error)!.json()) as { message: string }).message).toContain('canonspec logs');
   });
   it('MCP tool and web route text: disabled', async () => {
     status('disabled\n');

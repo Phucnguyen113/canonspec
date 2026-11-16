@@ -87,7 +87,7 @@ export function utcStamp(now: Date): string {
 }
 
 export function backupFileName(now: Date): string {
-  return `screenspec-backup-${utcStamp(now)}.tar.gz`;
+  return `canonspec-backup-${utcStamp(now)}.tar.gz`;
 }
 
 // Migrations the backup has but this code lacks mean the backup is from a newer release;

@@ -1,48 +1,48 @@
-# screen-spec
+# canonspec
 
-Screen-spec on your own machine, or as your team's server. This package runs the Screen-spec app (its own Postgres, web UI and HTML renderer):
+Canonspec on your own machine, or as your team's server. This package runs the Canonspec app (its own Postgres, web UI and HTML renderer):
 
 - **Locally**, it gives coding agents a stdio MCP server that starts the app on demand. Nothing leaves your machine: every listener binds `127.0.0.1`.
-- **On a Linux server**, `screen-spec serve` sets it up for a team: HTTPS, GitHub sign-in, a systemd service. Guide: [`docs/deployment.md`](../../docs/deployment.md#fastest-screen-spec-serve).
+- **On a Linux server**, `canonspec serve` sets it up for a team: HTTPS, GitHub sign-in, a systemd service. Guide: [`docs/deployment.md`](../../docs/deployment.md#fastest-canonspec-serve).
 
 Supports macOS and Linux with Node 22.12 or newer; `serve` needs Linux with systemd.
 
-`sspec` is a shorter name for the same command: `sspec status` is `screen-spec status`. The machine-wide install keeps both in `~/.screen-spec/runtime/node_modules/.bin/`, which no shell searches, so `init`, `start` and `serve` link `screen-spec` and `sspec` into the first of `~/.local/bin`, `~/bin`, Node's own directory, `/opt/homebrew/bin` and `/usr/local/bin` that is already on your `PATH` and writable by you. They never create a directory, edit your shell profile or run as root, and never overwrite anything but your own links to a screen-spec install (not an `npm install -g screen-spec`, another tool called `sspec`, or another user's link): `init` says which one it left alone. When no directory fits, `init` prints a one-line command you can run yourself to add an alias; until then, use the full path `~/.screen-spec/runtime/node_modules/.bin/screen-spec`.
+`cspec` is a shorter name for the same command: `cspec status` is `canonspec status`. The machine-wide install keeps both in `~/.canonspec/runtime/node_modules/.bin/`, which no shell searches, so `init`, `start` and `serve` link `canonspec` and `cspec` into the first of `~/.local/bin`, `~/bin`, Node's own directory, `/opt/homebrew/bin` and `/usr/local/bin` that is already on your `PATH` and writable by you. They never create a directory, edit your shell profile or run as root, and never overwrite anything but your own links to a canonspec install (not an `npm install -g canonspec`, another tool called `cspec`, or another user's link): `init` says which one it left alone. When no directory fits, `init` prints a one-line command you can run yourself to add an alias; until then, use the full path `~/.canonspec/runtime/node_modules/.bin/canonspec`.
 
 ## Quick start
 
 ```sh
-npx screen-spec init
+npx canonspec init
 ```
 
-The first time, this installs screen-spec for your user in `~/.screen-spec/runtime` (a few hundred MB, so it can take a few minutes), starts the server and prints its address. Then open a new terminal and use the short name, e.g. `sspec ui --open` or `sspec status`. Running `npx screen-spec init` again reuses that install (it never replaces a newer one with an older one).
+The first time, this installs canonspec for your user in `~/.canonspec/runtime` (a few hundred MB, so it can take a few minutes), starts the server and prints its address. Then open a new terminal and use the short name, e.g. `cspec ui --open` or `cspec status`. Running `npx canonspec init` again reuses that install (it never replaces a newer one with an older one).
 
 To install it yourself instead:
 
 ```sh
-npm install --prefix ~/.screen-spec/runtime screen-spec@latest
-~/.screen-spec/runtime/node_modules/.bin/screen-spec init
+npm install --prefix ~/.canonspec/runtime canonspec@latest
+~/.canonspec/runtime/node_modules/.bin/canonspec init
 ```
 
-To connect a coding agent, use the agent kit's `screen-spec-setup` skill (see [`docs/getting-started.md`](../../docs/getting-started.md)); it does all of this for you.
+To connect a coding agent, use the agent kit's `canonspec-setup` skill (see [`docs/getting-started.md`](../../docs/getting-started.md)); it does all of this for you.
 
 ## Commands
 
 | Command | Does |
 |---|---|
-| `screen-spec init [--json]` | Start the server (first run sets up the data home) and print its URL; run through `npx`, it first installs screen-spec into `~/.screen-spec/runtime` and runs from there |
-| `screen-spec mcp` | Run the stdio MCP bridge; point your agent harness at this |
-| `screen-spec start` / `stop` | Start or stop the local server |
-| `screen-spec status [--json]` | Show whether the server runs, and where |
-| `screen-spec ui [--open]` | Print the link that opens the web UI signed in (it holds a secret token: don't share it); `--open` opens the browser signed in instead and prints only the plain address |
-| `screen-spec logs` | Last 200 lines of `logs/server.log` and `logs/renderer.log` |
-| `screen-spec backup [--out <dir>]` | Write one backup file of all data (database and design images) into `<dir>` (default: the current directory), while the server runs |
-| `screen-spec restore <file> [--force]` | Replace all data with a backup; the server must be stopped. `--force` when there is data already: the database is emptied and `uploads` moved aside, not deleted |
-| `screen-spec project list [--json]` | List projects |
-| `screen-spec project create <name> [--json]` | Create a project |
-| `screen-spec upgrade` | Install the latest version when run from `~/.screen-spec/runtime`; otherwise prints the npm command |
-| `screen-spec serve --domain <name>` | Set up this Linux server as the team's Screen-spec (see [Team server](#team-server)) |
-| `screen-spec version` | Print the version |
+| `canonspec init [--json]` | Start the server (first run sets up the data home) and print its URL; run through `npx`, it first installs canonspec into `~/.canonspec/runtime` and runs from there |
+| `canonspec mcp` | Run the stdio MCP bridge; point your agent harness at this |
+| `canonspec start` / `stop` | Start or stop the local server |
+| `canonspec status [--json]` | Show whether the server runs, and where |
+| `canonspec ui [--open]` | Print the link that opens the web UI signed in (it holds a secret token: don't share it); `--open` opens the browser signed in instead and prints only the plain address |
+| `canonspec logs` | Last 200 lines of `logs/server.log` and `logs/renderer.log` |
+| `canonspec backup [--out <dir>]` | Write one backup file of all data (database and design images) into `<dir>` (default: the current directory), while the server runs |
+| `canonspec restore <file> [--force]` | Replace all data with a backup; the server must be stopped. `--force` when there is data already: the database is emptied and `uploads` moved aside, not deleted |
+| `canonspec project list [--json]` | List projects |
+| `canonspec project create <name> [--json]` | Create a project |
+| `canonspec upgrade` | Install the latest version when run from `~/.canonspec/runtime`; otherwise prints the npm command |
+| `canonspec serve --domain <name>` | Set up this Linux server as the team's Canonspec (see [Team server](#team-server)) |
+| `canonspec version` | Print the version |
 
 With `--json`, a command prints one JSON object on stdout.
 
@@ -52,18 +52,18 @@ The server stops by itself after 30 minutes with no requests; the next MCP call 
 
 ## Where data lives
 
-Everything is under `~/.screen-spec/`: the database (`pgdata`), uploads, logs, the Chromium download (`browsers`), the machine-wide install (`runtime`) and `server.json`, which holds the keys and passwords the app generated for this machine (mode 0600). The directory and what it keeps are readable by your user only (mode 0700), and the web UI signs in only a browser that `screen-spec ui --open` opened or that opened the link `screen-spec ui` prints, so other people with an account on the same computer cannot see your specs.
+Everything is under `~/.canonspec/`: the database (`pgdata`), uploads, logs, the Chromium download (`browsers`), the machine-wide install (`runtime`) and `server.json`, which holds the keys and passwords the app generated for this machine (mode 0600). The directory and what it keeps are readable by your user only (mode 0700), and the web UI signs in only a browser that `canonspec ui --open` opened or that opened the link `canonspec ui` prints, so other people with an account on the same computer cannot see your specs.
 
-To remove Screen-spec completely:
+To remove Canonspec completely:
 
-1. Run `screen-spec stop`, then delete the directory, and the `screen-spec` and `sspec` links `init` put on your `PATH`. The loop removes only links that lead into a screen-spec install, wherever `init` put them, and leaves any other program with those names alone:
+1. Run `canonspec stop`, then delete the directory, and the `canonspec` and `cspec` links `init` put on your `PATH`. The loop removes only links that lead into a canonspec install, wherever `init` put them, and leaves any other program with those names alone:
 
    ```sh
-   rm -rf ~/.screen-spec
+   rm -rf ~/.canonspec
    for d in ~/.local/bin ~/bin "$(dirname "$(command -v node)")" /opt/homebrew/bin /usr/local/bin; do
-     for n in sspec screen-spec; do
+     for n in cspec canonspec; do
        case "$(readlink "$d/$n" 2>/dev/null)" in
-         */runtime/node_modules/.bin/screen-spec | */runtime/node_modules/.bin/sspec) rm "$d/$n" ;;
+         */runtime/node_modules/.bin/canonspec | */runtime/node_modules/.bin/cspec) rm "$d/$n" ;;
        esac
      done
    done
@@ -74,20 +74,20 @@ To remove Screen-spec completely:
    - Codex: delete the `[mcp_servers.spec-tool]` table from `~/.codex/config.toml`.
    - OpenCode: delete the `spec-tool` entry under `mcp` in `~/.config/opencode/opencode.json`.
 
-   Each repository also keeps its `.screen-spec.json` (listed in `.git/info/exclude`); delete it too.
+   Each repository also keeps its `.canonspec.json` (listed in `.git/info/exclude`); delete it too.
 
-Set `SCREEN_SPEC_HOME` to use another directory instead.
+Set `CANONSPEC_HOME` to use another directory instead.
 
 ## Team server
 
 On a Linux server with systemd, as a normal user with sudo:
 
 ```sh
-npm install --prefix ~/.screen-spec/runtime screen-spec@latest
-~/.screen-spec/runtime/node_modules/.bin/screen-spec serve --domain spec.example.com
+npm install --prefix ~/.canonspec/runtime canonspec@latest
+~/.canonspec/runtime/node_modules/.bin/canonspec serve --domain spec.example.com
 ```
 
-The wizard asks for what it needs (the GitHub OAuth App's client ID and secret, the admin's GitHub login), writes `~/.screen-spec/team.json` (mode 0600), downloads Caddy for HTTPS, installs the systemd service `screen-spec-team` and waits for `https://<domain>` to answer. Its options:
+The wizard asks for what it needs (the GitHub OAuth App's client ID and secret, the admin's GitHub login), writes `~/.canonspec/team.json` (mode 0600), downloads Caddy for HTTPS, installs the systemd service `canonspec-team` and waits for `https://<domain>` to answer. Its options:
 
 | Option | Does |
 |---|---|
@@ -100,18 +100,18 @@ The wizard asks for what it needs (the GitHub OAuth App's client ID and secret, 
 | `--database-url-file <path>` / `--database-url <url>` | Use an existing Postgres instead of the built-in one; the file form keeps the password out of the process list |
 | `--port <n>` | The local port Caddy or nginx forwards to (default 3911) |
 
-Run it again to change a setting; it keeps the rest. HTML designs run in the Docker image `ghcr.io/phucnguyen113/screen-spec-renderer:<version>` when Docker is usable by this user, never Chromium on the host; without Docker they are off (`renderer: disabled`).
+Run it again to change a setting; it keeps the rest. HTML designs run in the Docker image `ghcr.io/phucnguyen113/canonspec-renderer:<version>` when Docker is usable by this user, never Chromium on the host; without Docker they are off (`renderer: disabled`).
 
 On a team server:
 
-- `status` and `logs` report on the service (also `journalctl -u screen-spec-team`).
-- `backup` reads the running server; `restore` needs it stopped first (`sudo systemctl stop screen-spec-team`, then `sudo systemctl start screen-spec-team` after).
+- `status` and `logs` report on the service (also `journalctl -u canonspec-team`).
+- `backup` reads the running server; `restore` needs it stopped first (`sudo systemctl stop canonspec-team`, then `sudo systemctl start canonspec-team` after).
 - `upgrade` installs the latest version, downloads the Caddy it pins (with Caddy in front), restarts the service with sudo and waits until the new version answers; the database is migrated on start.
-- `init`, `start`, `stop`, `ui`, `mcp` and `project` refuse: they are for a local server. Use `sudo systemctl start|stop|restart screen-spec-team`.
+- `init`, `start`, `stop`, `ui`, `mcp` and `project` refuse: they are for a local server. Use `sudo systemctl start|stop|restart canonspec-team`.
 
 ## Building from source (contributors)
 
-`pnpm --filter canonspec build` builds the package into `dist/`. It runs `next build` in `apps/web` with `SCREEN_SPEC_STANDALONE=1` and `NEXT_PUBLIC_REALTIME_URL=same-origin`, which overwrites `apps/web/.next` with that standalone, same-origin build. Before running the app from source again (`next start`), run `pnpm --filter web build` again.
+`pnpm --filter canonspec build` builds the package into `dist/`. It runs `next build` in `apps/web` with `CANONSPEC_STANDALONE=1` and `NEXT_PUBLIC_REALTIME_URL=same-origin`, which overwrites `apps/web/.next` with that standalone, same-origin build. Before running the app from source again (`next start`), run `pnpm --filter web build` again.
 
 ## Releasing (maintainers)
 
@@ -119,9 +119,9 @@ On a team server:
 
 1. Set `version` in `apps/cli/package.json` and commit.
 2. Tag `cli-v<version>` (the same version) and push the tag. The workflow refuses a tag that does not match `package.json`, or a version already on npm.
-3. It builds the package and the renderer image, pushes the image to `ghcr.io/phucnguyen113/screen-spec-renderer:<version>`, smoke-tests the packed package, then publishes to npm. Publishing needs the repository secret `NPM_TOKEN`.
+3. It builds the package and the renderer image, pushes the image to `ghcr.io/phucnguyen113/canonspec-renderer:<version>`, smoke-tests the packed package, then publishes to npm. Publishing needs the repository secret `NPM_TOKEN`.
 
-GHCR makes a new package private. After the first release, set the `screen-spec-renderer` package's visibility to public once, or team servers cannot pull it. Running the workflow by hand (workflow_dispatch) is a dry run: it builds and smoke-tests, and pushes and publishes nothing.
+GHCR makes a new package private. After the first release, set the `canonspec-renderer` package's visibility to public once, or team servers cannot pull it. Running the workflow by hand (workflow_dispatch) is a dry run: it builds and smoke-tests, and pushes and publishes nothing.
 
 ## Licence
 

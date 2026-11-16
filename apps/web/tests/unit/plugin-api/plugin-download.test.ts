@@ -60,19 +60,19 @@ describe('GET /api/figma-plugin/download', () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('application/zip');
-    expect(res.headers.get('content-disposition')).toBe('attachment; filename="screen-spec-1.2.0-3f9a1c0b.zip"');
+    expect(res.headers.get('content-disposition')).toBe('attachment; filename="canonspec-1.2.0-3f9a1c0b.zip"');
     expect(res.headers.get('cache-control')).toBe('private, no-cache');
     const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
     expect(Object.keys(files).sort()).toEqual([
-      'screen-spec/code.js',
-      'screen-spec/manifest.json',
-      'screen-spec/ui.html',
+      'canonspec/code.js',
+      'canonspec/manifest.json',
+      'canonspec/ui.html',
     ]);
-    expect(strFromU8(files['screen-spec/code.js'])).toBe('main();');
+    expect(strFromU8(files['canonspec/code.js'])).toBe('main();');
   });
 
   it('rewrites the build origin to this server when FIGMA_PLUGIN_BUILD_ORIGIN is set', async () => {
-    const placeholder = 'http://screen-spec-origin.invalid';
+    const placeholder = 'http://canonspec-origin.invalid';
     await writeDist({
       ...FULL_BUILD,
       'manifest.json': JSON.stringify({ networkAccess: { allowedDomains: [placeholder] } }),
@@ -84,20 +84,20 @@ describe('GET /api/figma-plugin/download', () => {
 
     const res = await download.GET();
 
-    expect(res.headers.get('content-disposition')).toBe('attachment; filename="screen-spec-1.2.0-3f9a1c0b.zip"');
+    expect(res.headers.get('content-disposition')).toBe('attachment; filename="canonspec-1.2.0-3f9a1c0b.zip"');
     const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
-    expect(JSON.parse(strFromU8(files['screen-spec/manifest.json'])).networkAccess.allowedDomains).toEqual(['http://127.0.0.1:4100']);
-    expect(strFromU8(files['screen-spec/ui.html'])).toContain('http://127.0.0.1:4100');
-    expect(strFromU8(files['screen-spec/code.js'])).not.toContain('invalid');
+    expect(JSON.parse(strFromU8(files['canonspec/manifest.json'])).networkAccess.allowedDomains).toEqual(['http://127.0.0.1:4100']);
+    expect(strFromU8(files['canonspec/ui.html'])).toContain('http://127.0.0.1:4100');
+    expect(strFromU8(files['canonspec/code.js'])).not.toContain('invalid');
   });
 
   it('is byte-identical to the dist when FIGMA_PLUGIN_BUILD_ORIGIN is unset', async () => {
-    await writeDist({ ...FULL_BUILD, 'ui.html': '<html data-s="http://screen-spec-origin.invalid"></html>' });
+    await writeDist({ ...FULL_BUILD, 'ui.html': '<html data-s="http://canonspec-origin.invalid"></html>' });
     vi.stubEnv('NEXTAUTH_URL', 'http://127.0.0.1:4100');
 
     const files = unzipSync(new Uint8Array(await (await download.GET()).arrayBuffer()));
 
-    expect(strFromU8(files['screen-spec/ui.html'])).toBe('<html data-s="http://screen-spec-origin.invalid"></html>');
+    expect(strFromU8(files['canonspec/ui.html'])).toBe('<html data-s="http://canonspec-origin.invalid"></html>');
   });
 
   it('answers 404 when the plugin is not built, or only partly', async () => {

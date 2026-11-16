@@ -3,7 +3,7 @@
 // when any child exits, or after idleMs with no traffic. serverStatus/stopServer, for other
 // processes, live in server-control.mjs.
 //
-// The team profile (`team`, from team.json; run by systemd through `screen-spec __serve`) differs
+// The team profile (`team`, from team.json; run by systemd through `canonspec __serve`) differs
 // in: the front proxy on team.json's port and domain, the team's own database when it names one,
 // the renderer as the Docker image (never Chromium on the host), Caddy in front when asked, no idle
 // stop, and a child exiting is a failure, so systemd (Restart=on-failure) starts it again.
@@ -44,7 +44,7 @@ export function ensureSecrets(paths) {
   if (!state && existsSync(paths.stateFile)) {
     throw new Error(
       `${paths.stateFile} is not readable JSON. It holds the keys for your local data, so ` +
-        'screen-spec will not overwrite it: repair it. Deleting it starts over with new keys, and ' +
+        'canonspec will not overwrite it: repair it. Deleting it starts over with new keys, and ' +
         'the existing database (pgdata/) can then no longer be opened.',
     );
   }
@@ -56,7 +56,7 @@ export function ensureSecrets(paths) {
   if (!state?.actionsKey) missing.actionsKey = random();
   // The embedded Postgres role's password (postgres.mjs moves an install off the old fixed one).
   if (!state?.dbPassword) missing.dbPassword = randomBytes(32).toString('base64url');
-  // Opens the web UI: /api/local-session signs a browser in only with it (`screen-spec ui`).
+  // Opens the web UI: /api/local-session signs a browser in only with it (`canonspec ui`).
   if (!state?.uiToken) missing.uiToken = randomBytes(32).toString('base64url');
   return Object.keys(missing).length ? writeState(paths, missing) : state;
 }
@@ -91,7 +91,7 @@ async function listenTeamFrontProxy(team, options) {
     return await createFrontProxy({ ...options, port: team.port, publicHost: team.domain });
   } catch (err) {
     if (err.code !== 'EADDRINUSE') throw err;
-    throw new Error(`Port ${team.port} is in use; screen-spec serve needs it (team.json "port").`);
+    throw new Error(`Port ${team.port} is in use; canonspec serve needs it (team.json "port").`);
   }
 }
 
@@ -121,7 +121,7 @@ export async function runLauncher({
   const lock = acquireLock(paths);
   if (!lock) {
     log(paths, 'another launcher is running; exiting');
-    if (team) throw new Error(`Another screen-spec process (a server or a restore) is using ${paths.home}.`);
+    if (team) throw new Error(`Another canonspec process (a server or a restore) is using ${paths.home}.`);
     return;
   }
 
@@ -160,7 +160,7 @@ export async function runLauncher({
     const secrets = ensureSecrets(paths);
     // Holding the lock: nobody else serves this home, so any port in server.json is stale.
     writeState(paths, { pid: process.pid, port: undefined });
-    log(paths, `starting screen-spec ${version}`);
+    log(paths, `starting canonspec ${version}`);
 
     // Before anything spawns Next, and under the lock: relinking removes and recreates links.
     relinkExternals(join(distDir, 'app'));

@@ -41,7 +41,7 @@
     "feature3": "オフライン HTML を書き出し — インストール不要",
     "localTitle": "お使いのコンピューターから Screen-spec を開く",
     "localBody": "このアドレスだけではサインインできません。ターミナルで下のコマンドを実行するか、コーディングエージェントに Screen-spec の UI を開くよう頼んでください。このブラウザでサインインするリンクが開きます。",
-    "localCommandNote": "ターミナルで screen-spec が見つからない場合は ~/.screen-spec/runtime/node_modules/.bin/screen-spec にあります。"
+    "localCommandNote": "ターミナルで canonspec が見つからない場合は ~/.canonspec/runtime/node_modules/.bin/canonspec にあります。"
   },
   "ProjectsPage": {
     "title": "プロジェクト",
@@ -1284,7 +1284,7 @@
       "errorRendererUnavailable": "デザインのレンダラーが利用できません。後でもう一度お試しください。",
       "errorRendererBusy": "デザインのレンダラーが混み合っています。少し待ってからお試しください。",
       "errorRendererDownloading": "デザインのレンダラーをダウンロード中です（初回のみ）。数分後にもう一度お試しください。",
-      "errorRendererFailed": "デザインのレンダラーをダウンロードまたは起動できませんでした。\"screen-spec logs\" で原因を確認してください。次回の起動時に再試行されます。",
+      "errorRendererFailed": "デザインのレンダラーをダウンロードまたは起動できませんでした。\"canonspec logs\" で原因を確認してください。次回の起動時に再試行されます。",
       "errorRendererDisabled": "このサーバーには分離されたレンダラー（Docker）がないため、HTML デザインは無効です。サーバー管理者に Docker のインストールを依頼してください。",
       "errorTooLarge": "ファイルが大きすぎます。",
       "errorGeneric": "問題が発生しました。もう一度お試しください。"

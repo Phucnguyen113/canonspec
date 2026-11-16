@@ -4,15 +4,15 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { SERVICE, UNIT_PATH, checkExistingUnit, installService, nginxSnippet, unitFile } from '../lib/systemd.mjs';
 
 const UNIT = `[Unit]
-Description=Screen-spec team server
+Description=Canonspec team server
 After=network-online.target docker.service
 Wants=network-online.target
 
 [Service]
 Type=simple
 User=alice
-Environment=SCREEN_SPEC_HOME=/home/alice/.screen-spec
-ExecStart=/usr/bin/node /home/alice/.screen-spec/runtime/node_modules/screen-spec/bin/canonspec.mjs __serve
+Environment=CANONSPEC_HOME=/home/alice/.canonspec
+ExecStart=/usr/bin/node /home/alice/.canonspec/runtime/node_modules/canonspec/bin/canonspec.mjs __serve
 Restart=on-failure
 RestartSec=5
 KillMode=mixed
@@ -26,9 +26,9 @@ WantedBy=multi-user.target
 
 const unitArgs = {
   user: 'alice',
-  home: '/home/alice/.screen-spec',
+  home: '/home/alice/.canonspec',
   nodePath: '/usr/bin/node',
-  entry: '/home/alice/.screen-spec/runtime/node_modules/screen-spec/bin/canonspec.mjs',
+  entry: '/home/alice/.canonspec/runtime/node_modules/canonspec/bin/canonspec.mjs',
 };
 
 test('unitFile is the exact unit text', () => {
@@ -36,11 +36,11 @@ test('unitFile is the exact unit text', () => {
 });
 
 test('unitFile refuses a path systemd would mis-parse instead of escaping it', () => {
-  for (const bad of ['/home/a b/.screen-spec', '/home/50%/x', '/home/"q"/x', "/home/o'k/x", '/home/a\\b/x', '/home/a\nb/x', '/home/a\tb', '/home/$USER/x', 'relative/home']) {
-    assert.throws(() => unitFile({ ...unitArgs, home: bad }), /SCREEN_SPEC_HOME/, JSON.stringify(bad));
+  for (const bad of ['/home/a b/.canonspec', '/home/50%/x', '/home/"q"/x', "/home/o'k/x", '/home/a\\b/x', '/home/a\nb/x', '/home/a\tb', '/home/$USER/x', 'relative/home']) {
+    assert.throws(() => unitFile({ ...unitArgs, home: bad }), /CANONSPEC_HOME/, JSON.stringify(bad));
   }
   assert.throws(() => unitFile({ ...unitArgs, nodePath: '/opt/my node/bin/node' }), /Node/);
-  assert.throws(() => unitFile({ ...unitArgs, entry: '/x y/screen-spec.mjs' }), /SCREEN_SPEC_HOME/);
+  assert.throws(() => unitFile({ ...unitArgs, entry: '/x y/canonspec.mjs' }), /CANONSPEC_HOME/);
 });
 
 const noUnit = () => null;
@@ -68,13 +68,13 @@ test('installService runs install, daemon-reload, enable and restart through sud
   for (const c of calls) assert.equal(c.cmd, 'sudo');
   const [install, reload, enable, restart] = calls;
   assert.deepEqual(install.args.slice(0, 3), ['install', '-m', '0644']);
-  assert.equal(install.args[4], '/etc/systemd/system/screen-spec-team.service');
+  assert.equal(install.args[4], '/etc/systemd/system/canonspec-team.service');
   assert.equal(install.tmpContent, UNIT);
   assert.equal(install.tmpMode, 0o600);
   assert.equal(existsSync(install.args[3]), false, 'the temp unit file is removed');
   assert.deepEqual(reload.args, ['systemctl', 'daemon-reload']);
-  assert.deepEqual(enable.args, ['systemctl', 'enable', 'screen-spec-team']);
-  assert.deepEqual(restart.args, ['systemctl', 'restart', 'screen-spec-team']);
+  assert.deepEqual(enable.args, ['systemctl', 'enable', 'canonspec-team']);
+  assert.deepEqual(restart.args, ['systemctl', 'restart', 'canonspec-team']);
 });
 
 test('installService stops at a failing step and names that command, never the unit body', () => {
@@ -82,7 +82,7 @@ test('installService stops at a failing step and names that command, never the u
   assert.throws(
     () => installService({ unit: UNIT, run, readUnit: noUnit }),
     (err) => {
-      assert.match(err.message, /sudo systemctl enable screen-spec-team/);
+      assert.match(err.message, /sudo systemctl enable canonspec-team/);
       assert.doesNotMatch(err.message, /ExecStart/);
       return true;
     },
@@ -90,24 +90,24 @@ test('installService stops at a failing step and names that command, never the u
   assert.equal(calls.length, 3);
 
   const failInstall = recorder('install -m');
-  assert.throws(() => installService({ unit: UNIT, run: failInstall.run, readUnit: noUnit }), /sudo install -m 0644 .* \/etc\/systemd\/system\/screen-spec-team\.service/);
+  assert.throws(() => installService({ unit: UNIT, run: failInstall.run, readUnit: noUnit }), /sudo install -m 0644 .* \/etc\/systemd\/system\/canonspec-team\.service/);
   assert.equal(failInstall.calls.length, 1);
   assert.equal(existsSync(failInstall.calls[0].args[3]), false);
 });
 
-test('the team unit is screen-spec-team, never the from-source screen-spec.service', () => {
-  assert.equal(UNIT_PATH, '/etc/systemd/system/screen-spec-team.service');
-  assert.equal(SERVICE, 'screen-spec-team');
+test('the team unit is canonspec-team, never the from-source canonspec.service', () => {
+  assert.equal(UNIT_PATH, '/etc/systemd/system/canonspec-team.service');
+  assert.equal(SERVICE, 'canonspec-team');
 });
 
-test('installService refuses a screen-spec-team unit that is not one serve installed, and installs nothing', () => {
+test('installService refuses a canonspec-team unit that is not one serve installed, and installs nothing', () => {
   const foreign = UNIT.replace(/^ExecStart=.*$/m, 'ExecStart=/usr/bin/pnpm --dir /srv/app start');
   const { calls, run } = recorder();
   const readPaths = [];
   assert.throws(
     () => installService({ unit: UNIT, run, readUnit: () => { readPaths.push('read'); return foreign; } }),
     (err) => {
-      assert.match(err.message, /\/etc\/systemd\/system\/screen-spec-team\.service/);
+      assert.match(err.message, /\/etc\/systemd\/system\/canonspec-team\.service/);
       assert.match(err.message, /__serve/);
       return true;
     },

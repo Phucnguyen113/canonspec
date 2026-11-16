@@ -31,7 +31,7 @@ export async function exportInstance(o: ExportOptions): Promise<ExportResult> {
 
   log('Export 2/7: creating the staging directory');
   const staging = await step('Export step 2 (create staging directory)', () =>
-    fs.mkdtemp(path.join(os.tmpdir(), 'screenspec-export-')),
+    fs.mkdtemp(path.join(os.tmpdir(), 'canonspec-export-')),
   );
   try {
     log('Export 3/7: reading every table from one database snapshot');

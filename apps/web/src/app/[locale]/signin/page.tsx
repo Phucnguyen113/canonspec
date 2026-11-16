@@ -19,7 +19,7 @@ export default async function SignInPage({ params, searchParams }: Props) {
   setRequestLocale(locale);
 
   // Local mode (CLI): no OAuth. /api/local-session signs the browser in, but only through the
-  // link with the install's UI token that `screen-spec ui` prints or opens; everyone else, and a
+  // link with the install's UI token that `canonspec ui` prints or opens; everyone else, and a
   // bookmark of the bare address, lands here and is told to run it.
   if (localModeEnabled()) {
     if (await getOptionalSession()) redirect('/');
@@ -95,7 +95,7 @@ export default async function SignInPage({ params, searchParams }: Props) {
   );
 }
 
-const LOCAL_UI_COMMAND = 'screen-spec ui --open';
+const LOCAL_UI_COMMAND = 'canonspec ui --open';
 
 async function LocalSignIn() {
   const t = await getTranslations('SignInPage');

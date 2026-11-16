@@ -123,13 +123,13 @@ test('the bundle carries the backup library and its dependencies, pg left extern
 test('embeddedDatabaseUrl is the URL startPostgres gives', async () => {
   const { paths, db } = await homeWithData('url');
   assert.equal(embeddedDatabaseUrl(db.port, readState(paths).dbPassword), db.databaseUrl);
-  assert.equal(embeddedDatabaseUrl(5432, 'a/b c'), 'postgresql://screenspec:a%2Fb%20c@127.0.0.1:5432/screenspec');
+  assert.equal(embeddedDatabaseUrl(5432, 'a/b c'), 'postgresql://canonspec:a%2Fb%20c@127.0.0.1:5432/canonspec');
 });
 
 test('backup then restore into a fresh home', async () => {
   const a = await homeWithData('Alpha');
   const { file, bytes, printed } = await backupOf(a.paths);
-  assert.match(file, /screenspec-backup-\d{8}-\d{6}\.tar\.gz$/);
+  assert.match(file, /canonspec-backup-\d{8}-\d{6}\.tar\.gz$/);
   assert.equal(statSync(file).size, bytes);
   assert.match(printed[0], new RegExp(`^Backup written: ${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(\\d+(\\.\\d)? (B|KB|MB|GB)\\)$`));
   assert.equal(printed.filter((l) => l === 'It holds every spec, design image and sign-in record: keep it private.').length, 1);
@@ -141,7 +141,7 @@ test('backup then restore into a fresh home', async () => {
   assert.equal(statSync(b.uploads).mode & 0o777, 0o700);
   assert.deepEqual(await inspect(b, projectNames), ['Alpha']);
   const text = restored.join('\n');
-  assert.match(text, /screen-spec start/);
+  assert.match(text, /canonspec start/);
   assert.match(text, /reconnect Figma/);
   assert.match(text, /sign in again/);
   assert.ok(!existsSync(b.lockFile), 'the lock is released');
@@ -152,7 +152,7 @@ test('restore refuses while a launcher holds the lock', async () => {
   const lock = acquireLock(paths);
   try {
     const { done } = restore(paths, archiveOf({}));
-    await assert.rejects(done, { message: 'Stop the server first: screen-spec stop' });
+    await assert.rejects(done, { message: 'Stop the server first: canonspec stop' });
     assert.ok(!existsSync(paths.stateFile), 'no server.json was written');
     assert.ok(!existsSync(paths.pgData), 'no database was created');
     assert.ok(!existsSync(paths.uploads), 'no uploads directory was created');
@@ -178,7 +178,7 @@ test('restore refuses a format 1 archive', async () => {
   const { done } = restore(paths, archiveOf(manifest, { 'db.dump': empty }));
   await assert.rejects(
     done,
-    /This backup is format 1 \(made with pg_dump by an older Screen-spec\)\. Update the old server's code, run "pnpm instance:export" there again, and restore the new file\./,
+    /This backup is format 1 \(made with pg_dump by an older Canonspec\)\. Update the old server's code, run "pnpm instance:export" there again, and restore the new file\./,
   );
   assert.ok(!existsSync(paths.lockFile), 'the lock is released');
 });
@@ -196,7 +196,7 @@ test('restore refuses a backup with unknown migrations and leaves the target emp
   };
   const { done } = restore(paths, archiveOf(manifest));
   await assert.rejects(done, (err) => {
-    assert.match(err.message, /29990101000000_future\. Run "screen-spec upgrade" first, then retry\./);
+    assert.match(err.message, /29990101000000_future\. Run "canonspec upgrade" first, then retry\./);
     assert.doesNotMatch(err.message, /git pull/);
     return true;
   });

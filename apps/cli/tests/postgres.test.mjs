@@ -17,7 +17,7 @@ const PASSWORD = 'pg-test-password';
 
 // Tries a password against the running server; resolves 'ok' or the Postgres error code.
 async function tryPassword(port, password) {
-  const client = new pg.Client({ host: '127.0.0.1', port, user: 'screenspec', password, database: 'screenspec', ssl: false });
+  const client = new pg.Client({ host: '127.0.0.1', port, user: 'canonspec', password, database: 'canonspec', ssl: false });
   try {
     await client.connect();
     return 'ok';
@@ -49,7 +49,7 @@ test('fresh init, then restart reuses the data dir', async () => {
   const paths = homePaths(tmpHome());
   const first = await startPostgres(paths, { password: PASSWORD });
   try {
-    assert.match(first.databaseUrl, /^postgresql:\/\/screenspec:.*@127\.0\.0\.1:\d+\/screenspec$/);
+    assert.match(first.databaseUrl, /^postgresql:\/\/canonspec:.*@127\.0\.0\.1:\d+\/canonspec$/);
   } finally {
     await first.stop();
   }
@@ -102,22 +102,8 @@ test('a new install gets the password it is given, in a data directory only its 
   try {
     assert.equal(new URL(server.databaseUrl).password, PASSWORD);
     assert.equal(await tryPassword(server.port, PASSWORD), 'ok');
-    assert.equal(await tryPassword(server.port, 'screenspec'), '28P01');
+    assert.equal(await tryPassword(server.port, 'canonspec'), '28P01');
     assert.equal(statSync(paths.pgData).mode & 0o777, 0o700);
-  } finally {
-    await server.stop();
-  }
-});
-
-test('an install still on the old fixed password moves to the one it is given', async () => {
-  const paths = homePaths(tmpHome());
-  const legacy = await startPostgres(paths, { password: 'screenspec' });
-  await legacy.stop();
-  const server = await startPostgres(paths, { password: PASSWORD });
-  try {
-    assert.equal(new URL(server.databaseUrl).password, PASSWORD);
-    assert.equal(await tryPassword(server.port, PASSWORD), 'ok');
-    assert.equal(await tryPassword(server.port, 'screenspec'), '28P01');
   } finally {
     await server.stop();
   }

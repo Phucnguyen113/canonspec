@@ -6,8 +6,8 @@ import { appendFileSync, closeSync, mkdirSync, openSync, writeFileSync } from 'n
 import { dirname, join } from 'node:path';
 import { spawnLogged } from './child.mjs';
 
-export const RENDERER_IMAGE_REPO = 'ghcr.io/phucnguyen113/screen-spec-renderer';
-export const CONTAINER_NAME = 'screen-spec-renderer';
+export const RENDERER_IMAGE_REPO = 'ghcr.io/phucnguyen113/canonspec-renderer';
+export const CONTAINER_NAME = 'canonspec-renderer';
 const DOCKER_INFO_TIMEOUT_MS = 10_000;
 // After a reboot the service can start before the Docker daemon answers: "not running" is tried
 // again this many times in all, this far apart, before HTML design is reported off.

@@ -61,13 +61,13 @@ export const POST_IMPORT_CHECKLIST: string[] = [
   '`FIGMA_TOKEN_ENCRYPTION_KEY` phải giống server cũ (bắt buộc).',
   '`NEXTAUTH_SECRET` nên giống server cũ (không thì mọi người bị đăng xuất).',
   'Domain đổi → cập nhật callback URL của GitHub OAuth App, `NEXTAUTH_URL`, `MCP_ALLOWED_HOSTS`, và build lại Figma plugin với `FIGMA_PLUGIN_SERVER_URL` mới.',
-  '`pnpm build` (nếu chưa) rồi `sudo systemctl start screen-spec`.',
+  '`pnpm build` (nếu chưa) rồi `sudo systemctl start canonspec`.',
 ];
 
 const NEWER_CODE_HINT = 'Run `git pull` on this server first, then retry.';
 
 const FORMAT_1_EXCLUDED =
-  'This backup is format 1 (made with pg_dump by an older Screen-spec). Update the old server\'s code, run "pnpm instance:export" there again, and restore the new file.';
+  'This backup is format 1 (made with pg_dump by an older Canonspec). Update the old server\'s code, run "pnpm instance:export" there again, and restore the new file.';
 
 async function readManifest(dir: string): Promise<Manifest> {
   let json: string;
@@ -181,7 +181,7 @@ class Run {
       const others = await withClient(this.url, otherConnectionCount);
       if (others > 0) {
         throw new BackupError(
-          `${others} other connection(s) to the target database. Stop the app (\`sudo systemctl stop screen-spec\`) and any other clients, then retry.`,
+          `${others} other connection(s) to the target database. Stop the app (\`sudo systemctl stop canonspec\`) and any other clients, then retry.`,
         );
       }
     });
@@ -347,7 +347,7 @@ export async function importInstance(o: ImportOptions): Promise<ImportResult> {
   const log = o.log ?? (() => undefined);
 
   const staged = await step('Import step 1 (create temp directory)', () =>
-    fs.mkdtemp(path.join(os.tmpdir(), 'screenspec-import-')),
+    fs.mkdtemp(path.join(os.tmpdir(), 'canonspec-import-')),
   );
   try {
     log('Import 1/12: reading the archive and verifying checksums');

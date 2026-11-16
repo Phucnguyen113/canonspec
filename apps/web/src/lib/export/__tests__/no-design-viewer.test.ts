@@ -10,7 +10,7 @@ import { renderExportHtml } from '../render-html';
 // buildBundle then hands the viewer `designs: []`; the viewer must still show the screen's
 // business logic and say plainly that there is no design, instead of mounting an empty stage.
 
-const VIEWER_IIFE_PATH = path.join(process.cwd(), 'node_modules', '@screen-spec', 'viewer', 'dist', 'viewer.iife.js');
+const VIEWER_IIFE_PATH = path.join(process.cwd(), 'node_modules', '@canonspec', 'viewer', 'dist', 'viewer.iife.js');
 
 const RULE_TEXT = 'Quarterly cut-off is the 25th';
 const NO_DESIGN_NOTE = 'This screen has no design yet.';

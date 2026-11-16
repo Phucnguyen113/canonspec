@@ -10,7 +10,7 @@ import { RENDER_QUEUE_MAX_WAITING } from './limits';
 
 type QueueState = { running: boolean; waiting: (() => void)[] };
 
-const KEY = Symbol.for('screen-spec.html-render-queue');
+const KEY = Symbol.for('canonspec.html-render-queue');
 const globals = globalThis as typeof globalThis & { [KEY]?: QueueState };
 const state: QueueState = (globals[KEY] ??= { running: false, waiting: [] });
 

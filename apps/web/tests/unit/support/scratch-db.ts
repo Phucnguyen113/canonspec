@@ -1,11 +1,11 @@
 // A throwaway database on the unit-test server for tests that drop and rebuild the public
-// schema, which must never happen to the shared `screenspec_unit_test` database.
+// schema, which must never happen to the shared `canonspec_unit_test` database.
 import { resetPublicSchema, withClient } from '../../../src/lib/instance-backup/db-checks';
 import { assertUnitTestDatabase } from './db';
 
-const SCRATCH_DB = 'screenspec_scratch_unit_test';
-export const SCRATCH_URL = `postgresql://screenspec:screenspec@localhost:5432/${SCRATCH_DB}?schema=public`;
-const ADMIN_URL = 'postgresql://screenspec:screenspec@localhost:5432/postgres';
+const SCRATCH_DB = 'canonspec_scratch_unit_test';
+export const SCRATCH_URL = `postgresql://canonspec:canonspec@localhost:5432/${SCRATCH_DB}?schema=public`;
+const ADMIN_URL = 'postgresql://canonspec:canonspec@localhost:5432/postgres';
 
 /** Drops the scratch database and, unless `drop`, creates it again empty. */
 export async function recreateScratchDb(drop = false): Promise<void> {

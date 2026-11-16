@@ -5,7 +5,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, statSyn
 import { tmpdir, homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { homePaths, screenSpecHome } from '../lib/paths.mjs';
+import { homePaths, canonspecHome } from '../lib/paths.mjs';
 import {
   readState,
   writeState,
@@ -198,9 +198,9 @@ test('the identity of a running process is the same every time', () => {
   for (let i = 0; i < 5; i++) assert.equal(processIdentity(process.pid), first);
 });
 
-test('SCREEN_SPEC_HOME overrides the home dir', () => {
-  assert.equal(screenSpecHome({ SCREEN_SPEC_HOME: '/x/y' }), '/x/y');
-  assert.equal(screenSpecHome({}), join(homedir(), '.screen-spec'));
+test('CANONSPEC_HOME overrides the home dir', () => {
+  assert.equal(canonspecHome({ CANONSPEC_HOME: '/x/y' }), '/x/y');
+  assert.equal(canonspecHome({}), join(homedir(), '.canonspec'));
   const p = homePaths('/h');
   assert.equal(p.pgData, '/h/pgdata');
   assert.equal(p.rendererStatusFile, '/h/renderer-status');

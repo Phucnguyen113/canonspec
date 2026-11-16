@@ -39,7 +39,7 @@ const withTableFile = (file: string) =>
 
 describe('manifest', () => {
   it('names the archive in UTC', () => {
-    expect(backupFileName(new Date('2026-10-08T06:05:09Z'))).toBe('screenspec-backup-20261008-060509.tar.gz');
+    expect(backupFileName(new Date('2026-10-08T06:05:09Z'))).toBe('canonspec-backup-20261008-060509.tar.gz');
   });
   it('parses a format 2 manifest', () => {
     expect(parseManifest(JSON.stringify(validV2))).toEqual(validV2);

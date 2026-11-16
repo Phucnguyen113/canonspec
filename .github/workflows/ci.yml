@@ -60,7 +60,7 @@ jobs:
   # Postgres, which makes them slower than the 10-minute budget of the job above.
   # Keeping them apart leaves that job fast and gives this one its own timeout.
   cli:
-    name: test (screen-spec CLI)
+    name: test (canonspec CLI)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 const LOOPBACK = '127.0.0.1';
 // The plugin's build-time origin; the download route rebases it onto NEXTAUTH_URL's origin.
-const PLUGIN_BUILD_ORIGIN = 'http://screen-spec-origin.invalid';
+const PLUGIN_BUILD_ORIGIN = 'http://canonspec-origin.invalid';
 
 // Strings only, and a variable that is unset (PATH or HOME) is left out rather than passed as
 // "undefined".
@@ -16,7 +16,7 @@ function strings(env) {
 /**
  * `{ next, realtime }` env for the children. Local mode (`team` null): signed in through the UI
  * token, NEXTAUTH_URL on the front port. Team mode (`team` a TeamConfig): GitHub sign-in on
- * https://<domain>; never SCREEN_SPEC_LOCAL or the UI token, and only Next gets the GitHub values.
+ * https://<domain>; never CANONSPEC_LOCAL or the UI token, and only Next gets the GitHub values.
  */
 export function appEnvironment({ paths, distDir, secrets, ports, databaseUrl, team = null }) {
   const shared = {
@@ -30,7 +30,7 @@ export function appEnvironment({ paths, distDir, secrets, ports, databaseUrl, te
     NEXTAUTH_URL: team ? `https://${team.domain}` : `http://${LOOPBACK}:${ports.front}`,
     NEXTAUTH_SECRET: secrets.nextauthSecret,
     FIGMA_TOKEN_ENCRYPTION_KEY: secrets.figmaKey,
-    ...(team ? {} : { SCREEN_SPEC_LOCAL: '1' }),
+    ...(team ? {} : { CANONSPEC_LOCAL: '1' }),
     UPLOADS_DIR: paths.uploads,
     RENDERER_WS_URL: `ws://${LOOPBACK}:${ports.renderer}`,
     RENDERER_STATUS_FILE: paths.rendererStatusFile,
@@ -46,7 +46,7 @@ export function appEnvironment({ paths, distDir, secrets, ports, databaseUrl, te
     PORT: ports.next,
     NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: secrets.actionsKey,
     // The viewer bundle the HTML export inlines; the standalone app has no node_modules copy of it.
-    SCREEN_SPEC_VIEWER_IIFE: join(distDir, 'viewer', 'viewer.iife.js'),
+    CANONSPEC_VIEWER_IIFE: join(distDir, 'viewer', 'viewer.iife.js'),
     ...(team
       ? {
           GITHUB_CLIENT_ID: team.githubClientId,
@@ -55,7 +55,7 @@ export function appEnvironment({ paths, distDir, secrets, ports, databaseUrl, te
         }
       : {
           // Next alone signs browsers in (/api/local-session); realtime never needs it.
-          SCREEN_SPEC_UI_TOKEN: secrets.uiToken,
+          CANONSPEC_UI_TOKEN: secrets.uiToken,
         }),
   };
   return { next: strings(next), realtime: strings(shared) };

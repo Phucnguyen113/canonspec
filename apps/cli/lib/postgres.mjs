@@ -5,10 +5,6 @@ import { join } from 'node:path';
 import EmbeddedPostgres from 'embedded-postgres';
 import pg from 'pg';
 import { DB_NAME, DB_USER, embeddedDatabaseUrl } from './db-url.mjs';
-// What every install used before each got its own password (server.json dbPassword). The server
-// listens on loopback, where any other OS user of the machine can reach it, so an install still
-// on this one is moved to its own password on start.
-const LEGACY_PASSWORD = 'screenspec';
 // The launcher's own clients never use TLS (loopback), whatever PGSSLMODE the shell had.
 const clientOptions = (port, password, database) => ({
   host: '127.0.0.1', port, user: DB_USER, password, database, ssl: false,
@@ -84,8 +80,7 @@ export async function stopOrphanedPostgres(paths) {
 
 const INVALID_PASSWORD = '28P01';
 
-// Connects to the maintenance database with `password`; an install still on the legacy password
-// is moved to `password` first.
+// Connects to the maintenance database with `password`.
 async function connectAdmin(port, password) {
   const client = new pg.Client(clientOptions(port, password, 'postgres'));
   try {
@@ -93,13 +88,6 @@ async function connectAdmin(port, password) {
     return client;
   } catch (err) {
     await client.end().catch(() => {});
-    if (err.code !== INVALID_PASSWORD || password === LEGACY_PASSWORD) throw err;
-  }
-  const legacy = new pg.Client(clientOptions(port, LEGACY_PASSWORD, 'postgres'));
-  try {
-    await legacy.connect();
-  } catch (err) {
-    await legacy.end().catch(() => {});
     if (err.code !== INVALID_PASSWORD) throw err;
     throw new Error(
       'The database in pgdata/ does not accept the password in server.json (dbPassword). That ' +
@@ -107,14 +95,6 @@ async function connectAdmin(port, password) {
         'open this database: restore the old server.json.',
     );
   }
-  try {
-    await legacy.query(`ALTER ROLE ${DB_USER} PASSWORD ${legacy.escapeLiteral(password)}`);
-  } finally {
-    await legacy.end();
-  }
-  const client2 = new pg.Client(clientOptions(port, password, 'postgres'));
-  await client2.connect();
-  return client2;
 }
 
 async function ensureDatabase(port, password) {

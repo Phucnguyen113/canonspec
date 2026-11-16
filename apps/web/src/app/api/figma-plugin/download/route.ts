@@ -2,7 +2,7 @@ import { zipSync } from 'fflate';
 import { getOptionalSession } from '@/lib/auth-guard';
 import { readPluginBundle, rebaseBundle } from '@/lib/figma-plugin-dist';
 
-const FOLDER = 'screen-spec';
+const FOLDER = 'canonspec';
 
 // The Figma plugin as a zip, for "Import plugin from manifest" in Figma desktop. Signed-in users
 // only, like every other file this app serves: the build carries this server's URL.

@@ -41,7 +41,7 @@
     "feature3": "Export offline HTML — nothing to install",
     "localTitle": "Open Screen-spec from your computer",
     "localBody": "This address does not sign you in on its own. Run the command below in a terminal, or ask your coding agent to open the Screen-spec UI: it opens a link that signs you in on this browser.",
-    "localCommandNote": "If your terminal does not find screen-spec, it is at ~/.screen-spec/runtime/node_modules/.bin/screen-spec."
+    "localCommandNote": "If your terminal does not find canonspec, it is at ~/.canonspec/runtime/node_modules/.bin/canonspec."
   },
   "ProjectsPage": {
     "title": "Projects",
@@ -1284,7 +1284,7 @@
       "errorRendererUnavailable": "The design renderer is unavailable. Try again later.",
       "errorRendererBusy": "The design renderer is busy. Try again in a moment.",
       "errorRendererDownloading": "The design renderer is still downloading (first run). Try again in a few minutes.",
-      "errorRendererFailed": "The design renderer could not be downloaded or started. Run \"screen-spec logs\" to see why; it retries on the next start.",
+      "errorRendererFailed": "The design renderer could not be downloaded or started. Run \"canonspec logs\" to see why; it retries on the next start.",
       "errorRendererDisabled": "HTML designs are turned off on this server: it has no isolated renderer (Docker). Ask the person who runs the server to install Docker.",
       "errorTooLarge": "The file is too large.",
       "errorGeneric": "Something went wrong. Try again."

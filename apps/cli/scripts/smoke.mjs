@@ -1,18 +1,18 @@
 #!/usr/bin/env node
 // Packed smoke test: installs the tarball the way a user would and drives the real thing.
-// Usage: node scripts/smoke.mjs <path-to-screen-spec-x.y.z.tgz> [--team]
+// Usage: node scripts/smoke.mjs <path-to-canonspec-x.y.z.tgz> [--team]
 // Needs no repo checkout. Exits 0 only when every step passed.
 //
 // Local mode (the default): the stdio bridge, a cold start, then backup, restore into a second
 // data home and start there. With the browser (the default) it waits for the Chromium download,
 // renders a tiny HTML design through preview_design_html, saves it (create_design_from_html) and
-// reads its PNG back through get_design_image; SCREEN_SPEC_SKIP_BROWSER=1 skips all of that. Either
+// reads its PNG back through get_design_image; CANONSPEC_SKIP_BROWSER=1 skips all of that. Either
 // way it signs in through /api/local-session and downloads the screen's HTML export (with the
 // design's PNG inlined when there is one).
 //
-// --team (Linux only): a team server as systemd would run it (`screen-spec __serve`), with Caddy
+// --team (Linux only): a team server as systemd would run it (`canonspec __serve`), with Caddy
 // in front on unprivileged ports and its internal CA (team.json `test`), reached over HTTPS as
-// spec.smoke.test. With SCREEN_SPEC_SMOKE_RENDERER_IMAGE set, the renderer is that Docker image
+// spec.smoke.test. With CANONSPEC_SMOKE_RENDERER_IMAGE set, the renderer is that Docker image
 // and one HTML design is rendered through it; without it the renderer must report `disabled`
 // (no usable Docker). The server and all its children are stopped and the scratch directory is
 // removed at the end, pass or fail.
@@ -37,20 +37,20 @@ if (teamMode && process.platform !== 'linux') {
   process.exit(2);
 }
 
-const root = mkdtempSync(join(tmpdir(), 'screen-spec-smoke-'));
+const root = mkdtempSync(join(tmpdir(), 'canonspec-smoke-'));
 const home = join(root, 'home');
 // Installed where the docs install it, so `init` runs as the machine-wide install: anywhere else
 // it would install itself again from npm (which the release being tested is not on yet).
 const runtime = join(home, 'runtime');
-const bin = join(runtime, 'node_modules', '.bin', 'screen-spec');
-const pkgDir = join(runtime, 'node_modules', 'screen-spec');
-// A HOME of its own with ~/.local/bin first on PATH: init links screen-spec and sspec there, never
+const bin = join(runtime, 'node_modules', '.bin', 'canonspec');
+const pkgDir = join(runtime, 'node_modules', 'canonspec');
+// A HOME of its own with ~/.local/bin first on PATH: init links canonspec and cspec there, never
 // on the PATH of the user running the smoke.
 const userHome = join(root, 'user');
 const userBin = join(userHome, '.local', 'bin');
 mkdirSync(userBin, { recursive: true });
-const env = { ...process.env, HOME: userHome, PATH: `${userBin}${delimiter}${process.env.PATH ?? ''}`, SCREEN_SPEC_HOME: home };
-const withBrowser = process.env.SCREEN_SPEC_SKIP_BROWSER !== '1';
+const env = { ...process.env, HOME: userHome, PATH: `${userBin}${delimiter}${process.env.PATH ?? ''}`, CANONSPEC_HOME: home };
+const withBrowser = process.env.CANONSPEC_SKIP_BROWSER !== '1';
 const MCP_TIMEOUT_MS = 120_000; // cold start: Postgres initdb ~5 s, Next ~2 s, slower on CI runners
 const RENDERER_TIMEOUT_MS = 600_000; // the Chromium download (~100 MB), or the renderer image pull
 const TINY_HTML =
@@ -90,7 +90,7 @@ function install() {
   pass('1 npm install --prefix');
 }
 
-// Spawns `screen-spec mcp`, sends each request (one JSON line), and resolves to a map id -> response.
+// Spawns `canonspec mcp`, sends each request (one JSON line), and resolves to a map id -> response.
 function mcpSession(messages) {
   return new Promise((resolvePromise, reject) => {
     const child = spawn(bin, ['mcp'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -212,7 +212,7 @@ async function designImageStep(screenId, tool) {
   return designId;
 }
 
-// Signs in as a browser would (`screen-spec ui`'s token link; the token is never printed) and
+// Signs in as a browser would (`canonspec ui`'s token link; the token is never printed) and
 // downloads the screen's self-contained HTML export. With a design, its PNG must be inlined.
 async function exportStep(projectId, screenId, withDesign) {
   const { port, uiToken } = JSON.parse(readFileSync(join(home, 'server.json'), 'utf8'));
@@ -242,18 +242,18 @@ function onlyFile(dir, what) {
 async function localSmoke() {
   const home2 = join(root, 'home2');
   // The second home never needs Chromium: it only has to start and list the restored project.
-  const env2 = { ...env, SCREEN_SPEC_HOME: home2, SCREEN_SPEC_SKIP_BROWSER: '1' };
+  const env2 = { ...env, CANONSPEC_HOME: home2, CANONSPEC_SKIP_BROWSER: '1' };
   try {
     install();
 
     const initOut = JSON.parse(run(['init', '--json'], 'init --json'));
     expect(initOut && typeof initOut === 'object', 'init --json did not print an object');
     expect(initOut.commands?.dir === userBin, `init linked its commands into ${initOut.commands?.dir}, not ${userBin}`);
-    for (const name of ['screen-spec', 'sspec']) {
+    for (const name of ['canonspec', 'cspec']) {
       const to = readlinkSync(join(userBin, name));
       expect(to === bin, `${name} links to ${to}, not ${bin}`);
     }
-    pass('2 init --json (screen-spec and sspec linked into ~/.local/bin)');
+    pass('2 init --json (canonspec and cspec linked into ~/.local/bin)');
 
     const first = await mcpSession([
       ...init,
@@ -276,7 +276,7 @@ async function localSmoke() {
       pass('3c create_design_from_html; get_design_image reads its PNG from the data home');
     } else {
       screenId = await createSmokeScreen(projectId, bridgeTool);
-      console.log('SKIP 3b render, 3c design image (SCREEN_SPEC_SKIP_BROWSER=1)');
+      console.log('SKIP 3b render, 3c design image (CANONSPEC_SKIP_BROWSER=1)');
     }
 
     await exportStep(projectId, screenId, withBrowser);
@@ -320,7 +320,7 @@ const HTTP_PORT = 18080;
 const HTTPS_PORT = 18443;
 const TEAM_START_TIMEOUT_MS = 300_000; // first start: initdb, migrations, Next, the Caddy download
 const SERVE_STOP_TIMEOUT_MS = 90_000;
-const RENDERER_CONTAINER = 'screen-spec-renderer';
+const RENDERER_CONTAINER = 'canonspec-renderer';
 
 // One request through Caddy as a browser on https://spec.smoke.test would make it. Caddy's
 // internal CA is not trusted here (skip_install_trust), hence rejectUnauthorized: false.
@@ -383,7 +383,7 @@ function teamLogs() {
 }
 
 async function teamSmoke() {
-  const image = process.env.SCREEN_SPEC_SMOKE_RENDERER_IMAGE || null;
+  const image = process.env.CANONSPEC_SMOKE_RENDERER_IMAGE || null;
   const serveLog = join(root, 'serve.log');
   let serve = null;
   let serveExit = null;
@@ -433,7 +433,7 @@ async function teamSmoke() {
     let health;
     for (;;) {
       expect(!serveExited(), `__serve exited (${serveExit})\n${logs()}`);
-      health = await viaCaddy({ path: '/__screen-spec/health' }).catch((err) => ({ status: 0, body: err.message }));
+      health = await viaCaddy({ path: '/__canonspec/health' }).catch((err) => ({ status: 0, body: err.message }));
       if (health.status === 200) break;
       expect(Date.now() < deadline, `no HTTPS health through Caddy: ${health.status} ${health.body}\n${logs()}`);
       await sleep(1000);
@@ -474,7 +474,7 @@ async function teamSmoke() {
       const until = Date.now() + 60_000;
       while ((renderer = status().renderer) !== 'disabled' && Date.now() < until) await sleep(1000);
       expect(renderer === 'disabled', `without a renderer image and Docker the renderer must be disabled, is ${renderer}\n${rendererLog()}`);
-      pass('7 renderer disabled (SCREEN_SPEC_SMOKE_RENDERER_IMAGE unset, no Docker)');
+      pass('7 renderer disabled (CANONSPEC_SMOKE_RENDERER_IMAGE unset, no Docker)');
     }
 
     const backupDir = join(root, 'backup');

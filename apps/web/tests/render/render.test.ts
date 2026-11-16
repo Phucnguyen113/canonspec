@@ -253,7 +253,7 @@ describe('renderHtmlSections: fail-closed', () => {
   });
 
   it('goes on without an allowlisted resource that cannot be fetched, with a warning', async () => {
-    const host = 'no-such-host.screen-spec.invalid';
+    const host = 'no-such-host.canonspec.invalid';
     const warnings: string[] = [];
     const html = `<section data-design="A"><img src="https://${host}/logo.png" alt="" width="10" height="10"><p>x</p></section>`;
     const [section] = await renderHtmlSections(html, [{ index: 0, label: 'A', width: 800 }], {

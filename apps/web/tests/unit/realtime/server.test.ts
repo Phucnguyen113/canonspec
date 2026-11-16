@@ -11,9 +11,9 @@ import { UNIT_TEST_DATABASE_URL } from '../support/db';
 import { resetUnitTestDb } from '../support/reset-db';
 import { createTestProject, createTestScreen, createTestUser, revokeProject } from '../support/fixtures';
 
-const NEXTAUTH_URL = 'http://localhost:3000/screen-spec/api/auth';
+const NEXTAUTH_URL = 'http://localhost:3000/canonspec/api/auth';
 const ORIGIN = 'http://localhost:3000';
-const BASE_PATH = '/screen-spec';
+const BASE_PATH = '/canonspec';
 const COOKIE = sessionCookieName(NEXTAUTH_URL, BASE_PATH);
 
 type Client = {

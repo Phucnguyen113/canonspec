@@ -21,7 +21,7 @@ function fixture({ renderer = '1.62.1', image = '1.62.1', cli = '1.62.1', web = 
     join(root, 'apps/renderer/Dockerfile'),
     dockerfile ?? `# Must match playwright-core exactly.\nFROM mcr.microsoft.com/playwright:v${image}-noble\nWORKDIR /app\n`,
   );
-  write(join(root, 'apps/cli/package.json'), JSON.stringify({ name: 'screen-spec', version: '0.1.0', dependencies: { 'playwright-core': cli } }));
+  write(join(root, 'apps/cli/package.json'), JSON.stringify({ name: 'canonspec', version: '0.1.0', dependencies: { 'playwright-core': cli } }));
   write(
     join(root, 'apps/web/package.json'),
     JSON.stringify({ name: 'web', dependencies: { 'playwright-core': web }, devDependencies: { '@playwright/test': '^1.62.1' } }),
@@ -68,7 +68,7 @@ test('fails when the Dockerfile has no Playwright base image', () => {
 
 test('fails when a package has no playwright-core', () => {
   const root = fixture();
-  write(join(root, 'apps/cli/package.json'), JSON.stringify({ name: 'screen-spec', dependencies: {} }));
+  write(join(root, 'apps/cli/package.json'), JSON.stringify({ name: 'canonspec', dependencies: {} }));
   const r = check(root);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /apps\/cli\/package\.json/);

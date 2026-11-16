@@ -1,4 +1,4 @@
-// Questions on the terminal for `screen-spec serve`. Each question opens and closes its own
+// Questions on the terminal for `canonspec serve`. Each question opens and closes its own
 // readline interface, so nothing keeps stdin open after the last one. Ctrl+C stops the command.
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';

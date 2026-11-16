@@ -1,7 +1,7 @@
-// Builds everything the screen-spec package runs into apps/cli/dist/, so users never build:
+// Builds everything the canonspec package runs into apps/cli/dist/, so users never build:
 //   app/               Next standalone server of apps/web (+ .next/static, public/), externals.json
 //   realtime.mjs       apps/web/realtime/server.ts bundled
-//   backup.mjs         apps/web instance backup library bundled (screen-spec backup / restore)
+//   backup.mjs         apps/web instance backup library bundled (canonspec backup / restore)
 //   migrations/        apps/web/prisma/migrations
 //   renderer/          apps/renderer server.mjs + flags.mjs
 //   figma-plugin/      plugin dist built for the placeholder origin the local server rewrites
@@ -31,7 +31,7 @@ const DIST = join(CLI, 'dist');
 const APP = join(DIST, 'app');
 const APP_WEB = join(APP, 'apps/web');
 
-const PLUGIN_BUILD_ORIGIN = 'http://screen-spec-origin.invalid';
+const PLUGIN_BUILD_ORIGIN = 'http://canonspec-origin.invalid';
 // Native packages the launcher links to the copies npm installed beside the CLI.
 const EXTERNAL_PACKAGES = ['sharp', 'playwright-core'];
 // Traced packages removed from app/node_modules/.pnpm: the externals above, their platform
@@ -53,7 +53,7 @@ function buildWeb() {
   // so apps/web/.env cannot leak a base path or realtime URL into the package.
   run('pnpm', ['exec', 'next', 'build'], {
     cwd: WEB,
-    env: { SCREEN_SPEC_STANDALONE: '1', NEXT_PUBLIC_REALTIME_URL: 'same-origin', NEXT_PUBLIC_BASE_PATH: '' },
+    env: { CANONSPEC_STANDALONE: '1', NEXT_PUBLIC_REALTIME_URL: 'same-origin', NEXT_PUBLIC_BASE_PATH: '' },
   });
 }
 
@@ -123,7 +123,7 @@ function writeThirdPartyNotices(bundledInputs) {
 
 // The HTML export inlines the viewer's IIFE build. The standalone app has no node_modules copy of
 // it (and npm pack would drop a symlink to one), so it ships as a plain file the launcher names in
-// SCREEN_SPEC_VIEWER_IIFE (lib/app-env.mjs). buildWeb built it. Returns the npm inputs bundled
+// CANONSPEC_VIEWER_IIFE (lib/app-env.mjs). buildWeb built it. Returns the npm inputs bundled
 // into it, for the notices: Vite writes no metafile, so esbuild resolves the same entry once more
 // without writing anything, only to list them.
 async function copyViewer() {
