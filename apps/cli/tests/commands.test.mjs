@@ -44,11 +44,11 @@ const asNode = (version) =>
     { env, encoding: 'utf8' },
   );
 
-test('refuses Node older than 22.12 with the supported-platforms message', () => {
+test('refuses Node older than 22.12 and names the running version', () => {
   for (const version of ['22.11.0', '21.7.3', '20.18.0']) {
     const r = asNode(version);
     assert.equal(r.status, 1, version);
-    assert.equal(r.stderr, 'canonspec supports macOS and Linux with Node 22.12 or newer.\n', version);
+    assert.ok(r.stderr.startsWith(`canonspec needs Node 22.12 or newer, but it was started with Node ${version} (`), `${version}: ${r.stderr}`);
   }
 });
 
