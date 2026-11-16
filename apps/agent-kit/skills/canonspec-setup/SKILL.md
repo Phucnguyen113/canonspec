@@ -124,6 +124,8 @@ All ids present → tell the developer setup is done: grounding, the drift gate 
 
 ## Team setup
 
+On Windows, `windows.md` (in this skill's directory) covers Node, the key variable and the restart.
+
 ### Bootstrap order
 
 The `spec-tool` MCP server is not connected until the config exists **and** the harness was restarted with the environment variable set. So spec-driver's `listProjects` (`list_projects`) cannot help pick projects on a first setup; it is the check at the end:
@@ -143,7 +145,7 @@ No server yet → go back to the first question.
 
 ### 2. API key and env var name
 
-Tell the developer: sign in to the web app, open **Settings → API Keys**, create a key, and copy it. They will set it as an environment variable in step 7; do not ask them for it.
+Tell the developer: sign in to the web app, open **Settings → API Keys**, create a key, and copy it. They will set it as an environment variable in step 7 (on Windows: `windows.md`, Team key); do not ask them for it.
 
 Env var name: `SPEC_TOOL_KEY` by default. Use a different name (`--key-env`) only when they work with several Canonspec servers and want a key per server. It must be an environment variable name (`^[A-Z_][A-Z0-9_]*$`), never the key itself.
 

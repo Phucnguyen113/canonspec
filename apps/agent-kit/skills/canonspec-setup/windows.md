@@ -4,14 +4,14 @@ Read this alongside each step of SKILL.md when `node -p process.platform` prints
 
 ## 1. Which shell
 
-Claude Code runs commands in Git Bash; Codex runs them in PowerShell. Give every command for the shell you are in, and for the developer's own terminal use PowerShell.
+Claude Code runs commands in Git Bash; Codex runs them in PowerShell. Every command below is given for both, labelled. For the developer's own terminal use PowerShell.
 
-| | Git Bash | PowerShell |
-|---|---|---|
-| Home | `$HOME` | `$env:USERPROFILE` |
-| Run a quoted program | `"<node>" ...` | `& "<node>" ...` |
+`<home>` is the home directory with `/` separators (`C:/Users/Ada`):
 
-Below, `<home>` is that home directory with `/` separators (`C:/Users/Ada`). `<node>` is the Node you run (see step 2), `<npmCli>` its `npm-cli.js`.
+- Git Bash: `cygpath -m "$HOME"`
+- PowerShell: `($env:USERPROFILE -replace '\\','/')`
+
+`<this skill's directory>` is likewise written with `/` separators.
 
 ## 2. Node
 
@@ -23,9 +23,9 @@ node --version
 |---|---|
 | Missing (command not found) | Ask: "Canonspec needs Node 22.12 or newer and this machine has none. Install one for your user only? No administrator rights needed." Yes → run the script below |
 | Below 22.12 | Show the version and the path (`where.exe node`). Tell them to upgrade that Node: the installer from nodejs.org (current LTS), or `nvm install 22` then `nvm use 22` when `nvm` exists. Then restart the harness (step 7). **Do not install a second Node**: the machine PATH would still win over a per-user one |
-| 22.12 or newer | Use it. `<node>` is `node`, `<npmCli>` is not needed: use `npm` |
+| 22.12 or newer | Use it. Node is `node`; npm is `npm.cmd` in PowerShell (never bare `npm`: PowerShell resolves it to `npm.ps1`, which the default execution policy blocks) and `npm` in Git Bash |
 
-Install:
+Install (PowerShell and Git Bash alike):
 
 ```
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<this skill's directory>/scripts/install-node.ps1"
@@ -33,25 +33,50 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<this skill's directory
 
 It prints one JSON line: `{ node, nodePosix, npmCli, version, installed, pathAdded }`. It installs only Node 22.x (22.12 or newer) into `%LOCALAPPDATA%\Programs\nodejs` and adds that folder and `%APPDATA%\npm` to the user Path. Exit 1 with a message → show it and stop. If the folder holds a Node it did not install, it says so and leaves it alone: tell the developer to delete that folder, then run it again.
 
-The current session's PATH is stale after this. For the rest of this session use the printed paths: `<node>` is `node` (PowerShell: `& "<node>"`; Git Bash: `"<nodePosix>"`) and npm is `"<node>" "<npmCli>"`. A new terminal or harness session finds `node` on its own.
+The current session's PATH is stale after this. For the rest of this session run:
+
+| | Node | npm |
+|---|---|---|
+| PowerShell | `& "<node>"` | `& "<node>" "<npmCli>"` |
+| Git Bash | `"<nodePosix>"` | `"<nodePosix>" "<npmCli>"` |
+
+A new terminal or harness session finds `node` on its own. Node already on PATH (no install run): use `node` for the Node forms below, and `npm.cmd` (PowerShell) or `npm` (Git Bash) for npm. The commands below are written for the after-install case.
 
 ## 3. Install the command
 
-Same as SKILL.md step 1, with npm run through Node and the home variable of the shell (long timeout, as there):
+Same as SKILL.md step 1 (long timeout, as there).
+
+PowerShell:
 
 ```
-"<node>" "<npmCli>" install --prefix "%USERPROFILE%\.canonspec\runtime" canonspec@latest
+& "<node>" "<npmCli>" install --prefix "$env:USERPROFILE/.canonspec/runtime" canonspec@latest
 ```
 
-Write `%USERPROFILE%` as `$HOME` in Git Bash and `$env:USERPROFILE` in PowerShell. When Node was already on PATH, `npm install --prefix ...` works the same way.
+Git Bash:
+
+```
+"<nodePosix>" "<npmCli>" install --prefix "$HOME/.canonspec/runtime" canonspec@latest
+```
+
+Node already on PATH: `npm.cmd install --prefix "$env:USERPROFILE/.canonspec/runtime" canonspec@latest` (PowerShell), `npm install --prefix "$HOME/.canonspec/runtime" canonspec@latest` (Git Bash).
 
 ## 4. Run the command
 
 There is no `.bin/canonspec` to run. Wherever SKILL.md runs `~/.canonspec/runtime/node_modules/.bin/canonspec <args>`, run:
 
+PowerShell:
+
 ```
-"<node>" "<home>/.canonspec/runtime/node_modules/canonspec/bin/canonspec.mjs" <args>
+& "<node>" "<home>/.canonspec/runtime/node_modules/canonspec/bin/canonspec.mjs" <args>
 ```
+
+Git Bash:
+
+```
+"<nodePosix>" "<home>/.canonspec/runtime/node_modules/canonspec/bin/canonspec.mjs" <args>
+```
+
+(Node on PATH: `node` in place of the quoted Node, no `&`.)
 
 `canonspec version` printing a message that starts with "canonspec needs Node 22.12 or newer" is covered in step 2 (show it, stop). One that says "canonspec runs on Windows x64 only" is step 8.
 
@@ -59,13 +84,21 @@ There is no `.bin/canonspec` to run. Wherever SKILL.md runs `~/.canonspec/runtim
 
 ## 5. Config
 
-Pass the same script path, with `/` separators, as `--cli`:
+From the repository root. `--cli` is the same script path, with `/` separators.
+
+PowerShell:
 
 ```
-node "<this skill's directory>/scripts/config.mjs" init-local --cli "<home>/.canonspec/runtime/node_modules/canonspec/bin/canonspec.mjs" --project <id> --harness <claude,codex,opencode>
+& "<node>" "<this skill's directory>/scripts/config.mjs" init-local --cli "<home>/.canonspec/runtime/node_modules/canonspec/bin/canonspec.mjs" --project <id> --harness <claude,codex,opencode>
 ```
 
-(Use `"<node>"` for `node` while PATH is stale.) The MCP entries become `node "<script>" mcp`: `node` is found on PATH when the harness starts, so a later Node switch does not break them.
+Git Bash:
+
+```
+"<nodePosix>" "<this skill's directory>/scripts/config.mjs" init-local --cli "<home>/.canonspec/runtime/node_modules/canonspec/bin/canonspec.mjs" --project <id> --harness <claude,codex,opencode>
+```
+
+(Node on PATH: `node ...`.) The MCP entries become `node "<script>" mcp`: `node` is found on PATH when the harness starts, so a later Node switch does not break them. The team `init` is run the same way.
 
 ## 6. Team key
 
