@@ -106,8 +106,9 @@ Trên Windows, skill:
      nodejs.org, kiểm tra checksum với `SHASUMS256.txt`, giải nén vào `%LOCALAPPDATA%\Programs\nodejs`. Không cần
      admin, không UAC. Việc tải chạy bằng PowerShell (máy chưa có Node).
    - **Có Node nhưng dưới 22.12** → không tự cài. Báo phiên bản đang có, đường dẫn của nó, và yêu cầu 22.12 trở
-     lên; nếu nhận ra trình quản lý phiên bản (nvm-windows, fnm, Volta) thì gợi ý lệnh của nó. Người dùng muốn
-     agent cài hộ thì làm như trường hợp không có Node.
+     lên; nếu nhận ra trình quản lý phiên bản (nvm-windows, fnm, Volta) thì gợi ý lệnh của nó. Không cài thêm Node:
+     PATH cấp máy (Node MSI) luôn đứng trước PATH cấp user, nên bản cài thêm không bao giờ là `node` (sửa khi viết plan,
+     người dùng đồng ý 2026-11-16).
 2. Đảm bảo PATH (chỉ khi agent vừa cài): thêm `%LOCALAPPDATA%\Programs\nodejs` (có `node.exe`, `npm.cmd`,
    `npx.cmd`) và `%APPDATA%\npm` vào PATH **cấp user** bằng `[Environment]::SetEnvironmentVariable('Path', …,
    'User')` trong PowerShell, nối vào chứ không ghi đè, nói trước cho người dùng. Không dùng `setx` (cắt PATH
@@ -214,7 +215,7 @@ như các máy khác. Unit test của `apps/cli` chạy được trên Windows �
 
 - Đặt PATH bằng API của PowerShell ở cấp user, không dùng `setx`, không sửa PATH cấp máy.
 - MCP config trên Windows dùng `node` trên PATH + đường dẫn tuyệt đối tới script; macOS/Linux không đổi.
-- Node có sẵn nhưng quá cũ: không tự cài, báo và đề nghị cài hộ (người dùng quyết).
+- Node có sẵn nhưng quá cũ: chỉ báo lỗi kèm cách nâng cấp, không cài thêm (xem §7.1).
 - Shim `.cmd` đặt ở `%APPDATA%\npm` (đã có trên PATH sau §7.1, hoặc do bộ cài Node chính thức thêm sẵn); shim
   chạy `node` trên PATH như MCP config. Không có thư mục phù hợp thì in gợi ý như `lib/shortcuts.mjs` hiện làm.
 - Thử trên máy Windows trước khi publish: build tarball, cài bằng `CANONSPEC_INSTALL_SPEC` (biến test đã có), kit
