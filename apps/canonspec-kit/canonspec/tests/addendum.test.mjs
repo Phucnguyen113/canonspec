@@ -1,0 +1,107 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import {
+  HEADER,
+  TARGET_SKILLS,
+  loadAddendum,
+  normalizeForkBlock,
+  renderAddendumParts,
+} from '../lib/addendum.mjs';
+
+const addendumDir = fileURLToPath(new URL('../../addendum/', import.meta.url));
+const fixture = (name) =>
+  readFileSync(new URL(`fixtures/fork-blocks-0914ea7/${name}.md`, import.meta.url), 'utf8');
+
+test('TARGET_SKILLS lists the 8 skills in order', () => {
+  assert.deepEqual(TARGET_SKILLS, [
+    'brainstorming',
+    'writing-plans',
+    'executing-plans',
+    'subagent-driven-development',
+    'systematic-debugging',
+    'requesting-code-review',
+    'finishing-a-development-branch',
+    'verification-before-completion',
+  ]);
+});
+
+test('addendum equals the fork blocks after the allowed edits', () => {
+  const addendum = loadAddendum(addendumDir);
+  assert.equal(addendum.routing, normalizeForkBlock(fixture('using-superpowers'), 'using-superpowers'));
+  assert.deepEqual(
+    addendum.sections.map((s) => s.skill),
+    TARGET_SKILLS,
+  );
+  for (const { skill, text } of addendum.sections) {
+    assert.equal(text, normalizeForkBlock(fixture(skill), skill), skill);
+  }
+});
+
+test('normalizeForkBlock applies the allowed edits', () => {
+  assert.equal(
+    normalizeForkBlock('\nIn a repository with .canonspec.json:\n- run superpowers:spec-audit and superpowers:canonspec-setup.\n'),
+    '- run canonspec-kit:spec-audit and canonspec-kit:canonspec-setup.',
+  );
+  assert.equal(
+    normalizeForkBlock('- it is a stop besides the four above.', 'subagent-driven-development'),
+    '- it is a stop besides the four stops subagent-driven-development lists.',
+  );
+});
+
+test('no superpowers:spec- or superpowers:canonspec- references remain', () => {
+  const addendum = loadAddendum(addendumDir);
+  const all = [addendum.routing, ...addendum.sections.map((s) => s.text)];
+  for (const text of all) {
+    assert.doesNotMatch(text, /superpowers:(spec-|canonspec-)/);
+    assert.doesNotMatch(text, /In a repository with \.canonspec\.json:/);
+    assert.doesNotMatch(text, /the four above/);
+  }
+  assert.doesNotMatch(addendum.routing, /^## Canonspec/m);
+  assert.doesNotMatch(addendum.routing, /ignore this block entirely/);
+});
+
+test('renderAddendumParts keeps every part under 9500 and every section whole', () => {
+  const addendum = loadAddendum(addendumDir);
+  const parts = renderAddendumParts(addendum);
+  const n = parts.length;
+  assert.ok(n >= 1);
+  parts.forEach((part, i) => {
+    assert.ok(part.length <= 9500, `part ${i + 1} is ${part.length} chars`);
+    assert.ok(part.startsWith(`<canonspec-addendum part="${i + 1}/${n}">\n`), `part ${i + 1} opens`);
+    assert.ok(part.endsWith('\n</canonspec-addendum>'), `part ${i + 1} closes`);
+  });
+  const body1 = parts[0].slice(parts[0].indexOf('\n') + 1);
+  assert.ok(body1.startsWith(`${HEADER}\n\n${addendum.routing}`), 'part 1 starts with HEADER then routing');
+
+  const joined = parts.join('\n');
+  let last = -1;
+  for (const { skill, text } of addendum.sections) {
+    const wrapped = `<when-using skill="superpowers:${skill}">\n${text}\n</when-using>`;
+    const at = joined.indexOf(wrapped);
+    assert.ok(at >= 0, `${skill} appears whole`);
+    assert.ok(at > last, `${skill} follows TARGET_SKILLS order`);
+    assert.equal(parts.filter((p) => p.includes(wrapped)).length, 1, `${skill} is in exactly one part`);
+    last = at;
+  }
+});
+
+test('renderAddendumParts splits into more parts under a smaller budget', () => {
+  const addendum = loadAddendum(addendumDir);
+  const parts = renderAddendumParts(addendum, { maxChars: 4000 });
+  assert.ok(parts.length > 1);
+  for (const part of parts) assert.ok(part.length <= 4000);
+});
+
+test('renderAddendumParts throws on an oversize section', () => {
+  const addendum = {
+    routing: 'route',
+    sections: [
+      { skill: 'brainstorming', text: 'short' },
+      { skill: 'writing-plans', text: 'x'.repeat(600) },
+    ],
+  };
+  assert.throws(() => renderAddendumParts(addendum, { maxChars: 500 }), /writing-plans/);
+});

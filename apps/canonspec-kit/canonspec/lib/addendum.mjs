@@ -1,0 +1,121 @@
+// The Canonspec addendum: the fork's nine skill blocks, kept as files under
+// addendum/ and injected at session start next to an untouched superpowers.
+// The text must equal the fork blocks (commit 0914ea7) except for EDITS below;
+// canonspec/tests/addendum.test.mjs enforces it.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+export const TARGET_SKILLS = [
+  'brainstorming',
+  'writing-plans',
+  'executing-plans',
+  'subagent-driven-development',
+  'systematic-debugging',
+  'requesting-code-review',
+  'finishing-a-development-branch',
+  'verification-before-completion',
+];
+
+export const HEADER =
+  'This repository has .canonspec.json. The Canonspec plugin (canonspec-kit), which the user installed, extends some superpowers skills here. When you use one of the skills named below, its section is part of that skill: follow it as if it were written inside it.';
+
+// The only edits allowed between a fork block and its addendum text.
+// Lines dropped whole: HEADER (or the add-on itself) states them.
+const DROPPED_LINES = {
+  '*': ['In a repository with .canonspec.json:'],
+  'using-superpowers': [
+    '## Canonspec',
+    'If the repository has no .canonspec.json, ignore this block entirely and do not mention Canonspec.',
+  ],
+};
+
+// Positional phrases that no longer read right outside their skill file.
+const PHRASES = {
+  'using-superpowers': [
+    // Its antecedent was the dropped "If the repository has no .canonspec.json" line.
+    ['If it has one, specs live in Canonspec:', 'Specs live in Canonspec:'],
+  ],
+  'writing-plans': [['Self-review adds two checks', "writing-plans' self-review adds two checks"]],
+  'executing-plans': [
+    ['a stop besides the four above', 'a stop besides the four stops executing-plans lists'],
+  ],
+  'subagent-driven-development': [
+    [
+      'it is a stop besides the four above',
+      'it is a stop besides the four stops subagent-driven-development lists',
+    ],
+  ],
+};
+
+const SKILL_REF = /superpowers:(spec-[a-z-]+|canonspec-[a-z-]+)/g;
+
+/** Apply the allowed edits to a raw fork block (text between the canonspec markers). */
+export function normalizeForkBlock(text, skill) {
+  const dropped = new Set([...DROPPED_LINES['*'], ...(DROPPED_LINES[skill] ?? [])]);
+  let out = text
+    .split('\n')
+    .filter((line) => !dropped.has(line))
+    .join('\n')
+    .replace(SKILL_REF, 'canonspec-kit:$1');
+  for (const [from, to] of PHRASES[skill] ?? []) out = out.replaceAll(from, to);
+  return out.trim();
+}
+
+const readPart = (dir, name) => readFileSync(join(dir, `${name}.md`), 'utf8').trimEnd();
+
+export function loadAddendum(dir) {
+  return {
+    routing: readPart(dir, 'routing'),
+    sections: TARGET_SKILLS.map((skill) => ({ skill, text: readPart(dir, skill) })),
+  };
+}
+
+const wrapSection = ({ skill, text }) =>
+  `<when-using skill="superpowers:${skill}">\n${text}\n</when-using>`;
+
+const wrapPart = (body, i, n) =>
+  `<canonspec-addendum part="${i}/${n}">\n${body}\n</canonspec-addendum>`;
+
+const SEP = '\n\n';
+
+function pack(addendum, maxChars, digits) {
+  const label = '9'.repeat(digits);
+  const overhead = wrapPart('', label, label).length;
+  const fits = (pieces) => pieces.join(SEP).length + overhead <= maxChars;
+
+  const first = [HEADER, addendum.routing];
+  if (!fits(first)) {
+    throw new Error(
+      `canonspec addendum: the header and routing block are over the ${maxChars}-char part budget`,
+    );
+  }
+  const parts = [first];
+  for (const section of addendum.sections) {
+    const wrapped = wrapSection(section);
+    if (!fits([wrapped])) {
+      throw new Error(
+        `canonspec addendum: the section for ${section.skill} is ${wrapped.length} chars, over the ${maxChars}-char part budget`,
+      );
+    }
+    const current = parts[parts.length - 1];
+    if (fits([...current, wrapped])) current.push(wrapped);
+    else parts.push([wrapped]);
+  }
+  return parts;
+}
+
+/**
+ * Render the addendum as additionalContext strings, each at most maxChars.
+ * Part 1 opens with HEADER and the routing block; sections follow in
+ * TARGET_SKILLS order and are never split across parts.
+ */
+export function renderAddendumParts(addendum, { maxChars = 9500 } = {}) {
+  let digits = 1;
+  let parts = pack(addendum, maxChars, digits);
+  while (String(parts.length).length > digits) {
+    digits = String(parts.length).length;
+    parts = pack(addendum, maxChars, digits);
+  }
+  const n = parts.length;
+  return parts.map((pieces, i) => wrapPart(pieces.join(SEP), i + 1, n));
+}
