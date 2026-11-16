@@ -8,16 +8,17 @@
 //   node canonspec/evals/benchmark/run.mjs judge [--suites …] [--jobs 4] [--label main]
 //   node canonspec/evals/benchmark/run.mjs rows [--suites …] [--label main]
 //   node canonspec/evals/benchmark/run.mjs report [--suites …] [--only …] [--label main]
+//   node canonspec/evals/benchmark/run.mjs import-arm --from main --to cp3 --arms fork [--suites …]
 //
 // --label names a batch series (default "main"): its own results, verdicts, runs/ and RESULTS file, so
 // a smoke batch (--label cp1-smoke) never mixes with the real one. --only takes scenario tags (the
 // name before the first "-": 1, 7b, L1, T1b, S1, R1, F1) for every suite, the plan and the report.
 //
-// plan, rows and report make no model call. run and judge do: ask the user first.
+// plan, rows, report and import-arm make no model call. run and judge do: ask the user first.
 // Suites: core (evals/scenarios 1–16 and 7b, plus benchmark/scenarios L1–L3 and C1, run here) and the
 // four experiments (run by their own harness with --plugin-arms; their rows come from `rows --benchmark`).
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -386,6 +387,59 @@ function report(suites, expected, label) {
   console.log(`wrote ${RESULTS_MD(label)}`);
 }
 
+// ---- import-arm ------------------------------------------------------------------------------------
+
+// The results and verdicts files of one suite for a label: core's beside this script, each
+// experiment's results-benchmark / verdicts-benchmark in its own directory.
+export function suiteFiles(suite, label, { coreDir = here, expRoot = expDir } = {}) {
+  if (suite === 'core') return { results: benchmarkFile(coreDir, 'results', label), verdicts: benchmarkFile(coreDir, 'verdicts', label) };
+  const dir = join(expRoot, suite);
+  return { results: benchmarkFile(dir, 'results-benchmark', label), verdicts: benchmarkFile(dir, 'verdicts-benchmark', label) };
+}
+
+// Re-measure the arms that changed under a new label and reuse an unchanged arm: copies that arm's
+// result rows and their verdicts from label `from` to label `to` in every suite, with `label` rewritten
+// and everything else kept (dir still points at the archived runs of `from`; kitCommit and armHash
+// stay as built). Only when the arm is the same build everywhere: its rows in `from` carry one
+// armHash, that hash equals currentHashes[arm] (the arm as buildArms builds it now), and any rows of
+// the arm already in `to` carry it too. Otherwise nothing is written. C2 rows are left out (another
+// superpowers). A key `to` already has is skipped, so a second import adds nothing.
+// Returns { errors, copied: { [suite]: { results, verdicts } } | null }.
+export function importArm({ from, to, arms, suites = Object.keys(SUITES), currentHashes = {}, files = suiteFiles }) {
+  const errors = [];
+  if (from === to) errors.push('--from and --to are the same label');
+  const isC2 = (r) => String(r.sc).startsWith('C2:');
+  const data = suites.map((suite) => {
+    const src = files(suite, from);
+    const dst = files(suite, to);
+    return { suite, dst, results: lines(src.results), verdicts: lines(src.verdicts), targetResults: lines(dst.results), targetVerdicts: lines(dst.verdicts) };
+  });
+  for (const arm of arms) {
+    const hashes = [...new Set(data.flatMap((d) => d.results.filter((r) => r.arm === arm && !isC2(r)).map((r) => r.armHash ?? null)))];
+    const current = currentHashes[arm];
+    if (!hashes.length) { errors.push(`${arm}: label ${from} has no rows of this arm`); continue; }
+    if (hashes.length > 1) { errors.push(`${arm}: label ${from} mixes builds ${hashes.join(', ')}`); continue; }
+    if (!current) { errors.push(`${arm}: no current arm hash to compare with`); continue; }
+    if (hashes[0] !== current) { errors.push(`${arm}: current build ${current}, label ${from} has ${hashes[0]}: the arm changed, re-run it instead`); continue; }
+    const other = [...new Set(data.flatMap((d) => d.targetResults.filter((r) => r.arm === arm && !isC2(r) && r.armHash !== current).map((r) => r.armHash ?? null)))];
+    if (other.length) errors.push(`${arm}: label ${to} already has ${other.join(', ')}, not ${current}`);
+  }
+  if (errors.length) return { errors, copied: null };
+
+  const copied = {};
+  for (const d of data) {
+    const have = new Set(d.targetResults.map((r) => r.key));
+    const rows = d.results.filter((r) => arms.includes(r.arm) && !isC2(r) && !have.has(r.key)).map((r) => ({ ...r, label: to }));
+    const keys = new Set(rows.map((r) => r.key));
+    const judged = new Set(d.targetVerdicts.map((v) => v.key));
+    const verdicts = d.verdicts.filter((v) => keys.has(v.key) && !judged.has(v.key)).map((v) => ('label' in v ? { ...v, label: to } : v));
+    if (rows.length) appendFileSync(d.dst.results, rows.map((r) => JSON.stringify(r) + '\n').join(''));
+    if (verdicts.length) appendFileSync(d.dst.verdicts, verdicts.map((v) => JSON.stringify(v) + '\n').join(''));
+    if (d.results.some((r) => arms.includes(r.arm))) copied[d.suite] = { results: rows.length, verdicts: verdicts.length };
+  }
+  return { errors, copied };
+}
+
 // ---- CLI -------------------------------------------------------------------------------------------
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
@@ -396,7 +450,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const suites = list('--suites', Object.keys(SUITES).join(','));
   const unknown = suites.filter((s) => !SUITES[s]);
   const arms = list('--arms', ARM_NAMES.join(','));
-  const usage = 'usage: run.mjs plan|run|judge|rows|report [--models a,b] [--n 5] [--arms fork,A,AB] [--suites core,design-context,design-iteration,anchor-review,trial-fixes] [--jobs 4] [--only 1,L1] [--label main] [--superpowers-tag <tag|latest>] [--arms-dir <dir>]';
+  const usage = 'usage: run.mjs plan|run|judge|rows|report|import-arm [--models a,b] [--n 5] [--arms fork,A,AB] [--suites core,design-context,design-iteration,anchor-review,trial-fixes] [--jobs 4] [--only 1,L1] [--label main] [--superpowers-tag <tag|latest>] [--arms-dir <dir>] [--from <label> --to <label>]';
   if (unknown.length || arms.some((a) => !ARM_NAMES.includes(a))) { console.error(`${usage}\nunknown suite or arm: ${[...unknown, ...arms.filter((a) => !ARM_NAMES.includes(a))].join(', ')}`); process.exit(2); }
   let label;
   try { label = checkLabel(opt('--label', DEFAULT_LABEL)); } catch (e) { console.error(`${usage}\n${e.message}`); process.exit(2); }
@@ -417,6 +471,24 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     for (const r of collectRows(suites, label)) console.log(JSON.stringify(r));
   } else if (cmd === 'report') {
     report(suites, expectedCells({ suites, models: list('--models', 'haiku,sonnet,opus'), arms, n: Number(opt('--n', '5')), only }), label);
+  } else if (cmd === 'import-arm') {
+    const [from, to] = [opt('--from'), opt('--to')];
+    if (!from || !to || !opt('--arms')) { console.error(`${usage}\nimport-arm needs --from, --to and --arms (the unchanged arm(s) to reuse)`); process.exit(2); }
+    try { checkLabel(from); checkLabel(to); } catch (e) { console.error(`${usage}\n${e.message}`); process.exit(2); }
+    // The arm as it builds now, in a throwaway directory (a batch may be using the shared one).
+    const given = opt('--arms-dir');
+    const root = given ? join(given, SUPERPOWERS_TAG) : mkdtempSync(join(tmpdir(), 'canonspec-import-arm-'));
+    let kits;
+    try { kits = await buildArms(root, { arms }); } finally { if (!given) rmSync(root, { recursive: true, force: true }); }
+    const currentHashes = Object.fromEntries(Object.entries(kits).map(([a, k]) => [a, k.armHash]));
+    const r = importArm({ from, to, arms, suites, currentHashes });
+    if (r.errors.length) {
+      console.error(`refused, nothing copied:\n${r.errors.map((e) => `  - ${e}`).join('\n')}`);
+      process.exitCode = 1;
+    } else {
+      console.log(`imported ${arms.join(', ')} (${arms.map((a) => `${a}=${currentHashes[a]}`).join(', ')}) from label ${from} to ${to}:`);
+      for (const [suite, c] of Object.entries(r.copied)) console.log(`  ${suite}: ${c.results} row(s), ${c.verdicts} verdict(s)`);
+    }
   } else {
     console.error(usage);
     process.exit(2);

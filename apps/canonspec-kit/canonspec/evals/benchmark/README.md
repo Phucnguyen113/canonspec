@@ -2,7 +2,7 @@
 
 Does the kit as an add-on beside superpowers work at least as well as the fork it replaces? Spec: `docs/superpowers/specs/2026-11-16-canonspec-kit-addon-design.md` §8.
 
-**Every `run` and `judge` costs model tokens and counts against the user's subscription. Ask the user before each batch.** `plan`, `rows` and `report` make no model call.
+**Every `run` and `judge` costs model tokens and counts against the user's subscription. Ask the user before each batch.** `plan`, `rows`, `report` and `import-arm` make no model call.
 
 ## Arms
 
@@ -60,6 +60,17 @@ Options:
 - **Setup failures are treated the same way** (`run.mjs` `runInfra`): a run whose `isolated` check fails (a plugin set other than the arm's, or a user-level skill in the session), or whose `noSubagent` or `toolsBlocked` check fails (the harness did not set the session up as the scenario needs), says nothing about the arm. It is not recorded, it is retried on resume, and it counts toward the three-in-a-row stop, so a broken setup stops the batch instead of leaving cells short forever.
 - `run --superpowers-tag latest` resolves the newest release tag of the superpowers repo and runs C2: L1 and scenarios 1, 3, 4, 8 on A and AB only (those `--only` keeps). Its rows are named `C2:<scenario>` and carry the tag, so the analysis reports them apart and never pools them or uses them in the decision. When the newest tag is the tested one, it prints "C2 is identical to the tested tag" and runs nothing.
 - L3 depends on `/compact` being accepted in `claude -p --resume`; if CP1 shows it is not, drop it with `--only` and note it.
+
+**Re-measuring changed arms while reusing an unchanged arm.** After a fix to the add-on, only A and AB changed; the fork's runs still stand. Give the re-measurement a new label, copy the fork's rows and verdicts into it, then run only the changed arms:
+
+```bash
+node canonspec/evals/benchmark/run.mjs import-arm --from main --to cp3 --arms fork   # no model call
+node canonspec/evals/benchmark/run.mjs run --models haiku --arms A,AB --label cp3
+node canonspec/evals/benchmark/run.mjs judge --label cp3                                # judges only the new runs
+node canonspec/evals/benchmark/run.mjs report --label cp3
+```
+
+`import-arm` builds the named arm(s) as they are now (in a throwaway directory, or `--arms-dir`) and copies their rows from every suite (`--suites` narrows it), core and the four experiments, with their verdicts, only when the arm is the same build everywhere: its rows in `--from` carry one `armHash`, that hash equals the fresh build's, and any rows of it already in `--to` carry it too. Otherwise it copies nothing, lists why, and exits 1. Copied rows get the new `label`; everything else stays, so `dir` still points at the archived runs under `runs/<from>/`, and `kitCommit` and `armHash` say what ran. Keep that `runs/<from>/` until the new label is decided. C2 rows are not copied. A key the target already has is skipped, so running it twice adds nothing, and `run` on the new label skips the copied keys (an arm left out of `--arms` is not run anyway). A model the source label never ran (opus, say) has no rows to copy: run the fork on it under the new label like any arm.
 
 **Isolation from your own Claude config.** By default the eval sessions use your normal Claude config: they skip user settings (`--setting-sources project,local`) and MCP servers (`--strict-mcp-config`), but they write session transcripts into `~/.claude/projects` (as every earlier eval did), and a user-level skill in `~/.claude/skills` can still load (setting sources do not cover skills). The isolation check fails a session whose init event lists one of those skills, and three such runs in a row stop the batch. To run isolated, give the batch its own config dir and a long-lived token (the runner passes `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_OAUTH_TOKEN` through to every `claude` it starts, runs and judges alike; every other `CLAUDE_*` variable of a parent session is dropped):
 
