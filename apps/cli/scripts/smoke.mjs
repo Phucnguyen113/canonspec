@@ -20,8 +20,9 @@ import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import https from 'node:https';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { delimiter, join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const argv = process.argv.slice(2);
@@ -42,14 +43,24 @@ const home = join(root, 'home');
 // Installed where the docs install it, so `init` runs as the machine-wide install: anywhere else
 // it would install itself again from npm (which the release being tested is not on yet).
 const runtime = join(home, 'runtime');
-const bin = join(runtime, 'node_modules', '.bin', 'canonspec');
+const win = process.platform === 'win32';
 const pkgDir = join(runtime, 'node_modules', 'canonspec');
+// On Windows .bin\canonspec is an extensionless sh shim that Node cannot spawn: run the bin script
+// through node instead.
+const bin = win ? process.execPath : join(runtime, 'node_modules', '.bin', 'canonspec');
+const binArgs = win ? [join(pkgDir, 'bin', 'canonspec.mjs')] : [];
 // A HOME of its own with ~/.local/bin first on PATH: init links canonspec and cspec there, never
 // on the PATH of the user running the smoke.
 const userHome = join(root, 'user');
 const userBin = join(userHome, '.local', 'bin');
 mkdirSync(userBin, { recursive: true });
-const env = { ...process.env, HOME: userHome, PATH: `${userBin}${delimiter}${process.env.PATH ?? ''}`, CANONSPEC_HOME: home };
+// On Windows init writes canonspec.cmd and cspec.cmd into %APPDATA%\npm when that folder is on PATH.
+const appData = join(root, 'appdata');
+const npmShimDir = join(appData, 'npm');
+if (win) mkdirSync(npmShimDir, { recursive: true });
+const env = win
+  ? { ...process.env, USERPROFILE: userHome, APPDATA: appData, PATH: `${npmShimDir}${delimiter}${process.env.PATH ?? ''}`, CANONSPEC_HOME: home }
+  : { ...process.env, HOME: userHome, PATH: `${userBin}${delimiter}${process.env.PATH ?? ''}`, CANONSPEC_HOME: home };
 const withBrowser = process.env.CANONSPEC_SKIP_BROWSER !== '1';
 const MCP_TIMEOUT_MS = 120_000; // cold start: Postgres initdb ~5 s, Next ~2 s, slower on CI runners
 const RENDERER_TIMEOUT_MS = 600_000; // the Chromium download (~100 MB), or the renderer image pull
@@ -68,7 +79,7 @@ function expect(cond, message) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function run(args, label, runEnv = env) {
-  const r = spawnSync(bin, args, { env: runEnv, encoding: 'utf8', timeout: 180_000 });
+  const r = spawnSync(bin, [...binArgs, ...args], { env: runEnv, encoding: 'utf8', timeout: 180_000, windowsHide: true });
   if (r.status !== 0) throw new Error(`${label} exited ${r.status}\n${r.stdout}\n${r.stderr}`);
   return r.stdout;
 }
@@ -81,10 +92,22 @@ function tailOf(file, chars = 4000) {
 
 const rendererLog = () => tailOf(join(home, 'logs', 'renderer.log'));
 
+// npm-cli.js next to this Node (the same lookup as lib/npm.mjs, which is not in the tarball's
+// reach before the install).
+function npmCliJs() {
+  const fromNpm = process.env.npm_execpath;
+  if (fromNpm && /\.c?js$/.test(fromNpm) && existsSync(fromNpm)) return fromNpm;
+  const beside = join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
+  expect(existsSync(beside), `npm-cli.js not found beside ${process.execPath}`);
+  return beside;
+}
+
 function install() {
-  const r = spawnSync('npm', ['install', '--prefix', runtime, tarball, '--no-audit', '--no-fund'], {
+  const npm = win ? { command: process.execPath, args: [npmCliJs()] } : { command: 'npm', args: [] };
+  const r = spawnSync(npm.command, [...npm.args, 'install', '--prefix', runtime, tarball, '--no-audit', '--no-fund'], {
     encoding: 'utf8',
     timeout: 600_000,
+    windowsHide: true,
   });
   expect(r.status === 0, `npm install failed\n${r.stdout}\n${r.stderr}`);
   pass('1 npm install --prefix');
@@ -93,7 +116,7 @@ function install() {
 // Spawns `canonspec mcp`, sends each request (one JSON line), and resolves to a map id -> response.
 function mcpSession(messages) {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(bin, ['mcp'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(bin, [...binArgs, 'mcp'], { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     const wantIds = new Set(messages.filter((m) => m.id !== undefined).map((m) => m.id));
     const replies = new Map();
     let buf = '';
@@ -231,6 +254,21 @@ async function exportStep(projectId, screenId, withDesign) {
   if (withDesign) expect(html.includes('data:image/png;base64,'), 'the screen export lacks the inlined design PNG');
 }
 
+// The Windows Postgres binaries' entry, resolved the way lib/postgres.mjs does, from the install.
+function windowsPostgresEntry() {
+  const fromPkg = createRequire(join(pkgDir, 'package.json'));
+  return createRequire(fromPkg.resolve('embedded-postgres')).resolve('@embedded-postgres/windows-x64');
+}
+
+// Information only: Windows' 260-character path limit is what an installed package can hit.
+function longestPath(dir) {
+  let longest = dir.length;
+  for (const entry of readdirSync(dir, { withFileTypes: true, recursive: true })) {
+    longest = Math.max(longest, join(entry.parentPath ?? entry.path, entry.name).length);
+  }
+  return longest;
+}
+
 function onlyFile(dir, what) {
   const files = readdirSync(dir);
   expect(files.length === 1, `${what}: expected one file in ${dir}, found [${files}]`);
@@ -248,12 +286,24 @@ async function localSmoke() {
 
     const initOut = JSON.parse(run(['init', '--json'], 'init --json'));
     expect(initOut && typeof initOut === 'object', 'init --json did not print an object');
-    expect(initOut.commands?.dir === userBin, `init linked its commands into ${initOut.commands?.dir}, not ${userBin}`);
-    for (const name of ['canonspec', 'cspec']) {
-      const to = readlinkSync(join(userBin, name));
-      expect(to === bin, `${name} links to ${to}, not ${bin}`);
+    if (win) {
+      expect(initOut.commands?.dir === npmShimDir, `init wrote its shims into ${initOut.commands?.dir}, not ${npmShimDir}`);
+      const script = join(pkgDir, 'bin', 'canonspec.mjs');
+      for (const name of ['canonspec.cmd', 'cspec.cmd']) {
+        const text = readFileSync(join(npmShimDir, name), 'utf8');
+        expect(text.includes(script), `${name} does not name ${script}:\n${text}`);
+      }
+      const viaCmd = spawnSync('cmd.exe', ['/d', '/s', '/c', 'cspec status'], { env, encoding: 'utf8', timeout: 60_000, windowsHide: true });
+      expect(viaCmd.status === 0, `cmd.exe /c "cspec status" exited ${viaCmd.status}\n${viaCmd.stdout}\n${viaCmd.stderr}`);
+      pass('2 init --json (canonspec.cmd and cspec.cmd in %APPDATA%\\npm; cspec status runs through cmd.exe)');
+    } else {
+      expect(initOut.commands?.dir === userBin, `init linked its commands into ${initOut.commands?.dir}, not ${userBin}`);
+      for (const name of ['canonspec', 'cspec']) {
+        const to = readlinkSync(join(userBin, name));
+        expect(to === bin, `${name} links to ${to}, not ${bin}`);
+      }
+      pass('2 init --json (canonspec and cspec linked into ~/.local/bin)');
     }
-    pass('2 init --json (canonspec and cspec linked into ~/.local/bin)');
 
     const first = await mcpSession([
       ...init,
@@ -302,13 +352,23 @@ async function localSmoke() {
 
     run(['stop'], 'stop the second home', env2);
     pass('7 stop');
+    if (win) {
+      // No postgres.exe may be left on either data directory: pg_ctl status exits 3 for "no server".
+      const { pg_ctl: pgCtl } = await import(pathToFileURL(windowsPostgresEntry()).href);
+      for (const dir of [join(home, 'pgdata'), join(home2, 'pgdata')]) {
+        const st = spawnSync(pgCtl, ['status', '-D', dir], { encoding: 'utf8', timeout: 60_000, windowsHide: true });
+        expect(st.status === 3, `postgres.exe still runs with ${dir} (pg_ctl status exited ${st.status})\n${st.stdout}`);
+      }
+      pass('7b no postgres.exe left on the smoke data directories');
+      console.log(`longest path under runtime: ${longestPath(runtime)} characters`);
+    }
     return true;
   } catch (e) {
     console.error(`FAIL ${e.message}`);
     return false;
   } finally {
-    spawnSync(bin, ['stop'], { env, timeout: 60_000 });
-    spawnSync(bin, ['stop'], { env: env2, timeout: 60_000 });
+    spawnSync(bin, [...binArgs, 'stop'], { env, timeout: 60_000, windowsHide: true });
+    spawnSync(bin, [...binArgs, 'stop'], { env: env2, timeout: 60_000, windowsHide: true });
   }
 }
 

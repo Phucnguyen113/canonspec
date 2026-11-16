@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test as nodeTest } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -7,6 +7,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { homePaths } from '../lib/paths.mjs';
 import { CADDY_SHA512, CADDY_VERSION, caddyAssetUrl, caddyfile, ensureCaddy, startCaddy } from '../lib/caddy.mjs';
+
+// POSIX only: file modes, symlinks, or Linux-only tooling (Caddy, systemd). Windows has shortcuts-win.test.mjs.
+const POSIX_ONLY = process.platform === 'win32' ? 'POSIX only' : false;
+const test = (name, opts, fn) =>
+  typeof opts === 'function' ? nodeTest(name, { skip: POSIX_ONLY }, opts) : nodeTest(name, { ...opts, skip: opts.skip || POSIX_ONLY }, fn);
 
 const tmpPaths = () => homePaths(mkdtempSync(join(tmpdir(), 'ss-caddy-')));
 

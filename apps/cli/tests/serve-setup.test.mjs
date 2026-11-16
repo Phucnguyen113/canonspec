@@ -1,4 +1,4 @@
-import { test, after } from 'node:test';
+import { test as nodeTest, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
@@ -12,6 +12,11 @@ import { CADDY_VERSION } from '../lib/caddy.mjs';
 import { ensureSecrets } from '../lib/launcher.mjs';
 import { checkServeFlags, isLoopbackHealthy, runServeSetup, waitForHealth } from '../lib/serve-setup.mjs';
 import { writeTeamConfig } from '../lib/team-config.mjs';
+
+// POSIX only: file modes, symlinks, or Linux-only tooling (Caddy, systemd). Windows has shortcuts-win.test.mjs.
+const POSIX_ONLY = process.platform === 'win32' ? 'POSIX only' : false;
+const test = (name, opts, fn) =>
+  typeof opts === 'function' ? nodeTest(name, { skip: POSIX_ONLY }, opts) : nodeTest(name, { ...opts, skip: opts.skip || POSIX_ONLY }, fn);
 
 const SECRET = 'gh-secret-0123456789abcdef';
 const VERSION = '9.8.7';
