@@ -172,12 +172,14 @@ function holderAlive(
   { platform = process.platform, uptime = osUptime, now: clock = Date.now } = {},
 ) {
   if (!holder || !pidAlive(holder.pid)) return false;
-  if (platform === 'win32' && holder.mtimeMs !== null && holder.mtimeMs < clock() - uptime() * 1000 - BOOT_MARGIN_MS) {
-    return false;
-  }
-  if (!holder.identity) return true;
+  // Windows: a lock written before the last boot is stale, a check that needs no spawn. A clock
+  // stepped forward makes a live lock look that old too, so an identity that can be read and
+  // matches still wins; the boot check decides only where the identity cannot.
+  const beforeBoot =
+    platform === 'win32' && holder.mtimeMs !== null && holder.mtimeMs < clock() - uptime() * 1000 - BOOT_MARGIN_MS;
+  if (!holder.identity) return !beforeBoot;
   const now = identity(holder.pid);
-  if (now === null || schemeOf(now) !== schemeOf(holder.identity)) return true;
+  if (now === null || schemeOf(now) !== schemeOf(holder.identity)) return !beforeBoot;
   return now === holder.identity;
 }
 
