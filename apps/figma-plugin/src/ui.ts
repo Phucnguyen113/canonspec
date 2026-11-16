@@ -493,18 +493,18 @@ function downloadPageUrl(): string {
 function footer(): VNode {
   return h('footer', { class: 'footer' },
     state.view === 'main' && state.me ? h('span', { class: 'truncate', title: state.me.name }, `Signed in as ${state.me.name}`) : null,
-    h('span', { class: 'footer-version' }, `Screen-spec ${formatPluginVersion(RUNNING)}`));
+    h('span', { class: 'footer-version' }, `Canonspec ${formatPluginVersion(RUNNING)}`));
 }
 
 function setupView(): VNode {
   const form = (draft ??= { serverUrl: state.settings?.serverUrl ?? __DEFAULT_SERVER__, apiKey: state.settings?.apiKey ?? '' });
   return h('div', { class: 'page' },
     h('div', { class: 'setup' },
-      h('h1', null, 'Connect to X-Frame-Spec'),
+      h('h1', null, 'Connect to Canonspec'),
       h('p', { class: 'muted' }, 'Create an API key in the app under Settings → API keys.'),
       state.banner ? h('p', { class: 'msg error' }, state.banner) : null,
       h('label', { class: 'field' }, h('span', null, 'Server URL'),
-        h('input', { type: 'url', value: form.serverUrl, placeholder: 'https://example.com/screen-spec', oninput: (e: Event) => { form.serverUrl = valueOf(e); } })),
+        h('input', { type: 'url', value: form.serverUrl, placeholder: 'https://example.com/canonspec', oninput: (e: Event) => { form.serverUrl = valueOf(e); } })),
       h('label', { class: 'field' }, h('span', null, 'API key'),
         h('input', { type: 'password', value: form.apiKey, placeholder: 'xfs_…', oninput: (e: Event) => { form.apiKey = valueOf(e); } })),
       state.setupError ? h('p', { class: 'msg error' }, state.setupError) : null,

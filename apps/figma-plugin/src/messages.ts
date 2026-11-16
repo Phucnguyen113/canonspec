@@ -3,7 +3,7 @@
 import type { FrameHashes, PluginFrameNode } from '@canonspec/shared/frame-hash';
 
 export interface PluginSettings {
-  /** Includes any base path, e.g. https://example.com/screen-spec */
+  /** Includes any base path, e.g. https://example.com/canonspec */
   serverUrl: string;
   apiKey: string;
   /** Last project chosen per Figma file key. */
