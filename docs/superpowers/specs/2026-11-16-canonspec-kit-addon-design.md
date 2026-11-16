@@ -61,6 +61,12 @@ Codex: plugin không được mang hook (Codex CLI 0.167.1: `plugin_hooks` = `re
 ký tự vào file của người dùng). Người dùng chọn: `hooks.json`; chuyển sang `AGENTS.md` nếu chạy thử thấy bước duyệt
 hook quá rườm rà.
 
+> **Đính chính (2026-11-16, khi build Task 6):** nhận định "plugin Codex không được mang hook" ở trên là sai. Docs
+> Codex (developers.openai.com/codex/hooks, mục "Plugin-bundled hooks") cho thấy plugin có thể mang `hooks/hooks.json`;
+> `plugin_hooks = removed` nhiều khả năng là cờ đã "tốt nghiệp". Kit vẫn cài hook ở mức user như đã chọn, giữ
+> `"hooks": {}` trong `.codex-plugin` để không chèn hai lần; đợt chạy thử Codex (§8.2) đánh giá thêm biến thể hook đi kèm
+> plugin, vì nó không phải sửa `~/.codex/hooks.json`.
+
 ## 5. Thiết kế
 
 ### 5.1 Cấu trúc
