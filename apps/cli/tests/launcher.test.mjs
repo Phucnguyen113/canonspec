@@ -478,9 +478,9 @@ test('children get only the variables the launcher sets', { skip: needsDist }, a
   assert.ok(realtime, ps);
   const names = startEnvNames(Number(realtime[0])).filter((n) => !n.startsWith('NODE_CHANNEL_'));
   assert.deepEqual(names.sort(), [
-    'DATABASE_URL', 'FIGMA_PLUGIN_BUILD_ORIGIN', 'FIGMA_PLUGIN_DIST_DIR', 'FIGMA_TOKEN_ENCRYPTION_KEY', 'HOME',
+    'CANONSPEC_LOCAL', 'DATABASE_URL', 'FIGMA_PLUGIN_BUILD_ORIGIN', 'FIGMA_PLUGIN_DIST_DIR', 'FIGMA_TOKEN_ENCRYPTION_KEY', 'HOME',
     'HOSTNAME', 'NEXTAUTH_SECRET', 'NEXTAUTH_URL', 'NODE_ENV', 'PATH', 'REALTIME_PORT', 'RENDERER_STATUS_FILE',
-    'RENDERER_WS_URL', 'CANONSPEC_LOCAL', 'UPLOADS_DIR',
+    'RENDERER_WS_URL', 'UPLOADS_DIR',
   ]);
   launcher.child.kill('SIGTERM');
   assert.equal(await exitsWithin(launcher, 20_000), 0, launcher.output());

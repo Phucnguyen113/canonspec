@@ -58,9 +58,14 @@ mkdirSync(userBin, { recursive: true });
 const appData = join(root, 'appdata');
 const npmShimDir = join(appData, 'npm');
 if (win) mkdirSync(npmShimDir, { recursive: true });
-const env = win
-  ? { ...process.env, USERPROFILE: userHome, APPDATA: appData, PATH: `${npmShimDir}${delimiter}${process.env.PATH ?? ''}`, CANONSPEC_HOME: home }
-  : { ...process.env, HOME: userHome, PATH: `${userBin}${delimiter}${process.env.PATH ?? ''}`, CANONSPEC_HOME: home };
+const env = { ...process.env, CANONSPEC_HOME: home };
+if (win) {
+  // The inherited key is `Path` on Windows: overwrite that key, never add a second spelling.
+  const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'Path';
+  Object.assign(env, { USERPROFILE: userHome, APPDATA: appData, [pathKey]: `${npmShimDir}${delimiter}${env[pathKey] ?? ''}` });
+} else {
+  Object.assign(env, { HOME: userHome, PATH: `${userBin}${delimiter}${process.env.PATH ?? ''}` });
+}
 const withBrowser = process.env.CANONSPEC_SKIP_BROWSER !== '1';
 const MCP_TIMEOUT_MS = 120_000; // cold start: Postgres initdb ~5 s, Next ~2 s, slower on CI runners
 const RENDERER_TIMEOUT_MS = 600_000; // the Chromium download (~100 MB), or the renderer image pull
@@ -360,7 +365,11 @@ async function localSmoke() {
         expect(st.status === 3, `postgres.exe still runs with ${dir} (pg_ctl status exited ${st.status})\n${st.stdout}`);
       }
       pass('7b no postgres.exe left on the smoke data directories');
-      console.log(`longest path under runtime: ${longestPath(runtime)} characters`);
+      try {
+        console.log(`longest path under runtime: ${longestPath(runtime)} characters`);
+      } catch (e) {
+        console.log(`longest path under runtime: not measured (${e.message})`);
+      }
     }
     return true;
   } catch (e) {
