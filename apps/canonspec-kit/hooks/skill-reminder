@@ -12,6 +12,13 @@
 
 set -euo pipefail
 
+# run-hook.cmd runs this file with zsh when bash is missing. Make zsh fill
+# BASH_REMATCH with the capture groups from index 1, as bash does (by default
+# zsh fills $match instead, and set -u would stop on BASH_REMATCH[1]).
+if [ -n "${ZSH_VERSION:-}" ]; then
+  setopt BASH_REMATCH KSH_ARRAYS
+fi
+
 input=""
 IFS= read -r -d '' input || true
 
@@ -21,13 +28,19 @@ if [[ ! $input =~ $skill_re ]]; then
 fi
 skill_name="${BASH_REMATCH[1]}"
 
-# Undo JSON string escapes that can occur in a path: \\ \" \/
+# Undo the JSON string escapes that can occur in a path (\\ \" \/): each
+# backslash is dropped and the character after it kept. The loop splits on
+# backslashes with unquoted ${s%%\\*} / ${s#*\\}, which bash and zsh read
+# alike (zsh does not expand $'...' inside a quoted ${s//pat/rep}).
 json_unescape() {
-  local s="$1"
-  s="${s//\\\\/$'\037'}"
-  s="${s//\\\"/\"}"
-  s="${s//\\\//\/}"
-  unescaped="${s//$'\037'/\\}"
+  local s="$1" out=""
+  while [[ $s == *\\* ]]; do
+    out=$out${s%%\\*}
+    s=${s#*\\}
+    out=$out${s:0:1}
+    s=${s:1}
+  done
+  unescaped=$out$s
 }
 
 # Project dir: CLAUDE_PROJECT_DIR, else the "cwd" field of the stdin JSON.

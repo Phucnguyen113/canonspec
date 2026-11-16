@@ -415,3 +415,52 @@ test('hooks run with an empty PATH (no external commands)', { skip: isWindows },
     'skill-reminder',
   );
 });
+
+// run-hook.cmd falls back to zsh when bash is missing ($BASH unset), so both
+// scripts must give the same result under zsh as under bash.
+const hasZsh = !isWindows && spawnSync('zsh', ['-c', 'true']).status === 0;
+
+test('hooks run under zsh with the same output as bash', { skip: !hasZsh && 'zsh not installed' }, () => {
+  const tricky = 'Quotes "x", backslash \\ and \\n, tab\there, %s %%, Nguyễn ✓\n\n## H\n';
+  const hooks = makePlugin({ 1: `${tricky}\n`, 2: 'second part' });
+  const repo = makeTree({ '.git/': '', '.canonspec.json': '{}', 'a b/ư/': '' }, 'zsh repo');
+  const plain = makeTree({ '.git/': '', 'src/': '' }, 'zsh plain');
+  const deep = join(repo, 'a b', 'ư');
+  writeFileSync(join(hooks, 'addendum-3.md'), 'crlf\r\npart\r\n');
+  const odd = join(makeTree({}, 'zsh odd'), 'we"ird \\ dir');
+  mkdirSync(join(odd, '.git'), { recursive: true });
+  writeFileSync(join(odd, '.canonspec.json'), '{}');
+  const slashEscaped = sessionStartInput(deep).replaceAll('/', '\\/');
+  const cases = [
+    ['session-start', ['1'], { env: { CLAUDE_PROJECT_DIR: deep } }, 'session-start 1 env'],
+    ['session-start', ['1'], { stdin: sessionStartInput(deep) }, 'session-start 1 stdin'],
+    ['session-start', ['2'], { stdin: sessionStartInput(`${repo}/`) }, 'session-start 2 stdin'],
+    ['session-start', ['1'], { env: { CLAUDE_PROJECT_DIR: plain } }, 'plain env'],
+    ['session-start', ['1'], { stdin: sessionStartInput(join(plain, 'src')) }, 'plain stdin'],
+    ['session-start', ['x'], { stdin: sessionStartInput(deep) }, 'bad part number'],
+    ['skill-reminder', [], { stdin: skillInput('superpowers:writing-plans', deep) }, 'reminder'],
+    ['skill-reminder', [], { stdin: skillInput('superpowers:writing-plans', plain) }, 'reminder plain'],
+    ['skill-reminder', [], { stdin: skillInput('canonspec-kit:writing-plans', deep) }, 'other skill'],
+    ['session-start', ['3'], { env: { CLAUDE_PROJECT_DIR: deep } }, 'CRLF part'],
+    // JSON escapes in stdin cwd: \" and \\ from a POSIX name, and an escaped \/.
+    ['session-start', ['2'], { stdin: sessionStartInput(odd) }, 'quote and backslash in cwd'],
+    ['session-start', ['2'], { stdin: slashEscaped }, 'escaped slash in cwd'],
+    ['skill-reminder', [], { stdin: skillInput('superpowers:brainstorming', odd) }, 'reminder odd cwd'],
+  ];
+  for (const [name, args, opts, label] of cases) {
+    const viaBash = run(hooks, name, args, opts);
+    const viaZsh = run(hooks, name, args, { ...opts, bash: 'zsh' });
+    assert.equal(viaZsh.status, 0, `${label}: zsh exit status (stderr: ${viaZsh.stderr})`);
+    assert.equal(viaZsh.stderr, '', `${label}: zsh stderr`);
+    assert.equal(viaZsh.stdout, viaBash.stdout, `${label}: zsh output equals bash output`);
+  }
+  // The comparison above is only meaningful if bash gave the expected answers.
+  assertInjected(run(hooks, 'session-start', ['1'], cases[1][2]), tricky.replace(/\n+$/, ''), 'bash part 1');
+  assertSilent(run(hooks, 'session-start', ['1'], cases[4][2]), 'bash plain');
+  assertReminder(run(hooks, 'skill-reminder', [], cases[6][2]), 'writing-plans', 'bash reminder');
+  assertSilent(run(hooks, 'skill-reminder', [], cases[7][2]), 'bash reminder plain');
+  assertInjected(run(hooks, 'session-start', ['3'], cases[9][2]), 'crlf\npart', 'bash CRLF');
+  assertInjected(run(hooks, 'session-start', ['2'], cases[10][2]), 'second part', 'bash odd cwd');
+  assertInjected(run(hooks, 'session-start', ['2'], cases[11][2]), 'second part', 'bash escaped slash');
+  assertReminder(run(hooks, 'skill-reminder', [], cases[12][2]), 'brainstorming', 'bash reminder odd');
+});
