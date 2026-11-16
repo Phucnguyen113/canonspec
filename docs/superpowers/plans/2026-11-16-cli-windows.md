@@ -387,6 +387,11 @@ This is manual, with the user at the machine. Claude prepares each step, the use
     6. No firewall dialog appears.
     7. Run from a terminal opened with "Run as administrator" once (Postgres must start).
     8. Codex and OpenCode, if installed.
+  - Also check (final-review fixes):
+    - **Brand-new terminal after a skill-only setup (C1):** after the skill's setup and the harness restart, open a brand-new PowerShell and a brand-new cmd window and run `cspec status` in each. It must work without running `init` by hand; `%APPDATA%\npm` must hold `canonspec.cmd` and `cspec.cmd`.
+    - **Console window during the first start (I1):** on the very first `init` (fresh `%USERPROFILE%\.canonspec`), watch the screen and Task Manager while the database is created: no console window may appear for `initdb.exe` or anything else.
+    - **Re-running setup while the server runs (I7):** with the local server running (an MCP call made), run `canonspec-setup` again against an older `cliVersion` install, or with a newer tarball: the skill must run `canonspec upgrade` (not `npm install`), which stops the server first, and the install must succeed without "EBUSY"/"EPERM" on locked files.
+    - **Windows account with a non-ASCII name (I2–I4):** on an account such as `Nguyễn Văn A` (its profile folder holding non-ASCII characters), repeat the setup: the JSON line from `install-node.ps1` must decode to the right paths (I3), `cspec status` must work in cmd and PowerShell through the `.cmd` shim (I2), and the local database must start through its 8.3 short path (I4). If the volume has 8.3 names turned off, `init` must fail with the message that points at `CANONSPEC_HOME` and the team server, and setting `CANONSPEC_HOME=C:\canonspec` must then work.
 - [ ] **Step 5: Team on the same machine.** Run setup → team against a reachable server. Set the key the Windows way, restart, and confirm `listProjects` works.
 - [ ] **Step 6: Version switch.** With nvm-windows (if the user has it), run `nvm use 18`, then restart the harness. `spec-tool` must fail, and the skill's verify step must name Node 18 and the fix.
 - [ ] **Step 7: Record the results.** Add a `## Verification` section to this plan with the date, each criterion and its outcome, then commit `docs: Windows verification results`.
