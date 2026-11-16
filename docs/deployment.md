@@ -11,7 +11,7 @@ A team server is one Canonspec that the whole team opens in the browser and conn
 
 > This needs the npm release of `canonspec` 0.2.0 or newer. Until it is out, use [Advanced: run from source](#advanced-run-from-source).
 
-**Your agent can walk you through it.** With the canonspec-kit installed (`npx github:Phucnguyen113/canonspec-kit`), ask your agent to set up a Canonspec team server on your Linux server. It runs the `canonspec-server` skill: it checks the server over SSH, tells you which DNS record and GitHub OAuth App to create, and gives you the command to run. It shows every command before it runs it, and it never asks for your GitHub client secret. The steps below are the same thing by hand.
+**Your agent can walk you through it.** With Canonspec Kit installed (`npx github:Phucnguyen113/canonspec-kit`), ask your agent to set up a Canonspec team server on your Linux server. It runs the `canonspec-server` skill: it checks the server over SSH, tells you which DNS record and GitHub OAuth App to create, and gives you the command to run. It shows every command before it runs it, and it never asks for your GitHub client secret. The steps below are the same thing by hand.
 
 ### What you need
 
@@ -118,7 +118,7 @@ To add Docker later: install it, add the user to the `docker` group (`sudo userm
 
 ### 3. Your team connects
 
-Each member signs in at `https://<domain>` and creates an API key in **Settings → API Keys**. Then, with the canonspec-kit installed, they open their repository in their agent, ask "Set up Canonspec for this repo", answer **your team's server**, and give `https://<domain>`. Details: [agent-access.md](./agent-access.md).
+Each member signs in at `https://<domain>` and creates an API key in **Settings → API Keys**. Then, with Canonspec Kit installed, they open their repository in their agent, ask "Set up Canonspec for this repo", answer **your team's server**, and give `https://<domain>`. Details: [agent-access.md](./agent-access.md).
 
 ### Back up
 

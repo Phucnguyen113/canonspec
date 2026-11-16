@@ -23,7 +23,7 @@ jobs:
           DEPLOY_KEY: ${{ secrets.CANONSPEC_KIT_DIST_DEPLOY_KEY }}
         run: |
           if [ -z "$DIST_REPO" ] || [ -z "$DEPLOY_KEY" ]; then
-            echo "::error::Set repository variable CANONSPEC_KIT_DIST_REPO (owner/name) and secret CANONSPEC_KIT_DIST_DEPLOY_KEY before releasing the canonspec-kit. Nothing was pushed."
+            echo "::error::Set repository variable CANONSPEC_KIT_DIST_REPO (owner/name) and secret CANONSPEC_KIT_DIST_DEPLOY_KEY before releasing Canonspec Kit. Nothing was pushed."
             exit 1
           fi
 

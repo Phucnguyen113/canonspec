@@ -113,7 +113,7 @@ flowchart LR
 
 Cần macOS, Linux hoặc Windows x64, [Node.js](https://nodejs.org) 22.12 trở lên, và Claude Code, Codex CLI hoặc OpenCode. Windows ARM64 chỉ dùng được cài đặt cho nhóm. Server của nhóm (`canonspec serve`) chỉ chạy trên Linux.
 
-**1. Cài canonspec-kit**, mỗi máy một lần. Trình cài đặt cho biết sẽ cài gì và hỏi trước khi cài vào từng agent nó tìm thấy.
+**1. Cài Canonspec Kit**, mỗi máy một lần. Bạn cứ giữ superpowers của mình: kit cài bên cạnh nó, và cài luôn superpowers nếu máy chưa có. Trình cài đặt cho biết sẽ cài gì và hỏi trước khi cài vào từng agent nó tìm thấy.
 
 ```bash
 npx github:Phucnguyen113/canonspec-kit
@@ -126,7 +126,7 @@ npx github:Phucnguyen113/canonspec-kit
 /plugin install canonspec-kit@canonspec-kit
 ```
 
-Khi đó bước setup (bước 2) sẽ tự cài Node 22 cho user Windows của bạn, không cần quyền administrator.
+Cài theo cách này thì kit không cài kèm superpowers, nên nếu chưa có superpowers, hãy cài nó trước (xem [README của superpowers](https://github.com/obra/superpowers)). Bước setup (bước 2) sẽ tự cài Node 22 cho user Windows của bạn, không cần quyền administrator.
 
 **2. Mở dự án trong agent và nhờ:**
 
@@ -148,7 +148,7 @@ Không muốn dùng agent? Chạy `npx canonspec init` để cài và khởi đ�
 
 ## Với agent lập trình
 
-Canonspec Kit là superpowers cộng thêm các skill của Canonspec. Quy trình vẫn như cũ, chỉ là giờ bước nào cũng nhìn vào màn hình. Các skill này bật trong repo có file `.canonspec.json` (bước setup sẽ tạo file này). Ở những repo khác, kit hoạt động y như superpowers.
+Giữ superpowers của bạn, thêm Canonspec. Canonspec Kit cài bên cạnh [superpowers](https://github.com/obra/superpowers) và cần có nó: kit mang theo các skill của Canonspec, và trong repo có file `.canonspec.json` (bước setup sẽ tạo file này) thì kit thêm các bước của Canonspec vào các skill superpowers khi bắt đầu mỗi phiên. Quy trình vẫn như cũ, chỉ là giờ bước nào cũng nhìn vào màn hình. Ngoài repo có `.canonspec.json` thì không có gì thay đổi: superpowers chạy như thể chưa cài kit.
 
 | Bước trong superpowers | Agent làm thêm gì |
 |---|---|
@@ -207,7 +207,7 @@ Thay thiết kế thì các mục spec vẫn giữ vị trí ghim, và tool báo
 | `spec-audit` | Kiểm tra các màn mà một branch đã xong có đụng tới, so với spec của chúng |
 | `spec-driver` | Gọi tool MCP thay cho các skill khác |
 
-Kit thay thế superpowers vì tên skill trùng nhau, nên hãy gỡ một bên trước khi dùng bên kia. Tuỳ chọn của trình cài đặt: [`apps/canonspec-kit/canonspec/README.md`](apps/canonspec-kit/canonspec/README.md) (tiếng Anh).
+Kit không bao giờ gỡ, tắt hay sửa superpowers. Tuỳ chọn của trình cài đặt: [`apps/canonspec-kit/canonspec/README.md`](apps/canonspec-kit/canonspec/README.md) (tiếng Anh).
 
 ## Trong web app
 
@@ -301,7 +301,7 @@ Người không chuyên kỹ thuật nên đọc [`docs/huong-dan-cai-dat.md`](d
 |---|---|
 | [`apps/web`](apps/web) | App Next.js: biên soạn, duyệt, viewer, xuất file, MCP endpoint ở `/api/mcp` |
 | [`apps/cli`](apps/cli) | Package npm `canonspec`: chế độ chạy trên máy và server cho nhóm |
-| [`apps/canonspec-kit`](apps/canonspec-kit) | Agent kit, phát hành ở [canonspec-kit](https://github.com/Phucnguyen113/canonspec-kit) |
+| [`apps/canonspec-kit`](apps/canonspec-kit) | Canonspec Kit, phát hành ở [canonspec-kit](https://github.com/Phucnguyen113/canonspec-kit) |
 | [`apps/renderer`](apps/renderer) | Container Chromium cách ly để render thiết kế HTML |
 | [`apps/figma-plugin`](apps/figma-plugin) | Figma plugin |
 | [`packages/shared`](packages/shared) | Hợp đồng `SpecBundle` và logic spec thuần, có test |
@@ -340,14 +340,14 @@ Tiếng Anh:
 | Tag | Phát hành | Cần |
 |---|---|---|
 | `cli-v<version>` | Package npm `canonspec` và image renderer `ghcr.io/phucnguyen113/canonspec-renderer:<version>` | `version` trong `apps/cli/package.json` trùng với tag, và secret `NPM_TOKEN` |
-| `canonspec-kit-v<version>` | Agent kit, push sang repo phân phối kèm tag `v<version>` | Variable `CANONSPEC_KIT_DIST_REPO` và secret `CANONSPEC_KIT_DIST_DEPLOY_KEY` |
+| `canonspec-kit-v<version>` | Canonspec Kit, push sang repo phân phối kèm tag `v<version>` | Variable `CANONSPEC_KIT_DIST_REPO` và secret `CANONSPEC_KIT_DIST_DEPLOY_KEY` |
 
-`cliVersion` trong `apps/canonspec-kit/canonspec/kit.config.json` là phiên bản CLI cũ nhất mà skill setup của kit chấp nhận, nên phải phát hành CLI trước khi phát hành kit có `cliVersion` mới. Từng bước: [CLI](apps/cli/README.md#releasing-maintainers), [canonspec-kit](apps/canonspec-kit/canonspec/README.md#releasing-maintainers).
+`cliVersion` trong `apps/canonspec-kit/canonspec/kit.config.json` là phiên bản CLI cũ nhất mà skill setup của kit chấp nhận, nên phải phát hành CLI trước khi phát hành kit có `cliVersion` mới. Từng bước: [CLI](apps/cli/README.md#releasing-maintainers), [Canonspec Kit](apps/canonspec-kit/canonspec/README.md#releasing-maintainers).
 
 </details>
 
 ## Ghi công và giấy phép
 
-Canonspec Kit xây dựng trên [superpowers](https://github.com/obra/superpowers) của Jesse Vincent, theo giấy phép MIT được giữ nguyên ở [`apps/canonspec-kit/LICENSE`](apps/canonspec-kit/LICENSE).
+Canonspec Kit là phần bổ sung cho [superpowers](https://github.com/obra/superpowers) của Jesse Vincent (giấy phép MIT). Hook của kit được chuyển thể từ superpowers, nên giấy phép của superpowers đi kèm kit ở [`apps/canonspec-kit/LICENSE.superpowers`](apps/canonspec-kit/LICENSE.superpowers).
 
 Canonspec phát hành theo [giấy phép MIT](LICENSE).

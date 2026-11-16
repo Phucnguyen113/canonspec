@@ -10,12 +10,15 @@ name: CI
 # because `vite build` strips types without checking them, so every suite stayed
 # green while the package did not compile.
 
+# Docs and Markdown changes skip CI, except under apps/canonspec-kit: there the
+# Markdown is the product (skills, the addendum), and the kit tests check it.
+# GitHub applies the patterns in order, so the last line puts the kit back in.
 on:
   push:
     branches: [master]
-    paths-ignore: ['docs/**', '**/*.md']
+    paths: ['**', '!docs/**', '!**/*.md', 'apps/canonspec-kit/**']
   pull_request:
-    paths-ignore: ['docs/**', '**/*.md']
+    paths: ['**', '!docs/**', '!**/*.md', 'apps/canonspec-kit/**']
 
 # A second push to the same branch cancels the first — on a 2,000 minute budget,
 # nothing is gained by finishing a run whose commit is already superseded.
@@ -52,8 +55,14 @@ jobs:
       - run: pnpm --filter @canonspec/viewer build
       - run: pnpm --filter @canonspec/viewer test
 
-      # Zero-dependency node:test suite for the canonspec-kit (config writer, installer,
-      # release build, skill checks). Evals are manual and not run here.
+      # run-hook.cmd falls back to zsh when bash is missing, so hooks.test.mjs also runs
+      # both hooks under zsh; it skips that case when zsh is not installed.
+      - run: sudo apt-get install -y --no-install-recommends zsh
+
+      # Zero-dependency node:test suite for Canonspec Kit (addendum, hooks under bash and
+      # zsh, installer, release build, upstream check on a fixture, skill checks). Evals
+      # are manual and not run here; the check against the latest superpowers runs weekly
+      # in canonspec-kit-upstream.yml.
       - run: pnpm --filter @canonspec/canonspec-kit test
 
   # Separate job, not more steps in `packages`: the CLI tests start a real embedded
@@ -118,15 +127,26 @@ jobs:
       # the built package.
       - run: pnpm --filter canonspec test
 
-  # The per-user Node bootstrap (skill canonspec-setup) on a real Windows PowerShell 5.1,
-  # with LOCALAPPDATA and APPDATA pointed at temp folders so the runner is left alone.
+  # Canonspec Kit on Windows: the hooks under Git Bash, and the per-user Node bootstrap
+  # (skill canonspec-setup) on a real Windows PowerShell 5.1.
   kit-windows:
-    name: test (kit Node bootstrap, Windows)
+    name: test (kit hooks and Node bootstrap, Windows)
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # The session-start and skill-reminder hooks run through run-hook.cmd, which finds
+      # Git Bash on Windows; hooks.test.mjs runs them with C:\Program Files\Git\bin\bash.exe.
+      # The test has no dependencies, so no pnpm install.
+      - name: Hooks under Git Bash
+        run: node --test apps/canonspec-kit/canonspec/tests/hooks.test.mjs
+
+      # LOCALAPPDATA and APPDATA point at temp folders so the runner is left alone.
       - name: Run install-node.ps1 twice
         shell: powershell
         run: |

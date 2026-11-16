@@ -2,9 +2,24 @@
 
 Powered by [superpowers](https://github.com/obra/superpowers) by Jesse Vincent.
 
-Canonspec's agent workflow, as an add-on to superpowers. It installs beside superpowers and needs it: it brings the Canonspec skills, and in a repository with `.canonspec.json` it adds Canonspec's steps to the superpowers skills at session start. Without `.canonspec.json` it adds nothing, and superpowers behaves as if the kit were not installed. Needs a Canonspec server (flows whose MCP tools the server lacks turn themselves off).
+Keep your superpowers, add Canonspec. This is Canonspec's agent workflow as an add-on to superpowers. It installs beside superpowers and needs it: it brings the Canonspec skills, and in a repository with `.canonspec.json` it adds Canonspec's steps to the superpowers skills at session start. Without `.canonspec.json` it adds nothing, and superpowers behaves as if the kit were not installed. Needs a Canonspec server (flows whose MCP tools the server lacks turn themselves off).
 
 This kit is one part of Canonspec, next to the web app, the Figma plugin and the MCP server. Its hooks are adapted from superpowers (MIT, Copyright (c) 2025 Jesse Vincent); superpowers' license ships as `LICENSE.superpowers`.
+
+## Skills
+
+| Skill | What it does |
+|---|---|
+| `canonspec-setup` | Connects the repo to Canonspec on this machine or on the team's server |
+| `canonspec-server` | Walks you through installing a team server, showing each command before it runs |
+| `spec-grounding` | Reads the spec of the screens a plan touches before brainstorming or planning |
+| `spec-authoring` | Builds the spec itself: overview, actors, flows, screens, items |
+| `spec-design` | Drafts an HTML design for a screen that has none, or for another of its states |
+| `spec-drift-guard` | Checks a behavior change against the screen's spec before the code changes |
+| `spec-audit` | Checks the screens a finished branch touched against their spec |
+| `spec-driver` | Calls the MCP tools for the other skills |
+
+The superpowers skills stay superpowers' own. In a repository with `.canonspec.json`, the kit adds a section to eight of them (brainstorming, writing-plans, executing-plans, subagent-driven-development, systematic-debugging, requesting-code-review, finishing-a-development-branch, verification-before-completion) that points them at the skills above.
 
 ## Install
 
@@ -21,6 +36,13 @@ In each harness it installs superpowers first if it is missing, then the kit. Fo
 - `--scope user|project`: default `user`. `project` installs into the current repo (Claude Code and `./opencode.json`); Codex has no project scope and is skipped.
 - `--dry-run`: print the plan only.
 - `--remove-old-kit`: with `--yes`, remove an old install of this kit from before it was an add-on (it duplicates the superpowers skills). Without `--yes` the installer asks instead.
+
+Claude Code can also install the kit from inside the app (this way does not add superpowers, so install it first if you don't have it):
+
+```text
+/plugin marketplace add {{distRepoSlug}}
+/plugin install canonspec-kit@canonspec-kit
+```
 
 The installer never uninstalls, disables or changes superpowers. [`canonspec/docs/harness-install.md`](canonspec/docs/harness-install.md) lists the exact commands per harness, where each comes from and what was tried for real, and how to uninstall the kit.
 
@@ -43,7 +65,7 @@ Scenario evals run a headless agent against a fake Canonspec server. They are ma
 
 ## Superpowers version
 
-The superpowers release this kit is tested with is `superpowers.testedTag` in [`canonspec/kit.config.json`](canonspec/kit.config.json).
+The superpowers release this kit is tested with is `superpowers.testedTag` in [`canonspec/kit.config.json`](canonspec/kit.config.json). A weekly job in the Canonspec monorepo (`.github/workflows/canonspec-kit-upstream.yml`) checks the latest superpowers release and fails when a skill the kit extends, or a phrase its sections rely on, is gone. The phrases are `ANCHORS` in `apps/canonspec-kit/canonspec/release/check-upstream.mjs`; to run the check by hand there: `node apps/canonspec-kit/canonspec/release/check-upstream.mjs <superpowers checkout>`.
 
 ## Releasing (maintainers)
 

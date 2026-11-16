@@ -40,8 +40,9 @@ test("the kit is published as canonspec-kit", () => {
   assert.equal(cfg.distRepo, "https://github.com/Phucnguyen113/canonspec-kit");
 });
 
-// Old names of this kit. The pattern is assembled from parts so this file never matches itself.
-const OLD_KIT_NAMES = ["agent" + "-kit", "canonspec" + "-agent", "AGENT" + "_KIT", "Canonspec " + "Agent", "agent " + "kit"].join("|");
+// Old names of this kit, matched case-insensitively ("Agent kit" in prose too). The pattern is
+// assembled from parts so this file never matches itself.
+const OLD_KIT_NAMES = ["agent" + "-kit", "canonspec" + "-agent", "agent" + "_kit", "canonspec " + "agent", "agent " + "kit"].join("|");
 // Files where an old name is intentional (path -> reason).
 const ALLOWED = {
   "apps/canonspec-kit/canonspec/tests/product-name.test.mjs": "this guard (its pattern is built from parts, so it should not match; listed for safety)",
@@ -60,7 +61,7 @@ test("no old kit names outside history docs", () => {
   try {
     out = execFileSync(
       "git",
-      ["grep", "-nE", OLD_KIT_NAMES, "--", ".", ":!docs/superpowers", ":!*.jsonl", ":!pnpm-lock.yaml"],
+      ["grep", "-inE", OLD_KIT_NAMES, "--", ".", ":!docs/superpowers", ":!*.jsonl", ":!pnpm-lock.yaml"],
       { cwd: repoRoot, encoding: "utf8", maxBuffer: 1 << 26 },
     );
   } catch (e) {
