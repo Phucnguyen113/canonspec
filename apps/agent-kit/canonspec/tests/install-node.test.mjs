@@ -16,9 +16,12 @@ test('install-node.ps1 never calls setx', () => {
   assert.doesNotMatch(code, /\bsetx\b/i);
 });
 
-test('install-node.ps1 edits the User Path through the .NET API', () => {
-  assert.match(code, /SetEnvironmentVariable\(\s*'Path'\s*,\s*\$newPath\s*,\s*'User'\s*\)/);
-  assert.match(code, /GetEnvironmentVariable\(\s*'Path'\s*,\s*'User'\s*\)/);
+test('install-node.ps1 writes the raw User Path as ExpandString and broadcasts the change', () => {
+  assert.match(code, /DoNotExpandEnvironmentNames/);
+  assert.match(code, /-PropertyType ExpandString/);
+  assert.match(code, /SendMessageTimeout/);
+  assert.match(src, /WM_SETTINGCHANGE/);
+  assert.doesNotMatch(code, /SetEnvironmentVariable/);
 });
 
 test('install-node.ps1 verifies the zip against SHASUMS256.txt with Get-FileHash', () => {

@@ -142,7 +142,7 @@ jobs:
           if (-not $out.installed) { throw 'first run: installed should be true' }
           $v = ((& $out.node --version) -replace '^v', '')
           if ([version]$v -lt [version]'22.12.0') { throw "node $v is older than 22.12.0" }
-          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';'
+          $userPath = (Get-Item 'HKCU:\Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames') -split ';'
           $nodeDir = Join-Path $env:LOCALAPPDATA 'Programs\nodejs'
           $npmDir = Join-Path $env:APPDATA 'npm'
           if ($userPath -notcontains $nodeDir) { throw 'User Path lacks the node folder' }
