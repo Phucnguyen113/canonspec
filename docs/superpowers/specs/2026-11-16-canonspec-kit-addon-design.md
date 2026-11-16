@@ -121,6 +121,15 @@ Lấy nguyên văn 9 khối hiện có. Chỉ sửa:
 Một test so nội dung addendum với 9 khối của fork (sau khi chuẩn hoá các chỗ sửa ở trên) để chứng minh hai nhánh mang
 cùng nội dung.
 
+> **Bổ sung sau CP2 (2026-11-16, người dùng duyệt "sửa trước rồi đo lại"):** benchmark haiku và sonnet cho thấy hai lỗi
+> của add-on: (1) ở repo không có `.canonspec.json`, sonnet tự nạp `spec-grounding`/`spec-driver` theo mô tả skill và nhắc
+> Canonspec (fork không bị vì khối `using-superpowers` luôn được chèn, có câu "không có .canonspec.json thì bỏ qua");
+> (2) addendum nằm trong context từ đầu phiên nên câu hỏi UI decision bị hỏi cả lúc viết plan. Sửa: mô tả các skill
+> workflow được chặn theo `.canonspec.json`, và thời điểm hỏi UI decision được nói rõ. Hai chỗ này làm add-on **khác fork
+> về nội dung**, không chỉ về cách đóng gói; chúng được ghi thành ngoại lệ có tên (`ADDON_CHANGES` trong
+> `canonspec/lib/addendum.mjs`), mọi dòng khác vẫn phải bằng fork. A và AB được build lại và đo lại; kết quả fork
+> được dùng lại (fork không đổi, cùng `armHash`).
+
 ### 5.4 Cài đặt và superpowers
 
 - **Claude Code:** cố gắng khai báo superpowers là dependency để cài kèm khi thiếu. Lưu ý: superpowers có ở nhiều
