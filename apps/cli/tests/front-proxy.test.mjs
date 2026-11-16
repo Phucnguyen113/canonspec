@@ -234,3 +234,38 @@ test('publicHost: health with the canonical host is 200', async () => {
     assert.deepEqual(JSON.parse(res.body), { version: '9.9.9' });
   } finally { await t.stop(); }
 });
+
+function post(port, headers = {}) {
+  return raw(port, { method: 'POST', path: '/__canonspec/stop', host: `127.0.0.1:${port}`, headers });
+}
+
+test('the stop request needs the key and calls onStop', async () => {
+  let stops = 0;
+  const t = await setup({ stopKey: 'k'.repeat(16), onStop: () => { stops++; } });
+  try {
+    assert.equal((await post(t.proxy.port)).status, 403);
+    assert.equal((await post(t.proxy.port, { 'x-canonspec-stop': 'wrong' })).status, 403);
+    assert.equal((await post(t.proxy.port, { 'x-canonspec-stop': 'x'.repeat(16) })).status, 403);
+    assert.equal(stops, 0);
+    const ok = await post(t.proxy.port, { 'x-canonspec-stop': 'k'.repeat(16) });
+    assert.equal(ok.status, 202);
+    assert.deepEqual(JSON.parse(ok.body), { stopping: true });
+    assert.equal(stops, 1);
+    assert.equal(t.activity(), 0);
+    assert.equal(t.seen.next.length, 0);
+    // The Host check still runs first.
+    const bad = await raw(t.proxy.port, { method: 'POST', path: '/__canonspec/stop', host: 'evil.test', headers: { 'x-canonspec-stop': 'k'.repeat(16) } });
+    assert.equal(bad.status, 403);
+    assert.equal(stops, 1);
+  } finally { await t.stop(); }
+});
+
+test('team proxy has no stop route', async () => {
+  const t = await setup({ stopKey: null });
+  try {
+    const res = await post(t.proxy.port, { 'x-canonspec-stop': 'anything' });
+    assert.equal(res.status, 200);
+    assert.equal(res.body, 'next:/__canonspec/stop');
+    assert.equal(t.seen.next.length, 1);
+  } finally { await t.stop(); }
+});

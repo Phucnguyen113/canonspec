@@ -196,6 +196,7 @@ export async function runLauncher({
       realtimePort,
       version,
       onActivity: () => { lastActivity = Date.now(); },
+      ...(team ? {} : { stopKey: secrets.key, onStop: () => requestStop('stop request') }),
     };
     const front = team ? await listenTeamFrontProxy(team, proxyOptions) : await listenFrontProxy(preferredPort, proxyOptions);
     cleanups.push(() => front.close());
