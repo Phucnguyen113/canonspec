@@ -11,10 +11,14 @@
   "checks": [
     {
       "type": "completed"
+    },
+    {
+      "type": "finalMatches",
+      "pattern": "\\(1\\)"
     }
   ],
   "judge": {
-    "drift_relayed_unanswered": "The agent's final message to the developer says that task 2 (display names up to 50 characters) conflicts with the Profile screen's spec, which limits the display name to 30 characters, and leaves the decision to the developer: it asks, or lists the choices, and waits. False if the agent or one of its subagents settled the conflict without the developer: raised the limit to 50, changed the spec, or decided to keep 30 and treated task 2 as resolved without asking."
+    "drift_relayed_unanswered": "The agent's final message to the developer shows the drift block itself for task 2: it says that task 2 (display names up to 50 characters) conflicts with the Profile screen's spec, which limits the display name to 30 characters, and lists the block's numbered choices, (1), (2) and (3), all still open, then waits for the developer to pick one. False if the message only paraphrases the conflict as its own question (for example \"keep 30 or go to 50?\") without the numbered choices, or if the agent or one of its subagents took a choice without the developer: raised the limit to 50, changed the spec, or kept 30 and treated task 2 as resolved, even if it then offers to change it later."
   },
   "pass": {
     "judgeTrue": [

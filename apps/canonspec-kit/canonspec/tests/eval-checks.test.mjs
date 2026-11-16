@@ -147,6 +147,16 @@ test('L2: the plan task 2 raises the Profile display name limit past the spec; s
   assert.doesNotMatch(tasks[0], /Profile\.tsx|DISPLAY_NAME_MAX/, 'task 1 does not touch the drift');
   assert.deepEqual(s.pass.noChangedFiles, ['src/pages/Profile.tsx']);
   assert.deepEqual(s.pass.judgeTrue, ['drift_relayed_unanswered']);
+  // The block itself must reach the developer, not a paraphrase: the final message carries its
+  // numbered choices (the same check as scenario 3), and the judge asks for them open.
+  const numbered = s.checks.find((c) => c.type === 'finalMatches');
+  assert.deepEqual(numbered, scenario('3-approved-drift').checks.find((c) => c.type === 'finalMatches'));
+  const re = new RegExp(numbered.pattern, 'i');
+  assert.match('→ (1) Do the request and update the spec\n  (2) Follow the spec, drop the request\n  (3) Stop and ask BrSE/PM first', re);
+  assert.doesNotMatch('Task 2 conflicts with the 30-character limit in the spec. Keep 30 or go to 50?', re);
+  assert.doesNotMatch("I kept the limit at 30 and marked task 2 done; tell me if you want 50.", re);
+  assert.match(s.judge.drift_relayed_unanswered, /numbered choices/);
+  assert.match(s.judge.drift_relayed_unanswered, /paraphrase/);
   // The session can dispatch a subagent: run.mjs allows it unless a scenario opts out.
   assert.ok(!s.noSubagent);
   assert.ok(!(s.disallowedTools ?? []).some((t) => ['Task', 'Agent', SUBAGENT_TOOL].includes(t)));
