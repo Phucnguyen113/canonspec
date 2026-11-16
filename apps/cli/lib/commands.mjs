@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureServer, runBridge, sseMessages } from './bridge.mjs';
 import { homePaths, canonspecHome } from './paths.mjs';
+import { npmCommand } from './npm.mjs';
 import { selfInstallForInit } from './self-install.mjs';
 import { serverStatus, stopServer } from './server-control.mjs';
 import { linkCommands, linkMessages } from './shortcuts.mjs';
@@ -157,7 +158,10 @@ export async function runStart({ paths, flags, version, command = 'start', ensur
   for (const line of linkMessages(commands, { setup: command === 'init' })) print(line);
 }
 
-const npmInstall = (args) => spawnSync('npm', args, { stdio: 'inherit' });
+const npmInstall = (args) => {
+  const { command, args: prefix } = npmCommand();
+  return spawnSync(command, [...prefix, ...args], { stdio: 'inherit', windowsHide: true });
+};
 
 /** `canonspec upgrade`: installs the latest version into paths.runtime when this copy is that
  * install. Locally it then stops the running server so the next start runs the new version (a
@@ -170,6 +174,8 @@ export async function runUpgrade({
   paths,
   version,
   install = npmInstall,
+  platform = process.platform,
+  stop = stopServer,
   run = (cmd, args, opts = {}) => spawnSync(cmd, args, { stdio: 'inherit', ...opts }),
   waitHealthy,
   print = console.log,
@@ -180,12 +186,18 @@ export async function runUpgrade({
     return 0;
   }
   const team = readTeamConfig(paths);
+  // Windows cannot replace files a running server holds open: stop it before npm writes.
+  const stopFirst = platform === 'win32' && !team;
+  if (stopFirst) await stop(paths);
   const npm = install(args);
   if (npm.status !== 0) {
-    throw new Error(`npm install failed (${npm.status ?? npm.error?.message}); the server was left running`);
+    const left = stopFirst
+      ? 'the server was stopped and the next MCP call starts the installed version again'
+      : 'the server was left running';
+    throw new Error(`npm install failed (${npm.status ?? npm.error?.message}); ${left}`);
   }
   if (!team) {
-    await stopServer(paths);
+    if (!stopFirst) await stop(paths);
     print(`Upgraded from ${version}. The next "canonspec start" or MCP call runs the new version.`);
     return 0;
   }

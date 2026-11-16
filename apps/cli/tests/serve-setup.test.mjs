@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { homePaths } from '../lib/paths.mjs';
+import { runtimeScript } from '../lib/self-install.mjs';
 import { createPrompt } from '../lib/prompt.mjs';
 import { CADDY_VERSION } from '../lib/caddy.mjs';
 import { ensureSecrets } from '../lib/launcher.mjs';
@@ -47,7 +48,7 @@ function fakeRun({ ssOut = '', ssMissing = false, systemctlMissing = false, chil
       return { status: 0, stdout: ssOut, stderr: '' };
     }
     if (cmd === 'npm') return { status: 0 };
-    if (cmd.endsWith('/.bin/canonspec')) return { status: childCode };
+    if (cmd === process.execPath) return { status: childCode };
     return { status: 0, stdout: '', stderr: '' };
   };
   return { calls, run };
@@ -188,8 +189,8 @@ test('self-installs when not under runtime', async () => {
   assert.deepEqual(npm.args, ['install', '--prefix', s.paths.runtime, `canonspec@${VERSION}`]);
   assert.equal(npm.opts.stdio, 'inherit');
   const child = s.calls.at(-1);
-  assert.equal(child.cmd, join(s.paths.runtime, 'node_modules', '.bin', 'canonspec'));
-  assert.deepEqual(child.args, s.options.argv);
+  assert.equal(child.cmd, process.execPath);
+  assert.deepEqual(child.args, [runtimeScript(s.paths), ...s.options.argv]);
   assert.equal(child.opts.stdio, 'inherit');
   assert.equal(child.opts.env.CANONSPEC_HOME, s.paths.home);
   assert.equal(existsSync(s.paths.teamFile), false);
@@ -203,7 +204,7 @@ test('self-install stops when npm fails', async () => {
   const s = setup({ flags: fullFlags(), run: runner });
   delete s.options.fromRuntime;
   await assert.rejects(runServeSetup(s.options), /npm install --prefix .* failed/);
-  assert.equal(runner.calls.some((c) => c.cmd.endsWith('/.bin/canonspec')), false);
+  assert.equal(runner.calls.some((c) => c.cmd === process.execPath), false);
 });
 
 test('ports in use', async () => {

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homePaths } from '../lib/paths.mjs';
-import { isNpmPackage, readInstalledVersion, selfInstallForInit } from '../lib/self-install.mjs';
+import { isNpmPackage, readInstalledVersion, runInstalled, runtimeScript, selfInstallForInit } from '../lib/self-install.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cliRoot = join(here, '..');
@@ -63,8 +63,8 @@ test('an npm copy installs itself into runtime/, then runs init from there with 
   assert.equal(npm.cmd, 'npm');
   assert.deepEqual(npm.args, ['install', '--prefix', s.paths.runtime, `canonspec@${VERSION}`]);
   assert.equal(npm.opts.stdio, 'inherit');
-  assert.equal(child.cmd, binOf(s.paths));
-  assert.deepEqual(child.args, ['init']);
+  assert.equal(child.cmd, process.execPath);
+  assert.deepEqual(child.args, [runtimeScript(s.paths), 'init']);
   assert.equal(child.opts.stdio, 'inherit');
   assert.equal(child.opts.env.CANONSPEC_HOME, s.paths.home);
   assert.equal(s.out.length, 1);
@@ -76,8 +76,8 @@ test('the same version already in runtime/: no npm, init runs from there', () =>
   const s = setup({ run: fakeRun({ childCode: 0 }), installedVersion: VERSION });
   assert.equal(selfInstallForInit(s.options), 0);
   assert.equal(s.calls.length, 1);
-  assert.equal(s.calls[0].cmd, binOf(s.paths));
-  assert.deepEqual(s.calls[0].args, ['init']);
+  assert.equal(s.calls[0].cmd, process.execPath);
+  assert.deepEqual(s.calls[0].args, [runtimeScript(s.paths), 'init']);
   assert.deepEqual(s.out, []);
 });
 
@@ -85,7 +85,7 @@ test('a newer version in runtime/ is never downgraded', () => {
   const s = setup({ installedVersion: '0.3.1' });
   assert.equal(selfInstallForInit(s.options), 0);
   assert.equal(s.calls.some((c) => c.cmd === 'npm'), false);
-  assert.equal(s.calls[0].cmd, binOf(s.paths));
+  assert.equal(s.calls[0].cmd, process.execPath);
 });
 
 test('an older version in runtime/ is upgraded to this one', () => {
@@ -127,7 +127,7 @@ test('--json: npm writes to stderr, the progress line goes to stderr, the child 
   assert.equal(selfInstallForInit(s.options), 0);
   const [npm, child] = s.calls;
   assert.deepEqual(npm.opts.stdio, ['ignore', 2, 2]);
-  assert.deepEqual(child.args, ['init', '--json']);
+  assert.deepEqual(child.args, [runtimeScript(s.paths), 'init', '--json']);
   assert.equal(child.opts.stdio, 'inherit');
   assert.deepEqual(s.out, []);
   assert.equal(s.err.length, 1);
@@ -161,6 +161,14 @@ test('readInstalledVersion: the version in runtime/, or null', () => {
   assert.equal(readInstalledVersion(paths), '0.4.0');
 });
 
+test('runInstalled runs the installed script with this node', () => {
+  const paths = homePaths(tempDir('ss-runinst-'));
+  const calls = [];
+  const code = runInstalled({ paths, argv: ['status'], run: (cmd, args) => (calls.push([cmd, args]), { status: 3 }) });
+  assert.equal(code, 3);
+  assert.deepEqual(calls, [[process.execPath, [runtimeScript(paths), 'status']]]);
+});
+
 // End to end with a fake npm on PATH: a copy of this package laid out as npx lays it out, run as
 // `canonspec init --json`. Its stdout must be only what the runtime's canonspec printed.
 test('npx-style copy: init --json stdout is only the runtime child output', () => {
@@ -183,8 +191,9 @@ test('npx-style copy: init --json stdout is only the runtime child output', () =
     `#!/bin/sh
 echo "npm stdout noise"
 echo "npm stderr noise" >&2
-mkdir -p "$3/node_modules/.bin"
+mkdir -p "$3/node_modules/.bin" "$3/node_modules/canonspec/bin"
 cp "${childScript}" "$3/node_modules/.bin/canonspec"
+cp "${childScript}" "$3/node_modules/canonspec/bin/canonspec.mjs"
 `,
   );
   chmodSync(npm, 0o755);

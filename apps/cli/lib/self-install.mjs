@@ -6,12 +6,16 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { npmCommand } from './npm.mjs';
 import { compareVersions, installedUnder } from './state.mjs';
 
 const libDir = dirname(fileURLToPath(import.meta.url));
 
 /** The machine-wide install's own command. */
 export const runtimeBin = (paths) => join(paths.runtime, 'node_modules', '.bin', 'canonspec');
+
+/** The installed copy's entry script: run with node on every platform (no .cmd shim needed). */
+export const runtimeScript = (paths) => join(paths.runtime, 'node_modules', 'canonspec', 'bin', 'canonspec.mjs');
 
 /** What `npm install` installs: canonspec@<version>. CANONSPEC_INSTALL_SPEC replaces it, for
  * tests only (a packed tarball, before that version is on the npm registry); never documented
@@ -44,7 +48,8 @@ export function readInstalledVersion(paths) {
 export function installIntoRuntime({ paths, version, run = spawnSync, env = process.env, stdio = 'inherit', failure }) {
   const args = ['install', '--prefix', paths.runtime, installSpec(version, env)];
   mkdirSync(paths.home, { recursive: true, mode: 0o700 });
-  const npm = run('npm', args, { stdio });
+  const { command, args: prefix } = npmCommand({ env });
+  const npm = run(command, [...prefix, ...args], { stdio, windowsHide: true });
   if (npm.error || npm.status !== 0) {
     throw new Error(failure({ command: `npm ${args.join(' ')}`, why: npm.error?.message ?? `exit ${npm.status}` }));
   }
@@ -53,7 +58,11 @@ export function installIntoRuntime({ paths, version, run = spawnSync, env = proc
 /** Runs the machine-wide install's canonspec with `argv` (stdio inherited, same data home) and
  * returns its exit code. */
 export function runInstalled({ paths, argv, run = spawnSync, env = process.env }) {
-  const child = run(runtimeBin(paths), argv, { stdio: 'inherit', env: { ...env, CANONSPEC_HOME: paths.home } });
+  const child = run(process.execPath, [runtimeScript(paths), ...argv], {
+    stdio: 'inherit',
+    env: { ...env, CANONSPEC_HOME: paths.home },
+    windowsHide: true,
+  });
   if (child.error) throw new Error(`Could not run the canonspec installed in ${paths.runtime}: ${child.error.message}`);
   return child.status ?? 1;
 }

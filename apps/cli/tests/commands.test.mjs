@@ -145,6 +145,55 @@ test('upgrade installs the latest version into the runtime and stops the running
   }
 });
 
+test('windows upgrade stops the server before npm install', async () => {
+  const server = await fakeServer('0.9.0');
+  const paths = asInstalled(server.paths);
+  const order = [];
+  try {
+    await runUpgrade({
+      paths,
+      version: '0.9.0',
+      platform: 'win32',
+      stop: async () => order.push('stop'),
+      install: () => (order.push('install'), { status: 0 }),
+      print: () => {},
+    });
+    assert.deepEqual(order, ['stop', 'install']);
+    await assert.rejects(
+      runUpgrade({
+        paths,
+        version: '0.9.0',
+        platform: 'win32',
+        stop: async () => {},
+        install: () => ({ status: 1 }),
+        print: () => {},
+      }),
+      /npm install failed \(1\); the server was stopped and the next MCP call starts the installed version again/,
+    );
+  } finally {
+    server.child.kill('SIGTERM');
+  }
+});
+
+test('macOS upgrade installs first, then stops', async () => {
+  const server = await fakeServer('0.9.0');
+  const paths = asInstalled(server.paths);
+  const order = [];
+  try {
+    await runUpgrade({
+      paths,
+      version: '0.9.0',
+      platform: 'darwin',
+      stop: async () => order.push('stop'),
+      install: () => (order.push('install'), { status: 0 }),
+      print: () => {},
+    });
+    assert.deepEqual(order, ['install', 'stop']);
+  } finally {
+    server.child.kill('SIGTERM');
+  }
+});
+
 test('a failed upgrade leaves the server running', async () => {
   const server = await fakeServer('0.9.0');
   const paths = asInstalled(server.paths);
