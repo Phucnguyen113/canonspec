@@ -252,3 +252,19 @@ test('a fresh data home is created 0700 by whoever writes to it first', () => {
   acquireLock(other).release();
   assert.equal(statSync(other.home).mode & 0o777, 0o700);
 });
+
+test('processIdentity on Windows is the start time PowerShell reports', () => {
+  const win = (winStart) => ({ platform: 'win32', winStart, ps: () => assert.fail('ps must not be used on Windows') });
+  assert.equal(processIdentity(42, win(() => '2026-11-16T01:02:03.0000000Z')), 'win:2026-11-16T01:02:03.0000000Z');
+  assert.equal(processIdentity(42, win(() => null)), null);
+});
+
+test('a Windows lock whose pid now has another start time is stale', () => {
+  const paths = homePaths(tmpHome());
+  // This test process stands in for the pid that was reused.
+  writeFileSync(paths.lockFile, `${process.pid}\nwin:2026-11-16T01:02:03.0000000Z\n`);
+  const reused = () => 'win:2026-11-16T09:09:09.0000000Z';
+  assert.equal(liveLockHolder(paths, reused), null);
+  const same = () => 'win:2026-11-16T01:02:03.0000000Z';
+  assert.equal(liveLockHolder(paths, same), process.pid);
+});

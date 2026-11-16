@@ -13,6 +13,8 @@ export function readState(paths) {
 }
 
 // Only this OS user may open the data home and what it keeps: database, uploads, logs, keys.
+// Modes are ignored on Windows, where %USERPROFILE% is private to the user by its default ACL
+// (spec 7.5).
 const PRIVATE = 0o700;
 
 /** Creates the data home and its private directories (logs, uploads, browsers) mode 0700, and
@@ -64,6 +66,34 @@ function psStartTime(pid) {
   }
 }
 
+const WIN_START_TTL_MS = 2000;
+const winStartCache = new Map(); // pid -> { at, value }; the bridge polls liveLockHolder every 250 ms
+
+/** When a Windows process started, as an ISO UTC string, or null (gone, or PowerShell failed).
+ * Cached per pid for 2 s. */
+export function windowsStartTime(pid) {
+  const hit = winStartCache.get(pid);
+  if (hit && Date.now() - hit.at < WIN_START_TTL_MS) return hit.value;
+  let value = null;
+  try {
+    const out = execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `(Get-Process -Id ${Number(pid)} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')`,
+      ],
+      { encoding: 'utf8', windowsHide: true, timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] },
+    );
+    value = out.trim() || null;
+  } catch {
+    value = null;
+  }
+  winStartCache.set(pid, { at: Date.now(), value });
+  return value;
+}
+
 /** Field 22 of /proc/<pid>/stat (starttime, clock ticks after boot), or null. The command name
  * (field 2, in parentheses) may itself hold spaces and parentheses, so fields are counted from
  * the last ')'. */
@@ -87,14 +117,18 @@ const readTextOrNull = (file) => {
 /**
  * What tells this process apart from a later one that gets the same pid, as `<scheme>:<value>`,
  * or null when it cannot be told. Linux: boot id and start ticks, neither of which a clock step
- * moves. Elsewhere: the start time ps prints.
+ * moves. Windows: the start time PowerShell reports. Elsewhere: the start time ps prints.
  */
-export function processIdentity(pid, { platform = process.platform, readFile = readText, ps = psStartTime } = {}) {
+export function processIdentity(pid, { platform = process.platform, readFile = readText, ps = psStartTime, winStart = windowsStartTime } = {}) {
   try {
     if (platform === 'linux') {
       const bootId = readFile('/proc/sys/kernel/random/boot_id').trim();
       const start = parseProcStatStartTime(readFile(`/proc/${pid}/stat`));
       return bootId && start ? `linux:${bootId}:${start}` : null;
+    }
+    if (platform === 'win32') {
+      const started = winStart(pid);
+      return started ? `win:${started}` : null;
     }
     const started = ps(pid);
     return started ? `ps:${started}` : null;
@@ -123,10 +157,10 @@ function readHolder(file) {
 // is a different process that got the same pid (after a reboot, say). With no identity to
 // compare like with like (none recorded, none readable now, another scheme), a live pid is all
 // there is to go on.
-function holderAlive(holder) {
+function holderAlive(holder, identity = processIdentity) {
   if (!holder || !pidAlive(holder.pid)) return false;
   if (!holder.identity) return true;
-  const now = processIdentity(holder.pid);
+  const now = identity(holder.pid);
   if (now === null || schemeOf(now) !== schemeOf(holder.identity)) return true;
   return now === holder.identity;
 }
@@ -150,9 +184,9 @@ function unreadableLock(file) {
 }
 
 /** The pid of the live process holding launcher.lock, or null when the lock is free or stale. */
-export function liveLockHolder(paths) {
+export function liveLockHolder(paths, identity = processIdentity) {
   const holder = readHolder(paths.lockFile);
-  return holderAlive(holder) ? holder.pid : null;
+  return holderAlive(holder, identity) ? holder.pid : null;
 }
 
 /**
