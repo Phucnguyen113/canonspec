@@ -1,4 +1,7 @@
 import { ImageResponse } from 'next/og';
+import { BRAND_GLYPH, BRAND_TILE } from '@/lib/brand-glyph';
+
+const { frame } = BRAND_GLYPH;
 
 // The link-preview card Slack/Facebook/etc. show for any app URL. Deliberately generic: a crawler
 // has no session, so every protected page redirects it to /signin -- and serving screen or item
@@ -28,9 +31,13 @@ export default function OpengraphImage() {
       >
         {/* The app icon (app/icon.svg), redrawn at 160px. */}
         <svg width="160" height="160" viewBox="0 0 32 32">
-          <rect width="32" height="32" rx="7" fill="#10b981" />
-          <rect x="6" y="6" width="20" height="20" rx="4" fill="none" stroke="#022c22" strokeWidth="2.5" />
-          <rect x="12" y="12" width="8" height="8" rx="1.5" fill="#022c22" />
+          <rect width="32" height="32" rx={BRAND_TILE.radius} fill={BRAND_TILE.background} />
+          <g transform={BRAND_TILE.glyphTransform}>
+            <rect x={frame.x} y={frame.y} width={frame.width} height={frame.height} rx={frame.rx} fill="none" stroke={BRAND_TILE.glyph} strokeWidth={frame.strokeWidth} />
+            {BRAND_GLYPH.slashes.map(([x1, y1, x2, y2]) => (
+              <line key={x1} x1={x1} y1={y1} x2={x2} y2={y2} stroke={BRAND_TILE.glyph} strokeWidth={BRAND_GLYPH.slashWidth} strokeLinecap="round" />
+            ))}
+          </g>
         </svg>
         <div style={{ marginTop: 48, fontSize: 96, letterSpacing: '-0.02em' }}>Canonspec</div>
         {/* The first half of SITE_DESCRIPTION: the whole tagline does not fit one line at this size. */}

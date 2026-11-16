@@ -5,6 +5,7 @@ import { SignInButton } from '@/components/sign-in-button';
 import { localModeEnabled } from '@/lib/local-mode';
 import { recordPageView } from '@/lib/usage/record';
 import { FxBackdrop } from '@/components/fx-backdrop';
+import { BrandMark } from '@/components/brand-mark';
 
 // Reads the live session and the query string -- neither can be prerendered.
 export const dynamic = 'force-dynamic';
@@ -56,10 +57,7 @@ export default async function SignInPage({ params, searchParams }: Props) {
       <FxBackdrop beams={3} className="inset-0" />
       <div className="shell">
         <div className="animate-blur-in max-w-xl">
-          <svg viewBox="0 0 20 20" aria-hidden className="mb-6 h-10 w-10 text-accent">
-            <rect x="1.5" y="1.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" strokeWidth="2" />
-            <rect x="6" y="6" width="8" height="8" rx="1.5" fill="currentColor" />
-          </svg>
+          <BrandMark className="mb-6 h-12 w-12 text-accent" />
           <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl">
             {nav('appName')}
           </h1>
