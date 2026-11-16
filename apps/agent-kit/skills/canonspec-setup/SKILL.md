@@ -36,14 +36,14 @@ The command is usually not on `PATH`. Run it by its full path, `~/.canonspec/run
 
 ### 1. Install or upgrade the command
 
-Needs macOS or Linux and Node 22.12 or newer (there is no Windows support). Check what is installed, and the minimum version this kit needs (`cliVersion` in the kit's `canonspec/kit.config.json`, two levels above this skill's directory):
+Needs Node 22.12 or newer. On Windows, follow `windows.md` (in this skill's directory) alongside each step, including the command paths below. Check what is installed, and the minimum version this kit needs (`cliVersion` in the kit's `canonspec/kit.config.json`, two levels above this skill's directory):
 
 ```bash
 ~/.canonspec/runtime/node_modules/.bin/canonspec version
 node -p "require('<this skill's directory>/../../canonspec/kit.config.json').cliVersion"
 ```
 
-If `version` prints "canonspec supports macOS and Linux with Node 22.12 or newer.", the command is installed but this machine cannot run it. Stop, do not reinstall, and tell the developer to install Node 22.12 or newer (on Windows, local mode is not available; offer the team setup).
+If `version` prints a message starting with "canonspec needs Node 22.12 or newer", the command is installed but this Node is too old. Show the message, do not reinstall, and stop (Windows: `windows.md`, Node step).
 
 Command not found, or its version lower than `cliVersion` → install it there:
 
@@ -118,6 +118,7 @@ Run `listProjects`. Every id in `.canonspec.json` must be in the result.
 | Connection error, or calls fail | The local server did not start | Run `canonspec status` and `canonspec logs`; show the developer the error lines |
 | A configured id is missing | Wrong id, or the project was deleted | `canonspec project list --json`, then rerun step 4 with the right ids |
 | HTML design tools say the renderer is still downloading | Chromium is still downloading after the first `init` | Wait a few minutes; `canonspec status` shows the renderer state |
+| `spec-tool` fails to start | Node missing or too old | Run `node --version` (Windows: also `where.exe node`). Below 22.12 → the developer switches versions and restarts the harness. Not found → the harness was started before Node was on PATH: quit it fully, then reopen it |
 
 All ids present → tell the developer setup is done: grounding, the drift gate and the audit are now on for this repository, on this machine.
 
@@ -205,6 +206,7 @@ Run `listProjects`. Every id in `.canonspec.json` must be in the result.
 | Connection error | Server down, wrong URL, or the host is not allowed by the server (see the Canonspec repo's `docs/agent-access.md`) | Check the URL in a browser; rerun step 5 with the right one |
 | `401` / unauthorized | Key wrong, revoked, or not the one in the env var | New key in Settings → API Keys, set the var again, restart |
 | A configured id is missing | Wrong id, or the key's user has no access to that project | Rerun step 5 with the right ids, or ask a project maintainer for access |
+| `spec-tool` fails to start | Node missing or too old | Run `node --version` (Windows: also `where.exe node`). Below 22.12 → the developer switches versions and restarts the harness. Not found → the harness was started before Node was on PATH: quit it fully, then reopen it |
 
 All ids present → tell the developer setup is done: grounding, the drift gate and the audit are now on for this repository.
 

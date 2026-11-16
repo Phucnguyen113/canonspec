@@ -1,0 +1,86 @@
+# Canonspec setup on Windows
+
+Read this alongside each step of SKILL.md when `node -p process.platform` prints `win32`, or the shell is PowerShell or Git Bash on Windows. No step needs administrator rights. Never tell the developer to "Run as administrator".
+
+## 1. Which shell
+
+Claude Code runs commands in Git Bash; Codex runs them in PowerShell. Give every command for the shell you are in, and for the developer's own terminal use PowerShell.
+
+| | Git Bash | PowerShell |
+|---|---|---|
+| Home | `$HOME` | `$env:USERPROFILE` |
+| Run a quoted program | `"<node>" ...` | `& "<node>" ...` |
+
+Below, `<home>` is that home directory with `/` separators (`C:/Users/Ada`). `<node>` is the Node you run (see step 2), `<npmCli>` its `npm-cli.js`.
+
+## 2. Node
+
+```
+node --version
+```
+
+| Result | Do |
+|---|---|
+| Missing (command not found) | Ask: "Canonspec needs Node 22.12 or newer and this machine has none. Install one for your user only? No administrator rights needed." Yes → run the script below |
+| Below 22.12 | Show the version and the path (`where.exe node`). Tell them to upgrade that Node: the installer from nodejs.org (current LTS), or `nvm install 22` then `nvm use 22` when `nvm` exists. Then restart the harness (step 7). **Do not install a second Node**: the machine PATH would still win over a per-user one |
+| 22.12 or newer | Use it. `<node>` is `node`, `<npmCli>` is not needed: use `npm` |
+
+Install:
+
+```
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<this skill's directory>/scripts/install-node.ps1"
+```
+
+It prints one JSON line: `{ node, nodePosix, npmCli, version, installed, pathAdded }`. It installs only Node 22.x (22.12 or newer) into `%LOCALAPPDATA%\Programs\nodejs` and adds that folder and `%APPDATA%\npm` to the user Path. Exit 1 with a message → show it and stop. If the folder holds a Node it did not install, it says so and leaves it alone: tell the developer to delete that folder, then run it again.
+
+The current session's PATH is stale after this. For the rest of this session use the printed paths: `<node>` is `node` (PowerShell: `& "<node>"`; Git Bash: `"<nodePosix>"`) and npm is `"<node>" "<npmCli>"`. A new terminal or harness session finds `node` on its own.
+
+## 3. Install the command
+
+Same as SKILL.md step 1, with npm run through Node and the home variable of the shell (long timeout, as there):
+
+```
+"<node>" "<npmCli>" install --prefix "%USERPROFILE%\.canonspec\runtime" canonspec@latest
+```
+
+Write `%USERPROFILE%` as `$HOME` in Git Bash and `$env:USERPROFILE` in PowerShell. When Node was already on PATH, `npm install --prefix ...` works the same way.
+
+## 4. Run the command
+
+There is no `.bin/canonspec` to run. Wherever SKILL.md runs `~/.canonspec/runtime/node_modules/.bin/canonspec <args>`, run:
+
+```
+"<node>" "<home>/.canonspec/runtime/node_modules/canonspec/bin/canonspec.mjs" <args>
+```
+
+`canonspec version` printing a message that starts with "canonspec needs Node 22.12 or newer" is covered in step 2 (show it, stop). One that says "canonspec runs on Windows x64 only" is step 8.
+
+`init --json` writes `canonspec.cmd` and `cspec.cmd` into `%APPDATA%\npm` and reports it as `commands.dir`; the developer can type `cspec ui --open` in a new terminal. `commands.hint` is `node "<script>"`: show it as the line to run.
+
+## 5. Config
+
+Pass the same script path, with `/` separators, as `--cli`:
+
+```
+node "<this skill's directory>/scripts/config.mjs" init-local --cli "<home>/.canonspec/runtime/node_modules/canonspec/bin/canonspec.mjs" --project <id> --harness <claude,codex,opencode>
+```
+
+(Use `"<node>"` for `node` while PATH is stale.) The MCP entries become `node "<script>" mcp`: `node` is found on PATH when the harness starts, so a later Node switch does not break them.
+
+## 6. Team key
+
+The team `init` prints, instead of an `export` line:
+
+```
+In PowerShell: [Environment]::SetEnvironmentVariable('<NAME>', '<paste key from Settings → API Keys>', 'User')
+```
+
+The developer runs that themselves with the key in place of the placeholder. Or through the GUI: Start → type "Edit environment variables for your account" → New → name `<NAME>`, value the key. Never run either for them, never ask for the key.
+
+## 7. Restart
+
+A harness only sees a new `Path` or a new variable when it starts. Tell the developer to quit it completely, including the terminal or VS Code window it was started from, then reopen it. Closing a tab or `/mcp` is not enough. Then run this skill again to verify.
+
+## 8. Windows on ARM
+
+`canonspec version` or `init` printing "canonspec runs on Windows x64 only; this machine is Windows arm64." → local mode is not available here. Show the message and offer the team setup (a team server needs no local Node install).
