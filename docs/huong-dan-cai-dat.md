@@ -3,19 +3,19 @@
 > **Có cách nhanh hơn, không cần Docker hay database.** Nếu bạn dùng macOS hoặc Linux, đã có
 > Node.js 22.12 trở lên và một agent lập trình (Claude Code, Codex CLI hoặc OpenCode):
 >
-> 1. Cài agent kit một lần cho máy: `npx github:Phucnguyen113/screen-spec-agent`
-> 2. Mở thư mục dự án trong agent và nhờ: "Set up Screen-spec for this repo." Agent sẽ chạy skill
->    `screen-spec-setup`.
+> 1. Cài agent kit một lần cho máy: `npx github:Phucnguyen113/canonspec-agent`
+> 2. Mở thư mục dự án trong agent và nhờ: "Set up Canonspec for this repo." Agent sẽ chạy skill
+>    `canonspec-setup`.
 > 3. Khi agent hỏi "this machine only, or your team's server?", trả lời **this machine only** (chỉ
->    máy này). Agent tự cài lệnh `screen-spec`, chạy nó và kết nối với dự án.
+>    máy này). Agent tự cài lệnh `canonspec`, chạy nó và kết nối với dự án.
 >
-> Cách này cần bản phát hành đầu tiên của package npm `screen-spec`. Khi bản đó chưa ra, hãy làm
+> Cách này cần bản phát hành đầu tiên của package npm `canonspec`. Khi bản đó chưa ra, hãy làm
 > theo hướng dẫn bên dưới. Chi tiết: mục **Quick Start** trong `README.md`.
 
 > **Cần một server chung cho cả nhóm?** Trên một máy Linux có systemd và một domain (ví dụ
-> `spec.example.com`), một lệnh `screen-spec serve --domain spec.example.com` cài xong HTTPS, đăng
+> `spec.example.com`), một lệnh `canonspec serve --domain spec.example.com` cài xong HTTPS, đăng
 > nhập GitHub và dịch vụ tự chạy lại khi khởi động máy. Agent cũng có thể hướng dẫn bạn từng bước qua
-> skill `screen-spec-server`. Chi tiết (tiếng Anh): mục **Fastest: `screen-spec serve`** trong
+> skill `canonspec-server`. Chi tiết (tiếng Anh): mục **Fastest: `canonspec serve`** trong
 > `docs/deployment.md`.
 
 Dành cho người **không chuyên kỹ thuật**. Bạn không cần biết lập trình — chỉ cần copy từng
@@ -121,7 +121,7 @@ git clone <đường-dẫn-repo>
 Đi vào thư mục vừa tải về:
 
 ```bash
-cd X-Frame-Spec
+cd canonspec
 ```
 
 Cài toàn bộ thư viện — **bước này mất 2–5 phút**, cứ để nó chạy:
@@ -153,13 +153,13 @@ Bạn phải thấy **2 dòng**, cả hai đều có chữ `Up`:
 
 | Dòng | Là gì |
 |---|---|
-| `x-frame-spec-postgres-1` | Cơ sở dữ liệu — nơi lưu toàn bộ dữ liệu của app |
-| `x-frame-spec-pgadmin-1` | Giao diện web để xem dữ liệu (không bắt buộc dùng) |
+| `canonspec-postgres-1` | Cơ sở dữ liệu — nơi lưu toàn bộ dữ liệu của app |
+| `canonspec-pgadmin-1` | Giao diện web để xem dữ liệu (không bắt buộc dùng) |
 
-Nếu tò mò muốn xem dữ liệu: mở `http://localhost:5050`, đăng nhập `admin@screenspec.dev` /
+Nếu tò mò muốn xem dữ liệu: mở `http://localhost:5050`, đăng nhập `admin@canonspec.dev` /
 mật khẩu `admin`. Lần đầu vào, pgadmin sẽ hỏi thông tin kết nối tới cơ sở dữ liệu: nhập host
 `postgres` (tên container, **không phải** `localhost` — pgadmin kết nối từ bên trong mạng
-Docker), cổng `5432`, còn user / mật khẩu / tên database đều là `screenspec`. Không dùng
+Docker), cổng `5432`, còn user / mật khẩu / tên database đều là `canonspec`. Không dùng
 pgadmin cũng không ảnh hưởng gì.
 
 ---
@@ -343,7 +343,7 @@ Dùng khi bạn muốn mang toàn bộ dữ liệu (nội dung và ảnh thiết
 
 Trước khi bắt đầu:
 
-- **Tên container cơ sở dữ liệu** (chỉ cần khi file backup được tạo bằng bản cũ): chạy `docker compose ps` ở thư mục code và chép tên dòng cơ sở dữ liệu (dòng kết thúc bằng `-postgres-1`, xem bảng ở mục 3). Bên dưới dùng `x-frame-spec-postgres-1`; nếu máy bạn hiện tên khác thì thay bằng tên đó.
+- **Tên container cơ sở dữ liệu** (chỉ cần khi file backup được tạo bằng bản cũ): chạy `docker compose ps` ở thư mục code và chép tên dòng cơ sở dữ liệu (dòng kết thúc bằng `-postgres-1`, xem bảng ở mục 3). Bên dưới dùng `canonspec-postgres-1`; nếu máy bạn hiện tên khác thì thay bằng tên đó.
 - **Dung lượng trống:** cần khoảng **3 lần** dung lượng thư mục `apps/web/uploads` cộng thêm phần cơ sở dữ liệu, trên cả hai máy. Nếu ổ chứa thư mục tạm bị chật, trên macOS có thể chạy lệnh với `TMPDIR=<thư mục ở ổ khác>` đặt phía trước (Windows dùng thư mục trong biến `TEMP`).
 - **File backup là dữ liệu nhạy cảm:** nó chứa toàn bộ dữ liệu, kể cả phiên đăng nhập và token GitHub/Figma của mọi người. Đừng gửi cho người khác hay để ở thư mục chia sẻ công khai, và **xóa file** sau khi chuyển xong.
 
@@ -356,21 +356,21 @@ Trước khi bắt đầu:
 pnpm instance:export --out backups
 ```
 
-3. Khi xong, dòng lệnh in ra đường dẫn một file tên `screenspec-backup-....tar.gz`, nằm trong thư mục `backups` bên trong thư mục code. Chép file đó sang máy mới (USB, Google Drive, ...).
+3. Khi xong, dòng lệnh in ra đường dẫn một file tên `canonspec-backup-....tar.gz`, nằm trong thư mục `backups` bên trong thư mục code. Chép file đó sang máy mới (USB, Google Drive, ...).
 
 **Trên máy mới**
 
 1. Cài máy mới theo mục 1 đến mục 4. Ở mục 4, `FIGMA_TOKEN_ENCRYPTION_KEY` phải **giống hệt** máy cũ (nếu không thì token Figma đã lưu sẽ không dùng được); nên để `NEXTAUTH_SECRET` giống luôn.
-2. **Bỏ qua** mục 5 (không chạy lệnh tạo bảng). Thay vào đó, chép file backup vào **thư mục gốc** của code trên máy mới, rồi chạy lệnh sau ở thư mục đó, thay `screenspec-backup-....tar.gz` bằng tên file thật (gõ `screenspec-backup-` rồi bấm phím `Tab` để dòng lệnh tự điền tên):
+2. **Bỏ qua** mục 5 (không chạy lệnh tạo bảng). Thay vào đó, chép file backup vào **thư mục gốc** của code trên máy mới, rồi chạy lệnh sau ở thư mục đó, thay `canonspec-backup-....tar.gz` bằng tên file thật (gõ `canonspec-backup-` rồi bấm phím `Tab` để dòng lệnh tự điền tên):
 
 ```bash
-pnpm instance:import screenspec-backup-....tar.gz
+pnpm instance:import canonspec-backup-....tar.gz
 ```
 
-Nếu file backup được tạo bằng bản cũ và lệnh báo cần `pg_restore`, thêm `--docker-container x-frame-spec-postgres-1` vào cuối lệnh.
+Nếu file backup được tạo bằng bản cũ và lệnh báo cần `pg_restore`, thêm `--docker-container canonspec-postgres-1` vào cuối lệnh.
 
 3. Thấy dòng `Restore finished.` là xong. Chạy app như ở mục 6.
 
 Nếu lệnh báo "Re-run with --force" nghĩa là máy mới đã có sẵn dữ liệu. Chỉ khi bạn chắc chắn muốn ghi đè thì thêm `--force` vào cuối lệnh (ảnh cũ được đổi tên thành thư mục `apps/web/uploads.bak-...` và giữ lại, không bị xóa).
 
-**Dọn dẹp:** khi đã kiểm tra máy mới chạy đúng, xóa file `screenspec-backup-....tar.gz` ở cả hai máy (và thư mục `backups` trên máy cũ), cùng các thư mục `apps/web/uploads.bak-...` nếu có.
+**Dọn dẹp:** khi đã kiểm tra máy mới chạy đúng, xóa file `canonspec-backup-....tar.gz` ở cả hai máy (và thư mục `backups` trên máy cũ), cùng các thư mục `apps/web/uploads.bak-...` nếu có.

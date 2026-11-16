@@ -1,23 +1,23 @@
 # Deployment: a team server
 
-> Just using Screen-spec on your own computer? You need no server: see the Quick Start in the [README](../README.md#quick-start).
+> Just using Canonspec on your own computer? You need no server: see the Quick Start in the [README](../README.md#quick-start).
 
-A team server is one Screen-spec that the whole team opens in the browser and connects their agents to. There are two ways to run one:
+A team server is one Canonspec that the whole team opens in the browser and connects their agents to. There are two ways to run one:
 
-- **[Fastest: `screen-spec serve`](#fastest-screen-spec-serve)**: one command on a Linux server. It sets up HTTPS, GitHub sign-in, the database, and a service that starts again after a reboot. Start here.
-- **[Advanced: run from source](#advanced-run-from-source)**: build the app from this repository and set up Postgres, systemd and nginx yourself. Use it for what `serve` does not do: Screen-spec under a path of a domain that another app already uses (`example.com/screen-spec`), a server without systemd, or a modified app.
+- **[Fastest: `canonspec serve`](#fastest-canonspec-serve)**: one command on a Linux server. It sets up HTTPS, GitHub sign-in, the database, and a service that starts again after a reboot. Start here.
+- **[Advanced: run from source](#advanced-run-from-source)**: build the app from this repository and set up Postgres, systemd and nginx yourself. Use it for what `serve` does not do: Canonspec under a path of a domain that another app already uses (`example.com/canonspec`), a server without systemd, or a modified app.
 
-## Fastest: `screen-spec serve`
+## Fastest: `canonspec serve`
 
-> This needs the npm release of `screen-spec` 0.2.0 or newer. Until it is out, use [Advanced: run from source](#advanced-run-from-source).
+> This needs the npm release of `canonspec` 0.2.0 or newer. Until it is out, use [Advanced: run from source](#advanced-run-from-source).
 
-**Your agent can walk you through it.** With the agent kit installed (`npx github:Phucnguyen113/screen-spec-agent`), ask your agent to set up a Screen-spec team server on your Linux server. It runs the `screen-spec-server` skill: it checks the server over SSH, tells you which DNS record and GitHub OAuth App to create, and gives you the command to run. It shows every command before it runs it, and it never asks for your GitHub client secret. The steps below are the same thing by hand.
+**Your agent can walk you through it.** With the agent kit installed (`npx github:Phucnguyen113/canonspec-agent`), ask your agent to set up a Canonspec team server on your Linux server. It runs the `canonspec-server` skill: it checks the server over SSH, tells you which DNS record and GitHub OAuth App to create, and gives you the command to run. It shows every command before it runs it, and it never asks for your GitHub client secret. The steps below are the same thing by hand.
 
 ### What you need
 
 - A Linux server with systemd (Ubuntu or Debian), that you reach over SSH as a normal user who can use `sudo`. Not root: `serve` refuses to run as root.
 - [Node.js](https://nodejs.org) 22.12 or newer on that server (check with `node -v`).
-- A domain or subdomain, like `spec.example.com`, whose DNS points at the server (an `A` record with its public address). A path under a domain (`example.com/screen-spec`) is not supported; for that, [run from source](#advanced-run-from-source).
+- A domain or subdomain, like `spec.example.com`, whose DNS points at the server (an `A` record with its public address). A path under a domain (`example.com/canonspec`) is not supported; for that, [run from source](#advanced-run-from-source).
 - Ports 80 and 443 open to the internet (in your cloud's firewall or security group).
 - Optional: Docker, for HTML designs (see [HTML designs need Docker](#html-designs-need-docker)).
 
@@ -35,23 +35,23 @@ Then click **Generate a new client secret**. Keep the client ID and the secret a
 On the server, as your normal user:
 
 ```bash
-npm install --prefix ~/.screen-spec/runtime screen-spec@latest
-~/.screen-spec/runtime/node_modules/.bin/screen-spec serve --domain spec.example.com --admin <your-github-login> --github-client-id <client-id>
+npm install --prefix ~/.canonspec/runtime canonspec@latest
+~/.canonspec/runtime/node_modules/.bin/canonspec serve --domain spec.example.com --admin <your-github-login> --github-client-id <client-id>
 ```
 
-(`npx screen-spec serve ...` works too: it first installs itself into `~/.screen-spec/runtime`, so the service never runs from npm's cache.)
+(`npx canonspec serve ...` works too: it first installs itself into `~/.canonspec/runtime`, so the service never runs from npm's cache.)
 
-Once the service is installed, the wizard also puts the commands on your `PATH` as `screen-spec` and the short `sspec`, in the first of `~/.local/bin`, `~/bin`, Node's directory, `/opt/homebrew/bin` or `/usr/local/bin` that is on your `PATH` and writable by you (it never overwrites another program). The commands below use `sspec`; where it is not found, use the full path `~/.screen-spec/runtime/node_modules/.bin/screen-spec`.
+Once the service is installed, the wizard also puts the commands on your `PATH` as `canonspec` and the short `cspec`, in the first of `~/.local/bin`, `~/bin`, Node's directory, `/opt/homebrew/bin` or `/usr/local/bin` that is on your `PATH` and writable by you (it never overwrites another program). The commands below use `cspec`; where it is not found, use the full path `~/.canonspec/runtime/node_modules/.bin/canonspec`.
 
 The wizard asks for the client secret at a hidden prompt, and for anything you left out. Then it:
 
 1. checks the machine: Linux with systemd, not root, ports 80 and 443 free;
-2. saves its settings in `~/.screen-spec/team.json` (readable by you only);
+2. saves its settings in `~/.canonspec/team.json` (readable by you only);
 3. downloads [Caddy](https://caddyserver.com), which gets the HTTPS certificate and renews it;
-4. installs and starts the systemd service `screen-spec-team` (sudo asks for your password here; it refuses to replace a `screen-spec-team` service it did not install, and never touches the `screen-spec` service of a from-source deploy);
+4. installs and starts the systemd service `canonspec-team` (sudo asks for your password here; it refuses to replace a `canonspec-team` service it did not install, and never touches the `canonspec` service of a from-source deploy);
 5. waits up to 3 minutes for `https://<domain>` to answer.
 
-When it prints `Screen-spec <version> is running at https://<domain>`, open that address, sign in with GitHub as the admin, and add your team in **Admin → Users**. To check from any computer, `curl https://<domain>/__screen-spec/health` prints the version.
+When it prints `Canonspec <version> is running at https://<domain>`, open that address, sign in with GitHub as the admin, and add your team in **Admin → Users**. To check from any computer, `curl https://<domain>/__canonspec/health` prints the version.
 
 Other options:
 
@@ -66,20 +66,20 @@ Other options:
 
 **To change a setting later,** run `serve` again with the new value. It keeps everything else from last time (press Enter at the secret prompt to keep the secret), and the same HTTPS setup unless you pass `--caddy` or `--behind-proxy`.
 
-**If it stops,** it says what to fix in one sentence (ports in use, run as root, not Linux with systemd). Fix that and run the same command again. If it says the server did not answer within 3 minutes, the service stays installed and keeps trying; look at the logs (see [Upgrade, status, logs](#upgrade-status-logs)). The usual causes are DNS that does not point at the server yet, or ports 80/443 closed in the firewall. If it says Screen-spec is running but `https://<domain>` did not answer from the server itself, open the address from your own computer: some networks don't let a server reach its own public address.
+**If it stops,** it says what to fix in one sentence (ports in use, run as root, not Linux with systemd). Fix that and run the same command again. If it says the server did not answer within 3 minutes, the service stays installed and keeps trying; look at the logs (see [Upgrade, status, logs](#upgrade-status-logs)). The usual causes are DNS that does not point at the server yet, or ports 80/443 closed in the firewall. If it says Canonspec is running but `https://<domain>` did not answer from the server itself, open the address from your own computer: some networks don't let a server reach its own public address.
 
 ### Already running nginx: `--behind-proxy`
 
 If ports 80 and 443 are taken, usually by nginx serving other sites, `serve` stops and says so. You can stop that web server (only if it serves nothing you need), or keep it in front with `--behind-proxy`:
 
 ```bash
-~/.screen-spec/runtime/node_modules/.bin/screen-spec serve --domain spec.example.com --behind-proxy
+~/.canonspec/runtime/node_modules/.bin/canonspec serve --domain spec.example.com --behind-proxy
 ```
 
-Screen-spec then listens on `127.0.0.1:3911` only, and the wizard prints an nginx `server` block for your domain:
+Canonspec then listens on `127.0.0.1:3911` only, and the wizard prints an nginx `server` block for your domain:
 
 ```nginx
-# Screen-spec at https://spec.example.com. TLS is yours: after adding this block, run
+# Canonspec at https://spec.example.com. TLS is yours: after adding this block, run
 # sudo certbot --nginx -d spec.example.com   (it adds the certificate and the 443 listener)
 server {
     listen 80;
@@ -112,46 +112,46 @@ sudo certbot --nginx -d spec.example.com
 
 ### HTML designs need Docker
 
-HTML designs are drawn by a browser that runs in an isolated container; a team server never runs that browser directly on the machine. When Docker is installed and the server's user can use it, the service downloads the image `ghcr.io/phucnguyen113/screen-spec-renderer:<version>` the first time (only when it is missing) and runs it on `127.0.0.1`. Without Docker, HTML designs are off on that server and `screen-spec status` shows `renderer: disabled`; everything else works.
+HTML designs are drawn by a browser that runs in an isolated container; a team server never runs that browser directly on the machine. When Docker is installed and the server's user can use it, the service downloads the image `ghcr.io/phucnguyen113/canonspec-renderer:<version>` the first time (only when it is missing) and runs it on `127.0.0.1`. Without Docker, HTML designs are off on that server and `canonspec status` shows `renderer: disabled`; everything else works.
 
-To add Docker later: install it, add the user to the `docker` group (`sudo usermod -aG docker $USER`; note that members of that group can get root on the machine), then `sudo systemctl restart screen-spec-team`.
+To add Docker later: install it, add the user to the `docker` group (`sudo usermod -aG docker $USER`; note that members of that group can get root on the machine), then `sudo systemctl restart canonspec-team`.
 
 ### 3. Your team connects
 
-Each member signs in at `https://<domain>` and creates an API key in **Settings → API Keys**. Then, with the agent kit installed, they open their repository in their agent, ask "Set up Screen-spec for this repo", answer **your team's server**, and give `https://<domain>`. Details: [agent-access.md](./agent-access.md).
+Each member signs in at `https://<domain>` and creates an API key in **Settings → API Keys**. Then, with the agent kit installed, they open their repository in their agent, ask "Set up Canonspec for this repo", answer **your team's server**, and give `https://<domain>`. Details: [agent-access.md](./agent-access.md).
 
 ### Back up
 
 ```bash
-sspec backup --out ~/screen-spec-backups
+cspec backup --out ~/canonspec-backups
 ```
 
-This writes one file (`screenspec-backup-<date>-<time>.tar.gz`) with every spec, design image and sign-in record, while the server keeps running. Keep it private. The wizard printed a `crontab` line for a nightly backup at 03:00; add it with `crontab -e`. Copy backups off the server now and then.
+This writes one file (`canonspec-backup-<date>-<time>.tar.gz`) with every spec, design image and sign-in record, while the server keeps running. Keep it private. The wizard printed a `crontab` line for a nightly backup at 03:00; add it with `crontab -e`. Copy backups off the server now and then.
 
 ### Restore
 
 Restoring replaces all data on this server with the backup's:
 
 ```bash
-sudo systemctl stop screen-spec-team
-sspec restore ~/screen-spec-backups/screenspec-backup-<date>-<time>.tar.gz --force
-sudo systemctl start screen-spec-team
+sudo systemctl stop canonspec-team
+cspec restore ~/canonspec-backups/canonspec-backup-<date>-<time>.tar.gz --force
+sudo systemctl start canonspec-team
 ```
 
 `--force` is needed on a server that has run before, since its database is not empty. The current design images are moved aside, not deleted (the restore prints where). Afterwards, people sign in again, and anyone who connected Figma on another server connects it again.
 
-The backup file is the same kind that `pnpm instance:export` writes on a server run from source, so it also moves a team from a from-source server to `serve`: on the old server, run `pnpm instance:export --out ~/backups` (see [Migrating to a new server](#migrating-to-a-new-server)), copy the file over, and restore it as above. If the domain changes, update the GitHub OAuth App's URLs too. A backup made by an older release (before backups stopped using `pg_dump`) cannot be restored by `screen-spec restore`; it says so and how to make a new one.
+The backup file is the same kind that `pnpm instance:export` writes on a server run from source, so it also moves a team from a from-source server to `serve`: on the old server, run `pnpm instance:export --out ~/backups` (see [Migrating to a new server](#migrating-to-a-new-server)), copy the file over, and restore it as above. If the domain changes, update the GitHub OAuth App's URLs too. A backup made by an older release (before backups stopped using `pg_dump`) cannot be restored by `canonspec restore`; it says so and how to make a new one.
 
 ### Upgrade, status, logs
 
 ```bash
-sspec upgrade                               # install the latest version and restart the service (sudo)
-sspec status                                # the version it serves, and the renderer state
-sspec logs                                  # the end of the server and renderer logs
-sudo journalctl -u screen-spec-team -n 50   # the service's own log
+cspec upgrade                               # install the latest version and restart the service (sudo)
+cspec status                                # the version it serves, and the renderer state
+cspec logs                                  # the end of the server and renderer logs
+sudo journalctl -u canonspec-team -n 50   # the service's own log
 ```
 
-Back up before you upgrade. `upgrade` waits until the new version answers; the database is migrated when the new version starts. Start, stop or restart the server with `sudo systemctl start|stop|restart screen-spec-team`. The commands for a local server (`init`, `start`, `stop`, `ui`, `mcp`, `project`) refuse to run on a team server.
+Back up before you upgrade. `upgrade` waits until the new version answers; the database is migrated when the new version starts. Start, stop or restart the server with `sudo systemctl start|stop|restart canonspec-team`. The commands for a local server (`init`, `start`, `stop`, `ui`, `mcp`, `project`) refuse to run on a team server.
 
 ## Advanced: run from source
 
@@ -160,7 +160,7 @@ work than `serve`, and it is the path for a deployment under a subpath of a shar
 
 This is the verified, working procedure for deploying this app onto an EC2 instance that
 already runs a different, unrelated app on the same domain — reachable at
-`https://<domain>/<subpath>` (this deployment uses `/screen-spec`) via nginx path routing,
+`https://<domain>/<subpath>` (this deployment uses `/canonspec`) via nginx path routing,
 with **no new subdomain and no DNS change**. Every step below reflects what actually worked,
 including fixes for problems only discovered during a real deploy — read the "Why" callouts,
 they exist because the naive version of that step failed in production.
@@ -174,9 +174,9 @@ production-only.
 Internet ──HTTPS (443)──▶ nginx (existing, shared)
                              │
                              ├─ /                → other app (unchanged)
-                             ├─ /screen-spec      → 301 → /screen-spec/en
-                             ├─ /screen-spec/realtime → 127.0.0.1:<REALTIME_PORT> (WebSocket, systemd)
-                             └─ /screen-spec/...  → 127.0.0.1:<PORT> (this app, systemd)
+                             ├─ /canonspec      → 301 → /canonspec/en
+                             ├─ /canonspec/realtime → 127.0.0.1:<REALTIME_PORT> (WebSocket, systemd)
+                             └─ /canonspec/...  → 127.0.0.1:<PORT> (this app, systemd)
                                                        │
                                                        ▼
                                               Postgres (docker, 127.0.0.1 only)
@@ -187,7 +187,7 @@ Internet ──HTTPS (443)──▶ nginx (existing, shared)
   the other app's existing config.
 - The app's own Postgres runs in a **dedicated Docker container**, bound to `127.0.0.1` only,
   completely separate from whatever the other app uses.
-- The app is compiled once with `NEXT_PUBLIC_BASE_PATH=/screen-spec` baked in at build time
+- The app is compiled once with `NEXT_PUBLIC_BASE_PATH=/canonspec` baked in at build time
   (Next.js `basePath`), so all its routes, assets, and cookies live under that prefix.
 
 ### Prerequisites
@@ -225,7 +225,7 @@ Edit `docker-compose.prod.yml`:
 - `POSTGRES_PASSWORD:` — replace with a **hex** secret (see next section for why), not the
   file's default.
 - **Delete the `pgadmin` service entirely** — it's dev-only tooling with public default
-  credentials (`admin@screenspec.dev` / `admin`); don't ship it.
+  credentials (`admin@canonspec.dev` / `admin`); don't ship it.
 
 ```bash
 docker compose -f docker-compose.prod.yml up -d postgres
@@ -251,21 +251,21 @@ openssl rand -base64 32   # FIGMA_TOKEN_ENCRYPTION_KEY (same)
 > Postgres only applies `POSTGRES_PASSWORD` on the *first* initialization of its data volume.
 > Editing the compose file and re-running `up -d` does **not** change the password on an
 > existing volume — you'll get `P1000: Authentication failed` even though the password in
-> your files is correct. Either `ALTER USER screenspec WITH PASSWORD '...'` inside the
+> your files is correct. Either `ALTER USER canonspec WITH PASSWORD '...'` inside the
 > running container, or (fine on a fresh deploy with no real data yet)
 > `docker compose -f docker-compose.prod.yml down -v` to drop the volume and recreate clean.
 
 #### Register the GitHub OAuth App
 
-Callback URL: `https://<domain>/screen-spec/api/auth/callback/github`
+Callback URL: `https://<domain>/canonspec/api/auth/callback/github`
 
 #### Create `apps/web/.env`
 
 Copy `apps/web/.env.example` to `apps/web/.env` and fill in:
 
 ```bash
-DATABASE_URL="postgresql://screenspec:<hex-password>@localhost:5432/screenspec?schema=public"
-NEXTAUTH_URL="https://<domain>/screen-spec/api/auth"
+DATABASE_URL="postgresql://canonspec:<hex-password>@localhost:5432/canonspec?schema=public"
+NEXTAUTH_URL="https://<domain>/canonspec/api/auth"
 NEXTAUTH_SECRET="<generated>"
 FIGMA_TOKEN_ENCRYPTION_KEY="<generated>"
 GITHUB_CLIENT_ID="<from OAuth App>"
@@ -273,7 +273,7 @@ GITHUB_CLIENT_SECRET="<from OAuth App>"
 ADMIN_GITHUB_LOGINS="<real usernames>"
 ALLOW_DEV_AUTH_FALLBACK=
 MCP_ALLOWED_HOSTS="<domain>"
-NEXT_PUBLIC_BASE_PATH="/screen-spec"
+NEXT_PUBLIC_BASE_PATH="/canonspec"
 MCP_TRUST_PROXY_HTTPS_HEADER=      # leave empty for now — set in step 3, after nginx works
 ```
 
@@ -283,14 +283,14 @@ MCP_TRUST_PROXY_HTTPS_HEADER=      # leave empty for now — set in step 3, afte
 > `"Invalid Host: <domain>"` (HTTP 403) before it even reaches the API-key check — this is
 > the single most common way the MCP endpoint fails after an otherwise-successful deploy.
 > Like `MCP_TRUST_PROXY_HTTPS_HEADER`, editing this in `.env` needs `sudo systemctl restart
-> screen-spec` to actually take effect.
+> canonspec` to actually take effect.
 
 > **Why `NEXTAUTH_URL` needs `/api/auth`, not just the subpath:** `next-auth` (v4, the
 > version this app uses — not Auth.js v5) parses `NEXTAUTH_URL`'s path as its own literal API
 > mount point, rather than appending `/api/auth` to whatever you give it. Setting it to just
-> `https://<domain>/screen-spec` makes `next-auth` send GitHub a `redirect_uri` of
-> `.../screen-spec/callback/github` — which doesn't exist, since the route handler actually
-> lives at `.../screen-spec/api/auth/callback/github` (Next's `basePath` + the route file's
+> `https://<domain>/canonspec` makes `next-auth` send GitHub a `redirect_uri` of
+> `.../canonspec/callback/github` — which doesn't exist, since the route handler actually
+> lives at `.../canonspec/api/auth/callback/github` (Next's `basePath` + the route file's
 > own path). Verified by inspecting the real `redirect_uri` GitHub receives during a sign-in
 > attempt; see `node_modules/next-auth/utils/parse-url.js` if you want the exact logic.
 
@@ -324,7 +324,7 @@ pnpm build
 > ```bash
 > grep -o '"basePath":"[^"]*"' apps/web/.next/routes-manifest.json
 > ```
-> It must read `"basePath":"/screen-spec"`, not empty.
+> It must read `"basePath":"/canonspec"`, not empty.
 
 Find a free internal port (never exposed publicly — nginx proxies to it):
 
@@ -342,12 +342,12 @@ which node
 echo $PATH
 ```
 
-Create `/etc/systemd/system/screen-spec.service` — **replace every path/user below with your
+Create `/etc/systemd/system/canonspec.service` — **replace every path/user below with your
 actual values from the commands above**, no placeholders left over:
 
 ```ini
 [Unit]
-Description=Screen-Spec Next.js app
+Description=Canonspec Next.js app
 After=network.target docker.service
 
 [Service]
@@ -372,12 +372,12 @@ WantedBy=multi-user.target
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable --now screen-spec.service
-systemctl status screen-spec        # must show "active (running)"
-curl -s http://127.0.0.1:3001/screen-spec/ | head    # must return HTML, not a connection error
+sudo systemctl enable --now canonspec.service
+systemctl status canonspec        # must show "active (running)"
+curl -s http://127.0.0.1:3001/canonspec/ | head    # must return HTML, not a connection error
 ```
 
-If it doesn't come up, `sudo journalctl -u screen-spec -n 50 --no-pager` shows the real
+If it doesn't come up, `sudo journalctl -u canonspec -n 50 --no-pager` shows the real
 error — `status=217/USER` means the `User=` value is wrong/unresolvable, `status=203/EXEC`
 means the `ExecStart` binary path (or its own runtime dependency, like `node`) can't be found.
 
@@ -393,18 +393,18 @@ NEXT_PUBLIC_REALTIME_URL="wss://<domain>"
 ```
 
 `NEXT_PUBLIC_REALTIME_URL` is the WebSocket origin only, no path (the browser appends
-`/screen-spec/realtime`), and it is baked in at build time, so set it **before** `pnpm build`
+`/canonspec/realtime`), and it is baked in at build time, so set it **before** `pnpm build`
 (or rebuild after adding it). Leave it empty to run without realtime. The process reads the same
 `.env` plus `NEXTAUTH_URL`, `NEXT_PUBLIC_BASE_PATH` and `DATABASE_URL`, and accepts only
 connections whose `Origin` matches `NEXTAUTH_URL`.
 
-Create `/etc/systemd/system/screen-spec-realtime.service` (same user, paths and `PATH` as the
+Create `/etc/systemd/system/canonspec-realtime.service` (same user, paths and `PATH` as the
 app service above):
 
 ```ini
 [Unit]
-Description=Screen-Spec realtime (presence)
-After=network.target docker.service screen-spec.service
+Description=Canonspec realtime (presence)
+After=network.target docker.service canonspec.service
 
 [Service]
 Type=simple
@@ -422,9 +422,9 @@ WantedBy=multi-user.target
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable --now screen-spec-realtime.service
-systemctl status screen-spec-realtime   # must show "active (running)"
-curl -s -i http://127.0.0.1:3401/screen-spec/realtime/healthz | head -1   # 200 when listening to Postgres, 503 when not
+sudo systemctl enable --now canonspec-realtime.service
+systemctl status canonspec-realtime   # must show "active (running)"
+curl -s -i http://127.0.0.1:3401/canonspec/realtime/healthz | head -1   # 200 when listening to Postgres, 503 when not
 ```
 
 Stopping the service (`systemctl stop`) closes sockets with code 1001; browsers reconnect with
@@ -444,14 +444,14 @@ Insert these blocks inside the domain's existing `server { listen 443 ssl; ... }
 
 ```nginx
 # Bare basePath root has no real page of its own (all content lives under a locale prefix,
-# e.g. /screen-spec/en) -- send it straight to the default locale instead of a bare 301 to
+# e.g. /canonspec/en) -- send it straight to the default locale instead of a bare 301 to
 # a trailing-slash form (see the warning below for why that specific alternative loops).
-location = /screen-spec {
-    return 301 /screen-spec/en;
+location = /canonspec {
+    return 301 /canonspec/en;
 }
 
-# WebSocket for realtime presence -- must come BEFORE `location /screen-spec/`.
-location /screen-spec/realtime {
+# WebSocket for realtime presence -- must come BEFORE `location /canonspec/`.
+location /canonspec/realtime {
     proxy_pass http://127.0.0.1:3401;
     proxy_http_version 1.1;
     proxy_set_header Upgrade $http_upgrade;
@@ -463,7 +463,7 @@ location /screen-spec/realtime {
     proxy_read_timeout 3600s;
 }
 
-location /screen-spec/ {
+location /canonspec/ {
     proxy_pass http://127.0.0.1:3001;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
@@ -478,18 +478,18 @@ location /screen-spec/ {
 > reconnecting every minute. The `Upgrade`/`Connection` headers are what let the WebSocket
 > handshake through; without them the browser gets a 400 and realtime stays off.
 
-> **Do NOT write `location = /screen-spec { return 301 /screen-spec/; }`** (redirecting the
+> **Do NOT write `location = /canonspec { return 301 /canonspec/; }`** (redirecting the
 > bare path to the same path with a trailing slash added). This causes an infinite redirect
 > loop in production: Next.js's own default `trailingSlash: false` behavior does the exact
-> *opposite* normalization internally (redirecting `/screen-spec/` → `/screen-spec`,
+> *opposite* normalization internally (redirecting `/canonspec/` → `/canonspec`,
 > stripping the slash) — the two redirects fight forever
 > (`ERR_TOO_MANY_REDIRECTS`/`net::ERR_TOO_MANY_REDIRECTS`). Redirecting straight to a real
-> localized path (`/screen-spec/en`) sidesteps this instead of trying to make nginx and
+> localized path (`/canonspec/en`) sidesteps this instead of trying to make nginx and
 > Next.js agree on trailing-slash conventions.
 >
-> This does mean the bare `/screen-spec` link always lands on the `en` locale (the app's
+> This does mean the bare `/canonspec` link always lands on the `en` locale (the app's
 > fallback) rather than auto-detecting the visitor's browser language — direct links to
-> `/screen-spec/vi` or `/screen-spec/ja` are unaffected, and the language switcher remembers a pick. Acceptable for an internal tool; revisit if that ever
+> `/canonspec/vi` or `/canonspec/ja` are unaffected, and the language switcher remembers a pick. Acceptable for an internal tool; revisit if that ever
 > matters.
 
 `proxy_pass` deliberately has **no path** after the port — that forwards the full incoming
@@ -501,10 +501,10 @@ a path here would strip the prefix and break routing.
 The Figma plugin uploads a frame's PNG (scale 2) and its layer tree in one request: 5-15 MB for
 a long page, capped at 25 MB by the app (requests over 30 MB are refused with 413 before the body
 is read). nginx's default `client_max_body_size` is 1 MB, so add a more specific location
-**above** `location /screen-spec/`:
+**above** `location /canonspec/`:
 
 ```nginx
-location /screen-spec/api/plugin/ {
+location /canonspec/api/plugin/ {
     client_max_body_size 30m;
     proxy_pass http://127.0.0.1:3001;
     proxy_http_version 1.1;
@@ -522,7 +522,7 @@ location /screen-spec/api/plugin/ {
 Build the plugin against the production URL (base path included):
 
 ```bash
-FIGMA_PLUGIN_SERVER_URL=https://<domain>/screen-spec pnpm --filter @canonspec/figma-plugin build
+FIGMA_PLUGIN_SERVER_URL=https://<domain>/canonspec pnpm --filter @canonspec/figma-plugin build
 ```
 
 and distribute `apps/figma-plugin/dist/` (see `apps/figma-plugin/README.md`).
@@ -536,9 +536,9 @@ Test **through nginx**, not the `curl 127.0.0.1:3001` shortcut above:
 
 ```bash
 curl -I https://<domain>/                 # other app: must be unaffected
-curl -I https://<domain>/screen-spec      # must 301 -> /screen-spec/en
-curl -I https://<domain>/screen-spec/en   # must load the app
-curl -i https://<domain>/screen-spec/realtime/healthz   # must be 200 (503 = realtime lost its Postgres LISTEN)
+curl -I https://<domain>/canonspec      # must 301 -> /canonspec/en
+curl -I https://<domain>/canonspec/en   # must load the app
+curl -i https://<domain>/canonspec/realtime/healthz   # must be 200 (503 = realtime lost its Postgres LISTEN)
 ```
 
 Once this confirms nginx correctly sets `X-Forwarded-Proto` (the app receives HTTPS-scoped
@@ -548,7 +548,7 @@ other app):
 
 ```bash
 # in apps/web/.env: MCP_TRUST_PROXY_HTTPS_HEADER=1
-sudo systemctl restart screen-spec
+sudo systemctl restart canonspec
 ```
 
 Without this step the MCP endpoint (`/api/mcp`) 403s every real (non-loopback) request by
@@ -566,7 +566,7 @@ above set, and keeps its state in memory -- fine for this single systemd process
 refusal is logged at most once a minute per user and limit. Run it like that for a week, then:
 
 ```bash
-journalctl -u screen-spec --since "7 days ago" | grep "\[rate-limit\]"
+journalctl -u canonspec --since "7 days ago" | grep "\[rate-limit\]"
 ```
 
 No lines means no real user came near a limit: set `RATE_LIMIT_MODE=enforce` in
@@ -579,14 +579,14 @@ A changed limit only needs a restart, not a rebuild.
 From an external browser (not the EC2 box), in a private/incognito window (to avoid a stale
 cached redirect from earlier testing):
 
-1. `https://<domain>/screen-spec` → redirects once to `/screen-spec/en`, loads cleanly.
-2. Sign in with GitHub. Confirm in devtools the session cookie's `Path` is `/screen-spec`,
+1. `https://<domain>/canonspec` → redirects once to `/canonspec/en`, loads cleanly.
+2. Sign in with GitHub. Confirm in devtools the session cookie's `Path` is `/canonspec`,
    not `/` — it must **not** be sent to the other app sharing this domain.
 3. Open a project → screen → curate board; confirm a design's background image renders (no
-   404s on `_next/static/*` or `/screen-spec/api/*` in the network tab).
+   404s on `_next/static/*` or `/canonspec/api/*` in the network tab).
 4. Test the MCP endpoint with a real API key — see [agent-access.md](./agent-access.md):
    ```bash
-   curl -s https://<domain>/screen-spec/api/mcp -X POST \
+   curl -s https://<domain>/canonspec/api/mcp -X POST \
      -H "Authorization: Bearer <api-key>" -H "Content-Type: application/json" \
      -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
    ```
@@ -594,11 +594,11 @@ cached redirect from earlier testing):
    checks them: `"Invalid Host: <domain>"` → fix `MCP_ALLOWED_HOSTS` (bare hostname, no
    scheme/path); `"Non-loopback host requires HTTPS"` → set
    `MCP_TRUST_PROXY_HTTPS_HEADER=1`; `"Unauthorized"` → the API key itself is wrong/revoked.
-   **Both of the first two env vars need `sudo systemctl restart screen-spec` to take
+   **Both of the first two env vars need `sudo systemctl restart canonspec` to take
    effect** — editing `.env` alone does nothing until the process restarts.
 5. Open the same screen in two browsers as different users: each should see the other's avatar,
    and a change saved in one should refresh in the other. Nothing appears? Check devtools
-   → Network → WS for `/screen-spec/realtime` (101 = fine; 400 = nginx `Upgrade` headers;
+   → Network → WS for `/canonspec/realtime` (101 = fine; 400 = nginx `Upgrade` headers;
    403/1008 = `Origin` does not match `NEXTAUTH_URL`) and that `NEXT_PUBLIC_REALTIME_URL` was set at build.
 6. Re-check `https://<domain>/` — the other app must be exactly as it was before any of this.
 
@@ -636,7 +636,7 @@ How `ADMIN_GITHUB_LOGINS` behaves from this release on: it (a) lets a login with
 When the lists are right, stop the app so nobody signs in through the old build between the import and the restart, then apply:
 
 ```bash
-sudo systemctl stop screen-spec
+sudo systemctl stop canonspec
 (cd apps/web && pnpm exec tsx scripts/import-allowed-logins.ts --apply)
 ```
 
@@ -644,21 +644,21 @@ Then delete `ALLOWED_GITHUB_LOGINS` from `apps/web/.env` (and trim `ADMIN_GITHUB
 
 ```bash
 rm -rf apps/web/.next && pnpm build
-sudo systemctl start screen-spec
+sudo systemctl start canonspec
 ```
 
 If `ALLOWED_GITHUB_LOGINS` is still set when the new build starts, the app logs a warning once (it no longer reads the variable).
 
-Restart the realtime service together with the app (`sudo systemctl restart screen-spec screen-spec-realtime`): it runs the checked-out code directly, so it needs no build but does need a restart after `git pull`. Upgrading from a release without realtime: do the "Realtime service" part of section 2 and the `/screen-spec/realtime` nginx block first.
+Restart the realtime service together with the app (`sudo systemctl restart canonspec canonspec-realtime`): it runs the checked-out code directly, so it needs no build but does need a restart after `git pull`. Upgrading from a release without realtime: do the "Realtime service" part of section 2 and the `/canonspec/realtime` nginx block first.
 
 nginx config doesn't need touching for an app-only update. Only redo the nginx section if the
 subpath itself changes.
 
 ### Migrating to a new server
 
-Moves the whole instance (database and design images) to another server. Both commands are run from the repo root and need no Postgres client tools (`pg_dump`, `pg_restore`): the export reads every table itself, in one database snapshot. Only an archive made by an older release (backup format 1, written with `pg_dump`) still needs `pg_restore` to import: add `--docker-container <name>` to the import to use the one inside the database container (find the name with `docker ps`; with the prod compose file it is typically `<dir>-postgres-1`). The same archive also restores into a server set up with `screen-spec serve`, and a `screen-spec backup` file imports here (see [Restore](#restore)). Relative paths (`--out`, the archive argument) resolve from the directory you ran `pnpm` in, which is the repo root when you use these root commands.
+Moves the whole instance (database and design images) to another server. Both commands are run from the repo root and need no Postgres client tools (`pg_dump`, `pg_restore`): the export reads every table itself, in one database snapshot. Only an archive made by an older release (backup format 1, written with `pg_dump`) still needs `pg_restore` to import: add `--docker-container <name>` to the import to use the one inside the database container (find the name with `docker ps`; with the prod compose file it is typically `<dir>-postgres-1`). The same archive also restores into a server set up with `canonspec serve`, and a `canonspec backup` file imports here (see [Restore](#restore)). Relative paths (`--out`, the archive argument) resolve from the directory you ran `pnpm` in, which is the repo root when you use these root commands.
 
-> **The archive is sensitive.** It holds the whole database, including users' login sessions and their GitHub/Figma access tokens. It is created readable only by its owner (mode `600`); keep it that way, never commit it (`screenspec-backup-*.tar.gz` is git-ignored), and delete every copy once the new server is verified.
+> **The archive is sensitive.** It holds the whole database, including users' login sessions and their GitHub/Figma access tokens. It is created readable only by its owner (mode `600`); keep it that way, never commit it (`canonspec-backup-*.tar.gz` is git-ignored), and delete every copy once the new server is verified.
 
 **Disk space.** Export and import each need free space of about 3× the size of `apps/web/uploads` plus the database data: a staging copy in the system temp directory, the archive itself, and on import the extracted copy plus the new `uploads` directory (and, for a format 1 archive, a temporary copy of the dump in the Postgres container's `/tmp`). If the root disk is small, put the staging directory elsewhere with `TMPDIR=/bigdisk/tmp pnpm instance:export …` (same for the import) and point `--out` at a disk with room.
 
@@ -668,15 +668,15 @@ Moves the whole instance (database and design images) to another server. Both co
    cd ~/<checkout-path>
    git pull
    pnpm install --frozen-lockfile
-   sudo systemctl stop screen-spec
+   sudo systemctl stop canonspec
    pnpm instance:export --out ~/backups
    ```
 
-   It prints the archive path (`screenspec-backup-YYYYMMDD-HHmmss.tar.gz`), size, image count and any warnings. (An older checkout told you to pass `--docker-container`; the export now ignores it.)
+   It prints the archive path (`canonspec-backup-YYYYMMDD-HHmmss.tar.gz`), size, image count and any warnings. (An older checkout told you to pass `--docker-container`; the export now ignores it.)
 
-   If the old server has to stay in service after the export, `pnpm install` has changed the dependencies under its running build, so finish the update as in [Updating an existing deployment](#updating-an-existing-deployment) (migrations, `pnpm build`) before `sudo systemctl start screen-spec`.
+   If the old server has to stay in service after the export, `pnpm install` has changed the dependencies under its running build, so finish the update as in [Updating an existing deployment](#updating-an-existing-deployment) (migrations, `pnpm build`) before `sudo systemctl start canonspec`.
 
-2. **Copy** the archive to the new server: `scp ~/backups/screenspec-backup-*.tar.gz new-server:~/`.
+2. **Copy** the archive to the new server: `scp ~/backups/canonspec-backup-*.tar.gz new-server:~/`.
 
 3. **New server:** do [section 1](#1-database) up to and including [Create `apps/web/.env`](#create-appswebenv), and **skip** its `### Migrate` step. Use the **same** `FIGMA_TOKEN_ENCRYPTION_KEY` as the old server (saved Figma tokens cannot be decrypted otherwise) and, preferably, the same `NEXTAUTH_SECRET` (otherwise everyone is signed out). At this point only the database container is running.
 
@@ -684,7 +684,7 @@ Moves the whole instance (database and design images) to another server. Both co
 
    ```bash
    cd ~/<checkout-path>
-   pnpm instance:import ~/screenspec-backup-*.tar.gz
+   pnpm instance:import ~/canonspec-backup-*.tar.gz
    ```
 
    An archive made by an older release (format 1) needs `pg_restore`: add `--docker-container <name>` at the end to use the one in the database container.
@@ -695,12 +695,12 @@ Moves the whole instance (database and design images) to another server. Both co
 
 6. If the domain changed: update the nginx server name and certificate, the GitHub OAuth App callback URL, `NEXTAUTH_URL`, `MCP_ALLOWED_HOSTS`, and rebuild the Figma plugin with the new `FIGMA_PLUGIN_SERVER_URL`. The import prints this checklist when it finishes.
 
-7. **Clean up** once the new server is verified: delete any `apps/web/uploads.bak-*` directories left by `--force`, and the archive on both servers (`~/backups/screenspec-backup-*.tar.gz` on the old one, `~/screenspec-backup-*.tar.gz` on the new one).
+7. **Clean up** once the new server is verified: delete any `apps/web/uploads.bak-*` directories left by `--force`, and the archive on both servers (`~/backups/canonspec-backup-*.tar.gz` on the old one, `~/canonspec-backup-*.tar.gz` on the new one).
 
 ### Rollback
 
-- **App misbehaving:** `sudo systemctl stop screen-spec` — the other app and nginx are
-  unaffected; `/screen-spec` will 502/504 until restarted.
+- **App misbehaving:** `sudo systemctl stop canonspec` — the other app and nginx are
+  unaffected; `/canonspec` will 502/504 until restarted.
 - **nginx change was wrong:** restore the `.bak` file from step 3, then
   `sudo nginx -t && sudo systemctl reload nginx`.
 - **Database:** `docker compose -f docker-compose.prod.yml down` (add `-v` only if you also

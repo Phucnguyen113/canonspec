@@ -2,7 +2,7 @@
 
 ## Overview
 
-**Interactive Screen-Spec Tool** is a Next.js 16 web application for authoring, viewing, and exporting interactive specifications of UI screens. It bridges **Figma** (design source-of-truth) → **curated spec data** (Postgres) → **multi-language, interactive Viewer** (Preact engine) → **self-contained HTML exports** (for distribution to clients/stakeholders).
+**Canonspec** is a Next.js 16 web application for authoring, viewing, and exporting interactive specifications of UI screens. It bridges **Figma** (design source-of-truth) → **curated spec data** (Postgres) → **multi-language, interactive Viewer** (Preact engine) → **self-contained HTML exports** (for distribution to clients/stakeholders).
 
 **Hosting:** nội bộ/on-prem only (GitHub OAuth sign-in limited to org members an admin added, NDA-aware design storage). See Phase deployment notes for security constraints.
 

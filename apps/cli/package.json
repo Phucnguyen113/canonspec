@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "description": "Canonspec CLI: local stdio MCP bridge and team server",
   "license": "MIT",
-  "repository": { "type": "git", "url": "git+https://github.com/Phucnguyen113/Canonspec.git", "directory": "apps/cli" },
+  "repository": { "type": "git", "url": "git+https://github.com/Phucnguyen113/canonspec.git", "directory": "apps/cli" },
   "type": "module",
   "bin": { "canonspec": "bin/canonspec.mjs", "cspec": "bin/canonspec.mjs" },
   "files": ["bin", "lib", "dist", "LICENSE"],

@@ -1,24 +1,24 @@
 <div align="center">
 
-<img src="docs/images/readme/logo.svg" width="72" height="72" alt="Screen-spec logo">
+<img src="docs/images/readme/logo.svg" width="72" height="72" alt="Canonspec logo">
 
-# Screen-spec
+# Canonspec
 
-**Screen specs your client can click through and your coding agent can read.**
+**The living spec of your product, pinned to its screens, readable by your team and your coding agent.**
 
-[![npm](https://img.shields.io/npm/v/screen-spec?color=4f46e5&label=npm)](https://www.npmjs.com/package/screen-spec)
-[![CI](https://github.com/Phucnguyen113/Screen-spec/actions/workflows/ci.yml/badge.svg)](https://github.com/Phucnguyen113/Screen-spec/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-4f46e5)](LICENSE)
+[![npm](https://img.shields.io/npm/v/canonspec?color=10b981&label=npm)](https://www.npmjs.com/package/canonspec)
+[![CI](https://github.com/Phucnguyen113/canonspec/actions/workflows/ci.yml/badge.svg)](https://github.com/Phucnguyen113/canonspec/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-10b981)](LICENSE)
 ![Node 22.12+](https://img.shields.io/badge/node-%E2%89%A522.12-339933)
 ![macOS | Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)
 
-[Why](#why-screen-spec) · [Quick start](#quick-start) · [For your agent](#for-your-coding-agent) · [Web app](#in-the-web-app) · [Team server](#team-server) · [Docs](#documentation) · [Tiếng Việt](README.vi.md)
+[Why](#why-canonspec) · [Quick start](#quick-start) · [For your agent](#for-your-coding-agent) · [Web app](#in-the-web-app) · [Team server](#team-server) · [Docs](#documentation) · [Tiếng Việt](README.vi.md)
 
 <img src="docs/images/readme/viewer-en.png" alt="Clicking the password field of a sign-up screen opens its spec: required, 8 to 72 characters, the error messages. The rest of the screen is dimmed." width="900">
 
 </div>
 
-## Why Screen-spec
+## Why Canonspec
 
 ### superpowers gives the agent a process
 
@@ -40,9 +40,9 @@ superpowers is code-first. The design document from brainstorming describes the 
 
 superpowers has no idea those documents exist. A feature can be well planned and fully tested and still contradict a screen the client approved, and the first person to notice is QA or the client. The spec does not make checking easy either. It usually sits in a spreadsheet next to a design file, so the reader of row 14 ("Password: required, 8 to 72 characters") has to work out which box on which screen it means, and the copies drift apart as the spec changes.
 
-### Screen-spec gives the spec a home both sides use
+### Canonspec gives the spec a home both sides use
 
-The team pins each spec item to the part of the design it describes, writes it in Vietnamese, English and Japanese, and approves it screen by screen. The client opens the same spec as an HTML file and clicks through it. The agent kit adds Screen-spec to each step of the superpowers process, so the agent reads the approved spec before it plans, stops when a change would contradict it, and checks the branch against it before you merge.
+The team pins each spec item to the part of the design it describes, writes it in Vietnamese, English and Japanese, and approves it screen by screen. The client opens the same spec as an HTML file and clicks through it. The agent kit adds Canonspec to each step of the superpowers process, so the agent reads the approved spec before it plans, stops when a change would contradict it, and checks the branch against it before you merge.
 
 | Reader | What they get |
 |---|---|
@@ -71,7 +71,7 @@ It reads the screens before planning, stops before code contradicts them, and au
 <td valign="top">
 
 ### 🎨 No designer required
-The agent can draft a screen as an HTML file in your repo. After you approve it, Screen-spec renders it and the spec items are pinned to it. Figma frames and plain images work too.
+The agent can draft a screen as an HTML file in your repo. After you approve it, Canonspec renders it and the spec items are pinned to it. Figma frames and plain images work too.
 
 </td>
 <td valign="top">
@@ -85,13 +85,13 @@ Each export carries its own viewer, all three languages and the design images, s
 <td valign="top">
 
 ### ⚡ One command on your machine
-It needs Node.js and nothing else: no Docker, no database to install, no account. Data stays in `~/.screen-spec/` and every port listens on `127.0.0.1` only.
+It needs Node.js and nothing else: no Docker, no database to install, no account. Data stays in `~/.canonspec/` and every port listens on `127.0.0.1` only.
 
 </td>
 <td valign="top">
 
 ### 👥 One command for a team server
-`screen-spec serve` sets up HTTPS, GitHub sign-in and a systemd service on a Linux machine, so the team reviews and comments in one place.
+`canonspec serve` sets up HTTPS, GitHub sign-in and a systemd service on a Linux machine, so the team reviews and comments in one place.
 
 </td>
 </tr>
@@ -105,7 +105,7 @@ flowchart LR
     S --> R{"Review<br/>draft → approved"}
     R --> E["HTML export<br/>for the client"]
     R --> M["MCP server"]
-    M <--> A["Coding agent<br/>superpowers + Screen-spec skills"]
+    M <--> A["Coding agent<br/>superpowers + Canonspec skills"]
     A -. "drafts HTML designs,<br/>writes spec items" .-> S
 ```
 
@@ -116,34 +116,34 @@ You need macOS or Linux, [Node.js](https://nodejs.org) 22.12 or newer, and Claud
 **1. Install the agent kit** once per computer. It shows what it will install and asks before touching each agent it finds.
 
 ```bash
-npx github:Phucnguyen113/screen-spec-agent
+npx github:Phucnguyen113/canonspec-agent
 ```
 
 **2. Open your project in your agent and ask:**
 
-> Set up Screen-spec for this repo.
+> Set up Canonspec for this repo.
 
-When it asks *"this machine only, or your team's server?"*, answer **this machine only**. The agent installs the `screen-spec` command, starts it, asks you to pick or name a project and connects itself. The first run downloads a few hundred MB, so give it a few minutes.
+When it asks *"this machine only, or your team's server?"*, answer **this machine only**. The agent installs the `canonspec` command, starts it, asks you to pick or name a project and connects itself. The first run downloads a few hundred MB, so give it a few minutes.
 
 **3. Restart your agent** (in Claude Code, quit and start again or run `/mcp`) and ask for the setup once more. This time it checks that the connection works.
 
 **4. Open the web app:**
 
 ```bash
-sspec ui --open
+cspec ui --open
 ```
 
-`sspec` is short for `screen-spec`. If your shell can't find it yet, use `~/.screen-spec/runtime/node_modules/.bin/screen-spec`. The link signs this browser in, so there is no password to remember. Screen-spec starts when your agent needs it and stops after 30 minutes of no use.
+`cspec` is short for `canonspec`. If your shell can't find it yet, use `~/.canonspec/runtime/node_modules/.bin/canonspec`. The link signs this browser in, so there is no password to remember. Canonspec starts when your agent needs it and stops after 30 minutes of no use.
 
-Prefer to skip the agent? `npx screen-spec init` installs and starts it directly. Every command, backups and uninstalling are in [`apps/cli/README.md`](apps/cli/README.md).
+Prefer to skip the agent? `npx canonspec init` installs and starts it directly. Every command, backups and uninstalling are in [`apps/cli/README.md`](apps/cli/README.md).
 
 ## For your coding agent
 
-The agent kit is superpowers with Screen-spec skills added. You keep the same process, and each step now looks at the screens. The skills switch on in a repo that has a `.screen-spec.json` file, which the setup writes. Anywhere else the kit behaves exactly like superpowers.
+The agent kit is superpowers with Canonspec skills added. You keep the same process, and each step now looks at the screens. The skills switch on in a repo that has a `.canonspec.json` file, which the setup writes. Anywhere else the kit behaves exactly like superpowers.
 
 | Step in superpowers | What the agent now does |
 |---|---|
-| **brainstorming**, **writing-plans** | `spec-grounding` reads the spec of every screen the work touches, tells you what it already decides and asks only about what it leaves open. Your answers go back into Screen-spec as draft items. A gap on a screen that is already in review becomes a comment on the item and a risk noted in the plan. |
+| **brainstorming**, **writing-plans** | `spec-grounding` reads the spec of every screen the work touches, tells you what it already decides and asks only about what it leaves open. Your answers go back into Canonspec as draft items. A gap on a screen that is already in review becomes a comment on the item and a risk noted in the plan. |
 | A product or feature with no spec yet | `spec-authoring` drafts the scope, actors, flows and screen list, reads them back to you and writes nothing before your yes. Then it asks whether the UI should follow designs or go code-first. |
 | A screen with no design | `spec-design` writes the screen as an HTML file in your repo (`design/screens/<code>.html`), lets you preview it, and pushes it only after you approve. The server pins the spec items to it, and a reviewer with fresh context checks those pins before they are confirmed. |
 | **subagent-driven-development**, **test-driven-development**, debugging, plain requests | `spec-drift-guard` runs before code changes how a screen behaves. It compares the result with the screen's spec, and when they disagree it stops before editing anything. |
@@ -172,7 +172,7 @@ The developer chooses, and BrSE or PM decide the spec through review. A few rule
 
 <br>
 
-Screen-spec serves MCP at `/api/mcp` on a team server, or through `screen-spec mcp` on your machine. Its tools cover:
+Canonspec serves MCP at `/api/mcp` on a team server, or through `canonspec mcp` on your machine. Its tools cover:
 
 | Area | Tools |
 |---|---|
@@ -189,8 +189,8 @@ Replacing a design keeps its spec items pinned and reports any that moved or nee
 
 | Skill | What it does |
 |---|---|
-| `screen-spec-setup` | Connects the repo to Screen-spec on this machine or on the team's server |
-| `screen-spec-server` | Walks you through installing a team server, showing each command before it runs |
+| `canonspec-setup` | Connects the repo to Canonspec on this machine or on the team's server |
+| `canonspec-server` | Walks you through installing a team server, showing each command before it runs |
 | `spec-grounding` | Reads the spec of the screens a plan touches before brainstorming or planning |
 | `spec-authoring` | Builds the spec itself: overview, actors, flows, screens, items |
 | `spec-design` | Drafts an HTML design for a screen that has none, or for another of its states |
@@ -198,7 +198,7 @@ Replacing a design keeps its spec items pinned and reports any that moved or nee
 | `spec-audit` | Checks the screens a finished branch touched against their spec |
 | `spec-driver` | Calls the MCP tools for the other skills |
 
-The kit replaces superpowers, since the skill names are the same, so uninstall one before using the other. Installer options: [`apps/agent-kit/screen-spec/README.md`](apps/agent-kit/screen-spec/README.md).
+The kit replaces superpowers, since the skill names are the same, so uninstall one before using the other. Installer options: [`apps/agent-kit/canonspec/README.md`](apps/agent-kit/canonspec/README.md).
 
 ## In the web app
 
@@ -233,18 +233,18 @@ The kit replaces superpowers, since the skill names are the same, so uninstall o
 One person sets it up on a Linux machine with systemd and Node.js 22.12+. It needs a domain pointing at the machine, ports 80 and 443 open, and a GitHub OAuth App for sign-in. Run it as a normal user with `sudo`, not as root:
 
 ```bash
-npm install --prefix ~/.screen-spec/runtime screen-spec@latest
-~/.screen-spec/runtime/node_modules/.bin/screen-spec serve --domain spec.example.com
+npm install --prefix ~/.canonspec/runtime canonspec@latest
+~/.canonspec/runtime/node_modules/.bin/canonspec serve --domain spec.example.com
 ```
 
-The wizard sets up HTTPS, sign-in, the database and a service that comes back after a reboot. HTML designs need Docker on the server. You can also ask your agent to do it with you through the `screen-spec-server` skill; it never asks for your GitHub client secret, which you type into the wizard yourself.
+The wizard sets up HTTPS, sign-in, the database and a service that comes back after a reboot. HTML designs need Docker on the server. You can also ask your agent to do it with you through the `canonspec-server` skill; it never asks for your GitHub client secret, which you type into the wizard yourself.
 
 Each team member then runs the [quick start](#quick-start), answers **your team's server** and gives its address. Full guide, including running behind your own nginx: [`docs/deployment.md`](docs/deployment.md).
 
 ## Run from source
 
 <details>
-<summary>For working on Screen-spec, or for setups the CLI doesn't cover (a subpath behind your own proxy, a server without systemd)</summary>
+<summary>For working on Canonspec, or for setups the CLI doesn't cover (a subpath behind your own proxy, a server without systemd)</summary>
 
 <br>
 
@@ -273,7 +273,7 @@ Tests:
 
 ```bash
 pnpm test        # typecheck, then unit tests of every package (no database)
-pnpm test:mcp    # MCP endpoint tests (needs Docker and the screenspec_test database)
+pnpm test:mcp    # MCP endpoint tests (needs Docker and the canonspec_test database)
 pnpm test:render # renderer tests (needs the renderer running and Internet access)
 pnpm lint
 pnpm build
@@ -288,8 +288,8 @@ Full setup, including Figma and known dependency issues: [`docs/getting-started.
 | Path | What it is |
 |---|---|
 | [`apps/web`](apps/web) | Next.js app: authoring, review, viewer, export, MCP endpoint at `/api/mcp` |
-| [`apps/cli`](apps/cli) | The `screen-spec` npm package: local mode and team server |
-| [`apps/agent-kit`](apps/agent-kit) | The agent kit, released to [screen-spec-agent](https://github.com/Phucnguyen113/screen-spec-agent) |
+| [`apps/cli`](apps/cli) | The `canonspec` npm package: local mode and team server |
+| [`apps/agent-kit`](apps/agent-kit) | The agent kit, released to [canonspec-agent](https://github.com/Phucnguyen113/canonspec-agent) |
 | [`apps/renderer`](apps/renderer) | Isolated Chromium container that renders HTML designs |
 | [`apps/figma-plugin`](apps/figma-plugin) | Figma plugin |
 | [`packages/shared`](packages/shared) | The `SpecBundle` contract and pure spec logic, with tests |
@@ -300,7 +300,7 @@ Full setup, including Figma and known dependency issues: [`docs/getting-started.
 | | |
 |---|---|
 | [Getting started](docs/getting-started.md) | Local development setup |
-| [Deployment](docs/deployment.md) | Team server with `screen-spec serve`, or from source |
+| [Deployment](docs/deployment.md) | Team server with `canonspec serve`, or from source |
 | [Agent access (MCP)](docs/agent-access.md) | Connecting Claude Code, Codex CLI or OpenCode by hand |
 | [System architecture](docs/system-architecture.md) | Code structure, data model, `SpecBundle` |
 | [Codebase summary](docs/codebase-summary.md) · [Code standards](docs/code-standards.md) | Where things are and how code is written |
@@ -318,10 +318,10 @@ In Vietnamese: [project overview](docs/tong-quan-du-an.md), [install guide for n
 
 | Tag | Releases | Needs |
 |---|---|---|
-| `cli-v<version>` | The `screen-spec` npm package and the renderer image `ghcr.io/phucnguyen113/screen-spec-renderer:<version>` | `version` in `apps/cli/package.json` equal to the tag, and the `NPM_TOKEN` secret |
+| `cli-v<version>` | The `canonspec` npm package and the renderer image `ghcr.io/phucnguyen113/canonspec-renderer:<version>` | `version` in `apps/cli/package.json` equal to the tag, and the `NPM_TOKEN` secret |
 | `agent-kit-v<version>` | The agent kit, pushed to the distribution repo with a `v<version>` tag | The `AGENT_KIT_DIST_REPO` variable and the `AGENT_KIT_DIST_DEPLOY_KEY` secret |
 
-`cliVersion` in `apps/agent-kit/screen-spec/kit.config.json` is the oldest CLI the kit's setup accepts, so release the CLI before a kit that raises it. Step by step: [CLI](apps/cli/README.md#releasing-maintainers), [agent kit](apps/agent-kit/screen-spec/README.md#releasing-maintainers).
+`cliVersion` in `apps/agent-kit/canonspec/kit.config.json` is the oldest CLI the kit's setup accepts, so release the CLI before a kit that raises it. Step by step: [CLI](apps/cli/README.md#releasing-maintainers), [agent kit](apps/agent-kit/canonspec/README.md#releasing-maintainers).
 
 </details>
 
@@ -329,4 +329,4 @@ In Vietnamese: [project overview](docs/tong-quan-du-an.md), [install guide for n
 
 The agent kit is built on [superpowers](https://github.com/obra/superpowers) by Jesse Vincent, under the MIT license kept in [`apps/agent-kit/LICENSE`](apps/agent-kit/LICENSE).
 
-Screen-spec is released under the [MIT license](LICENSE).
+Canonspec is released under the [MIT license](LICENSE).

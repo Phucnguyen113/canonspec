@@ -9,3 +9,7 @@ test('cspec is a short name for the same command as canonspec', () => {
   assert.equal(pkg.bin.canonspec, 'bin/canonspec.mjs');
   assert.equal(pkg.bin.cspec, pkg.bin.canonspec);
 });
+
+test('the package points at the canonspec repository', () => {
+  assert.equal(pkg.repository.url, 'git+https://github.com/Phucnguyen113/canonspec.git');
+});

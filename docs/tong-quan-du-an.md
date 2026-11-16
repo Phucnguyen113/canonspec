@@ -17,7 +17,7 @@ thành phần trên màn hình đó: field này bắt buộc không, max bao nhi
 gì, edge case nào. Bình thường spec nằm trong file Excel rời rạc, không gắn với hình, đọc rất
 khó đối chiếu.
 
-**Interactive Screen-Spec Tool** biến việc đó thành: một ảnh design + các vùng (region) có thể
+**Canonspec** biến việc đó thành: một ảnh design + các vùng (region) có thể
 bấm được; bấm vào vùng nào thì hiện spec của vùng đó, phần còn lại của ảnh bị làm mờ. Cuối cùng
 xuất ra **một file HTML duy nhất, chạy offline**, gửi cho khách hàng — không cần server, không
 cần internet.

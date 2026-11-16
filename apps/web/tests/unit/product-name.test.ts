@@ -24,15 +24,16 @@ export const OLD_NAME_PATTERNS: RegExp[] = [
 
 // History that is not rewritten, and this file (which names the old names on purpose).
 export const ALLOWLIST: RegExp[] = [
-  /^docs\/superpowers\/(specs|plans)\//,
+  /^docs\/superpowers\/(specs|plans|verification)\//,
   /^apps\/agent-kit\/[^/]+\/evals\/experiments\/.*\.jsonl$/,
   /(^|\/)verdicts\.jsonl$/,
   /(^|\/)TRIAL\.md$/,
   /^apps\/web\/tests\/unit\/product-name\.test\.ts$/,
 ];
 
-// The MCP test file is named after the domain tool diff_screen_spec, not the product.
-const DOMAIN_EXCEPTIONS = [/diff-screen-spec\.test/g];
+// Not the product name: the MCP test file and its client are named after the domain tool
+// diff_screen_spec, and docs/project-roadmap.md names a historical plan folder.
+const DOMAIN_EXCEPTIONS = [/diff-screen-spec/g, /2026-07-11-interactive-screen-spec/g];
 
 function trackedFiles(): string[] {
   return execFileSync('git', ['ls-files', '-z'], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
@@ -44,7 +45,7 @@ function oldNameHits(): string[] {
   const hits: string[] = [];
   for (const file of trackedFiles()) {
     if (ALLOWLIST.some((re) => re.test(file))) continue;
-    if (OLD_NAME_PATTERNS.some((re) => re.test(file.replace(DOMAIN_EXCEPTIONS[0], '')))) hits.push(`${file}: (path)`);
+    if (OLD_NAME_PATTERNS.some((re) => re.test(DOMAIN_EXCEPTIONS.reduce((acc, ex) => acc.replace(ex, ''), file)))) hits.push(`${file}: (path)`);
     let buf: Buffer;
     try {
       buf = readFileSync(path.join(REPO_ROOT, file));
