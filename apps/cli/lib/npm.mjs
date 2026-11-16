@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 export function npmCommand({ platform = process.platform, env = process.env, execPath = process.execPath, exists = existsSync } = {}) {
   if (platform !== 'win32') return { command: 'npm', args: [] };
   const fromNpm = env.npm_execpath;
-  if (fromNpm && /\.c?js$/.test(fromNpm) && exists(fromNpm)) return { command: execPath, args: [fromNpm] };
+  if (fromNpm && /npm-cli\.c?js$/.test(fromNpm) && exists(fromNpm)) return { command: execPath, args: [fromNpm] };
   const beside = join(dirname(execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
   if (exists(beside)) return { command: execPath, args: [beside] };
   throw new Error(

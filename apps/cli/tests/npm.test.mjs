@@ -35,3 +35,20 @@ test('npmCommand on Windows throws when npm is nowhere', () => {
     ),
   );
 });
+
+test('npmCommand on Windows ignores an npm_execpath that is pnpm or yarn, not npm', () => {
+  for (const other of [join('/', 'pnpm', 'bin', 'pnpm.cjs'), join('/', 'yarn', 'bin', 'yarn.js')]) {
+    const got = npmCommand({
+      platform: 'win32',
+      env: { npm_execpath: other },
+      execPath,
+      exists: (p) => p === other || p === besideNode,
+    });
+    assert.deepEqual(got, { command: execPath, args: [besideNode] }, other);
+  }
+  const cjs = join('/', 'npm', 'bin', 'npm-cli.cjs');
+  assert.deepEqual(npmCommand({ platform: 'win32', env: { npm_execpath: cjs }, execPath, exists: () => true }), {
+    command: execPath,
+    args: [cjs],
+  });
+});

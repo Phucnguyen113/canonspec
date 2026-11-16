@@ -84,3 +84,23 @@ test('windows stop kills the tree when the child ignores disconnect', async () =
   await exited;
   assert.deepEqual(killed, [child.pid]);
 });
+
+test('windows stop falls through to kill() when disconnect throws, and still arms the grace timer', async () => {
+  let resolveExit;
+  const exited = new Promise((r) => (resolveExit = r));
+  const calls = [];
+  const child = {
+    pid: 4242,
+    connected: true,
+    disconnect: () => { calls.push('disconnect'); throw new Error('ERR_IPC_DISCONNECTED'); },
+    kill: () => calls.push('kill'),
+  };
+  const killed = [];
+  await stopProcess(child, exited, {
+    graceMs: 50,
+    platform: 'win32',
+    killTree: (pid) => { killed.push(pid); resolveExit(0); },
+  });
+  assert.deepEqual(calls, ['disconnect', 'kill']);
+  assert.deepEqual(killed, [4242]);
+});

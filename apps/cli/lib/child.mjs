@@ -28,8 +28,16 @@ export async function stopProcess(
 ) {
   const win = platform === 'win32';
   if (win) {
-    if (child.connected) child.disconnect();
-    else child.kill();
+    let disconnected = false;
+    if (child.connected) {
+      try {
+        child.disconnect();
+        disconnected = true;
+      } catch {
+        // The channel closed between the check and the call: end it the hard way below.
+      }
+    }
+    if (!disconnected) child.kill();
   } else {
     child.kill('SIGTERM');
   }

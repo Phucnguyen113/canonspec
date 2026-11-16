@@ -101,7 +101,7 @@ const rendererLog = () => tailOf(join(home, 'logs', 'renderer.log'));
 // reach before the install).
 function npmCliJs() {
   const fromNpm = process.env.npm_execpath;
-  if (fromNpm && /\.c?js$/.test(fromNpm) && existsSync(fromNpm)) return fromNpm;
+  if (fromNpm && /npm-cli\.c?js$/.test(fromNpm) && existsSync(fromNpm)) return fromNpm;
   const beside = join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
   expect(existsSync(beside), `npm-cli.js not found beside ${process.execPath}`);
   return beside;
