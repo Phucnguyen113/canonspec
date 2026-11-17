@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   CODEX_EXPECT_PLUGINS, baseCodexConfig, codexAgentTurn, codexExecArgs, codexFingerprint, codexHookHash, codexHookKey, codexHookTrustEntries,
-  codexMcpEntry, codexMcpOverrides, hookStateToml, normalizeCodexTurn, personaForHarness, prepareCodexHome, readCodexUserDefaults, readExecEvents,
+  codexHooksList, codexMcpEntry, codexMcpOverrides, hookStateToml, normalizeCodexTurn, personaForHarness, prepareCodexHome, readCodexUserDefaults, readExecEvents,
   rolloutDelta, rolloutSizes, rolloutThreadId, sessionTokens, skillsReadBy, cleanupCodexHome,
 } from '../evals/lifecycle/codex.mjs';
 import { codexCliOptions, lifecycleRows, loadProjects, renderLifecycleResults, runLifecycle } from '../evals/lifecycle/run.mjs';
@@ -103,6 +103,8 @@ test('baseCodexConfig: model, CODEX_HOME pinned for shell commands, the reposito
   const text = baseCodexConfig({ model: 'gpt-test', effort: 'medium', codexHome: '/runs/x/codex/home', repoDir: repo, env: { CANONSPEC_INSTALL_SPEC: '/t/c.tgz' }, userSkills: [{ name: 'humanizer', path: '/u/.agents/skills/humanizer/SKILL.md', realPath: '/u/.agents/skills/humanizer/SKILL.md' }, { name: 'brainstorming', path: '/u/.agents/skills/b/SKILL.md', realPath: '/r/b/SKILL.md' }], pluginSkillNames: ['brainstorming'] });
   assert.match(text, /^model = "gpt-test"$/m);
   assert.match(text, /^model_reasoning_effort = "medium"$/m);
+  assert.match(text, /\[features\]\nmemories = false/, 'memories off by default: a restarted session remembers nothing');
+  assert.doesNotMatch(baseCodexConfig({ codexHome: '/c', repoDir: repo, memories: true }), /memories = false/);
   assert.match(text, /\[shell_environment_policy\.set\]\nCODEX_HOME = "\/runs\/x\/codex\/home"\nCANONSPEC_INSTALL_SPEC = "\/t\/c\.tgz"/);
   assert.ok(text.includes(`[projects.${JSON.stringify(repo)}]\ntrust_level = "trusted"`));
   assert.match(text, /\[\[skills\.config\]\]\npath = "\/u\/\.agents\/skills\/humanizer\/SKILL\.md"\nenabled = false/);
@@ -123,6 +125,21 @@ function fakeCodexRun(listed = CODEX_EXPECT_PLUGINS) {
   return { run, calls };
 }
 
+// Codex's hooks/list as the app-server answers it: the hooks.json entries, trusted when config.toml
+// has their [hooks.state] hash.
+function fakeHooksList({ statusOverride = null, error = null } = {}) {
+  const calls = [];
+  const fn = async (codexHome, cwd) => {
+    calls.push({ codexHome, cwd });
+    if (error) return { error };
+    const config = readFileSync(join(codexHome, 'config.toml'), 'utf8');
+    const hooks = codexHookTrustEntries(join(codexHome, 'hooks.json')).map((t) => ({ key: t.key, enabled: true, currentHash: t.trustedHash, trustStatus: statusOverride ?? (config.includes(t.trustedHash) ? 'trusted' : 'untrusted') }));
+    return { hooks, warnings: [], errors: [] };
+  };
+  fn.calls = calls;
+  return fn;
+}
+
 function prepArgs(root, extra = {}) {
   const { dist, sp } = fakeDist(root);
   const repo = join(root, 'repo');
@@ -135,10 +152,13 @@ function prepArgs(root, extra = {}) {
   return { runDir: join(root, 'run'), repoDir: repo, kit: { pluginDirs: [sp, dist] }, authFile: auth, model: 'gpt-test', effort: 'low', home, platform: 'darwin', ...extra };
 }
 
-test('prepareCodexHome: login copied, plugins added with Codex\'s own commands from local sources, the installer\'s hook, trust entries', () => {
+test('prepareCodexHome: login copied, plugins added with Codex\'s own commands from local sources, the installer\'s hook, trust entries', async () => {
   const root = tmp('prep');
   const { run, calls } = fakeCodexRun();
-  const st = prepareCodexHome(prepArgs(root), { run });
+  const hooksList = fakeHooksList();
+  const st = await prepareCodexHome(prepArgs(root), { run, hooksList });
+  assert.deepEqual(hooksList.calls, [{ codexHome: st.codexHome, cwd: join(root, 'repo') }]);
+  assert.deepEqual(st.hookCheck.hooks.map((h) => h.trustStatus), ['trusted'], 'Codex itself reports the hook trusted');
   const home = join(root, 'run', 'codex', 'home');
   assert.equal(st.codexHome, realpathSync(home));
   assert.equal(readFileSync(join(home, 'auth.json'), 'utf8'), '{"fake":true}');
@@ -165,20 +185,54 @@ test('prepareCodexHome: login copied, plugins added with Codex\'s own commands f
   assert.equal(existsSync(join(home, 'auth.json')), false, 'the login copy goes when the run finishes');
 });
 
-test('prepareCodexHome: no trust state for hook trust none or bypass; a stray plugin fails isolation; bad inputs refused', () => {
+test('prepareCodexHome: no trust state for hook trust none or bypass; a stray plugin fails isolation; bad inputs refused', async () => {
   for (const hookTrust of ['none', 'bypass']) {
     const root = tmp(`prep-${hookTrust}`);
-    prepareCodexHome(prepArgs(root, { hookTrust }), { run: fakeCodexRun().run });
+    const st = await prepareCodexHome(prepArgs(root, { hookTrust }), { run: fakeCodexRun().run, hooksList: fakeHooksList() });
     assert.doesNotMatch(readFileSync(join(root, 'run', 'codex', 'home', 'config.toml'), 'utf8'), /hooks\.state/, hookTrust);
+    assert.equal(st.hookCheck.hooks[0].trustStatus, 'untrusted');
   }
   const root = tmp('prep-stray');
-  const st = prepareCodexHome(prepArgs(root), { run: fakeCodexRun([...CODEX_EXPECT_PLUGINS, 'browser@openai-bundled']).run });
+  const st = await prepareCodexHome(prepArgs(root), { run: fakeCodexRun([...CODEX_EXPECT_PLUGINS, 'browser@openai-bundled']).run, hooksList: fakeHooksList() });
   assert.equal(st.isolation.pass, false);
   assert.match(st.isolation.detail, /browser@openai-bundled/);
   const r2 = tmp('prep-bad');
-  assert.throws(() => prepareCodexHome(prepArgs(r2, { authFile: join(r2, 'nope.json') }), { run: fakeCodexRun().run }), /no Codex login/);
-  assert.throws(() => prepareCodexHome(prepArgs(tmp('prep-arm'), { kit: { pluginDirs: ['/fork/dist'] } }), { run: fakeCodexRun().run }), /add-on arm/);
-  assert.throws(() => prepareCodexHome(prepArgs(tmp('prep-sb'), { sandbox: 'yolo' }), { run: fakeCodexRun().run }), /codex-sandbox/);
+  const deps = () => ({ run: fakeCodexRun().run, hooksList: fakeHooksList() });
+  await assert.rejects(prepareCodexHome(prepArgs(r2, { authFile: join(r2, 'nope.json') }), deps()), /no Codex login/);
+  await assert.rejects(prepareCodexHome(prepArgs(tmp('prep-arm'), { kit: { pluginDirs: ['/fork/dist'] } }), deps()), /add-on arm/);
+  await assert.rejects(prepareCodexHome(prepArgs(tmp('prep-sb'), { sandbox: 'yolo' }), deps()), /codex-sandbox/);
+});
+
+test('prepareCodexHome: Codex must list the kit\'s hook as trusted after pre-trust; an unanswered hooks/list is only a note', async () => {
+  await assert.rejects(prepareCodexHome(prepArgs(tmp('prep-untrusted')), { run: fakeCodexRun().run, hooksList: fakeHooksList({ statusOverride: 'modified' }) }), /expected .*trusted/);
+  await assert.rejects(prepareCodexHome(prepArgs(tmp('prep-none-trusted'), { hookTrust: 'none' }), { run: fakeCodexRun().run, hooksList: fakeHooksList({ statusOverride: 'trusted' }) }), /untrusted/);
+  const notes = [];
+  const st = await prepareCodexHome(prepArgs(tmp('prep-noanswer')), { run: fakeCodexRun().run, hooksList: fakeHooksList({ error: 'timeout' }), log: (m) => notes.push(m) });
+  assert.deepEqual(st.hookCheck, { error: 'timeout' });
+  assert.match(notes.at(-1), /trust is unchecked/);
+});
+
+test('codexHooksList speaks the app-server JSON-RPC: initialize, initialized, hooks/list for the repository', async () => {
+  const sent = [];
+  const spawnImpl = (cmd, args, opts) => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.kill = () => {};
+    child.stdin = { on: () => {}, write: (line) => {
+      const m = JSON.parse(line);
+      sent.push({ cmd, args, env: opts.env.CODEX_HOME, m });
+      if (m.id === 1) setImmediate(() => child.stdout.emit('data', JSON.stringify({ id: 1, result: {} }) + '\n'));
+      if (m.id === 2) setImmediate(() => child.stdout.emit('data', '{"method":"noise"}\n' + JSON.stringify({ id: 2, result: { data: [{ cwd: '/r', hooks: [{ key: 'k', trustStatus: 'trusted' }], warnings: ['w'], errors: [] }] } }) + '\n'));
+    } };
+    return child;
+  };
+  const r = await codexHooksList('/c', '/r', { spawnImpl });
+  assert.deepEqual(r, { hooks: [{ key: 'k', trustStatus: 'trusted' }], warnings: ['w'], errors: [] });
+  assert.deepEqual(sent.map((x) => x.m.method), ['initialize', 'initialized', 'hooks/list']);
+  assert.deepEqual(sent[2].m.params, { cwds: ['/r'] });
+  assert.equal(sent[0].env, '/c');
+  assert.deepEqual(sent[0].args, ['app-server']);
 });
 
 test('codexMcpEntry reads the spec-tool entry the setup script writes into $CODEX_HOME/config.toml', () => {
@@ -537,7 +591,9 @@ test('the Claude path keeps its wording and rows: no harness field, Claude Code 
 test('codexCliOptions: the user\'s Codex model by default, its own label, arm A only, choices checked', () => {
   const readDefaults = () => ({ model: 'gpt-6-luna', effort: 'medium' });
   const o = codexCliOptions(['run', '--harness', 'codex'], { label: 'codex-trial', home: '/u', readDefaults });
-  assert.deepEqual(o, { model: 'gpt-6-luna', effort: 'medium', sandbox: 'bypass', hookTrust: 'state', mcpMode: 'harness', auth: '/u/.codex/auth.json' });
+  assert.deepEqual(o, { model: 'gpt-6-luna', effort: 'medium', sandbox: 'bypass', hookTrust: 'state', mcpMode: 'harness', memories: false, auth: '/u/.codex/auth.json' });
+  assert.equal(codexCliOptions(['run', '--codex-memories', 'on'], { label: 'x', readDefaults }).memories, true);
+  assert.throws(() => codexCliOptions(['run', '--codex-memories', 'maybe'], { label: 'x', readDefaults }), /codex-memories/);
   assert.equal(codexCliOptions(['run', '--codex-model', 'gpt-x', '--codex-effort', 'high', '--codex-hook-trust', 'none', '--codex-sandbox', 'workspace-write', '--codex-mcp', 'agent', '--codex-auth', '/a.json'], { label: 'x', home: '/u', readDefaults }).hookTrust, 'none');
   assert.throws(() => codexCliOptions(['run'], { label: 'main', readDefaults }), /--label other than main/);
   assert.throws(() => codexCliOptions(['run'], { label: 'x', readDefaults: () => ({ model: null }) }), /--codex-model/);

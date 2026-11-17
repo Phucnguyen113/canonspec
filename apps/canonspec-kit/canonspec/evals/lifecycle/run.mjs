@@ -395,8 +395,8 @@ export function codexFacts(st, turnEvents) {
   });
   const warnings = turnEvents.flatMap((t, i) => (t.events ?? []).filter((e) => e.type === 'system' && e.subtype === 'warning').map((e) => `turn ${i + 1}: ${e.message}`));
   return {
-    codexVersion: hs.codexVersion ?? null, model: hs.model ?? null, effort: hs.effort ?? null, sandbox: hs.sandbox ?? null, hookTrust: hs.hookTrust ?? null, mcpMode: hs.mcpMode ?? null,
-    codexHome: hs.codexHome ?? null, hookStatus: hs.hookStatus ?? null, trustKeys: (hs.trust ?? []).map((t) => t.key), plugins: hs.plugins ?? [],
+    codexVersion: hs.codexVersion ?? null, model: hs.model ?? null, effort: hs.effort ?? null, sandbox: hs.sandbox ?? null, hookTrust: hs.hookTrust ?? null, mcpMode: hs.mcpMode ?? null, memories: hs.memories ?? null,
+    codexHome: hs.codexHome ?? null, hookStatus: hs.hookStatus ?? null, trustKeys: (hs.trust ?? []).map((t) => t.key), hookCheck: hs.hookCheck ?? null, plugins: hs.plugins ?? [],
     sessions, warnings, notes: st.turns.flatMap((t) => (t.notes ?? []).map((x) => `turn ${t.n}: ${x}`)),
   };
 }
@@ -567,6 +567,8 @@ export function renderCodexSection(runs) {
     const c = r.codex ?? {};
     out.push(`### ${r.key}`, '');
     out.push(`- Codex ${c.codexVersion ?? '?'}, model ${c.model ?? '?'}${c.effort ? ` (${c.effort})` : ''}; sandbox ${c.sandbox ?? '?'}; hook trust ${c.hookTrust ?? '?'}; spec-tool entry ${c.mcpMode ?? '?'}; hook install: ${c.hookStatus ?? '?'}.`);
+    const hc = c.hookCheck;
+    out.push(`- Codex's hooks/list before the run: ${hc?.error ? `not checked (${hc.error})` : hc?.hooks?.length ? hc.hooks.map((h) => `${h.trustStatus}${h.enabled ? '' : ', disabled'}`).join('; ') : 'no record'}.`);
     out.push(`- Plugins: ${(c.plugins ?? []).map((p) => `${p.id}${p.version ? ` ${p.version}` : ''}${p.enabled ? '' : ' (disabled)'}`).join(', ') || 'none recorded'}.`);
     out.push(`- Tokens: ${fmtTokens(r.tokens)}.`);
     for (const p of r.phases ?? []) out.push(`  - phase ${p.phase}: ${fmtTokens(p.tokens)} (${p.userTurns} user turn(s))`);
@@ -778,7 +780,9 @@ export function codexCliOptions(argv, { label, home = homedir(), readDefaults = 
   if (models && (models.length !== 1 || models[0] !== model)) throw new Error(`--models is the Codex model on --harness codex (${model}); leave it out or pass --codex-model`);
   const arms = opt('--arms', 'A').split(',').filter(Boolean);
   if (arms.join(',') !== 'A') throw new Error('the Codex trial runs the add-on arm only: --arms A (fork and AB are Claude Code plugins)');
-  return { model, effort, sandbox, hookTrust, mcpMode, auth: opt('--codex-auth', join(home, '.codex', 'auth.json')) };
+  const memories = opt('--codex-memories', 'off');
+  if (!['on', 'off'].includes(memories)) throw new Error('--codex-memories must be on or off');
+  return { model, effort, sandbox, hookTrust, mcpMode, memories: memories === 'on', auth: opt('--codex-auth', join(home, '.codex', 'auth.json')) };
 }
 
 // The deps of runLifecycle on Codex: the real server, a fresh CODEX_HOME per run, `codex exec` turns.
@@ -787,7 +791,7 @@ export function codexRunDeps(home, { tarball, codex, log = console.log }) {
   return {
     server,
     agentTurn: codexAgentTurn,
-    prepareHarness: ({ dir, repoDir, kit }) => prepareCodexHome({ runDir: dir, repoDir, kit, authFile: codex.auth, model: codex.model, effort: codex.effort, sandbox: codex.sandbox, hookTrust: codex.hookTrust, mcpMode: codex.mcpMode, shellEnv: server.agentEnv() }, { log }),
+    prepareHarness: ({ dir, repoDir, kit }) => prepareCodexHome({ runDir: dir, repoDir, kit, authFile: codex.auth, model: codex.model, effort: codex.effort, sandbox: codex.sandbox, hookTrust: codex.hookTrust, mcpMode: codex.mcpMode, memories: codex.memories, shellEnv: server.agentEnv() }, { log }),
     mcpEntryFor: (_repoDir, hs) => codexMcpEntry(hs.codexHome),
     cleanup: async (_repoDir, hs) => cleanupCodexHome(hs),
   };
@@ -805,7 +809,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const opt = (name, def) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : def; };
   const list = (name, def) => opt(name, def)?.split(',').filter(Boolean);
   const cmd = argv[0];
-  const usage = 'usage: run.mjs plan|run|judge|rows|report [--models opus,sonnet] [--n 2] [--arms fork,A,AB] [--projects P1,P2] [--label main] [--simulator-model sonnet] [--judge-model sonnet] [--max-user-turns 60] [--canonspec-home ~/.canonspec] [--tarball <canonspec.tgz>] [--arms-dir <dir>] [--root ~/php/kit-trials/lifecycle] [--turn-timeout-min 120] [--est-turns 45]\n       run.mjs plan|run --harness codex --label <name> [--projects P1] [--n 1] [--codex-model <model>] [--codex-effort <effort>] [--codex-auth ~/.codex/auth.json] [--codex-sandbox bypass|workspace-write] [--codex-hook-trust state|bypass|none] [--codex-mcp harness|agent]';
+  const usage = 'usage: run.mjs plan|run|judge|rows|report [--models opus,sonnet] [--n 2] [--arms fork,A,AB] [--projects P1,P2] [--label main] [--simulator-model sonnet] [--judge-model sonnet] [--max-user-turns 60] [--canonspec-home ~/.canonspec] [--tarball <canonspec.tgz>] [--arms-dir <dir>] [--root ~/php/kit-trials/lifecycle] [--turn-timeout-min 120] [--est-turns 45]\n       run.mjs plan|run --harness codex --label <name> [--projects P1] [--n 1] [--codex-model <model>] [--codex-effort <effort>] [--codex-auth ~/.codex/auth.json] [--codex-sandbox bypass|workspace-write] [--codex-hook-trust state|bypass|none] [--codex-mcp harness|agent] [--codex-memories off|on]';
   let label;
   let projects;
   const harness = opt('--harness', 'claude');
@@ -842,7 +846,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const kits = await buildArms(armsRoot, { arms });
     writeArmsFile(kits, join(root, label, 'arms.json'));
     console.log(`server: canonspec ${marker.version} in ${home} from ${marker.tarball}; arm hashes ${Object.entries(kits).map(([a, k]) => `${a}=${k.armHash}`).join(', ')}`);
-    if (codexOpts) console.log(`codex: model ${codexOpts.model}${codexOpts.effort ? ` (${codexOpts.effort})` : ''}, sandbox ${codexOpts.sandbox}, hook trust ${codexOpts.hookTrust}, spec-tool entry ${codexOpts.mcpMode}, login copied from ${codexOpts.auth} into each run's CODEX_HOME`);
+    if (codexOpts) console.log(`codex: model ${codexOpts.model}${codexOpts.effort ? ` (${codexOpts.effort})` : ''}, sandbox ${codexOpts.sandbox}, hook trust ${codexOpts.hookTrust}, spec-tool entry ${codexOpts.mcpMode}, memories ${codexOpts.memories ? 'on' : 'off'}, login copied from ${codexOpts.auth} into each run's CODEX_HOME`);
     const runOne = codexOpts
       ? (o) => runLifecycle(o, codexRunDeps(home, { tarball: marker.tarball, codex: codexOpts }))
       : (o) => runLifecycle(o, { server: serverDeps(home, { tarball: marker.tarball }) });

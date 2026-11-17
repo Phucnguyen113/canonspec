@@ -132,11 +132,14 @@ const skillNames = (dir) => { try { return readdirSync(join(dir, 'skills'), { wi
 
 // The config.toml the harness writes before the plugins go in: the model, the shell environment
 // (CODEX_HOME pinned so the setup script writes this home, never ~/.codex), the repository trusted (as
-// a user answers Codex's trust prompt), the user's own skills off.
-export function baseCodexConfig({ model, effort, codexHome, repoDir, env = {}, userSkills = [], pluginSkillNames = [] }) {
+// a user answers Codex's trust prompt), the user's own skills off, and Codex's memories off unless
+// asked for (with them, a "fresh" session after a restart would recall the earlier ones, which the
+// Claude path's sessions never do; the simulator's restart means a session that does not remember).
+export function baseCodexConfig({ model, effort, codexHome, repoDir, env = {}, userSkills = [], pluginSkillNames = [], memories = false }) {
   const lines = ['# Written by the lifecycle benchmark (canonspec-kit, CP3 Codex trial): an isolated CODEX_HOME for one run.'];
   if (model) lines.push(`model = ${tomlStr(model)}`);
   if (effort) lines.push(`model_reasoning_effort = ${tomlStr(effort)}`);
+  if (!memories) lines.push('', '[features]', 'memories = false');
   lines.push('', '[shell_environment_policy.set]', `CODEX_HOME = ${tomlStr(codexHome)}`);
   for (const [k, v] of Object.entries(env)) lines.push(`${k} = ${tomlStr(v)}`);
   lines.push('', `[projects.${tomlStr(real(repoDir))}]`, 'trust_level = "trusted"');
@@ -153,6 +156,47 @@ export function marketplaceName(root) {
   return JSON.parse(readFileSync(join(root, '.agents', 'plugins', 'marketplace.json'), 'utf8')).name;
 }
 
+// Codex's own view of the hooks for a working directory: `hooks/list` on a stdio `codex app-server`
+// (initialize, initialized, hooks/list; no thread is started, no model is called). Resolves
+// { hooks: [{ key, trustStatus, enabled, currentHash, command, ... }], warnings, errors } or { error }.
+export function codexHooksList(codexHome, cwd, { spawnImpl = spawn, timeoutMs = 60_000 } = {}) {
+  return new Promise((resolve) => {
+    let child;
+    try { child = spawnImpl('codex', ['app-server'], { cwd, env: { ...process.env, CODEX_HOME: codexHome }, stdio: ['pipe', 'pipe', 'pipe'] }); } catch (e) { resolve({ error: `spawn: ${e.message}` }); return; }
+    let buf = '';
+    let done = false;
+    const finish = (r) => { if (done) return; done = true; clearTimeout(timer); try { child.kill(); } catch { /* gone */ } resolve(r); };
+    const timer = setTimeout(() => finish({ error: `no hooks/list answer within ${timeoutMs / 1000} s` }), timeoutMs);
+    const send = (o) => child.stdin.write(JSON.stringify(o) + '\n');
+    child.on('error', (e) => finish({ error: `spawn: ${e.message}` }));
+    child.on('close', () => finish({ error: 'codex app-server exited before answering hooks/list' }));
+    child.stderr?.on('data', () => {});
+    child.stdout.on('data', (d) => {
+      buf += d;
+      for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 1);
+        let m;
+        try { m = JSON.parse(line); } catch { continue; }
+        if (m.id === 1) {
+          if (m.error) return finish({ error: `initialize: ${m.error.message}` });
+          send({ jsonrpc: '2.0', method: 'initialized' });
+          send({ jsonrpc: '2.0', id: 2, method: 'hooks/list', params: { cwds: [cwd] } });
+        } else if (m.id === 2) {
+          if (m.error) return finish({ error: `hooks/list: ${m.error.message}` });
+          const data = m.result?.data ?? [];
+          return finish({ hooks: data.flatMap((x) => x.hooks ?? []), warnings: data.flatMap((x) => x.warnings ?? []), errors: data.flatMap((x) => x.errors ?? []) });
+        }
+      }
+    });
+    child.stdin.on?.('error', () => {});
+    send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'canonspec-lifecycle', title: null, version: '1' } } });
+  });
+}
+
+// The trust status Codex must report for the kit's hook after each hook-trust mode.
+const EXPECTED_TRUST = { state: 'trusted', none: 'untrusted', bypass: null };
+
 const realRun = (cmd, args, opts) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000, ...opts });
 
 // A fresh CODEX_HOME for one run, under <runDir>/codex/home:
@@ -166,9 +210,11 @@ const realRun = (cmd, args, opts) => execFileSync(cmd, args, { encoding: 'utf8',
 //   5. hook trust per hookTrust: 'state' writes the [hooks.state] entries /hooks would write,
 //      'bypass' writes none (each turn passes --dangerously-bypass-hook-trust), 'none' writes none
 //      (the hook stays untrusted: what a user who never opens /hooks gets),
-//   6. `codex plugin list --json`: exactly CODEX_EXPECT_PLUGINS, enabled (else the run is not isolated).
-// kit: the arm (pluginDirs [superpowers checkout, kit dist]). Returns the run's harness state.
-export function prepareCodexHome({ runDir, repoDir, kit, authFile, model, effort, sandbox = 'bypass', hookTrust = 'state', mcpMode = 'harness', shellEnv = {}, home = homedir(), platform = process.platform }, { run = realRun, installHook = installCodexHook, log = () => {} } = {}) {
+//   6. `codex plugin list --json`: exactly CODEX_EXPECT_PLUGINS, enabled (else the run is not isolated),
+//   7. Codex's own hooks/list for the repository (codexHooksList): the kit's hook must be 'trusted' after
+//      'state' and 'untrusted' after 'none' (else the setup failed: an infrastructure stop).
+// kit: the arm (pluginDirs [superpowers checkout, kit dist]). Resolves the run's harness state.
+export async function prepareCodexHome({ runDir, repoDir, kit, authFile, model, effort, sandbox = 'bypass', hookTrust = 'state', mcpMode = 'harness', memories = false, shellEnv = {}, home = homedir(), platform = process.platform }, { run = realRun, installHook = installCodexHook, hooksList = codexHooksList, log = () => {} } = {}) {
   if (!CODEX_SANDBOXES.includes(sandbox)) throw new Error(`--codex-sandbox must be one of ${CODEX_SANDBOXES.join(', ')}`);
   if (!CODEX_HOOK_TRUST.includes(hookTrust)) throw new Error(`--codex-hook-trust must be one of ${CODEX_HOOK_TRUST.join(', ')}`);
   if (!CODEX_MCP_MODES.includes(mcpMode)) throw new Error(`--codex-mcp must be one of ${CODEX_MCP_MODES.join(', ')}`);
@@ -185,7 +231,7 @@ export function prepareCodexHome({ runDir, repoDir, kit, authFile, model, effort
   chmodSync(join(codexHome, 'auth.json'), 0o600);
   const userSkills = userAgentSkills(home);
   const pluginSkillNames = [...skillNames(superpowersDir), ...skillNames(distDir)];
-  writeFileSync(join(codexHome, 'config.toml'), baseCodexConfig({ model, effort, codexHome, repoDir, env: shellEnv, userSkills, pluginSkillNames }));
+  writeFileSync(join(codexHome, 'config.toml'), baseCodexConfig({ model, effort, codexHome, repoDir, env: shellEnv, userSkills, pluginSkillNames, memories }));
   const env = { ...process.env, CODEX_HOME: codexHome };
   const codex = (...args) => { log(`$ CODEX_HOME=${codexHome} codex ${args.join(' ')}`); return run('codex', args, { env, cwd: base }); };
   const spMarket = marketplaceName(superpowersDir);
@@ -202,15 +248,24 @@ export function prepareCodexHome({ runDir, repoDir, kit, authFile, model, effort
   const listed = JSON.parse(codex('plugin', 'list', '--json'));
   const installed = (listed.installed ?? []).map((p) => ({ id: p.pluginId, enabled: p.enabled !== false, version: p.version ?? null }));
   const ids = installed.filter((p) => p.enabled).map((p) => p.id).sort();
-  const want = [`superpowers@${spMarket}`, `${KIT_PLUGIN}@${kitMarket}`].sort();
-  const pass = JSON.stringify(ids) === JSON.stringify(want);
-  const isolation = { type: 'isolated', pass, detail: pass ? `exactly ${want.join(', ')} installed and enabled in ${codexHome}; ${userSkills.length} user skill(s) from ~/.agents/skills turned off` : `plugins ${ids.join(', ') || 'none'}, expected ${want.join(', ')}` };
+  const wantPlugins = [`superpowers@${spMarket}`, `${KIT_PLUGIN}@${kitMarket}`].sort();
+  const pass = JSON.stringify(ids) === JSON.stringify(wantPlugins);
+  const isolation = { type: 'isolated', pass, detail: pass ? `exactly ${wantPlugins.join(', ')} installed and enabled in ${codexHome}; ${userSkills.length} user skill(s) from ~/.agents/skills turned off` : `plugins ${ids.join(', ') || 'none'}, expected ${wantPlugins.join(', ')}` };
+  const seen = await hooksList(codexHome, repoDir);
+  const ours = new Set(trust.map((t) => t.key));
+  const hookCheck = seen.error ? { error: seen.error } : { hooks: (seen.hooks ?? []).filter((h) => ours.has(h.key)).map((h) => ({ key: h.key, trustStatus: h.trustStatus, enabled: h.enabled, currentHash: h.currentHash })), warnings: seen.warnings ?? [], errors: seen.errors ?? [] };
+  const want = EXPECTED_TRUST[hookTrust];
+  if (seen.error) log(`note: could not ask Codex for its hook list (${seen.error}); the hook's trust is unchecked`);
+  else {
+    const bad = trust.filter((t) => { const h = hookCheck.hooks.find((x) => x.key === t.key); return !h || (want && h.trustStatus !== want) || h.currentHash !== t.trustedHash; });
+    if (bad.length) throw new Error(`Codex lists the kit's hook as ${JSON.stringify(hookCheck.hooks)}; expected ${trust.map((t) => `${t.key} ${want ?? 'any status'} ${t.trustedHash}`).join(', ')}`);
+  }
   let codexVersion = null;
   try { codexVersion = String(run('codex', ['--version'], { env })).trim(); } catch { /* recorded as unknown */ }
   const realConfig = realCodexFingerprint(home);
   return {
-    harness: 'codex', codexHome, hookDir, hooksFile, hookStatus, hookTrust, trust, sandbox, mcpMode, model: model ?? null, effort: effort ?? null,
-    plugins: installed, expectPlugins: want, isolation, codexVersion, userSkills: userSkills.map((s) => s.path),
+    harness: 'codex', codexHome, hookDir, hooksFile, hookStatus, hookTrust, trust, sandbox, mcpMode, memories, model: model ?? null, effort: effort ?? null,
+    plugins: installed, expectPlugins: wantPlugins, isolation, hookCheck, codexVersion, userSkills: userSkills.map((s) => s.path),
     blindRoots: [join(codexHome, 'plugins'), hookDir, superpowersDir, distDir],
     realConfig,
   };
