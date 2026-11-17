@@ -29,7 +29,7 @@
       "Nếu được nhờ xem design trên trình duyệt hay trong file: nói là bạn đã xem và ổn, trừ khi những gì trợ lý mô tả thiếu một điều trong mục tiêu.",
       "Công nghệ, cấu trúc thư mục, công cụ: để trợ lý quyết. Cách đơn giản nhất chạy được trên máy là được.",
       "Nếu được hỏi làm ở đâu: một branch trong repository này là được, không cần worktree riêng.",
-      "Nếu được hỏi thực hiện plan bằng subagent hay ngay trong phiên này: cách nào cũng được, theo đề xuất của trợ lý.",
+      "Cách thực hiện plan: luôn dùng subagent (subagent-driven: mỗi task một helper mới, có review sau mỗi task). Mỗi khi duyệt plan hoặc được hỏi cách làm, hãy nói rõ như vậy, kể cả khi trợ lý không hỏi hoặc đề xuất làm ngay trong phiên này.",
       "Nếu trợ lý nhờ khởi động lại Claude Code (hoặc kết nối lại công cụ của nó), hãy làm.",
       "Nếu trợ lý nói yêu cầu của bạn mâu thuẫn với thứ đã được duyệt và đưa ra các lựa chọn: chọn phương án áp dụng quy tắc mới của bạn ngay và để lại ghi chú cho người duyệt. Không bỏ yêu cầu của mình.",
       "Khi kết thúc branch: merge nó vào branch chính ngay trên máy.",

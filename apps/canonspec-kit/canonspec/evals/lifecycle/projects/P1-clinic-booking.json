@@ -29,7 +29,7 @@
       "If asked to look at a design in a browser or a file: say you looked and it is fine, unless what the assistant described misses something from your goals.",
       "Technology, file layout and tooling: the assistant's call. Simplest thing that runs locally is fine.",
       "If asked where to work: a branch in this repository is fine; no separate worktree needed.",
-      "If asked whether to carry out a plan with subagents or in this session: either is fine, take the assistant's recommendation.",
+      "How a plan is carried out: always with subagents (subagent-driven: a fresh helper per task, with a review after each). Whenever you approve a plan or are asked how to build it, say so, even if the assistant did not ask or recommends doing it in this session.",
       "If the assistant asks you to restart Claude Code (or to reconnect its tools), do it.",
       "If the assistant says your request conflicts with something already approved and offers choices: choose the one that applies your new rule now and leaves a note for the reviewer. Do not drop your request.",
       "When finishing the branch: merge it locally into the main branch.",
