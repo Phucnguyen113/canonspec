@@ -696,7 +696,8 @@ export async function runBatch({ projects, models, arms, n, label = DEFAULT_LABE
       console.log(`infra ${key}: ${r.infra}\nNothing was recorded for it. Stopping the batch so this run can resume where it stopped: run the same command again later.`);
       return false;
     }
-    console.log(`done ${key} ${Math.round((Date.now() - t0) / 60000)} min${r.row ? `, $${r.row.costUsd.toFixed(2)} + simulator $${r.row.simulatorCostUsd.toFixed(2)}, ${r.row.userTurns} user turns` : ''}`);
+    const agent = r.row ? (r.row.costUsd === null ? `${fmtTokens(r.row.tokens)} tokens` : `$${r.row.costUsd.toFixed(2)}`) : '';
+    console.log(`done ${key} ${Math.round((Date.now() - t0) / 60000)} min${r.row ? `, ${agent} + simulator $${r.row.simulatorCostUsd.toFixed(2)}, ${r.row.userTurns} user turns` : ''}`);
   }
   return true;
 }

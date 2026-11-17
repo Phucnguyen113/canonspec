@@ -13,7 +13,7 @@ import {
   codexHooksList, codexMcpEntry, codexMcpOverrides, hookStateToml, normalizeCodexTurn, personaForHarness, prepareCodexHome, readCodexUserDefaults, readExecEvents,
   rolloutDelta, rolloutSizes, rolloutThreadId, sessionTokens, skillsReadBy, cleanupCodexHome,
 } from '../evals/lifecycle/codex.mjs';
-import { codexCliOptions, lifecycleRows, loadProjects, renderLifecycleResults, runLifecycle } from '../evals/lifecycle/run.mjs';
+import { codexCliOptions, lifecycleRows, loadProjects, renderLifecycleResults, runBatch, runLifecycle } from '../evals/lifecycle/run.mjs';
 import { buildSimulatorPrompt, agentTextOf } from '../evals/lifecycle/simulator.mjs';
 import { CHECKS, runCheck, toolCallsOf } from '../evals/lifecycle/checks.mjs';
 import { ADDENDUM_MARKER, addendumSeen } from '../evals/run.mjs';
@@ -556,6 +556,21 @@ test('runLifecycle on Codex: CODEX_HOME prepared once, Codex\'s session ids resu
   assert.match(md, /\| A \| gpt-test \| 1 \| n\/a \(tokens below\) \|/);
   assert.match(md, /## Codex/);
   assert.match(md, /turn 1 \(phase 1\), spec-tool no: addendum yes/);
+});
+
+test('runBatch reports a Codex run in tokens', async () => {
+  const lines = [];
+  const orig = console.log;
+  console.log = (m) => lines.push(String(m));
+  try {
+    const root = tmp('batch');
+    const [p1] = loadProjects();
+    await runBatch({ projects: [p1], models: ['gpt-test'], arms: ['A'], n: 1, label: 'codex-test', kits: { A: {} }, root, runsFile: join(root, 'runs.jsonl'), harness: 'codex' }, { runOne: async (o) => {
+      assert.equal(o.harness, 'codex');
+      return { infra: null, row: { costUsd: null, tokens: { input_tokens: 1200, output_tokens: 30 }, simulatorCostUsd: 0.5, userTurns: 9 } };
+    } });
+  } finally { console.log = orig; }
+  assert.ok(lines.some((l) => /input 1,200, output 30 tokens \+ simulator \$0\.50, 9 user turns/.test(l)), lines.join('\n'));
 });
 
 test('runLifecycle on Codex: a failed CODEX_HOME preparation or isolation is infrastructure, not a result', async () => {
