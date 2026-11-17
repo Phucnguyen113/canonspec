@@ -108,7 +108,12 @@ test('fetchSuperpowers clones the tag shallowly and reuses the clone', async () 
   assert.ok(existsSync(join(dir, '.git', 'marker')), 'a clean checkout is reused, not cloned again');
 });
 
-test('buildForkArm builds canonspec-agent from 0914ea7', async () => {
+// CI checks out one commit (shallow), so the fork's commit is not there to archive.
+const hasForkCommit = (() => {
+  try { execFileSync('git', ['cat-file', '-e', '0914ea7^{commit}'], { stdio: 'ignore' }); return true; } catch { return false; }
+})();
+
+test('buildForkArm builds canonspec-agent from 0914ea7', { skip: hasForkCommit ? false : 'commit 0914ea7 is not in this checkout (shallow clone)' }, async () => {
   const out = realpathSync(mkdtempSync(join(tmpdir(), 'cs-arms-fork-')));
   const arm = await buildForkArm('0914ea7', out);
   assert.deepEqual(arm, { pluginDirs: [join(out, 'dist')], expectPlugins: ['canonspec-agent@inline'] });

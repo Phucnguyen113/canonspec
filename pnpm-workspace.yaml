@@ -7,6 +7,7 @@ allowBuilds:
   '@embedded-postgres/darwin-x64': true
   '@embedded-postgres/linux-arm64': true
   '@embedded-postgres/linux-x64': true
+  '@embedded-postgres/windows-x64': true
   '@parcel/watcher': true
   '@prisma/engines': true
   '@swc/core': true
