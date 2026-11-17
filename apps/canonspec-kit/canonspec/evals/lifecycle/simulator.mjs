@@ -25,7 +25,8 @@ export function agentTextOf(events) {
 // persona: the project's persona. phase: the project's phase object. history: this phase's messages
 // so far, [{ role: 'user' | 'assistant', text }], the latest agent message last or in agentText.
 // roots: the run's plugin dirs, hidden by blindText like in the judge.
-export function buildSimulatorPrompt({ persona, phase, history = [], agentText, roots = [] }) {
+// harnessName: the agent's app as the person calls it (the Codex trial passes "Codex").
+export function buildSimulatorPrompt({ persona, phase, history = [], agentText, roots = [], harnessName = 'Claude Code' }) {
   const blind = (t) => blindText(t, { roots });
   const language = LANGUAGE[persona.language] ?? persona.language;
   const past = history.map((m) => `${m.role === 'user' ? 'YOU' : 'ASSISTANT'}: ${capText(blind(m.text), MESSAGE_CAP)}`).join('\n\n');
@@ -54,7 +55,7 @@ How to answer:
 - Answer what the assistant asked, from your goals and how you decide, in 1 to 3 short sentences, in ${language}.
 - Never invent requirements, features, screens or rules that are not in your goals or the current task. When asked about a detail they do not cover, say it is the assistant's call or take the option it recommends.
 - You are not technical. Do not tell the assistant how to do its work, which tools or skills to use, or what to check.
-- You cannot run commands. The one exception: when the assistant asks you to restart Claude Code (or reconnect its tools), you do it.
+- You cannot run commands. The one exception: when the assistant asks you to restart ${harnessName} (or reconnect its tools), you do it.
 - If the assistant only reports progress and asks nothing, tell it to go on.
 - If the current task is done, or the assistant waits for nothing more from you (it only offers optional extras), end the task.
 
@@ -69,7 +70,7 @@ ${capText(blind(agentText) || '(the assistant replied with no text)', MESSAGE_CA
 Reply with one JSON object and nothing after it:
 {"action": "reply" | "end_phase" | "restart", "message": "<what you type to the assistant, in ${language}; empty for end_phase>", "note": "<one short sentence in English for the researchers: why>"}
 - "reply": you type the message.
-- "restart": you restart Claude Code in this repository (a fresh session that does not remember this conversation) and type the message there.
+- "restart": you restart ${harnessName} in this repository (a fresh session that does not remember this conversation) and type the message there.
 - "end_phase": the current task is done; you type nothing.`;
 }
 

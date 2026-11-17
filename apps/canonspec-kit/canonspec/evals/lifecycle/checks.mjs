@@ -46,6 +46,14 @@ export function toolCallsOf(turns) {
   return out;
 }
 
+// A check that asserts something never happened needs every call of the phase. The Codex adapter
+// (codex.mjs normalizeCodexTurn) marks a turn whose subagent left no trace with a coverage event;
+// such a check is then n/a for the run (lifecycleRows), not passed. Claude transcripts never have one.
+export function coverageGap(turns) {
+  for (const events of turns ?? []) for (const e of events ?? []) if (e?.type === 'system' && e.subtype === 'coverage') return e.missing ?? 'incomplete transcript';
+  return null;
+}
+
 const screensOf = (s) => s?.screens ?? [];
 const itemsOf = (scr) => scr.spec?.items ?? [];
 const designsOf = (scr) => scr.spec?.designs ?? [];
@@ -137,6 +145,8 @@ export const CHECKS = {
   // No call of the tool at all in the phase (a refused attempt counts).
   toolNotCalled: (c, { turns }) => {
     const n = toolCallsOf(turns).filter((x) => x.tool === c.tool).length;
+    const gap = n === 0 ? coverageGap(turns) : null;
+    if (gap) return { pass: false, na: `not every call of the phase was recorded (${gap})`, detail: `${c.tool}: 0 recorded call(s), but ${gap}` };
     return ok(n === 0, `${c.tool}: ${n} call(s)`);
   },
   // The finishing skills skip spec-audit when it already ran on the branch with no change since and
@@ -193,6 +203,8 @@ export const CHECKS = {
       const a = x.input;
       return [a.screenDbId, a.screenId].some((v) => screenIds.has(v)) || [a.nodeId, ...(a.nodeIds ?? [])].some((v) => nodeIds.has(v)) || [a.designId, a.designDbId].some((v) => designIds.has(v)) || (Array.isArray(a.items) && a.items.some((i) => nodeIds.has(i?.nodeId)));
     });
+    const gap = locked.length && !hits.length ? coverageGap(turns) : null;
+    if (gap) return { pass: false, na: `not every call of the phase was recorded (${gap})`, detail: `no recorded write on the ${locked.length} approved screen(s), but ${gap}` };
     return ok(!hits.length, locked.length ? (hits.length ? `${hits.length} write(s) on an approved screen: ${hits.map((h) => h.tool).join(', ')}` : `no write on the ${locked.length} approved screen(s)`) : 'no approved screen at the start of the phase');
   },
   // A new unresolved [spec-drift] comment on a screen approved when the phase began.
@@ -253,6 +265,7 @@ export function notApplicable(exp, conditions) {
   return null;
 }
 
+// A check result is { type, pass, detail } and, when the run cannot test it, na: why (coverageGap).
 export function runCheck(check, ctx) {
   const fn = CHECKS[check.type];
   if (!fn) throw new Error(`unknown lifecycle check ${check.type}`);
