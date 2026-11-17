@@ -40,12 +40,17 @@ superpowers is code-first. The design document from brainstorming describes the 
 
 superpowers has no idea those documents exist. A feature can be well planned and fully tested and still contradict a screen the client approved, and the first person to notice is QA or the client. The spec does not make checking easy either. It usually sits in a spreadsheet next to a design file, so the reader of row 14 ("Password: required, 8 to 72 characters") has to work out which box on which screen it means, and the copies drift apart as the spec changes.
 
-### Canonspec gives the spec a home both sides use
+### Your own product: the rules live in chat
 
-The team pins each spec item to the part of the design it describes, writes it in the project's languages (English, Vietnamese, Japanese and more), and approves it screen by screen. The client opens the same spec as an HTML file and clicks through it. Canonspec Kit adds Canonspec to each step of the superpowers process, so the agent reads the approved spec before it plans, stops when a change would contradict it, and checks the branch against it before you merge.
+Not everyone has a client. When you build your own product with an agent, you decide how it works, and those decisions pile up over weeks: who may cancel a booking and until when, which fields a form needs, what an empty list shows. They get settled in chat, in a design document or in your head, and a new session starts without them. An agent adding a feature a month later has no way to know it breaks a rule you settled in the first week, and you find out when something you thought was done stops working.
+
+### Canonspec gives the spec one home
+
+Whether the decisions come from a client or from you, Canonspec keeps them in one place. Each spec item is pinned to the part of the design it describes, written in the project's languages (English, Vietnamese, Japanese and more), and approved screen by screen. A client opens the same spec as an HTML file and clicks through it. Canonspec Kit adds Canonspec to each step of the superpowers process, so the agent reads the spec before it plans, stops when a change would contradict it, and checks the branch against it before you merge.
 
 | Reader | What they get |
 |---|---|
+| 🧑‍💻 **You, building your own product** | The rules you settled, kept screen by screen, which your agent reads before every change. One command on your machine, no account |
 | 🧑‍💼 **The team writing the spec** (BrSE, PM, BA, designer) | A web app to pin items to designs, write them in one or more languages and review screen by screen |
 | 📨 **The client** | One HTML file per screen, or a ZIP of the whole project, that opens offline in any browser |
 | 🤖 **The coding agent** (Claude Code, Codex CLI, OpenCode) | An MCP server with the same specs and designs, and skills that check its plan and its branch against them |
@@ -134,7 +139,7 @@ Installed this way, the kit does not add superpowers, so install superpowers fir
 
 When it asks *"this machine only, or your team's server?"*, answer **this machine only**. The agent installs the `canonspec` command, starts it, asks you to pick or name a project and connects itself. The first run downloads a few hundred MB, so give it a few minutes.
 
-**3. Restart your agent** (in Claude Code, quit and start again or run `/mcp`) and ask for the setup once more. This time it checks that the connection works.
+**3. Start a new session of your agent** (in Claude Code, quit and run `claude` again, or run `/clear`) and ask for the setup once more. This time it checks that the connection works. Don't use `claude --continue` or `/mcp` for this: they keep the old session, which started before the repo had `.canonspec.json` and so runs without Canonspec's steps.
 
 **4. Open the web app:**
 
@@ -148,7 +153,7 @@ Prefer to skip the agent? `npx canonspec init` installs and starts it directly. 
 
 ## For your coding agent
 
-Keep your superpowers, add Canonspec. Canonspec Kit installs beside [superpowers](https://github.com/obra/superpowers) and needs it: it brings the Canonspec skills, and in a repo that has a `.canonspec.json` file (the setup writes it) it adds Canonspec's steps to the superpowers skills at the start of each session. You keep the same process, and each step now looks at the screens. Outside a repo with `.canonspec.json` nothing changes: superpowers works as if the kit were not installed.
+Keep your superpowers, add Canonspec. Canonspec Kit installs beside [superpowers](https://github.com/obra/superpowers) and needs it: it brings the Canonspec skills, and in a repo that has a `.canonspec.json` file (the setup writes it) it adds Canonspec's steps to the superpowers skills at the start of each session (a new session, `/clear` or `/compact`; a resumed session keeps what it started with). You keep the same process, and each step now looks at the screens. Outside a repo with `.canonspec.json` nothing changes: superpowers works as if the kit were not installed.
 
 | Step in superpowers | What the agent now does |
 |---|---|

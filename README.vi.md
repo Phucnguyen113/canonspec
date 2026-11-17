@@ -40,12 +40,17 @@ superpowers đi theo hướng code-first. Tài liệu thiết kế sau bước b
 
 superpowers không hề biết những tài liệu đó tồn tại. Một tính năng có thể được lên kế hoạch kỹ, test đầy đủ mà vẫn trái với màn hình khách đã duyệt, và người phát hiện đầu tiên là QA hoặc chính khách hàng. Bản thân spec cũng khó đối chiếu. Nó thường nằm trong file Excel để cạnh file thiết kế: dòng 14 ghi "Mật khẩu: bắt buộc, 8 đến 72 ký tự", người đọc phải tự dò xem đó là ô nào trên màn nào, và các bản sao lệch nhau dần mỗi khi spec thay đổi.
 
-### Canonspec là nơi cả hai bên cùng dùng một bản spec
+### Sản phẩm của chính bạn: quy tắc nằm trong đoạn chat
 
-Nhóm viết spec ghim từng mục spec vào đúng phần thiết kế nó mô tả, viết bằng các ngôn ngữ của project (tiếng Anh, tiếng Việt, tiếng Nhật và nhiều ngôn ngữ khác), và duyệt theo từng màn. Khách hàng mở chính bản spec đó dưới dạng file HTML và bấm vào để xem. Canonspec Kit gắn Canonspec vào từng bước trong quy trình superpowers: agent đọc spec đã duyệt trước khi lên kế hoạch, dừng lại khi một thay đổi sẽ trái với spec, và kiểm tra branch so với spec trước khi bạn merge.
+Không phải ai cũng làm cho khách hàng. Khi bạn tự xây sản phẩm của mình cùng agent, bạn là người quyết định nó chạy thế nào, và các quyết định đó chồng lên nhau qua từng tuần: ai được huỷ lịch và huỷ trước bao lâu, form cần những trường nào, danh sách rỗng thì hiện gì. Chúng được chốt trong đoạn chat, trong tài liệu thiết kế hoặc chỉ trong đầu bạn, và phiên làm việc mới bắt đầu mà không có chúng. Một tháng sau, agent thêm tính năng mới không có cách nào biết nó đang phá một quy tắc bạn đã chốt từ tuần đầu, và bạn chỉ phát hiện khi thứ tưởng đã xong bỗng không chạy nữa.
+
+### Canonspec là nơi duy nhất giữ spec
+
+Dù quyết định đến từ khách hàng hay từ chính bạn, Canonspec giữ chúng ở một chỗ. Mỗi mục spec được ghim vào đúng phần thiết kế nó mô tả, viết bằng các ngôn ngữ của project (tiếng Anh, tiếng Việt, tiếng Nhật và nhiều ngôn ngữ khác), và duyệt theo từng màn. Khách hàng mở chính bản spec đó dưới dạng file HTML và bấm vào để xem. Canonspec Kit gắn Canonspec vào từng bước trong quy trình superpowers: agent đọc spec trước khi lên kế hoạch, dừng lại khi một thay đổi sẽ trái với spec, và kiểm tra branch so với spec trước khi bạn merge.
 
 | Người đọc | Nhận được gì |
 |---|---|
+| 🧑‍💻 **Bạn, khi tự xây sản phẩm của mình** | Các quy tắc bạn đã chốt, giữ theo từng màn, được agent đọc trước mỗi thay đổi. Một lệnh trên máy bạn, không cần tài khoản |
 | 🧑‍💼 **Nhóm viết spec** (BrSE, PM, BA, designer) | Web app để ghim mục spec lên thiết kế, viết bằng một hoặc nhiều ngôn ngữ và duyệt theo từng màn |
 | 📨 **Khách hàng** | Mỗi màn một file HTML, hoặc cả project trong một file ZIP, mở được bằng trình duyệt bất kỳ khi không có mạng |
 | 🤖 **Agent lập trình** (Claude Code, Codex CLI, OpenCode) | MCP server với đúng các spec và thiết kế đó, cùng các skill đối chiếu kế hoạch và branch của agent với spec |
@@ -134,7 +139,7 @@ Cài theo cách này thì kit không cài kèm superpowers, nên nếu chưa có
 
 Khi agent hỏi *"this machine only, or your team's server?"*, trả lời **this machine only** (chỉ máy này). Agent sẽ cài lệnh `canonspec`, chạy nó, nhờ bạn chọn hoặc đặt tên project, rồi tự kết nối. Lần đầu phải tải vài trăm MB nên sẽ mất vài phút.
 
-**3. Khởi động lại agent** (với Claude Code: thoát rồi mở lại, hoặc chạy `/mcp`) và nhờ chạy setup thêm lần nữa. Lần này agent kiểm tra kết nối đã hoạt động chưa.
+**3. Mở một phiên mới của agent** (với Claude Code: thoát rồi chạy lại `claude`, hoặc chạy `/clear`) và nhờ chạy setup thêm lần nữa. Lần này agent kiểm tra kết nối đã hoạt động chưa. Đừng dùng `claude --continue` hay `/mcp` cho bước này: chúng giữ phiên cũ, phiên đó bắt đầu khi repo chưa có `.canonspec.json` nên chạy mà không có các bước của Canonspec.
 
 **4. Mở web app:**
 
@@ -148,7 +153,7 @@ Không muốn dùng agent? Chạy `npx canonspec init` để cài và khởi đ�
 
 ## Với agent lập trình
 
-Giữ superpowers của bạn, thêm Canonspec. Canonspec Kit cài bên cạnh [superpowers](https://github.com/obra/superpowers) và cần có nó: kit mang theo các skill của Canonspec, và trong repo có file `.canonspec.json` (bước setup sẽ tạo file này) thì kit thêm các bước của Canonspec vào các skill superpowers khi bắt đầu mỗi phiên. Quy trình vẫn như cũ, chỉ là giờ bước nào cũng nhìn vào màn hình. Ngoài repo có `.canonspec.json` thì không có gì thay đổi: superpowers chạy như thể chưa cài kit.
+Giữ superpowers của bạn, thêm Canonspec. Canonspec Kit cài bên cạnh [superpowers](https://github.com/obra/superpowers) và cần có nó: kit mang theo các skill của Canonspec, và trong repo có file `.canonspec.json` (bước setup sẽ tạo file này) thì kit thêm các bước của Canonspec vào các skill superpowers khi bắt đầu mỗi phiên (phiên mới, `/clear` hoặc `/compact`; phiên được resume giữ nguyên những gì nó có lúc bắt đầu). Quy trình vẫn như cũ, chỉ là giờ bước nào cũng nhìn vào màn hình. Ngoài repo có `.canonspec.json` thì không có gì thay đổi: superpowers chạy như thể chưa cài kit.
 
 | Bước trong superpowers | Agent làm thêm gì |
 |---|---|
