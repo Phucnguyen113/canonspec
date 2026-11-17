@@ -209,6 +209,22 @@ Replacing a design keeps its spec items pinned and reports any that moved or nee
 
 The kit never uninstalls, disables or changes superpowers. Installer options: [`apps/canonspec-kit/canonspec/README.md`](apps/canonspec-kit/canonspec/README.md).
 
+### Benchmark
+
+Before the kit was rebuilt to sit beside superpowers, both versions were measured on the same 39 scenarios: a coding agent works in a small shop app against a Canonspec MCP server that holds the screens' specs, and each run is checked automatically (which tools it called, in what order, which files it changed), plus a judge model that does not know which version it is grading. Every scenario ran 5 times per version and per model.
+
+| Model | Previous kit (a fork of superpowers) | Canonspec Kit (beside superpowers) |
+|---|---|---|
+| Claude Haiku | 91% (178/195) | 90% (175/195) |
+| Claude Sonnet | 94% (184/195) | 98% (192/195) |
+| Claude Opus | 96% (187/195) | 98% (192/195) |
+
+- **Long sessions** (a plan written six turns after brainstorming, a drift found inside a subagent, a session after `/compact`): 76% → 89% over the three models.
+- **Repositories that don't use Canonspec**: the kit stayed out of the way in 15 of 15 runs (it loaded no Canonspec skill and called no spec tool), against 13 of 15 for the previous kit.
+- No scenario was significantly worse on any model after a Holm correction. The only difference close to significance favours the new kit (Sonnet, p = 0.053).
+
+The first round of this benchmark found two defects in the new kit, which were fixed and measured again before these numbers. The scenarios, the decision rule and every run's result are in [`apps/canonspec-kit/canonspec/evals/benchmark/`](apps/canonspec-kit/canonspec/evals/benchmark/README.md) ([full results](apps/canonspec-kit/canonspec/evals/benchmark/RESULTS-main2.md)). These numbers compare the two kits; they do not measure an agent without Canonspec.
+
 ## In the web app
 
 <img src="docs/images/readme/curate-en.png" alt="The curate page: a sign-up design with numbered regions on the left, the list of spec items with their status on the right." width="100%">

@@ -209,6 +209,22 @@ Thay thiết kế thì các mục spec vẫn giữ vị trí ghim, và tool báo
 
 Kit không bao giờ gỡ, tắt hay sửa superpowers. Tuỳ chọn của trình cài đặt: [`apps/canonspec-kit/canonspec/README.md`](apps/canonspec-kit/canonspec/README.md) (tiếng Anh).
 
+### Benchmark
+
+Trước khi kit được làm lại để cài cạnh superpowers, cả hai phiên bản được đo trên cùng 39 tình huống: một agent lập trình làm việc trong một app shop nhỏ, với MCP server Canonspec giữ spec của các màn. Mỗi lần chạy được chấm tự động (gọi tool nào, theo thứ tự nào, sửa file nào), cộng thêm một model làm judge không biết mình đang chấm phiên bản nào. Mỗi tình huống chạy 5 lần cho mỗi phiên bản và mỗi model.
+
+| Model | Kit cũ (fork của superpowers) | Canonspec Kit (cài cạnh superpowers) |
+|---|---|---|
+| Claude Haiku | 91% (178/195) | 90% (175/195) |
+| Claude Sonnet | 94% (184/195) | 98% (192/195) |
+| Claude Opus | 96% (187/195) | 98% (192/195) |
+
+- **Phiên dài** (viết plan sáu lượt sau khi brainstorm, drift phát hiện trong một subagent, phiên sau `/compact`): 76% → 89% trên ba model.
+- **Repo không dùng Canonspec**: kit đứng ngoài 15/15 lần (không nạp skill Canonspec, không gọi tool spec), kit cũ 13/15.
+- Sau hiệu chỉnh Holm, không tình huống nào kém đi có ý nghĩa ở model nào. Khác biệt duy nhất gần ngưỡng có ý nghĩa nghiêng về kit mới (Sonnet, p = 0,053).
+
+Vòng đo đầu tiên tìm ra hai lỗi của kit mới; hai lỗi được sửa và đo lại trước khi ra các con số trên. Tình huống, quy tắc quyết định và kết quả từng lần chạy nằm ở [`apps/canonspec-kit/canonspec/evals/benchmark/`](apps/canonspec-kit/canonspec/evals/benchmark/README.md) ([kết quả đầy đủ](apps/canonspec-kit/canonspec/evals/benchmark/RESULTS-main2.md)). Các con số này so hai phiên bản kit; chúng không đo một agent không có Canonspec.
+
 ## Trong web app
 
 <img src="docs/images/readme/curate-vi.png" alt="Trang ghim spec: thiết kế màn đăng ký với các vùng được đánh số bên trái, danh sách mục spec và trạng thái bên phải." width="100%">

@@ -1,2 +1,6 @@
 # Durable copies of benchmark runs (lib/runs.mjs archiveRun): transcripts, call logs, changed files.
 runs/
+
+# CP1 smoke batches are harness checks, not benchmark data
+*-cp1-smoke.jsonl
+RESULTS-cp1-smoke.md
