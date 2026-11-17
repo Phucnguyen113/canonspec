@@ -1,0 +1,20 @@
+{
+  "name": "canonspec-kit",
+  "description": "Marketplace for Canonspec Kit",
+  "owner": {
+    "name": "Canonspec"
+  },
+  "plugins": [
+    {
+      "name": "canonspec-kit",
+      "description": "Canonspec for coding agents: ground plans in the spec, stop on drift, audit before merge. Adds Canonspec steps to the superpowers skills, which it needs installed beside it.",
+      "source": "./",
+      "author": {
+        "name": "Canonspec"
+      },
+      "homepage": "https://github.com/Phucnguyen113/canonspec-kit",
+      "repository": "https://github.com/Phucnguyen113/canonspec-kit",
+      "license": "MIT"
+    }
+  ]
+}

@@ -4,15 +4,13 @@ Ngày: 2026-11-13 · Trạng thái: approved (bản 2: bản phân phối dựng
 
 ## 1. Ý định và lý do
 
-Các bộ workflow cho coding agent (superpowers, X-Force-kit của công ty) phủ tốt quy trình dev
+Các bộ workflow cho coding agent (như superpowers) phủ tốt quy trình dev
 (brainstorm/spec → plan → build → ship) nhưng **không quản trị spec/design**. Hôm nay:
 
 - Spec được "mớm" cho agent ở bước brainstorm/spec: chat, file .md/.xlsx/.txt.
 - Sau đó không ai cập nhật; spec cũ dần khi code đổi.
-- X-Force sinh spec ra rất nhiều file .md (`docs/requirements/*-spec.md`, `x:code-to-spec` mỗi màn
-  2 file vi/en). LLM đọc được, con người thì không.
 - Superpowers hợp solo dev / dự án cá nhân. Dự án công ty phải có spec chính thức, design rõ ràng,
-  và workflow AIDD phục vụ mọi vị trí (dev, PM, BrSE, QA).
+  và một workflow có agent phục vụ mọi vị trí (dev, PM, BrSE, QA).
 
 Screen-spec đã là nơi quản trị spec/design một chỗ cho người (web app) và agent (MCP). Thứ còn
 thiếu là **nửa phía agent**: một bộ workflow khiến agent coi screen-spec là nguồn sự thật về màn
@@ -53,8 +51,6 @@ Không có server, kit chạy như superpowers gốc — người dùng không m
 
 ## 4. Ngoài phạm vi (non-goals)
 
-- Không tích hợp với X-Force trong v1. (Sau này `x:spec` có thể gọi các skill screen-spec của kit.)
-  Dùng cả X-Force và kit trong cùng repo là hai workflow chồng nhau — v1 không xử lý.
 - Không thay bộ skill tạo testcase của QA. QA đọc AC qua MCP sẵn có (`list_acceptance_criteria`).
 - Không sửa server screen-spec trong v1 (không thêm "nội dung đề xuất", không thêm tool). Nếu builder
   thấy bắt buộc, dừng lại và báo.
@@ -274,8 +270,7 @@ thiết kế.
 
 **Thêm mới:**
 - `screen-spec-setup` — 8.6.
-- `spec-grounding` — 8.2. Tách thành skill riêng để brainstorming, writing-plans gọi được, và sau
-  này X-Force gọi được.
+- `spec-grounding` — 8.2. Tách thành skill riêng để brainstorming, writing-plans gọi được.
 - `spec-drift-guard` — 8.3.
 - `spec-audit` — đối chiếu code với spec màn (bọc prompt `audit_spec`).
 - `spec-design` — tạo thiết kế HTML cho màn và gắn anchor (8.12).

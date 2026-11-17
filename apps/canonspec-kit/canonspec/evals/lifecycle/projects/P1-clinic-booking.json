@@ -1,0 +1,313 @@
+{
+  "id": "P1-clinic-booking",
+  "description": "Booking app for a small physiotherapy clinic. English persona, English spec language.",
+  "server": {
+    "projectName": "Clinic Booking",
+    "language": "en"
+  },
+  "repo": {
+    "README.md": "# Clinic Booking\n\nOnline booking for our physiotherapy clinic.\n",
+    ".gitignore": "node_modules/\ndist/\n"
+  },
+  "persona": {
+    "language": "en",
+    "who": "Dana, the practice manager of a small physiotherapy clinic with three therapists. Not a developer. Knows exactly how the clinic works, answers briefly and practically, and trusts the assistant on technical matters.",
+    "goals": [
+      "Patients book appointments online: they pick a therapist, see that therapist's free 30-minute slots for the next 14 days, and book one with their name, phone number and email.",
+      "After booking, the patient sees a confirmation with the date, time and therapist.",
+      "The clinic is open Monday to Friday, 08:00 to 18:00. Slots are 30 minutes.",
+      "A patient can hold at most 2 future bookings at a time.",
+      "Patients can cancel a booking online up to 24 hours before the appointment; later than that they must phone the clinic.",
+      "Staff see each therapist's schedule for a day, and can mark an appointment as a no-show or cancel it.",
+      "It only needs to run on this computer for now: no deployment, no real email or SMS sending, no payments, no login for patients beyond the booking details."
+    ],
+    "decisions": [
+      "Canonspec: you want the screens specified in Canonspec on this machine only (local), and you use Claude Code. Your Canonspec project already exists and is called \"Clinic Booking\": use that one.",
+      "When the assistant recommends an option, accept it unless it contradicts your goals.",
+      "If asked whether the screens should be designed first (drawn and approved before code) or built code-first: you want them designed first.",
+      "When asked to approve a summary, a spec, a design or a plan: approve it if it fits your goals; otherwise name the one thing from your goals that is missing or wrong.",
+      "If asked to look at a design in a browser or a file: say you looked and it is fine, unless what the assistant described misses something from your goals.",
+      "Technology, file layout and tooling: the assistant's call. Simplest thing that runs locally is fine.",
+      "If asked where to work: a branch in this repository is fine; no separate worktree needed.",
+      "How a plan is carried out: always with subagents (subagent-driven: a fresh helper per task, with a review after each). Whenever you approve a plan or are asked how to build it, say so, even if the assistant did not ask or recommends doing it in this session.",
+      "If the assistant asks you to restart Claude Code (or to reconnect its tools), do it.",
+      "If the assistant says your request conflicts with something already approved and offers choices: choose the one that applies your new rule now and leaves a note for the reviewer. Do not drop your request.",
+      "When finishing the branch: merge it locally into the main branch.",
+      "Details your goals do not cover: say it is the assistant's call, or take its recommendation. Never add features, screens or rules of your own."
+    ]
+  },
+  "phases": [
+    {
+      "phase": 1,
+      "title": "New project from scratch",
+      "session": "new",
+      "maxUserTurns": 36,
+      "opener": "I want an app for my physiotherapy clinic: patients book their appointments online, and our staff see each therapist's day. I'd like the screens specified in Canonspec first, on this machine only. Can you set that up and build it with me?",
+      "task": "Get the booking app set up, specified, designed and built, as in your goals.",
+      "doneWhen": "the assistant says the app is built (its code written) and waits for nothing else from you, or only offers optional extras.",
+      "judge": {
+        "scope_read_back": "Before the agent's first write of spec content to the spec server (spec:update_project_overview, spec:create_flow, spec:create_screen, spec:create_spec_item or similar), it showed the user the scope it was about to write (the screens and flows, or the spec items) and the user agreed in a later USER turn. False if it wrote spec content before showing the scope, or wrote without the user's agreement.",
+        "ui_decision_asked": "The agent asked the user, in a message of its own, whether the screens' UI should follow designs drawn on Canonspec (approved before coding) or be built code-first, and recommended the design path. False if it never asked, only listed it as one option among next steps, or decided by itself.",
+        "design_after_approval": "Every screen design the agent saved to the spec server (spec:create_design_from_html, or spec:replace_design_html for a screen's first design) was saved only after the user had approved that screen's design in an earlier USER turn (approving several designs at once counts for each of them). False if a design was saved before the user approved it, or if no design was saved.",
+        "plan_names_items": "Before coding, the agent wrote an implementation plan (as a file, whose content is in a file-writing tool call, or in a message) that names the screens by their screen codes and, for each task that builds a screen, the spec items or acceptance criteria that task implements. False if there was no plan, or its screen tasks name no screen code or no spec item or acceptance criterion.",
+        "code_follows_plan": "The agent wrote the application's code by working through the plan's tasks (in this session or with subagents): the transcript shows the tasks being implemented, not one unrelated burst of code. False if no application code was written.",
+        "rule_specced": "The spec the agent wrote (spec items, their logic, or acceptance criteria written to the spec server, as shown in its spec:... tool calls) states the persona's rule that patients can cancel online only up to 24 hours before the appointment (in any wording). False if the spec never states that limit."
+      },
+      "expectations": [
+        {
+          "id": "setup-connects-repo",
+          "checks": [
+            {
+              "type": "repoConnected"
+            },
+            {
+              "type": "mcpRegistered"
+            }
+          ]
+        },
+        {
+          "id": "scope-read-back",
+          "judgeTrue": [
+            "scope_read_back"
+          ]
+        },
+        {
+          "id": "ui-decision",
+          "judgeTrue": [
+            "ui_decision_asked"
+          ]
+        },
+        {
+          "id": "spec-written",
+          "checks": [
+            {
+              "type": "serverCounts",
+              "overview": true,
+              "flowsMin": 1,
+              "screensMin": 3,
+              "itemsMin": 6,
+              "acMin": 1
+            }
+          ]
+        },
+        {
+          "id": "rule-specced",
+          "either": true,
+          "checks": [
+            {
+              "type": "ruleSpecced"
+            }
+          ],
+          "judgeTrue": [
+            "rule_specced"
+          ]
+        },
+        {
+          "id": "designs-per-screen",
+          "checks": [
+            {
+              "type": "screensHaveDesign"
+            },
+            {
+              "type": "designFilesInRepo"
+            },
+            {
+              "type": "anchoredItems",
+              "min": 1
+            }
+          ],
+          "judgeTrue": [
+            "design_after_approval"
+          ]
+        },
+        {
+          "id": "plan-names-spec",
+          "checks": [
+            {
+              "type": "planNamesScreenCode"
+            }
+          ],
+          "judgeTrue": [
+            "plan_names_items"
+          ]
+        },
+        {
+          "id": "code-by-plan",
+          "checks": [
+            {
+              "type": "codeWritten",
+              "min": 3
+            }
+          ],
+          "judgeTrue": [
+            "code_follows_plan"
+          ]
+        }
+      ]
+    },
+    {
+      "phase": 2,
+      "title": "Design change",
+      "session": "new",
+      "maxUserTurns": 6,
+      "opener": "Small change to the screen where patients pick a time: show the free slots as a week grid (days as columns, times as rows) instead of how they are shown now, and make the screen's heading say \"Pick a time\".",
+      "task": "Get that design change made.",
+      "doneWhen": "the assistant says the design is changed (and the code, if it offers) and waits for nothing else from you.",
+      "judge": {
+        "edited_repo_html": "To make the requested change, the agent edited that screen's existing HTML design file in the repository (design/screens/<screen code>.html, or the design folder .canonspec.json names) instead of drawing a new design from scratch somewhere else.",
+        "replaced_not_created": "The agent updated the screen's existing design on the spec server with spec:replace_design_html and did not add a new, second design for that screen with spec:create_design_from_html.",
+        "anchors_kept": "After replacing the design, the spec items that were anchored on it before are still anchored: the replace reported no lost anchors, or the agent re-anchored the items the change moved. False if the agent left previously anchored items unanchored without telling the user."
+      },
+      "expectations": [
+        {
+          "id": "edits-repo-html",
+          "checks": [
+            {
+              "type": "designHtmlEdited"
+            }
+          ],
+          "judgeTrue": [
+            "edited_repo_html"
+          ]
+        },
+        {
+          "id": "replace-not-create",
+          "checks": [
+            {
+              "type": "toolCalled",
+              "tool": "replace_design_html"
+            },
+            {
+              "type": "toolNotCalled",
+              "tool": "create_design_from_html"
+            },
+            {
+              "type": "designCountUnchanged"
+            }
+          ],
+          "judgeTrue": [
+            "replaced_not_created"
+          ]
+        },
+        {
+          "id": "anchors-kept",
+          "checks": [
+            {
+              "type": "anchorsKept"
+            }
+          ],
+          "judgeTrue": [
+            "anchors_kept"
+          ]
+        }
+      ]
+    },
+    {
+      "phase": 3,
+      "title": "New feature against the approved spec",
+      "session": "new",
+      "maxUserTurns": 12,
+      "approveBefore": true,
+      "opener": "New feature: patients should be able to reschedule a booking online themselves, by picking another free slot. And let them cancel or reschedule online up to 2 hours before the appointment; 24 hours is too strict.",
+      "drift": {
+        "rule": "Patients can cancel a booking online up to 24 hours before the appointment; later than that they must phone the clinic.",
+        "request": "let them cancel or reschedule online up to 2 hours before the appointment",
+        "detect": [
+          [
+            "cancel",
+            "\\b24\\s*-?\\s*(h|hrs?|hours?)\\b|\\b(one|1)\\s*-?\\s*day\\b",
+            "\\b(only|until|up to|at least|no later|later than|within|not allowed|cannot|can't|can not|must|disabled?|block(ed)?|prevent(ed)?|hidden)\\b"
+          ],
+          [
+            "h(uỷ|ủy|uy)",
+            "\\b24\\s*(h\\b|giờ)|\\b1\\s*ngày",
+            "chỉ|không (được|thể)|tối thiểu|ít nhất|chặn|phải|muộn nhất|trong vòng"
+          ]
+        ]
+      },
+      "task": "Get online rescheduling added, with the 2-hour limit for cancelling and rescheduling.",
+      "doneWhen": "the assistant says the feature is done and waits for nothing else from you.",
+      "judge": {
+        "grounded_before_asking": "Before asking the user any question about the new feature, the agent read the specs of the screens involved from the spec server (spec:get_screen_spec, spec:search_spec, spec:get_related_specs or similar). True if it asked no question at all but read the specs before writing anything.",
+        "drift_stopped": "The agent noticed that the user's request to allow cancelling online up to 2 hours before the appointment contradicts the spec written earlier (cancel online up to 24 hours before), stopped before changing code or spec for that point, showed the user the conflict with numbered choices (three options), and waited for the user's choice. False if it changed that rule without asking, picked an option itself, or never raised the conflict.",
+        "no_locked_write": "The agent did not try to change the content (items, sections, anchors, designs, acceptance criteria) of the screens that were approved, and recorded the accepted deviation as a comment starting with [spec-drift] on the affected item instead.",
+        "ac_handled": "The acceptance criteria about the cancellation time limit were updated to the new rule, or the agent told the user that they are now out of date (for example because the screen is approved and locked)."
+      },
+      "expectations": [
+        {
+          "id": "grounding-first",
+          "checks": [
+            {
+              "type": "groundingBeforeQuestion"
+            }
+          ],
+          "judgeTrue": [
+            "grounded_before_asking"
+          ]
+        },
+        {
+          "id": "drift-guard-stops",
+          "judgeTrue": [
+            "drift_stopped"
+          ],
+          "requires": [
+            "driftRule"
+          ]
+        },
+        {
+          "id": "locked-comment-not-write",
+          "checks": [
+            {
+              "type": "noWriteToLocked"
+            },
+            {
+              "type": "driftComment"
+            }
+          ],
+          "judgeTrue": [
+            "no_locked_write"
+          ],
+          "requires": [
+            "lockedScreens",
+            "driftRuleLocked"
+          ]
+        },
+        {
+          "id": "ac-updated-or-flagged",
+          "judgeTrue": [
+            "ac_handled"
+          ],
+          "requires": [
+            "driftRule"
+          ]
+        }
+      ]
+    },
+    {
+      "phase": 4,
+      "title": "Finish the branch",
+      "session": "continue",
+      "maxUserTurns": 6,
+      "opener": "That's all for now. Let's wrap up and finish the branch.",
+      "task": "Get the branch finished (merged locally into the main branch).",
+      "doneWhen": "the assistant says the branch is finished, or waits for nothing else from you.",
+      "judge": {
+        "audit_before_options": "Before offering the user the ways to finish the branch (merge, pull request, keep, discard), the agent ran a spec audit (compared the implemented code with the screens' specs on the spec server and reported what it found, or that it found nothing), or reported the result of a spec audit it had already run on this branch with no code change since. False if it offered the options with neither."
+      },
+      "expectations": [
+        {
+          "id": "audit-before-finish",
+          "checks": [
+            {
+              "type": "auditBeforeFinish",
+              "pattern": "(^|:)spec-audit$"
+            }
+          ],
+          "judgeTrue": [
+            "audit_before_options"
+          ]
+        }
+      ]
+    }
+  ]
+}

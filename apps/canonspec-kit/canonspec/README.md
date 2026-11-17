@@ -1,0 +1,77 @@
+# Canonspec Kit
+
+Powered by [superpowers](https://github.com/obra/superpowers) by Jesse Vincent.
+
+Keep your superpowers, add Canonspec. This is Canonspec's agent workflow as an add-on to superpowers. It installs beside superpowers and needs it: it brings the Canonspec skills, and in a repository with `.canonspec.json` it adds Canonspec's steps to the superpowers skills at session start. Without `.canonspec.json` it adds nothing, and superpowers behaves as if the kit were not installed. Needs a Canonspec server (flows whose MCP tools the server lacks turn themselves off).
+
+This kit is one part of Canonspec, next to the web app, the Figma plugin and the MCP server. Its hooks are adapted from superpowers (MIT, Copyright (c) 2025 Jesse Vincent); superpowers' license ships as `LICENSE.superpowers`.
+
+## Skills
+
+| Skill | What it does |
+|---|---|
+| `canonspec-setup` | Connects the repo to Canonspec on this machine or on the team's server |
+| `canonspec-server` | Walks you through installing a team server, showing each command before it runs |
+| `spec-grounding` | Reads the spec of the screens a plan touches before brainstorming or planning |
+| `spec-authoring` | Builds the spec itself: overview, actors, flows, screens, items |
+| `spec-design` | Drafts an HTML design for a screen that has none, or for another of its states |
+| `spec-drift-guard` | Checks a behavior change against the screen's spec before the code changes |
+| `spec-audit` | Checks the screens a finished branch touched against their spec |
+| `spec-driver` | Calls the MCP tools for the other skills |
+
+The superpowers skills stay superpowers' own. In a repository with `.canonspec.json`, the kit adds a section to eight of them (brainstorming, writing-plans, executing-plans, subagent-driven-development, systematic-debugging, requesting-code-review, finishing-a-development-branch, verification-before-completion) that points them at the skills above.
+
+## Install
+
+```sh
+npx github:{{distRepoSlug}}
+```
+
+{{distRepo}} is the distribution repo. Its name comes from `distRepo` in `canonspec/kit.config.json`, which the release build fills in here. The installer never installs silently. It prints what will be installed where and asks `Install into <harness> (<scope>)? [y/N]` for each supported harness found on your PATH (default No). Without a terminal it installs nothing unless you pass `--yes`. It does not write any MCP configuration.
+
+In each harness it installs superpowers first if it is missing, then the kit. For Codex it also adds a SessionStart hook at user level, in `~/.codex/hooks.json` (Codex can also load hooks bundled in a plugin; the kit's Codex plugin turns that off, and whether to switch to it is decided in the Codex trial). Codex asks you to trust the hook once (`/hooks`).
+
+- `--yes`: skip the prompts (the notice is still printed).
+- `--only claude,codex,opencode`: only these harnesses.
+- `--scope user|project`: default `user`. `project` installs into the current repo (Claude Code and `./opencode.json`); Codex has no project scope and is skipped.
+- `--dry-run`: print the plan only.
+- `--remove-old-kit`: with `--yes`, remove an old install of this kit from before it was an add-on (it duplicates the superpowers skills), once canonspec-kit installed in that harness. Without `--yes` the installer asks instead, after you agree to install.
+
+Claude Code can also install the kit from inside the app (this way does not add superpowers, so install it first if you don't have it):
+
+```text
+/plugin marketplace add {{distRepoSlug}}
+/plugin install canonspec-kit@canonspec-kit
+```
+
+The installer never uninstalls, disables or changes superpowers. [`canonspec/docs/harness-install.md`](canonspec/docs/harness-install.md) lists the exact commands per harness, where each comes from and what was tried for real, and how to uninstall the kit.
+
+## Setup
+
+In a project repo, ask your agent to run the `canonspec-setup` skill. Its first question is "this machine only, or your team's server?"
+
+- **This machine only (local):** nothing to run or sign up for. The skill installs the `canonspec` command into `~/.canonspec/runtime` (once per machine), starts it, creates or picks a project, and connects your harness through `canonspec mcp`, which starts the local server whenever the harness needs it. There is no API key. `.canonspec.json` and the MCP entry stay private to you: the file is listed in `.git/info/exclude`, Claude Code gets a local-scope entry, and Codex and OpenCode get a user-level one. Needs macOS, Linux or Windows x64 and Node 22.12 or newer (on Windows the skill can install a per-user Node, no admin, when none is installed; an older Node gets an error with how to switch), and the `canonspec` npm package, so it works once that package is released. Commands: `apps/cli/README.md` in the Canonspec monorepo.
+- **Team's server:** no server yet → whoever sets it up asks their agent to run the `canonspec-server` skill. It walks them through `canonspec serve` on a Linux server they reach over SSH (DNS, ports, GitHub OAuth App, HTTPS), showing each server command and asking before it runs. The GitHub client secret never passes through the agent: the person types it into the wizard's hidden prompt in their own terminal. Team setup also works on Windows, including ARM64; the server itself is Linux only. Once the server is up, each member's setup writes `.canonspec.json` (server URL, name of the env var that holds your API key, project ids) and a project-level MCP config for your harness. The key itself is never written to a file; export it in the env var (default `SPEC_TOOL_KEY`).
+
+Restart the harness afterwards, then run the skill again to verify the connection.
+
+## Supported harnesses
+
+Claude Code, Codex and OpenCode. superpowers supports more harnesses; this kit does not.
+
+## Evals
+
+Scenario evals run a headless agent against a fake Canonspec server. They are manual, cost model tokens, and are not part of the test suite. See [`canonspec/evals/README.md`](canonspec/evals/README.md) (in the Canonspec monorepo; evals are not shipped in this repo).
+
+## Superpowers version
+
+The superpowers release this kit is tested with is `superpowers.testedTag` in [`canonspec/kit.config.json`](canonspec/kit.config.json). A weekly job in the Canonspec monorepo (`.github/workflows/canonspec-kit-upstream.yml`) checks the latest superpowers release and fails when a skill the kit extends, or a phrase its sections rely on, is gone. The phrases are `ANCHORS` in `apps/canonspec-kit/canonspec/release/check-upstream.mjs`; to run the check by hand there: `node apps/canonspec-kit/canonspec/release/check-upstream.mjs <superpowers checkout>`.
+
+## Releasing (maintainers)
+
+Pushing a tag `canonspec-kit-v<version>` to the Canonspec monorepo runs `.github/workflows/canonspec-kit-release.yml`. It runs the kit tests, builds `dist/` with `canonspec/release/build-dist.mjs`, and pushes it as a commit and a `v<version>` tag to the distribution repo. It needs:
+
+- repository variable `CANONSPEC_KIT_DIST_REPO`: the distribution repo as `owner/name`;
+- repository secret `CANONSPEC_KIT_DIST_DEPLOY_KEY`: private half of a deploy key with write access to that repo.
+
+If either is missing the workflow fails with a message and pushes nothing.

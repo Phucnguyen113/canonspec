@@ -2,21 +2,21 @@
 
 There are three ways to run Canonspec:
 
-- **[On your own computer, through your coding agent](#on-your-computer-no-server-to-run)**: for using Canonspec. One command installs the agent kit; the agent does the rest. No Docker, no database, no `.env`.
+- **[On your own computer, through your coding agent](#on-your-computer-no-server-to-run)**: for using Canonspec. One command installs Canonspec Kit; the agent does the rest. No Docker, no database, no `.env`.
 - **[A server for your team](#a-server-for-your-team)**: one shared Canonspec on a Linux server, set up with one command (`canonspec serve`).
 - **[Run from source](#run-from-source-contributors-custom-deployments)**: for working on Canonspec itself, a deployment under a subpath behind your own nginx, or Windows.
 
 ## On your computer (no server to run)
 
-> This needs the first npm release of the `canonspec` package and the agent kit release that ships with it. Until they are out, use [Run from source](#run-from-source-contributors-custom-deployments).
+> This needs the first npm release of the `canonspec` package and the Canonspec Kit release that ships with it. Until they are out, use [Run from source](#run-from-source-contributors-custom-deployments).
 
 You need macOS or Linux, [Node.js](https://nodejs.org) 22.12 or newer (check with `node --version`), and Claude Code, Codex CLI or OpenCode. Windows is not supported this way yet; use Run from source.
 
-1. Install the agent kit once per computer:
+1. Install Canonspec Kit once per computer. It installs beside your superpowers (and adds superpowers where it is missing):
    ```bash
-   npx github:Phucnguyen113/canonspec-agent
+   npx github:Phucnguyen113/canonspec-kit
    ```
-   It shows what it will install and asks before installing into each agent it finds. Details: [`apps/agent-kit/canonspec/README.md`](../apps/agent-kit/canonspec/README.md).
+   It shows what it will install and asks before installing into each agent it finds. Details: [`apps/canonspec-kit/canonspec/README.md`](../apps/canonspec-kit/canonspec/README.md).
 2. Open your project's folder in your agent and ask: "Set up Canonspec for this repo." The agent runs the `canonspec-setup` skill.
 3. It asks "this machine only, or your team's server?" Answer **this machine only**. Then the agent:
    - installs the `canonspec` command into `~/.canonspec/runtime` (a few hundred MB the first time, so it can take several minutes);
@@ -44,7 +44,7 @@ Good to know:
 - When something goes wrong, ask your agent to run `canonspec status` and `canonspec logs`, or run them yourself with `cspec` as above.
 - All commands, and how to remove Canonspec completely: [`apps/cli/README.md`](../apps/cli/README.md).
 
-Without the agent kit, you can install and start Canonspec yourself:
+Without the kit, you can install and start Canonspec yourself:
 
 ```bash
 npx canonspec init
@@ -61,7 +61,7 @@ npm install --prefix ~/.canonspec/runtime canonspec@latest
 ~/.canonspec/runtime/node_modules/.bin/canonspec serve --domain spec.example.com
 ```
 
-With the agent kit installed, you can instead ask your agent to set up a Canonspec team server; its `canonspec-server` skill checks the server with you step by step. The full guide, with nginx (`--behind-proxy`), Docker for HTML designs, backups and upgrades: [deployment.md](./deployment.md#fastest-canonspec-serve).
+With the kit installed, you can instead ask your agent to set up a Canonspec team server; its `canonspec-server` skill checks the server with you step by step. The full guide, with nginx (`--behind-proxy`), Docker for HTML designs, backups and upgrades: [deployment.md](./deployment.md#fastest-canonspec-serve).
 
 Then each member signs in on the server's web address, creates an API key in **Settings → API Keys**, and asks their agent "Set up Canonspec for this repo", answering **your team's server**. Once their key is in its environment variable, the agent lists the server's projects to pick from.
 

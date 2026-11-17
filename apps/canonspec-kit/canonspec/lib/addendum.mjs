@@ -1,0 +1,180 @@
+// The Canonspec addendum: the fork's nine skill blocks, kept as files under
+// addendum/ and injected at session start next to an untouched superpowers.
+// The text must equal the fork blocks (commit 0914ea7) except for the edits below
+// (DROPPED_LINES, PHRASES, ADDON_CHANGES); canonspec/tests/addendum.test.mjs enforces it.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+export const TARGET_SKILLS = [
+  'brainstorming',
+  'writing-plans',
+  'executing-plans',
+  'subagent-driven-development',
+  'systematic-debugging',
+  'requesting-code-review',
+  'finishing-a-development-branch',
+  'verification-before-completion',
+];
+
+export const HEADER =
+  'This repository has .canonspec.json. The Canonspec plugin (canonspec-kit), which the user installed, extends some superpowers skills here. When you use one of the skills named below, its section is part of that skill: follow it as if it were written inside it.';
+
+// The only edits allowed between a fork block and its addendum text.
+// Lines dropped whole: HEADER (or the add-on itself) states them.
+const DROPPED_LINES = {
+  '*': ['In a repository with .canonspec.json:'],
+  'using-superpowers': ['## Canonspec'],
+};
+
+// Positional phrases that no longer read right outside their skill file.
+const PHRASES = {
+  'using-superpowers': [
+    // Its antecedent was the dropped "If the repository has no .canonspec.json" line.
+    ['If it has one, specs live in Canonspec:', 'Specs live in Canonspec:'],
+  ],
+  'writing-plans': [['Self-review adds two checks', "writing-plans' self-review adds two checks"]],
+  'executing-plans': [
+    ['a stop besides the four above', 'a stop besides the four stops executing-plans lists'],
+  ],
+  'subagent-driven-development': [
+    [
+      'it is a stop besides the four above',
+      'it is a stop besides the four stops subagent-driven-development lists',
+    ],
+  ],
+};
+
+// Where the add-on means to differ from the fork, each change named and explained. dropLines go
+// whole; edits replace text (after the canonspec-kit: rename) that must appear exactly once in the
+// fork block, so normalizeForkBlock throws when the fork text an edit was written against is gone.
+export const ADDON_CHANGES = [
+  {
+    name: 'no-canonspec-guard',
+    skill: 'using-superpowers',
+    reason:
+      'CP2 finding, 2026-11-16: C1 (no .canonspec.json) needs Canonspec unmentioned, but the add-on injects nothing in such a repository, so this guard cannot live in the addendum. The skill descriptions carry it instead: each Canonspec workflow skill is gated on .canonspec.json.',
+    dropLines: ['If the repository has no .canonspec.json, ignore this block entirely and do not mention Canonspec.'],
+  },
+  {
+    name: 'ui-decision-timing',
+    skill: 'brainstorming',
+    reason:
+      'CP2 finding, 2026-11-16: L1, the addendum is in context from session start (the fork loads it with brainstorming only), so the UI decision fired at the plan turn instead of the plan being written, although Cart has a design. Ask it in brainstorming, never as a gate on the plan (spec-grounding step 7 asks an open one before that screen\'s first UI code); a screen that has a design is on the design path, so its design gaps take the spec-grounding step 7 path.',
+    edits: [
+      [
+        'Ask it as soon as the screen list is settled.',
+        'Ask it during brainstorming, as soon as the screen list is settled; never as a gate on writing the plan (if the plan is requested first, write it and record the UI decision there as open: spec-grounding step 7 asks it before the first UI code for that screen).',
+      ],
+      [
+        'Skip the question when every screen in scope already has a design, or',
+        'Skip the question when every screen in scope already has a design (a screen that already has a design is on the design path; a part its design does not show is a design gap for spec-grounding step 7, not this question), or',
+      ],
+    ],
+  },
+  {
+    name: 'ui-decision-open-in-plan',
+    skill: 'writing-plans',
+    reason:
+      'CP2 finding, 2026-11-16: with ui-decision-timing a plan can be written while the UI decision is open; this gives the open decision an owner, so a screen without a design is never coded without asking (spec-design: the UI decision is theirs, ask it).',
+    edits: [
+      [
+        'so a subagent cannot run them.',
+        'so a subagent cannot run them. UI decision still open: the plan says so, and before the first task that codes the UI of a screen without a design puts a "main session" step that asks it (canonspec-kit:spec-grounding step 7), then a design task to run if they choose design.',
+      ],
+    ],
+  },
+];
+
+const SKILL_REF = /superpowers:(spec-[a-z-]+|canonspec-[a-z-]+)/g;
+
+/** Apply the allowed edits to a raw fork block (text between the canonspec markers). */
+export function normalizeForkBlock(text, skill) {
+  const changes = ADDON_CHANGES.filter((c) => c.skill === skill);
+  const dropped = new Set([...DROPPED_LINES['*'], ...(DROPPED_LINES[skill] ?? []), ...changes.flatMap((c) => c.dropLines ?? [])]);
+  let out = text
+    .split('\n')
+    .filter((line) => !dropped.has(line))
+    .join('\n')
+    .replace(SKILL_REF, 'canonspec-kit:$1');
+  for (const [from, to] of PHRASES[skill] ?? []) out = out.replaceAll(from, to);
+  for (const c of changes) {
+    for (const [from, to] of c.edits ?? []) {
+      const n = out.split(from).length - 1;
+      if (n !== 1) throw new Error(`canonspec addendum: ADDON_CHANGES ${c.name} expects ${JSON.stringify(from)} once in the ${skill} fork block, found ${n}`);
+      out = out.replace(from, () => to);
+    }
+  }
+  return out.trim();
+}
+
+// A CRLF checkout reads as LF: the parts must hold no carriage return (see assertPrintable).
+const readPart = (dir, name) => readFileSync(join(dir, `${name}.md`), 'utf8').replace(/\r\n/g, '\n').trimEnd();
+
+// hooks/session-start's escape_for_json escapes \ " \n \r \t only, so any other C0 control
+// character (and a stray \r, which the hook drops) would make its JSON invalid or change the text.
+// The build refuses them.
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u0008\u000b-\u001f]/;
+function assertPrintable(text, where) {
+  const m = String(text).match(CONTROL);
+  if (m) throw new Error(`canonspec addendum: control character U+${m[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')} in ${where}; only \\n and \\t may appear`);
+}
+
+export function loadAddendum(dir) {
+  return {
+    routing: readPart(dir, 'routing'),
+    sections: TARGET_SKILLS.map((skill) => ({ skill, text: readPart(dir, skill) })),
+  };
+}
+
+const wrapSection = ({ skill, text }) =>
+  `<when-using skill="superpowers:${skill}">\n${text}\n</when-using>`;
+
+const wrapPart = (body, i, n) =>
+  `<canonspec-addendum part="${i}/${n}">\n${body}\n</canonspec-addendum>`;
+
+const SEP = '\n\n';
+
+function pack(addendum, maxChars, digits) {
+  const label = '9'.repeat(digits);
+  const overhead = wrapPart('', label, label).length;
+  const fits = (pieces) => pieces.join(SEP).length + overhead <= maxChars;
+
+  const first = [HEADER, addendum.routing];
+  if (!fits(first)) {
+    throw new Error(
+      `canonspec addendum: the header and routing block are over the ${maxChars}-char part budget`,
+    );
+  }
+  const parts = [first];
+  for (const section of addendum.sections) {
+    const wrapped = wrapSection(section);
+    if (!fits([wrapped])) {
+      throw new Error(
+        `canonspec addendum: the section for ${section.skill} is ${wrapped.length} chars, over the ${maxChars}-char part budget`,
+      );
+    }
+    const current = parts[parts.length - 1];
+    if (fits([...current, wrapped])) current.push(wrapped);
+    else parts.push([wrapped]);
+  }
+  return parts;
+}
+
+/**
+ * Render the addendum as additionalContext strings, each at most maxChars.
+ * Part 1 opens with HEADER and the routing block; sections follow in
+ * TARGET_SKILLS order and are never split across parts.
+ */
+export function renderAddendumParts(addendum, { maxChars = 9500 } = {}) {
+  assertPrintable(addendum.routing, 'the routing block');
+  for (const s of addendum.sections) assertPrintable(s.text, `the section for ${s.skill}`);
+  let digits = 1;
+  let parts = pack(addendum, maxChars, digits);
+  while (String(parts.length).length > digits) {
+    digits = String(parts.length).length;
+    parts = pack(addendum, maxChars, digits);
+  }
+  const n = parts.length;
+  return parts.map((pieces, i) => wrapPart(pieces.join(SEP), i + 1, n));
+}

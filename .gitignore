@@ -15,5 +15,5 @@ skills-lock.json
 .superpowers/
 # Instance backups (pnpm instance:export) hold the whole database
 canonspec-backup-*.tar.gz
-# Agent kit release build (apps/agent-kit/canonspec/release/build-dist.mjs)
-apps/agent-kit/dist/
+# Canonspec Kit release build (apps/canonspec-kit/canonspec/release/build-dist.mjs)
+apps/canonspec-kit/dist/

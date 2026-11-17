@@ -1,0 +1,17 @@
+{
+  "name": "@canonspec/canonspec-kit",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Canonspec skills for coding agents, and Canonspec's extensions to the superpowers skills",
+  "type": "module",
+  "keywords": [
+    "canonspec",
+    "spec",
+    "skills",
+    "superpowers",
+    "workflow"
+  ],
+  "scripts": {
+    "test": "node --test \"canonspec/tests/**/*.test.mjs\""
+  }
+}

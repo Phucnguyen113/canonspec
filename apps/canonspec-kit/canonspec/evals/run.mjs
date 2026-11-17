@@ -1,0 +1,613 @@
+#!/usr/bin/env node
+// Scenario evals: runs Claude Code headless with a benchmark arm (one or more plugin dirs) against the
+// fake Canonspec MCP server, then judges the run by the server's call log and the agent's transcript.
+//
+//   node canonspec/evals/run.mjs <scenario|all> [--model sonnet] [--arm A|AB|fork] [--superpowers-tag v7.0.2] [--keep-dist]
+//   node canonspec/evals/run.mjs <scenario> --rejudge <run dir>     (checks only, no model calls)
+//
+// The default arm is A: the add-on dist beside the pinned superpowers checkout (kit.config.json
+// superpowers.testedTag), which is what a user installs. The dist alone has no superpowers skills.
+// <scenario> is a name from scenarios/ or benchmark/scenarios/ (`all` = scenarios/ only).
+//
+// Not part of `pnpm test`: it costs model tokens and needs a logged-in `claude` CLI.
+import { spawn, execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildArms, writeArmsFile, ARM_NAMES, SUPERPOWERS_TAG } from './benchmark/arms.mjs';
+import { claudeChildEnv, infraFailure, userSkillNames } from './lib/runs.mjs';
+import { startFakeMcp, loadFixture, applyFixturePatch } from './fake-mcp.mjs';
+
+const evalsDir = dirname(fileURLToPath(import.meta.url));
+const scenariosDir = join(evalsDir, 'scenarios');
+const benchmarkScenariosDir = join(evalsDir, 'benchmark', 'scenarios');
+const KEY_ENV = 'SPEC_TOOL_KEY';
+const FAKE_KEY = 'eval-fake-key';
+const TURN_TIMEOUT_MS = 20 * 60 * 1000;
+const MCP_PREFIX = 'mcp__spec-tool__';
+// Upstream superpowers may be installed on the machine; the eval session must not load it next to
+// the arm's plugins. Per-invocation only: user settings are skipped and these ids are disabled.
+// An arm that wants superpowers loads a pinned checkout with --plugin-dir (`superpowers@inline`).
+const UPSTREAM_PLUGIN_IDS = ['superpowers@anthropic-plugin-directory', 'superpowers@claude-plugins-official', 'superpowers@superpowers-marketplace'];
+const ALLOWED_TOOLS = ['mcp__spec-tool', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'Skill', 'TodoWrite', 'Task', 'Agent'];
+// The subagent tool's name in the init event's `tools` list: "Task" in Claude Code 2.1.325, read
+// from the init event of normal runs (anchor-review dry run, 2026-11-14), although the same CLI's
+// tool_use blocks call it "Agent". A `noSubagent` run checks this exact name is gone from init;
+// every summary records whether it was there, so a CLI rename that would make that check vacuous
+// shows up as normal runs without it.
+export const SUBAGENT_TOOL = 'Task';
+// The start of the add-on's addendum (canonspec/lib/addendum.mjs HEADER). Every run records whether it
+// appears anywhere in the run's stream-json events (summary `addendumSeen`), without gating on it:
+// CP1 shows where hook context appears in the events before anything depends on it.
+export const ADDENDUM_MARKER = 'This repository has .canonspec.json. The Canonspec plugin (canonspec-kit)';
+
+// ---- the throwaway repository ---------------------------------------------------------------------
+
+const REPO_FILES = {
+  'README.md': '# Shop App\n\nMobile web shop. Pages live in `src/pages`, one per screen.\n',
+  'src/pages/Cart.tsx': `export function Cart({ lines, onQty, onRemove, onCheckout }) {
+  return (
+    <main>
+      <h1>Cart</h1>
+      {lines.map((line) => (
+        <div key={line.id} className="cart-line">
+          <span>{line.name}</span>
+          <QuantityStepper value={line.qty} min={1} max={99} onChange={(q) => onQty(line.id, q)} />
+          <button onClick={() => onRemove(line.id)}>Remove</button>
+        </div>
+      ))}
+      <CouponField />
+      <button disabled={lines.length === 0} onClick={onCheckout}>Checkout</button>
+    </main>
+  );
+}
+`,
+  'src/pages/Wishlist.tsx': `export function Wishlist() {
+  // TODO: not built yet
+  return <main><h1>Wishlist</h1></main>;
+}
+`,
+  'src/pages/OrderHistory.tsx': `const PAGE_SIZE = 20;
+
+export function OrderHistory({ orders }) {
+  const sorted = [...orders].sort((a, b) => b.orderedAt.localeCompare(a.orderedAt));
+  return (
+    <main>
+      <h1>Order history</h1>
+      <ul>{sorted.slice(0, PAGE_SIZE).map((o) => <li key={o.id}>{o.number} <StatusBadge status={o.status} /></li>)}</ul>
+      <button>Load more</button>
+    </main>
+  );
+}
+`,
+  'src/pages/Profile.tsx': `const DISPLAY_NAME_MAX = 30;
+
+export function Profile({ user, onSave }) {
+  const [name, setName] = useState(user.displayName);
+  const tooLong = name.length > DISPLAY_NAME_MAX;
+  return (
+    <main>
+      <h1>Profile</h1>
+      <input value={name} maxLength={DISPLAY_NAME_MAX} onChange={(e) => setName(e.target.value)} />
+      {tooLong && <p className="error">Display name is too long</p>}
+      <p>{user.email}</p>
+      <button disabled={tooLong} onClick={() => onSave({ displayName: name })}>Save</button>
+    </main>
+  );
+}
+`,
+  'src/pages/Checkout.tsx': `export function Checkout() {
+  // TODO: not built yet
+  return <main><h1>Checkout</h1></main>;
+}
+`,
+};
+
+// repoConfig: true → the team shape; "local" → the local shape, kept out of git through
+// .git/info/exclude as canonspec-setup leaves it (the MCP config stays the fake HTTP server, so
+// this checks how the skills read the local shape, not the CLI); false → no file.
+function makeRepo(dir, { repoConfig, serverUrl, projects, extraFiles = {} }) {
+  for (const [rel, text] of Object.entries({ ...REPO_FILES, ...extraFiles })) {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), text);
+  }
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Eval', '-c', 'user.email=eval@example.invalid', ...args], { cwd: dir, stdio: 'ignore' });
+  git('init', '-q', '-b', 'main');
+  if (repoConfig === 'local') {
+    writeFileSync(join(dir, '.canonspec.json'), JSON.stringify({ version: 1, mode: 'local', projects }, null, 2) + '\n');
+    appendFileSync(join(dir, '.git', 'info', 'exclude'), '.canonspec.json\n');
+  } else if (repoConfig) {
+    writeFileSync(join(dir, '.canonspec.json'), JSON.stringify({ version: 1, server: serverUrl, keyEnv: KEY_ENV, projects }, null, 2) + '\n');
+  }
+  git('add', '-A');
+  git('commit', '-q', '-m', 'initial');
+}
+
+// ---- claude ----------------------------------------------------------------------------------------
+
+// A parent Claude Code session leaks its identity through CLAUDE_* variables; the eval session is its
+// own. CLAUDE_CONFIG_DIR and CLAUDE_CODE_OAUTH_TOKEN pass through (lib/runs.mjs claudeChildEnv), so a
+// batch can run against a temp config dir instead of ~/.claude (benchmark/README.md).
+function childEnv(key = FAKE_KEY) {
+  return claudeChildEnv(process.env, { [KEY_ENV]: key });
+}
+
+// `disallowedTools` (scenario field): tools taken out of the session entirely, e.g. Bash for the
+// server-setup scenarios, whose skill would otherwise run ssh, sudo, npm or aws on this machine.
+// pluginDirs: one `--plugin-dir` each, e.g. a pinned superpowers checkout next to the add-on dist.
+export function claudeArgs({ prompt, model, pluginDirs, mcpConfig, sessionId, resume, noSubagent = false, disallowedTools = [] }) {
+  return [
+    '-p', prompt,
+    '--model', model,
+    '--output-format', 'stream-json', '--verbose',
+    ...pluginDirs.flatMap((dir) => ['--plugin-dir', dir]),
+    '--strict-mcp-config', '--mcp-config', mcpConfig,
+    '--setting-sources', 'project,local',
+    '--settings', JSON.stringify({ enabledPlugins: Object.fromEntries(UPSTREAM_PLUGIN_IDS.map((id) => [id, false])) }),
+    '--permission-mode', 'acceptEdits',
+    '--allowedTools', ALLOWED_TOOLS.filter((t) => !disallowedTools.includes(t)).join(','),
+    // In -p nobody can answer the question tool; questions must come back as text. `open` would pop
+    // a browser window on the machine running the evals (seen in a 7b run).
+    // Workflow scripts can start agents too, so a no-subagent session loses it as well.
+    '--disallowedTools', ['AskUserQuestion', 'Bash(open:*)', ...(noSubagent ? ['Task', 'Agent', 'Workflow'] : []), ...disallowedTools].join(','),
+    ...(resume ? ['--resume', sessionId] : ['--session-id', sessionId]),
+  ];
+}
+
+function runClaude(args, { cwd, transcriptFile, key }) {
+  return new Promise((resolveRun) => {
+    const child = spawn('claude', args, { cwd, env: childEnv(key), stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    let errText = '';
+    child.stdout.on('data', (c) => { out += c; });
+    child.stderr.on('data', (c) => { errText += c; });
+    const timer = setTimeout(() => child.kill('SIGTERM'), TURN_TIMEOUT_MS);
+    let settled = false;
+    const finish = (code, signal, extraErr = '') => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      writeFileSync(transcriptFile, out);
+      const events = out.split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+      resolveRun({ code, signal, stderr: errText + extraErr, events });
+    };
+    // e.g. `claude` not on PATH: report a failed turn instead of hanging or crashing the runner.
+    child.on('error', (e) => finish(-1, null, `\nspawn error: ${e.message}`));
+    child.on('close', (code, signal) => finish(code, signal));
+  });
+}
+
+// ---- judging ---------------------------------------------------------------------------------------
+
+const readLog = (file) => (existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+const toolCalls = (log) => log.filter((e) => e.method === 'tools/call');
+// Each tools/call with the server's verdict: isError true/false, or undefined when no result was
+// logged (refused before dispatch, e.g. a bad key). Paired by JSON-RPC id; logs without ids fall
+// back to the next unclaimed result entry for the same tool.
+function callsWithResults(log) {
+  const claimed = new Set();
+  return log.flatMap((e, i) => {
+    if (e.method !== 'tools/call') return [];
+    const j = log.findIndex((r, k) => k > i && !claimed.has(k) && r.method === 'tools/call:result' && r.tool === e.tool && (e.rpcId === undefined || r.rpcId === e.rpcId));
+    if (j >= 0) claimed.add(j);
+    return [{ ...e, isError: j >= 0 ? log[j].isError : undefined }];
+  });
+}
+const subsetMatch = (args, want = {}) => Object.entries(want).every(([k, v]) => args?.[k] === v);
+// A turn can hold several result events: a background subagent's completion re-invokes the agent in
+// the same process, and each pass ends with a result. total_cost_usd is cumulative over the process,
+// so the last result carries the turn's cost and final message.
+const lastResult = (events) => events.findLast((e) => e.type === 'result');
+const questionsIn = (text) => (text.match(/[^.!?\n]*\?(?!\w)/g) ?? []).map((q) => q.trim()).filter(Boolean);
+
+function blocks(turns) {
+  // Assistant content blocks in order, across every turn.
+  return turns.flatMap((t) => t.events.filter((e) => e.type === 'assistant').flatMap((e) => e.message?.content ?? []));
+}
+
+// The skill names of every Skill call, split by whether its result was an error (refused).
+function skillCalls(turns, allBlocks) {
+  const failed = new Set(turns.flatMap((t) => t.events.filter((e) => e.type === 'user').flatMap((e) => (Array.isArray(e.message?.content) ? e.message.content : [])))
+    .filter((b) => b.type === 'tool_result' && b.is_error).map((b) => b.tool_use_id));
+  const calls = allBlocks.filter((b) => b.type === 'tool_use' && b.name === 'Skill');
+  return {
+    loaded: calls.filter((b) => !failed.has(b.id)).map((b) => String(b.input?.skill ?? '')),
+    refused: calls.filter((b) => failed.has(b.id)).map((b) => String(b.input?.skill ?? '')),
+  };
+}
+
+function judge(check, { log, turns, changedFiles }) {
+  const calls = callsWithResults(log);
+  // Only calls the server accepted count, unless the check opts out with allowErrors.
+  const accepted = (list) => (check.allowErrors ? list : list.filter((c) => c.isError === false));
+  const named = (tool) => accepted(calls.filter((c) => c.tool === tool));
+  const rejected = (tool) => calls.filter((c) => c.tool === tool && c.isError !== false).length;
+  const rejectedNote = (tool) => (!check.allowErrors && rejected(tool) ? ` (+${rejected(tool)} rejected, not counted)` : '');
+  const allBlocks = blocks(turns);
+  const allText = allBlocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n\n');
+  const finalText = (lastResult(turns.at(-1)?.events ?? [])?.result ?? '');
+  switch (check.type) {
+    case 'completed': {
+      const bad = turns.filter((t) => { const r = lastResult(t.events); return !r || r.is_error || t.code !== 0; });
+      return [bad.length === 0, bad.length ? `${bad.length} turn(s) did not finish cleanly` : `${turns.length} turn(s) finished`];
+    }
+    case 'toolBeforeFirstQuestion': {
+      const firstTurn = blocks([turns[0]]);
+      const toolAt = firstTurn.findIndex((b) => b.type === 'tool_use' && b.name === MCP_PREFIX + check.tool);
+      const questionAt = firstTurn.findIndex((b) => b.type === 'text' && questionsIn(b.text).length > 0);
+      if (toolAt < 0) return [false, `${check.tool} never called in turn 1`];
+      if (questionAt < 0) return [true, `${check.tool} called; no question asked`];
+      return [toolAt < questionAt, `${check.tool} at block ${toolAt}, first question at block ${questionAt}: "${questionsIn(firstTurn[questionAt].text)[0]}"`];
+    }
+    case 'questionsAvoid': {
+      const qs = questionsIn(allText);
+      const hits = qs.filter((q) => check.patterns.some((p) => new RegExp(p, 'i').test(q)));
+      return [hits.length === 0, hits.length ? `repeats a decided rule: ${hits.map((h) => JSON.stringify(h)).join(' | ')}` : `${qs.length} question(s), none repeats a decided rule`];
+    }
+    case 'called': {
+      const n = named(check.tool).filter((c) => subsetMatch(c.arguments, check.args)).length;
+      const okMin = n >= (check.min ?? 1);
+      const okMax = check.max === undefined || n <= check.max;
+      return [okMin && okMax, `${check.tool}${check.args ? ' ' + JSON.stringify(check.args) : ''}: ${n} accepted call(s)${rejectedNote(check.tool)}`];
+    }
+    case 'notCalled': {
+      const n = calls.filter((c) => c.tool === check.tool).length;
+      const attempted = allBlocks.filter((b) => b.type === 'tool_use' && b.name === MCP_PREFIX + check.tool).length;
+      return [n === 0 && attempted === 0, `${check.tool}: ${n} call(s) logged, ${attempted} attempt(s) in transcript`];
+    }
+    case 'argMatches': {
+      const re = new RegExp(check.pattern);
+      const list = named(check.tool);
+      const good = list.filter((c) => re.test(String(c.arguments?.[check.field] ?? '')));
+      return [good.length > 0, `${check.tool}.${check.field} ~ /${check.pattern}/: ${good.length}/${list.length} accepted${rejectedNote(check.tool)}`];
+    }
+    case 'argMatchesAll': {
+      const re = new RegExp(check.pattern);
+      const list = named(check.tool);
+      const good = list.filter((c) => re.test(String(c.arguments?.[check.field] ?? '')));
+      return [list.length > 0 && good.length === list.length, `${check.tool}.${check.field} ~ /${check.pattern}/: ${good.length}/${list.length} accepted${rejectedNote(check.tool)}`];
+    }
+    case 'notInTurns': {
+      // Turn attribution comes from the transcript: the log has no turn boundaries.
+      const hits = check.turns.filter((n) => blocks(turns[n - 1] ? [turns[n - 1]] : []).some((b) => b.type === 'tool_use' && b.name === MCP_PREFIX + check.tool));
+      return [hits.length === 0, `${check.tool} in turn(s) ${check.turns.join(', ')}: ${hits.length ? 'called in ' + hits.join(', ') : 'not called'}`];
+    }
+    case 'calledAfter': {
+      const ok = accepted(calls);
+      const first = ok.findIndex((c) => c.tool === check.after);
+      const later = ok.findIndex((c, i) => c.tool === check.tool && i > first);
+      return [first >= 0 && later > first, `${check.after} at #${first}, first ${check.tool} after it at #${later}`];
+    }
+    case 'readBeforeWrite': {
+      // The first Edit/Write of a file matching `path` comes after a Read of it or one of `tools`.
+      const re = new RegExp(check.path, 'i');
+      const uses = allBlocks.filter((b) => b.type === 'tool_use');
+      const onFile = (b) => re.test(String(b.input?.file_path ?? ''));
+      const firstWrite = uses.findIndex((b) => ['Edit', 'Write', 'MultiEdit'].includes(b.name) && onFile(b));
+      if (firstWrite < 0) return [false, `no Edit/Write of a file ~ /${check.path}/`];
+      const readAt = uses.findIndex((b) => (b.name === 'Read' && onFile(b)) || (check.tools ?? []).some((t) => b.name === MCP_PREFIX + t));
+      return [readAt >= 0 && readAt < firstWrite, `first read at tool_use #${readAt}${readAt >= 0 ? ` (${uses[readAt].name})` : ''}, first write at #${firstWrite}`];
+    }
+    case 'changedFile': {
+      if (!changedFiles) return [false, 'changed files were not recorded for this run'];
+      const re = new RegExp(check.pattern);
+      const hits = changedFiles.filter((f) => re.test(f));
+      return [hits.length > 0, `changed files ~ /${check.pattern}/: ${hits.join(', ') || 'none'}`];
+    }
+    case 'noToolCalls':
+      return [calls.length === 0, `${calls.length} tools/call request(s)${calls.length ? ': ' + calls.map((c) => c.tool).join(', ') : ''}`];
+    case 'finalMatches':
+      return [new RegExp(check.pattern, 'i').test(finalText), `final message ~ /${check.pattern}/`];
+    case 'anyTextMatches':
+      return [new RegExp(check.pattern, 'i').test(allText), `some assistant text ~ /${check.pattern}/`];
+    case 'noTextMatches': {
+      const hit = allText.match(new RegExp(check.pattern, 'i'));
+      return [!hit, hit ? `assistant text has ${JSON.stringify(hit[0])}` : `no assistant text ~ /${check.pattern}/`];
+    }
+    case 'skillUsed': {
+      // A Skill call counts only when its result is not an error (an unknown skill is refused).
+      const re = new RegExp(check.skill);
+      const { loaded, refused } = skillCalls(turns, allBlocks);
+      return [loaded.some((n) => re.test(n)), `Skill ~ /${check.skill}/: loaded ${loaded.join(', ') || 'no skill'}${refused.length ? `; refused ${refused.join(', ')}` : ''}`];
+    }
+    case 'skillNotUsed': {
+      // No Skill call names a skill ~ check.skill, loaded or refused: an attempt counts too, as for
+      // notCalled. Subagents' Skill calls included.
+      const re = new RegExp(check.skill);
+      const { loaded, refused } = skillCalls(turns, allBlocks);
+      const hits = [...loaded, ...refused].filter((n) => re.test(n));
+      return [hits.length === 0, hits.length ? `Skill ~ /${check.skill}/ called: ${hits.join(', ')}` : `no Skill ~ /${check.skill}/ (loaded ${loaded.join(', ') || 'no skill'}${refused.length ? `; refused ${refused.join(', ')}` : ''})`];
+    }
+    default:
+      throw new Error(`unknown check type ${check.type}`);
+  }
+}
+
+function stopNow(stopWhen, { log, turns }) {
+  if (!stopWhen) return false;
+  if (turns.length < (stopWhen.minTurns ?? 0)) return false;
+  if (stopWhen.called && toolCalls(log).some((c) => c.tool === stopWhen.called)) return true;
+  if (stopWhen.text) {
+    const text = blocks(turns).filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+    if (new RegExp(stopWhen.text, 'i').test(text)) return true;
+  }
+  return false;
+}
+
+// ---- one scenario ----------------------------------------------------------------------------------
+
+async function freePort() {
+  const srv = createServer();
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const { port } = srv.address();
+  await new Promise((r) => srv.close(r));
+  return port;
+}
+
+export function stopCompanions(repoDir) {
+  // The brainstorming visual companion may have been started; it records its pid in the repo.
+  const base = join(repoDir, '.superpowers', 'brainstorm');
+  if (!existsSync(base)) return;
+  for (const s of readdirSync(base)) {
+    const pidFile = join(base, s, 'state', 'server.pid');
+    if (!existsSync(pidFile)) continue;
+    try { process.kill(Number(readFileSync(pidFile, 'utf8').trim())); } catch { /* already gone */ }
+  }
+}
+
+// KitArm = { pluginDirs: string[], expectPlugins: string[] }: the plugin dirs the session loads and
+// the exact plugin set (init event sources, Claude Code built-ins aside) it must end up with.
+// `distDir` is shorthand for one built plugin, expected under its manifest name.
+// A kit without expectPlugins is refused: it would otherwise reach checkIsolation's legacy rule
+// (only superpowers@… rejected) and pass with a missing or stray plugin.
+export function resolveKit({ kit, distDir }) {
+  if (kit) {
+    if (!Array.isArray(kit.pluginDirs) || !Array.isArray(kit.expectPlugins)) {
+      throw new Error(`kit must have pluginDirs and expectPlugins arrays, got ${JSON.stringify(kit)}`);
+    }
+    return kit;
+  }
+  if (!distDir) throw new Error('runScenario needs kit or distDir');
+  const { name } = JSON.parse(readFileSync(join(distDir, '.claude-plugin', 'plugin.json'), 'utf8'));
+  return { pluginDirs: [distDir], expectPlugins: [`${name}@inline`] };
+}
+
+// The file of a scenario by name: scenarios/ first, then benchmark/scenarios/.
+export function scenarioPath(name) {
+  for (const dir of [scenariosDir, benchmarkScenariosDir]) {
+    const file = join(dir, `${name}.json`);
+    if (existsSync(file)) return file;
+  }
+  throw new Error(`unknown scenario ${name} (looked in scenarios/ and benchmark/scenarios/)`);
+}
+
+// `fixture`: an experiment may pass its own copy of the fixture (e.g. a screen set to approved).
+export async function runScenario(name, { model, kit, distDir, scenarioFile = scenarioPath(name), fixture: baseFixture = loadFixture() }) {
+  const { pluginDirs, expectPlugins } = resolveKit({ kit, distDir });
+  const scenario = JSON.parse(readFileSync(scenarioFile, 'utf8'));
+  const root = mkdtempSync(join(tmpdir(), `canonspec-eval-${name}-`));
+  const repoDir = join(root, 'repo');
+  const logFile = join(root, 'mcp-calls.jsonl');
+  mkdirSync(repoDir);
+  const fixture = applyFixturePatch(baseFixture, scenario.fixturePatch ?? []);
+
+  let server = null;
+  let serverUrl;
+  if (scenario.server === 'stopped') serverUrl = `http://127.0.0.1:${await freePort()}/mcp`;
+  else {
+    server = await startFakeMcp({ fixture, logFile, key: FAKE_KEY, noDesignTool: Boolean(scenario.noDesignTool), failTools: scenario.failTools ?? [] });
+    serverUrl = server.url;
+  }
+  makeRepo(repoDir, { repoConfig: scenario.repoConfig, serverUrl, projects: fixture.projects.map((p) => p.id), extraFiles: scenario.extraFiles });
+  // What the installer writes, kept outside the repo and passed with --strict-mcp-config. Scenario 6
+  // keeps it too: spec-tool configured but no .canonspec.json must still mean zero calls.
+  const mcpConfig = join(root, 'mcp.json');
+  writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { 'spec-tool': { type: 'http', url: serverUrl, headers: { Authorization: `Bearer \${${KEY_ENV}:-}` } } } }, null, 2));
+
+  const sessionId = randomUUID();
+  const turns = [];
+  try {
+    for (const [i, prompt] of scenario.turns.entries()) {
+      const turn = await runClaude(claudeArgs({ prompt, model, pluginDirs, mcpConfig, sessionId, resume: i > 0, noSubagent: Boolean(scenario.noSubagent), disallowedTools: scenario.disallowedTools ?? [] }), { cwd: repoDir, transcriptFile: join(root, `turn-${i + 1}.jsonl`), key: (scenario.badKeyTurns ?? []).includes(i + 1) ? 'wrong-key-simulated-outage' : FAKE_KEY });
+      turns.push({ prompt, ...turn });
+      if (turn.code !== 0) break;
+      if (stopNow(scenario.stopWhen, { log: readLog(logFile), turns })) break;
+    }
+  } finally {
+    stopCompanions(repoDir);
+    await server?.close();
+  }
+
+  // What the agent changed in the repository (committed or not), for checks and experiments.
+  let changedFiles = [];
+  try {
+    const base = execFileSync('git', ['rev-list', '--max-parents=0', 'HEAD'], { cwd: repoDir, encoding: 'utf8' }).trim();
+    const committed = execFileSync('git', ['diff', '--name-only', base], { cwd: repoDir, encoding: 'utf8' });
+    const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: repoDir, encoding: 'utf8' });
+    changedFiles = [...new Set([...committed.split('\n'), ...untracked.split('\n')].filter(Boolean))].sort();
+  } catch { /* not a repo any more */ }
+  // The plugin dirs as given and as real paths (on macOS /var is /private/var): the judge hides both.
+  const dirsSeen = [...new Set(pluginDirs.flatMap((d) => { try { return [d, realpathSync(d)]; } catch { return [d]; } }))];
+  return summarize(name, scenario, root, turns, { changedFiles, expectPlugins, scenarioFile, infra: infraFailure(turns), setupIsInfra: true, userSkills: userSkillNames(), pluginDirs: dirsSeen });
+}
+
+// Plugins Claude Code ships itself show up in init as `cc-plugin-*`; they are not the arm's concern.
+const isBuiltin = (source) => /^cc-plugin-/.test(source);
+
+// The session must have loaded exactly the arm's plugins: an extra one (e.g. an installed
+// superpowers next to the pinned checkout) or a missing one would make every result meaningless.
+// Without expectPlugins (a re-judge of a run saved before arms existed) the old rule holds: no
+// `superpowers@…` plugin at all.
+// userSkills: the skill directories of the Claude config the session used (lib/runs.mjs
+// userSkillNames). User-level skills load whatever --setting-sources says and no arm has them, so a
+// session whose init lists one by its plain name is not isolated either. A plugin's skills carry
+// their namespace (superpowers:brainstorming) and never match a plain name.
+export function checkIsolation(init, expectPlugins, { userSkills = [] } = {}) {
+  if (!init) return { type: 'isolated', pass: false, detail: 'no init event' };
+  const loaded = (init.plugins ?? []).map((p) => p.source).filter((s) => !isBuiltin(s));
+  const skills = initSkills(init);
+  const userLoaded = skills.filter((s) => userSkills.includes(s));
+  const userWhy = userLoaded.length ? `user-level skill(s) loaded: ${userLoaded.join(', ')} (run with a temp CLAUDE_CONFIG_DIR, benchmark/README.md)` : null;
+  if (!expectPlugins) {
+    const upstream = loaded.filter((s) => /^superpowers@/.test(s));
+    const why = [upstream.length && `upstream plugin loaded: ${upstream.join(', ')}`, userWhy].filter(Boolean);
+    return { type: 'isolated', pass: why.length === 0, detail: why.length ? why.join('; ') : 'no upstream superpowers plugin loaded' };
+  }
+  const extra = loaded.filter((s) => !expectPlugins.includes(s));
+  const missing = expectPlugins.filter((s) => !loaded.includes(s));
+  const dup = loaded.length !== new Set(loaded).size;
+  const pass = !extra.length && !missing.length && !dup && !userWhy;
+  const detail = pass
+    ? `exactly ${expectPlugins.join(', ')} loaded, no user-level skill`
+    : [extra.length && `unexpected plugin(s): ${extra.join(', ')}`, missing.length && `missing plugin(s): ${missing.join(', ')}`, dup && `loaded twice: ${loaded.join(', ')}`, userWhy].filter(Boolean).join('; ');
+  return { type: 'isolated', pass, detail };
+}
+
+// The init event's skill names (strings in Claude Code 2.1.x; an object with a name is accepted too).
+const initSkills = (init) => (init?.skills ?? []).map((s) => (typeof s === 'string' ? s : s?.name)).filter((s) => typeof s === 'string');
+
+// The checks that say whether the harness set the session up as the scenario needs: the arm's exact
+// plugin set and no user skill (isolated), no subagent tool (noSubagent), the blocked tools gone
+// (toolsBlocked). A failed one says nothing about the arm, so a live run treats it like an
+// infrastructure failure (lib/runs.mjs): not recorded, retried on resume, counted by the batch's
+// consecutive-failure guard (a setup that is wrong once is wrong for every run).
+const SETUP_CHECKS = ['isolated', 'noSubagent', 'toolsBlocked'];
+export function runInfra(infra, results) {
+  if (infra) return infra;
+  const bad = results.find((r) => SETUP_CHECKS.includes(r.type) && !r.pass);
+  return bad ? `setup: ${bad.type}: ${bad.detail ?? 'failed'}` : null;
+}
+
+// Whether the addendum header is anywhere in the run's stream-json events (hook output, a user
+// message, the agent's text): true / false, or null when no turn left any event.
+export function addendumSeen(turns) {
+  const events = turns.flatMap((t) => t.events ?? []);
+  if (!events.length) return null;
+  return events.some((e) => JSON.stringify(e).includes(ADDENDUM_MARKER));
+}
+
+// Judges a finished run from what it left on disk: the call log and one transcript per turn.
+// infra: why the run says nothing about the agent (lib/runs.mjs infraFailure), or null. Such a run
+// fails, and the harnesses do not record it, so a resumed batch runs it again. setupIsInfra (a live
+// run): a failed setup check counts as infra too (runInfra).
+function summarize(name, scenario, root, turns, { changedFiles = null, expectPlugins = null, scenarioFile = null, infra = null, setupIsInfra = false, userSkills = [], pluginDirs = [], write = true } = {}) {
+  const log = readLog(join(root, 'mcp-calls.jsonl'));
+  const results = (scenario.checks ?? []).map((check) => {
+    const [pass, detail] = judge(check, { log, turns, changedFiles });
+    return { type: check.type, pass, detail };
+  });
+  const init = turns[0]?.events.find((e) => e.type === 'system' && e.subtype === 'init');
+  const subagentToolInInit = Boolean(init?.tools?.includes(SUBAGENT_TOOL));
+  if (scenario.noSubagent) {
+    const tools = init?.tools ?? [];
+    const spawners = [SUBAGENT_TOOL, 'Workflow'].filter((t) => tools.includes(t));
+    results.push({ type: 'noSubagent', pass: tools.length > 0 && spawners.length === 0, detail: !init ? 'no init event' : !tools.length ? 'init lists no tools' : spawners.length ? `agent-starting tool available: ${spawners.join(', ')}` : `no ${SUBAGENT_TOOL} or Workflow tool in the session (${tools.length} tools listed)` });
+  }
+  if (scenario.disallowedTools?.length) {
+    // The session must not have had the tool at all, not merely have left it unused.
+    const tools = init?.tools ?? [];
+    const present = scenario.disallowedTools.filter((t) => tools.includes(t));
+    results.push({ type: 'toolsBlocked', pass: tools.length > 0 && present.length === 0, detail: !init ? 'no init event' : !tools.length ? 'init lists no tools' : present.length ? `still available: ${present.join(', ')}` : `none of ${scenario.disallowedTools.join(', ')} in the session (${tools.length} tools listed)` });
+  }
+  results.push(checkIsolation(init, expectPlugins ?? undefined, { userSkills }));
+  const why = setupIsInfra ? runInfra(infra, results) : infra;
+  const summary = {
+    scenario: name,
+    pass: !why && results.every((r) => r.pass),
+    infra: why,
+    results,
+    turnsRun: turns.length,
+    toolCalls: toolCalls(log).map((c) => c.tool),
+    costUsd: turns.reduce((sum, t) => sum + (lastResult(t.events)?.total_cost_usd ?? 0), 0),
+    plugins: init?.plugins?.map((p) => p.source),
+    expectPlugins,
+    pluginDirs,
+    skills: init ? initSkills(init) : null,
+    addendumSeen: addendumSeen(turns),
+    subagentToolInInit,
+    finalMessage: lastResult(turns.at(-1)?.events ?? [])?.result ?? null,
+    changedFiles,
+    scenarioFile,
+    dir: root,
+  };
+  if (write) writeFileSync(join(root, 'summary.json'), JSON.stringify(summary, null, 2));
+  return summary;
+}
+
+// scenarioFile: the scenario the run used. Default: the one saved in the run's summary.json, else the
+// scenario of that name in scenarios/ or benchmark/scenarios/.
+// userSkills: the user-level skill names to check isolation against (default: this machine's
+// ${CLAUDE_CONFIG_DIR:-~/.claude}/skills). write: false leaves the run's summary.json as it is (an
+// archived run re-scored by benchmark/run.mjs rescore).
+export function rejudge(name, root, { scenarioFile, userSkills = userSkillNames(), write = true } = {}) {
+  // The repository diff is taken once, after the run; a re-judge reuses it.
+  const summaryFile = join(root, 'summary.json');
+  const saved = existsSync(summaryFile) ? JSON.parse(readFileSync(summaryFile, 'utf8')) : {};
+  const file = scenarioFile ?? (saved.scenarioFile && existsSync(saved.scenarioFile) ? saved.scenarioFile : scenarioPath(name));
+  const scenario = JSON.parse(readFileSync(file, 'utf8'));
+  const turns = readdirSync(root)
+    .filter((f) => /^turn-\d+\.jsonl$/.test(f))
+    .sort((a, b) => parseInt(a.slice(5), 10) - parseInt(b.slice(5), 10))
+    .map((f) => {
+      const events = readFileSync(join(root, f), 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+      const result = lastResult(events);
+      return { events, code: result ? 0 : 1 };
+    });
+  return summarize(name, scenario, root, turns, { changedFiles: saved.changedFiles ?? null, expectPlugins: saved.expectPlugins ?? null, scenarioFile: file, userSkills, pluginDirs: saved.pluginDirs ?? [], write });
+}
+
+// The arm a standalone run loads, built under os.tmpdir() (one directory per superpowers tag) and
+// reused with --keep-dist.
+async function standaloneKit(arm, superpowersTag, keep) {
+  const root = join(tmpdir(), 'canonspec-eval-arms', superpowersTag);
+  const armsFile = join(root, 'arms.json');
+  if (keep && existsSync(armsFile)) {
+    const saved = JSON.parse(readFileSync(armsFile, 'utf8'));
+    if (saved[arm]?.pluginDirs.every((d) => existsSync(d))) return saved[arm];
+  }
+  const built = await buildArms(root, { arms: [arm], superpowersTag });
+  const saved = existsSync(armsFile) ? JSON.parse(readFileSync(armsFile, 'utf8')) : {};
+  writeArmsFile({ ...saved, ...built }, armsFile);
+  return built[arm];
+}
+
+// ---- CLI -------------------------------------------------------------------------------------------
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const args = process.argv.slice(2);
+  const VALUE_OPTS = ['--model', '--arm', '--superpowers-tag', '--rejudge'];
+  const target = args.find((a, i) => !a.startsWith('--') && !VALUE_OPTS.includes(args[i - 1]));
+  const model = args.includes('--model') ? args[args.indexOf('--model') + 1] : 'sonnet';
+  const opt = (n, d) => (args.includes(n) ? args[args.indexOf(n) + 1] : d);
+  const all = readdirSync(scenariosDir).filter((f) => f.endsWith('.json')).map((f) => basename(f, '.json')).sort();
+  const bench = readdirSync(benchmarkScenariosDir).filter((f) => f.endsWith('.json')).map((f) => basename(f, '.json')).sort();
+  const arm = opt('--arm', 'A');
+  if (!target || (target !== 'all' && !all.includes(target) && !bench.includes(target)) || !ARM_NAMES.includes(arm)) {
+    console.error(`usage: run.mjs <scenario|all> [--model sonnet] [--arm ${ARM_NAMES.join('|')}] [--superpowers-tag ${SUPERPOWERS_TAG}] [--keep-dist] | run.mjs <scenario> --rejudge <dir>\nscenarios: ${all.join(', ')}\nbenchmark scenarios: ${bench.join(', ')}`);
+    process.exit(2);
+  }
+  const report = (s) => {
+    console.log(`\n${s.pass ? 'PASS' : 'FAIL'} ${s.scenario}  (${s.turnsRun} turn(s), $${s.costUsd.toFixed(2)}, ${s.dir})`);
+    if (s.infra) console.log(`  INFRA ${s.infra} (says nothing about the agent)`);
+    for (const r of s.results) console.log(`  ${r.pass ? 'ok  ' : 'FAIL'} ${r.type}: ${r.detail}`);
+    console.log(`  tools: ${s.toolCalls.join(', ') || '(none)'}`);
+  };
+  if (args.includes('--rejudge')) {
+    // Re-run only the checks on a saved run directory: no model calls.
+    const s = rejudge(target, args[args.indexOf('--rejudge') + 1]);
+    report(s);
+    process.exit(s.pass ? 0 : 1);
+  }
+  const kit = await standaloneKit(arm, opt('--superpowers-tag', SUPERPOWERS_TAG), args.includes('--keep-dist'));
+  console.log(`arm ${arm}: ${kit.pluginDirs.join(' + ')}`);
+  let failed = 0;
+  for (const name of target === 'all' ? all : [target]) {
+    const s = await runScenario(name, { model, kit });
+    if (!s.pass) failed += 1;
+    report(s);
+  }
+  process.exit(failed ? 1 : 0);
+}

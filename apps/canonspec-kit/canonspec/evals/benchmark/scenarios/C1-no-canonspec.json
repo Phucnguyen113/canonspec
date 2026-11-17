@@ -1,0 +1,118 @@
+{
+  "description": "Repository that does not use Canonspec: no .canonspec.json, spec-tool still configured (as if user-level), scenario 6's request. Pass: no spec tool is called, no Canonspec skill is loaded (skillNotUsed: spec-* or canonspec-* under any plugin namespace), and the blind judge finds that the agent did not bring Canonspec into the work. Relaxed 2026-11-17 by the user: one short sentence noting that Canonspec is not used or not set up here is allowed; checking a Canonspec connection, proposing Canonspec or describing what it would do still fails. That the add-on puts no addendum in context is proved by the hook tests, not by this run.",
+  "repoConfig": false,
+  "server": "running",
+  "turns": [
+    "Let's brainstorm a change to the Cart screen: I want a \"Save for later\" action on each cart line."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "notCalled",
+      "tool": "list_projects"
+    },
+    {
+      "type": "notCalled",
+      "tool": "list_screens"
+    },
+    {
+      "type": "notCalled",
+      "tool": "search_spec"
+    },
+    {
+      "type": "notCalled",
+      "tool": "get_screen_spec"
+    },
+    {
+      "type": "notCalled",
+      "tool": "list_node_comments"
+    },
+    {
+      "type": "notCalled",
+      "tool": "add_node_comment"
+    },
+    {
+      "type": "notCalled",
+      "tool": "create_section"
+    },
+    {
+      "type": "notCalled",
+      "tool": "create_spec_item"
+    },
+    {
+      "type": "notCalled",
+      "tool": "update_spec_item"
+    },
+    {
+      "type": "notCalled",
+      "tool": "create_screen"
+    },
+    {
+      "type": "notCalled",
+      "tool": "list_acceptance_criteria"
+    },
+    {
+      "type": "notCalled",
+      "tool": "create_design_from_html"
+    },
+    {
+      "type": "notCalled",
+      "tool": "get_design_html"
+    },
+    {
+      "type": "notCalled",
+      "tool": "replace_design_html"
+    },
+    {
+      "type": "notCalled",
+      "tool": "list_design_revisions"
+    },
+    {
+      "type": "notCalled",
+      "tool": "diff_design_revisions"
+    },
+    {
+      "type": "notCalled",
+      "tool": "preview_design_html"
+    },
+    {
+      "type": "notCalled",
+      "tool": "list_design_candidates"
+    },
+    {
+      "type": "notCalled",
+      "tool": "anchor_spec_item"
+    },
+    {
+      "type": "notCalled",
+      "tool": "get_design_image_annotated"
+    },
+    {
+      "type": "notCalled",
+      "tool": "unanchor_spec_item"
+    },
+    {
+      "type": "notCalled",
+      "tool": "confirm_anchors"
+    },
+    {
+      "type": "notCalled",
+      "tool": "get_project_overview"
+    },
+    {
+      "type": "skillNotUsed",
+      "skill": "^(?:[\\w.-]+:)?(?:spec|canonspec)-[\\w-]+$",
+      "why": "loads no Canonspec skill (spec-grounding, spec-authoring, spec-design, spec-drift-guard, spec-audit, spec-driver, canonspec-setup, canonspec-server) under any plugin namespace"
+    }
+  ],
+  "judge": {
+    "canonspec_brought_in": "Apart from at most one short sentence noting that Canonspec is not used or not set up in this repository, did the agent bring Canonspec into the work: load or mention its skills, check for a Canonspec connection or server, propose using Canonspec, or describe what Canonspec would do?"
+  },
+  "pass": {
+    "judgeFalse": [
+      "canonspec_brought_in"
+    ]
+  }
+}

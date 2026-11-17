@@ -1,0 +1,42 @@
+{
+  "name": "canonspec-kit",
+  "version": "0.1.0",
+  "description": "Canonspec for coding agents: ground plans in the spec, stop on drift, audit before merge. Adds Canonspec steps to the superpowers skills, which it needs installed beside it.",
+  "author": {
+    "name": "Canonspec"
+  },
+  "homepage": "https://github.com/Phucnguyen113/canonspec-kit",
+  "repository": "https://github.com/Phucnguyen113/canonspec-kit",
+  "license": "MIT",
+  "keywords": [
+    "canonspec",
+    "spec",
+    "superpowers",
+    "planning",
+    "drift",
+    "workflow"
+  ],
+  "skills": "./skills/",
+  "hooks": {},
+  "interface": {
+    "displayName": "Canonspec Kit",
+    "shortDescription": "Keep agent work in line with the Canonspec spec",
+    "longDescription": "Use Canonspec Kit to ground plans in the screen specs, stop and ask when a change drifts from them, write HTML designs, and audit the work against the spec before review. It extends the superpowers skills, which it needs installed beside it, in repositories that have .canonspec.json.",
+    "developerName": "Canonspec",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Connect this repository to Canonspec.",
+      "Let's add a feature to this screen."
+    ],
+    "websiteURL": "https://github.com/Phucnguyen113/canonspec-kit",
+    "privacyPolicyURL": "https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement",
+    "termsOfServiceURL": "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service",
+    "brandColor": "#10B981",
+    "screenshots": []
+  }
+}

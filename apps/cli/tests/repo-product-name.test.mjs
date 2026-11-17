@@ -25,13 +25,20 @@ const OLD_NAME_PATTERNS = [
   /\bScreen Spec\b/,
 ];
 
-// History that is not rewritten, and this file (which names the old names on purpose).
+// History that is not rewritten, this file, and code that names an old name on purpose.
 const ALLOWLIST = [
   /^docs\/superpowers\/(specs|plans|verification)\//,
-  /^apps\/agent-kit\/[^/]+\/evals\/experiments\/.*\.jsonl$/,
+  /^apps\/canonspec-kit\/[^/]+\/evals\/experiments\/.*\.jsonl$/,
   /(^|\/)verdicts\.jsonl$/,
   /(^|\/)TRIAL\.md$/,
   /^apps\/cli\/tests\/repo-product-name\.test\.mjs$/,
+  // The kit's installer finds an old install of the kit by its old plugin names (screen-spec-agent
+  // among them) and offers to remove it; its tests and harness doc name them too.
+  /^apps\/canonspec-kit\/canonspec\/bin\/install\.mjs$/,
+  /^apps\/canonspec-kit\/canonspec\/tests\/install\.test\.mjs$/,
+  /^apps\/canonspec-kit\/canonspec\/docs\/harness-install\.md$/,
+  // The benchmark judge strips old plugin namespaces from transcripts so it stays blind to the arm.
+  /^apps\/canonspec-kit\/canonspec\/evals\/lib\/judge\.mjs$/,
 ];
 
 // Not the product name: the MCP test file and its client are named after the domain tool

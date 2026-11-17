@@ -1,0 +1,158 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import {
+  ADDON_CHANGES,
+  HEADER,
+  TARGET_SKILLS,
+  loadAddendum,
+  normalizeForkBlock,
+  renderAddendumParts,
+} from '../lib/addendum.mjs';
+
+const addendumDir = fileURLToPath(new URL('../../addendum/', import.meta.url));
+const fixture = (name) =>
+  readFileSync(new URL(`fixtures/fork-blocks-0914ea7/${name}.md`, import.meta.url), 'utf8');
+
+test('TARGET_SKILLS lists the 8 skills in order', () => {
+  assert.deepEqual(TARGET_SKILLS, [
+    'brainstorming',
+    'writing-plans',
+    'executing-plans',
+    'subagent-driven-development',
+    'systematic-debugging',
+    'requesting-code-review',
+    'finishing-a-development-branch',
+    'verification-before-completion',
+  ]);
+});
+
+test('addendum equals the fork blocks after the allowed edits', () => {
+  const addendum = loadAddendum(addendumDir);
+  assert.equal(addendum.routing, normalizeForkBlock(fixture('using-superpowers'), 'using-superpowers'));
+  assert.deepEqual(
+    addendum.sections.map((s) => s.skill),
+    TARGET_SKILLS,
+  );
+  for (const { skill, text } of addendum.sections) {
+    assert.equal(text, normalizeForkBlock(fixture(skill), skill), skill);
+  }
+});
+
+// The add-on's intentional divergences from the fork: every one named, dated and explained, and each
+// applies to exactly one place in its fork block, so every other line still equals the fork.
+test('ADDON_CHANGES are named, explained, and each applies once to its fork block', () => {
+  assert.deepEqual(ADDON_CHANGES.map((c) => c.name), ['no-canonspec-guard', 'ui-decision-timing', 'ui-decision-open-in-plan']);
+  for (const c of ADDON_CHANGES) {
+    assert.match(c.reason, /^CP2 finding, 2026-11-16: /, c.name);
+    assert.ok([...TARGET_SKILLS, 'using-superpowers'].includes(c.skill), c.name);
+    const fork = fixture(c.skill).split('\n');
+    for (const line of c.dropLines ?? []) assert.equal(fork.filter((l) => l === line).length, 1, `${c.name} drops a line the fork has once: ${line}`);
+    for (const [from] of c.edits ?? []) assert.equal(fixture(c.skill).replace(/superpowers:(spec-[a-z-]+)/g, 'canonspec-kit:$1').split(from).length - 1, 1, `${c.name} edits text the fork has once: ${from}`);
+  }
+});
+
+test('normalizeForkBlock refuses an ADDON_CHANGES edit its fork block no longer has', () => {
+  assert.throws(() => normalizeForkBlock('- **UI decision.** reworded upstream.', 'brainstorming'), /ui-decision-timing/);
+});
+
+test('brainstorming pins when the UI decision is asked, and skips it for screens that have a design', () => {
+  const text = loadAddendum(addendumDir).sections.find((s) => s.skill === 'brainstorming').text;
+  const line = text.split('\n').find((l) => l.startsWith('- **UI decision.**'));
+  assert.ok(line.includes('Ask it during brainstorming, as soon as the screen list is settled; never as a gate on writing the plan (if the plan is requested first, write it and record the UI decision there as open: spec-grounding step 7 asks it before the first UI code for that screen).'), line);
+  assert.ok(line.includes('Skip the question when every screen in scope already has a design (a screen that already has a design is on the design path; a part its design does not show is a design gap for spec-grounding step 7, not this question), or spec-driver found no `createDesign` (say so instead).'), line);
+});
+
+test('writing-plans gives an open UI decision an owner before the first UI task', () => {
+  const text = loadAddendum(addendumDir).sections.find((s) => s.skill === 'writing-plans').text;
+  assert.ok(text.includes('so a subagent cannot run them. UI decision still open: the plan says so, and before the first task that codes the UI of a screen without a design puts a "main session" step that asks it (canonspec-kit:spec-grounding step 7), then a design task to run if they choose design.'), text);
+});
+
+test('normalizeForkBlock applies the allowed edits', () => {
+  assert.equal(
+    normalizeForkBlock('\nIn a repository with .canonspec.json:\n- run superpowers:spec-audit and superpowers:canonspec-setup.\n'),
+    '- run canonspec-kit:spec-audit and canonspec-kit:canonspec-setup.',
+  );
+  assert.equal(
+    normalizeForkBlock('- it is a stop besides the four above.', 'subagent-driven-development'),
+    '- it is a stop besides the four stops subagent-driven-development lists.',
+  );
+});
+
+test('no superpowers:spec- or superpowers:canonspec- references remain', () => {
+  const addendum = loadAddendum(addendumDir);
+  const all = [addendum.routing, ...addendum.sections.map((s) => s.text)];
+  for (const text of all) {
+    assert.doesNotMatch(text, /superpowers:(spec-|canonspec-)/);
+    assert.doesNotMatch(text, /In a repository with \.canonspec\.json:/);
+    assert.doesNotMatch(text, /the four above/);
+  }
+  assert.doesNotMatch(addendum.routing, /^## Canonspec/m);
+  assert.doesNotMatch(addendum.routing, /ignore this block entirely/);
+});
+
+test('renderAddendumParts keeps every part under 9500 and every section whole', () => {
+  const addendum = loadAddendum(addendumDir);
+  const parts = renderAddendumParts(addendum);
+  const n = parts.length;
+  assert.ok(n >= 1);
+  parts.forEach((part, i) => {
+    assert.ok(part.length <= 9500, `part ${i + 1} is ${part.length} chars`);
+    assert.ok(part.startsWith(`<canonspec-addendum part="${i + 1}/${n}">\n`), `part ${i + 1} opens`);
+    assert.ok(part.endsWith('\n</canonspec-addendum>'), `part ${i + 1} closes`);
+  });
+  const body1 = parts[0].slice(parts[0].indexOf('\n') + 1);
+  assert.ok(body1.startsWith(`${HEADER}\n\n${addendum.routing}`), 'part 1 starts with HEADER then routing');
+
+  const joined = parts.join('\n');
+  let last = -1;
+  for (const { skill, text } of addendum.sections) {
+    const wrapped = `<when-using skill="superpowers:${skill}">\n${text}\n</when-using>`;
+    const at = joined.indexOf(wrapped);
+    assert.ok(at >= 0, `${skill} appears whole`);
+    assert.ok(at > last, `${skill} follows TARGET_SKILLS order`);
+    assert.equal(parts.filter((p) => p.includes(wrapped)).length, 1, `${skill} is in exactly one part`);
+    last = at;
+  }
+});
+
+test('renderAddendumParts splits into more parts under a smaller budget', () => {
+  const addendum = loadAddendum(addendumDir);
+  const parts = renderAddendumParts(addendum, { maxChars: 4000 });
+  assert.ok(parts.length > 1);
+  for (const part of parts) assert.ok(part.length <= 4000);
+});
+
+test('renderAddendumParts throws on an oversize section', () => {
+  const addendum = {
+    routing: 'route',
+    sections: [
+      { skill: 'brainstorming', text: 'short' },
+      { skill: 'writing-plans', text: 'x'.repeat(600) },
+    ],
+  };
+  assert.throws(() => renderAddendumParts(addendum, { maxChars: 500 }), /writing-plans/);
+});
+
+// The bash hook's escape_for_json escapes \ " \n \r \t only; any other C0 control character would
+// reach the harness as invalid JSON. The build refuses them.
+test('renderAddendumParts refuses C0 control characters other than \\n and \\t', () => {
+  const ok = loadAddendum(addendumDir);
+  assert.doesNotThrow(() => renderAddendumParts({ ...ok, routing: `${ok.routing}\n\tindented` }));
+  for (const ch of ['\u0000', '\u0007', '\u001b', '\r', '\u001f']) {
+    const bad = { ...ok, sections: ok.sections.map((s, i) => (i === 2 ? { ...s, text: `${s.text} x${ch}y` } : s)) };
+    assert.throws(() => renderAddendumParts(bad), new RegExp(`control character U\\+${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')} in the section for ${TARGET_SKILLS[2]}`), JSON.stringify(ch));
+  }
+  assert.throws(() => renderAddendumParts({ ...ok, routing: 'a\u0008b' }), /control character U\+0008 in the routing block/);
+});
+
+test('loadAddendum reads a CRLF checkout as LF', async () => {
+  const { mkdtempSync, writeFileSync, readdirSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'cs-addendum-crlf-'));
+  for (const f of readdirSync(addendumDir)) writeFileSync(join(dir, f), readFileSync(join(addendumDir, f), 'utf8').replace(/\n/g, '\r\n'));
+  assert.deepEqual(renderAddendumParts(loadAddendum(dir)), renderAddendumParts(loadAddendum(addendumDir)));
+});

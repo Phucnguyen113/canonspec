@@ -8,7 +8,7 @@ importers:
 
   .: {}
 
-  apps/agent-kit: {}
+  apps/canonspec-kit: {}
 
   apps/cli:
     dependencies:

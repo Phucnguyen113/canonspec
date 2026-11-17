@@ -1,0 +1,19 @@
+{
+  "name": "canonspec-kit",
+  "displayName": "Canonspec Kit",
+  "description": "Canonspec for coding agents: ground plans in the spec, stop on drift, audit before merge. Adds Canonspec steps to the superpowers skills, which it needs installed beside it.",
+  "author": {
+    "name": "Canonspec"
+  },
+  "homepage": "https://github.com/Phucnguyen113/canonspec-kit",
+  "repository": "https://github.com/Phucnguyen113/canonspec-kit",
+  "license": "MIT",
+  "keywords": [
+    "canonspec",
+    "spec",
+    "superpowers",
+    "planning",
+    "drift",
+    "workflow"
+  ]
+}
