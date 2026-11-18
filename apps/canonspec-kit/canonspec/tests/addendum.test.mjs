@@ -46,7 +46,7 @@ test('addendum equals the fork blocks after the allowed edits', () => {
 test('ADDON_CHANGES are named, explained, and each applies once to its fork block', () => {
   assert.deepEqual(ADDON_CHANGES.map((c) => c.name), ['no-canonspec-guard', 'ui-decision-timing', 'ui-decision-open-in-plan', 'qa-routing']);
   for (const c of ADDON_CHANGES) {
-    assert.match(c.reason, /^(CP2 finding, 2026-11-16: |QA skills added after the fork; design 2026-11-18-qa-checklist-and-run$)/, c.name);
+    assert.match(c.reason, /^[A-Za-z0-9 ,-]+, \d{4}-\d{2}-\d{2}: .{20,}/, c.name);
     assert.ok([...TARGET_SKILLS, 'using-superpowers'].includes(c.skill), c.name);
     const fork = fixture(c.skill).split('\n');
     for (const line of c.dropLines ?? []) assert.equal(fork.filter((l) => l === line).length, 1, `${c.name} drops a line the fork has once: ${line}`);

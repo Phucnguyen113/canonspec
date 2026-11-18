@@ -85,9 +85,9 @@ export const ADDON_CHANGES = [
   },
   {
     name: 'qa-routing',
-    date: '2026-11-18',
     skill: 'using-superpowers',
-    reason: 'QA skills added after the fork; design 2026-11-18-qa-checklist-and-run',
+    reason:
+      'QA skills, 2026-11-18: qa-checklist and qa-run were added after the fork, so the routing block gains their two bullets (design 2026-11-18-qa-checklist-and-run).',
     edits: [
       [
         '- Before declaring work done → canonspec-kit:spec-audit.',
