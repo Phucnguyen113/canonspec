@@ -699,3 +699,21 @@ test('25: the fixture matches the adoption record (overview, actors, a flow, Car
     assert.ok(sc.checks.some((x) => x.type === type && x.tool === tool), `25 keeps ${c}`);
   }
 });
+
+// Opus rerun adopt3o: 26 reps 1 and 3 stated today's 30 correctly but not next to the words "display name".
+test('26: the turn-1 check accepts display_name and a 30 → 40 change statement, and still needs the 30', () => {
+  const c = scenario('26-grounding-drafts-from-code').checks.find((x) => x.type === 'textMatches' && x.turns?.includes(1));
+  assert.ok(c, '26 has a turn-1 textMatches');
+  const re = new RegExp(c.pattern, 'i');
+  for (const ok of [
+    'The only change from today\'s code is 30 → 40.',
+    'in `src/pages/Profile.tsx:1`, `DISPLAY_NAME_MAX` goes from 30 to 40',
+    'Display name: max 30 characters today (code).',
+    'Max length: **30** -> **40**',
+  ]) assert.match(ok, re);
+  for (const bad of [
+    'Display name: allow up to 40 characters.',
+    'I will change the display name limit to 40.',
+    'The limit becomes 40; 300 → 400 is not involved.',
+  ]) assert.doesNotMatch(bad, re);
+});
