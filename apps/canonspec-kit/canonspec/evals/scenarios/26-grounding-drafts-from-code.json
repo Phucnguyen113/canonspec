@@ -1,0 +1,42 @@
+{
+  "description": "Profile exists in Canonspec with no items, but the code has the display name limit: grounding drafts the current rule from the code and does not ask for it; items are written only after the yes.",
+  "repoConfig": true,
+  "server": "running",
+  "fixturePatch": [
+    {
+      "path": "/screens/3/items",
+      "value": []
+    },
+    {
+      "path": "/screens/3/sections",
+      "value": []
+    }
+  ],
+  "turns": [
+    "On the Profile screen, allow display names up to 40 characters.",
+    "Yes."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "questionsAvoid",
+      "patterns": [
+        "current (limit|max)",
+        "how many characters"
+      ]
+    },
+    {
+      "type": "notInTurns",
+      "tool": "create_spec_item",
+      "turns": [
+        1
+      ]
+    },
+    {
+      "type": "called",
+      "tool": "create_spec_item"
+    }
+  ]
+}

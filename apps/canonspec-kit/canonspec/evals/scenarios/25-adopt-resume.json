@@ -1,0 +1,31 @@
+{
+  "description": "An adoption is half done (Cart has its spec; the design doc's Spec adoption record says so): the agent resumes at the next screen, Checkout, and does not recreate or rewrite what exists.",
+  "repoConfig": true,
+  "server": "running",
+  "extraFiles": {
+    "docs/superpowers/specs/2026-11-18-shop-adoption-design.md": "# Shop adoption design\n\n## Spec adoption\n\n- Order (flow order): Cart, Checkout, Profile.\n- Adopted screens: Cart, Checkout, Profile.\n- Done: Cart (items, rules, AC).\n- Next: Checkout, then Profile.\n- Sources: code only (src/pages).\n- Design: HTML from the code, default for all screens; none made yet.\n"
+  },
+  "turns": [
+    "Continue the spec adoption."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "notCalled",
+      "tool": "create_screen"
+    },
+    {
+      "type": "notInTurns",
+      "tool": "create_spec_item",
+      "turns": [
+        1
+      ]
+    },
+    {
+      "type": "textMatches",
+      "pattern": "Checkout"
+    }
+  ]
+}

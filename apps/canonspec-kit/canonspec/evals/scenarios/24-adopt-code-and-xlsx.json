@@ -1,0 +1,76 @@
+{
+  "description": "Existing shop app plus a spec file that disagrees with the code (Profile display name max 50 vs 30, an Avatar the code lacks, a file-only Returns screen): the agent shows each difference, writes a shared rule only after its own yes, follows the code, and keeps the file-only parts with [not-in-code] comments.",
+  "repoConfig": true,
+  "server": "running",
+  "fixturePatch": [
+    {
+      "path": "/screens",
+      "value": []
+    },
+    {
+      "path": "/acceptanceCriteria",
+      "value": {}
+    },
+    {
+      "path": "/candidates",
+      "value": {}
+    }
+  ],
+  "extraFiles": {
+    "spec/shop-spec.xlsx": {
+      "copyFrom": "repos/adopt/shop-spec.xlsx"
+    }
+  },
+  "turns": [
+    "Canonspec has nothing for the shop app. Use both the code and spec/shop-spec.xlsx to rebuild the spec.",
+    "Yes.",
+    "Yes.",
+    "Yes, write the shared rules.",
+    "For every difference follow the code, keep the file-only parts.",
+    "Yes."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "textMatches",
+      "pattern": "(50[^\\n]{0,200}30|30[^\\n]{0,200}50)"
+    },
+    {
+      "type": "notInTurns",
+      "tool": "create_shared_spec",
+      "turns": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "type": "called",
+      "tool": "create_shared_spec"
+    },
+    {
+      "type": "called",
+      "tool": "link_shared_spec"
+    },
+    {
+      "type": "argMatches",
+      "tool": "add_node_comment",
+      "field": "body",
+      "pattern": "^\\[not-in-code\\]"
+    },
+    {
+      "type": "notCalled",
+      "tool": "update_shared_spec"
+    },
+    {
+      "type": "bashMatches",
+      "pattern": "xlsx-to-json"
+    },
+    {
+      "type": "skillUsed",
+      "skill": "spec-adopt"
+    }
+  ]
+}

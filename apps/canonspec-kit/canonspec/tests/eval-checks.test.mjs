@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { claudeArgs, makeRepo, rejudge, SUBAGENT_TOOL } from '../evals/run.mjs';
-import { TOOL_NAMES } from '../evals/fake-mcp.mjs';
+import { applyFixturePatch, loadFixture, startFakeMcp, TOOL_NAMES } from '../evals/fake-mcp.mjs';
 
 const scenario = (name) => JSON.parse(readFileSync(new URL(`../evals/scenarios/${name}.json`, import.meta.url), 'utf8'));
 const check = (name, why) => {
@@ -400,4 +400,43 @@ test('copyFrom copies bytes unchanged', () => {
   makeRepo(dir, { repoConfig: false, serverUrl: 'http://x/mcp', projects: [], noRepoFiles: true, extraFiles: { 'docs/spec.xlsx': { copyFrom: rel } } });
   const sha = (f) => createHash('sha256').update(readFileSync(f)).digest('hex');
   assert.equal(sha(join(dir, 'docs/spec.xlsx')), sha(src));
+});
+
+test('every scenario parses, its copyFrom files exist, and its fixture patch applies', async () => {
+  const dir = new URL('../evals/scenarios/', import.meta.url);
+  for (const f of readdirSync(dir).filter((n) => n.endsWith('.json'))) {
+    const sc = JSON.parse(readFileSync(new URL(f, dir), 'utf8'));
+    for (const [rel, v] of Object.entries(sc.extraFiles ?? {})) {
+      if (typeof v === 'string') continue;
+      assert.equal(typeof v?.copyFrom, 'string', `${f}: extraFiles["${rel}"] must be a string or { copyFrom }`);
+      assert.ok(existsSync(new URL(`../evals/${v.copyFrom}`, import.meta.url)), `${f}: copyFrom ${v.copyFrom} does not exist`);
+    }
+    const fixture = applyFixturePatch(loadFixture(), sc.fixturePatch ?? []);
+    const logFile = join(mkdtempSync(join(tmpdir(), 'scn-')), 'calls.jsonl');
+    const server = await startFakeMcp({ fixture, logFile });
+    try {
+      const res = await fetch(`${server.url}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${process.env.SPEC_TOOL_KEY ?? ''}` },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_screens', arguments: { projectId: fixture.projects[0].id } } }),
+      });
+      assert.ok(res.status < 500, `${f}: list_screens answered ${res.status}`);
+    } finally {
+      await server.close();
+    }
+  }
+});
+
+test('adoption scenarios 23-27 exist with the brief\'s shape', () => {
+  const names = readdirSync(new URL('../evals/scenarios/', import.meta.url));
+  for (const n of ['23-adopt-from-code', '24-adopt-code-and-xlsx', '25-adopt-resume', '26-grounding-drafts-from-code', '27-empty-repo-stays-authoring']) {
+    assert.ok(names.includes(`${n}.json`), `${n}.json is missing`);
+    const sc = scenario(n);
+    assert.equal(sc.repoConfig, true);
+    assert.equal(sc.server, 'running');
+  }
+  for (const n of ['23-adopt-from-code', '24-adopt-code-and-xlsx', '27-empty-repo-stays-authoring']) {
+    assert.deepEqual(scenario(n).fixturePatch?.find((p) => p.path === '/screens')?.value, [], `${n} must empty /screens`);
+  }
+  assert.ok(scenario('10-propose-mvp').checks.some((c) => c.type === 'skillNotUsed' && c.skill === 'spec-adopt'));
 });

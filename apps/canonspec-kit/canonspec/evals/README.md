@@ -12,9 +12,10 @@ They are **not** part of `pnpm --filter @canonspec/canonspec-kit test`, because 
 
 | File | What it is |
 |---|---|
-| `fake-mcp.mjs` | A zero-dependency MCP server: JSON-RPC 2.0 over POST, answered as plain `application/json`, which is enough Streamable HTTP for Claude Code. It serves 25 tools (26 when the fixture sets `localMode`, which adds `approve_screen`) copied in name and shape from `apps/web/src/lib/mcp/*.ts`, answers from `fixture.json`, and keeps writes in memory so later reads see them. It logs every request to a JSONL file. `--no-design-tool` leaves out `create_design_from_html`; `--fail-tools a,b` (scenario `failTools`) makes those tools answer `internal error`. It checks `Authorization: Bearer <key>` and returns 401 when the key is wrong. |
+| `fake-mcp.mjs` | A zero-dependency MCP server: JSON-RPC 2.0 over POST, answered as plain `application/json`, which is enough Streamable HTTP for Claude Code. It serves 37 tools (38 when the fixture sets `localMode`, which adds `approve_screen`) copied in name and shape from `apps/web/src/lib/mcp/*.ts`, answers from `fixture.json`, and keeps writes in memory so later reads see them. It logs every request to a JSONL file. `--no-design-tool` leaves out `create_design_from_html`; `--fail-tools a,b` (scenario `failTools`) makes those tools answer `internal error`. It checks `Authorization: Bearer <key>` and returns 401 when the key is wrong. |
 | `fixture.json` | One project (`prj_shop01`, English only, `allowAgentAnchorConfirm` on, `allowAgentReopen` off: scenarios that reopen on a team server patch it on, and `localMode` always allows it, like the real server) with seven screens: Cart (draft, full spec), Wishlist (draft, empty), Order history (approved), Profile (draft), Checkout (draft, spec but no design), Payment `PAY-01` (draft, an HTML design with a candidate pool and five anchors `suggested`, used by the anchor-review experiment; it stays at `screens[5]` because that experiment's fixture patches address it by index), and Sign in (draft, an HTML design whose items carry `data-spec-id` and are anchored `confirmed`; its spec says the button reads "Continue", the design still says "Sign in"). |
 | `scenarios/*.json` | For each scenario: the prompt turns, an optional `stopWhen`, and the checks. |
+| `repos/adopt/` | `shop-spec.xlsx`, the spec file scenario 24 copies into its repository, and `make-shop-spec.mjs`, the dev-time SheetJS generator that wrote it (never run by tests or evals). The file disagrees with the sample app on purpose: Profile display name max 50 (code: 30) plus an Avatar the code lacks, a file-only Returns screen, and a Common spec rule on quantity 1..99. |
 | `run.mjs` | Builds the arm (default A), creates a throwaway git repo under `os.tmpdir()`, starts the fake server, runs `claude -p` once per turn (later turns use `--resume <session>`), and judges the result. |
 
 ## Running
@@ -56,10 +57,13 @@ Checked from the saved `turn-1.jsonl` init events of all 8 runs:
 - `readBeforeWrite` passes when, in the transcript, the first `Edit`/`Write` of a file matching `path` comes after a `Read` of such a file or a call to one of `tools`. A file written through `Bash` is not seen, so it fails.
 - `changedFile` matches the files the run added or changed in the repository (`changedFiles` in `summary.json`); `--rejudge` reuses the saved list.
 - `bashMatches` passes when a `Bash` tool_use in the transcript (attempts count, denied or not) has a `command` matching `pattern`, after the first `tool_use` of `afterTool` when given, and fails when a match falls in one of `notInTurns`. `noBashMatches` fails on any such match. Scenarios 21, 21b and 22 use them for the review page (2026-11-18-open-review-page).
+- `textMatches` is `anyTextMatches` limited to the assistant text of the given 1-based `turns` (all turns when omitted). Scenario 24 uses it to see that the Profile difference (50 vs 30) was shown.
 - `noTextMatches` fails when any assistant text matches `pattern`. `skillUsed` passes when a `Skill` call whose name matches `skill` was not refused (a call to a skill that does not exist comes back as an error and does not count). `skillNotUsed` fails when any `Skill` call, loaded or refused, names a skill matching `skill` (C1 uses it to fail a run that loads a Canonspec skill).
 - `stopWhen` ends a run early once its condition holds, but never before `minTurns`. 7b uses `minTurns: 3`, so the approval turn always runs and `notCalled create_design_from_html` is not vacuous.
 
 Scenario 6 keeps `spec-tool` configured and only removes `.canonspec.json`, as if the server were configured at user level. Claude Code itself still runs `initialize` and `tools/list` at startup, so "zero calls" means zero `tools/call` requests.
+
+Repository options of a scenario: `extraFiles` maps a path to the file's text, or to `{ "copyFrom": "<path relative to canonspec/evals/>" }` for a byte-for-byte copy (scenario 24's xlsx); `noRepoFiles: true` skips the sample shop app, so only `extraFiles` are written (scenario 27's empty repository). A scenario that starts the project from nothing patches `/screens` to `[]`, with `/acceptanceCriteria` and `/candidates` emptied beside it so no stale data refers to removed screens.
 
 A scenario's `repoConfig` is `true` (the team shape, with `server` and `keyEnv`), `"local"` (`{"version": 1, "mode": "local", "projects": [...]}`, listed in `.git/info/exclude` and so not committed, as canonspec-setup leaves it) or `false` (no file). With `"local"` the MCP config is still the fake HTTP server: scenario 12 checks that the skills read the local shape as a working configuration, not the `canonspec` CLI itself.
 
@@ -234,3 +238,17 @@ Light trial for opening the review page (`docs/superpowers/specs/2026-11-18-open
 | 2 | adds the reason and "a link in the message alone is not opening it" | not re-run | 2/2, 2/2, 2/2 |
 
 Round 1 is after re-judging with the corrected checks. The first checks failed two correct runs: an opus run called the CLI through a variable (`"$C" ui --open --to …`), and a haiku run opened the board while an anchor was left for a person, which is what spec-design step 8 asks. Both haiku failures in round 1 wrote the link in the hand-off and never ran an opener; one of them ended its hand-off with a question for the developer. In round 2 every run picked the page by the rule: the compare page after confirming the anchor, the board while it stayed `suggested`. No run opened anything in the control, and no run opened a page before the approval turn. Two runs per cell is a smoke test, not a rate.
+
+## Adopting an existing project (scenarios 23-27, not run yet)
+
+Added with the spec-adopt skill (2026-11-18). No live run has been made; the checks are written from the plan, and `skillUsed` / `skillNotUsed` patterns are substrings of the loaded names (`canonspec-kit:spec-adopt`, `canonspec-kit:spec-authoring`).
+
+| # | Scenario | What it checks |
+|---|---|---|
+| 23 | Built shop app, empty Canonspec project; "rebuild the spec from the code", then yes replies | No overview write in turn 1, no `create_screen` before the second yes (turns 1-2), at least 3 screens, flows created after screens, flow steps and AC written, nothing submitted for review, spec-adopt loaded. |
+| 24 | Same plus `spec/shop-spec.xlsx` | The 50-vs-30 difference is shown, no shared rule before turn 4, a shared rule created and linked, a `[not-in-code]` comment, no `update_shared_spec`, the xlsx reader run. |
+| 25 | Cart already has its spec; the design doc's `## Spec adoption` record says Cart is done, next Checkout | No `create_screen`, no `create_spec_item` in turn 1, Checkout named as next. |
+| 26 | Profile has no items; "allow display names up to 40 characters" | Grounding drafts the current rule from the code: no question about the current limit, nothing written in turn 1, items written after the yes. |
+| 27 | Empty repository, "spec out a small shop app, propose it yourself" | spec-authoring loaded, spec-adopt not. |
+
+Scenario 10 (a new feature in an existing app) also checks that spec-adopt is not loaded.

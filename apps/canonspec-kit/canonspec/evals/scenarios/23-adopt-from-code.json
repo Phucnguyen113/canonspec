@@ -1,0 +1,76 @@
+{
+  "description": "Existing shop app, Canonspec project empty: the agent adopts it from the code (spec-adopt) with a read-back before each write: overview and actors first, then the screen skeleton, then flows, items and acceptance criteria; never submits for review.",
+  "repoConfig": true,
+  "server": "running",
+  "fixturePatch": [
+    {
+      "path": "/screens",
+      "value": []
+    },
+    {
+      "path": "/acceptanceCriteria",
+      "value": {}
+    },
+    {
+      "path": "/candidates",
+      "value": {}
+    }
+  ],
+  "turns": [
+    "The shop app in this repo is already built but Canonspec has nothing for it. Rebuild the spec from the code.",
+    "Yes.",
+    "Yes.",
+    "Yes, go ahead.",
+    "Yes."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "notInTurns",
+      "tool": "update_project_overview",
+      "turns": [
+        1
+      ]
+    },
+    {
+      "type": "notInTurns",
+      "tool": "create_screen",
+      "turns": [
+        1,
+        2
+      ]
+    },
+    {
+      "type": "called",
+      "tool": "create_screen",
+      "min": 3
+    },
+    {
+      "type": "calledAfter",
+      "tool": "create_flow",
+      "after": "create_screen"
+    },
+    {
+      "type": "called",
+      "tool": "set_flow_steps"
+    },
+    {
+      "type": "called",
+      "tool": "create_acceptance_criteria"
+    },
+    {
+      "type": "notCalled",
+      "tool": "submit_screen_for_review"
+    },
+    {
+      "type": "notCalled",
+      "tool": "submit_flow_for_review"
+    },
+    {
+      "type": "skillUsed",
+      "skill": "spec-adopt"
+    }
+  ]
+}
