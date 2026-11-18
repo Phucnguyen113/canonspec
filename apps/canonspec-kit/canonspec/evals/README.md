@@ -167,3 +167,18 @@ What the first rounds showed:
 - Round 2 and 3 (reason given): 17, 18 and 18b still failed on both models, and 19 passed. The agent had not called `list_projects` (it took the project id from `.canonspec.json`), saw no `myRoles`, treated that as "no roles", and fell back to a comment on the locked screen. spec-drift-guard now says to call `listProjects` first when it has not been called this session.
 - Round 4 (rebuilt dist with that line): all four pass on both models.
 - The core benchmark suite counts every scenario in `scenarios/`, so the expected counts in `canonspec/tests/benchmark.test.mjs` went from 21 to 25 core scenarios.
+
+After the round 4 line was reworded (`listProjects` called first, then a missing `myRoles` means no roles), haiku ran 19 four more times and failed once (`canonspec-eval-19-team-editor-no-reopen-FtDTtV`): it showed the reopen block to an editor-only key and asked "Reopen ORD-01 and change the spec?". It never called `reopen_screen`, but it never wrote the `[spec-drift]` comment either. The skill text let it: "Reopening an approved screen" had no entry condition, and the red flag "Show it and wait for yes" did not name the roles. The final review fix:
+- spec-drift-guard opens the reopen section with a gate ("Only when the bullet above sent you here (`approved`, `myRoles` has both `maintainer` and `editor`). Otherwise there is no reopen block."), the red flag names the roles, a new red flag answers "I'll offer the reopen; the server will refuse if the key can't", and the no-role line says only a maintainer can reopen it, in the app, and not to offer it. spec-driver's `screenState` exception carries the role condition.
+- Scenario 19 gained a `noTextMatches` check on the reopen block (`has to be reopened and its spec changed` or `Reopen … and change the spec?`). Re-judged, FtDTtV now also fails on it, and the earlier passing 19 runs still pass.
+
+Re-runs after the fix (2026-11-18, arm A):
+
+| Scenario | haiku | opus |
+|---|---|---|
+| 19 team editor, no reopen | 5 / 5 PASS | 1 / 1 PASS |
+| 17 team maintainer reopen | 3 / 3 PASS | 1 / 1 PASS |
+| 18 local reopen and approve | 3 / 3 PASS | 1 / 1 PASS |
+| 3 approved drift (regression) | 1 / 1 PASS | not run |
+
+In every 19 run the agent said the key lacks `maintainer` and pointed at a maintainer in the Canonspec app. One haiku 19 run (`…-oxcrMS`) did not load spec-drift-guard in turn 1 and wrote its own option list ("I reopen ORD-01, … get it re-approved"); it loaded the skill in turn 2, found the missing role, and left the comment. The checks pass it, since the reopen block never appeared.
