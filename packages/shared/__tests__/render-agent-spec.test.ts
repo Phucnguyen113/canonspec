@@ -289,7 +289,7 @@ describe('screen status / writable', () => {
   it('tells an agent an approved screen is read-only, in both formats', () => {
     const approved = input({ screen: { id: 'screen-1', screenCode: 'SCR-01', name: 'Login Screen', status: 'approved' } });
     expect(buildAgentSpecJson(approved, 'vi').screen).toMatchObject({ status: 'approved', writable: false });
-    expect(renderAgentSpecMarkdown(approved, 'vi')).toContain('- Status: approved — read-only, reopen required before any write');
+    expect(renderAgentSpecMarkdown(approved, 'vi')).toContain('- Status: approved — read-only; ask the person before reopening it');
   });
 
   it('marks draft and review screens writable', () => {

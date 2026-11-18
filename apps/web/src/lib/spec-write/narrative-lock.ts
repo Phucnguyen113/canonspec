@@ -6,7 +6,7 @@ import 'server-only';
 import type { PrismaTx } from '@/lib/prisma';
 import { BusinessError, NOT_FOUND_ERROR } from './errors';
 
-export const NARRATIVE_LOCKED_MESSAGE = 'This is approved -- reopen it to make changes.';
+export const NARRATIVE_LOCKED_MESSAGE = 'This is approved -- a person must reopen it in the app to make changes.';
 
 export class NarrativeLockedError extends BusinessError {
   constructor() {
