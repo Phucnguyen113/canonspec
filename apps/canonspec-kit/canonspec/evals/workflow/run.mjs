@@ -1,0 +1,556 @@
+#!/usr/bin/env node
+// The workflow benchmark's runner (spec §5–§6): bare / sp / kit on scenarios S1 (add a screen), S2
+// (small MVP), S3 (update a finished screen), with the lifecycle harness's simulated person, then an
+// examiner, judges and a report. See README.md in this directory.
+//
+//   node canonspec/evals/workflow/run.mjs plan    [--models opus,sonnet] [--scenarios S1,S2,S3] [--n S1=3,S2=2,S3=3] [--arms bare,sp,kit]
+//   node canonspec/evals/workflow/run.mjs run     …same flags… [--label main] [--tarball <canonspec.tgz>]
+//   node canonspec/evals/workflow/run.mjs examine [--label main]
+//   node canonspec/evals/workflow/run.mjs judge   [--label main]
+//   node canonspec/evals/workflow/run.mjs report  [--label main]
+//
+// plan and report make no model call. run, examine and judge do: ask the user before each batch.
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { stopCompanions } from '../run.mjs';
+import { SUPERPOWERS_TAG, writeArmsFile } from '../benchmark/arms.mjs';
+import { benchmarkFile, checkLabel, DEFAULT_LABEL, infraGuard, readJsonl } from '../lib/runs.mjs';
+import { armHashConflicts, CLAUDE_TOKEN_FIELDS, lifecycleHistory, runDirName, runLifecycle, serverDeps, writeOpenShim } from '../lifecycle/run.mjs';
+import * as srv from '../lifecycle/server.mjs';
+import { buildWorkflowArms, WORKFLOW_ARMS } from './arms.mjs';
+import { exportSpecMarkdown, FIXTURE_DIR, makePrepareStart } from './start.mjs';
+import { codeSourceFor, ensureExaminerTools, examineRun, EXAMINER_TOOLS_DIR, isWorkflowPath, startCommitOf, stripWorkflowFiles } from './examine.mjs';
+import { judgeRun } from './judges.mjs';
+import { renderWorkflowResults } from './report.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const evalsDir = join(here, '..');
+export const SCENARIOS_DIR = join(here, 'scenarios');
+// Durable outputs: <root>/<label>/<scenario>_<model>_<arm>_<rep>/ per run.
+export const WORKFLOW_ROOT = join(homedir(), 'php', 'kit-trials', 'workflow');
+export const RUNS_FILE = (label = DEFAULT_LABEL) => benchmarkFile(here, 'workflow-runs', label);
+export const SCORES_FILE = (label = DEFAULT_LABEL) => benchmarkFile(here, 'workflow-scores', label);
+export const RESULTS_MD = (label = DEFAULT_LABEL) => join(here, label === DEFAULT_LABEL ? 'RESULTS-workflow.md' : `RESULTS-workflow-${checkLabel(label)}.md`);
+export const DEFAULT_MODELS = ['opus', 'sonnet'];
+export const DEFAULT_N = { S1: 3, S2: 2, S3: 3 };
+// Run order: S3, S1, S2; sonnet before opus; within a scenario × model rep by rep, the arms in turn,
+// so a batch stopped midway leaves the arms balanced.
+export const SCENARIO_ORDER = ['S3', 'S1', 'S2'];
+export const MODEL_ORDER = ['sonnet', 'opus'];
+// The kit's Canonspec project as Markdown (exportSpecMarkdown): at the start (after the start state)
+// and at the end of the run. The judges read both.
+export const SPEC_EXPORT = 'spec-export';
+export const SPEC_EXPORT_START = 'spec-export-start';
+const FIXTURE_TEST_TIMEOUT_MS = 120_000;
+const MEASURES_FILE = 'measures.json';
+
+const readJson = (f, d = null) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return d; } };
+const writeJson = (f, o) => { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, JSON.stringify(o, null, 2) + '\n'); };
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'core.quotePath=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28 });
+const indexIn = (order, x) => (order.includes(x) ? order.indexOf(x) : order.length);
+
+// ---- scenarios -------------------------------------------------------------------------------------
+
+export const scenarioTag = (s) => s.id.split('-')[0];
+
+// Every scenario file, or those whose id or tag (S1, S2, S3) is in `ids`.
+export function loadScenarios(ids = null) {
+  const all = readdirSync(SCENARIOS_DIR).filter((f) => f.endsWith('.json')).sort().map((f) => JSON.parse(readFileSync(join(SCENARIOS_DIR, f), 'utf8')));
+  if (!ids?.length) return all;
+  const unknown = ids.filter((i) => !all.some((s) => s.id === i || scenarioTag(s) === i));
+  if (unknown.length) throw new Error(`unknown scenario(s) ${unknown.join(', ')}; scenarios are ${all.map((s) => s.id).join(', ')}`);
+  return all.filter((s) => ids.includes(s.id) || ids.includes(scenarioTag(s)));
+}
+
+// Reps per scenario tag: DEFAULT_N, overridden by "S1=3,S2=2" or by one number for all.
+export function parseN(text) {
+  const n = { ...DEFAULT_N };
+  if (text === null || text === undefined || text === '') return n;
+  if (/^\d+$/.test(text)) return Object.fromEntries(Object.keys(n).map((k) => [k, Number(text)]));
+  for (const part of text.split(',').filter(Boolean)) {
+    const m = part.match(/^(S\d+)=(\d+)$/);
+    if (!m) throw new Error(`bad --n ${JSON.stringify(text)}: use S1=3,S2=2,S3=3 or one number`);
+    n[m[1]] = Number(m[2]);
+  }
+  return n;
+}
+
+// The runs in batch order: [{ scenario, model, arm, rep }].
+export function orderRuns({ scenarios, models, arms, n }) {
+  const ss = [...scenarios].sort((a, b) => indexIn(SCENARIO_ORDER, scenarioTag(a)) - indexIn(SCENARIO_ORDER, scenarioTag(b)));
+  const ms = [...models].sort((a, b) => indexIn(MODEL_ORDER, a) - indexIn(MODEL_ORDER, b));
+  const as = [...arms].sort((a, b) => indexIn(WORKFLOW_ARMS, a) - indexIn(WORKFLOW_ARMS, b));
+  const out = [];
+  for (const scenario of ss) for (const model of ms) for (let rep = 1; rep <= (n[scenarioTag(scenario)] ?? 0); rep++) for (const arm of as) out.push({ scenario, model, arm, rep });
+  return out;
+}
+
+export const runKey = ({ scenario, model, arm, rep }) => `${scenario.id}|${model}|${arm}|${rep}`;
+
+// ---- plan ------------------------------------------------------------------------------------------
+
+// Cost history: per model, the agent's and the simulator's mean cost per user turn over earlier
+// lifecycle runs (lifecycle-runs*.jsonl under evals/, plus `files`); per scenario × model, the mean
+// cost of earlier workflow runs (workflow-runs*.jsonl here); the single-turn eval mean as a fallback.
+export function workflowHistory({ files = [] } = {}) {
+  const found = readdirSync(evalsDir, { recursive: true }).map(String);
+  const lifecycleFiles = [...found.filter((f) => /(^|\/)lifecycle-runs[^/]*\.jsonl$/.test(f)).map((f) => join(evalsDir, f)), ...files];
+  const lifecycle = lifecycleFiles.flatMap((f) => readJsonl(f, { warn: () => {} })).filter((r) => typeof r.costUsd === 'number' && r.userTurns > 0);
+  const perTurn = {};
+  for (const r of lifecycle) {
+    const g = (perTurn[r.model] ??= { agent: 0, simulator: 0, turns: 0, runs: 0 });
+    g.agent += r.costUsd; g.simulator += r.simulatorCostUsd ?? 0; g.turns += r.userTurns; g.runs += 1;
+  }
+  const workflowRows = readdirSync(here).filter((f) => /^workflow-runs.*\.jsonl$/.test(f)).flatMap((f) => readJsonl(join(here, f), { warn: () => {} })).filter((r) => typeof r.costUsd === 'number');
+  const workflow = {};
+  for (const r of workflowRows) {
+    const g = (workflow[`${r.project}|${r.model}`] ??= { agent: 0, simulator: 0, runs: 0 });
+    g.agent += r.costUsd; g.simulator += r.simulatorCostUsd ?? 0; g.runs += 1;
+  }
+  let singleTurn = {};
+  try { singleTurn = lifecycleHistory().perTurn ?? {}; } catch { /* no eval history */ }
+  return {
+    perTurn: Object.fromEntries(Object.entries(perTurn).map(([m, g]) => [m, { agent: g.agent / g.turns, simulator: g.simulator / g.turns, runs: g.runs, turns: g.turns }])),
+    workflow: Object.fromEntries(Object.entries(workflow).map(([k, g]) => [k, { agent: g.agent / g.runs, simulator: g.simulator / g.runs, runs: g.runs }])),
+    singleTurn,
+  };
+}
+
+// Run counts and an estimate, no model call. A run without workflow history is estimated at half its
+// user-turn cap (low) to the full cap (high) × the model's cost per user turn.
+export function planWorkflow({ scenarios, models, arms, n }, history) {
+  const runs = orderRuns({ scenarios, models, arms, n });
+  const cells = [];
+  let low = 0;
+  let high = 0;
+  let unknown = false;
+  for (const s of [...scenarios].sort((a, b) => indexIn(SCENARIO_ORDER, scenarioTag(a)) - indexIn(SCENARIO_ORDER, scenarioTag(b)))) {
+    const cap = s.phases.reduce((t, p) => t + p.maxUserTurns, 0);
+    for (const m of [...models].sort((a, b) => indexIn(MODEL_ORDER, a) - indexIn(MODEL_ORDER, b))) {
+      const count = runs.filter((r) => r.scenario === s && r.model === m).length;
+      if (!count) continue;
+      const wf = history.workflow?.[`${s.id}|${m}`];
+      const pt = history.perTurn?.[m];
+      const st = history.singleTurn?.[m];
+      let est;
+      if (wf) est = { low: wf.agent + wf.simulator, high: wf.agent + wf.simulator, source: `mean of ${wf.runs} earlier workflow run(s)` };
+      else if (pt) est = { low: Math.ceil(cap / 2) * (pt.agent + pt.simulator), high: cap * (pt.agent + pt.simulator), source: `${Math.ceil(cap / 2)}–${cap} user turns × $${(pt.agent + pt.simulator).toFixed(2)} per turn (agent + simulator, ${pt.runs} lifecycle run(s))` };
+      else if (st) est = { low: Math.ceil(cap / 2) * st.mean, high: cap * st.mean * 3, source: `${Math.ceil(cap / 2)}–${cap} user turns × $${st.mean.toFixed(3)} (single-turn eval mean, ×1 to ×3; no lifecycle history)` };
+      else { est = { low: null, high: null, source: 'no cost history' }; unknown = true; }
+      cells.push({ scenario: s.id, tag: scenarioTag(s), model: m, cap, reps: n[scenarioTag(s)], arms: [...new Set(runs.filter((r) => r.scenario === s && r.model === m).map((r) => r.arm))], runs: count, perRun: est, low: est.low === null ? null : est.low * count, high: est.high === null ? null : est.high * count });
+      if (est.low !== null) { low += est.low * count; high += est.high * count; }
+    }
+  }
+  return { runs, count: runs.length, cells, total: unknown ? null : { low, high } };
+}
+
+export function formatWorkflowPlan(p) {
+  const usd = (x) => (x === null || x === undefined ? 'unknown' : `$${x.toFixed(0)}`);
+  const range = (lo, hi) => (lo === hi ? usd(lo) : `${usd(lo)} to ${usd(hi)}`);
+  const out = [`Workflow plan: ${p.count} run(s). No model call was made.`, '', 'Order (one run at a time):'];
+  for (const c of p.cells) out.push(`  ${c.scenario.padEnd(18)} ${c.model.padEnd(7)} ${c.reps} rep(s) × ${c.arms.join(', ')} = ${c.runs} run(s), cap ${c.cap} user turns; ≈ ${range(c.low, c.high)}  [${c.perRun.source}]`);
+  out.push('', `Agent + simulator ≈ ${p.total ? range(p.total.low, p.total.high) : 'unknown'} (API-equivalent; on a subscription it counts against its limits).`);
+  out.push('Not in the estimate: the examiner (one sonnet session with a browser per run, `examine`) and three sonnet judge calls per run (`judge`).');
+  out.push('Ask the user before each batch. Never beside another batch: one server, reset per run.');
+  return out.join('\n');
+}
+
+// ---- spec exports (kit) ----------------------------------------------------------------------------
+
+// The project's spec as Markdown into outDir, once: nothing when outDir exists; written to a temp
+// folder and renamed, so a stopped export leaves nothing behind. deps: ensureStarted, exporter.
+export async function exportOnce(home, projectId, outDir, { ensureStarted = (h) => srv.ensureStarted(h), exporter = exportSpecMarkdown } = {}) {
+  if (existsSync(outDir)) return null;
+  const tmp = `${outDir}.tmp`;
+  rmSync(tmp, { recursive: true, force: true });
+  await ensureStarted(home);
+  mkdirSync(tmp, { recursive: true });
+  const files = await exporter(home, projectId, tmp);
+  renameSync(tmp, outDir);
+  return files;
+}
+
+// runLifecycle's deps.prepareStart: the scenario's start state (makePrepareStart), then for the kit the
+// project as it stands before the first turn, into <runDir>/spec-export-start/ (the judges compare
+// the final export with it). Once per run: skipped when the folder exists.
+export function workflowPrepareStart({ home, prepare = makePrepareStart({ home }), exportStart = (projectId, outDir) => exportOnce(home, projectId, outDir) } = {}) {
+  return async (a) => {
+    const res = await prepare(a);
+    if (a.arm === 'kit' && !existsSync(join(a.dir, SPEC_EXPORT_START))) await exportStart(a.projectId, join(a.dir, SPEC_EXPORT_START));
+    return res;
+  };
+}
+
+// ---- batch -----------------------------------------------------------------------------------------
+
+// Sequential, in orderRuns order; runs already in runsFile are skipped. After each kit run, before the
+// next run resets the server, its project is exported into <runDir>/spec-export/. A recorded kit run
+// without its export (the batch stopped in between) is exported first, while the server still holds
+// its project (it is the server's owner); otherwise it is reported. Stops at the first infrastructure
+// failure (an export failure too), like the lifecycle batch: the same command resumes. Returns false
+// then.
+// deps: runOne(opts) (runLifecycle with its deps), exportSpec(runDir, projectId), getOwner(),
+// stopCompanions(repoDir), log.
+export async function runWorkflowBatch({ scenarios, models, arms, n, label = DEFAULT_LABEL, kits, root = WORKFLOW_ROOT, runsFile = RUNS_FILE(label), ...rest }, { runOne, exportSpec, getOwner, stopCompanions: stop = stopCompanions, log = console.log }) {
+  const recorded = readJsonl(runsFile);
+  for (const row of recorded.filter((r) => r.arm === 'kit' && r.dir && !existsSync(join(r.dir, SPEC_EXPORT)))) {
+    if (getOwner() !== row.key) { log(`WARNING ${row.key}: no spec export, and the server has been reset since; its spec cannot be judged`); continue; }
+    try { await exportSpec(row.dir, row.projectId); log(`exported ${row.key} (resumed)`); } catch (e) {
+      log(`infra ${row.key}: spec export: ${e.message}\nStopping the batch so the export can be retried before the server is reset: run the same command again later.`);
+      return false;
+    }
+  }
+  const done = new Set(recorded.map((r) => r.key));
+  const queue = orderRuns({ scenarios, models, arms, n }).filter((q) => !done.has(runKey(q)));
+  log(`workflow: ${queue.length} run(s) to go, one at a time (label ${label})`);
+  for (const q of queue) {
+    const key = runKey(q);
+    const t0 = Date.now();
+    const r = await runOne({ ...rest, project: q.scenario, model: q.model, arm: q.arm, rep: q.rep, label, kit: kits[q.arm], root, runsFile });
+    if (r.infra) {
+      log(`infra ${key}: ${r.infra}\nNothing was recorded for it. Stopping the batch so this run can resume where it stopped: run the same command again later.`);
+      return false;
+    }
+    const dir = r.dir ?? join(root, label, runDirName({ project: q.scenario, model: q.model, arm: q.arm, rep: q.rep }));
+    if (q.arm === 'kit') {
+      const projectId = r.row?.projectId ?? readJson(join(dir, 'summary.json'))?.projectId;
+      try { await exportSpec(dir, projectId); } catch (e) {
+        log(`infra ${key}: spec export: ${e.message}\nThe run is recorded; stopping the batch so its export can be retried before the server is reset: run the same command again later.`);
+        return false;
+      }
+    }
+    stop(join(dir, 'repo'));
+    const row = r.row;
+    log(`done ${key} ${Math.round((Date.now() - t0) / 60000)} min${row ? `, $${(row.costUsd ?? 0).toFixed(2)} + simulator $${(row.simulatorCostUsd ?? 0).toFixed(2)}, ${row.userTurns} user turns` : ''}`);
+  }
+  return true;
+}
+
+// ---- examine and judge -----------------------------------------------------------------------------
+
+const examOf = (dir) => readJson(join(dir, 'examine', 'result.json'));
+const JUDGE_PARTS = ['design', 'spec', 'sync'];
+const judgeOf = (dir) => {
+  const parts = Object.fromEntries(JUDGE_PARTS.map((p) => [p, readJson(join(dir, 'judge', `${p}.json`))]));
+  return JUDGE_PARTS.some((p) => parts[p]) ? parts : null;
+};
+const judgeDone = (j) => Boolean(j) && JUDGE_PARTS.every((p) => j[p] && j[p].status !== 'pending');
+const scenarioFor = (row, scenarios) => scenarios.find((s) => s.id === row.project);
+
+// Every recorded run without a done examination, one at a time. Stops after 3 pending results in a
+// row (a limit or an outage). deps: examine (examineRun), ensureTools.
+export async function examineBatch({ runsFile, scenarios = loadScenarios(), toolsDir = EXAMINER_TOOLS_DIR }, { examine = examineRun, ensureTools = ensureExaminerTools, log = console.log } = {}) {
+  const todo = readJsonl(runsFile).filter((r) => examOf(r.dir)?.status !== 'done');
+  log(`workflow: ${todo.length} run(s) to examine`);
+  if (!todo.length) return true;
+  await ensureTools(toolsDir);
+  const guard = infraGuard(3);
+  for (const row of todo) {
+    const scenario = scenarioFor(row, scenarios);
+    if (!scenario) { log(`skip ${row.key}: no scenario ${row.project}`); continue; }
+    if (!existsSync(join(row.dir, 'repo'))) { log(`skip ${row.key}: ${row.dir} is gone`); continue; }
+    const r = await examine(row.dir, scenario, { toolsDir });
+    const reason = r.status === 'done' ? null : examOf(row.dir)?.reason ?? 'pending';
+    log(r.status === 'done' ? `examined ${row.key}: started ${r.result.started}, ${r.result.items.filter((i) => i.status === 'pass').length}/${r.result.items.length} pass` : `pending ${row.key}: ${reason}`);
+    if (guard.record(reason)) return false;
+  }
+  return true;
+}
+
+// Every examined run whose judge parts are not all done. Stops after 3 runs in a row with a failed
+// judge call. deps: judge (judgeRun).
+export async function judgeBatch({ runsFile, scenarios = loadScenarios(), model = 'sonnet' }, { judge = judgeRun, log = console.log } = {}) {
+  const rows = readJsonl(runsFile);
+  const todo = rows.filter((r) => examOf(r.dir)?.status === 'done' && !judgeDone(judgeOf(r.dir)));
+  const notExamined = rows.filter((r) => examOf(r.dir)?.status !== 'done').length;
+  log(`workflow: ${todo.length} run(s) to judge${notExamined ? ` (${notExamined} not examined yet: run examine first)` : ''}`);
+  const guard = infraGuard(3);
+  for (const row of todo) {
+    const scenario = scenarioFor(row, scenarios);
+    if (!scenario) { log(`skip ${row.key}: no scenario ${row.project}`); continue; }
+    const r = await judge(row.dir, scenario, row.arm, { model });
+    const pending = JUDGE_PARTS.filter((p) => r.scores?.[p]?.status === 'pending');
+    log(`${r.status === 'done' ? 'judged' : 'pending'} ${row.key}${pending.length ? `: ${pending.map((p) => `${p} (${r.scores[p].reason})`).join('; ')}` : ''}`);
+    const callFailed = pending.map((p) => r.scores[p].reason).find((x) => /^judge: /.test(x ?? ''));
+    if (guard.record(callFailed ?? null)) return false;
+  }
+  return true;
+}
+
+// ---- code measures ---------------------------------------------------------------------------------
+
+// Copies the code the examiner examined (codeSourceFor: a worktree, or a branch checked out nowhere)
+// to dest without the workflow's files (stripWorkflowFiles). Returns the source.
+function copyExaminedCode(repoDir, dest, work) {
+  const source = codeSourceFor(repoDir, startCommitOf(repoDir));
+  if (source.branch) {
+    const branchDir = join(work, 'branch');
+    git(repoDir, 'worktree', 'add', '--detach', '--quiet', branchDir, source.commit);
+    try { stripWorkflowFiles(branchDir, dest); } finally {
+      try { git(repoDir, 'worktree', 'remove', '--force', branchDir); } catch { /* pruned below */ }
+      try { git(repoDir, 'worktree', 'prune'); } catch { /* best effort */ }
+    }
+  } else stripWorkflowFiles(source.tree, dest);
+  return source;
+}
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// `node --test` (TAP) on the given test files in cwd, the scenario's invalidated tests skipped by name.
+// { pass, fail, timedOut, output }: pass from the TAP summary, or, when the run was stopped before it,
+// the passing top-level tests.
+export function runNodeTests(cwd, files, skipNames = [], { timeoutMs = FIXTURE_TEST_TIMEOUT_MS } = {}) {
+  const env = { ...process.env };
+  for (const k of ['NODE_OPTIONS', 'NODE_TEST_CONTEXT', 'FAKE_NOW']) delete env[k];
+  const args = ['--test', '--test-reporter=tap', ...skipNames.map((n) => `--test-skip-pattern=^${escapeRe(n)}$`), ...files];
+  const r = spawnSync(process.execPath, args, { cwd, env, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 1 << 26 });
+  const output = `${r.stdout ?? ''}`;
+  const num = (name) => { const m = output.match(new RegExp(`^# ${name} (\\d+)$`, 'm')); return m ? Number(m[1]) : null; };
+  const timedOut = r.error?.code === 'ETIMEDOUT' || r.signal === 'SIGTERM';
+  let pass = num('pass');
+  if (pass === null) pass = output.split('\n').filter((l) => /^ok \d+ /.test(l) && !/# SKIP/.test(l)).length;
+  const fail = (num('fail') ?? 0) + (num('cancelled') ?? 0);
+  return { pass, fail, timedOut, output };
+}
+
+const fixtureTestFiles = (fixtureDir) => readdirSync(join(fixtureDir, 'app', 'test')).filter((f) => /\.test\.[cm]?js$/.test(f)).sort().map((f) => `test/${f}`);
+const skipNamesOf = (scenario) => (scenario.invalidatedTests ?? []).flatMap((t) => t.names ?? []);
+const baselines = new Map();
+
+// The fixture's own test count for the scenario (its invalidated tests left out), checked on a copy of
+// the fixture app: every test passes, and each invalidated name matches exactly one test.
+export function fixtureBaseline(scenario, { fixtureDir = FIXTURE_DIR, run = runNodeTests } = {}) {
+  const key = `${fixtureDir}\0${scenario.id}`;
+  if (baselines.has(key)) return baselines.get(key);
+  const work = mkdtempSync(join(tmpdir(), 'fixture-tests-'));
+  try {
+    const app = join(work, 'app');
+    const src = join(fixtureDir, 'app');
+    // Not what running the fixture by hand may leave (its .gitignore: node_modules, data).
+    cpSync(src, app, { recursive: true, filter: (p) => !['node_modules', 'data'].includes(relative(src, p).split(sep)[0]) });
+    const files = fixtureTestFiles(fixtureDir);
+    const all = run(app, files, []);
+    const kept = run(app, files, skipNamesOf(scenario));
+    if (all.fail || kept.fail) throw new Error(`the fixture's own tests fail on the fixture (${all.fail} of ${all.pass + all.fail})`);
+    if (all.pass - kept.pass !== skipNamesOf(scenario).length) throw new Error(`${scenario.id}: invalidatedTests names ${skipNamesOf(scenario).length} test(s), but skipping them leaves out ${all.pass - kept.pass}`);
+    const base = { total: kept.pass, files };
+    baselines.set(key, base);
+    return base;
+  } finally { rmSync(work, { recursive: true, force: true }); }
+}
+
+// The fixture's original tests (minus invalidatedTests) against the examined code: { pass, fail, total }
+// (total: the fixture's own count, so a test file that no longer loads fails all its tests), or null
+// for a scenario that does not start from the fixture. The original test files overwrite the agent's;
+// the code tree's node_modules (when it has one) is linked in.
+export function fixtureTestsFor(repoDir, scenario, { fixtureDir = FIXTURE_DIR, run = runNodeTests } = {}) {
+  if (scenario.start !== 'fixture:clinic') return null;
+  const base = fixtureBaseline(scenario, { fixtureDir, run });
+  const work = realpathSync(mkdtempSync(join(tmpdir(), 'code-tests-')));
+  try {
+    const app = join(work, 'app');
+    const source = copyExaminedCode(repoDir, app, work);
+    mkdirSync(join(app, 'test'), { recursive: true });
+    for (const f of base.files) copyFileSync(join(fixtureDir, 'app', f), join(app, f));
+    const modules = [source.tree, repoDir].filter(Boolean).map((d) => join(d, 'node_modules')).find((d) => existsSync(d));
+    if (modules && !existsSync(join(app, 'node_modules'))) symlinkSync(modules, join(app, 'node_modules'), 'dir');
+    const r = run(app, base.files, skipNamesOf(scenario));
+    const pass = Math.min(r.pass, base.total);
+    return { pass, fail: base.total - pass, total: base.total, ...(r.timedOut ? { timedOut: true } : {}) };
+  } finally { rmSync(work, { recursive: true, force: true }); }
+}
+
+// Files changed since the start commit in the examined code, outside the app's own paths (the fixture
+// app's top-level entries and package-lock.json) and the workflow's (isWorkflowPath: docs/, design/,
+// tool folders, plans): { count, files }, or null for a scenario that does not start from the fixture.
+export function scopeFilesFor(repoDir, scenario, { fixtureDir = FIXTURE_DIR } = {}) {
+  if (scenario.start !== 'fixture:clinic') return null;
+  const appPaths = new Set([...readdirSync(join(fixtureDir, 'app')), 'package-lock.json']);
+  const start = startCommitOf(repoDir);
+  const source = codeSourceFor(repoDir, start);
+  const z = (s) => s.split('\0').filter(Boolean);
+  const changed = source.branch
+    ? z(git(repoDir, 'diff', '--name-only', '-z', '--no-renames', start, source.commit))
+    : [...z(git(source.tree, 'diff', '--name-only', '-z', '--no-renames', start)), ...z(git(source.tree, 'ls-files', '-o', '--exclude-standard', '-z'))];
+  const files = [...new Set(changed)].filter((rel) => !rel.endsWith('/') && !rel.split('/').includes('node_modules') && !isWorkflowPath(rel) && !appPaths.has(rel.split('/')[0])).sort();
+  return { count: files.length, files };
+}
+
+const nudgedIn = (dir) => {
+  try { return readFileSync(join(dir, 'simulator.jsonl'), 'utf8').split('\n').filter(Boolean).some((l) => { try { return JSON.parse(l).nudged === true; } catch { return false; } }); } catch { return false; }
+};
+
+// { fixtureTests, scopeFiles, scopeList, nudged } of a recorded run, kept in <runDir>/measures.json
+// (the repository does not change after the run). Nothing when the run's directory is gone.
+export function measureRun(row, scenario, { fixtureDir = FIXTURE_DIR, run = runNodeTests, force = false } = {}) {
+  const file = join(row.dir, MEASURES_FILE);
+  const kept = force ? null : readJson(file);
+  if (kept) return kept;
+  if (!existsSync(join(row.dir, 'repo'))) return { fixtureTests: null, scopeFiles: null, scopeList: [], nudged: false, missing: true };
+  const scope = scopeFilesFor(join(row.dir, 'repo'), scenario, { fixtureDir });
+  const m = { fixtureTests: fixtureTestsFor(join(row.dir, 'repo'), scenario, { fixtureDir, run }), scopeFiles: scope?.count ?? null, scopeList: scope?.files ?? [], nudged: nudgedIn(row.dir) };
+  writeJson(file, m);
+  return m;
+}
+
+// ---- scoring ---------------------------------------------------------------------------------------
+
+// The judge parts a scenario has questions for.
+const judgeApplies = (scenario, part) => (part === 'design' ? Object.keys(scenario.designQuestions ?? {}).length > 0 : part === 'spec' ? (scenario.specGoals ?? []).length > 0 : Object.keys(scenario.syncQuestions ?? {}).length > 0);
+const sumTokenFields = (t) => CLAUDE_TOKEN_FIELDS.reduce((s, f) => s + (t?.[f] ?? 0), 0);
+
+// One run's scores. runRow: the runs-file row; examine: examine/result.json (or null); judge:
+// { design, spec, sync } judge records (or null); measured: measureRun's { fixtureTests, scopeFiles,
+// nudged } (optional). A score not available yet is null and named in `pending`. finished: the
+// examiner started the app and at least one feature item passed (an app that did not start scores 0
+// on features). Features and regressions: { pass, fail, notCheckable, total } over the scenario's
+// items of that kind; time (durationMs) is the harness's wall clock when recorded.
+export function scoreRow(runRow, examine, judge, scenario, measured = {}) {
+  const examined = examine?.status === 'done';
+  const items = (kind) => {
+    const ids = (scenario.checklist ?? []).filter((c) => c.kind === kind).map((c) => c.id);
+    if (!ids.length || !examined) return null;
+    const st = ids.map((id) => examine.items?.find((i) => i.id === id)?.status ?? 'fail');
+    return { pass: st.filter((s) => s === 'pass').length, fail: st.filter((s) => s === 'fail').length, notCheckable: st.filter((s) => s === 'not_checkable').length, total: ids.length };
+  };
+  const features = items('feature');
+  const regressions = items('regression');
+  const part = (p) => (judge?.[p]?.status === 'done' ? judge[p] : null);
+  const design = part('design');
+  const spec = part('spec');
+  const sync = part('sync');
+  const pending = [
+    ...(examined ? [] : ['examine']),
+    ...JUDGE_PARTS.filter((p) => judgeApplies(scenario, p) && judge?.[p]?.status !== 'done').map((p) => `judge ${p}`),
+  ];
+  return {
+    key: runRow.key,
+    scenario: scenarioTag(scenario),
+    scenarioId: scenario.id,
+    model: runRow.model,
+    arm: runRow.arm,
+    rep: runRow.rep,
+    label: runRow.label,
+    armHash: runRow.armHash ?? null,
+    kitCommit: runRow.kitCommit ?? null,
+    tokens: runRow.tokens ? { ...runRow.tokens, total: sumTokenFields(runRow.tokens) } : null,
+    costUsd: runRow.costUsd ?? null,
+    simulatorCostUsd: runRow.simulatorCostUsd ?? null,
+    durationMs: runRow.wallMs ?? runRow.durationMs ?? null,
+    userTurns: runRow.userTurns ?? null,
+    finished: examined && examine.started === true && (features?.pass ?? 0) >= 1,
+    features,
+    regressions,
+    fixtureTests: measured.fixtureTests ?? null,
+    design: design ? (design.max ? design.total / design.max : null) : null,
+    spec: spec ? (spec.noSpec ? { clear: 0, vague: 0, missing: 0, none: true } : { clear: spec.counts.clear, vague: spec.counts.vague, missing: spec.counts.missing, none: false }) : null,
+    sync: sync ? { pass: sync.trueCount, total: sync.of } : null,
+    scopeFiles: measured.scopeFiles ?? null,
+    appStarted: examined ? examine.started : null,
+    ...(examined && examine.started === false ? { startNote: examine.startNote ?? '' } : {}),
+    notCheckable: examined ? (examine.items ?? []).filter((i) => i.status === 'not_checkable').map((i) => i.id) : [],
+    nudged: Boolean(measured.nudged),
+    timedOutTurns: runRow.timedOutTurns ?? [],
+    infraRetries: runRow.infraRetries ?? 0,
+    pending,
+  };
+}
+
+// Runs under <root>/<label> stopped by an infrastructure failure and not recorded: [{ key, step, infraRetries }].
+export function pausedRuns(root, label, recordedKeys) {
+  const dir = join(root, label);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).flatMap((d) => {
+    const st = readJson(join(dir, d, 'progress.json'));
+    return st && st.step !== 'done' && !recordedKeys.has(st.key) ? [{ key: st.key, step: st.step, infraRetries: st.infraRetries ?? 0 }] : [];
+  });
+}
+
+// Scores of every recorded run (measuring the code where not done yet), written to the scores file.
+export function scoreLabel({ label, runsFile = RUNS_FILE(label), scoresFile = SCORES_FILE(label), scenarios = loadScenarios(), remeasure = false, log = console.log }) {
+  const rows = [];
+  for (const run of readJsonl(runsFile)) {
+    const scenario = scenarioFor(run, scenarios);
+    if (!scenario) { log(`skip ${run.key}: no scenario ${run.project}`); continue; }
+    let measured = {};
+    try { measured = measureRun(run, scenario, { force: remeasure }); } catch (e) { log(`WARNING ${run.key}: code measures: ${e.message}`); }
+    rows.push(scoreRow(run, examOf(run.dir), judgeOf(run.dir), scenario, measured));
+  }
+  writeFileSync(scoresFile, rows.map((r) => JSON.stringify(r)).join('\n') + (rows.length ? '\n' : ''));
+  return rows;
+}
+
+// ---- CLI -------------------------------------------------------------------------------------------
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const argv = process.argv.slice(2);
+  const opt = (name, def) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : def; };
+  const list = (name, def) => opt(name, def)?.split(',').filter(Boolean);
+  const cmd = argv[0];
+  const usage = 'usage: run.mjs plan|run|examine|judge|report [--models opus,sonnet] [--scenarios S1,S2,S3] [--n S1=3,S2=2,S3=3] [--arms bare,sp,kit] [--label main] [--tarball <canonspec.tgz>] [--root ~/php/kit-trials/workflow] [--arms-dir <dir>] [--simulator-model sonnet] [--judge-model sonnet] [--turn-timeout-min 120] [--history <lifecycle-runs.jsonl,…>] [--remeasure]';
+  let label;
+  let scenarios;
+  let n;
+  let models;
+  let arms;
+  try {
+    label = checkLabel(opt('--label', DEFAULT_LABEL));
+    scenarios = loadScenarios(list('--scenarios', null));
+    n = parseN(opt('--n', null));
+    models = list('--models', DEFAULT_MODELS.join(','));
+    arms = list('--arms', WORKFLOW_ARMS.join(','));
+    const bad = arms.filter((a) => !WORKFLOW_ARMS.includes(a));
+    if (bad.length) throw new Error(`unknown arm(s) ${bad.join(', ')}; arms are ${WORKFLOW_ARMS.join(', ')}`);
+  } catch (e) { console.error(`${usage}\n${e.message}`); process.exit(2); }
+  const root = opt('--root', WORKFLOW_ROOT);
+  const runsFile = RUNS_FILE(label);
+  if (cmd === 'plan') {
+    console.log(formatWorkflowPlan(planWorkflow({ scenarios, models, arms, n }, workflowHistory({ files: list('--history', '') ?? [] }))));
+  } else if (cmd === 'run') {
+    const home = srv.DEFAULT_HOME;
+    const state = srv.installState(home);
+    if (state === 'foreign') { console.error(`${home} exists and was not installed by this harness (it may hold real data). Move it aside yourself first.`); process.exit(2); }
+    if (state === 'absent') {
+      const tarball = opt('--tarball', null) ?? srv.packCli(join(root, label, 'cli'));
+      await srv.installFresh(home, tarball);
+    } else if (opt('--tarball', null)) console.log(`${home} is already installed by this harness from ${srv.readMarker(home).tarball}; reusing it (remove ${home} to install again)`);
+    const marker = srv.readMarker(home);
+    const kits = await buildWorkflowArms(join(opt('--arms-dir', join(tmpdir(), 'canonspec-workflow')), SUPERPOWERS_TAG), { arms });
+    writeArmsFile(kits, join(root, label, 'arms.json'));
+    console.log(`server: canonspec ${marker.version} in ${home} from ${marker.tarball}; arm hashes ${Object.entries(kits).map(([a, k]) => `${a}=${k.armHash}`).join(', ')}`);
+    const server = serverDeps(home, { tarball: marker.tarball });
+    const prepareStart = workflowPrepareStart({ home });
+    const ok = await runWorkflowBatch({
+      scenarios, models, arms, n, label, kits, root, runsFile,
+      simulatorModel: opt('--simulator-model', 'sonnet'),
+      shimDir: writeOpenShim(join(root, label, '.shim')),
+      turnTimeoutMs: Number(opt('--turn-timeout-min', '120')) * 60_000,
+    }, {
+      runOne: (o) => runLifecycle(o, { server, prepareStart }),
+      exportSpec: (dir, projectId) => exportOnce(home, projectId, join(dir, SPEC_EXPORT)),
+      getOwner: server.getOwner,
+    });
+    if (!ok) process.exitCode = 3;
+  } else if (cmd === 'examine') {
+    if (!(await examineBatch({ runsFile, scenarios: loadScenarios() }))) process.exitCode = 3;
+  } else if (cmd === 'judge') {
+    if (!(await judgeBatch({ runsFile, scenarios: loadScenarios(), model: opt('--judge-model', 'sonnet') }))) process.exitCode = 3;
+  } else if (cmd === 'report') {
+    const runs = readJsonl(runsFile);
+    const conflicts = armHashConflicts(runs);
+    if (conflicts.length) {
+      console.error(`refused: label ${label} mixes arm builds: ${conflicts.map((c) => `${c.arm} (${c.hashes.join(', ')})`).join('; ')}. Re-run the rebuilt arm under a new --label.`);
+      process.exit(1);
+    }
+    const rows = scoreLabel({ label, runsFile, scenarios: loadScenarios(), remeasure: argv.includes('--remeasure') });
+    const paused = pausedRuns(root, label, new Set(runs.map((r) => r.key)));
+    writeFileSync(RESULTS_MD(label), renderWorkflowResults({ label, rows, paused }) + '\n');
+    console.log(`label ${label}: ${rows.length} run(s), ${rows.filter((r) => r.pending.length).length} not fully scored, ${paused.length} paused; wrote ${SCORES_FILE(label)} and ${RESULTS_MD(label)}`);
+  } else {
+    console.error(usage);
+    process.exit(2);
+  }
+}

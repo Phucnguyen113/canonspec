@@ -34,3 +34,52 @@ After a run, `examineRun(runDir, scenario, { toolsDir })` checks the scenario's 
 - **Output:** `<runDir>/examine/result.json` holds `{ status: 'done'|'pending', reason?, fakeNow, startCommit, codeTree, codeBranch, costUsd, screens, started, startNote, items: [{ id, status: 'pass'|'fail'|'not_checkable', evidence }] }`. It sits beside `screens/NN-<slug>.png` (one per screen, for the design judge), `prompt.md` and `transcript.jsonl`. The result is `pending` and is examined again when the reply is not JSON, lacks a checklist id, the session was not isolated, or claude failed for infrastructure reasons. An app that did not start fails every item (`manualReview: true`).
 - **Cleanup:** after the session, the harness kills the process group and every process whose cwd is inside the examination's temp directory (`lsof -d cwd`). If the copy cannot be made, the result is `pending`.
 - **Tools:** `ensureExaminerTools(dir)` installs `playwright@1.49.1` and its Chromium (`dir/browsers`) once and copies `fake-clock.cjs` there. The default is `~/php/workflow-bench/examiner-tools` (`EXAMINER_TOOLS_DIR`). That path appears in the examiner's prompt, so it names no arm or plugin.
+
+## Runner (`run.mjs`)
+
+**Ask the user before each batch.** `run`, `examine` and `judge` make model calls billed to the user's subscription; `plan` and `report` make none. One run at a time, never beside another batch (one server, reset per run).
+
+```sh
+cd apps/canonspec-kit
+node canonspec/evals/workflow/run.mjs plan    [--models opus,sonnet] [--scenarios S1,S2,S3] [--n S1=3,S2=2,S3=3] [--arms bare,sp,kit] [--history <lifecycle-runs.jsonl,…>]
+node canonspec/evals/workflow/run.mjs run     …same flags… [--label main] [--tarball <canonspec.tgz>]
+node canonspec/evals/workflow/run.mjs examine [--label main]
+node canonspec/evals/workflow/run.mjs judge   [--label main] [--judge-model sonnet]
+node canonspec/evals/workflow/run.mjs report  [--label main] [--remeasure]
+```
+
+- **plan** prints the runs (48 with the defaults) and an estimate: earlier workflow runs of the same scenario × model when there are some, else half the user-turn cap to the full cap × the model's cost per user turn in earlier lifecycle runs (`lifecycle-runs*.jsonl` under `evals/`, plus `--history` files), else the single-turn eval mean. The examiner and judges are not in the estimate.
+- **run** uses the harness-owned server in `~/.canonspec` (`lifecycle-harness.json`): it reuses it when it is there (`--tarball` is then only noted), installs it from `--tarball` (or a fresh pack) when it is absent, and refuses a home it did not install. The arms are built with `buildWorkflowArms` (under `$TMPDIR/canonspec-workflow/<superpowers tag>`, or `--arms-dir`) and written to `<root>/<label>/arms.json`. Each run is `runLifecycle` with the scenario as the project and `makePrepareStart` as its start-state hook.
+  - Order: S3, S1, S2; sonnet before opus; within a scenario × model rep by rep, the arms in turn (bare, sp, kit), so a batch stopped midway leaves the arms balanced.
+  - Kit runs: right after the start state, the project is exported (`exportSpecMarkdown`) into `<runDir>/spec-export-start/`; right after the run, before the next run resets the server, into `<runDir>/spec-export/`. Each export is written whole or not at all, once. A recorded kit run without its end export (the batch stopped between) is exported when the batch is started again, while the server still holds its project; if another run has reset the server since, it is reported and its spec part stays pending.
+  - The batch stops at the first infrastructure failure (an export failure too); the same command resumes, as in the lifecycle batch.
+  - Time is the harness's wall clock per agent turn (`wallMs` on each turn, phase and run row), since the result event's `duration_ms` is missing for a turn stopped at the time limit.
+- **examine** runs `examineRun` on every recorded run without a done `examine/result.json`, one at a time (installs the examiner's Playwright once). **judge** runs `judgeRun` on every examined run whose judge parts are not all done. Both stop after 3 failures in a row (a limit or an outage) and resume where they stopped.
+- **report** scores every recorded run (`scoreRow`) into `workflow-scores[-label].jsonl` and writes `RESULTS-workflow[-label].md`. It refuses a label whose rows of one arm have two different `armHash` values.
+
+Files: run directories under `~/php/kit-trials/workflow/<label>/<scenario>_<model>_<arm>_<rep>/` (the lifecycle layout plus `examine/`, `judge/`, `spec-export*/`, `measures.json`); `workflow-runs[-label].jsonl`, `workflow-scores[-label].jsonl` and `RESULTS-workflow[-label].md` here.
+
+### Scores (`scoreRow`)
+
+| Field | What |
+|---|---|
+| `tokens` | input, cacheRead, cacheWrite, output and their `total`, from the agent's result events |
+| `costUsd`, `simulatorCostUsd` | API-equivalent cost; the simulator's is reported apart, never counted |
+| `durationMs` | the run's `wallMs` (the result events' `durationMs` for rows without it) |
+| `userTurns` | how often the person answered |
+| `finished` | the examiner started the app and at least one feature item passed |
+| `features`, `regressions` | `{ pass, fail, notCheckable, total }` over the checklist items of that kind; the report's percentage is pass / (pass + fail), not_checkable items listed apart |
+| `fixtureTests` (S1, S3) | the fixture's own test files, copied over the examined code (the tree `codeSourceFor` picks, copied as the examiner copies it) and run with `node --test`, the scenario's `invalidatedTests` skipped by name (`--test-skip-pattern`); `total` is the fixture's own count, so a file that no longer loads fails all its tests. The code's `node_modules`, when it has one, is linked in |
+| `design` | the design judge's total / max (0–1) |
+| `spec` | `{ clear, vague, missing, none }`; `none: true` for no spec |
+| `sync` (S1, S3) | `{ pass, total }`: the sync statements the judge found true |
+| `scopeFiles` (S1, S3) | files changed in the examined code since the `start` commit outside the fixture app's own paths and the workflow's (`docs/`, `design/`, tool folders, plans) |
+| `pending` | what is not scored yet (`examine`, `judge design`, …) |
+
+`fixtureTests`, `scopeFiles` and whether the run was nudged are kept in `<runDir>/measures.json` (`--remeasure` computes them again).
+
+### Report (`report.mjs`)
+
+Per scenario: a cost table (tokens total and output, cost, time, user turns: median [min–max] over the finished runs, finished x/n) and an outcome table (features, nothing broken, fixture tests, design, spec goals clear, in sync, files outside scope: median [min–max] over the runs that have the score; "no spec" and not-checkable counts), the simulator's cost apart, spec goal totals, consistent differences (one arm lower or higher than another in every pairing of their runs, same scenario and model), a trade-offs list of medians with "more", "less" or "same" only, and the runs that did not finish with their own numbers. Then the runs to look at by hand: infrastructure stops (paused and resumed), nudged runs, turns stopped at the time limit, apps the examiner could not start, items it could not check, and what is not scored yet. There is no verdict: the user decides.
+
+## Judges
