@@ -197,3 +197,25 @@ Per the kit's rule for skill changes: run the scenarios on opus and haiku, with 
 - Suggested (unconfirmed) AC are run; their Fails go to a separate "confirm the AC" list, not the bug list.
 - Default run scope = rows not yet `Pass`.
 - Team QA: agent reports bugs, does not fix code unless asked; solo owner: agent recommends fixing.
+
+## Addendum (2026-11-18, approved): UI checks, template question, viewpoint
+
+Approved by the user after the first build. A wrong UI is a bug, even a small one such as a button with no hover state.
+
+### Ask for the team's CL template
+The first export of a project with no `<qaDir>/template.csv` asks once: does the team have a CL template? The person sends a file (CSV or Excel) or pastes the header row; no template → default columns. A template is saved as `<qaDir>/template.csv` (header row only) and mapped as before. For an `.xlsx`, the agent finds the header row itself (the first row that reads like column names, below any title block) and shows it for confirmation; it never keeps the xlsx layout (merged cells, sheets). The answer "no template" is remembered for the project by writing nothing and not asking again while a CL exists in `<qaDir>`.
+
+### Viewpoint column (観点)
+New CL field `viewpoint`: one of `display`, `input`, `actions`, `permissions`, `rules`, `ui`. Headers: en `Viewpoint`, vi `Góc kiểm tra`, ja `観点`. The AC has no field for it, so the agent passes it per AC at export (an extra `viewpoint` key on each item it sends); a later export without it keeps the cell as it is. Templates can map a column to it.
+
+### UI checks
+- **qa-checklist** drafts AC with viewpoint `ui`:
+  - per design of the screen (each design is a state): "at width W, the screen matches design <label>" — fields, labels, order, layout, colours, type, spacing, icons;
+  - per interactive item (button, link, input, select…): its hover, focus (keyboard Tab), active and disabled states, and the pointer cursor.
+- **Where the expected look comes from:** the design, when it shows the state, or the design's HTML (`get_design_html`) when its CSS defines `:hover`, `:focus`, `:active` or `:disabled`. When the design does not define a state, the **baseline**: hover and focus change something visible; focus has a visible outline; a disabled control looks different and does not react; clickable things show the pointer cursor. Missing the baseline is a **Fail**, noted "design does not define <state>; baseline not met".
+- **qa-run** for a `ui` row: set the browser viewport to the design's width, screenshot, read the design image (`get_design_image`), and list each visible difference; for a state, hover or Tab to the element, screenshot before and after. Fail rows carry both screenshots in Evidence. A browser tool that cannot hover or resize → `Blocked` with the reason.
+- **Limit, said in the skill:** the agent compares by looking, not pixel by pixel; a 1–2 px difference can slip through, anything a person would notice must not.
+
+### Also
+- `evidence` and `testedBy` join the columns always appended to a template CL (fixes the parked "set-result exits 1" finding).
+- Evals: `26e-qa-checklist-asks-template` (first export asks about a template before writing the CL); `27f-qa-run-ui-hover` (static page whose button has no hover, HTML design with `:hover` → that row Fail with two screenshots; a matching row Pass). Live runs wait for the user.
