@@ -64,10 +64,13 @@ test('spec-driver defines every operation and the drift marker', () => {
     'listProjects',
     'readFlows',
     'readSharedSpec',
+    'writeSharedSpec',
   ]) {
     assert.ok(text.includes(op), `spec-driver does not define ${op}`);
   }
   assert.ok(text.includes('[spec-drift]'), 'spec-driver does not state the [spec-drift] marker');
+  assert.ok(text.includes('`[not-in-code]`'), 'spec-driver does not state the [not-in-code] marker');
+  assert.match(text, /never[^\n]*`update_shared_spec`/i);
 });
 
 test('spec-driver mentions submit_screen_for_review only to forbid it', () => {
