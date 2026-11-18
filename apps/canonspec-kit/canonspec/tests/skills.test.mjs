@@ -593,9 +593,19 @@ test('qa-run: ui rows checked against the design and the interaction states', ()
   assert.match(ui, /--evidence "evidence\/<YYYY-MM-DD>\/AC-n-before\.png;evidence\/<YYYY-MM-DD>\/AC-n-after\.png"/);
   assert.match(ui, /quote/);
   assert.match(ui, /a person would notice/);
-  // Bug list: UI Fails like any other, title says UI:.
+  // Design match: full-page capture; data from the Given is not a difference.
+  assert.match(ui, /full-page screenshot \(or scroll and capture each part\)/);
+  assert.match(ui, /data values[^\n]*Given[^\n]*not differences/);
+  assert.match(ui, /labels, fields, order, layout and styling are/);
+  // Cursor: the Note records the computed value; no way to read it → Blocked.
+  const cursor = ui.slice(ui.indexOf('**Cursor:**'), ui.indexOf('**Evidence:**'));
+  assert.match(cursor, /Note[^\n]*computed value[^\n]*cursor: default/);
+  assert.match(cursor, /cannot read[^\n]*`Blocked`/);
+  // Bug list: UI Fails like any other, title says UI:, Evidence lists its screenshots (one for a design match).
   const after = text.slice(text.indexOf('## After the run'));
   assert.match(after, /`ui` row[^\n]*"UI:"|UI: /);
+  assert.match(after, /Evidence lists its screenshots/);
+  assert.doesNotMatch(after, /Evidence lists both screenshots/);
   // Red flags.
   const rows = text.split('\n').filter((l) => l.startsWith('| "'));
   assert.ok(rows.some((r) => /cosmetic/i.test(r) && /Fail/.test(r)), 'a red flag about cosmetic hover');

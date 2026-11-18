@@ -104,9 +104,9 @@ Any row in the scope that deletes, pays, places an order, sends an email or mess
 
 **`ui` rows** (Viewpoint `ui`; in a CL with no Viewpoint column, an AC about the look: a design match, or a hover, focus, active, disabled or cursor check). Given, When and writing the row are as above; the check and the evidence differ.
 
-- **Design match** ("at width W px, the screen matches design <label>"): set the viewport to W px wide, open the screen in the Given's state, screenshot. Read the design the AC names with `get_design_image` (its id from `readScreenSpec`). List every visible difference: a missing or extra field, label text, order, alignment, colour, font size or weight, spacing, an icon. none → `Pass`; any → `Fail`, with the list in the Note. A tool that cannot resize → `Blocked`, Note "browser tool cannot set the viewport width"; never compare at another width.
+- **Design match** ("at width W px, the screen matches design <label>"): set the viewport to W px wide, open the screen in the Given's state, take a full-page screenshot (or scroll and capture each part). Read the design the AC names with `get_design_image` (its id from `readScreenSpec`). List every visible difference: a missing or extra field, label text, order, alignment, colour, font size or weight, spacing, an icon. Designs show sample data: data values that come from the Given (names, numbers, dates, how many rows a list has) are not differences; labels, fields, order, layout and styling are. none → `Pass`; any → `Fail`, with the list in the Note. A tool that cannot resize → `Blocked`, Note "browser tool cannot set the viewport width"; never compare at another width.
 - **A state:** screenshot the element at rest (`AC-n-before.png`), then hover over it, or press Tab until it has focus, or hold the mouse down on it (active), and screenshot again (`AC-n-after.png`). Disabled: the before shot shows it, then click it or type in it; it must look different from the enabled control and nothing may change. Compare with the Then: the look the design or its CSS gives that state, or the baseline when the Then ends "(baseline: design does not define this state)". The Fail Note says which was not met: "design hover: darker background expected, no change seen", or "design does not define hover; baseline not met: no visible change".
-- **Cursor:** a screenshot does not show it. Read the element's computed `cursor` style with the tool's script run, while hovering it; `pointer` expected.
+- **Cursor:** a screenshot does not show it. Read the element's computed `cursor` style with the tool's script run, while hovering it; `pointer` expected. The Note records the computed value ("cursor: default"). A tool that cannot read it (no script run, such as computer use) → `Blocked`, like other checks the browser cannot see.
 - **Evidence:** a `Pass` needs one screenshot (the after one for a state). A `Fail` on a state carries both screenshots, `;`-joined; quote the value, since an unquoted `;` ends the shell command: `--evidence "evidence/<YYYY-MM-DD>/AC-n-before.png;evidence/<YYYY-MM-DD>/AC-n-after.png"`. A design-match Fail has the page screenshot; the Note names the design's label.
 - **The limit:** you compare by looking, not pixel by pixel. A 1–2 px difference can slip through; anything a person would notice (a colour, a size, a gap, a missing hover) must be reported.
 
@@ -132,7 +132,7 @@ Report in the chat, in this order:
    Environment: <name> (<URL>)
    ```
 
-   A Fail on a `ui` row is a bug like any other; its title says "UI:" after the code (`<screen code> AC-n: UI: no visible change on hover`), and Evidence lists both screenshots.
+   A Fail on a `ui` row is a bug like any other; its title says "UI:" after the code (`<screen code> AC-n: UI: no visible change on hover`), and Evidence lists its screenshots (both, for a state).
 
 3. **Confirm the AC first**: the codes in `unconfirmedFails`, each with expected vs seen. A suggested AC is as likely to be wrong as the app, so these never go in the bug list.
 4. **Blocked**: each code in `blocked`, with what would unblock it.
