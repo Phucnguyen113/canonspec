@@ -27,7 +27,7 @@ Not every item needs a check. A static label or a decoration with nothing the sp
 
 ### 3. Fixture
 
-No fixture → propose one with the AC in step 5: the persona and role, a fixed "today", and named sample data (a product "Blue mug, 120,000 VND, 3 in stock", not "a product"). After the yes, write it with `set_screen_fixture`, passing `expectedUpdatedAt` = the `fixture.updatedAt` you read, or null when there was none. A fixture that exists but lacks data your new AC need → propose the additions the same way.
+No fixture → propose one with the AC in step 5: the persona and role, a fixed "today", and named sample data (a product "Blue mug, 120,000 VND, 3 in stock", not "a product"). It is written in step 6, after the yes. A fixture that exists but lacks data your new AC need → propose the additions the same way.
 
 Accounts are named by role ("a signed-in buyer"). Never put a password, key or token into the fixture, an AC or the CL.
 
@@ -41,7 +41,7 @@ Only where the spec states something to check. Go through the screen by test vie
 - **permissions:** what each actor can and cannot do, when the spec says so;
 - **rules:** boundaries, just before, at and just after the limit, as the server's `draft_acceptance_criteria` prompt does.
 
-Each AC checks one behaviour. The Given uses the fixture's concrete data. Set `targetIds` to the ids of the items and rules the AC checks, and refer to an item in the text by its id (`[@Name](spec:node/<id>)`), never by a guessed name. Check the existing AC first: never draft one that repeats a check already there.
+Each AC checks one behaviour. The Given uses the fixture's concrete data. Set `targetIds` to the ids of the items and rules the AC checks, and `sectionId` to the section of the item or rule it checks (none when that item or rule has no section), and refer to an item in the text by its id (`[@Name](spec:node/<id>)`), never by a guessed name. Check the existing AC first: never draft one that repeats a check already there.
 
 Where the spec leaves something out that a check needs (a limit, a message, who may do it), write no AC for it. It goes on the open questions list. Write the AC in the project's primary language.
 
@@ -59,11 +59,13 @@ Then wait. Write nothing before their yes. A yes with changes → work the chang
 
 ### 6. Write
 
-After the yes, write with `writeAC` (`create_acceptance_criteria`, at most 50 per call; more → several calls). They land `suggested`; a person confirms them in the app. AC can be written on an approved screen too. A call that fails may still have landed: re-read with `list_acceptance_criteria` before calling again (spec-driver "Failures mid-session").
+After the yes, write the fixture first, if you proposed one or added to it: `set_screen_fixture`, passing `expectedUpdatedAt` = the `fixture.updatedAt` you read, or null when there was none. Then the AC, with `writeAC` (`create_acceptance_criteria`, at most 50 per call; more → several calls). They land `suggested`; a person confirms them in the app. AC can be written on an approved screen too. A call that fails may still have landed: re-read with `list_acceptance_criteria` before calling again (spec-driver "Failures mid-session").
 
 ### 7. Export the CL
 
 Always with the script, never by writing the CSV yourself: the script adds the byte-order mark Excel needs for Vietnamese and Japanese, keeps the results already in the file, and versions each row.
+
+`<qaDir>/template.csv` exists → follow "QA's own column template" below before you run `export`.
 
 1. Call `list_acceptance_criteria` again, after the writes, so the export has the new codes.
 2. Save its result object as JSON to a temporary file outside the repository (or pipe it in with `--ac -`).
@@ -76,7 +78,7 @@ Always with the script, never by writing the CSV yourself: the script adds the b
    `--lang` is the project's primary language when it is Vietnamese (`vi`) or Japanese (`ja`); otherwise `en`. It sets the column headers of a new file only.
 4. Delete the temporary file.
 
-It prints one JSON object: `file` (the CL's path, `<qaDir>/<screen code>/checklist.csv`, with `qaDir` from `.canonspec.json`, default `qa`), `counts` (`added`, `kept`, `retest`, `removed`, `manual`) and `warnings`. On re-export it keeps every result whose AC did not change, sets `Retest` on rows whose AC changed (the old result moves into Note), keeps rows whose AC was deleted as `removed`, and keeps rows a person added by hand. Suggested AC are exported too, marked `suggested (unconfirmed)`.
+It prints one JSON object: `file` (the CL's path, `<qaDir>/<screen code>/checklist.csv`, with `qaDir` from `.canonspec.json`, default `qa`), `counts` (`added`, `kept`, `retest`, `removed`, `manual`) and `warnings`. On re-export it keeps every result whose AC did not change, sets `Retest` on rows whose AC changed (the old result moves into Note), keeps rows whose AC was deleted as `removed`, and keeps rows a person added by hand (no AC code, or a code repeated from a row above); `manual` counts those. Suggested AC are exported too, marked `suggested (unconfirmed)`.
 
 On an error the script prints a message and exits with 1. "…is locked; close it in Excel (or wherever it is open) and run again" → tell the person to close the file, and run it again after they say so; do not retry in a loop.
 
@@ -87,9 +89,10 @@ A CL saved by Excel as plain "CSV" on Windows may be in the computer's local cod
 In a few lines:
 
 - where the CL file is, and that it is committed to the repository like any test artifact;
-- the counts: new AC written, rows added, kept, set to `Retest`, `removed`; and any `warnings`;
+- the counts: new AC written, rows added, kept, set to `Retest`, `removed`, and rows a person added by hand (`manual`); and any `warnings`;
 - the open questions about the spec;
-- open the screen's `screenUrl` (spec-driver "Opening a Canonspec page for the developer") and say why: the new AC are suggested until a person confirms them there.
+- open the screen's `screenUrl` (spec-driver "Opening a Canonspec page for the developer") only when you wrote AC or the fixture in this run, and say why: the new AC are suggested until a person confirms them there;
+- the next step, in one line: run the CL in the browser with **canonspec-kit:qa-run**, or test by hand from the file and fill in Result and Note.
 
 ## QA's own column template
 

@@ -372,10 +372,25 @@ test('qa-checklist: read-back before writeAC, script export, editor fallback, op
   assert.ok(existsSync(new URL(file, kitRoot)), 'qa-checklist skill missing');
   const text = read(file);
   assert.match(text, /^---\nname: qa-checklist\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill or bring up Canonspec yourself\. Use when writing, updating or exporting a test checklist \(CL\) or test cases for one or more screens, or when asked what QA should test on a screen/);
-  const readBack = text.search(/read.?back/i);
-  assert.ok(readBack > 0, 'qa-checklist has a read-back');
+  const readBack = text.indexOf('### 5. Read back');
+  assert.ok(readBack > 0, 'qa-checklist has a step-5 read-back heading');
+  assert.doesNotMatch(text.slice(0, readBack), /`writeAC`/, 'writeAC is not called before the read-back');
   const write = text.indexOf('`writeAC`', readBack);
   assert.ok(write > readBack, 'writeAC comes after the read-back');
+  // Step 6: the fixture is written first, then the AC.
+  const step6 = text.slice(text.indexOf('### 6. Write'), text.indexOf('### 7.'));
+  assert.ok(step6.indexOf('`set_screen_fixture`') >= 0 && step6.indexOf('`set_screen_fixture`') < step6.indexOf('`writeAC`'), `step 6 writes the fixture before the AC: ${step6}`);
+  // Step 4: new AC go in the section of what they check.
+  assert.match(text.slice(text.indexOf('### 4.'), readBack), /`sectionId`/);
+  // Step 7: a template sends the agent to the template section before export.
+  const step7 = text.slice(text.indexOf('### 7.'), text.indexOf('### 8.'));
+  assert.match(step7, /template\.csv[^\n]*QA's own column template/);
+  // Hand-off: screenUrl only after a write; the next step is qa-run or testing by hand.
+  const handoff = text.slice(text.indexOf('### 8.'), text.indexOf('## QA\'s own column template'));
+  assert.match(handoff, /screenUrl[^\n]*only when[^\n]*(wrote|written)/);
+  assert.match(handoff, /canonspec-kit:qa-run/);
+  assert.match(handoff, /by hand/);
+  assert.match(text, /rows a person added by hand/);
   for (const phrase of [
     'scripts/checklist.mjs export',
     '`set_screen_fixture`',
@@ -393,6 +408,72 @@ test('qa-checklist: read-back before writeAC, script export, editor fallback, op
   for (const readme of ['canonspec/README.md', '../../README.md', '../../README.vi.md']) {
     assert.match(read(readme), /\| `qa-checklist` \|/, `${readme} lists qa-checklist`);
   }
+});
+
+test('qa-run: environment before the first row, never a pass without the browser', () => {
+  const file = 'skills/qa-run/SKILL.md';
+  assert.ok(existsSync(new URL(file, kitRoot)), 'qa-run skill missing');
+  const text = read(file);
+  assert.match(text, /^---\nname: qa-run\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill or bring up Canonspec yourself\. Use when testing screens in a browser, running or re-running a test checklist \(CL\), or recording test results someone reports/);
+  for (const phrase of [
+    'qa.environments',
+    'set-qa-env',
+    'set-qa-account',
+    'browser-setup.md',
+    'Playwright MCP',
+    'qa-checklist/scripts/checklist.mjs export',
+    'set-result',
+    'summary',
+    'unconfirmedFails',
+    'canonspec-kit:qa-checklist',
+    'canonspec-kit:spec-drift-guard',
+    'systematic-debugging',
+    'passwordEnv',
+    '--env',
+    'agent (<model>)',
+    'evidence/<YYYY-MM-DD>/AC-',
+  ]) {
+    assert.ok(text.includes(phrase), `qa-run is missing "${phrase}"`);
+  }
+  assert.match(text, /production/i);
+  assert.match(text, /never assume.{0,20}localhost/i);
+  assert.match(text, /Blocked/);
+  assert.match(text, /spec-drift-guard/);
+  // The environment is settled before the browser tool is used and before the first row.
+  const env = text.indexOf('qa.environments');
+  assert.ok(env < text.indexOf('Per row'), 'environment comes before the rows');
+  // Production-looking hosts: the brief's list.
+  for (const host of ['localhost', '127.0.0.1', 'dev', 'stg', 'staging', 'test', 'preview', 'qa']) {
+    assert.ok(text.includes(`\`${host}\``), `production check lists ${host}`);
+  }
+  // Never print a password.
+  assert.match(text, /never[^\n]*`echo`/i);
+  // Red flags: a Pass from reading code is called out in one row.
+  assert.match(text, /\| Thought \| Reality \|/);
+  const rows = text.split('\n').filter((l) => l.startsWith('| "'));
+  assert.ok(rows.some((r) => /Pass/.test(r) && /code/i.test(r)), 'a red flag about passing from the code');
+  assert.ok(rows.some((r) => /no browser/i.test(r)), 'a red flag about no browser tool');
+  assert.ok(rows.some((r) => /AC is wrong/i.test(r)), 'a red flag about editing the AC');
+  assert.ok(rows.some((r) => /date/i.test(r) && /Blocked/.test(r)), 'a red flag about faking the date');
+  assert.ok(rows.some((r) => /destructive/i.test(r)), 'a red flag about destructive rows');
+  assert.ok(rows.some((r) => /password/i.test(r) && /\.canonspec\.json/.test(r)), 'a red flag about passwords in the config');
+  for (const readme of ['canonspec/README.md', '../../README.md', '../../README.vi.md']) {
+    assert.match(read(readme), /\| `qa-run` \|/, `${readme} lists qa-run`);
+    assert.match(read(readme), /Playwright MCP/, `${readme} says browser testing needs a browser tool`);
+  }
+});
+
+test('browser-setup.md mentions every harness and pins a version', () => {
+  const file = 'skills/qa-run/browser-setup.md';
+  assert.ok(existsSync(new URL(file, kitRoot)), 'browser-setup.md missing');
+  const text = read(file);
+  for (const phrase of ['claude mcp add', 'codex mcp add', 'opencode.json', 'Chrome DevTools MCP', 'Claude in Chrome']) {
+    assert.ok(text.includes(phrase), `browser-setup.md is missing "${phrase}"`);
+  }
+  const versions = [...text.matchAll(/@playwright\/mcp@(\d+\.\d+\.\d+)/g)].map((m) => m[1]);
+  assert.ok(versions.length >= 3, 'every harness command pins the version');
+  assert.deepEqual([...new Set(versions)], ['0.0.84'], 'one pinned version everywhere');
+  assert.doesNotMatch(text, /@playwright\/mcp(@latest)?["'\s\]]/, 'no unpinned @playwright/mcp');
 });
 
 test('working context and design-gap rule (validated by experiments/design-context)', () => {
@@ -559,7 +640,7 @@ test('canonspec-setup says restart also loads the superpowers extensions', () =>
 // reachable by an explicit request in a repository that has no .canonspec.json yet.
 test('Canonspec workflow skill descriptions are gated on .canonspec.json; setup and server are not', () => {
   const description = (skill) => read(`skills/${skill}/SKILL.md`).match(/^---\nname: [\w-]+\ndescription: (.*)\n/)[1];
-  const gated = ['qa-checklist', 'spec-audit', 'spec-authoring', 'spec-design', 'spec-drift-guard', 'spec-driver', 'spec-grounding'];
+  const gated = ['qa-checklist', 'qa-run', 'spec-audit', 'spec-authoring', 'spec-design', 'spec-drift-guard', 'spec-driver', 'spec-grounding'];
   for (const skill of gated) {
     const d = description(skill);
     assert.ok(d.startsWith('Only in a repository whose root has a .canonspec.json file'), `${skill} opens with the gate: ${d}`);
