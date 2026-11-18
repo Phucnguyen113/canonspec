@@ -23,7 +23,7 @@ On a developer's own machine (local mode) the file reads:
 
 An optional `designDir` (a path relative to the repository root) is where spec-design keeps the screens' HTML designs; without it, `design/screens`.
 
-Optional `qaDir` (a path relative to the repository root): where qa-checklist keeps the CL files (`<qaDir>/<screen code>/checklist.csv`); without it, `qa`. Optional `qa`: `environments` and `accounts` for qa-run, where an account holds `passwordEnv`, the name of an environment variable, never the password itself. `config.mjs set-qa-env` and `set-qa-account` write it.
+Optional `qaDir` (a path relative to the repository root): where qa-checklist keeps the CL files (`<qaDir>/<screen code>/checklist.csv`); without it, `qa`. Optional `qa`: `environments` and `accounts` for qa-run, where an account holds the login and, optionally, `passwordEnv`, the name of an environment variable, never the password itself. `config.mjs set-qa-env` and `set-qa-account` write it.
 
 No `.canonspec.json` → no automatic spec steps: no grounding, drift gate or audit; work exactly as plain superpowers. If the user asks directly to use the spec tools anyway (and `spec-tool` is connected), do what they ask under the write rules below.
 
@@ -64,10 +64,10 @@ Read the server's tool list once. A missing tool disables only the operation tha
 | `readOverview` | `get_project_overview` | What the product is for, its actors and its flows. Read before writing a project's spec. |
 | `writeOverview` | `update_project_overview`, `upsert_actor` | The overview text and the actors (the product's user types, not project members). Fill every configured language. |
 | `writeFlow` | `create_flow`, `update_flow`, `set_flow_steps` | Flows and their ordered steps. Never call `submit_flow_for_review`. |
-| `writeAC` | `create_acceptance_criteria`, `update_acceptance_criterion`, `set_screen_fixture` | Acceptance criteria for a screen's rules and items, and the screen's test fixture. They land suggested; a person confirms them. |
+| `writeAC` | `create_acceptance_criteria`, `update_acceptance_criterion`, `set_screen_fixture` | Acceptance criteria for a screen's rules and items, and the screen's test fixture. They land suggested; a person confirms them. Writable at any screen status, `approved` included: the review lock covers spec items, not AC or the fixture. |
 | `readFlows` | `get_flow`, `list_flows` | The flows a screen belongs to: `flows[].flowId` on `get_screen_spec`, then `get_flow({ flowId })` for the steps around it. `list_flows({ projectId })` lists a project's flows. |
 | `readSharedSpec` | `list_shared_specs`, `get_shared_spec` | `get_shared_spec({ sharedSpecId })` for an item's `sharedSpecId`; `list_shared_specs({ projectId })` lists a project's shared specs. Read-only here; shared specs are never edited (write rules). |
-| `screenState` | `get_screen_spec` (`screen.status`) | `draft` = writable. `review` or `approved` = comment-only, except an `approved` screen spec-drift-guard reopens, which needs both `maintainer` and `editor` in `myRoles` and the project's `allowAgentReopen` true. |
+| `screenState` | `get_screen_spec` (`screen.status`) | `draft` = writable. `review` or `approved` = comment-only for spec items, except an `approved` screen spec-drift-guard reopens, which needs both `maintainer` and `editor` in `myRoles` and the project's `allowAgentReopen` true. AC and the screen's fixture (`writeAC`) can be written at any status. |
 | `writeSpecItem` | `create_section`, `create_spec_item`, `update_spec_item`, `create_screen` | Rules below. Chain `expectedFingerprint` → `newFingerprint`. |
 | `noteDrift` | `add_node_comment` | Body starts with `[spec-drift]`. Comments attach to an item, not a screen: pick the item the drift is about. No such item (e.g. a new rule on a locked screen) → comment on the closest related item and state the new behavior in the comment. The screen has no item at all → no comment is possible: tell the developer what drifted and record it as a risk in the plan or handoff. |
 | `listDriftNotes` | `list_node_comments` | Keep comments that are unresolved (`resolvedAt` null) and whose body starts with `[spec-drift]`. |

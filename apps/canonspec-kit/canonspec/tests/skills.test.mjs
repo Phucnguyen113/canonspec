@@ -406,6 +406,8 @@ test('qa-checklist: read-back before writeAC, script export, editor fallback, op
   }
   assert.match(text, /open (spec )?questions/i);
   assert.match(text, /\| Thought \| Reality \|/);
+  assert.match(text, /always keeps the `ac`, `acStatus`, `result`, `environment` and `acVersion` columns/);
+  assert.match(text, /refuses a map that is not valid JSON/);
   for (const readme of ['canonspec/README.md', '../../README.md', '../../README.vi.md']) {
     assert.match(read(readme), /\| `qa-checklist` \|/, `${readme} lists qa-checklist`);
   }
@@ -448,7 +450,7 @@ test('qa-run: environment before the first row, never a pass without the browser
     assert.ok(text.includes(`\`${host}\``), `production check lists ${host}`);
   }
   // Production check works on whole hostname labels (split on . and -), never the TLD, plus the env name.
-  const prod = text.slice(text.indexOf('**Production check**'), text.indexOf('**Destructive rows.**'));
+  const prod = text.slice(text.indexOf('**Production check**'), text.indexOf('**Not answering.**'));
   assert.match(prod, /`\[::1\]`/);
   assert.match(prod, /hostname labels?/i);
   assert.match(prod, /split (the host )?on `\.` and `-`/);
@@ -480,6 +482,45 @@ test('qa-run: environment before the first row, never a pass without the browser
   }
 });
 
+test('qa-run: final review fixes (order, environment scope, unknown results, reachability, accounts)', () => {
+  const text = read('skills/qa-run/SKILL.md');
+  // The browser tool is checked first, before the CL, the environment and the account questions.
+  const heads = ['### 1. Browser tool', '### 2. The CL', '### 3. Re-export', '### 4. Test environment', '### 5. Accounts', '### 6. Scope', '### 7. Destructive rows'].map((h) => text.indexOf(h));
+  assert.ok(heads.every((i) => i > 0), `headings: ${heads}`);
+  assert.deepEqual([...heads].sort((a, b) => a - b), heads, 'steps in order');
+  const browser = text.slice(heads[0], heads[1]);
+  assert.match(browser, /before (you ask )?anything else/i);
+  // Close the CL in a spreadsheet app before the run (macOS rename + a later Excel save).
+  assert.match(text.slice(heads[1], heads[2]), /close the CL in Excel or any other spreadsheet app/);
+  assert.match(text.slice(heads[1], heads[2]), /macOS/);
+  // Reachability: a time limit, and 000 or a curl error means not answering.
+  assert.match(text, /curl -s -o \/dev\/null -w "%\{http_code\}" --max-time 10 <url>/);
+  assert.match(text, /`000`[^\n]*curl error[^\n]*does not/);
+  // Accounts: the login alone by default; a variable name only when the tool can type from one.
+  const accounts = text.slice(heads[4], heads[5]);
+  assert.match(accounts, /set-qa-account --persona <role> --user <login>`/);
+  assert.match(accounts, /none of the tools in `browser-setup\.md` can today[^\n]*only then ask which variable/);
+  assert.match(accounts, /type the password[^\n]*press Sign in themselves/);
+  // Scope: another environment's Pass is not yet run here.
+  assert.match(text.slice(heads[5], heads[6]), /`Environment` differs from the one chosen/);
+  // Team server: set-qa-* change the committed file.
+  assert.match(text, /team server `\.canonspec\.json` is committed, so `set-qa-env` and `set-qa-account` change it/);
+  // Results in any case; unknown values asked about before the report; removed Fails in one line.
+  assert.match(text, /matched trimmed and in any case/);
+  assert.match(text, /`unknownResults`[^\n]*ask the person what each value means/);
+  assert.match(text, /`removedFails` not empty → one line: "<n> Fails on removed AC \(see the CL file\)"/);
+  // The report puts the environment next to codes from an earlier run.
+  assert.match(text, /earlier run, with their `Date` and `Environment` next to each code/);
+});
+
+test('spec-driver: AC and the fixture are writable at any screen status', () => {
+  const driver = read('skills/spec-driver/SKILL.md');
+  const row = (op) => driver.split('\n').find((l) => l.startsWith(`| \`${op}\` |`));
+  assert.match(row('screenState'), /comment-only for spec items/);
+  assert.match(row('screenState'), /AC and the screen's fixture \(`writeAC`\) can be written at any status/);
+  assert.match(row('writeAC'), /any screen status, `approved` included/);
+});
+
 test('browser-setup.md mentions every harness and pins a version', () => {
   const file = 'skills/qa-run/browser-setup.md';
   assert.ok(existsSync(new URL(file, kitRoot)), 'browser-setup.md missing');
@@ -491,6 +532,7 @@ test('browser-setup.md mentions every harness and pins a version', () => {
   assert.ok(versions.length >= 3, 'every harness command pins the version');
   assert.deepEqual([...new Set(versions)], ['0.0.84'], 'one pinned version everywhere');
   assert.doesNotMatch(text, /@playwright\/mcp(@latest)?["'\s\]]/, 'no unpinned @playwright/mcp');
+  assert.doesNotMatch(text, /`\/mcp`/, 'a restart, not /mcp, loads a new MCP server');
 });
 
 test('working context and design-gap rule (validated by experiments/design-context)', () => {

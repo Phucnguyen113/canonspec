@@ -75,14 +75,14 @@ Always with the script, never by writing the CSV yourself: the script adds the b
    node <this skill's directory>/scripts/checklist.mjs export --screen <screen code> --ac <file> --lang <en|vi|ja>
    ```
 
-   `--lang` is the project's primary language when it is Vietnamese (`vi`) or Japanese (`ja`); otherwise `en`. It sets the column headers of a new file only.
+   `--lang` is the project's primary language when it is Vietnamese (`vi`) or Japanese (`ja`); otherwise `en`. It sets the column headers of a new file, and of any column the script adds to an existing one.
 4. Delete the temporary file.
 
 It prints one JSON object: `file` (the CL's path, `<qaDir>/<screen code>/checklist.csv`, with `qaDir` from `.canonspec.json`, default `qa`), `counts` (`added`, `kept`, `retest`, `removed`, `manual`) and `warnings`. On re-export it keeps every result whose AC did not change, sets `Retest` on rows whose AC changed (the old result moves into Note), keeps rows whose AC was deleted as `removed`, and keeps rows a person added by hand (no AC code, or a code repeated from a row above); `manual` counts those. Suggested AC are exported too, marked `suggested (unconfirmed)`.
 
 On an error the script prints a message and exits with 1. "…is locked; close it in Excel (or wherever it is open) and run again" → tell the person to close the file, and run it again after they say so; do not retry in a loop.
 
-A CL saved by Excel as plain "CSV" on Windows may be in the computer's local code page instead of UTF-8, which garbles Vietnamese and Japanese text. Tell people to save it as "CSV UTF-8".
+A CL that uses `;` between columns (Excel does in many countries) is written back with `;`. A CL saved by Excel as plain "CSV" on Windows may be in the computer's local code page instead of UTF-8, which garbles Vietnamese and Japanese text. Tell people to save it as "CSV UTF-8".
 
 ### 8. Hand-off
 
@@ -102,7 +102,7 @@ If `<qaDir>/template.csv` exists, its header row sets the CL's columns and their
 node <this skill's directory>/scripts/checklist.mjs template-columns
 ```
 
-It prints `template` (the template's headers), `fields` (the fields the script fills) and `map` (the saved mapping, or null). `map` is null → match each template column to a field by meaning ("Expected result" → `then`, "Tester" → `testedBy`) and show the whole mapping in one message. Columns that match no field are left for people to fill. After their yes, write `<qaDir>/template-map.json` as one JSON object, template header → field name, for the matched columns only. The script always keeps the `ac` and `acVersion` columns, adding them at the end if the template lacks them, because re-export depends on them.
+It prints `template` (the template's headers), `fields` (the fields the script fills) and `map` (the saved mapping, or null). `map` is null → match each template column to a field by meaning ("Expected result" → `then`, "Tester" → `testedBy`) and show the whole mapping in one message. Columns that match no field are left for people to fill. After their yes, write `<qaDir>/template-map.json` as one JSON object, template header → field name (one of `fields`), for the matched columns only. The script refuses a map that is not valid JSON or names a field that does not exist, and says which file: fix the map and run again. The script always keeps the `ac`, `acStatus`, `result`, `environment` and `acVersion` columns, adding any the template lacks at the end: re-export needs the AC code and version, and recording and summing up results needs the other three.
 
 ## Without the editor role
 

@@ -16,7 +16,9 @@ All file changes go through two scripts, run from the repository root:
 - the CL: `node <this skill's directory>/../qa-checklist/scripts/checklist.mjs` (`export`, `set-result`, `summary`);
 - `.canonspec.json`: `node <this skill's directory>/../canonspec-setup/scripts/config.mjs` (`set-qa-env`, `set-qa-account`).
 
-Never edit the CL or `.canonspec.json` by hand. On an error a script prints a message and exits with 1: show it and fix the input; a "locked" CL → ask the person to close it (Excel), then run again.
+Never edit the CL or `.canonspec.json` by hand. On an error a script prints a message and exits with 1: show it and fix the input; a "locked" CL → ask the person to close it (Excel), then run again. On a team server `.canonspec.json` is committed, so `set-qa-env` and `set-qa-account` change it for the whole team; say so when you offer to save.
+
+Result values are matched trimmed and in any case (`pass` is `Pass`).
 
 The person only tells you results ("AC-3 fail, the button is greyed out") → skip to "Results the person reports".
 
@@ -24,11 +26,21 @@ The person only tells you results ("AC-3 fail, the button is greyed out") → sk
 
 In this order. Each step that asks something waits for the answer.
 
-### 1. The CL
+### 1. Browser tool
+
+Check this first, before any other question. You need a tool that opens pages, clicks, types and takes screenshots: Playwright MCP, Chrome DevTools MCP, Claude in Chrome, computer use, or a browser built into the harness. Look at your tool list and use whichever is there.
+
+None → say so plainly, before you ask anything else: testing in the browser needs one browser tool, set up once. Recommend Playwright MCP: it runs with Node, which Canonspec already needs, and opens its own browser with its own profile, so it does not touch the person's Chrome. Offer to add it to this harness with the command in `browser-setup.md` (in this skill's directory); run it only after a yes, then tell them to restart the harness and ask again ("continue the test run") in the new session. They prefer another tool → give its line from `browser-setup.md` and let them set it up.
+
+Without a browser tool, stop. Never review the code instead, and never write a result.
+
+### 2. The CL
 
 Resolve the screen (spec-grounding step 2) and `readScreenSpec`. Keep its code, `list_acceptance_criteria`'s AC list and fixture, and the project's `primaryLanguage`. No CL at `<qaDir>/<screen code>/checklist.csv` (`qaDir` from `.canonspec.json`, default `qa`) → run **canonspec-kit:qa-checklist** first. The person does not want new AC written now → its step 7 only (export what exists).
 
-### 2. Re-export
+Ask the person to close the CL in Excel or any other spreadsheet app before the run, and to keep it closed until the report. On macOS the script can replace the file while Excel has it open, and a later save in Excel then overwrites the results.
+
+### 3. Re-export
 
 Export the CL again so it matches the current AC, exactly as qa-checklist step 7 does (the `list_acceptance_criteria` result saved to a temporary file outside the repository, deleted after):
 
@@ -38,7 +50,7 @@ node <this skill's directory>/../qa-checklist/scripts/checklist.mjs export --scr
 
 Skip this when qa-checklist exported it just now. Results whose AC did not change are kept; changed AC come back as `Retest`. Canonspec not reachable (spec-driver's connection check) → run on the CL as it is, and say it was not refreshed against the spec.
 
-### 3. Test environment
+### 4. Test environment
 
 Always settled before any browser step. Environments live in `.canonspec.json` as `qa.environments`, a name → base URL map (`local`, `dev`, `staging`…).
 
@@ -53,30 +65,24 @@ Name the environment and its URL in the chat ("Testing on `staging`, https://stg
 
 **Production check**, before any browser step. A URL counts as not production only when its host is `localhost`, `127.0.0.1` or `[::1]`, or when one of its hostname labels is exactly `dev`, `stg`, `staging`, `test`, `preview` or `qa`. To get the labels, split the host on `.` and `-` and drop the last label (the TLD): `shop-stg.example.com` gives `shop`, `stg`, `example`, so it is not production; `latest.shop.com`, `contest.io`, `devices.example.com` and `myapp.dev` have no such label. Anything else may be production → say so and ask whether to test there. Ask too when the environment's saved name is `prod`, `production` or `live`, whatever the URL. No yes → stop.
 
-**Destructive rows.** Any row you are about to run (step 6's scope) that deletes, pays, places an order, sends an email or message to someone, or changes account settings or another user's data → ask once whether this environment is safe for that, naming the rows. No → those rows are `Blocked` with Note "environment not safe for destructive steps"; run the others.
+**Not answering.** Check the URL once: `curl -s -o /dev/null -w "%{http_code}" --max-time 10 <url>`. Any status code from 100 up means it answers; `000`, a timeout or any other curl error means it does not. `local` not answering → say so and offer to start the dev server with the repository's script, in the background (your harness's background run, so it does not block you), only after a yes; then wait until the URL answers. Any other environment not answering → say so and stop: the person fixes it.
 
-**Not answering.** Check the URL once (`curl -s -o /dev/null -w "%{http_code}" <url>`; any status code means it answers). `local` not answering → say so and offer to start the dev server with the repository's script, in the background (your harness's background run, so it does not block you), only after a yes; then wait until the URL answers. Any other environment not answering → say so and stop: the person fixes it.
+### 5. Accounts
 
-### 4. Accounts
+The personas come from the fixture ("Mai, signed-in customer"); a persona is keyed by its role in lower case (`customer`). For each persona that signs in, in the rows in scope, `qa.accounts` in `.canonspec.json` may hold `{ "user": "<login>" }`, and sometimes `"passwordEnv": "<NAME>"`, the name of an environment variable that holds the password. Not saved → ask for the login, and offer to save it: after a yes, run `config.mjs set-qa-account --persona <role> --user <login>`.
 
-The personas come from the fixture ("Mai, signed-in customer"); a persona is keyed by its role in lower case (`customer`). For each persona that signs in, in the rows in scope, `qa.accounts` in `.canonspec.json` may hold `{ "user": "<login>", "passwordEnv": "<NAME>" }`: the login, and the name of the environment variable where the person keeps that password. Not saved → ask for the login, and offer to save it: after a yes, run `config.mjs set-qa-account --persona <role> --user <login> --password-env <NAME>`, with the variable name they use (offer `QA_<ROLE>_PASSWORD`). Setting the variable is up to them, in the shell that starts the harness; this run does not need it.
+A password never passes through you. You never read its value: never `echo`, `printenv`, `env`, `cat`, or any command whose output would show it; never in the chat, the CL, a Note, the bug list or any file. At the sign-in form, fill the login yourself; for the password:
 
-A password never passes through you. You never read its value: never `echo`, `printenv`, `env`, `cat`, or any command whose output would show it; never in the chat, the CL, a Note, the bug list or any file. To check the variable is set, only `[ -n "${NAME:-}" ] && echo set || echo unset`. At the sign-in form, fill the login yourself; for the password:
-
-- the browser tool can type an environment variable by its name without the value reaching you → give it `passwordEnv`;
-- otherwise (Playwright MCP and the other tools in `browser-setup.md` cannot) → ask the person to type the password into the open browser window and say when it is done. The browser's profile usually keeps them signed in for later runs.
-
-### 5. Browser tool
-
-You need a tool that opens pages, clicks, types and takes screenshots: Playwright MCP, Chrome DevTools MCP, Claude in Chrome, computer use, or a browser built into the harness. Look at your tool list and use whichever is there.
-
-None → say so plainly: testing in the browser needs one browser tool, set up once. Recommend Playwright MCP: it runs with Node, which Canonspec already needs, and opens its own browser with its own profile, so it does not touch the person's Chrome. Offer to add it to this harness with the command in `browser-setup.md` (in this skill's directory); run it only after a yes, then tell them to restart the harness and ask again ("continue the test run") in the new session. They prefer another tool → give its line from `browser-setup.md` and let them set it up.
-
-Without a browser tool, stop. Never review the code instead, and never write a result.
+- your browser tool can type an environment variable by its name without the value reaching you (none of the tools in `browser-setup.md` can today) → only then ask which variable holds it (offer `QA_<ROLE>_PASSWORD`), save it with `--password-env <NAME>` on `set-qa-account` after a yes, and give the tool `passwordEnv`. To check the variable is set, only `[ -n "${NAME:-}" ] && echo set || echo unset`. Setting it is up to the person, in the shell that starts the harness;
+- otherwise → do not ask for a variable. Ask the person to type the password into the open browser window and press Sign in themselves, and to say when it is done. The browser's profile usually keeps them signed in for later runs.
 
 ### 6. Scope
 
-Default: the rows whose Result is not `Pass`. The person can name rows, a section, or "all". Leave out rows with AC status `removed` (the AC no longer exists) and rows with no AC code (added by hand; tell the person to fill those in). Rows with AC status `suggested (unconfirmed)` are run like the others. Show the scope (how many rows, and their codes) and start; no extra confirmation unless step 3 asked one.
+The rows not yet run on this environment: those whose Result is not `Pass`, and those whose `Environment` differs from the one chosen in step 4 (a `Pass` on `staging` is not yet run on `dev`). The person can name rows, a section, or "all". Leave out rows with AC status `removed` (the AC no longer exists) and rows with no AC code (added by hand; tell the person to fill those in). Rows with AC status `suggested (unconfirmed)` are run like the others. Show the scope (how many rows, and their codes) and start; no extra confirmation unless step 4 or 7 asked one.
+
+### 7. Destructive rows
+
+Any row in the scope that deletes, pays, places an order, sends an email or message to someone, or changes account settings or another user's data → ask once whether this environment is safe for that, naming the rows. No → those rows are `Blocked` with Note "environment not safe for destructive steps"; run the others.
 
 ## Per row
 
@@ -100,9 +106,11 @@ Default: the rows whose Result is not `Pass`. The person can name rows, a sectio
 
 ## After the run
 
-Run `node <this skill's directory>/../qa-checklist/scripts/checklist.mjs summary --screen <screen code>`. It prints `total`, `byResult` (count per result), `fails` (Fails on confirmed AC), `unconfirmedFails` (Fails on suggested AC), `blocked` and `file`. Report in the chat, in this order:
+Run `node <this skill's directory>/../qa-checklist/scripts/checklist.mjs summary --screen <screen code>`. It prints `total`, `byResult` (count per result), `fails` (Fails on confirmed AC), `unconfirmedFails` (Fails on suggested AC), `removedFails` (Fails on rows whose AC was removed), `blocked`, `unknownResults` and `file`. `unknownResults` lists results that are none of `Not run`, `Pass`, `Fail`, `Blocked`, `Retest` (someone typed `OK` or `NG`): before you report, ask the person what each value means, and count those rows as they say.
 
-1. The environment, and the count per result. Rows you did not run this time keep their earlier result: say which codes below come from an earlier run (their `Date`).
+Report in the chat, in this order:
+
+1. The environment, and the count per result. Rows you did not run this time keep their earlier result: say which codes below come from an earlier run, with their `Date` and `Environment` next to each code.
 2. **Bugs**: one per code in `fails`, and only those, ready to paste into a tracker:
 
    ```
@@ -118,7 +126,8 @@ Run `node <this skill's directory>/../qa-checklist/scripts/checklist.mjs summary
 
 3. **Confirm the AC first**: the codes in `unconfirmedFails`, each with expected vs seen. A suggested AC is as likely to be wrong as the app, so these never go in the bug list.
 4. **Blocked**: each code in `blocked`, with what would unblock it.
-5. The CL's path, and the evidence folder's size if it is past a few MB. The CL and evidence are committed like any test artifact.
+5. `removedFails` not empty → one line: "<n> Fails on removed AC (see the CL file)".
+6. The CL's path, and the evidence folder's size if it is past a few MB. The CL and evidence are committed like any test artifact.
 
 **Then, for the Fails:**
 
@@ -144,7 +153,7 @@ They tested by hand and tell you results → write those rows only, one `set-res
 | "Staging URL looks fine, skip asking about destructive rows" | Ask before any row that deletes, pays, sends or changes real data. |
 | "The URL isn't localhost but it's probably fine" | Unless the host is `localhost`, `127.0.0.1` or `[::1]`, or a hostname label (split on `.` and `-`, TLD dropped) is exactly `dev`, `stg`, `staging`, `test`, `preview` or `qa`, it may be production. An environment named `prod`, `production` or `live` too. Ask first. |
 | "It's a team server, I'll just try localhost" | Never assume `localhost` on a team server. Ask for the dev or staging URL. |
-| "I'll put the password in .canonspec.json to save time" | Only the env var name (`passwordEnv`) is saved. The person types the password in the browser. |
+| "I'll put the password in .canonspec.json to save time" | Never. Only the login is saved, and the env var name (`passwordEnv`) when the browser tool can type from it. Otherwise the person types the password in the browser. |
 | "I'll print the variable to check the password is right" | Never read its value. Only check that it is set. |
 | "I'll write all the results at the end" | `set-result` after every row, so a stopped run keeps its results. |
 | "This Fail is on a suggested AC, it goes in the bug list" | Suggested AC Fails go under "confirm the AC first". |

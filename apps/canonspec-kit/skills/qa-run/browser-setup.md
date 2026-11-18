@@ -38,7 +38,7 @@ An OpenCode without `opencode mcp add` (check with `opencode mcp --help`) → ad
 }
 ```
 
-**Then:** tell the person to restart the harness (in Claude Code, a restart or `/mcp`), and to ask again in the new session ("continue the test run"). The first start downloads the package, which takes a moment. It reports that a browser is missing → follow the command its message gives, after a yes.
+**Then:** tell the person to restart the harness, and to ask again in the new session ("continue the test run"). The first start downloads the package, which takes a moment. It reports that a browser is missing → follow the command its message gives, after a yes.
 
 ## Other browser tools
 
