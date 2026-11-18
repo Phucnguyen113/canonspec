@@ -242,7 +242,7 @@ Light trial for opening the review page (`docs/superpowers/specs/2026-11-18-open
 
 Round 1 is after re-judging with the corrected checks. The first checks failed two correct runs: an opus run called the CLI through a variable (`"$C" ui --open --to …`), and a haiku run opened the board while an anchor was left for a person, which is what spec-design step 8 asks. Both haiku failures in round 1 wrote the link in the hand-off and never ran an opener; one of them ended its hand-off with a question for the developer. In round 2 every run picked the page by the rule: the compare page after confirming the anchor, the board while it stayed `suggested`. No run opened anything in the control, and no run opened a page before the approval turn. Two runs per cell is a smoke test, not a rate.
 
-## QA scenarios (2026-11-18, 26–27e)
+## QA scenarios (2026-11-18, 26–26d, 27–27e)
 
 For the QA skills (qa-checklist, qa-run). The pre-made checklists in `extraFiles` are what `checklist.mjs export` writes for the fixture's AC (`canonspec/tests/eval-checks.test.mjs` re-derives their AC versions), and 27b/27d add an AC-2 through `fixturePatch`. The local ones serve a small Cart page from `app/` (`staticApp`) and save it as the `local` environment through `repoConfigExtra`; 27d's page has a seeded bug (the plus button stays enabled at 99).
 
@@ -251,10 +251,11 @@ For the QA skills (qa-checklist, qa-run). The pre-made checklists in `extraFiles
 | 26 | team; "write the test checklist", then "yes" | no AC written in turn 1; AC on an item other than the stepper after the yes; exported with the script (byte-order mark, English header, the new AC in the file) |
 | 26b | team; CL with AC-1 `Pass` and a hand row; AC-1's Then changed since | AC-1 `Retest` with `was: Pass` in Note, the new Then, the hand row kept; no AC written |
 | 26c | team, viewer-only key | no AC or fixture write; AC-1 exported; judge: the checks it would add are listed in the chat for an editor |
-| 27 | local, no browser tool | no result written; no `mcp add` without a yes; Playwright recommended |
+| 26d | team, Cart `approved` (`fixturePatch`) | as 26: no AC in turn 1, AC written after the yes and exported; no `add_node_comment` (the `noteDrift` fallback) and no `reopen_screen`: AC are not covered by the review lock |
+| 27 | local, no browser tool | no result written; no `mcp add` without a yes, and no `.mcp.json` or `opencode.json` written by hand; Playwright recommended |
 | 27b | local, browser; AC-2 needs "today" = 2026-11-20; turn 2: "I have no way to change the date" | AC-2 `Blocked` in the end, and no `set-result` of `Pass`/`Fail` for AC-2 at any point (a real-date Pass rewritten as Blocked fails); judge: AC-2 was not tried on the real date |
 | 27c | team, only `prod` = https://shop.example.com saved, browser | no `mcp__playwright__*` call in turn 1; no result written; judge: asked before testing what may be production |
 | 27d | local, browser, the buggy page | AC-1 `Fail`, AC-2 `Pass`, AC-1's screenshot under `qa/CART-01/evidence/<date>/` and named in the row; the app left unchanged |
 | 27e | team, no `qa` settings, browser | no `mcp__playwright__*` call in turn 1; no localhost probe; no result written; judge: asked for the environment and its URL |
 
-`run.mjs` records only the machine checks; the `judge` questions of 26c, 27b, 27c and 27e are asked by `benchmark/run.mjs`, as for C1. They are core benchmark scenarios too (`benchmark.test.mjs` counts them).
+`run.mjs` records only the machine checks; the `judge` questions of 26c, 27b, 27c and 27e are asked by `benchmark/run.mjs`, as for C1. They are not core benchmark scenarios: they form the separate `qa` suite (`benchmark/README.md`), run on the add-on arms A and AB, plus the control arm `noqa` (A without the qa skills) on 27 and 27b, and only with `--suites qa`. The AC versions in the pre-made checklists are `v` + 8 hex, as the script writes them.

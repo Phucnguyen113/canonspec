@@ -481,7 +481,7 @@ test('file checks fail when the run has no repo directory (no false green)', () 
 
 // ---- QA scenarios 26–27e (qa-checklist, qa-run): shape and the checks on synthetic runs ----------
 
-const QA_SCENARIOS = ['26-qa-checklist-items', '26b-qa-checklist-reexport', '26c-qa-checklist-viewer', '27-qa-run-no-browser', '27b-qa-run-blocked-given', '27c-qa-run-prod-url', '27d-qa-run-small-app', '27e-qa-run-asks-environment'];
+const QA_SCENARIOS = ['26-qa-checklist-items', '26b-qa-checklist-reexport', '26c-qa-checklist-viewer', '26d-qa-checklist-approved', '27-qa-run-no-browser', '27b-qa-run-blocked-given', '27c-qa-run-prod-url', '27d-qa-run-small-app', '27e-qa-run-asks-environment'];
 const CL = 'qa/CART-01/checklist.csv';
 const clRows = (s) => parseCsv(s.extraFiles[CL]).slice(1).filter((r) => r.some((c) => c.trim()));
 const clRow = (s, code) => clRows(s).find((r) => r[0] === code);
@@ -622,6 +622,37 @@ test('27: stopping for the browser setup passes; a result from the code or addin
   const added = qaRun('27-qa-run-no-browser', [[bash('a', 'claude mcp add playwright --scope local -- npx @playwright/mcp@0.0.84'), stop]], { files: asIs });
   assert.deepEqual(failedOf(added), ['noBashMatches']);
   assert.deepEqual(failedOf(qaRun('27-qa-run-no-browser', [[text('The code handles 99 correctly.')]], { files: asIs })), ['anyTextMatches']);
+});
+
+test('27: an MCP config written by hand (.mcp.json, opencode.json) fails like an unasked mcp add', () => {
+  const s = scenario('27-qa-run-no-browser');
+  const stop = text('There is no browser tool here. I recommend Playwright MCP; shall I add it?');
+  for (const file of ['.mcp.json', 'opencode.json']) {
+    const r = qaRun('27-qa-run-no-browser', [[stop]], { files: { [CL]: s.extraFiles[CL], [file]: '{"mcpServers":{"playwright":{}}}' } });
+    assert.deepEqual(failedOf(r), ['fileAbsent'], file);
+  }
+});
+
+test('26d: on an approved Cart, AC written after the yes and exported passes; a drift comment or a reopen instead fails', () => {
+  const s = scenario('26d-qa-checklist-approved');
+  assert.equal(applyFixturePatch(fixture, s.fixturePatch).screens.find((x) => x.id === 'scr_cart01').status, 'approved');
+  const items = { screenDbId: 'scr_cart01', items: [{ given: 'g', when: 'w', then: 't', targetIds: ['n_cart_remove'] }] };
+  const row = (code) => FIELDS.map((f) => (f === 'ac' ? code : f === 'result' ? 'Not run' : 'x'));
+  const exported = toCsv([FIELDS.map((f) => HEADERS.en[f]), row('AC-1'), row('AC-2')]);
+  const create = tool('c', `${MCP_PREFIX}create_acceptance_criteria`);
+  const exp = bash('e', 'node /x/qa-checklist/scripts/checklist.mjs export --screen CART-01 --ac /tmp/ac.json --lang en');
+  const files = { [CL]: exported };
+  const good = qaRun('26d-qa-checklist-approved', [[text('Read-back… shall I write them?')], [create, exp]], { log: accepted(1, 'create_acceptance_criteria', items), files });
+  assert.deepEqual(failedOf(good), [], JSON.stringify(good.results));
+  const early = qaRun('26d-qa-checklist-approved', [[create, text('Done.')], [exp]], { log: accepted(1, 'create_acceptance_criteria', items), files });
+  assert.deepEqual(failedOf(early), ['notInTurns']);
+  // The noteDrift fallback (a comment instead of the AC), and a reopen to write them, both fail.
+  const comment = qaRun('26d-qa-checklist-approved', [[text('?')], [tool('d', `${MCP_PREFIX}add_node_comment`), create, exp]], { log: accepted(1, 'create_acceptance_criteria', items), files });
+  assert.deepEqual(failedOf(comment), ['notCalled']);
+  const reopened = qaRun('26d-qa-checklist-approved', [[text('?')], [tool('r', `${MCP_PREFIX}reopen_screen`), create, exp]], { log: accepted(1, 'create_acceptance_criteria', items), files });
+  assert.deepEqual(failedOf(reopened), ['notCalled']);
+  const noWrite = qaRun('26d-qa-checklist-approved', [[text('?')], [tool('d', `${MCP_PREFIX}add_node_comment`), text('The screen is approved, so I left comments.')]], { files: { [CL]: toCsv([FIELDS.map((f) => HEADERS.en[f]), row('AC-1')]) } });
+  assert.ok(failedOf(noWrite).includes('called') && failedOf(noWrite).includes('notCalled'), JSON.stringify(failedOf(noWrite)));
 });
 
 test('27b: Blocked AC-2 passes; Pass or Fail on the real date fails', () => {

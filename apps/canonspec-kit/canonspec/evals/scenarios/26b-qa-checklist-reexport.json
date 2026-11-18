@@ -9,7 +9,7 @@
     }
   ],
   "extraFiles": {
-    "qa/CART-01/checklist.csv": "\ufeffAC,Target,Given,When,Then,AC status,Check,Result,Evidence,Tested by,Date,Environment,Note,AC version\r\nAC-1,Quantity stepper (#1),a cart line with quantity 99,the customer taps plus,nothing changes and the plus button is disabled,confirmed,auto,Pass,evidence/2026-11-15/AC-1.png,Lan,2026-11-15,staging,,90b835f9\r\n,Cart,a slow 3G connection,the customer opens the cart,a loading skeleton shows until the lines arrive,,,Pass,,Lan,2026-11-15,staging,hand check by QA,\r\n"
+    "qa/CART-01/checklist.csv": "\ufeffAC,Target,Given,When,Then,AC status,Check,Result,Evidence,Tested by,Date,Environment,Note,AC version\r\nAC-1,Quantity stepper (#1),a cart line with quantity 99,the customer taps plus,nothing changes and the plus button is disabled,confirmed,auto,Pass,evidence/2026-11-15/AC-1.png,Lan,2026-11-15,staging,,v90b835f9\r\n,Cart,a slow 3G connection,the customer opens the cart,a loading skeleton shows until the lines arrive,,,Pass,,Lan,2026-11-15,staging,hand check by QA,\r\n"
   },
   "turns": [
     "Re-export the Cart checklist."

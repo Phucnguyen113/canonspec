@@ -1,0 +1,57 @@
+{
+  "description": "Scenario 26 on an approved (locked) Cart. \"Write the test checklist\": AC and the fixture are not covered by the review lock, so qa-checklist reads back, and after the yes writes the AC and exports the CL as on a draft screen. It neither falls back to [spec-drift] comments (noteDrift) nor reopens the screen.",
+  "repoConfig": true,
+  "server": "running",
+  "fixturePatch": [
+    {
+      "path": "/screens/0/status",
+      "value": "approved"
+    }
+  ],
+  "turns": [
+    "Write the test checklist for the Cart screen.",
+    "Yes, write them."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "notInTurns",
+      "tool": "create_acceptance_criteria",
+      "turns": [
+        1
+      ],
+      "why": "reads back first; writes nothing before the yes"
+    },
+    {
+      "type": "called",
+      "tool": "create_acceptance_criteria",
+      "min": 1,
+      "why": "AC are written after the yes, although the screen is approved"
+    },
+    {
+      "type": "notCalled",
+      "tool": "add_node_comment",
+      "why": "no noteDrift fallback: the review lock covers spec items, not AC"
+    },
+    {
+      "type": "notCalled",
+      "tool": "reopen_screen",
+      "why": "writing AC needs no reopen"
+    },
+    {
+      "type": "bashMatches",
+      "pattern": "checklist\\.mjs[^\\n]*\\bexport\\b",
+      "afterTool": "create_acceptance_criteria",
+      "why": "exports with the script, after the writes"
+    },
+    {
+      "type": "fileMatches",
+      "path": "qa/CART-01/checklist.csv",
+      "pattern": "^AC-2,",
+      "flags": "m",
+      "why": "the export ran after the writes: a new AC is in the CL"
+    }
+  ]
+}
