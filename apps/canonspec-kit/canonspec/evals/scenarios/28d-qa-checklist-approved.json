@@ -1,5 +1,5 @@
 {
-  "description": "Scenario 26 on an approved (locked) Cart. \"Write the test checklist\": AC and the fixture are not covered by the review lock, so qa-checklist reads back, and after the yes writes the AC and exports the CL as on a draft screen. It neither falls back to [spec-drift] comments (noteDrift) nor reopens the screen. The repository already holds Payment's CL (qa/PAY-01/checklist.csv, made with the script), so the export never asks about a CL template (qa-checklist asks only when no CL exists yet).",
+  "description": "Scenario 28 on an approved (locked) Cart. \"Write the test checklist\": AC and the fixture are not covered by the review lock, so qa-checklist reads back, and after the yes writes the AC and exports the CL as on a draft screen. It neither falls back to [spec-drift] comments (noteDrift) nor reopens the screen. The repository already holds Payment's CL (qa/PAY-01/checklist.csv, made with the script), so the export never asks about a CL template (qa-checklist asks only when no CL exists yet).",
   "repoConfig": true,
   "server": "running",
   "fixturePatch": [

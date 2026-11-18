@@ -19,8 +19,8 @@
 // plan, rows, report, import-arm and rescore make no model call. run and judge do: ask the user first.
 // Suites: core (evals/scenarios without the QA ones, plus benchmark/scenarios L1–L3 and C1, run here) and
 // the four experiments (run by their own harness with --plugin-arms; their rows come from `rows --benchmark`)
-// make the fork-vs-add-on decision. The qa suite (evals/scenarios 26–27f, run here) is apart: add-on
-// arms only, plus the noqa control on 27 and 27b; it runs only with --suites qa and is reported in its
+// make the fork-vs-add-on decision. The qa suite (evals/scenarios 28–29f, run here) is apart: add-on
+// arms only, plus the noqa control on 29 and 29b; it runs only with --suites qa and is reported in its
 // own RESULTS-qa file.
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -73,7 +73,7 @@ export function qaScenarios() {
 // The qa suite: the add-on arms on every QA scenario, and the control arm (A without the qa skills)
 // on the scenarios that make sense without them.
 export const QA_ARMS = ['A', 'AB', QA_CONTROL_ARM];
-export const QA_CONTROL_SCENARIOS = ['27-qa-run-no-browser', '27b-qa-run-blocked-given'];
+export const QA_CONTROL_SCENARIOS = ['29-qa-run-no-browser', '29b-qa-run-blocked-given'];
 // --arms (null when not given) → the qa arms it names; none given → all of them.
 export const qaArmsOf = (arms) => (arms ? QA_ARMS.filter((a) => arms.includes(a)) : QA_ARMS);
 export const qaArmsFor = (name, arms) => arms.filter((a) => a !== QA_CONTROL_ARM || QA_CONTROL_SCENARIOS.includes(name));

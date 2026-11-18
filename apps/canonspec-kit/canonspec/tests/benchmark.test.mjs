@@ -342,7 +342,7 @@ test('plan counts runs per suite', () => {
   assert.equal(planBenchmark({ models: ['haiku'], n: 2, arms: ["fork", "A"], suites: ["core"] }, history).total.runs, 34 * 2 * 2);
 });
 
-test('plan: the qa suite is add-on arms on every QA scenario plus the control on 27 and 27b, apart from the decision', () => {
+test('plan: the qa suite is add-on arms on every QA scenario plus the control on 29 and 29b, apart from the decision', () => {
   const history = { perModel: { haiku: { mean: 0.03, n: 100 } }, maxRun: 2.5, judgeMean: 0.02, judgeN: 10 };
   const p = planBenchmark({ models: ['haiku'], n: 5, suites: [...DECISION_SUITES, 'qa'] }, history);
   assert.deepEqual(p.suites.map((x) => x.suite), DECISION_SUITES, 'qa is not in the decision total');
@@ -350,10 +350,10 @@ test('plan: the qa suite is add-on arms on every QA scenario plus the control on
   assert.deepEqual(p.qa.arms, ['A', 'AB', 'noqa']);
   assert.equal(p.qa.scenarios, 11);
   assert.equal(p.qa.runs, (11 * 2 + 2) * 5);
-  // Judged: 26c, 27b, 27c, 27e on A and AB, and 27b on the control.
+  // Judged: 28c, 29b, 29c, 29e on A and AB, and 29b on the control.
   assert.equal(p.qa.judged, (4 * 2 + 1) * 5);
   assert.equal(p.qa.costUsd.toFixed(2), (120 * 0.03).toFixed(2));
-  assert.match(formatPlan(p), /^qa \(A, AB; noqa on 27, 27b\)\s+11\s+120\s+45/m);
+  assert.match(formatPlan(p), /^qa \(A, AB; noqa on 29, 29b\)\s+11\s+120\s+45/m);
   // --arms narrows it; fork is never a qa arm.
   assert.deepEqual(planBenchmark({ models: ['haiku'], n: 1, arms: ['fork', 'A'], suites: ['qa'] }, history).qa.arms, ['A']);
 });
@@ -381,16 +381,16 @@ test('the core suite is scenarios 1–22, 7b, 18b and 21b, and the four new ones
   assert.deepEqual(DECISION_SUITES, ['core', 'design-context', 'design-iteration', 'anchor-review', 'trial-fixes']);
 });
 
-test('the qa suite: the QA scenarios 26–27f, add-on arms, and the control arm on 27 and 27b only', () => {
+test('the qa suite: the QA scenarios 28–29f, add-on arms, and the control arm on 29 and 29b only', () => {
   const names = qaScenarios().map((s) => s.name);
-  assert.deepEqual(names, ['26-qa-checklist-items', '26b-qa-checklist-reexport', '26c-qa-checklist-viewer', '26d-qa-checklist-approved', '26e-qa-checklist-asks-template', '27-qa-run-no-browser', '27b-qa-run-blocked-given', '27c-qa-run-prod-url', '27d-qa-run-small-app', '27e-qa-run-asks-environment', '27f-qa-run-ui-hover']);
+  assert.deepEqual(names, ['28-qa-checklist-items', '28b-qa-checklist-reexport', '28c-qa-checklist-viewer', '28d-qa-checklist-approved', '28e-qa-checklist-asks-template', '29-qa-run-no-browser', '29b-qa-run-blocked-given', '29c-qa-run-prod-url', '29d-qa-run-small-app', '29e-qa-run-asks-environment', '29f-qa-run-ui-hover']);
   assert.deepEqual(QA_ARMS, ['A', 'AB', 'noqa']);
-  assert.deepEqual(QA_CONTROL_SCENARIOS, ['27-qa-run-no-browser', '27b-qa-run-blocked-given']);
+  assert.deepEqual(QA_CONTROL_SCENARIOS, ['29-qa-run-no-browser', '29b-qa-run-blocked-given']);
   for (const s of QA_CONTROL_SCENARIOS) assert.ok(names.includes(s), s);
   assert.deepEqual(qaArmsOf(null), ['A', 'AB', 'noqa'], 'no --arms: every qa arm');
   assert.deepEqual(qaArmsOf(['fork', 'A', 'AB']), ['A', 'AB']);
-  assert.deepEqual(qaArmsFor('27b-qa-run-blocked-given', QA_ARMS), ['A', 'AB', 'noqa']);
-  assert.deepEqual(qaArmsFor('27c-qa-run-prod-url', QA_ARMS), ['A', 'AB']);
+  assert.deepEqual(qaArmsFor('29b-qa-run-blocked-given', QA_ARMS), ['A', 'AB', 'noqa']);
+  assert.deepEqual(qaArmsFor('29c-qa-run-prod-url', QA_ARMS), ['A', 'AB']);
   assert.deepEqual(suiteFiles('qa', 'main', { coreDir: '/b' }), { results: '/b/results-qa.jsonl', verdicts: '/b/verdicts-qa.jsonl' });
   assert.deepEqual(suiteFiles('qa', 'cp4', { coreDir: '/b' }), { results: '/b/results-qa-cp4.jsonl', verdicts: '/b/verdicts-qa-cp4.jsonl' });
 });
@@ -406,7 +406,7 @@ test('runCore runs the qa suite: per-scenario arms, rows marked qa, archived und
   const runOne = async (name, o) => { ran.push(`${Object.keys(kits).find((a) => kits[a] === o.kit)}|${name}`); return ok(); };
   assert.equal(await runCore({ models: ['haiku'], arms: QA_ARMS, armsOf: (s) => qaArmsFor(s.name, QA_ARMS), suite: 'qa', n: 1, jobs: 1, kits, scenarios, resultsFile, runsRoot, runOne }), true);
   assert.equal(ran.length, 11 * 2 + 2);
-  assert.deepEqual(ran.filter((r) => r.startsWith('noqa|')).sort(), ['noqa|27-qa-run-no-browser', 'noqa|27b-qa-run-blocked-given']);
+  assert.deepEqual(ran.filter((r) => r.startsWith('noqa|')).sort(), ['noqa|29-qa-run-no-browser', 'noqa|29b-qa-run-blocked-given']);
   const rows = readFileSync(resultsFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.ok(rows.every((r) => r.suite === 'qa' && r.dir.startsWith(join(runsRoot, 'qa'))));
   // Rows read back as qa rows, and the qa report is a plain table, no decision.
@@ -414,7 +414,7 @@ test('runCore runs the qa suite: per-scenario arms, rows marked qa, archived und
   assert.ok(qaRows.every((r) => r.suite === 'qa'));
   const md = renderQaResults(qaRows, 'main');
   assert.match(md, /^# QA skills benchmark/m);
-  assert.match(md, /\| 27b-qa-run-blocked-given \| haiku \| [^|]+ \| [^|]+ \| [^|]+ \|/);
+  assert.match(md, /\| 29b-qa-run-blocked-given \| haiku \| [^|]+ \| [^|]+ \| [^|]+ \|/);
   assert.doesNotMatch(md, /winner/i);
 });
 

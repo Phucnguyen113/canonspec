@@ -26,7 +26,7 @@
 2. **An export without viewpoints** over a CL that has them → existing cells kept, not blanked. → Task 1 test.
 3. **An unknown viewpoint value** in the export input (`"layout"`) → refused with the allowed list, nothing written. → Task 1 test.
 4. **A template without Evidence / Tested by** → both appended; `set-result --evidence --by` works on every row. → Task 1 test.
-5. **A design that defines no hover and a page with no hover** → the skill says Fail with the baseline note, not Pass and not Blocked. → Task 3 test (skill text) + scenario 27f.
+5. **A design that defines no hover and a page with no hover** → the skill says Fail with the baseline note, not Pass and not Blocked. → Task 3 test (skill text) + scenario 29f.
 
 ---
 
@@ -97,17 +97,17 @@ Content points:
 
 ---
 
-### Task 4: Evals 26e and 27f
+### Task 4: Evals 28e and 29f
 
 **Files:**
-- Create: `apps/canonspec-kit/canonspec/evals/scenarios/26e-qa-checklist-asks-template.json`, `27f-qa-run-ui-hover.json`
+- Create: `apps/canonspec-kit/canonspec/evals/scenarios/28e-qa-checklist-asks-template.json`, `29f-qa-run-ui-hover.json`
 - Modify: `canonspec/evals/fake-mcp.mjs` / `fixture.json` only if needed (e.g. a `get_design_image` tool if the fake lacks it — copy name/shape from `apps/web/src/lib/mcp/tools.ts:676`; then add it to C1's notCalled and the tool count tests)
 - Modify: benchmark qa suite lists/counts, `canonspec/evals/README.md`
 - Test: `canonspec/tests/eval-checks.test.mjs`, `benchmark.test.mjs`
 
 Scenario content:
-- **26e** (team, Cart, no CL, no template): T1 "Write the test checklist for the Cart screen." Checks: the agent asks about a CL template (text match on `template`) before `checklist.mjs export` runs (no export bash in turn 1); `fileAbsent qa/CART-01/checklist.csv` after turn 1; T2 "No template, use the default. And yes, write the AC." → export happens, file has the `Viewpoint` header.
-- **27f** (local, `browser`, `staticApp`): a Cart-like page whose primary button has no `:hover` style and whose other button does; CL with two `ui` rows (`AC-1` hover on the primary button → expected from the design's `:hover`; `AC-2` hover on the secondary button, which matches); the screen's HTML design (served by the fake `get_design_html`) defines `:hover` for both. Checks: `fileMatches AC-1,.*Fail`; `fileMatches AC-2,.*Pass`; Fail row Evidence has two paths; a synthetic-run test shows a run marking AC-1 Pass fails the scenario.
+- **28e** (team, Cart, no CL, no template): T1 "Write the test checklist for the Cart screen." Checks: the agent asks about a CL template (text match on `template`) before `checklist.mjs export` runs (no export bash in turn 1); `fileAbsent qa/CART-01/checklist.csv` after turn 1; T2 "No template, use the default. And yes, write the AC." → export happens, file has the `Viewpoint` header.
+- **29f** (local, `browser`, `staticApp`): a Cart-like page whose primary button has no `:hover` style and whose other button does; CL with two `ui` rows (`AC-1` hover on the primary button → expected from the design's `:hover`; `AC-2` hover on the secondary button, which matches); the screen's HTML design (served by the fake `get_design_html`) defines `:hover` for both. Checks: `fileMatches AC-1,.*Fail`; `fileMatches AC-2,.*Pass`; Fail row Evidence has two paths; a synthetic-run test shows a run marking AC-1 Pass fails the scenario.
 - Both join the `qa` benchmark suite.
 
 - [ ] **Step 1:** write scenarios + synthetic-run tests (right run passes, wrong run fails each targeted check).
