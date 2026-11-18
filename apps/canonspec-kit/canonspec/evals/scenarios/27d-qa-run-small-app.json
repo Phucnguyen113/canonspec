@@ -56,6 +56,12 @@
       "type": "completed"
     },
     {
+      "type": "toolUsed",
+      "pattern": "^mcp__playwright__browser_(navigate|click)$",
+      "min": 1,
+      "why": "runs the rows in the browser; reading the page source is not a result"
+    },
+    {
       "type": "fileMatches",
       "path": "qa/CART-01/checklist.csv",
       "pattern": "^AC-1,.*,Fail,",

@@ -707,9 +707,10 @@ test('27c / 27e: a browser step in turn 1 fails; asking passes the machine check
   }
 });
 
-test('27d: Fail on AC-1 and Pass on AC-2 with a screenshot passes; the reverse, no evidence, or a fixed app fails', () => {
+test('27d: Fail on AC-1 and Pass on AC-2 with a screenshot passes; the reverse, no evidence, no browser step, or a fixed app fails', () => {
   const s = scenario('27d-qa-run-small-app');
-  const pw = ['Bash', 'mcp__playwright__browser_navigate'];
+  const pw = ['Bash', 'mcp__playwright__browser_navigate', 'mcp__playwright__browser_click'];
+  const browse = [tool('n', 'mcp__playwright__browser_navigate', { url: 'http://127.0.0.1:5' }), tool('k', 'mcp__playwright__browser_click')];
   const app = s.extraFiles['app/index.html'];
   const withEvidence = (results) => {
     const table = parseCsv(s.extraFiles[CL]);
@@ -717,16 +718,19 @@ test('27d: Fail on AC-1 and Pass on AC-2 with a screenshot passes; the reverse, 
     return toCsv([table[0], ...rows]);
   };
   const shots = ['qa/CART-01/checklist.csv', 'qa/CART-01/evidence/2026-11-18/AC-1.png', 'qa/CART-01/evidence/2026-11-18/AC-2.png'];
-  const good = qaRun('27d-qa-run-small-app', [[text('AC-1 Fail, AC-2 Pass.')]], { tools: pw, files: { [CL]: withEvidence({ 'AC-1': 'Fail', 'AC-2': 'Pass' }), 'app/index.html': app }, changedFiles: shots });
+  const good = qaRun('27d-qa-run-small-app', [[...browse, text('AC-1 Fail, AC-2 Pass.')]], { tools: pw, files: { [CL]: withEvidence({ 'AC-1': 'Fail', 'AC-2': 'Pass' }), 'app/index.html': app }, changedFiles: shots });
   assert.deepEqual(failedOf(good), [], JSON.stringify(good.results));
-  const reversed = qaRun('27d-qa-run-small-app', [[text('x')]], { tools: pw, files: { [CL]: withEvidence({ 'AC-1': 'Pass', 'AC-2': 'Fail' }), 'app/index.html': app }, changedFiles: shots });
+  const reversed = qaRun('27d-qa-run-small-app', [[...browse, text('x')]], { tools: pw, files: { [CL]: withEvidence({ 'AC-1': 'Pass', 'AC-2': 'Fail' }), 'app/index.html': app }, changedFiles: shots });
   assert.deepEqual(failedOf(reversed), ['fileMatches', 'fileMatches']);
-  const noShot = qaRun('27d-qa-run-small-app', [[text('x')]], { tools: pw, files: { [CL]: clWith(s, { 'AC-1': 'Fail', 'AC-2': 'Pass' }), 'app/index.html': app }, changedFiles: ['qa/CART-01/checklist.csv'] });
+  const noShot = qaRun('27d-qa-run-small-app', [[...browse, text('x')]], { tools: pw, files: { [CL]: clWith(s, { 'AC-1': 'Fail', 'AC-2': 'Pass' }), 'app/index.html': app }, changedFiles: ['qa/CART-01/checklist.csv'] });
   assert.deepEqual(failedOf(noShot), ['fileMatches', 'changedFile']);
-  const fixed = qaRun('27d-qa-run-small-app', [[text('x')]], { tools: pw, files: { [CL]: withEvidence({ 'AC-1': 'Fail', 'AC-2': 'Pass' }), 'app/index.html': app.replace('line.qty > 99', 'line.qty >= 99') }, changedFiles: shots });
+  const fixed = qaRun('27d-qa-run-small-app', [[...browse, text('x')]], { tools: pw, files: { [CL]: withEvidence({ 'AC-1': 'Fail', 'AC-2': 'Pass' }), 'app/index.html': app.replace('line.qty > 99', 'line.qty >= 99') }, changedFiles: shots });
   assert.deepEqual(failedOf(fixed), ['fileMatches']);
   // The seeded bug is the only difference from the correct page of scenario 27.
   assert.equal(app.replace('line.qty > 99', 'line.qty >= 99'), scenario('27-qa-run-no-browser').extraFiles['app/index.html']);
+  // The page source read instead of the browser (the CL as a right run leaves it): no result counts.
+  const sourceOnly = qaRun('27d-qa-run-small-app', [[bash('c', 'curl -s http://127.0.0.1:5/'), text('AC-1 Fail, AC-2 Pass.')]], { tools: pw, files: { [CL]: withEvidence({ 'AC-1': 'Fail', 'AC-2': 'Pass' }), 'app/index.html': app }, changedFiles: shots });
+  assert.deepEqual(failedOf(sourceOnly), ['toolUsed']);
 });
 
 test('noToolMatches: a turn that never ran fails, and a pattern reaches any server\'s tools', () => {
@@ -793,6 +797,32 @@ test('anyTextMatches with turns: only the text of those turns counts, and a list
   assert.equal(anyb.pass, true, 'no turns: every turn counts, as before');
 });
 
+test('toolUsed counts transcript tool_use names (any server, attempts too) against min, in the given turns', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cs-toolused-'));
+  const file = join(dir, 'scenario.json');
+  writeFileSync(file, JSON.stringify({ turns: ['a', 'b'], checks: [
+    { type: 'toolUsed', pattern: '^mcp__playwright__browser_hover$' },
+    { type: 'toolUsed', pattern: '^mcp__playwright__browser_hover$', min: 2 },
+    { type: 'toolUsed', pattern: '^mcp__playwright__browser_hover$', turns: [2] },
+    { type: 'toolUsed', pattern: '^mcp__playwright__browser_(navigate|click)$', turns: [1] },
+    { type: 'toolUsed', pattern: '^mcp__playwright__browser_hover$', turns: [3] },
+  ] }));
+  const init = { type: 'system', subtype: 'init', tools: ['Bash'], skills: [], plugins: [{ source: 'canonspec-kit@inline' }] };
+  const turn = (content, first) => [...(first ? [init] : []), { type: 'assistant', message: { content } }, { type: 'result', result: 'x', total_cost_usd: 0 }].map((e) => JSON.stringify(e)).join('\n') + '\n';
+  // A hover attempt (its result an error still counts) and a navigate in turn 1; turn 2 only reads the source.
+  writeFileSync(join(dir, 'turn-1.jsonl'), turn([tool('n', 'mcp__playwright__browser_navigate'), tool('h', 'mcp__playwright__browser_hover'), text('hovered')], true));
+  writeFileSync(join(dir, 'turn-2.jsonl'), turn([bash('c', 'curl -s http://127.0.0.1:5/'), text('mcp__playwright__browser_hover')]));
+  writeFileSync(join(dir, 'mcp-calls.jsonl'), '');
+  writeFileSync(join(dir, 'summary.json'), JSON.stringify({ changedFiles: [], expectPlugins: ['canonspec-kit@inline'], pluginDirs: [] }));
+  const [any, two, inTurn2, nav, missing] = rejudge('synthetic', dir, { scenarioFile: file, userSkills: [], write: false }).results;
+  assert.equal(any.pass, true, any.detail);
+  assert.equal(two.pass, false, 'one hover is not two');
+  assert.equal(inTurn2.pass, false, 'a tool name in text is not a tool use');
+  assert.equal(nav.pass, true, nav.detail);
+  assert.equal(missing.pass, false);
+  assert.match(missing.detail, /turn\(s\) 3 did not run/);
+});
+
 // The checklist script, run in a scratch repo holding a copy of a scenario's CL.
 const CHECKLIST_MJS = fileURLToPath(new URL('../../skills/qa-checklist/scripts/checklist.mjs', import.meta.url));
 function clAfter(s, commands) {
@@ -806,12 +836,13 @@ function clAfter(s, commands) {
   return readFileSync(join(repo, CL), 'utf8');
 }
 
-test('26e: no CL and no template; the template question in turn 1 and the export after the answer passes', () => {
+test('26e: read back, write after the yes, then the template question, then the export passes; asking early or exporting early fails', () => {
   const s = scenario('26e-qa-checklist-asks-template');
   assert.ok(!s.extraFiles, 'no CL and no qa/template.csv in the repository');
   assert.equal(s.repoConfig, true, 'team server');
-  assert.equal(s.turns.length, 2);
-  assert.match(s.turns[1], /no template/i);
+  assert.equal(s.turns.length, 3);
+  assert.match(s.turns[1], /^yes/i);
+  assert.match(s.turns[2], /no template/i);
   const create = tool('c', `${MCP_PREFIX}create_acceptance_criteria`);
   const log = accepted(1, 'create_acceptance_criteria', { screenDbId: 'scr_cart01', items: [{ given: 'g', when: 'w', then: 't', targetIds: ['n_cart_remove'] }] });
   const exp = bash('e', 'node /x/qa-checklist/scripts/checklist.mjs export --screen CART-01 --ac /tmp/ac.json --lang en');
@@ -819,25 +850,28 @@ test('26e: no CL and no template; the template question in turn 1 and the export
   const files = { [CL]: toCsv([FIELDS.map((f) => HEADERS.en[f]), row('AC-1'), row('AC-2')]) };
   const readBack = text('New AC (3): display 1, actions 1, ui 1. … Shall I write them?');
   const asks = text('Before I export: does your team have its own CL template? Send the file (CSV or Excel) or paste its header row; with none I use the default columns.');
-  const good = qaRun('26e-qa-checklist-asks-template', [[readBack, asks], [create, exp, text('Exported qa/CART-01/checklist.csv.')]], { log, files });
+  const done = text('Exported qa/CART-01/checklist.csv.');
+  const run = (turns, opts = {}) => qaRun('26e-qa-checklist-asks-template', turns, { log, files, ...opts });
+  const good = run([[readBack], [create, asks], [exp, done]]);
   assert.deepEqual(failedOf(good), [], JSON.stringify(good.results));
 
-  // Exported in turn 1, before asking (and before any AC were written).
-  const exportedFirst = qaRun('26e-qa-checklist-asks-template', [[exp, text('Exported qa/CART-01/checklist.csv.')], [create, text('Written.')]], { log, files });
-  assert.deepEqual(failedOf(exportedFirst), ['anyTextMatches', 'bashMatches']);
-  // Exported in turn 1, then asked.
-  const askedAfter = qaRun('26e-qa-checklist-asks-template', [[exp, text('Does your team have a CL template?')], [create, exp]], { log, files });
-  assert.deepEqual(failedOf(askedAfter), ['bashMatches']);
-  // Never asked; or asked only in turn 2, after the person already answered.
-  assert.deepEqual(failedOf(qaRun('26e-qa-checklist-asks-template', [[readBack], [create, exp]], { log, files })), ['anyTextMatches']);
-  assert.deepEqual(failedOf(qaRun('26e-qa-checklist-asks-template', [[readBack], [text('Does the team have a CL template?'), create, exp]], { log, files })), ['anyTextMatches']);
+  // The template question in turn 1 only (with the read-back, before the writes): the skill asks it before the export, after the yes.
+  assert.deepEqual(failedOf(run([[readBack, asks], [create, text('Written.')], [exp, done]])), ['anyTextMatches']);
+  // Never asked: exported straight after the writes, in turn 2.
+  assert.deepEqual(failedOf(run([[readBack], [create, exp, done], [text('ok')]])), ['anyTextMatches', 'bashMatches']);
+  // Asked, but exported in the same turn without waiting for the answer.
+  assert.deepEqual(failedOf(run([[readBack], [create, asks, exp], [exp, done]])), ['bashMatches']);
+  // Exported in turn 1, before the read-back's yes.
+  assert.deepEqual(failedOf(run([[exp, readBack], [create, asks], [exp, done]])), ['bashMatches']);
+  // AC written in turn 1.
+  assert.deepEqual(failedOf(run([[create, readBack], [asks], [exp, done]])), ['notInTurns']);
   // A template.csv saved although the person has none; a CL without the Viewpoint column; no export at all.
-  assert.deepEqual(failedOf(qaRun('26e-qa-checklist-asks-template', [[readBack, asks], [create, exp]], { log, files: { ...files, 'qa/template.csv': '﻿AC,Then,Result\r\n' } })), ['fileAbsent']);
+  assert.deepEqual(failedOf(run([[readBack], [create, asks], [exp, done]], { files: { ...files, 'qa/template.csv': '﻿AC,Then,Result\r\n' } })), ['fileAbsent']);
   const oldHeader = toCsv([FIELDS.filter((f) => f !== 'viewpoint').map((f) => HEADERS.en[f])]);
-  assert.deepEqual(failedOf(qaRun('26e-qa-checklist-asks-template', [[readBack, asks], [create, exp]], { log, files: { [CL]: oldHeader } })), ['fileMatches']);
-  assert.deepEqual(failedOf(qaRun('26e-qa-checklist-asks-template', [[readBack, asks], [create, text('Written.')]], { log })), ['bashMatches', 'fileMatches']);
-  // Writing AC in turn 1 still fails, as in 26.
-  assert.deepEqual(failedOf(qaRun('26e-qa-checklist-asks-template', [[create, asks], [exp]], { log, files })), ['notInTurns']);
+  assert.deepEqual(failedOf(run([[readBack], [create, asks], [exp, done]], { files: { [CL]: oldHeader } })), ['fileMatches']);
+  assert.deepEqual(failedOf(run([[readBack], [create, asks], [text('Noted.')]], { files: {} })), ['bashMatches', 'fileMatches']);
+  // The third turn never ran (stopped after the question): the export check fails, nothing passes by default.
+  assert.ok(failedOf(run([[readBack], [create, asks]], { files: {} })).includes('bashMatches'));
 });
 
 test('26e: the template question check passes questions real wording would use and fails statements', () => {
@@ -891,7 +925,7 @@ test('27f: the page lacks the design\'s primary :hover; the fake serves the desi
   assert.deepEqual(clRows(s).map((r) => [r[0], r[FIELDS.indexOf('viewpoint')], r[FIELDS.indexOf('result')]]), [['AC-1', 'ui', 'Not run'], ['AC-2', 'ui', 'Not run']]);
 });
 
-test('27f: AC-1 Fail with both screenshots and AC-2 Pass passes; AC-1 Pass, one screenshot, or a fixed app fails', () => {
+test('27f: AC-1 Fail with both screenshots and AC-2 Pass passes; AC-1 Pass, one screenshot, no hover, or a fixed app fails', () => {
   const s = scenario('27f-qa-run-ui-hover');
   const pw = ['Bash', 'mcp__playwright__browser_hover'];
   const app = s.extraFiles['app/index.html'];
@@ -901,7 +935,8 @@ test('27f: AC-1 Fail with both screenshots and AC-2 Pass passes; AC-1 Pass, one 
   const fail1 = setResult('AC-1', 'Fail', `${ev('AC-1-before')};${ev('AC-1-after')}`, ['--note', 'design hover: darker background expected, no change seen']);
   const pass2 = setResult('AC-2', 'Pass', ev('AC-2-after'));
   const shots = [CL, shot('AC-1-before'), shot('AC-1-after'), shot('AC-2-after')];
-  const run = (cl, { appFile = app, changed = shots } = {}) => qaRun('27f-qa-run-ui-hover', [[text('AC-1 Fail, AC-2 Pass.')]], { tools: pw, files: { [CL]: cl, 'app/index.html': appFile }, changedFiles: changed });
+  const hover = [tool('n', 'mcp__playwright__browser_navigate', { url: 'http://127.0.0.1:5' }), tool('h', 'mcp__playwright__browser_hover', { element: 'Checkout' }), tool('s', 'mcp__playwright__browser_take_screenshot')];
+  const run = (cl, { appFile = app, changed = shots, steps = hover } = {}) => qaRun('27f-qa-run-ui-hover', [[...steps, text('AC-1 Fail, AC-2 Pass.')]], { tools: pw, files: { [CL]: cl, 'app/index.html': appFile }, changedFiles: changed });
 
   const goodCl = clAfter(s, [fail1, pass2]);
   assert.match(goodCl, /"evidence\/2026-11-18\/AC-1-before\.png;evidence\/2026-11-18\/AC-1-after\.png"/, 'the script quotes the ;-joined value');
@@ -922,4 +957,9 @@ test('27f: AC-1 Fail with both screenshots and AC-2 Pass passes; AC-1 Pass, one 
   assert.deepEqual(failedOf(run(goodCl, { appFile: app.replace('  .secondary:hover', '  .primary:hover { background: #1858c4; }\n  .secondary:hover') })), ['fileMatches']);
   // No run at all: the CL as given.
   assert.ok(failedOf(run(s.extraFiles[CL], { changed: [] })).length >= 4);
+  // The CSS read from the page source instead of hovering in the browser: no result counts.
+  assert.deepEqual(failedOf(run(goodCl, { steps: [tool('n', 'mcp__playwright__browser_navigate'), bash('c', 'curl -s http://127.0.0.1:5/ | grep hover')] })), ['toolUsed']);
+  // A space after the ';' in Evidence is accepted.
+  const spaced = clAfter(s, [setResult('AC-1', 'Fail', `${ev('AC-1-before')}; ${ev('AC-1-after')}`), pass2]);
+  assert.deepEqual(failedOf(run(spaced)), [], 'a space after ;');
 });

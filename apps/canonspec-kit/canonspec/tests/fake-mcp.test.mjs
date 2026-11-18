@@ -200,6 +200,7 @@ test('get_design_image returns a placeholder PNG and its size for any design; an
       assert.equal(r.content[0].type, 'image');
       assert.equal(r.content[0].mimeType, 'image/png');
       assert.match(r.content[1].text, /1x1 px/);
+      assert.doesNotMatch(r.content[1].text, /test server|fake|placeholder/i);
     }
     assert.equal((await call(url, 'get_design_image', { designDbId: 'des_none' }, 3)).isError, true);
     assert.equal((await call(url, 'get_design_image', { designDbId: 'des_cart01', revision: 7 }, 4)).isError, true);

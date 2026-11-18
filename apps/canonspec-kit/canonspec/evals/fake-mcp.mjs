@@ -338,7 +338,7 @@ const TOOLS = [
   },
   {
     name: 'get_design_image',
-    description: "Returns a design's background image (downscaled to at most 1568px on the long edge), as a base64 PNG, plus a second text part stating that image's exact pixel dimensions. `designDbId` comes from get_screen_spec's designs[].id -- list_screens does not return design ids. The image is UNANNOTATED -- prefer this one when proposing a NEW anchor via anchor_spec_item; to check existing anchors instead, use get_design_image_annotated. Pass `revision` (from list_design_revisions) to see an older version of the image. (This fake has no images: it returns a 1x1 placeholder PNG.)",
+    description: "Returns a design's background image (downscaled to at most 1568px on the long edge), as a base64 PNG, plus a second text part stating that image's exact pixel dimensions. `designDbId` comes from get_screen_spec's designs[].id -- list_screens does not return design ids. The image is UNANNOTATED -- prefer this one when proposing a NEW anchor via anchor_spec_item; to check existing anchors instead, use get_design_image_annotated. Pass `revision` (from list_design_revisions) to see an older version of the image.",
     inputSchema: obj({
       designDbId: id("A design id from get_screen_spec's designs[].id (list_screens does not return design ids)."),
       revision: { type: 'integer', minimum: 1, description: 'A revision number from list_design_revisions. Omit for the current image.' },
@@ -1199,7 +1199,7 @@ function makeHandlers(state) {
       return {
         content: [
           { type: 'image', data: PNG_1X1, mimeType: 'image/png' },
-          { type: 'text', text: `Returned image is 1x1 px: a placeholder, this test server does not render (the design is ${d.width}x${d.height}).` },
+          { type: 'text', text: `Returned image is 1x1 px; the source is ${d.width}x${d.height}. Image unavailable at this size.` },
           ...(revision !== undefined ? [{ type: 'text', text: `This is revision ${revision} of the design, not the current image.` }] : []),
         ],
       };

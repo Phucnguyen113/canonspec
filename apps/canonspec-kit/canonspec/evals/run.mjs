@@ -318,6 +318,17 @@ function judge(check, { log, turns, changedFiles, repoDir }) {
       const hits = want.flatMap((n) => blocks([turns[n - 1]]).filter((b) => b.type === 'tool_use' && re.test(String(b.name ?? ''))).map((b) => `${b.name} in turn ${n}`));
       return [hits.length === 0, hits.length ? `called ${hits.slice(0, 3).join(', ')}${hits.length > 3 ? ` (+${hits.length - 3})` : ''}` : `no tool ~ /${check.pattern}/ in turn(s) ${want.join(', ')}`];
     }
+    case 'toolUsed': {
+      // At least `min` (default 1) transcript tool_use blocks whose name matches `pattern` (any
+      // server, attempts included), in `turns` (default: every turn). A listed turn that never ran fails.
+      const re = new RegExp(check.pattern);
+      const want = check.turns ?? turns.map((_, i) => i + 1);
+      const missing = want.filter((n) => !turns[n - 1]);
+      if (missing.length) return [false, `turn(s) ${missing.join(', ')} did not run`];
+      const n = want.reduce((k, t) => k + blocks([turns[t - 1]]).filter((b) => b.type === 'tool_use' && re.test(String(b.name ?? ''))).length, 0);
+      const min = check.min ?? 1;
+      return [n >= min, `${n} tool_use(s) ~ /${check.pattern}/ in turn(s) ${want.join(', ')} (min ${min})`];
+    }
     case 'calledAfter': {
       const ok = accepted(calls);
       const first = ok.findIndex((c) => c.tool === check.after);
