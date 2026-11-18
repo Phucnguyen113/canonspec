@@ -52,6 +52,8 @@ Stop **before editing code**. Do not make a partial change first. Show the devel
 
 For a spec-audit finding, `Request` is what the code currently does; (1) keeps the code and updates the spec, (2) changes the code to match the spec.
 
+On an `approved` screen you may add one line under the block on what option (1) would mean there. That line follows the checks in section 5 in their order: a key without `maintainer` + `editor` hears only that a maintainer can reopen the screen in the app, with nothing about the switch or the settings link.
+
 Then wait. Do not pick an option, assume a default, or carry on with other edits to the same behavior while waiting. If you cannot ask the developer (for example, you are a subagent), stop and hand the block, unanswered, to whoever dispatched you.
 
 ## 5. Apply the developer's choice
@@ -70,7 +72,7 @@ Spec: <what the spec says>. Code now: <new behavior>.
 - If you have not called `listProjects` this session, call it now (only when connected, per spec-driver). Once it has been called, a missing `myRoles` means no roles, and a missing `allowAgentReopen` means `false` (`true` when `localMode` is true). The developer says they turned agent reopen on (or got a new role) since then → call `listProjects` again before you decide.
 - Screen in `approved` → check these in order and stop at the first that matches:
   1. Every drifting item is linked to a shared spec → `noteDrift` only. No reopen, and no role or settings line.
-  2. The project's `myRoles` (spec-driver) lacks `maintainer` or `editor` → `noteDrift` only, and tell the developer in one line that only someone with the `maintainer` role can reopen it, in the Canonspec app; do not offer to reopen it yourself. Do not give the settings link: this key cannot use it, whatever `allowAgentReopen` says.
+  2. The project's `myRoles` (spec-driver) lacks `maintainer` or `editor` → `noteDrift` only, and tell the developer in one line that only someone with the `maintainer` role can reopen it, in the Canonspec app; do not offer to reopen it yourself. Say nothing about `allowAgentReopen`, the switch or the settings link, in any message: this key cannot reopen whatever the switch says, and it cannot use the link.
   3. The key has both roles, but the project's `allowAgentReopen` is `false` → `noteDrift` only, and tell the developer in one line, with the project's `settingsUrl`: "This project does not let agents reopen approved screens. A maintainer can turn that on at <settingsUrl>, or reopen the screen in the Canonspec app." Do not offer to reopen it, and never turn it on yourself: no tool can, on purpose.
   4. Otherwise (both roles, `allowAgentReopen` is `true`, at least one drifting item not linked to a shared spec) → do not write yet. Follow "Reopening an approved screen" below.
 - Screen in `review`, item linked to a shared spec, or key with only the `viewer` role → `noteDrift` only; do not edit the spec.
@@ -138,6 +140,7 @@ Stop work on this change: no code edits, no spec writes. Tell the developer to a
 | "They chose (1), so I can reopen the screen now" | Only with `maintainer` and `editor` in `myRoles` and `allowAgentReopen: true` on the project; then the reopen block is its own question. Show it and wait for yes. |
 | "I'll offer the reopen; the server will refuse if the key can't" | No `maintainer` + `editor` in `myRoles` means no reopen block. Comment, and give the role line: only someone with the `maintainer` role can reopen it, in the app. |
 | "The key lacks a role and the switch is off, so I'll give the settings link" | Roles come first. A key without `maintainer` + `editor` gets the role line, never the settings link: it cannot use it. |
+| "I'll mention the switch too, to be complete" | With a role missing, the switch is not the reason. Name only the missing role, in the drift block notes and in the summary. |
 | "I have the roles, so I'll offer the reopen" | The project must also have `allowAgentReopen: true`. When it is `false`, comment and give the `settingsUrl` line. |
 | "They want it, I'll turn the switch on for them" | No tool turns it on. A maintainer ticks it in the app at `settingsUrl`; give them the link. |
 | "The screen is open now, I'll fix this other item too" | Change only what the reopen block listed. Anything else is a new drift: back to section 4 (Drift: stop and ask): show a new drift block. |

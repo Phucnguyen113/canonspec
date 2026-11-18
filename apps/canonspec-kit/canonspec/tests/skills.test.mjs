@@ -657,7 +657,12 @@ test('the reopen follows the project switch: driver and drift guard read allowAg
   // Missing role: the role line, never the settings link.
   const role = lines[order[2]];
   assert.ok(role.includes('only someone with the `maintainer` role can reopen it, in the Canonspec app; do not offer to reopen it yourself.'));
-  assert.match(role, /Do not give the settings link/);
+  assert.match(role, /Say nothing about `allowAgentReopen`, the switch or the settings link, in any message/);
+  // The notes under the drift block (turn 1) follow the same order: a missing role hears nothing about the switch.
+  const block = guard.slice(guard.indexOf('## 4. Drift'), guard.indexOf('## 5.'));
+  assert.match(block, /a key without `maintainer` \+ `editor` hears only that a maintainer can reopen the screen in the app, with nothing about the switch or the settings link/);
+  assert.match(guard, /\| "I'll mention the switch too, to be complete" \| With a role missing, the switch is not the reason\./);
+  assert.match(driver, /give it to the developer only where spec-drift-guard or canonspec-setup says to/);
   assert.match(lines[order[4]], /Follow "Reopening an approved screen"/);
   // Roles but the switch off: the comment, plus one line with the settings link, and no reopen offer.
   const off = lines[order[3]];
