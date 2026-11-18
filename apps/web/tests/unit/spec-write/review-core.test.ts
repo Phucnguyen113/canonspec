@@ -8,6 +8,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/lib/prisma';
 import { transitionScreenStatusCore } from '@/lib/spec-write/review-core';
+import { AGENT_REOPEN_REFUSED_MESSAGE } from '@/lib/agent-reopen';
 import { screenFingerprint } from '@/lib/agent-spec/build-input';
 import { actorFor, createTestNode, createTestProject, createTestScreen, createTestUser, screenWith } from '../support/fixtures';
 import { resetUnitTestDb } from '../support/reset-db';
@@ -115,6 +116,21 @@ describe('transitionScreenStatusCore', () => {
 
     const result = await transitionScreenStatusCore(actorFor(admin), screen.id, 'reopen', undefined);
     expect(result).toMatchObject({ success: true, data: { status: 'draft' } });
+  });
+
+  it('requireAgentReopenAllowed refuses a reopen inside the transaction while the project switch is off', async () => {
+    const admin = await createTestUser({ role: 'admin' });
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id, { status: 'approved' });
+    const options = { via: 'agent' as const, requireAgentReopenAllowed: true };
+
+    const refused = await transitionScreenStatusCore(actorFor(admin), screen.id, 'reopen', undefined, options);
+    expect(refused).toEqual({ success: false, error: AGENT_REOPEN_REFUSED_MESSAGE });
+    expect((await prisma.screen.findUniqueOrThrow({ where: { id: screen.id } })).status).toBe('approved');
+
+    await prisma.project.update({ where: { id: project.id }, data: { allowAgentReopen: true } });
+    const allowed = await transitionScreenStatusCore(actorFor(admin), screen.id, 'reopen', undefined, options);
+    expect(allowed).toMatchObject({ success: true, data: { status: 'draft' } });
   });
 
   it('role matrix: editor cannot approve/reject/reopen; reviewer cannot submit or reopen', async () => {

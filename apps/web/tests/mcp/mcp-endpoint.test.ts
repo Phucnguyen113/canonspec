@@ -730,7 +730,7 @@ test('get_screen_spec surfaces screen.status and a derived screen.writable on th
 
   const approvedMd = await client.callTool({ name: 'get_screen_spec', arguments: { screenDbId: FIXTURE.writeLockedScreenId } });
   const approvedText = (approvedMd.content[0] as { type: 'text'; text: string }).text;
-  expect(approvedText).toContain('- Status: approved — read-only, reopen required before any write');
+  expect(approvedText).toContain('- Status: approved — read-only; ask the person before reopening it');
 });
 
 test('a status-only pg edit changes the fingerprint; restoring returns it to the original value', async () => {

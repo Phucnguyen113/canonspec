@@ -39,7 +39,7 @@ export const SCREEN_LOCKED_MESSAGE = 'This screen is approved -- reopen it to ma
  * first, and without a yes the change goes in a comment. The UI keeps the sentence above. */
 export const SCREEN_LOCKED_MCP_MESSAGE =
   'This screen is approved and locked. Do not reopen it on your own: ask the person first ' +
-  '(reopen_screen needs their yes and the maintainer and editor roles); otherwise leave a comment with add_node_comment.';
+  '(reopen_screen needs their yes, the maintainer and editor roles, and a project that allows agents to reopen: list_projects `allowAgentReopen`, which a maintainer turns on in the project settings); otherwise leave a comment with add_node_comment.';
 
 export class ScreenLockedError extends Error {
   constructor() {

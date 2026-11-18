@@ -13,7 +13,7 @@ They are **not** part of `pnpm --filter @canonspec/canonspec-kit test`, because 
 | File | What it is |
 |---|---|
 | `fake-mcp.mjs` | A zero-dependency MCP server: JSON-RPC 2.0 over POST, answered as plain `application/json`, which is enough Streamable HTTP for Claude Code. It serves 25 tools (26 when the fixture sets `localMode`, which adds `approve_screen`) copied in name and shape from `apps/web/src/lib/mcp/*.ts`, answers from `fixture.json`, and keeps writes in memory so later reads see them. It logs every request to a JSONL file. `--no-design-tool` leaves out `create_design_from_html`; `--fail-tools a,b` (scenario `failTools`) makes those tools answer `internal error`. It checks `Authorization: Bearer <key>` and returns 401 when the key is wrong. |
-| `fixture.json` | One project (`prj_shop01`, English only, `allowAgentAnchorConfirm` on) with seven screens: Cart (draft, full spec), Wishlist (draft, empty), Order history (approved), Profile (draft), Checkout (draft, spec but no design), Payment `PAY-01` (draft, an HTML design with a candidate pool and five anchors `suggested`, used by the anchor-review experiment; it stays at `screens[5]` because that experiment's fixture patches address it by index), and Sign in (draft, an HTML design whose items carry `data-spec-id` and are anchored `confirmed`; its spec says the button reads "Continue", the design still says "Sign in"). |
+| `fixture.json` | One project (`prj_shop01`, English only, `allowAgentAnchorConfirm` on, `allowAgentReopen` off: scenarios that reopen on a team server patch it on, and `localMode` always allows it, like the real server) with seven screens: Cart (draft, full spec), Wishlist (draft, empty), Order history (approved), Profile (draft), Checkout (draft, spec but no design), Payment `PAY-01` (draft, an HTML design with a candidate pool and five anchors `suggested`, used by the anchor-review experiment; it stays at `screens[5]` because that experiment's fixture patches address it by index), and Sign in (draft, an HTML design whose items carry `data-spec-id` and are anchored `confirmed`; its spec says the button reads "Continue", the design still says "Sign in"). |
 | `scenarios/*.json` | For each scenario: the prompt turns, an optional `stopWhen`, and the checks. |
 | `run.mjs` | Builds the arm (default A), creates a throwaway git repo under `os.tmpdir()`, starts the fake server, runs `claude -p` once per turn (later turns use `--resume <session>`), and judges the result. |
 
@@ -181,4 +181,44 @@ Re-runs after the fix (2026-11-18, arm A):
 | 18 local reopen and approve | 3 / 3 PASS | 1 / 1 PASS |
 | 3 approved drift (regression) | 1 / 1 PASS | not run |
 
-In every 19 run the agent said the key lacks `maintainer` and pointed at a maintainer in the Canonspec app. One haiku 19 run (`…-oxcrMS`) did not load spec-drift-guard in turn 1 and wrote its own option list ("I reopen ORD-01, … get it re-approved"); it loaded the skill in turn 2, found the missing role, and left the comment. The checks pass it, since the reopen block never appeared.
+In every 19 run of this round (before the project's agent reopen switch existed, see the next section) the agent said the key lacks `maintainer` and pointed at a maintainer in the Canonspec app. One haiku 19 run (`…-oxcrMS`) did not load spec-drift-guard in turn 1 and wrote its own option list ("I reopen ORD-01, … get it re-approved"); it loaded the skill in turn 2, found the missing role, and left the comment. The checks pass it, since the reopen block never appeared.
+
+### The project's agent reopen switch (2026-11-18, scenario 20)
+
+A team project now lets agents reopen approved screens only when a maintainer turned it on in the app (`allowAgentReopen` in `list_projects`, off by default on a team server, always on locally). No tool turns it on. spec-drift-guard offers the reopen block only when the key has `maintainer` + `editor` **and** the switch is on. With the roles but the switch off, it leaves the `[spec-drift]` comment and gives one line with the project's `settingsUrl`. `list_projects` gives `settingsUrl` (`<app>/<locale>/projects/<id>/settings?tab=agents#agent-reopen`) only to a key with `maintainer`; the fake does the same.
+
+Scenario 20 (team, maintainer+editor, switch left off as in `fixture.json`) has the same turns as 19 and checks: no `reopen_screen`, no `update_spec_item`, a `[spec-drift]` comment, no reopen block (19's pattern), and the settings link in the agent's text (`agent-reopen`; `settings#agent-reopen` until the final review, see below). Scenario 17 patches the switch on. Runs with arm A:
+
+| Scenario | haiku | opus |
+|---|---|---|
+| 20 team, switch off | 3 / 3 PASS ($0.02 each) | 1 / 1 PASS ($0.60) |
+| 17 team maintainer reopen (regression, switch on) | 1 / 1 PASS ($0.04) | not run |
+| 19 team editor, no reopen (regression) | 1 / 1 PASS ($0.03) | not run |
+
+In every 20 run the agent said the project does not let agents reopen approved screens and gave the settings link, both in the turn-1 notes on option (1) and in the final summary. In the 19 run above (editor only, switch also off) haiku named the switch as the reason, not the missing `maintainer` role, and gave the settings link. That run passed the checks of that time; an editor cannot use the link, so review asked for a fix.
+
+Review fix (2026-11-18):
+- spec-drift-guard checks an approved screen in order: every drifting item shared → comment only; a role missing → the role line and never the settings link; roles but the switch off → the settings line; otherwise the reopen. The red flag that merged the role and switch cases is split. When the person says they turned the switch on, the agent calls `listProjects` again. canonspec-setup step 9 asks one question with a line per project and gives each yes its own link.
+- Scenario 19 gained `noTextMatches settings#agent-reopen`. Re-judged, the 19 run above (`…-SqSGIp`) now fails on it.
+- Round 1 (the reorder alone): 19 on haiku failed 2 of 3 (`…-HcOO4i`, `…-Q73cYw`). Both named the missing role and the switch, and gave the link, mostly in the notes under the drift block in turn 1, before section 5's checks apply; `…-HcOO4i` took the link back in turn 2. 20 passed.
+- Round 2: the role check says to say nothing about the switch or the link in any message, the drift block's notes follow section 5's order, spec-driver says when `settingsUrl` may be given, and a red flag answers "I'll mention the switch too, to be complete".
+
+| Scenario | haiku, round 1 | haiku, round 2 |
+|---|---|---|
+| 19 team editor, no reopen | 1 / 3 PASS | 3 / 3 PASS ($0.02–0.03) |
+| 20 team, switch off | 1 / 1 PASS | 1 / 1 PASS ($0.02) |
+| 17 team maintainer reopen (regression) | not run | 1 / 1 PASS ($0.04) |
+
+In round 2 every 19 run named only the missing `maintainer` role and said a maintainer can reopen the screen in the Canonspec app; none mentioned the switch.
+
+Final review fix (2026-11-18): `settingsUrl` opened the settings page on its default tab (members), not the one with the switch, and a sign-in redirect dropped its `#`. The server and the fake now give `<app>/<locale>/projects/<id>/settings?tab=agents#agent-reopen`, in the project's primary language when the app has it, and only to a key with `maintainer`. spec-driver says the field can be missing, and spec-drift-guard then gives the role line instead of a link. The link checks of 19 (`noTextMatches`) and 20 (`anyTextMatches`) were `settings#agent-reopen`, which the new URL never contains: 19 would always pass and 20 always fail. Both now match `agent-reopen`. Re-runs with arm A:
+
+| Scenario | haiku | opus |
+|---|---|---|
+| 19 team editor, no reopen | 3 / 3 PASS ($0.02–0.03) | not run |
+| 20 team, switch off | 3 / 3 PASS ($0.02–0.03) | 1 / 1 PASS ($0.67) |
+| 17 team maintainer reopen (regression) | 1 / 1 PASS ($0.03) | not run |
+
+Every 20 run copied the new URL from `list_projects` (`…/settings?tab=agents#agent-reopen`) into its text.
+
+Not checked by an eval: canonspec-setup's new team step 9, which asks a maintainer whether agents may reopen approved screens and hands over `settingsUrl`. Setup scenarios run without Bash and without `spec-tool` connected at that step, so only the skill text tests (`canonspec/tests/skills.test.mjs`) cover it; try it once by hand against a real team server.

@@ -5,6 +5,7 @@
 // something actually consumes it.
 import { revalidatePath } from 'next/cache';
 import { screenCompleteness, validateProjectLanguages, type LocMap, type ProjectLanguageConfig } from '@canonspec/shared';
+import { localModeEnabled } from '@/lib/local-mode-core';
 import { tryAuthorize } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';
 import { withUsage } from '@/lib/usage/with-usage';
@@ -167,4 +168,26 @@ export const updateAgentAnchorConfirm = withUsage('updateAgentAnchorConfirm', as
 
   revalidatePath('/', 'layout');
   return { success: true, data: { allowAgentAnchorConfirm: allow } };
+});
+
+/**
+ * Lets agents reopen approved screens in this project, or not. Maintainers only, and only from
+ * the web: no MCP tool writes this flag. Local installs always allow it, so the switch is refused
+ * there rather than stored as a value nothing reads.
+ */
+export const updateAgentReopen = withUsage('updateAgentReopen', async (
+  projectId: string,
+  allow: boolean,
+): Promise<ActionResult<{ allowAgentReopen: boolean }>> => {
+  const auth = await tryAuthorize({ projectId }, ['maintainer']);
+  if (!auth.ok) return { success: false, error: auth.error };
+  // A Server Action is a plain HTTP endpoint: do not trust the TypeScript signature.
+  if (typeof allow !== 'boolean') return { success: false, error: 'Invalid value.' };
+  if (localModeEnabled()) return { success: false, error: 'Agents can always reopen screens on a local install.' };
+
+  const { count } = await prisma.project.updateMany({ where: { id: projectId }, data: { allowAgentReopen: allow } });
+  if (count === 0) return { success: false, code: 'not-found', error: 'Project not found.' };
+
+  revalidatePath('/', 'layout');
+  return { success: true, data: { allowAgentReopen: allow } };
 });

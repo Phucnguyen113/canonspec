@@ -292,7 +292,17 @@ async function approvedScreen(): Promise<{ screenDbId: string; fingerprint: stri
   const screen = await editorClient.callTool({ name: 'create_screen', arguments: { projectId, screenCode: uniqueCode('REO'), name: 'Reopen Screen' } });
   const { screenDbId } = screen.structuredContent as { screenDbId: string };
   await setScreenStatus(screenDbId, 'approved');
+  await setAgentReopen(projectId, true);
   return { screenDbId, fingerprint: await currentFingerprint(screenDbId) };
+}
+
+async function setAgentReopen(projectId: string, value: boolean): Promise<void> {
+  const db = await createTestDbClient();
+  try {
+    await db.query(`UPDATE "Project" SET "allowAgentReopen" = $2 WHERE id = $1`, [projectId, value]);
+  } finally {
+    await db.end();
+  }
 }
 
 async function setScreenStatus(screenDbId: string, status: string): Promise<void> {
@@ -392,6 +402,28 @@ test('reopen_screen: refused on a draft or review screen, naming the current sta
   expect(onReview.isError).toBe(true);
   expect(errorText(onReview)).toContain('reject');
   expect(await screenStatus(screenDbId)).toBe('review');
+});
+
+test('reopen_screen: refused while the project switch is off, before the status check', async () => {
+  const { screenDbId, fingerprint } = await approvedScreen();
+  const db = await createTestDbClient();
+  let projectId: string;
+  try {
+    projectId = (await db.query(`SELECT "projectId" FROM "Screen" WHERE id = $1`, [screenDbId])).rows[0].projectId;
+  } finally {
+    await db.end();
+  }
+  await setAgentReopen(projectId, false);
+
+  const onApproved = await editorClient.callTool({ name: 'reopen_screen', arguments: { screenDbId, expectedFingerprint: fingerprint, note: 'why' } });
+  expect(onApproved.isError).toBe(true);
+  expect(errorText(onApproved)).toContain('does not let agents reopen');
+  expect(await screenStatus(screenDbId)).toBe('approved');
+
+  await setScreenStatus(screenDbId, 'review');
+  const onReview = await editorClient.callTool({ name: 'reopen_screen', arguments: { screenDbId, expectedFingerprint: fingerprint, note: 'why' } });
+  expect(onReview.isError).toBe(true);
+  expect(errorText(onReview)).toContain('does not let agents reopen');
 });
 
 test('reopen_screen: a blank note is refused', async () => {

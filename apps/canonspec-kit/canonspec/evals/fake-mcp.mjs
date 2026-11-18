@@ -69,7 +69,7 @@ const REPLACE_HOW =
 const TOOLS = [
   {
     name: 'list_projects',
-    description: "Lists the projects this API key's user can access. Returns each project's opaque `id` -- pass it as `projectId` to `list_screens` to see that project's screens. Also returns the languages that project writes spec content in, and which of them is primary.",
+    description: "Lists the projects this API key's user can access. Returns each project's opaque `id` -- pass it as `projectId` to `list_screens` to see that project's screens. Also returns the languages that project writes spec content in, and which of them is primary. `myRoles` is this key's role set on the project: `maintainer` and `editor` together allow `reopen_screen` on an approved screen. `localMode: true` means this is a single-user local install, where `approve_screen` exists. `allowAgentReopen`: whether this project lets agents reopen approved screens; always true on a local install. Only a person with the `maintainer` role turns it on, in the app -- no tool changes it. `settingsUrl` (only when `myRoles` has `maintainer`) is the project settings page where they do.",
     inputSchema: obj({}),
   },
   {
@@ -119,7 +119,7 @@ const TOOLS = [
   },
   {
     name: 'reopen_screen',
-    description: 'Transitions a screen from approved back to draft so it can be written to again. Requires the maintainer role AND the editor role on this project, plus expectedFingerprint and a note saying why. Call only after the person confirmed this exact reopen in the conversation. Fails if the screen is not currently approved. The reopen is recorded in the review history as made by an agent. ' + RETRY_RULE,
+    description: 'Transitions a screen from approved back to draft so it can be written to again. Requires the maintainer role AND the editor role on this project, plus expectedFingerprint and a note saying why. Call only after the person confirmed this exact reopen in the conversation. Refused unless the project allows agents to reopen (list_projects `allowAgentReopen`). Fails if the screen is not currently approved. The reopen is recorded in the review history as made by an agent. ' + RETRY_RULE,
     inputSchema: obj({
       screenDbId: id('A screen id from list_screens[].id.'),
       expectedFingerprint: fingerprint,
@@ -647,7 +647,7 @@ function createState(fixture) {
 // apps/web/src/lib/screen-editable.ts SCREEN_LOCKED_MCP_MESSAGE, word for word.
 const LOCKED =
   'This screen is approved and locked. Do not reopen it on your own: ask the person first ' +
-  '(reopen_screen needs their yes and the maintainer and editor roles); otherwise leave a comment with add_node_comment.';
+  '(reopen_screen needs their yes, the maintainer and editor roles, and a project that allows agents to reopen: list_projects `allowAgentReopen`, which a maintainer turns on in the project settings); otherwise leave a comment with add_node_comment.';
 const fp = (screen) => `fp_${screen.id}_v${screen.version}`;
 const ok = (sc) => ({ content: [{ type: 'text', text: JSON.stringify(sc) }], structuredContent: sc });
 const err = (text) => ({ content: [{ type: 'text', text }], isError: true });
@@ -655,6 +655,8 @@ const err = (text) => ({ content: [{ type: 'text', text }], isError: true });
 function makeHandlers(state) {
   const nextId = (prefix) => `${prefix}_${(++state.seq).toString().padStart(4, '0')}`;
   const project = (pid) => state.projects.find((p) => p.id === pid);
+  // Mirrors effectiveAllowAgentReopen in apps/web/src/lib/agent-reopen.ts: always true on a local install.
+  const effectiveAllowAgentReopen = (p) => Boolean(state.localMode || p?.allowAgentReopen);
   const screenById = (sid) => state.screens.find((s) => s.id === sid);
   const findItem = (nodeId) => {
     for (const s of state.screens) {
@@ -750,7 +752,14 @@ function makeHandlers(state) {
   return {
     list_projects: () => ok({
       localMode: Boolean(state.localMode),
-      projects: state.projects.map((p) => ({ ...p, myRoles: p.myRoles ?? ['viewer', 'editor'], screenCount: state.screens.filter((s) => s.projectId === p.id).length })),
+      projects: state.projects.map((p) => {
+        const myRoles = p.myRoles ?? ['viewer', 'editor'];
+        // Like tools.ts: only a maintainer gets the link (the settings page sends others away), in
+        // the project's primary language when the app has that locale, on the tab with the switch.
+        const locale = ['en', 'vi', 'ja'].includes(p.primaryLanguage) ? p.primaryLanguage : 'en';
+        const settingsUrl = myRoles.includes('maintainer') ? `${state.appUrl}/${locale}/projects/${encodeURIComponent(p.id)}/settings?tab=agents#agent-reopen` : undefined;
+        return { ...p, myRoles, allowAgentReopen: effectiveAllowAgentReopen(p), ...(settingsUrl ? { settingsUrl } : {}), screenCount: state.screens.filter((s) => s.projectId === p.id).length };
+      }),
     }),
 
     list_screens: ({ projectId }) => {
@@ -835,6 +844,7 @@ function makeHandlers(state) {
       const roles = rolesOf(s);
       if (!roles.includes('maintainer')) return err("forbidden: this API key's user lacks the maintainer role on this project");
       if (!roles.includes('editor')) return err("forbidden: this API key's user lacks the editor role on this project -- reopening is only useful to a key that can then write");
+      if (!effectiveAllowAgentReopen(project(s.projectId))) return err('This project does not let agents reopen approved screens. A maintainer can turn it on in the project settings, or reopen the screen in the app.');
       if (s.status === 'review') return err('This screen is in review, not approved. Only a reviewer can send it back to draft (reject, in the app).');
       if (s.status === 'draft') return err('This screen is already a draft; write to it directly.');
       if (!note?.trim()) return err('note is required: say why the screen is reopened');
