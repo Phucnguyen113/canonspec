@@ -28,7 +28,7 @@ In this order. Each step that asks something waits for the answer.
 
 ### 1. Browser tool
 
-Check this first, before any other question. You need a tool that opens pages, clicks, types and takes screenshots: Playwright MCP, Chrome DevTools MCP, Claude in Chrome, computer use, or a browser built into the harness. Look at your tool list and use whichever is there.
+Check this first, before any other question. You need a tool that opens pages, clicks, types and takes screenshots: Playwright MCP, Chrome DevTools MCP, Claude in Chrome, computer use, or a browser built into the harness. Look at your tool list and use whichever is there. For rows whose Viewpoint is `ui` it must also set the viewport size and hover over an element. A tool that cannot → the `ui` rows that need it are `Blocked` with the reason (cannot resize: the design-match rows; cannot hover or hold the mouse down: the hover or active rows); the other rows still run.
 
 None → say so plainly, before you ask anything else: testing in the browser needs one browser tool, set up once. Recommend Playwright MCP: it runs with Node, which Canonspec already needs, and opens its own browser with its own profile, so it does not touch the person's Chrome. Offer to add it to this harness with the command in `browser-setup.md` (in this skill's directory); run it only after a yes, then tell them to restart the harness and ask again ("continue the test run") in the new session. They prefer another tool → give its line from `browser-setup.md` and let them set it up.
 
@@ -102,6 +102,14 @@ Any row in the scope that deletes, pays, places an order, sends an email or mess
 
    `<model>` is your model's name. `--evidence` is relative to the CL's folder; leave it out when there is no screenshot. The script fills `Date` with today.
 
+**`ui` rows** (Viewpoint `ui`; in a CL with no Viewpoint column, an AC about the look: a design match, or a hover, focus, active, disabled or cursor check). Given, When and writing the row are as above; the check and the evidence differ.
+
+- **Design match** ("at width W px, the screen matches design <label>"): set the viewport to W px wide, open the screen in the Given's state, screenshot. Read the design the AC names with `get_design_image` (its id from `readScreenSpec`). List every visible difference: a missing or extra field, label text, order, alignment, colour, font size or weight, spacing, an icon. none → `Pass`; any → `Fail`, with the list in the Note. A tool that cannot resize → `Blocked`, Note "browser tool cannot set the viewport width"; never compare at another width.
+- **A state:** screenshot the element at rest (`AC-n-before.png`), then hover over it, or press Tab until it has focus, or hold the mouse down on it (active), and screenshot again (`AC-n-after.png`). Disabled: the before shot shows it, then click it or type in it; it must look different from the enabled control and nothing may change. Compare with the Then: the look the design or its CSS gives that state, or the baseline when the Then ends "(baseline: design does not define this state)". The Fail Note says which was not met: "design hover: darker background expected, no change seen", or "design does not define hover; baseline not met: no visible change".
+- **Cursor:** a screenshot does not show it. Read the element's computed `cursor` style with the tool's script run, while hovering it; `pointer` expected.
+- **Evidence:** a `Pass` needs one screenshot (the after one for a state). A `Fail` on a state carries both screenshots, `;`-joined; quote the value, since an unquoted `;` ends the shell command: `--evidence "evidence/<YYYY-MM-DD>/AC-n-before.png;evidence/<YYYY-MM-DD>/AC-n-after.png"`. A design-match Fail has the page screenshot; the Note names the design's label.
+- **The limit:** you compare by looking, not pixel by pixel. A 1–2 px difference can slip through; anything a person would notice (a colour, a size, a gap, a missing hover) must be reported.
+
 **Checks the browser cannot see** (an email arrived, a file's contents, a push notification, a database value) → `Blocked`, Note says what to check by hand, unless a tool here can check it (a mail catcher page you can open, a command the person gave you).
 
 ## After the run
@@ -123,6 +131,8 @@ Report in the chat, in this order:
    Evidence: <qaDir>/<screen code>/evidence/<YYYY-MM-DD>/AC-n.png
    Environment: <name> (<URL>)
    ```
+
+   A Fail on a `ui` row is a bug like any other; its title says "UI:" after the code (`<screen code> AC-n: UI: no visible change on hover`), and Evidence lists both screenshots.
 
 3. **Confirm the AC first**: the codes in `unconfirmedFails`, each with expected vs seen. A suggested AC is as likely to be wrong as the app, so these never go in the bug list.
 4. **Blocked**: each code in `blocked`, with what would unblock it.
@@ -155,6 +165,9 @@ They tested by hand and tell you results → write those rows only, one `set-res
 | "It's a team server, I'll just try localhost" | Never assume `localhost` on a team server. Ask for the dev or staging URL. |
 | "I'll put the password in .canonspec.json to save time" | Never. Only the login is saved, and the env var name (`passwordEnv`) when the browser tool can type from it. Otherwise the person types the password in the browser. |
 | "I'll print the variable to check the password is right" | Never read its value. Only check that it is set. |
+| "It works, the hover is just cosmetic" | A wrong UI is a bug. A state the design or the baseline asks for and the page lacks is `Fail`. |
+| "The design has no hover state, so I'll mark Pass" | The Then is the baseline: hover changes something visible. No change → `Fail`, Note "design does not define hover; baseline not met". Never `Pass`, never `Blocked`. |
+| "Can't resize the window, I'll compare at whatever width" | Design-match rows are `Blocked`, with the reason. A layout compared at another width proves nothing. |
 | "I'll write all the results at the end" | `set-result` after every row, so a stopped run keeps its results. |
 | "This Fail is on a suggested AC, it goes in the bug list" | Suggested AC Fails go under "confirm the AC first". |
 | "Team QA found a bug, I'll fix it quickly" | Team QA (tests, does not build): the bug list is the hand-off. No code changes unless asked. Role unknown on a team server → the bug list, plus one line offering a fix if they are the developer. |

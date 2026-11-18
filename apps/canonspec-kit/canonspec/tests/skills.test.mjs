@@ -567,6 +567,42 @@ test('qa-run: final review fixes (order, environment scope, unknown results, rea
   assert.match(text, /earlier run, with their `Date` and `Environment` next to each code/);
 });
 
+test('qa-run: ui rows checked against the design and the interaction states', () => {
+  const text = read('skills/qa-run/SKILL.md');
+  const browser = text.slice(text.indexOf('### 1. Browser tool'), text.indexOf('### 2. The CL'));
+  // The tool must resize and hover; if not, only the ui rows that need it are Blocked.
+  assert.match(browser, /viewport/);
+  assert.match(browser, /hover/);
+  assert.match(browser, /`ui` rows? that need[^\n]*`Blocked`[^\n]*other rows/);
+  const perRow = text.slice(text.indexOf('## Per row'), text.indexOf('## After the run'));
+  const ui = perRow.slice(perRow.indexOf('**`ui` rows'));
+  assert.ok(perRow.includes('**`ui` rows'), 'Per row has a ui rows part');
+  for (const word of ['Viewpoint', '`get_design_image`', 'viewport', 'hover', 'Tab', 'baseline', 'pixel by pixel', 'cursor']) {
+    assert.ok(ui.includes(word), `ui rows mention ${word}`);
+  }
+  // Design match: viewport at W, list each visible difference, none → Pass, any → Fail.
+  assert.match(ui, /every visible difference/);
+  assert.match(ui, /none → `Pass`[^\n]*any → `Fail`/);
+  // Resize impossible → design-match rows Blocked.
+  assert.match(ui, /cannot (resize|set the viewport)[^\n]*`Blocked`/);
+  // State: before and after screenshots; the Fail Note says design or baseline.
+  assert.match(ui, /before[^\n]*after/);
+  assert.match(ui, /design does not define hover; baseline not met/);
+  // A Fail carries both screenshots, ;-joined and quoted (an unquoted ; ends the shell command).
+  assert.match(ui, /`Fail`[^\n]*both screenshots/);
+  assert.match(ui, /--evidence "evidence\/<YYYY-MM-DD>\/AC-n-before\.png;evidence\/<YYYY-MM-DD>\/AC-n-after\.png"/);
+  assert.match(ui, /quote/);
+  assert.match(ui, /a person would notice/);
+  // Bug list: UI Fails like any other, title says UI:.
+  const after = text.slice(text.indexOf('## After the run'));
+  assert.match(after, /`ui` row[^\n]*"UI:"|UI: /);
+  // Red flags.
+  const rows = text.split('\n').filter((l) => l.startsWith('| "'));
+  assert.ok(rows.some((r) => /cosmetic/i.test(r) && /Fail/.test(r)), 'a red flag about cosmetic hover');
+  assert.ok(rows.some((r) => /no hover/i.test(r) && /Pass/.test(r) && /baseline/.test(r)), 'a red flag about passing a design with no hover');
+  assert.ok(rows.some((r) => /resize/i.test(r) && /Blocked/.test(r)), 'a red flag about comparing at any width');
+});
+
 test('spec-driver: AC and the fixture are writable at any screen status', () => {
   const driver = read('skills/spec-driver/SKILL.md');
   const row = (op) => driver.split('\n').find((l) => l.startsWith(`| \`${op}\` |`));
