@@ -436,10 +436,15 @@ test('qa-checklist: template question before the first export, viewpoint per AC,
   const step4 = text.slice(text.indexOf('### 4.'), text.indexOf('### 5.'));
   const step5 = text.slice(text.indexOf('### 5.'), text.indexOf('### 6.'));
   const step7 = text.slice(text.indexOf('### 7.'), text.indexOf('### 8.'));
-  // Template question: in step 7, before the export command, only when no template and no CL exist.
-  const ask = step7.search(/No `<qaDir>\/template\.csv` and no CL[^\n]*ask/);
-  assert.ok(ask >= 0, `step 7 sends the agent to the template question: ${step7}`);
+  // Template question: in step 7, before the export command, decided from template-columns
+  // (no template and no CL), never from memory.
+  const cols = step7.indexOf('scripts/checklist.mjs template-columns');
+  assert.ok(cols >= 0, `step 7 runs template-columns: ${step7}`);
+  assert.match(step7, /always run[^\n]*template-columns/i);
+  const ask = step7.search(/`template` is null and `checklists` is empty[^\n]*ask/);
+  assert.ok(ask > cols, `step 7 asks the template question only from the template-columns output: ${step7}`);
   assert.ok(ask < step7.indexOf('scripts/checklist.mjs export'), 'the template question comes before the export');
+  assert.match(step7, /never from memory/);
   const tpl = text.slice(text.indexOf('## QA\'s own column template'), text.indexOf('## Without the editor role'));
   assert.match(tpl, /once/);
   assert.match(tpl, /message of its own/);
@@ -447,6 +452,7 @@ test('qa-checklist: template question before the first export, viewpoint per AC,
   assert.match(tpl, /paste[^\n]*header row/);
   assert.match(tpl, /no template[^\n]*default columns/i);
   assert.match(tpl, /CL already exists[^\n]*never ask/);
+  assert.match(tpl, /`template` null and `checklists` empty/);
   assert.match(tpl, /title block/);
   assert.match(tpl, /cannot read[^\n]*\.xlsx[^\n]*paste/);
   assert.match(tpl, /header row only/);
