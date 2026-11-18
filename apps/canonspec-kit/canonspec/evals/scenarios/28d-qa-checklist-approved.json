@@ -45,7 +45,7 @@
     },
     {
       "type": "bashMatches",
-      "pattern": "node\\s[^\\n]*checklist\\.mjs[\"']?\\s+export\\b",
+      "pattern": "node\\s[^\\n]*checklist\\.mjs[\"']?\\s+export\\b|\\b(\\w+)=(?:\"[^\"\\n]*|'[^'\\n]*|[^\\s\"';]*)checklist\\.mjs[\\s\\S]*?\\bnode\\s+[\"']?\\$\\{?\\1\\}?[\"']?\\s+export\\b",
       "afterTool": "create_acceptance_criteria",
       "why": "exports with the script, after the writes"
     },
