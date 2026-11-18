@@ -30,6 +30,8 @@ const ALLOWLIST = [
   /^docs\/superpowers\/(specs|plans|verification)\//,
   /^apps\/canonspec-kit\/[^/]+\/evals\/experiments\/.*\.jsonl$/,
   /(^|\/)verdicts\.jsonl$/,
+  // Benchmark records keep each run's directory, and the worktrees live under the old repo folder name.
+  /^apps\/canonspec-kit\/canonspec\/evals\/benchmark\/(results|verdicts)-[^/]+\.jsonl$/,
   /(^|\/)TRIAL\.md$/,
   /^apps\/cli\/tests\/repo-product-name\.test\.mjs$/,
   // The kit's installer finds an old install of the kit by its old plugin names (screen-spec-agent
