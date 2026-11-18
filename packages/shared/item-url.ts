@@ -73,7 +73,27 @@ export function itemPath(link: ItemLink): string {
 }
 
 export function buildItemUrl(base: AppUrlBase, target: ItemLink): string {
-  return `${base.origin}${base.basePath}${itemPath(target)}`;
+  return buildAppUrl(base, itemPath(target));
+}
+
+export function buildAppUrl(base: AppUrlBase, path: string): string {
+  return `${base.origin}${base.basePath}${path}`;
+}
+
+// Pages an agent opens for a person to review after a design push or a spec change
+// (2026-11-18-open-review-page): the screen's board, optionally on one design, and a design's
+// compare page (its default compares the approved, else previous, version with the newest).
+function screenPathPrefix(link: { projectId: string; screenId: string; locale: UiLocale }): string {
+  return `/${link.locale}/projects/${encodeURIComponent(link.projectId)}/screens/${encodeURIComponent(link.screenId)}`;
+}
+
+export function screenBoardPath(link: { projectId: string; screenId: string; locale: UiLocale; designId?: string }): string {
+  const query = link.designId ? `?design=${encodeURIComponent(link.designId)}` : '';
+  return `${screenPathPrefix(link)}/curate${query}`;
+}
+
+export function designComparePath(link: { projectId: string; screenId: string; designId: string; locale: UiLocale }): string {
+  return `${screenPathPrefix(link)}/designs/${encodeURIComponent(link.designId)}/compare`;
 }
 
 // The selected item mirrored into the address bar (history.replaceState), so a URL copied by hand

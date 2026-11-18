@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { ExportInclusionInput } from '../export-inclusion';
 import {
   agentSpecItemInclusion,
+  buildAppUrl,
   buildItemUrl,
+  designComparePath,
   itemLinkTarget,
   itemPath,
   parseAppUrlBase,
   pickUrlLocale,
+  screenBoardPath,
   withItemParam,
 } from '../item-url';
 
@@ -125,5 +128,35 @@ describe('withItemParam', () => {
   it('removes ?item= on deselect, leaving no bare "?"', () => {
     expect(withItemParam('?item=n1', null)).toBe('');
     expect(withItemParam('?design=d1&item=n1', null)).toBe('?design=d1');
+  });
+});
+
+// Links an agent opens for review after a design push or a spec change (2026-11-18-open-review-page).
+describe('screen and compare links', () => {
+  it('screenBoardPath is the curate board, with ?design= when given', () => {
+    expect(screenBoardPath({ projectId: 'p1', screenId: 's1', locale: 'en' })).toBe('/en/projects/p1/screens/s1/curate');
+    expect(screenBoardPath({ projectId: 'p1', screenId: 's1', locale: 'en', designId: 'd 1' })).toBe(
+      '/en/projects/p1/screens/s1/curate?design=d%201',
+    );
+  });
+
+  it('designComparePath is the design history compare page', () => {
+    expect(designComparePath({ projectId: 'p1', screenId: 's1', designId: 'd1', locale: 'vi' })).toBe(
+      '/vi/projects/p1/screens/s1/designs/d1/compare',
+    );
+  });
+
+  it('encodes ids', () => {
+    expect(designComparePath({ projectId: 'p 1', screenId: 's/1', designId: 'd&1', locale: 'ja' })).toBe(
+      '/ja/projects/p%201/screens/s%2F1/designs/d%261/compare',
+    );
+  });
+
+  it('buildAppUrl prefixes origin and base path', () => {
+    expect(buildAppUrl({ origin: 'https://x.dev', basePath: '/canonspec' }, '/en/a')).toBe('https://x.dev/canonspec/en/a');
+  });
+
+  it('a spec language that is not a UI locale falls back', () => {
+    expect(pickUrlLocale('ko', 'en')).toBe('en');
   });
 });
