@@ -242,3 +242,27 @@ export async function createTestFlowStep(
     },
   });
 }
+
+// Builds a screen with one node per entry: `written` puts a Spec row (with primary-language
+// name+logic) on it, `confirmed` sets anchorStatus so the item also counts as complete. A
+// screen built from `[{ written: true, confirmed: true }]` is 'ready'; anything short of that
+// on every item is 'needs-ack' (or 'blocked' if nothing is written at all).
+export async function screenWith(items: Array<{ written: boolean; confirmed: boolean }>) {
+  const project = await createTestProject();
+  const screen = await createTestScreen(project.id, { status: 'draft' });
+  const section = await prisma.section.create({
+    data: { screenId: screen.id, code: 'S1', name: loc('S') as unknown as object, order: 0 },
+  });
+  let badge = 1;
+  for (const it of items) {
+    const node = await createTestNode(screen.id, {
+      badgeNumber: badge++,
+      sectionId: section.id,
+      anchorStatus: it.confirmed ? 'confirmed' : 'none',
+    });
+    if (it.written) {
+      await prisma.spec.create({ data: { nodeId: node.id, required: false, logic: loc('rule') as unknown as object } });
+    }
+  }
+  return screen;
+}

@@ -25,6 +25,8 @@ import { createProjectCore } from '@/lib/spec-write/projects-core';
 import { createScreenCore } from '@/lib/spec-write/screens-core';
 import { createCommentCore, resolveCommentCore } from '@/lib/spec-write/comments-core';
 import { transitionScreenStatusCore } from '@/lib/spec-write/review-core';
+import { APPROVE_AFTER_SUBMIT_FAILED, approveScreenByAgentCore } from '@/lib/spec-write/agent-approve-core';
+import { localModeEnabled } from '@/lib/local-mode-core';
 import { createSharedSpecCore, linkSpecToSharedCore, updateSharedSpecCore } from '@/lib/spec-write/shared-spec-core';
 import { itemCodeLabel, locTextOrAny, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, refKey } from '@canonspec/shared';
 import { findBrokenRefs, loadIncomingRefs, projectIdForRefKey } from '@/lib/spec-graph/load-graph';
@@ -1043,6 +1045,66 @@ function registerReopenScreen(server: McpServer, actor: SessionUser, guard: Tool
   );
 }
 
+// ---- approve_screen (2026-11-18-agent-reopen-screen, local install only) -------------------------
+// draft -> review -> approved as two agent-attributed events. Registered only where
+// localModeEnabled(): on a team server approval stays a human reviewer's act in the app.
+
+const approveScreenInputSchema = z.object({
+  screenDbId: idSchema.describe('A screen id from list_screens[].id.'),
+  expectedFingerprint: expectedFingerprintSchema,
+  acknowledgeIncomplete: z
+    .boolean()
+    .optional()
+    .describe('Pass true only if the person agreed to approve with incomplete items.'),
+  note: proseFieldSchema.optional(),
+});
+const approveScreenOutputSchema = z.object({ screenDbId: z.string(), status: z.string(), newFingerprint: z.string() });
+
+function registerApproveScreen(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'approve_screen',
+    {
+      title: 'Approve a screen (local install only)',
+      description:
+        'Local single-user install only. Moves a draft screen to approved (draft -> review -> approved) and records both ' +
+        'steps in the review history as made by an agent. Call only after the person answered yes to re-approving this ' +
+        'screen, after it was reopened in this task. Requires the reviewer role on this project AND expectedFingerprint. ' +
+        'Refused when nothing is written; an incomplete screen needs acknowledgeIncomplete: true. ' +
+        RETRY_RULE,
+      inputSchema: approveScreenInputSchema,
+      outputSchema: approveScreenOutputSchema,
+    },
+    async (input) =>
+      guard('approve_screen', input, async () => {
+        const gate = await mcpAuthorize(actor, { screenId: input.screenDbId }, ['reviewer'], 'Screen not found');
+        if (!gate.ok) return gate.result;
+
+        const result = await approveScreenByAgentCore(actor, input.screenDbId, {
+          expectedFingerprint: input.expectedFingerprint,
+          acknowledgeIncomplete: input.acknowledgeIncomplete,
+          note: input.note,
+        });
+        if (!result.success && result.error === SUBMIT_BLOCKED_ERROR) {
+          return businessError('Nothing on this screen is written in the primary language yet -- write items before submitting.');
+        }
+        if (!result.success && result.error === SUBMIT_NEEDS_ACK_ERROR) {
+          return businessError(
+            'Some items are not complete (content, section, or a human-confirmed anchor missing). Pass acknowledgeIncomplete: true ' +
+              'only if the person agreed to re-approve with these gaps.',
+          );
+        }
+        if (!result.success && result.error === APPROVE_AFTER_SUBMIT_FAILED) {
+          return businessError('Submitted, but approving failed: the screen is now in review. Tell the person to approve it in the app.');
+        }
+        if (!result.success) return mapCoreError(result.error);
+
+        revalidatePath('/', 'layout');
+        const structuredContent = { screenDbId: input.screenDbId, status: result.data.status, newFingerprint: result.data.newFingerprint };
+        return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
+      }),
+  );
+}
+
 export function registerWriteTools(server: McpServer, actor: SessionUser): void {
   const guard = makeToolGuard(actor, 'write');
   registerUpdateSpecItem(server, actor, guard);
@@ -1061,4 +1123,5 @@ export function registerWriteTools(server: McpServer, actor: SessionUser): void 
   registerResolveNodeComment(server, actor, guard);
   registerSubmitScreenForReview(server, actor, guard);
   registerReopenScreen(server, actor, guard);
+  if (localModeEnabled()) registerApproveScreen(server, actor, guard);
 }

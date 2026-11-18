@@ -54,6 +54,11 @@ test('tools/list shows the 5 phase-5 tools with complete descriptions', async ()
   );
 });
 
+test('approve_screen is not offered on a team server', async () => {
+  const { tools } = await editorClient.listTools();
+  expect(tools.map((t) => t.name)).not.toContain('approve_screen');
+});
+
 // ---- create_project ---------------------------------------------------------------------------
 
 test('create_project: happy path creates a project (pg-asserted)', async () => {

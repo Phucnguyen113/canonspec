@@ -689,12 +689,13 @@ An agent whose API key belongs to a user holding the **`editor` role on a projec
 | `resolve_node_comment` | Resolve or reopen a comment | any role on the project (viewer is enough) | n/a |
 | `submit_screen_for_review` | Review-gate transition draft → review. Refused unless every item on the screen is complete — see below | project `editor` | required |
 | `reopen_screen` | Reopen an approved screen: approved → draft, with a required `note`; recorded in the review history as made by an agent. Call only after the person confirmed this exact reopen. Refused on a draft or review screen | project `maintainer` **and** `editor` | required |
+| `approve_screen` | **Local install only** (absent on a team server). Draft → review → approved as two agent events in the review history. Call only after the person agreed to re-approve this screen. Refused when nothing is written; an incomplete screen needs `acknowledgeIncomplete: true`, which only the person's agreement justifies. If approving fails after the submit, the screen stays in review | project `reviewer` (a local admin holds every role) | required |
 | `create_shared_spec` | Create a project-level SharedSpec (a business rule reusable across items) | project `editor` | n/a (nothing to hash yet) |
 | `link_shared_spec` | Point an item's `logic` at a SharedSpec, copying its current text onto the item | project `editor` | n/a (single-item write, not `logic`-content-shaped) |
 | `update_shared_spec` | Patch a SharedSpec's `name`/`logic`, fanning out to every item linked to it | project `editor` | n/a — uses `expectedSharedSpecVersion` instead, see below |
 | `diff_screen_spec` | Read-only: what changed on a screen since a fingerprint or the last approval (see its entry in Tools Reference) | any role on the project (viewer is enough) | n/a (takes `sinceFingerprint`, writes nothing) |
 
-There is no reject tool (approve exists only in local mode) and no `delete_shared_spec` tool (deleting one stays a UI-only, human action) — see "Safety model" below.
+There is no reject tool (`approve_screen` exists only in local mode) and no `delete_shared_spec` tool (deleting one stays a UI-only, human action) — see "Safety model" below.
 
 ### The fingerprint chaining protocol
 
@@ -713,7 +714,7 @@ get_screen_spec → contentFingerprint: "abc123..."
 
 **`itemType` is a fixed enum, not free text.** `create_spec_item`'s `itemType` parameter is a JSON-schema enum — the exact vocabulary (`"Button"`, `"Other"`, etc.) is visible in the tool's schema while you're composing a call, not something you learn from a rejected value.
 
-**`submit_screen_for_review` is refused unless every item is complete.** "Complete" is the same definition the authoring board's completeness counts use: a spec with primary-language name and logic, and — for a design item — an assigned section and a `confirmed` anchor (a business-logic item, `specScope: "screen"`, is exempt from the section/anchor requirement, same as everywhere else). MCP never lets an agent submit a partial screen, even though a human can from the UI after acknowledging the gap — there is no `ack` parameter to opt into that:
+**`submit_screen_for_review` is refused unless every item is complete.** "Complete" is the same definition the authoring board's completeness counts use: a spec with primary-language name and logic, and — for a design item — an assigned section and a `confirmed` anchor (a business-logic item, `specScope: "screen"`, is exempt from the section/anchor requirement, same as everywhere else). `submit_screen_for_review` never lets an agent submit a partial screen, even though a human can from the UI after acknowledging the gap — it has no `ack` parameter. The one exception is `approve_screen` on a local install, which takes `acknowledgeIncomplete` for a gap the person agreed to:
 - If **nothing** is written yet, the call fails with: `"Nothing on this screen is written in the primary language yet -- write items before submitting."`
 - If **some but not all** items are complete, the call fails with: `"Some items are not complete (content, section, or a human-confirmed anchor missing). Agents cannot submit an incomplete screen -- agent anchors stay \"suggested\" until a human confirms them in the UI, so ask a human to confirm anchors or submit from the UI."`
 
@@ -793,7 +794,7 @@ So the two publish gates are:
 - **A Figma link is never dropped by accident**: `anchor_spec_item` on an item that currently carries a `figmaNodeId` is **rejected** unless the call passes a `figmaNodeId` of its own. Dropping a link is a real decision — it means the item stops following its Figma layer through resyncs — so MCP makes you say it, with `unanchor_spec_item` first, or by naming a different layer. (The UI has no such guard, and correctly so: a person dragging a fresh box over an anchored item can see exactly what they did.)
 - **Suggested-only anchors**: every anchor an agent creates lands with `anchorStatus: "suggested"` — the same confidence tier as an Excel auto-match, shown in the UI's "Needs review" group. Only a person, or `confirm_anchors` after a fresh-context review in a project that allows it (`allowAgentAnchorConfirm`), moves an anchor to `confirmed`; a person can still accept or reject an agent's confirmation.
 - **Review gate**: `submit_screen_for_review` and `reopen_screen` are the review-gate transitions exposed to MCP. Reject stays a UI-only, human action, and approve exists only in local mode. `reopen_screen` needs `maintainer` and `editor`, a `note`, and the person's confirmation in the conversation.
-- **Submit is readiness-gated**: MCP always refuses to submit an incomplete screen — it never acknowledges a partial submission the way a human can from the UI. See "The fingerprint chaining protocol" above for the two exact error messages.
+- **Submit is readiness-gated**: `submit_screen_for_review` always refuses to submit an incomplete screen — it never acknowledges a partial submission the way a human can from the UI. Only local-only `approve_screen` accepts `acknowledgeIncomplete`. See "The fingerprint chaining protocol" above for the two exact error messages.
 - **Screen lock**: an approved (locked) screen rejects every content write with `"This screen is approved -- reopen it to make changes."` — it must be reopened first (a person in the UI, or `reopen_screen` for a key with `maintainer` and `editor`). Comments are the exception: they work on an approved screen too (comments are discussion, not spec content). `update_shared_spec` extends this across every screen a shared spec's consumers live on: one approved screen among them blocks the whole update, not just that screen's own share (see "Shared specs" above).
 - **Attribution**: every write goes into `SpecRevision`/`ReviewEvent`/`NodeComment` rows with the real API key owner's user ID, exactly like the UI — revision history shows agent writes attributed to the key owner, not a generic "agent" identity.
 - **Excluded items are unreachable**: a node-targeted write against an `include=false` item (curation noise, collapsed table rows) is rejected — the content fingerprint only ever hashes `include=true` items, so a write outside that scope would be invisible to the staleness gate.
@@ -838,7 +839,7 @@ A project the user has no grant on is invisible: every tool answers for its id e
 | `reopen_screen` | ❌ forbidden | ❌ forbidden | ❌ forbidden | ✅ only together with `editor` | ✅ |
 | Approve / reject | UI only | UI only | UI only | UI only | UI only |
 
-Roles are additive, so a user holding `editor` and `reviewer` has both columns. Approve and reject are held in the real UI by `reviewer`, and MCP never exposes them -- a deliberate scope limit (see "Safety model"), not a role bug. Reopen is held by `maintainer`; MCP exposes it as `reopen_screen` to a key that also holds `editor`.
+Roles are additive, so a user holding `editor` and `reviewer` has both columns. Approve and reject are held in the real UI by `reviewer`. MCP never exposes reject, and exposes approve only on a local install as `approve_screen` -- a deliberate scope limit (see "Safety model"), not a role bug. Reopen is held by `maintainer`; MCP exposes it as `reopen_screen` to a key that also holds `editor`.
 
 ### Worked example transcript
 

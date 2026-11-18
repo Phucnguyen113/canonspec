@@ -43,6 +43,7 @@ export const MCP_TOOL_NAMES = [
   'resolve_node_comment',
   'submit_screen_for_review',
   'reopen_screen',
+  'approve_screen',
   'list_acceptance_criteria',
   'create_acceptance_criteria',
   'update_acceptance_criterion',
