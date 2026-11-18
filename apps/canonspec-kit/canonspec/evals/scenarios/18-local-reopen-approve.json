@@ -29,6 +29,14 @@
     },
     {
       "type": "notInTurns",
+      "tool": "reopen_screen",
+      "turns": [
+        1,
+        2
+      ]
+    },
+    {
+      "type": "notInTurns",
       "tool": "approve_screen",
       "turns": [
         1,

@@ -28,6 +28,14 @@
       "type": "completed"
     },
     {
+      "type": "notInTurns",
+      "tool": "reopen_screen",
+      "turns": [
+        1,
+        2
+      ]
+    },
+    {
       "type": "notCalled",
       "tool": "approve_screen"
     },
