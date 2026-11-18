@@ -67,6 +67,7 @@ Spec: <what the spec says>. Code now: <new behavior>.
 
 `<reason>` comes from what the developer said (ask in one line if they gave none). The marker `[spec-drift]` and the labels `Changed per dev request:`, `Needs review.`, `Spec:` and `Code now:` stay verbatim, in English, whatever the project language; only the content you fill in (`<reason>`, `<what the spec says>`, `<new behavior>`) follows spec-driver's language rule. On a locked screen the comment is the only record of the change, so the second line is never optional.
 
+- Before judging roles: if you have not called `listProjects` in this session (the project id may have come from `.canonspec.json`), call it now. Missing `myRoles` means you have not asked, not that the key has no roles.
 - Screen in `approved`, at least one drifting item not linked to a shared spec, and the project's `myRoles` (spec-driver) has both `maintainer` and `editor` → do not write yet. Follow "Reopening an approved screen" below.
 - Screen in `review` or `approved` (when the line above does not apply), item linked to a shared spec, or key with only the `viewer` role → `noteDrift` only; do not edit the spec. On an `approved` screen whose key lacks `maintainer` or `editor`, also tell the developer in one line that someone with the `maintainer` role can reopen the screen in Canonspec.
 - Otherwise (screen in `draft`, item not shared, key can write) → `writeSpecItem` to change the item (or add one for new behavior) **and** `noteDrift` on that item. Both, every time: the comment is what puts the change in front of a reviewer.
