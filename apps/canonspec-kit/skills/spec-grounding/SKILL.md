@@ -34,7 +34,7 @@ Thin = the spec says nothing about the behavior this task touches. Interview the
 
 ## 5. Locked screens and shared specs
 
-- Screen in `review` or `approved` → do not write. A gap or conflict becomes a `noteDrift` comment on the related item, and a **risk assumption** in the design doc and plan.
+- Screen in `review` or `approved` → do not write, unless spec-drift-guard's reopen applies. A gap or conflict becomes a `noteDrift` comment on the related item, and a **risk assumption** in the design doc and plan.
 - Item linked to a shared spec → never edit it, on any screen; comment with `noteDrift`.
 
 ## 6. What goes in the design doc
@@ -58,6 +58,6 @@ A screen that already has a design, on the design path, where the change adds or
 | Thought | Reality |
 |---|---|
 | "I'll confirm the spec's rules with them to be safe" | It is decided. Summarize it; do not ask again. |
-| "This approved screen is missing a rule, I'll add it" | Comment and record a risk assumption. Locked screens are comment-only. |
+| "This approved screen is missing a rule, I'll add it" | Comment and record a risk assumption. Locked screens are comment-only, unless spec-drift-guard's reopen applies. |
 | "I'll paste the spec into the design doc for context" | Point to the screen. Copies go stale. |
 | "I'll tidy the wording of this existing item while I'm here" | Never rewrite or translate existing text. Add only what is missing. |
