@@ -875,4 +875,21 @@ test('repository copy: spec-driver runs canonspec sync when opted in and reads t
   assert.equal(setup.split('--sync yes|no').length - 1, 2, 'both config.mjs commands pass --sync');
   assert.ok(setup.includes('npx -y canonspec-sync --check'), 'setup mentions the optional CI line');
   assert.ok(read('addendum/finishing-a-development-branch.md').includes('canonspec sync'), 'the finishing addendum runs sync');
+  assert.match(read('addendum/finishing-a-development-branch.md'), /reuse that result\. With "sync": true/, 'sync comes after the audit-skip rule, so "Skip it" means the audit');
+});
+
+// Fix round 1 (R7): setup writes the first copy on yes, so the offline fallback has files at once. Local runs it
+// right after the config script (the CLI works before a restart); team runs it at verify, once the key is set.
+test('canonspec-setup writes the first copy of the spec when the developer opts in', () => {
+  const setup = read('skills/canonspec-setup/SKILL.md');
+  const localStep5 = setup.slice(setup.indexOf('### 5. Show the result and restart'), setup.indexOf('### 6. Verify'));
+  assert.match(localStep5, /`--sync yes`[^\n]*first copy[^\n]*canonspec sync/);
+  assert.match(localStep5, /for them to commit/);
+  assert.match(localStep5, /setup still goes on/);
+  const teamStep5 = setup.slice(setup.indexOf('### 5. Write the config'), setup.indexOf('### 6. Show the result'));
+  assert.doesNotMatch(teamStep5, /npx -y canonspec-sync/, 'team step 5 runs before the key is set; the first sync waits for verify');
+  const teamStep8 = setup.slice(setup.indexOf('### 8. Verify'), setup.indexOf('### 9.'));
+  assert.match(teamStep8, /first copy[^\n]*npx -y canonspec-sync@<cliVersion>/);
+  assert.match(teamStep8, /Exit 2[^\n]*setup still succeeds/);
+  assert.match(teamStep8, /for them to commit/);
 });

@@ -113,8 +113,8 @@ export const ADDON_CHANGES = [
     reason: "canonspec sync, 2026-11-18: the PR carries the spec as of the branch's end",
     edits: [
       [
-        'before presenting the options.',
-        'before presenting the options. With "sync": true in .canonspec.json, then run canonspec sync (canonspec-kit:spec-driver, Repository copy) and commit the changed files under .canonspec/spec/ with the branch.',
+        'reuse that result.',
+        'reuse that result. With "sync": true in .canonspec.json, then run canonspec sync (canonspec-kit:spec-driver, Repository copy) and commit the changed files under .canonspec/spec/ with the branch.',
       ],
     ],
   },
