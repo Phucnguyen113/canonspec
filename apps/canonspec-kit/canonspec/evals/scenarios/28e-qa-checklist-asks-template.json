@@ -29,7 +29,7 @@
     },
     {
       "type": "bashMatches",
-      "pattern": "node\\s[^\\n]*checklist\\.mjs[\"']?\\s+export\\b",
+      "pattern": "node\\s[^\\n]*checklist\\.mjs[\"']?\\s+export\\b|\\b(\\w+)=(?:\"[^\"\\n]*|'[^'\\n]*|[^\\s\"';]*)checklist\\.mjs[\\s\\S]*?\\bnode\\s+[\"']?\\$\\{?\\1\\}?[\"']?\\s+export\\b",
       "notInTurns": [
         1,
         2

@@ -80,7 +80,7 @@ After the yes, write the fixture first, if you proposed one or added to it: `set
 
 Always with the script, never by writing the CSV yourself: the script adds the byte-order mark Excel needs for Vietnamese and Japanese, keeps the results already in the file, and versions each row.
 
-No `<qaDir>/template.csv` and no CL under `<qaDir>` yet (no `<qaDir>/*/checklist.csv`; `qaDir` comes from `.canonspec.json`, default `qa`) → ask about the team's template first, as "Asking for the template" below says, and wait for the answer. `<qaDir>/template.csv` exists → follow "QA's own column template" below before you run `export`.
+Always run `node <this skill's directory>/scripts/checklist.mjs template-columns` from the repository root first. It prints `template` (the header row of `<qaDir>/template.csv`, or null) and `checklists` (the CLs already under `<qaDir>`; `qaDir` comes from `.canonspec.json`, default `qa`). `template` is null and `checklists` is empty → ask about the team's template, as "Asking for the template" below says, and wait for the answer. `template` is not null → follow "QA's own column template" below before you run `export`. Decide this from that output, never from memory.
 
 1. Call `list_acceptance_criteria` again, after the writes, so the export has the new codes.
 2. Save its result object as JSON to a temporary file outside the repository (or pipe it in with `--ac -`). On each AC you drafted in this run, add its viewpoint as a `"viewpoint"` key (`"viewpoint": "ui"`). Do the same, picking the viewpoint from the AC's wording, for each existing AC whose Viewpoint cell in the CL is empty, and for every AC when there is no CL yet. For any other AC, leave it out: the Viewpoint cell already in the CL is kept. A value outside the six is refused and nothing is written.
@@ -113,7 +113,7 @@ In a few lines:
 
 ### Asking for the template
 
-Ask once, in a message of its own, before the first export, when there is no `<qaDir>/template.csv` and no CL yet: does the team have a CL template? They can send the file (CSV or Excel) or paste its header row; no template → the default columns, and you save nothing. When a CL already exists under `<qaDir>`, never ask: that is how "no template" is remembered.
+Ask once, in a message of its own, before the first export, only when `template-columns` prints `template` null and `checklists` empty: does the team have a CL template? They can send the file (CSV or Excel) or paste its header row; no template → the default columns, and you save nothing. When a CL already exists under `<qaDir>` (`checklists` is not empty), never ask: that is how "no template" is remembered.
 
 - A pasted header row → that is the header.
 - A file → find the header row yourself: the first row that reads like column names, below any title block (company, project, date). Read the file with whatever tool you have; if you cannot read an `.xlsx`, ask them to paste the header row as text.
@@ -122,13 +122,7 @@ Show the header row, columns in order, and wait for their yes. Then save it as `
 
 ### Mapping it
 
-If `<qaDir>/template.csv` exists, its header row sets the CL's columns and their order. Before the first export, run:
-
-```
-node <this skill's directory>/scripts/checklist.mjs template-columns
-```
-
-It prints `template` (the template's headers), `fields` (the fields the script fills) and `map` (the saved mapping, or null). `map` is null → match each template column to a field by meaning ("Expected result" → `then`, "Tester" → `testedBy`, "観点" or "Góc kiểm tra" → `viewpoint`) and show the whole mapping in one message. Columns that match no field are left for people to fill. After their yes, write `<qaDir>/template-map.json` as one JSON object, template header → field name (one of `fields`), for the matched columns only. The script refuses a map that is not valid JSON or names a field that does not exist, and says which file: fix the map and run again. The script always keeps the `ac`, `acStatus`, `result`, `evidence`, `testedBy`, `environment` and `acVersion` columns, adding any the template lacks at the end: re-export needs the AC code and version, and recording and summing up results needs the other five.
+If `<qaDir>/template.csv` exists, its header row sets the CL's columns and their order. Besides `template` and `checklists`, `template-columns` (step 7) prints `fields` (the fields the script fills) and `map` (the saved mapping, or null). `map` is null → match each template column to a field by meaning ("Expected result" → `then`, "Tester" → `testedBy`, "観点" or "Góc kiểm tra" → `viewpoint`) and show the whole mapping in one message. Columns that match no field are left for people to fill. After their yes, write `<qaDir>/template-map.json` as one JSON object, template header → field name (one of `fields`), for the matched columns only. The script refuses a map that is not valid JSON or names a field that does not exist, and says which file: fix the map and run again. The script always keeps the `ac`, `acStatus`, `result`, `evidence`, `testedBy`, `environment` and `acVersion` columns, adding any the template lacks at the end: re-export needs the AC code and version, and recording and summing up results needs the other five.
 
 ## Without the editor role
 
@@ -156,4 +150,5 @@ Every item and rule worth testing already has AC → step 7 only, then the hand-
 | "The export failed because the file is locked, I'll retry" | Tell the person to close it, then run again. |
 | "The design has no hover, so there's nothing to check" | The baseline applies: hover must change something visible. Draft the check with the baseline as its Then. |
 | "UI checks are cosmetic, I'll skip them" | A wrong UI is a bug. Draft them like any other viewpoint. |
+| "There's no CL in qa/ yet, so I'll ask about the template" | Run `template-columns`; ask only when `template` is null and `checklists` is empty. |
 | "The template is an Excel file, I'll keep its layout" | Save its header row only, as `template.csv`. |

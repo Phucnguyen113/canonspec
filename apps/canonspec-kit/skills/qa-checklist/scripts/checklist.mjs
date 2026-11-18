@@ -85,6 +85,17 @@ function templateInfo(qaDir) {
   return { header, map };
 }
 
+// The CLs already in the repository: <qaDir>/<screen>/checklist.csv, repo-relative with /, sorted.
+export function listChecklists(repoDir, qaRel = 'qa') {
+  let entries;
+  try { entries = fsReal.readdirSync(path.join(repoDir, qaRel), { withFileTypes: true }); } catch (e) { if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return []; throw e; }
+  const rel = qaRel.replace(/\\/g, '/');
+  return entries
+    .filter((e) => e.isDirectory() && fsReal.existsSync(path.join(repoDir, qaRel, e.name, 'checklist.csv')))
+    .map((e) => path.posix.join(rel, e.name, 'checklist.csv'))
+    .sort();
+}
+
 // Re-export needs ac and acVersion; set-result and summary need acStatus, result, evidence, testedBy and environment.
 // Any of them missing (a template, a renamed header) is added at the end.
 const REQUIRED = ['ac', 'acStatus', 'result', 'evidence', 'testedBy', 'environment', 'acVersion'];
@@ -125,7 +136,7 @@ export async function main(argv) {
 
   if (cmd === 'template-columns') {
     const { header, map } = templateInfo(qaDir);
-    return out({ template: header, fields: FIELDS, map });
+    return out({ template: header, fields: FIELDS, map, checklists: listChecklists(repo, qaRel) });
   }
   if (!['export', 'set-result', 'summary'].includes(cmd)) throw new Error(`unknown command: ${cmd ?? ''}`);
   checkScreen(a.screen);

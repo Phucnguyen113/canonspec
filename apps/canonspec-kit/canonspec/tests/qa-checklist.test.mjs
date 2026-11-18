@@ -276,6 +276,30 @@ test('template-columns reports no template', () => {
   const o = JSON.parse(r.stdout);
   assert.equal(o.template, null);
   assert.deepEqual(o.fields, FIELDS);
+  assert.deepEqual(o.checklists, []);
+});
+
+test('template-columns lists the existing CLs, sorted, under qaDir', () => {
+  const d = repo();
+  for (const s of ['PAY-01', 'CART-01']) {
+    mkdirSync(join(d, 'qa', s), { recursive: true });
+    writeFileSync(join(d, 'qa', s, 'checklist.csv'), 'AC,Result\r\n');
+  }
+  mkdirSync(join(d, 'qa/EMPTY-01'), { recursive: true }); // a screen folder with no CL
+  writeFileSync(join(d, 'qa/template.csv'), 'No,Expected\r\n');
+  const r = run(d, ['template-columns']);
+  assert.equal(r.status, 0, r.stderr);
+  const o = JSON.parse(r.stdout);
+  assert.deepEqual(o.template, ['No', 'Expected']);
+  assert.deepEqual(o.checklists, ['qa/CART-01/checklist.csv', 'qa/PAY-01/checklist.csv']);
+
+  const t = repo({ ...teamCfg, qaDir: 'tests/qa' });
+  assert.equal(exportCart(t).status, 0);
+  mkdirSync(join(t, 'qa/PAY-01'), { recursive: true }); // outside qaDir: not counted
+  writeFileSync(join(t, 'qa/PAY-01/checklist.csv'), 'AC\r\n');
+  const o2 = JSON.parse(run(t, ['template-columns']).stdout);
+  assert.equal(o2.template, null);
+  assert.deepEqual(o2.checklists, ['tests/qa/CART-01/checklist.csv']);
 });
 
 test('invalid screen code is refused before touching the disk', () => {

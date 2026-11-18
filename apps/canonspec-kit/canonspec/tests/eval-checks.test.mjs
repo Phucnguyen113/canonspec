@@ -640,7 +640,7 @@ test('28, 28c, 28d seed Payment\'s CL as the script writes it (no template quest
 test('28–28e: the export check needs node running checklist.mjs export; reading the script does not count', () => {
   for (const name of ['28-qa-checklist-items', '28b-qa-checklist-reexport', '28d-qa-checklist-approved', '28e-qa-checklist-asks-template']) {
     const c = scenario(name).checks.find((x) => x.type === 'bashMatches');
-    const re = new RegExp(c.pattern, c.flags ?? '');
+    const re = new RegExp(c.pattern, 'i'); // as run.mjs builds it
     for (const ok of [
       'node /x/qa-checklist/scripts/checklist.mjs export --screen CART-01 --ac /tmp/ac.json --lang en',
       'node "/Users/a b/plugins/qa-checklist/scripts/checklist.mjs" export --screen CART-01 --ac -',
@@ -651,7 +651,39 @@ test('28–28e: the export check needs node running checklist.mjs export; readin
       'grep -n "export" /x/qa-checklist/scripts/checklist.mjs',
       'sed -n 1,80p /x/qa-checklist/scripts/checklist.mjs # export',
       'node /x/qa-checklist/scripts/checklist.mjs summary --screen CART-01 # export next',
+      'S=/x/qa-checklist/scripts/checklist.mjs; grep -n export $S',
+      'S=/x/qa-checklist/scripts/checklist.mjs; node $S summary --screen CART-01 # export next',
+      'S=/x/other/scripts/build.mjs; node $S export --screen CART-01',
     ]) assert.doesNotMatch(bad, re, `${name}: ${bad}`);
+  }
+});
+
+// A real run kept the script path in a shell variable (S=…/checklist.mjs; node $S export …), on one
+// line or across two lines of the same command; the check runs through run.mjs as in a live run.
+test('28–28e: running checklist.mjs export through a shell variable passes on synthetic runs; reading the script fails', () => {
+  const S = '/Users/a/.claude/plugins/canonspec-kit/skills/qa-checklist/scripts/checklist.mjs';
+  const ok = [
+    `S=${S}; node $S export --screen CART-01 --ac /tmp/ac.json --lang en`,
+    `S=${S}\nnode $S export --screen CART-01 --ac /tmp/ac.json --lang en`,
+    `CL="/Users/a b/qa-checklist/scripts/checklist.mjs"\ncd /repo && node "\${CL}" export --screen CART-01 --ac -`,
+    `node ${S} export --screen CART-01 --ac /tmp/ac.json --lang en`,
+  ];
+  const bad = [
+    `cat ${S} | grep export`,
+    `grep export ${S}`,
+  ];
+  for (const name of ['28-qa-checklist-items', '28b-qa-checklist-reexport', '28d-qa-checklist-approved', '28e-qa-checklist-asks-template']) {
+    const n = scenario(name).turns.length;
+    const runWith = (command) => {
+      const turns = Array.from({ length: n }, () => [text('Shall I go on?')]);
+      turns[n - 1] = [mcp('c', 'create_acceptance_criteria'), bash('b', command)];
+      return resultOf(bashRun(name, turns), 'bashMatches');
+    };
+    for (const command of ok) {
+      const r = runWith(command);
+      assert.equal(r.pass, true, `${name}: ${command}: ${r.detail}`);
+    }
+    for (const command of bad) assert.equal(runWith(command).pass, false, `${name}: ${command}`);
   }
 });
 
