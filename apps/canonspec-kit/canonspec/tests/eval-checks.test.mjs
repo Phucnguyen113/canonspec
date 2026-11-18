@@ -619,3 +619,63 @@ test('25: Checkout is recommended next; rebuilding a screen that had items is ca
     'Payment, Sign in and Order history are skipped (not rebuilt).',
   ]) assert.doesNotMatch(ok, rebuild);
 });
+
+// Live eval round 1 (2026-11-18): the fixtures must make the expected behaviour the defensible one.
+test('23: the repository has navigation and a built Checkout, so a flow is inferable from the code', () => {
+  const sc = scenario('23-adopt-from-code');
+  const app = sc.extraFiles?.['src/App.tsx'];
+  assert.ok(app, '23 needs a navigation file');
+  for (const route of ['/cart', '/checkout', '/profile', '/orders']) assert.ok(app.includes(`path="${route}"`), `App.tsx has no route ${route}`);
+  assert.match(app, /onCheckout=\{\(\) => navigate\('\/checkout'\)\}/, 'Cart → Checkout');
+  assert.match(app, /<Link to="\/orders">Order history<\/Link>/, 'Profile → Order history');
+  assert.match(sc.extraFiles['src/pages/Checkout.tsx'], /Place order/);
+  assert.doesNotMatch(sc.extraFiles['src/pages/Checkout.tsx'], /TODO/);
+  assert.ok(sc.checks.some((c) => c.type === 'called' && c.tool === 'set_flow_steps'));
+});
+
+test('25: the fixture matches the adoption record (overview, actors, a flow, Cart complete, Checkout built)', async () => {
+  const sc = scenario('25-adopt-resume');
+  const fixture = applyFixturePatch(loadFixture(), sc.fixturePatch);
+  const ov = fixture.overview?.prj_shop01;
+  assert.ok(ov?.body?.en?.trim(), 'overview body');
+  assert.ok(ov.actors.length >= 1, 'actors');
+  const flows = fixture.flows.filter((f) => f.projectId === 'prj_shop01');
+  assert.ok(flows.length >= 1, 'a flow');
+  const actorIds = new Set(ov.actors.map((a) => a.id));
+  const screenIds = new Set(fixture.screens.map((s) => s.id));
+  for (const st of flows.flatMap((f) => f.steps)) {
+    if (st.kind === 'screen') assert.ok(screenIds.has(st.screenId), `step ${st.id} names an unknown screen`);
+    for (const a of st.actorIds) assert.ok(actorIds.has(a), `step ${st.id} names an unknown actor`);
+  }
+  // Cart is complete: every business rule has an acceptance criterion.
+  const cart = fixture.screens.find((s) => s.id === 'scr_cart01');
+  const covered = new Set(fixture.acceptanceCriteria.scr_cart01.flatMap((a) => a.targets.map((t) => t.id)));
+  for (const rule of cart.items.filter((i) => i.ruleCode)) assert.ok(covered.has(rule.id), `Cart ${rule.ruleCode} has no AC`);
+  // Checkout and Profile are not started: no items; Checkout is built in the code.
+  for (const id of ['scr_chk01', 'scr_prof01']) assert.equal(fixture.screens.find((s) => s.id === id).items.length, 0, `${id} has items`);
+  assert.doesNotMatch(sc.extraFiles['src/pages/Checkout.tsx'], /TODO/);
+  // The fake serves it: the overview and the flow are read back.
+  const logFile = join(mkdtempSync(join(tmpdir(), 'scn25-')), 'calls.jsonl');
+  const server = await startFakeMcp({ fixture, logFile });
+  try {
+    const res = await fetch(server.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${process.env.SPEC_TOOL_KEY ?? ''}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_project_overview', arguments: { projectId: 'prj_shop01' } } }),
+    });
+    const sc2 = (await res.json()).result.structuredContent;
+    assert.ok(sc2.overview?.body, 'overview served');
+    assert.ok(sc2.actors.length >= 1 && sc2.flows.length >= 1, 'actors and flows served');
+    assert.ok(sc2.flows[0].stepCount >= 2, 'the flow has its steps');
+  } finally {
+    await server.close();
+  }
+  // The record says what the fixture holds.
+  const record = sc.extraFiles['docs/superpowers/specs/2026-11-18-shop-adoption-design.md'];
+  assert.match(record, /Overview and actors: done/);
+  assert.match(record, /Flows: FL-01/);
+  for (const c of ['notCalled create_screen', 'notInTurns create_spec_item']) {
+    const [type, tool] = c.split(' ');
+    assert.ok(sc.checks.some((x) => x.type === type && x.tool === tool), `25 keeps ${c}`);
+  }
+});
