@@ -87,7 +87,7 @@ test('spec-grounding uses spec-driver and encodes the grounding rules', () => {
   const text = read(path);
   assert.match(text, /^---\nname: spec-grounding\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill or bring up Canonspec yourself\. Use when/);
   assert.ok(text.includes('spec-driver'), 'spec-grounding must defer to spec-driver');
-  for (const phrase of ['do not ask again', 'shared spec', '`review`', '`approved`', 'create_screen', 'specScope']) {
+  for (const phrase of ['do not ask again', 'shared spec', '`review`', '`approved`', 'create_screen', 'specScope', 'from the code', 'canonspec-kit:spec-adopt']) {
     assert.ok(text.includes(phrase), `spec-grounding is missing "${phrase}"`);
   }
 });
@@ -137,6 +137,8 @@ test('spec-audit is advisory, skips accepted drift, routes findings through spec
     'readFlows',
     'readSharedSpec',
     'audit_spec',
+    '`[not-in-code]`',
+    'not built yet',
   ]) {
     assert.ok(text.includes(phrase), `spec-audit is missing "${phrase}"`);
   }

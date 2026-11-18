@@ -30,6 +30,8 @@ Thin = the spec says nothing about the behavior this task touches. Interview the
 
 - Screen in `draft` → `writeSpecItem`: new items unanchored, in a fitting section; a rule with no place on the design gets `specScope: "screen"`.
 - Screen absent → `writeSpecItem` (`create_screen`), then write the items. Create it in the project the task belongs to; if more than one listed project fits, ask which.
+- Repository already has code for the screen (absent, or a screen with no items such as one spec-adopt created) → do not interview for what the code answers. Draft the items for the part this task touches from the code, read them back together with the change, and write only after their yes. Ask only what the code cannot tell: intent, rules, edge cases nobody built.
+- Project almost empty while the repo has code → add one line suggesting `canonspec-kit:spec-adopt`; never block the task on it.
 - Write in the project's source language; never translate existing text. Other languages the project requires: follow spec-driver.
 
 ## 5. Locked screens and shared specs
