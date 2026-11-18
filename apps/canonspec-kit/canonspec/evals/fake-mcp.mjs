@@ -1094,7 +1094,7 @@ function makeHandlers(state) {
       const s = state.screens.find((x) => x.designs.some((d) => d.id === designId));
       if (!s) return err('unknown design id');
       const design = s.designs.find((d) => d.id === designId);
-      if (design.source !== 'html') return err(`This design was not made from HTML (it is a ${design.source} design), so there is no HTML to read.`);
+      if (design.source !== 'html') return err(`This design was not made from HTML (source: ${design.source}); there is no HTML to read.`);
       return ok({ html: design.html, sourceHash: design.sourceHash, designs: s.designs.filter((d) => d.sourceHash === design.sourceHash).map((d) => ({ id: d.id, label: d.label })) });
     },
 

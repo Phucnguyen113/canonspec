@@ -189,6 +189,14 @@ test('get_design_html returns the stored html, its sha256 and the designs made f
     assert.deepEqual(designs, [{ id: 'des_sign01', label: 'Sign in main' }]);
     const figma = await call(url, 'get_design_html', { designId: 'des_cart01' }, 2);
     assert.equal(figma.isError, true);
+    // The real server's refusal (apps/web read-source.ts) names the source; qa-checklist reads W from it.
+    assert.equal(figma.content[0].text, 'This design was not made from HTML (source: figma); there is no HTML to read.');
+  });
+  const fixture = loadFixture();
+  fixture.screens[0].designs[0].source = 'image';
+  await withServer({ fixture }, async ({ url }) => {
+    const image = await call(url, 'get_design_html', { designId: 'des_cart01' });
+    assert.equal(image.content[0].text, 'This design was not made from HTML (source: image); there is no HTML to read.');
   });
 });
 
