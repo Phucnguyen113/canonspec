@@ -214,6 +214,7 @@ model ReviewEvent {
   actorId         String
   action          String // submit | approve | reject | reopen
   note            String?
+  via             String           @default("ui") // ui | agent
   createdAt       DateTime         @default(now())
   screen          Screen           @relation(fields: [screenId], references: [id], onDelete: Cascade)
   actor           User             @relation(fields: [actorId], references: [id])
