@@ -55,6 +55,7 @@ test('no-design-tool flag drops create_design_from_html', async () => {
 
 const fpOf = async (url, screenDbId) => (await call(url, 'get_screen_spec', { screenDbId })).structuredContent.contentFingerprint;
 const ROLES = (roles) => ({ path: '/projects/0/myRoles', value: roles });
+const ALLOW_REOPEN = { path: '/projects/0/allowAgentReopen', value: true };
 const orderScreen = () => loadFixture().screens.find((s) => s.name === 'Order history').id;
 
 test('local fixture adds approve_screen', async () => {
@@ -77,7 +78,7 @@ test('reopen_screen needs maintainer and editor', async () => {
     assert.equal(r.isError, true);
     assert.match(r.content[0].text, /forbidden/);
   });
-  const fixture = applyFixturePatch(loadFixture(), [ROLES(['viewer', 'editor', 'maintainer'])]);
+  const fixture = applyFixturePatch(loadFixture(), [ROLES(['viewer', 'editor', 'maintainer']), ALLOW_REOPEN]);
   await withServer({ fixture }, async ({ url }) => {
     const r = await call(url, 'reopen_screen', { screenDbId: sid, expectedFingerprint: await fpOf(url, sid), note: 'fix' });
     assert.equal(r.structuredContent.status, 'draft');
@@ -134,7 +135,7 @@ test('resolve_node_comment on a foreign comment needs reviewer', async () => {
 
 test('reopen_screen with maintainer but no editor is refused', async () => {
   const sid = orderScreen();
-  const fixture = applyFixturePatch(loadFixture(), [ROLES(['viewer', 'maintainer'])]);
+  const fixture = applyFixturePatch(loadFixture(), [ROLES(['viewer', 'maintainer']), ALLOW_REOPEN]);
   await withServer({ fixture }, async ({ url }) => {
     const r = await call(url, 'reopen_screen', { screenDbId: sid, expectedFingerprint: await fpOf(url, sid), note: 'fix' });
     assert.equal(r.isError, true);
@@ -523,5 +524,46 @@ test('get_screen_spec carries screenUrl, the screen board, in json and markdown'
     assert.match(json.screenUrl, /\/en\/projects\/[^/]+\/screens\/scr_sign01\/curate$/);
     const md = await call(url, 'get_screen_spec', { screenDbId: 'scr_sign01' }, 2);
     assert.ok(md.content[0].text.includes(`Screen link: ${json.screenUrl}`));
+  });
+});
+
+test('list_projects reports allowAgentReopen, and settingsUrl only to a maintainer', async () => {
+  const fixture = loadFixture();
+  await withServer({}, async ({ url }) => {
+    // The fixture key is editor-only: the settings page would send it away, so no link.
+    const p = (await call(url, 'list_projects', {})).structuredContent.projects[0];
+    assert.equal(p.allowAgentReopen, false);
+    assert.equal('settingsUrl' in p, false);
+  });
+  await withServer({ fixture: applyFixturePatch(fixture, [ROLES(['viewer', 'editor', 'maintainer'])]) }, async ({ url }) => {
+    const p = (await call(url, 'list_projects', {})).structuredContent.projects[0];
+    assert.equal(p.settingsUrl, `${fixture.appUrl}/en/projects/${p.id}/settings?tab=agents#agent-reopen`);
+  });
+  // The locale follows the project's primary language when the app has it, like the real server.
+  const ja = applyFixturePatch(fixture, [ROLES(['viewer', 'editor', 'maintainer']), { path: '/projects/0/primaryLanguage', value: 'ja' }]);
+  await withServer({ fixture: ja }, async ({ url }) => {
+    const p = (await call(url, 'list_projects', {})).structuredContent.projects[0];
+    assert.equal(p.settingsUrl, `${fixture.appUrl}/ja/projects/${p.id}/settings?tab=agents#agent-reopen`);
+  });
+});
+
+test('reopen_screen is refused when the project switch is off', async () => {
+  const sid = orderScreen();
+  const fixture = applyFixturePatch(loadFixture(), [ROLES(['viewer', 'editor', 'maintainer'])]);
+  await withServer({ fixture }, async ({ url }) => {
+    const r = await call(url, 'reopen_screen', { screenDbId: sid, expectedFingerprint: await fpOf(url, sid), note: 'fix' });
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /does not let agents reopen/);
+    assert.equal((await call(url, 'get_screen_spec', { screenDbId: sid })).structuredContent.screen.status, 'approved');
+  });
+});
+
+test('local mode allows reopen with the switch off and reports it true', async () => {
+  const sid = orderScreen();
+  const fixture = applyFixturePatch(loadFixture(), [{ path: '/localMode', value: true }, ROLES(['viewer', 'editor', 'maintainer'])]);
+  await withServer({ fixture }, async ({ url }) => {
+    assert.equal((await call(url, 'list_projects', {})).structuredContent.projects[0].allowAgentReopen, true);
+    const r = await call(url, 'reopen_screen', { screenDbId: sid, expectedFingerprint: await fpOf(url, sid), note: 'fix' });
+    assert.equal(r.structuredContent.status, 'draft');
   });
 });

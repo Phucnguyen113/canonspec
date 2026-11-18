@@ -2,7 +2,7 @@
   "appUrl": "https://spec.example.test",
   "localMode": false,
   "projects": [
-    { "id": "prj_shop01", "name": "Shop App", "languages": ["en"], "primaryLanguage": "en", "allowAgentAnchorConfirm": true, "myRoles": ["viewer", "editor"] }
+    { "id": "prj_shop01", "name": "Shop App", "languages": ["en"], "primaryLanguage": "en", "allowAgentAnchorConfirm": true, "allowAgentReopen": false, "myRoles": ["viewer", "editor"] }
   ],
   "screens": [
     {

@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-18-open-review-page-design.md`
 
+> Note (merge, 2026-11-18): master added its own scenario 20, so this plan's scenarios 20, 20b and 21 were renamed 21, 21b and 22.
+
 ## Global Constraints
 
 - Links are built only from `appUrlBase()` (`NEXTAUTH_URL` origin + `NEXT_PUBLIC_BASE_PATH`) and `pickUrlLocale(...)`, the same way item links are. The skill never builds a URL itself.

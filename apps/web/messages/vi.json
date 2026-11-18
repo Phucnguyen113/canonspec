@@ -230,7 +230,11 @@
     "agentConfirmSaved": "Đã lưu cài đặt xác nhận neo của agent.",
     "agentConfirmTitle": "Cài đặt agent",
     "agentConfirmLabel": "Cho phép agent xác nhận neo sau khi có reviewer",
-    "agentConfirmHint": "Agent được yêu cầu chỉ xác nhận sau khi một reviewer ở context mới đã đọc design và spec; server lưu ghi chú của reviewer nhưng không kiểm chứng được việc review. Các mục đó mang nhãn \"Agent xác nhận\" để người xem lại. Tắt thì chỉ người xác nhận neo."
+    "agentConfirmHint": "Agent được yêu cầu chỉ xác nhận sau khi một reviewer ở context mới đã đọc design và spec; server lưu ghi chú của reviewer nhưng không kiểm chứng được việc review. Các mục đó mang nhãn \"Agent xác nhận\" để người xem lại. Tắt thì chỉ người xác nhận neo.",
+    "agentReopenLabel": "Cho agent mở lại màn đã duyệt",
+    "agentReopenHint": "Agent chỉ mở lại sau khi người dùng xác nhận trong hội thoại; ai viết comment cũng có thể yêu cầu agent làm việc này.",
+    "agentReopenLocalHint": "Luôn bật khi dùng Canonspec một mình trên máy này.",
+    "agentReopenSaved": "Đã lưu cài đặt mở lại màn của agent."
   },
   "ScreenForm": {
     "title": "Thêm màn hình mới",

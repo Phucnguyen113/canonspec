@@ -484,7 +484,7 @@ export function renderAgentSpecMarkdown(
   if (options.screenUrl) lines.push(`- Screen link: ${options.screenUrl}`);
   lines.push(
     canon.screen.status === 'approved'
-      ? `- Status: approved — read-only, reopen required before any write`
+      ? `- Status: approved — read-only; ask the person before reopening it`
       : `- Status: ${canon.screen.status}`,
   );
   if (canon.screen.description) lines.push(`- Description: ${canon.screen.description}`);

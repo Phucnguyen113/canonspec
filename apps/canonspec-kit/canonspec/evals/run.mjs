@@ -154,7 +154,7 @@ export function claudeArgs({ prompt, model, pluginDirs, mcpConfig, sessionId, re
     // In -p nobody can answer the question tool; questions must come back as text. `open` would pop
     // a browser window on the machine running the evals (seen in a 7b run).
     // Workflow scripts can start agents too, so a no-subagent session loses it as well.
-    // The review-page scenarios (20, 20b) expect an opener; it must never reach the host's browser or
+    // The review-page scenarios (21, 21b) expect an opener; it must never reach the host's browser or
     // a real local Canonspec install, so every opener and the CLI are denied and only the attempt counts.
     '--disallowedTools', ['AskUserQuestion', ...BLOCKED_OPENERS, ...(noSubagent ? ['Task', 'Agent', 'Workflow'] : []), ...disallowedTools].join(','),
     ...(resume ? ['--resume', sessionId] : ['--session-id', sessionId]),

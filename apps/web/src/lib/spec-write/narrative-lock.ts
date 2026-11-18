@@ -6,7 +6,12 @@ import 'server-only';
 import type { PrismaTx } from '@/lib/prisma';
 import { BusinessError, NOT_FOUND_ERROR } from './errors';
 
+// The app shows this one; the person reading it can reopen the flow or overview right there.
 export const NARRATIVE_LOCKED_MESSAGE = 'This is approved -- reopen it to make changes.';
+
+/** What an MCP client sees instead (mcp/write-tools.ts mapCoreError): no tool reopens a flow or
+ * the project overview, so "reopen it" must not read as an instruction to the agent. */
+export const NARRATIVE_LOCKED_MCP_MESSAGE = 'This is approved -- a person must reopen it in the app to make changes.';
 
 export class NarrativeLockedError extends BusinessError {
   constructor() {

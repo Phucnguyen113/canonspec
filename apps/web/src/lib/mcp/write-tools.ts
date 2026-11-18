@@ -27,7 +27,9 @@ import { createCommentCore, resolveCommentCore } from '@/lib/spec-write/comments
 import { transitionScreenStatusCore } from '@/lib/spec-write/review-core';
 import { APPROVE_AFTER_SUBMIT_FAILED, approveScreenByAgentCore } from '@/lib/spec-write/agent-approve-core';
 import { localModeEnabled } from '@/lib/local-mode-core';
+import { AGENT_REOPEN_REFUSED_MESSAGE, effectiveAllowAgentReopen } from '@/lib/agent-reopen';
 import { SCREEN_LOCKED_MCP_MESSAGE, SCREEN_LOCKED_MESSAGE } from '@/lib/screen-editable';
+import { NARRATIVE_LOCKED_MCP_MESSAGE, NARRATIVE_LOCKED_MESSAGE } from '@/lib/spec-write/narrative-lock';
 import { createSharedSpecCore, linkSpecToSharedCore, updateSharedSpecCore } from '@/lib/spec-write/shared-spec-core';
 import { itemCodeLabel, locTextOrAny, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, refKey } from '@canonspec/shared';
 import { findBrokenRefs, loadIncomingRefs, projectIdForRefKey } from '@/lib/spec-graph/load-graph';
@@ -72,10 +74,12 @@ const RETRY_RULE =
 // internal-error message respectively (mirrors tools.ts's own read-tool posture: never let an
 // internal marker or a raw error leak verbatim). Every other string (ScreenLockedError text,
 // ExcludedNodeError text, curated business messages, 'write conflict -- retry') already IS the
-// exact text a client should see, so it passes through unchanged -- except the screen-locked
-// sentence, which the UI words for a person and an agent gets as SCREEN_LOCKED_MCP_MESSAGE.
+// exact text a client should see, so it passes through unchanged -- except the two approved-lock
+// sentences, which the UI words for a person: an agent gets SCREEN_LOCKED_MCP_MESSAGE and
+// NARRATIVE_LOCKED_MCP_MESSAGE instead.
 export function mapCoreError(error: string): CallToolResult {
   if (error === SCREEN_LOCKED_MESSAGE) return businessError(SCREEN_LOCKED_MCP_MESSAGE);
+  if (error === NARRATIVE_LOCKED_MESSAGE) return businessError(NARRATIVE_LOCKED_MCP_MESSAGE);
   if (error === 'stale_fingerprint') return staleFingerprintBusinessError();
   if (error === 'stale_shared_spec_version') return staleSharedSpecVersionBusinessError();
   if (error === 'unexpected') return businessError('internal error');
@@ -1013,6 +1017,7 @@ function registerReopenScreen(server: McpServer, actor: SessionUser, guard: Tool
         'Transitions a screen from approved back to draft so it can be written to again. Requires the maintainer role ' +
         'AND the editor role on this project, plus expectedFingerprint and a note saying why. ' +
         'Call only after the person confirmed this exact reopen in the conversation. ' +
+        'Refused unless the project allows agents to reopen (list_projects `allowAgentReopen`). ' +
         'Fails if the screen is not currently approved. The reopen is recorded in the review history as made by an agent. ' +
         RETRY_RULE,
       inputSchema: reopenScreenInputSchema,
@@ -1028,8 +1033,16 @@ function registerReopenScreen(server: McpServer, actor: SessionUser, guard: Tool
           );
         }
 
-        const screen = await prisma.screen.findUnique({ where: { id: input.screenDbId }, select: { status: true } });
+        const screen = await prisma.screen.findUnique({
+          where: { id: input.screenDbId },
+          select: { status: true, project: { select: { allowAgentReopen: true } } },
+        });
         if (!screen) return businessError('Screen not found');
+        // The project switch comes before the status messages: while it is off, nothing about
+        // this screen's state is worth explaining to an agent that may not reopen anything here.
+        if (!effectiveAllowAgentReopen(screen.project)) {
+          return businessError(AGENT_REOPEN_REFUSED_MESSAGE);
+        }
         if (screen.status === 'review') {
           return businessError('This screen is in review, not approved. Only a reviewer can send it back to draft (reject, in the app).');
         }
@@ -1038,6 +1051,7 @@ function registerReopenScreen(server: McpServer, actor: SessionUser, guard: Tool
         const result = await transitionScreenStatusCore(actor, input.screenDbId, 'reopen', input.note, {
           expectedFingerprint: input.expectedFingerprint,
           via: 'agent',
+          requireAgentReopenAllowed: true,
         });
         if (!result.success) return mapCoreError(result.error);
         if (!result.data.newFingerprint) return businessError('internal error');

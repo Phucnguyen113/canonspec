@@ -37,7 +37,7 @@ In local mode, the fix to suggest is `canonspec status` and `canonspec logs` (fu
 
 Exception: content the developer already confirmed is waiting to be written (they approved a read-back, in this session or an earlier one) → do not just skip it. Say the server is not reachable and what is waiting, then follow "Failures mid-session" steps 3 and 4.
 
-Once connected, call `listProjects` once and keep two things for the session: `localMode` (true on a local install) and each project's `myRoles` (this key's roles on that project: `viewer`, `editor`, `reviewer`, `maintainer`). A server that returns neither → treat `localMode` as false and `myRoles` as empty.
+Once connected, call `listProjects` once and keep for the session: `localMode` (true on a local install), and for each project its `myRoles` (this key's roles on that project: `viewer`, `editor`, `reviewer`, `maintainer`), `allowAgentReopen` (whether the project lets agents reopen approved screens; always true on a local install) and `settingsUrl` (the page where a maintainer turns that on, in the app; only present when the key has `maintainer`; give it to the developer only where spec-drift-guard or canonspec-setup says to, which is only for a key with both `maintainer` and `editor`). A field the server leaves out → treat `localMode` as false, `myRoles` as empty and `allowAgentReopen` as false (true when `localMode` is true); no `settingsUrl` → no link to give. The developer says they turned agent reopen on, or got a new role, since that call → call `listProjects` again before deciding anything on it.
 
 ## Failures mid-session
 
@@ -56,7 +56,7 @@ Read the server's tool list once. A missing tool disables only the operation tha
 
 | Operation | MCP tools | Notes |
 |---|---|---|
-| `listProjects` | `list_projects` | Projects the key's user can access, with each project's `id`, languages and `myRoles`; plus `localMode` for the whole server. |
+| `listProjects` | `list_projects` | Projects the key's user can access, with each project's `id`, languages, `myRoles`, `allowAgentReopen` and `settingsUrl`; plus `localMode` for the whole server. |
 | `listScreens` | `list_screens`, `search_spec` | Call `list_screens` for every id in `projects`. Use `search_spec` to find a screen or rule by text. |
 | `readScreenSpec` | `get_screen_spec`, `get_design_image_annotated`, `list_acceptance_criteria` | Read live every time. Keep `contentFingerprint` for writes. |
 | `readOverview` | `get_project_overview` | What the product is for, its actors and its flows. Read before writing a project's spec. |
@@ -65,11 +65,11 @@ Read the server's tool list once. A missing tool disables only the operation tha
 | `writeAC` | `create_acceptance_criteria`, `update_acceptance_criterion` | Acceptance criteria for a screen's rules. They land suggested; a person confirms them. |
 | `readFlows` | `get_flow`, `list_flows` | The flows a screen belongs to: `flows[].flowId` on `get_screen_spec`, then `get_flow({ flowId })` for the steps around it. `list_flows({ projectId })` lists a project's flows. |
 | `readSharedSpec` | `list_shared_specs`, `get_shared_spec` | `get_shared_spec({ sharedSpecId })` for an item's `sharedSpecId`; `list_shared_specs({ projectId })` lists a project's shared specs. Read-only here; shared specs are never edited (write rules). |
-| `screenState` | `get_screen_spec` (`screen.status`) | `draft` = writable. `review` or `approved` = comment-only, except an `approved` screen spec-drift-guard reopens, which needs both `maintainer` and `editor` in `myRoles`. |
+| `screenState` | `get_screen_spec` (`screen.status`) | `draft` = writable. `review` or `approved` = comment-only, except an `approved` screen spec-drift-guard reopens, which needs both `maintainer` and `editor` in `myRoles` and the project's `allowAgentReopen` true. |
 | `writeSpecItem` | `create_section`, `create_spec_item`, `update_spec_item`, `create_screen` | Rules below. Chain `expectedFingerprint` → `newFingerprint`. |
 | `noteDrift` | `add_node_comment` | Body starts with `[spec-drift]`. Comments attach to an item, not a screen: pick the item the drift is about. No such item (e.g. a new rule on a locked screen) → comment on the closest related item and state the new behavior in the comment. The screen has no item at all → no comment is possible: tell the developer what drifted and record it as a risk in the plan or handoff. |
 | `listDriftNotes` | `list_node_comments` | Keep comments that are unresolved (`resolvedAt` null) and whose body starts with `[spec-drift]`. |
-| `reopenScreen` | `reopen_screen` | `approved` → `draft`. Only after the developer answered yes to spec-drift-guard's reopen block. Needs both `maintainer` and `editor` in the project's `myRoles`. Pass `note` = the block's reason; chain `newFingerprint`. |
+| `reopenScreen` | `reopen_screen` | `approved` → `draft`. Only after the developer answered yes to spec-drift-guard's reopen block. Needs both `maintainer` and `editor` in the project's `myRoles`, and the project's `allowAgentReopen` true; refused when it is false. Only a person turns it on, in the app at `settingsUrl`: no tool turns it on, so never try. Pass `note` = the block's reason; chain `newFingerprint`. |
 | `approveScreen` | `approve_screen` | Local only (`localMode` true). Submits and approves in one call. Needs `reviewer` and `editor` (a local install's user holds every role). Pass `expectedFingerprint` = the last `newFingerprint` from the reopen flow's writes. Only after `reopenScreen` on this screen in the same task and the developer's yes to spec-drift-guard's re-approval question. `acknowledgeIncomplete: true` only when that question's `Still open:` line listed something. |
 | `resolveDriftNote` | `resolve_node_comment` | `resolved: true` with the `commentId` that `noteDrift` returned. Only for the `[spec-drift]` comments written on changed or added items in the same reopen, after `approveScreen` succeeded; never a comment on a shared-spec item. Every other drift note is resolved by a reviewer. |
 | `createDesign` | `create_design_from_html` | Only after the developer approves the HTML, only on a `draft` screen. |

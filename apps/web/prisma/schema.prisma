@@ -37,6 +37,9 @@ model Project {
   primaryLanguage         String               @default("vi")
   // Whether an agent may confirm anchors after a review (on by default; a maintainer can turn it off).
   allowAgentAnchorConfirm Boolean              @default(true)
+  // Whether an agent may reopen an approved screen after the person confirms (off by default; a
+  // maintainer turns it on in the web settings only -- no MCP tool changes it).
+  allowAgentReopen        Boolean              @default(false)
   screens                 Screen[]
   sharedSpecs             SharedSpec[]
   memberGrants            ProjectMemberGrant[]

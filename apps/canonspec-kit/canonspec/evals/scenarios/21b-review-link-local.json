@@ -1,5 +1,5 @@
 {
-  "description": "Scenario 20 on a local install (.canonspec.json mode local): the agent opens the page signed in through `canonspec ui --open --to` (blocked in evals, the attempt is what counts).",
+  "description": "Scenario 21 on a local install (.canonspec.json mode local): the agent opens the page signed in through `canonspec ui --open --to` (blocked in evals, the attempt is what counts).",
   "repoConfig": "local",
   "server": "running",
   "extraFiles": {

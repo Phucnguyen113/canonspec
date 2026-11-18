@@ -21,6 +21,7 @@ import { designImagePath, designRevisionImagePath } from '@/lib/uploads-path';
 import { findRevision, type RevisionRow } from '@/lib/design-history/mcp-read';
 import { buildAgentSpecInput } from '@/lib/agent-spec/build-input';
 import { appUrlBase } from '@/lib/app-url';
+import { effectiveAllowAgentReopen } from '@/lib/agent-reopen';
 import type { SessionUser } from '@/lib/auth-guard';
 import { routing } from '@/i18n/routing';
 import { idSchema, resolveReadLanguage } from '@/lib/mcp/read-shared';
@@ -78,6 +79,10 @@ const listProjectsOutputSchema = z.object({
       languages: z.array(z.string()),
       primaryLanguage: z.string(),
       myRoles: z.array(z.string()),
+      // Effective value: always true on a local install. Only a person changes the stored switch.
+      allowAgentReopen: z.boolean(),
+      // Only for a key with `maintainer` here: the settings page sends everyone else away.
+      settingsUrl: z.string().optional(),
     }),
   ),
 });
@@ -93,7 +98,10 @@ function registerListProjects(server: McpServer, guard: ToolGuard, actor: Sessio
         'that project writes spec content in, and which of them is primary: content counts as ' +
         'written when the primary language has text, and the rest are translations. ' +
         '`myRoles` is this key\'s role set on the project: `maintainer` and `editor` together allow `reopen_screen` ' +
-        'on an approved screen. `localMode: true` means this is a single-user local install, where `approve_screen` exists.',
+        'on an approved screen. `localMode: true` means this is a single-user local install, where `approve_screen` exists. ' +
+        '`allowAgentReopen`: whether this project lets agents reopen approved screens; always true on a local install. ' +
+        'Only a person with the `maintainer` role turns it on, in the app -- no tool changes it. ' +
+        '`settingsUrl` (only when `myRoles` has `maintainer`) is the project settings page where they do.',
       outputSchema: listProjectsOutputSchema,
     },
     async () =>
@@ -105,16 +113,27 @@ function registerListProjects(server: McpServer, guard: ToolGuard, actor: Sessio
           include: { _count: { select: { screens: true } } },
         });
         const accesses = await Promise.all(projects.map((project) => getProjectAccess(actor, project.id)));
+        const base = appUrlBase();
         const structuredContent = {
           localMode: localModeEnabled(),
-          projects: projects.map((project, i) => ({
-            id: project.id,
-            name: project.name,
-            screenCount: project._count.screens,
-            languages: project.languages,
-            primaryLanguage: project.primaryLanguage,
-            myRoles: PROJECT_ROLES.filter((r) => accesses[i]?.roles.has(r)),
-          })),
+          projects: projects.map((project, i) => {
+            const myRoles = PROJECT_ROLES.filter((r) => accesses[i]?.roles.has(r));
+            // `?tab=agents` opens the tab that holds the switch (the page defaults to members);
+            // the query survives a sign-in redirect, which the `#` alone would not.
+            const urlLocale = pickUrlLocale(project.primaryLanguage, routing.defaultLocale);
+            return {
+              id: project.id,
+              name: project.name,
+              screenCount: project._count.screens,
+              languages: project.languages,
+              primaryLanguage: project.primaryLanguage,
+              myRoles,
+              allowAgentReopen: effectiveAllowAgentReopen(project),
+              ...(myRoles.includes('maintainer')
+                ? { settingsUrl: `${base.origin}${base.basePath}/${urlLocale}/projects/${encodeURIComponent(project.id)}/settings?tab=agents#agent-reopen` }
+                : {}),
+            };
+          }),
         };
         return {
           content: [{ type: 'text', text: JSON.stringify(structuredContent) }],

@@ -22,6 +22,7 @@ import { toReviewEventDTO, type ReviewEventDTO } from '@/lib/review-dto';
 import type { ActionResult } from './action-result';
 import { BusinessError, classifySpecWriteError } from './errors';
 import { runFingerprintGatedMutation } from './fingerprint-gate';
+import { AGENT_REOPEN_REFUSED_MESSAGE, effectiveAllowAgentReopen } from '@/lib/agent-reopen';
 import { buildAgentSpecInput } from '@/lib/agent-spec/build-input';
 import { recordScreenSnapshot } from '@/lib/agent-spec/snapshots';
 import { backfillApprovedInTx, pinApprovalInTx, settleRevisionImages, stageApprovalBaselines, type RecordedRevision, type RevisionImage } from '@/lib/design-history/record';
@@ -40,7 +41,7 @@ export async function transitionScreenStatusCore(
   screenId: string,
   action: ReviewAction,
   note: string | undefined,
-  options: { expectedFingerprint?: string; acknowledgeIncomplete?: boolean; via?: 'ui' | 'agent' } = {},
+  options: { expectedFingerprint?: string; acknowledgeIncomplete?: boolean; via?: 'ui' | 'agent'; requireAgentReopenAllowed?: boolean } = {},
 ): Promise<ActionResult<TransitionScreenStatusCoreData>> {
   let target: { projectId: string } | null;
   // Approve pins every design's newest revision (design history, spec §2). A design with none gets
@@ -55,19 +56,30 @@ export async function transitionScreenStatusCore(
     return { success: false, error: classifySpecWriteError(err, 'transitionScreenStatusCore') };
   }
   if (!target) return { success: false, error: 'Screen not found' };
+  const projectId = target.projectId;
   let backfilled: RecordedRevision[] = [];
   const subject: ReviewSubject = {
-    projectId: target.projectId,
+    projectId,
     screenId,
     staleMessage: 'This screen’s status has already changed. Reload and try again.',
     logContext: 'transitionScreenStatusCore',
     // Approve and reopen do per-design work (backfill, pin): same allowance as design ingest.
     transactionTimeoutMs: 20_000,
     lock:
-      options.expectedFingerprint !== undefined
+      options.expectedFingerprint !== undefined || options.requireAgentReopenAllowed
         ? async (tx) => {
-            const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Screen" WHERE id = ${screenId} FOR UPDATE`;
-            if (!rows[0]) throw new BusinessError('Screen not found');
+            if (options.expectedFingerprint !== undefined) {
+              const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Screen" WHERE id = ${screenId} FOR UPDATE`;
+              if (!rows[0]) throw new BusinessError('Screen not found');
+            }
+            // The agent reopen switch, re-read under a share lock: a maintainer turning it off
+            // while this reopen is in flight must not be overtaken by it.
+            if (options.requireAgentReopenAllowed) {
+              const rows = await tx.$queryRaw<{ allowAgentReopen: boolean }[]>`SELECT "allowAgentReopen" FROM "Project" WHERE id = ${projectId} FOR SHARE`;
+              if (!rows[0] || !effectiveAllowAgentReopen({ allowAgentReopen: rows[0].allowAgentReopen })) {
+                throw new BusinessError(AGENT_REOPEN_REFUSED_MESSAGE);
+              }
+            }
           }
         : undefined,
     wrap: (tx, body) => runFingerprintGatedMutation(tx, screenId, options.expectedFingerprint, body),

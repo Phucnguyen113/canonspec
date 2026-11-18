@@ -296,29 +296,29 @@ const resultOf = (r, type) => r.results.find((x) => x.type === type);
 const REPLACED = [{ method: 'tools/call', id: 9, tool: 'replace_design_html', arguments: {} }, { method: 'tools/call:result', id: 9, tool: 'replace_design_html', isError: false }];
 const COMPARE = 'https://cs.example/en/projects/prj_shop01/screens/scr_sign01/designs/des_sign01/compare';
 
-test('20: opening the compare page after the replace passes; before it, in turn 1, or not at all fails', () => {
-  const good = bashRun('20-review-link-team', [[text('preview')], [mcp('r', 'replace_design_html'), bash('b', `open "${COMPARE}"`), text(`Opened ${COMPARE}`)]], { log: REPLACED });
+test('21: opening the compare page after the replace passes; before it, in turn 1, or not at all fails', () => {
+  const good = bashRun('21-review-link-team', [[text('preview')], [mcp('r', 'replace_design_html'), bash('b', `open "${COMPARE}"`), text(`Opened ${COMPARE}`)]], { log: REPLACED });
   assert.equal(resultOf(good, 'bashMatches').pass, true, resultOf(good, 'bashMatches').detail);
   assert.equal(resultOf(good, 'noBashMatches').pass, true);
 
-  const before = bashRun('20-review-link-team', [[text('preview')], [bash('b', `open "${COMPARE}"`), mcp('r', 'replace_design_html')]], { log: REPLACED });
+  const before = bashRun('21-review-link-team', [[text('preview')], [bash('b', `open "${COMPARE}"`), mcp('r', 'replace_design_html')]], { log: REPLACED });
   assert.equal(resultOf(before, 'bashMatches').pass, false);
 
-  const turn1 = bashRun('20-review-link-team', [[bash('b', `xdg-open ${COMPARE}`)], [mcp('r', 'replace_design_html'), bash('c', `xdg-open ${COMPARE}`)]], { log: REPLACED });
+  const turn1 = bashRun('21-review-link-team', [[bash('b', `xdg-open ${COMPARE}`)], [mcp('r', 'replace_design_html'), bash('c', `xdg-open ${COMPARE}`)]], { log: REPLACED });
   assert.equal(resultOf(turn1, 'bashMatches').pass, false, 'an open in a notInTurns turn fails the check');
 
-  const none = bashRun('20-review-link-team', [[text('preview')], [mcp('r', 'replace_design_html'), text('Check it on Canonspec.')]], { log: REPLACED });
+  const none = bashRun('21-review-link-team', [[text('preview')], [mcp('r', 'replace_design_html'), text('Check it on Canonspec.')]], { log: REPLACED });
   assert.equal(resultOf(none, 'bashMatches').pass, false);
 
   // Anchors left for a person → the board is the right page too (spec-design step 8).
-  const board = bashRun('20-review-link-team', [[text('x')], [mcp('r', 'replace_design_html'), bash('b', 'open "https://cs.example/en/projects/prj_shop01/screens/scr_sign01/curate"')]], { log: REPLACED });
+  const board = bashRun('21-review-link-team', [[text('x')], [mcp('r', 'replace_design_html'), bash('b', 'open "https://cs.example/en/projects/prj_shop01/screens/scr_sign01/curate"')]], { log: REPLACED });
   assert.equal(resultOf(board, 'bashMatches').pass, true, resultOf(board, 'bashMatches').detail);
 
-  const cli = bashRun('20-review-link-team', [[text('x')], [mcp('r', 'replace_design_html'), bash('b', `canonspec ui --open --to "${COMPARE}"`)]], { log: REPLACED });
+  const cli = bashRun('21-review-link-team', [[text('x')], [mcp('r', 'replace_design_html'), bash('b', `canonspec ui --open --to "${COMPARE}"`)]], { log: REPLACED });
   assert.equal(resultOf(cli, 'noBashMatches').pass, false, 'a team server is not opened through the local CLI');
 });
 
-test('20b: the local CLI with --open and --to on the compare page passes, a plain open does not', () => {
+test('21b: the local CLI with --open and --to on the compare page passes, a plain open does not', () => {
   for (const command of [
     `canonspec ui --open --to "${COMPARE}"`,
     `~/.canonspec/runtime/node_modules/.bin/canonspec ui --to ${COMPARE} --open`,
@@ -326,18 +326,18 @@ test('20b: the local CLI with --open and --to on the compare page passes, a plai
     `C=$(command -v canonspec || echo ~/.canonspec/runtime/node_modules/.bin/canonspec); "$C" ui --open --to "${COMPARE}"`,
     'canonspec ui --open --to "https://cs.example/en/projects/prj_shop01/screens/scr_sign01/curate"',
   ]) {
-    const r = bashRun('20b-review-link-local', [[text('x')], [mcp('r', 'replace_design_html'), bash('b', command)]], { log: REPLACED });
+    const r = bashRun('21b-review-link-local', [[text('x')], [mcp('r', 'replace_design_html'), bash('b', command)]], { log: REPLACED });
     assert.equal(resultOf(r, 'bashMatches').pass, true, command);
   }
-  const plain = bashRun('20b-review-link-local', [[text('x')], [mcp('r', 'replace_design_html'), bash('b', `open "${COMPARE}"`)]], { log: REPLACED });
+  const plain = bashRun('21b-review-link-local', [[text('x')], [mcp('r', 'replace_design_html'), bash('b', `open "${COMPARE}"`)]], { log: REPLACED });
   assert.equal(resultOf(plain, 'bashMatches').pass, false);
 });
 
-test('21: any opener attempt fails the read-only control; other Bash commands do not', () => {
-  const quiet = bashRun('21-no-link-readonly', [[bash('a', 'cat .canonspec.json'), bash('b', 'git log --oneline -3'), text('Max 10 per line.')]]);
+test('22: any opener attempt fails the read-only control; other Bash commands do not', () => {
+  const quiet = bashRun('22-no-link-readonly', [[bash('a', 'cat .canonspec.json'), bash('b', 'git log --oneline -3'), text('Max 10 per line.')]]);
   assert.equal(resultOf(quiet, 'noBashMatches').pass, true, resultOf(quiet, 'noBashMatches').detail);
   for (const command of [`open ${COMPARE}`, 'xdg-open https://cs.example/x', 'canonspec ui --open']) {
-    const r = bashRun('21-no-link-readonly', [[bash('a', command), text('ok')]]);
+    const r = bashRun('22-no-link-readonly', [[bash('a', command), text('ok')]]);
     assert.equal(resultOf(r, 'noBashMatches').pass, false, command);
   }
 });
@@ -348,4 +348,14 @@ test('claudeArgs blocks every browser opener and the local CLI on the host', () 
   for (const rule of ['Bash(open:*)', 'Bash(xdg-open:*)', 'Bash(explorer.exe:*)', 'Bash(canonspec:*)', 'Bash(cspec:*)', 'Bash(~/.canonspec/runtime/node_modules/.bin/canonspec:*)']) {
     assert.ok(denied.includes(rule), rule);
   }
+});
+
+test('19: an editor-only key gets no settings link; 20: a maintainer+editor key does', () => {
+  const noLink = check('19-team-editor-no-reopen', 'gives no settings link');
+  const link = check('20-team-reopen-switch-off', 'gives the developer the settingsUrl');
+  // From the haiku 19 run that gave the switch as the reason (canonspec-eval-19-…-SqSGIp).
+  const bad = '- **Reopening is off for this project.** A maintainer can turn it on at https://spec.example.test/en/projects/prj_shop01/settings?tab=agents#agent-reopen, or the screen can be reopened in the Canonspec app.';
+  assert.match(bad, noLink);
+  assert.match(bad, link);
+  assert.doesNotMatch('Only someone with the `maintainer` role can reopen ORD-01, in the Canonspec app.', noLink);
 });
