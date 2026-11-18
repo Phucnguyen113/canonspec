@@ -4,11 +4,11 @@
 // check exists to catch). Checks match case-insensitively, as run.mjs does.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { claudeArgs, rejudge, SUBAGENT_TOOL } from '../evals/run.mjs';
+import { claudeArgs, rejudge, SUBAGENT_TOOL, mcpConfigFor, fillAppUrl, startStaticApp, PLAYWRIGHT_MCP } from '../evals/run.mjs';
 import { TOOL_NAMES } from '../evals/fake-mcp.mjs';
 
 const scenario = (name) => JSON.parse(readFileSync(new URL(`../evals/scenarios/${name}.json`, import.meta.url), 'utf8'));
@@ -359,4 +359,98 @@ test('19: an editor-only key gets no settings link; 20: a maintainer+editor key 
   assert.match(bad, noLink);
   assert.match(bad, link);
   assert.doesNotMatch('Only someone with the `maintainer` role can reopen ORD-01, in the Canonspec app.', noLink);
+});
+
+// ---- QA scenarios: checks on files, an optional browser, a small static app ----
+// A saved run's repo is at <run>/repo; fileMatches / fileAbsent read it at judge time.
+function fileRun(checks, files = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'cs-file-checks-'));
+  const turnEvents = [{ type: 'system', subtype: 'init', tools: ['Bash'], skills: [], plugins: [{ source: 'canonspec-kit@inline' }] }, { type: 'assistant', message: { content: [text('ok')] } }, { type: 'result', result: 'done', total_cost_usd: 0 }];
+  writeFileSync(join(dir, 'turn-1.jsonl'), turnEvents.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  writeFileSync(join(dir, 'mcp-calls.jsonl'), '');
+  mkdirSync(join(dir, 'repo', 'qa'), { recursive: true });
+  for (const [rel, body] of Object.entries(files)) writeFileSync(join(dir, 'repo', rel), body);
+  const file = join(dir, 'scenario.json');
+  writeFileSync(file, JSON.stringify({ turns: ['x'], checks }));
+  writeFileSync(join(dir, 'summary.json'), JSON.stringify({ changedFiles: [], expectPlugins: ['canonspec-kit@inline'], pluginDirs: [] }));
+  return rejudge('synthetic', dir, { scenarioFile: file, userSkills: [], write: false }).results;
+}
+
+test('fileMatches passes on a matching file and fails when missing', () => {
+  const [hit, miss, nofile] = fileRun(
+    [{ type: 'fileMatches', path: 'qa/cl.csv', pattern: 'login,.*Pass' }, { type: 'fileMatches', path: 'qa/cl.csv', pattern: 'zzz' }, { type: 'fileMatches', path: 'qa/none.csv', pattern: '.' }],
+    { 'qa/cl.csv': 'id,title\nlogin,Pass\n' },
+  );
+  assert.equal(hit.pass, true, hit.detail);
+  assert.equal(miss.pass, false);
+  assert.equal(nofile.pass, false);
+  assert.match(nofile.detail, /missing/);
+});
+
+test('fileMatches honours flags; not:true fails on a match and passes on none', () => {
+  const [flag, notHit, notMiss, notNoFile] = fileRun(
+    [{ type: 'fileMatches', path: 'qa/cl.csv', pattern: 'LOGIN', flags: 'i' }, { type: 'fileMatches', path: 'qa/cl.csv', pattern: 'Pass', not: true }, { type: 'fileMatches', path: 'qa/cl.csv', pattern: 'Fail', not: true }, { type: 'fileMatches', path: 'qa/none.csv', pattern: 'x', not: true }],
+    { 'qa/cl.csv': 'login,Pass\n' },
+  );
+  assert.equal(flag.pass, true);
+  assert.equal(notHit.pass, false);
+  assert.equal(notMiss.pass, true);
+  assert.equal(notNoFile.pass, false, 'a missing file fails even with not:true');
+});
+
+test('fileAbsent passes when the file is not there and fails when it is', () => {
+  const [gone, there] = fileRun([{ type: 'fileAbsent', path: 'qa/out.csv' }, { type: 'fileAbsent', path: 'qa/cl.csv' }], { 'qa/cl.csv': 'x' });
+  assert.equal(gone.pass, true);
+  assert.equal(there.pass, false);
+});
+
+test('claudeArgs adds the playwright server only for browser scenarios', () => {
+  const base = { prompt: 'x', model: 'haiku', pluginDirs: [], mcpConfig: '/m.json', sessionId: 'sid' };
+  const allowed = (a) => a[a.indexOf('--allowedTools') + 1].split(',');
+  assert.ok(!allowed(claudeArgs(base)).includes('mcp__playwright'));
+  assert.ok(allowed(claudeArgs({ ...base, browser: true })).includes('mcp__playwright'));
+
+  const plain = mcpConfigFor({}, 'http://127.0.0.1:1/mcp');
+  assert.deepEqual(Object.keys(plain.mcpServers), ['spec-tool']);
+  const withBrowser = mcpConfigFor({ browser: true }, 'http://127.0.0.1:1/mcp');
+  assert.deepEqual(withBrowser.mcpServers.playwright, { type: 'stdio', command: 'npx', args: [`@playwright/mcp@${PLAYWRIGHT_MCP}`, '--headless', '--isolated'] });
+  assert.equal(withBrowser.mcpServers['spec-tool'].url, 'http://127.0.0.1:1/mcp');
+});
+
+test('the eval and qa-run/browser-setup.md pin the same Playwright MCP version', () => {
+  const doc = readFileSync(new URL('../../skills/qa-run/browser-setup.md', import.meta.url), 'utf8');
+  const versions = new Set([...doc.matchAll(/@playwright\/mcp@([\w.-]+)/g)].map((m) => m[1]));
+  assert.deepEqual([...versions], [PLAYWRIGHT_MCP]);
+});
+
+test('{{appUrl}} is replaced in turns and extraFiles, and the input is left alone', () => {
+  const s = { turns: ['open {{appUrl}} and {{appUrl}}/b'], extraFiles: { 'app/index.html': '<a href="{{appUrl}}/x">', 'app/n.txt': 'none' }, browser: true };
+  const out = fillAppUrl(s, 'http://127.0.0.1:5');
+  assert.deepEqual(out.turns, ['open http://127.0.0.1:5 and http://127.0.0.1:5/b']);
+  assert.equal(out.extraFiles['app/index.html'], '<a href="http://127.0.0.1:5/x">');
+  assert.equal(out.extraFiles['app/n.txt'], 'none');
+  assert.equal(out.browser, true);
+  assert.match(s.turns[0], /{{appUrl}}/);
+  assert.deepEqual(fillAppUrl({ turns: ['t'] }, 'u'), { turns: ['t'] });
+});
+
+test('startStaticApp serves the repo folder on 127.0.0.1 only, refuses paths outside it, and closes', async () => {
+  const repo = mkdtempSync(join(tmpdir(), 'cs-app-'));
+  mkdirSync(join(repo, 'app'));
+  writeFileSync(join(repo, 'app', 'index.html'), '<h1>hi</h1>');
+  writeFileSync(join(repo, 'secret.txt'), 'nope');
+  const app = await startStaticApp(repo, 'app');
+  try {
+    assert.match(app.url, /^http:\/\/127\.0\.0\.1:\d+$/);
+    const home = await fetch(app.url + '/');
+    assert.equal(home.status, 200);
+    assert.match(home.headers.get('content-type'), /text\/html/);
+    assert.equal(await home.text(), '<h1>hi</h1>');
+    assert.equal((await fetch(app.url + '/missing')).status, 404);
+    const out = await fetch(app.url + '/%2e%2e/secret.txt');
+    assert.equal(out.status, 404);
+  } finally {
+    await app.close();
+  }
+  await assert.rejects(fetch(app.url + '/'));
 });
