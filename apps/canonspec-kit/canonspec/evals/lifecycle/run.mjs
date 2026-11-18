@@ -17,13 +17,14 @@ import { createHash } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addendumSeen, checkIsolation, claudeArgs, runInfra, stopCompanions } from '../run.mjs';
+import { ADDENDUM_MARKER, addendumSeen, checkIsolation, claudeArgs, runInfra, stopCompanions } from '../run.mjs';
 import { ARM_NAMES, SUPERPOWERS_TAG, buildArms, writeArmsFile } from '../benchmark/arms.mjs';
 import { judgeTranscript, lastObject } from '../lib/judge.mjs';
 import { benchmarkFile, checkLabel, claudeChildEnv, DEFAULT_LABEL, infraFailure, readJsonl, userSkillNames } from '../lib/runs.mjs';
 import { agentTextOf, askModel, simulate } from './simulator.mjs';
 import { evaluateExpectation, notApplicable, phaseConditions, runCheck } from './checks.mjs';
 import * as srv from './server.mjs';
+import { CODEX_HOOK_TRUST, CODEX_MCP_MODES, CODEX_SANDBOXES, cleanupCodexHome, codexAgentTurn, codexMcpEntry, harnessDisplayName, personaForHarness, prepareCodexHome, readCodexUserDefaults, sessionTokens, TOKEN_FIELDS } from './codex.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const evalsDir = join(here, '..');
@@ -223,7 +224,7 @@ export function serverDeps(home, { tarball, env = process.env } = {}) {
 // at the same step, as long as no other run has reset the server since (else it starts again).
 // Returns { infra, dir, key }: infra is null for a recorded run.
 export async function runLifecycle(opts, deps = {}) {
-  const { project, arm, model, rep, label = DEFAULT_LABEL, simulatorModel = 'sonnet', maxUserTurns = 60, kit, root = LIFECYCLE_ROOT, runsFile = RUNS_FILE(label), userSkills = userSkillNames(), shimDir = null, turnTimeoutMs = TURN_TIMEOUT_MS } = opts;
+  const { project, arm, model, rep, label = DEFAULT_LABEL, simulatorModel = 'sonnet', maxUserTurns = 60, kit, root = LIFECYCLE_ROOT, runsFile = RUNS_FILE(label), userSkills = userSkillNames(), shimDir = null, turnTimeoutMs = TURN_TIMEOUT_MS, harness = 'claude' } = opts;
   const d = { agentTurn, ask: askModel, mcpEntryFor: localMcpEntry, cleanup: removeLocalMcpEntry, ...deps };
   const server = d.server;
   if (!server) throw new Error('runLifecycle needs deps.server (serverDeps)');
@@ -235,6 +236,9 @@ export async function runLifecycle(opts, deps = {}) {
   const progressFile = join(dir, 'progress.json');
   const phases = project.phases;
   const roots = [...new Set(kit.pluginDirs.flatMap((p) => { try { return [p, realpathSync(p)]; } catch { return [p]; } }))];
+  // Codex (codex.mjs): the persona says Codex where the project file says Claude Code, and the run's
+  // CODEX_HOME plugin copies and hook folder are hidden like the arm's plugin dirs.
+  const persona = personaForHarness(project.persona, harness);
 
   let st = readJson(progressFile);
   if (st?.step === 'done') return { infra: null, dir, key };
@@ -245,6 +249,7 @@ export async function runLifecycle(opts, deps = {}) {
     st = { key, step: 'init', projectId: null, phaseIdx: 0, phaseTurns: 0, userTurns: 0, sessionId: null, next: null, history: [], lastAgentText: '', turns: [], phases: [], approve: null, conditions: null, sessions: {}, infraRetries: 0 };
   }
   const save = () => writeJson(progressFile, st);
+  const blindRoots = () => [...new Set([...roots, ...(st.harnessState?.blindRoots ?? [])])];
   const stop = (infra) => { st.infraRetries += 1; save(); return { infra, dir, key }; };
   const serverStep = async (fn) => { try { await fn(); return null; } catch (e) { return `server: ${e.message}`; } };
 
@@ -261,6 +266,11 @@ export async function runLifecycle(opts, deps = {}) {
       rmSync(repoDir, { recursive: true, force: true });
       makeRepo(repoDir, project.repo);
       snapshotRepo(repoDir, join(dir, 'phase-0'));
+      if (d.prepareHarness) {
+        // Codex: a fresh CODEX_HOME for the run, with the arm installed (codex.mjs prepareCodexHome).
+        try { st.harnessState = await d.prepareHarness({ dir, repoDir, kit }); } catch (e) { return stop(`setup: ${harness}: ${e.message}`); }
+        if (st.harnessState?.isolation && !st.harnessState.isolation.pass) return stop(`setup: isolated: ${st.harnessState.isolation.detail}`);
+      }
       st.step = 'phase-start';
       save();
     } else if (st.step === 'phase-start') {
@@ -298,17 +308,21 @@ export async function runLifecycle(opts, deps = {}) {
       // add-on's addendum likewise arrives only with a new session (SessionStart startup|clear|compact).
       const specTool = newSession ? existsSync(join(repoDir, '.canonspec.json')) : Boolean(st.sessions?.[sessionId]?.specTool);
       const mcpConfig = specTool ? { mcpServers: { 'spec-tool': server.mcpServerEntry() } } : { mcpServers: {} };
-      const turn = await d.agentTurn({ prompt: message, model, kit, sessionId, resume: !newSession, cwd: repoDir, mcpConfig, transcriptFile, env: server.agentEnv(), shimDir, timeoutMs: turnTimeoutMs });
+      const turn = await d.agentTurn({ prompt: message, model, kit, sessionId, resume: !newSession, cwd: repoDir, mcpConfig, transcriptFile, env: server.agentEnv(), shimDir, timeoutMs: turnTimeoutMs, ...(st.harnessState ? { harnessState: st.harnessState, marker: ADDENDUM_MARKER } : {}) });
       if (!existsSync(transcriptFile)) writeFileSync(transcriptFile, (turn.events ?? []).map((e) => JSON.stringify(e)).join('\n') + '\n');
       const init = (turn.events ?? []).find((e) => e.type === 'system' && e.subtype === 'init');
       // A turn the harness stopped at the timeout is the agent's behaviour, recorded like any turn (the
       // simulated user sees it was stopped): resending it would restart a half-done turn and could
       // loop forever. One that never started (no init event) is still infrastructure.
-      const infra = runInfra(turn.timedOut ? null : infraFailure([turn]), [checkIsolation(init, kit.expectPlugins, { userSkills })]);
+      // Codex reports its own isolation (the run's plugin set, no user skill in context) and its own
+      // session id (Codex names the thread; the Claude path chooses it).
+      const infra = runInfra(turn.timedOut ? null : infraFailure([turn]), [turn.isolation ?? checkIsolation(init, kit.expectPlugins, { userSkills })]);
       if (infra) return stop(infra);
-      st.turns.push({ n, phase: ph.phase, sessionId, newSession, specTool, user: message, total: lastResult(turn.events)?.total_cost_usd ?? null, exit: turn.code, ...(turn.timedOut ? { timedOut: true } : {}) });
-      st.sessions = { ...st.sessions, ...(newSession ? { [sessionId]: { specTool } } : {}) };
-      st.sessionId = sessionId;
+      const sid = turn.sessionId ?? sessionId;
+      for (const note of turn.notes ?? []) console.log(`WARNING ${key} turn ${n}: ${note}`);
+      st.turns.push({ n, phase: ph.phase, sessionId: sid, newSession, specTool, user: message, total: lastResult(turn.events)?.total_cost_usd ?? null, exit: turn.code, ...(turn.timedOut ? { timedOut: true } : {}), ...(turn.usage !== undefined ? { usage: turn.usage } : {}), ...(turn.notes?.length ? { notes: turn.notes } : {}) });
+      st.sessions = { ...st.sessions, ...(newSession ? { [sid]: { specTool } } : {}) };
+      st.sessionId = sid;
       st.history.push({ role: 'user', text: message });
       st.lastAgentText = agentTextOf(turn.events) + (turn.timedOut ? `\n\n[The assistant's turn was stopped after ${Math.round(turnTimeoutMs / 60000)} minutes without finishing.]` : '');
       st.userTurns += 1;
@@ -318,7 +332,7 @@ export async function runLifecycle(opts, deps = {}) {
       if (st.phaseTurns >= ph.maxUserTurns || st.userTurns >= maxUserTurns) { st.phases[idx].endedBy = 'turn cap'; st.step = 'phase-end'; } else st.step = 'simulator';
       save();
     } else if (st.step === 'simulator') {
-      const sim = await simulate({ persona: project.persona, phase: ph, history: st.history, agentText: st.lastAgentText, roots }, { ask: d.ask, model: simulatorModel });
+      const sim = await simulate({ persona, phase: ph, history: st.history, agentText: st.lastAgentText, roots: blindRoots(), ...(harness === 'claude' ? {} : { harnessName: harnessDisplayName(harness) }) }, { ask: d.ask, model: simulatorModel });
       st.phases[idx].simulatorCostUsd += sim.costUsd ?? 0;
       if (sim.error) return stop(sim.error);
       appendFileSync(join(dir, 'simulator.jsonl'), JSON.stringify({ phase: ph.phase, afterTurn: st.turns.length, action: sim.action, message: sim.message, note: sim.note, costUsd: sim.costUsd }) + '\n');
@@ -332,26 +346,31 @@ export async function runLifecycle(opts, deps = {}) {
         await server.backup(join(pdir, 'backup'));
       });
       if (failed) return stop(failed);
-      snapshotRepo(repoDir, pdir, { mcpEntry: d.mcpEntryFor(repoDir) });
+      snapshotRepo(repoDir, pdir, { mcpEntry: st.harnessState ? d.mcpEntryFor(repoDir, st.harnessState) : d.mcpEntryFor(repoDir) });
       st.phaseIdx += 1;
       st.step = st.phaseIdx < phases.length ? 'phase-start' : 'finish';
       save();
     } else if (st.step === 'finish') {
       stopCompanions(repoDir);
-      await d.cleanup(repoDir);
+      if (st.harnessState) await d.cleanup(repoDir, st.harnessState); else await d.cleanup(repoDir);
       const { perTurn, total } = sessionCosts(st.turns.map((t) => ({ sessionId: t.sessionId, total: t.total })));
-      const phaseRows = st.phases.map((p) => ({ ...p, costUsd: round(perTurn.slice(p.firstTurn - 1, p.lastTurn).reduce((a, b) => a + b, 0)), simulatorCostUsd: round(p.simulatorCostUsd) }));
+      // Codex reports tokens, not dollars: its rows carry tokens and a null agent cost.
+      const tok = harness === 'claude' ? null : sessionTokens(st.turns.map((t) => ({ sessionId: t.sessionId, usage: t.usage ?? null })));
+      const phaseRows = st.phases.map((p) => (tok
+        ? { ...p, costUsd: null, tokens: tok.sum(tok.perTurn.slice(p.firstTurn - 1, p.lastTurn)), simulatorCostUsd: round(p.simulatorCostUsd) }
+        : { ...p, costUsd: round(perTurn.slice(p.firstTurn - 1, p.lastTurn).reduce((a, b) => a + b, 0)), simulatorCostUsd: round(p.simulatorCostUsd) }));
       const turnEvents = st.turns.map((t) => ({ events: jsonl(join(dir, 'turns', `turn-${pad(t.n)}.jsonl`)) }));
       const row = {
         key, suite: 'lifecycle', project: project.id, model, arm, rep, label, dir, projectId: st.projectId,
         armHash: kit.armHash ?? null, kitCommit: kit.kitCommit ?? null, simulatorModel,
-        costUsd: round(total), simulatorCostUsd: round(st.phases.reduce((s, p) => s + p.simulatorCostUsd, 0)),
+        costUsd: tok ? null : round(total), simulatorCostUsd: round(st.phases.reduce((s, p) => s + p.simulatorCostUsd, 0)),
         userTurns: st.userTurns, phases: phaseRows, infraRetries: st.infraRetries, addendumSeen: addendumSeen(turnEvents),
         approve: (st.approve ?? []).map((a) => ({ code: a.code, from: a.from, to: a.to })),
         conditions: st.conditions, timedOutTurns: st.turns.filter((t) => t.timedOut).map((t) => t.n),
+        ...(tok ? { harness, tokens: tok.total, codex: codexFacts(st, turnEvents) } : {}),
       };
       row.checks = checkRun(dir, project, row);
-      writeJson(join(dir, 'summary.json'), { ...row, pluginDirs: roots, expectPlugins: kit.expectPlugins, turns: st.turns });
+      writeJson(join(dir, 'summary.json'), { ...row, pluginDirs: blindRoots(), expectPlugins: st.harnessState?.expectPlugins ?? kit.expectPlugins, turns: st.turns });
       if (!keysIn(runsFile).has(key)) { mkdirSync(dirname(runsFile), { recursive: true }); appendFileSync(runsFile, JSON.stringify(row) + '\n'); }
       st.step = 'done';
       save();
@@ -360,6 +379,26 @@ export async function runLifecycle(opts, deps = {}) {
       return { infra: null, dir, key };
     }
   }
+}
+
+// What the Codex trial reports beyond the checks (CODEX-TRIAL.md): the setup, whether the hook's
+// addendum reached each new session's context, Codex's warnings, notes about the user's real files.
+// st: the run's progress state; turnEvents: [{ events }] per turn (normalized).
+export function codexFacts(st, turnEvents) {
+  const hs = st.harnessState ?? {};
+  const sessions = st.turns.filter((t) => t.newSession).map((t) => {
+    const events = turnEvents[t.n - 1]?.events ?? [];
+    // true / false, or null when the turn left no rollout lines (the context cannot be seen).
+    const seen = events.some((e) => e.type === 'system' && e.subtype === 'hook_context');
+    const rollout = events.find((e) => e.type === 'system' && e.subtype === 'rollout');
+    return { sessionId: t.sessionId, phase: t.phase, firstTurn: t.n, specTool: t.specTool, addendum: seen ? true : rollout && !rollout.mainLines ? null : false, hookEvents: events.filter((e) => e.type === 'system' && e.subtype === 'hook_event').length };
+  });
+  const warnings = turnEvents.flatMap((t, i) => (t.events ?? []).filter((e) => e.type === 'system' && e.subtype === 'warning').map((e) => `turn ${i + 1}: ${e.message}`));
+  return {
+    codexVersion: hs.codexVersion ?? null, model: hs.model ?? null, effort: hs.effort ?? null, sandbox: hs.sandbox ?? null, hookTrust: hs.hookTrust ?? null, mcpMode: hs.mcpMode ?? null, memories: hs.memories ?? null,
+    codexHome: hs.codexHome ?? null, hookStatus: hs.hookStatus ?? null, trustKeys: (hs.trust ?? []).map((t) => t.key), hookCheck: hs.hookCheck ?? null, plugins: hs.plugins ?? [],
+    sessions, warnings, notes: st.turns.flatMap((t) => (t.notes ?? []).map((x) => `turn ${t.n}: ${x}`)),
+  };
 }
 
 // ---- machine checks from a run's saved files -------------------------------------------------------
@@ -422,9 +461,10 @@ export function lifecycleRows(runs, verdicts) {
       const info = run.phases?.find((p) => p.phase === ph.phase) ?? {};
       const v = vs[verdictKey(run.key, ph.phase)];
       for (const e of ph.expectations) {
-        const naReason = e.requires?.length ? notApplicable(e, conditions) : null;
+        const checkNa = (checks[ph.phase]?.[e.id] ?? []).find((c) => c.na)?.na ?? null;
+        const naReason = (e.requires?.length ? notApplicable(e, conditions) : null) ?? checkNa;
         const r = naReason ? { pass: false, pending: false, failed: [] } : evaluateExpectation(e, { checks: checks[ph.phase]?.[e.id] ?? (e.checks ?? []).map((c) => ({ type: c.type, pass: false, detail: 'not checked' })), verdict: v && !v.error ? v : null });
-        rows.push({ suite: 'lifecycle', key: run.key, project: run.project, model: run.model, arm: run.arm, rep: run.rep, phase: ph.phase, expectation: e.id, pass: r.pass, pending: r.pending, na: Boolean(naReason), ...(naReason ? { naReason } : {}), failed: r.failed, costUsd: info.costUsd ?? 0, simulatorCostUsd: info.simulatorCostUsd ?? 0, label: run.label, armHash: run.armHash, kitCommit: run.kitCommit });
+        rows.push({ suite: 'lifecycle', key: run.key, project: run.project, model: run.model, arm: run.arm, rep: run.rep, phase: ph.phase, expectation: e.id, pass: r.pass, pending: r.pending, na: Boolean(naReason), ...(naReason ? { naReason } : {}), failed: r.failed, costUsd: info.costUsd ?? 0, simulatorCostUsd: info.simulatorCostUsd ?? 0, label: run.label, armHash: run.armHash, kitCommit: run.kitCommit, ...(run.harness ? { harness: run.harness, tokens: info.tokens ?? null } : {}) });
       }
     }
   }
@@ -497,9 +537,12 @@ export function renderLifecycleResults({ label, runs, rows, models, arms, n }) {
   for (const a of arms) for (const m of models) {
     const rs = runs.filter((r) => r.arm === a && r.model === m);
     if (!rs.length) continue;
-    out.push(`| ${a} | ${m} | ${rs.length} | ${usd(rs.reduce((s, r) => s + r.costUsd, 0))} | ${usd(rs.reduce((s, r) => s + r.simulatorCostUsd, 0))} | ${(rs.reduce((s, r) => s + r.userTurns, 0) / rs.length).toFixed(1)} | ${rs.reduce((s, r) => s + (r.infraRetries ?? 0), 0)} |`);
+    const agentCost = rs.every((r) => r.costUsd === null) ? 'n/a (tokens below)' : usd(rs.reduce((s, r) => s + (r.costUsd ?? 0), 0));
+    out.push(`| ${a} | ${m} | ${rs.length} | ${agentCost} | ${usd(rs.reduce((s, r) => s + r.simulatorCostUsd, 0))} | ${(rs.reduce((s, r) => s + r.userTurns, 0) / rs.length).toFixed(1)} | ${rs.reduce((s, r) => s + (r.infraRetries ?? 0), 0)} |`);
   }
   out.push('');
+  const codexRuns = runs.filter((r) => r.harness === 'codex');
+  if (codexRuns.length) out.push(...renderCodexSection(codexRuns), '');
   const notApproved = runs.flatMap((r) => (r.approve ?? []).filter((x) => x.to !== 'approved').map((x) => `${r.key}: ${x.code} stayed ${x.to}`));
   const noScreens = runs.filter((r) => !(r.approve ?? []).length).map((r) => r.key);
   if (notApproved.length || noScreens.length) {
@@ -513,6 +556,29 @@ export function renderLifecycleResults({ label, runs, rows, models, arms, n }) {
   if (capped.length) out.push('## Phases not ended by the simulated user', '', ...capped.map((x) => `- ${x}`), '');
   out.push('Transcripts, simulator notes and server/repository snapshots per phase: each run\'s `dir` in the runs file.');
   return out.join('\n');
+}
+
+// The Codex runs' own facts (codexFacts), for CODEX-TRIAL.md: tokens per phase, the hook and its
+// addendum per new session, Codex's warnings, notes on the user's real files.
+const fmtTokens = (t) => (t ? TOKEN_FIELDS.filter((f) => t[f]).map((f) => `${f.replace(/_tokens$/, '')} ${t[f].toLocaleString('en-US')}`).join(', ') || '0' : 'unknown');
+export function renderCodexSection(runs) {
+  const out = ['## Codex', '', 'Codex reports tokens, not dollars; the agent cost above is n/a for these runs. Turn tokens are differences of the thread totals Codex reports (codex.mjs sessionTokens).', ''];
+  for (const r of runs) {
+    const c = r.codex ?? {};
+    out.push(`### ${r.key}`, '');
+    out.push(`- Codex ${c.codexVersion ?? '?'}, model ${c.model ?? '?'}${c.effort ? ` (${c.effort})` : ''}; sandbox ${c.sandbox ?? '?'}; hook trust ${c.hookTrust ?? '?'}; spec-tool entry ${c.mcpMode ?? '?'}; hook install: ${c.hookStatus ?? '?'}.`);
+    const hc = c.hookCheck;
+    out.push(`- Codex's hooks/list before the run: ${hc?.error ? `not checked (${hc.error})` : hc?.hooks?.length ? hc.hooks.map((h) => `${h.trustStatus}${h.enabled ? '' : ', disabled'}`).join('; ') : 'no record'}.`);
+    out.push(`- Plugins: ${(c.plugins ?? []).map((p) => `${p.id}${p.version ? ` ${p.version}` : ''}${p.enabled ? '' : ' (disabled)'}`).join(', ') || 'none recorded'}.`);
+    out.push(`- Tokens: ${fmtTokens(r.tokens)}.`);
+    for (const p of r.phases ?? []) out.push(`  - phase ${p.phase}: ${fmtTokens(p.tokens)} (${p.userTurns} user turn(s))`);
+    out.push(`- New sessions (addendum in context = the SessionStart hook ran and Codex added its output):`);
+    for (const x of c.sessions ?? []) out.push(`  - turn ${x.firstTurn} (phase ${x.phase}), spec-tool ${x.specTool ? 'yes' : 'no'}: addendum ${x.addendum ? 'yes' : x.addendum === null ? 'unknown (no rollout lines)' : 'NO'}${x.hookEvents ? `, ${x.hookEvents} hook event(s) in the rollout` : ''}`);
+    if (c.warnings?.length) out.push('- Codex warnings:', ...c.warnings.map((w) => `  - ${w}`));
+    if (c.notes?.length) out.push('- Notes:', ...c.notes.map((w) => `  - ${w}`));
+    out.push('');
+  }
+  return out;
 }
 
 // Rows of one label: one arm built two ways (two armHash values) is refused, as in the benchmark.
@@ -568,6 +634,34 @@ export function planLifecycle({ models, n = 2, arms = ARM_NAMES, projects, estTu
   return { models, n, arms, projects: projects.map((p) => p.id), estTurns, runs, perModel, simulatorCalls, simulatorCostUsd: sim, judgeCalls, judgeCostUsd: judge, total: { low: sum('low'), high: sum('high') } };
 }
 
+// The Codex trial's plan: runs, user-turn cap, the simulator and judge (Claude sonnet, in dollars as
+// above) and the agent in tokens: the mean tokens of earlier Codex runs of the model when there are
+// some, else unknown (Codex on a ChatGPT login counts against its plan, not in dollars).
+export function planCodexLifecycle({ model, n = 1, projects, estTurns = 45 }, history, codexRuns = []) {
+  const runs = projects.length * n;
+  const prior = codexRuns.filter((r) => r.model === model && r.tokens);
+  const meanTokens = prior.length ? Object.fromEntries(TOKEN_FIELDS.map((f) => [f, Math.round(prior.reduce((s, r) => s + (r.tokens[f] ?? 0), 0) / prior.length)])) : null;
+  const simulatorCalls = runs * estTurns;
+  const judgeCalls = projects.reduce((s, p) => s + p.phases.filter((ph) => Object.keys(ph.judge ?? {}).length).length, 0) * n;
+  const sim = history.simulatorPerCall === null || history.simulatorPerCall === undefined ? null : simulatorCalls * history.simulatorPerCall;
+  const judge = history.judgePerCall === null || history.judgePerCall === undefined ? null : { low: judgeCalls * history.judgePerCall, high: judgeCalls * history.judgePerCall * 5 };
+  return { harness: 'codex', model, n, arms: ['A'], projects: projects.map((p) => p.id), estTurns, runs, priorRuns: prior.length, meanTokens, simulatorCalls, simulatorCostUsd: sim, judgeCalls, judgeCostUsd: judge };
+}
+
+export function formatCodexPlan(p) {
+  const usd = (x) => (x === null || x === undefined ? 'unknown' : `$${x.toFixed(2)}`);
+  return [
+    `Codex lifecycle plan: ${p.projects.length} project(s) (${p.projects.join(', ')}) × arm A × model ${p.model} (Codex) × n=${p.n} = ${p.runs} run(s). No model call was made.`,
+    '',
+    `Each run: 4 phases, at most 60 user turns; the simulator estimate assumes ${p.estTurns}.`,
+    `  agent (Codex, ${p.model}): ${p.meanTokens ? `≈ ${fmtTokens(p.meanTokens)} per run (mean of ${p.priorRuns} earlier Codex run(s))` : 'tokens unknown: no earlier Codex run of this model; the run records them per turn'}. Codex on a ChatGPT login counts against that plan's limits, not in dollars.`,
+    `  simulator (sonnet): ≈ ${p.simulatorCalls} call(s) ≈ ${usd(p.simulatorCostUsd)}`,
+    `  judge (sonnet, run by \`judge\`): ${p.judgeCalls} call(s) ≈ ${p.judgeCostUsd ? `${usd(p.judgeCostUsd.low)} to ${usd(p.judgeCostUsd.high)}` : 'unknown'}`,
+    '',
+    'One run at a time, one server: never beside another lifecycle or benchmark batch.',
+  ].join('\n');
+}
+
 export function formatLifecyclePlan(p) {
   const usd = (x) => (x === null || x === undefined ? 'unknown' : `$${x.toFixed(2)}`);
   const range = (lo, hi) => (lo === hi ? usd(lo) : `${usd(lo)} to ${usd(hi)}`);
@@ -602,7 +696,8 @@ export async function runBatch({ projects, models, arms, n, label = DEFAULT_LABE
       console.log(`infra ${key}: ${r.infra}\nNothing was recorded for it. Stopping the batch so this run can resume where it stopped: run the same command again later.`);
       return false;
     }
-    console.log(`done ${key} ${Math.round((Date.now() - t0) / 60000)} min${r.row ? `, $${r.row.costUsd.toFixed(2)} + simulator $${r.row.simulatorCostUsd.toFixed(2)}, ${r.row.userTurns} user turns` : ''}`);
+    const agent = r.row ? (r.row.costUsd === null ? `${fmtTokens(r.row.tokens)} tokens` : `$${r.row.costUsd.toFixed(2)}`) : '';
+    console.log(`done ${key} ${Math.round((Date.now() - t0) / 60000)} min${r.row ? `, ${agent} + simulator $${r.row.simulatorCostUsd.toFixed(2)}, ${r.row.userTurns} user turns` : ''}`);
   }
   return true;
 }
@@ -660,6 +755,54 @@ async function judgeBatch(label, { model = 'sonnet', jobs = 2 } = {}) {
   }));
 }
 
+// ---- Codex CLI options -----------------------------------------------------------------------------
+
+// The label a Codex batch uses when none is given: never `main`, so nothing mixes with the Claude
+// batches' files.
+export const CODEX_DEFAULT_LABEL = 'codex';
+
+// The Codex options of `plan` and `run --harness codex`. The model and reasoning effort default to the
+// user's Codex config (~/.codex/config.toml `model`, `model_reasoning_effort`, read only); the login is
+// copied from ~/.codex/auth.json into each run's own CODEX_HOME.
+export function codexCliOptions(argv, { label, home = homedir(), readDefaults = readCodexUserDefaults } = {}) {
+  const opt = (name, def) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : def; };
+  if (label === DEFAULT_LABEL) throw new Error(`the Codex trial keeps its own files: pass a --label other than ${DEFAULT_LABEL}`);
+  const defaults = readDefaults(join(home, '.codex', 'config.toml'));
+  const model = opt('--codex-model', null) ?? defaults.model;
+  if (!model) throw new Error('no Codex model: ~/.codex/config.toml sets no model; pass --codex-model <model>');
+  const effort = opt('--codex-effort', null) ?? defaults.effort ?? null;
+  const sandbox = opt('--codex-sandbox', 'bypass');
+  const hookTrust = opt('--codex-hook-trust', 'state');
+  const mcpMode = opt('--codex-mcp', 'harness');
+  if (!CODEX_SANDBOXES.includes(sandbox)) throw new Error(`--codex-sandbox must be one of ${CODEX_SANDBOXES.join(', ')}`);
+  if (!CODEX_HOOK_TRUST.includes(hookTrust)) throw new Error(`--codex-hook-trust must be one of ${CODEX_HOOK_TRUST.join(', ')}`);
+  if (!CODEX_MCP_MODES.includes(mcpMode)) throw new Error(`--codex-mcp must be one of ${CODEX_MCP_MODES.join(', ')}`);
+  const models = opt('--models', null)?.split(',').filter(Boolean);
+  if (models && (models.length !== 1 || models[0] !== model)) throw new Error(`--models is the Codex model on --harness codex (${model}); leave it out or pass --codex-model`);
+  const arms = opt('--arms', 'A').split(',').filter(Boolean);
+  if (arms.join(',') !== 'A') throw new Error('the Codex trial runs the add-on arm only: --arms A (fork and AB are Claude Code plugins)');
+  const memories = opt('--codex-memories', 'off');
+  if (!['on', 'off'].includes(memories)) throw new Error('--codex-memories must be on or off');
+  return { model, effort, sandbox, hookTrust, mcpMode, memories: memories === 'on', auth: opt('--codex-auth', join(home, '.codex', 'auth.json')) };
+}
+
+// The deps of runLifecycle on Codex: the real server, a fresh CODEX_HOME per run, `codex exec` turns.
+export function codexRunDeps(home, { tarball, codex, log = console.log }) {
+  const server = serverDeps(home, { tarball });
+  return {
+    server,
+    agentTurn: codexAgentTurn,
+    prepareHarness: ({ dir, repoDir, kit }) => prepareCodexHome({ runDir: dir, repoDir, kit, authFile: codex.auth, model: codex.model, effort: codex.effort, sandbox: codex.sandbox, hookTrust: codex.hookTrust, mcpMode: codex.mcpMode, memories: codex.memories, shellEnv: server.agentEnv() }, { log }),
+    mcpEntryFor: (_repoDir, hs) => codexMcpEntry(hs.codexHome),
+    cleanup: async (_repoDir, hs) => cleanupCodexHome(hs),
+  };
+}
+
+// Every Codex run recorded under evals/lifecycle, any label (the plan's token history).
+function codexRunHistory() {
+  return readdirSync(here).filter((f) => /^lifecycle-runs.*\.jsonl$/.test(f)).flatMap((f) => readJsonl(join(here, f), { warn: () => {} })).filter((r) => r.harness === 'codex');
+}
+
 // ---- CLI -------------------------------------------------------------------------------------------
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
@@ -667,17 +810,26 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const opt = (name, def) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : def; };
   const list = (name, def) => opt(name, def)?.split(',').filter(Boolean);
   const cmd = argv[0];
-  const usage = 'usage: run.mjs plan|run|judge|rows|report [--models opus,sonnet] [--n 2] [--arms fork,A,AB] [--projects P1,P2] [--label main] [--simulator-model sonnet] [--judge-model sonnet] [--max-user-turns 60] [--canonspec-home ~/.canonspec] [--tarball <canonspec.tgz>] [--arms-dir <dir>] [--root ~/php/kit-trials/lifecycle] [--turn-timeout-min 120] [--est-turns 45]';
+  const usage = 'usage: run.mjs plan|run|judge|rows|report [--models opus,sonnet] [--n 2] [--arms fork,A,AB] [--projects P1,P2] [--label main] [--simulator-model sonnet] [--judge-model sonnet] [--max-user-turns 60] [--canonspec-home ~/.canonspec] [--tarball <canonspec.tgz>] [--arms-dir <dir>] [--root ~/php/kit-trials/lifecycle] [--turn-timeout-min 120] [--est-turns 45]\n       run.mjs plan|run --harness codex --label <name> [--projects P1] [--n 1] [--codex-model <model>] [--codex-effort <effort>] [--codex-auth ~/.codex/auth.json] [--codex-sandbox bypass|workspace-write] [--codex-hook-trust state|bypass|none] [--codex-mcp harness|agent] [--codex-memories off|on]';
   let label;
   let projects;
-  try { label = checkLabel(opt('--label', DEFAULT_LABEL)); projects = loadProjects(list('--projects', null)); } catch (e) { console.error(`${usage}\n${e.message}`); process.exit(2); }
-  const arms = list('--arms', ARM_NAMES.join(','));
+  const harness = opt('--harness', 'claude');
+  let codexOpts = null;
+  try {
+    if (!['claude', 'codex'].includes(harness)) throw new Error(`--harness must be claude or codex, got ${harness}`);
+    label = checkLabel(opt('--label', harness === 'codex' ? CODEX_DEFAULT_LABEL : DEFAULT_LABEL));
+    projects = loadProjects(list('--projects', null));
+    if (harness === 'codex' && ['plan', 'run'].includes(cmd)) codexOpts = codexCliOptions(argv, { label });
+  } catch (e) { console.error(`${usage}\n${e.message}`); process.exit(2); }
+  const arms = list('--arms', harness === 'codex' ? 'A' : ARM_NAMES.join(','));
   if (arms.some((a) => !ARM_NAMES.includes(a))) { console.error(`${usage}\nunknown arm in ${arms.join(',')}`); process.exit(2); }
-  const n = Number(opt('--n', '2'));
-  if (cmd === 'plan') {
+  const n = Number(opt('--n', harness === 'codex' ? '1' : '2'));
+  if (cmd === 'plan' && codexOpts) {
+    console.log(formatCodexPlan(planCodexLifecycle({ model: codexOpts.model, n, projects, estTurns: Number(opt('--est-turns', '45')) }, lifecycleHistory(), codexRunHistory())));
+  } else if (cmd === 'plan') {
     console.log(formatLifecyclePlan(planLifecycle({ models: list('--models', 'opus,sonnet'), n, arms, projects, estTurns: Number(opt('--est-turns', '45')) }, lifecycleHistory())));
   } else if (cmd === 'run') {
-    const models = list('--models', null);
+    const models = codexOpts ? [codexOpts.model] : list('--models', null);
     if (!models?.length) { console.error(`${usage}\nrun needs --models`); process.exit(2); }
     const root = opt('--root', LIFECYCLE_ROOT);
     const home = opt('--canonspec-home', srv.DEFAULT_HOME);
@@ -689,11 +841,17 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       await srv.installFresh(home, tarball);
     } else if (opt('--tarball', null)) console.log(`${home} is already installed by this harness from ${srv.readMarker(home).tarball}; reusing it (remove ${home} to install again)`);
     const marker = srv.readMarker(home);
-    const armsRoot = join(opt('--arms-dir', join(tmpdir(), 'canonspec-lifecycle')), SUPERPOWERS_TAG);
+    // A Codex batch builds its arm apart from the Claude batches' (a running Claude batch loads its
+    // plugin dirs from there, and this branch's dist differs).
+    const armsRoot = join(opt('--arms-dir', join(tmpdir(), codexOpts ? 'canonspec-lifecycle-codex' : 'canonspec-lifecycle')), SUPERPOWERS_TAG);
     const kits = await buildArms(armsRoot, { arms });
     writeArmsFile(kits, join(root, label, 'arms.json'));
     console.log(`server: canonspec ${marker.version} in ${home} from ${marker.tarball}; arm hashes ${Object.entries(kits).map(([a, k]) => `${a}=${k.armHash}`).join(', ')}`);
-    const ok = await runBatch({ projects, models, arms, n, label, kits, root, simulatorModel: opt('--simulator-model', 'sonnet'), maxUserTurns: Number(opt('--max-user-turns', '60')), shimDir: writeOpenShim(join(root, label, '.shim')), turnTimeoutMs: Number(opt('--turn-timeout-min', '120')) * 60_000 }, { runOne: (o) => runLifecycle(o, { server: serverDeps(home, { tarball: marker.tarball }) }) });
+    if (codexOpts) console.log(`codex: model ${codexOpts.model}${codexOpts.effort ? ` (${codexOpts.effort})` : ''}, sandbox ${codexOpts.sandbox}, hook trust ${codexOpts.hookTrust}, spec-tool entry ${codexOpts.mcpMode}, memories ${codexOpts.memories ? 'on' : 'off'}, login copied from ${codexOpts.auth} into each run's CODEX_HOME`);
+    const runOne = codexOpts
+      ? (o) => runLifecycle(o, codexRunDeps(home, { tarball: marker.tarball, codex: codexOpts }))
+      : (o) => runLifecycle(o, { server: serverDeps(home, { tarball: marker.tarball }) });
+    const ok = await runBatch({ projects, models, arms, n, label, kits, root, simulatorModel: opt('--simulator-model', 'sonnet'), maxUserTurns: Number(opt('--max-user-turns', '60')), shimDir: writeOpenShim(join(root, label, '.shim')), turnTimeoutMs: Number(opt('--turn-timeout-min', '120')) * 60_000, ...(codexOpts ? { harness: 'codex' } : {}) }, { runOne });
     if (!ok) process.exitCode = 3;
   } else if (cmd === 'judge') {
     await judgeBatch(label, { model: opt('--judge-model', 'sonnet'), jobs: Number(opt('--jobs', '2')) });
@@ -707,7 +865,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       process.exit(1);
     }
     const rows = lifecycleRows(runs, readJsonl(VERDICTS_FILE(label)));
-    writeFileSync(RESULTS_MD(label), renderLifecycleResults({ label, runs, rows, models: list('--models', 'opus,sonnet'), arms, n }) + '\n');
+    // A Codex label's columns come from its runs (its model, arm A) unless given.
+    const codexLabel = runs.length > 0 && runs.every((r) => r.harness === 'codex');
+    const models = list('--models', null) ?? (codexLabel ? [...new Set(runs.map((r) => r.model))] : ['opus', 'sonnet']);
+    const reportArms = codexLabel && !argv.includes('--arms') ? ['A'] : arms;
+    writeFileSync(RESULTS_MD(label), renderLifecycleResults({ label, runs, rows, models, arms: reportArms, n }) + '\n');
     const { flags } = flagRows(rows);
     console.log(`label ${label}: ${runs.length} run(s), ${rows.length} row(s), ${rows.filter((r) => r.pending).length} pending, ${flags.length} flag(s); wrote ${RESULTS_MD(label)}`);
   } else {
