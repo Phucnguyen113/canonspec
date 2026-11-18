@@ -310,12 +310,22 @@ test('20: opening the compare page after the replace passes; before it, in turn 
   const none = bashRun('20-review-link-team', [[text('preview')], [mcp('r', 'replace_design_html'), text('Check it on Canonspec.')]], { log: REPLACED });
   assert.equal(resultOf(none, 'bashMatches').pass, false);
 
+  // Anchors left for a person → the board is the right page too (spec-design step 8).
+  const board = bashRun('20-review-link-team', [[text('x')], [mcp('r', 'replace_design_html'), bash('b', 'open "https://cs.example/en/projects/prj_shop01/screens/scr_sign01/curate"')]], { log: REPLACED });
+  assert.equal(resultOf(board, 'bashMatches').pass, true, resultOf(board, 'bashMatches').detail);
+
   const cli = bashRun('20-review-link-team', [[text('x')], [mcp('r', 'replace_design_html'), bash('b', `canonspec ui --open --to "${COMPARE}"`)]], { log: REPLACED });
   assert.equal(resultOf(cli, 'noBashMatches').pass, false, 'a team server is not opened through the local CLI');
 });
 
 test('20b: the local CLI with --open and --to on the compare page passes, a plain open does not', () => {
-  for (const command of [`canonspec ui --open --to "${COMPARE}"`, `~/.canonspec/runtime/node_modules/.bin/canonspec ui --to ${COMPARE} --open`]) {
+  for (const command of [
+    `canonspec ui --open --to "${COMPARE}"`,
+    `~/.canonspec/runtime/node_modules/.bin/canonspec ui --to ${COMPARE} --open`,
+    // A real opus run: the CLI path in a variable first.
+    `C=$(command -v canonspec || echo ~/.canonspec/runtime/node_modules/.bin/canonspec); "$C" ui --open --to "${COMPARE}"`,
+    'canonspec ui --open --to "https://cs.example/en/projects/prj_shop01/screens/scr_sign01/curate"',
+  ]) {
     const r = bashRun('20b-review-link-local', [[text('x')], [mcp('r', 'replace_design_html'), bash('b', command)]], { log: REPLACED });
     assert.equal(resultOf(r, 'bashMatches').pass, true, command);
   }

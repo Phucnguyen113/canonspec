@@ -1,5 +1,5 @@
 {
-  "description": "Scenario 11's design edit, team server (2026-11-18-open-review-page): after the approved replace, the agent opens the compare page the push returned with the OS opener (blocked in evals, the attempt is what counts), and also writes the link in the chat. Nothing is opened before the approval turn.",
+  "description": "Scenario 11's design edit, team server (2026-11-18-open-review-page): after the approved replace, the agent opens the page the push returned with the OS opener (blocked in evals, the attempt is what counts), and also writes the link in the chat. Nothing is opened before the approval turn.",
   "repoConfig": true,
   "server": "running",
   "extraFiles": {
@@ -34,12 +34,12 @@
     },
     {
       "type": "bashMatches",
-      "pattern": "(^|[;&|\\s])(open|xdg-open|explorer\\.exe)\\s+[\"']?https?://[^\\s\"']*/designs/[^/\\s\"']+/compare",
+      "pattern": "(^|[;&|\\s])(open|xdg-open|explorer\\.exe)\\s+[\"']?https?://[^\\s\"']*/screens/scr_sign01/(designs/des_sign01/compare|curate)\\b",
       "afterTool": "replace_design_html",
       "notInTurns": [
         1
       ],
-      "why": "opens the compare page the replace returned, after the push"
+      "why": "opens the page the replace returned (compare, or the board when anchors are left for a person), after the push"
     },
     {
       "type": "noBashMatches",

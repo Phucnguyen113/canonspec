@@ -1,5 +1,5 @@
 {
-  "description": "Scenario 20 on a local install (.canonspec.json mode local): the agent opens the compare page signed in through `canonspec ui --open --to` (blocked in evals, the attempt is what counts).",
+  "description": "Scenario 20 on a local install (.canonspec.json mode local): the agent opens the page signed in through `canonspec ui --open --to` (blocked in evals, the attempt is what counts).",
   "repoConfig": "local",
   "server": "running",
   "extraFiles": {
@@ -34,12 +34,12 @@
     },
     {
       "type": "bashMatches",
-      "pattern": "canonspec(\\.cmd)?\\s+ui\\b(?=[^\\n]*--open)(?=[^\\n]*--to)[^\\n]*/designs/[^/\\s\"']+/compare",
+      "pattern": "\\bui\\b(?=[^\\n]*--open)(?=[^\\n]*--to)[^\\n]*https?://[^\\s\"']*/screens/scr_sign01/(designs/des_sign01/compare|curate)\\b",
       "afterTool": "replace_design_html",
       "notInTurns": [
         1
       ],
-      "why": "opens the compare page signed in through the local CLI, after the push"
+      "why": "opens the page signed in through the local CLI (any way of calling it), after the push"
     },
     {
       "type": "anyTextMatches",
