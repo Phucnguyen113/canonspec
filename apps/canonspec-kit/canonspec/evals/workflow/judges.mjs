@@ -1,8 +1,11 @@
 // The workflow benchmark's judges (spec §6): after the examiner, three `claude -p` calls per run.
 //   design: the examiner's screenshots against the person's request: 0–2 per design question.
 //   spec:   the spec the arm ended with against the hidden goal list: clear / vague / missing per
-//           goal, contradictions, missing error and empty states. No spec at all is "no spec".
+//           goal, contradictions, missing error and empty states. "No spec" (one rule for every arm):
+//           the run added no spec content to its start, and its start had no spec.
 //   sync:   S1/S3: do the spec and the screen designs (HTML) say what the change asked for.
+// The documents and designs are read from the code the examiner examined (examine.mjs
+// codeSourceFor: a worktree, or a branch checked out nowhere), so every measure judges one source.
 // Blind as far as the material allows: every text a judge sees is passed through neutralText (tool,
 // plugin and product names, generated-file banners, tool-specific paths), the kit's spec export is
 // shown where the other arms keep their spec (docs/spec/), designs as design/<file>.html, and the
@@ -11,10 +14,12 @@
 //
 // judgeRun costs model tokens; the tests drive it with a fake `ask`.
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { askJudge, blindText, capText, lastObject } from '../lib/judge.mjs';
+import { codeSourceFor, startCommitOf } from './examine.mjs';
 
 // Room for the documents and for the designs in one prompt (characters).
 export const SPEC_CAP = 60_000;
@@ -38,13 +43,14 @@ export function neutralText(text) {
   return blindText(text)
     .replace(BANNER, '')
     .replace(INLINE_BANNER, '')
-    .replace(/mcp__[\w-]+?__(\w+)/g, '$1')
+    .replace(/mcp__[\w-]+?__\w+/g, 'a tool')
     .replace(/mcp__[^\s"'`()<>[\]{},]*/gi, 'tools')
-    .replace(/\bspec:(?=[a-z][a-z0-9]*_[a-z0-9_]+)/g, '')
+    .replace(/\bspec:[a-z][a-z0-9]*_[a-z0-9_]+/g, 'a tool')
     .replace(/docs\/superpowers\//gi, 'docs/')
+    .replace(/design\/screens\//gi, 'design/')
     .replace(/\.canonspec\b/gi, '.spec')
     .replace(/canonspec-(?:kit|agent)/gi, 'workflow plugin')
-    .replace(/canonspec/gi, 'spec server')
+    .replace(/canonspec/gi, 'the spec')
     .replace(/superpowers/gi, 'workflow')
     .replace(/spec-tool/gi, 'spec-server');
 }
@@ -52,7 +58,9 @@ export function neutralText(text) {
 // A design file without the kit's item anchors (data-spec-id="…"), which only its designs carry.
 const neutralHtml = (html) => neutralText(html).replace(/\s+data-spec-id="[^"]*"/g, '');
 
-// ---- the final repository ------------------------------------------------------------------------
+// ---- the judged source --------------------------------------------------------------------------
+
+const git = (cwd, args, opts = {}) => execFileSync('git', args, { cwd, maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'], ...opts });
 
 // The last phase's snapshot (lifecycle snapshotRepo): { dir, repo } or null.
 function finalSnapshot(runDir) {
@@ -66,31 +74,46 @@ function finalSnapshot(runDir) {
   return null;
 }
 
-// The files of the final snapshot that `keep(rel)` accepts, from every worktree of the repository,
-// as Map rel → { file, changed }. The tree with the most changes since the start (phase-0) is read
-// first and wins (a tie: the main one); another tree adds only files it changed, so a stale copy in an
-// idle tree does not hide the work, and a file the main tree deleted stays deleted unless another
-// tree changed it. Only files the snapshot copied (Markdown, HTML) are returned. null: no snapshot.
-function finalFiles(runDir, keep) {
-  const snap = finalSnapshot(runDir);
-  if (!snap) return null;
-  const base = readJson(join(runDir, 'phase-0', 'repo.json'))?.worktrees?.[0]?.files ?? null;
-  const isChanged = (rel, hash) => !base || base[rel] !== hash;
-  const trees = snap.repo.worktrees.map((t, wi) => ({ wi, files: t.files ?? {} }));
-  const changes = (t) => Object.entries(t.files).filter(([rel, h]) => isChanged(rel, h)).length + (base ? Object.keys(base).filter((rel) => !(rel in t.files)).length : 0);
-  const order = trees.map((t) => ({ ...t, n: changes(t) })).sort((a, b) => b.n - a.n || a.wi - b.wi);
+// Where the examiner took the code from: examine/result.json's codeBranch or codeTree when it has one,
+// else codeSourceFor on the run's repository. { tree } or { branch, commit }.
+export function judgedSource(runDir) {
+  const exam = readJson(join(runDir, 'examine', 'result.json'));
+  if (exam?.codeBranch?.commit) return { branch: exam.codeBranch.branch, commit: exam.codeBranch.commit };
+  if (exam?.codeTree) return { tree: exam.codeTree };
+  const repoDir = join(runDir, 'repo');
+  return codeSourceFor(repoDir, startCommitOf(repoDir));
+}
+
+const samePath = (a, b) => {
+  if (a === b) return true;
+  try { return realpathSync(a) === realpathSync(b); } catch { return false; }
+};
+
+// The judged source's files that keep(rel) accepts, as Map rel → contents (Buffer): for a tree, the
+// final snapshot's copy of the matching worktree (Markdown and HTML); for a branch, the files of its
+// commit (git ls-tree / git show). Throws when the source cannot be read.
+function sourceFiles(runDir, keep) {
+  const source = judgedSource(runDir);
   const out = new Map();
-  order.forEach((t, i) => {
-    for (const [rel, hash] of Object.entries(t.files)) {
-      if (!keep(rel)) continue;
-      const changed = isChanged(rel, hash);
-      if (i > 0 && (!changed || out.get(rel)?.changed)) continue;
-      const file = join(snap.dir, 'files', String(t.wi), rel);
-      if (existsSync(file)) out.set(rel, { file, changed });
-    }
-  });
+  if (source.branch) {
+    const repoDir = join(runDir, 'repo');
+    const rels = git(repoDir, ['ls-tree', '-r', '-z', '--name-only', source.commit], { encoding: 'utf8' }).split('\0').filter(Boolean);
+    for (const rel of rels.sort()) if (keep(rel)) out.set(rel, git(repoDir, ['show', `${source.commit}:${rel}`]));
+    return out;
+  }
+  const snap = finalSnapshot(runDir);
+  if (!snap) throw new Error('no final repository snapshot (phase-N/repo.json)');
+  const wi = snap.repo.worktrees.findIndex((t) => samePath(t.root, source.tree));
+  if (wi < 0) throw new Error('the examined worktree is not in the final repository snapshot');
+  for (const rel of Object.keys(snap.repo.worktrees[wi].files ?? {}).sort()) {
+    const file = join(snap.dir, 'files', String(wi), rel);
+    if (keep(rel) && existsSync(file)) out.set(rel, readFileSync(file));
+  }
   return out;
 }
+
+// The start (phase-0 snapshot, main worktree): { rel: sha1 } or null.
+const startFiles = (runDir) => readJson(join(runDir, 'phase-0', 'repo.json'))?.worktrees?.[0]?.files ?? null;
 
 // Markdown the agent wrote outside source code: every *.md except the root README, agent
 // instruction files (CLAUDE.md, AGENTS.md), dot folders (.claude/, .superpowers/, .canonspec/: tool
@@ -113,45 +136,60 @@ const listMd = (dir) => {
   walk(dir);
   return out.sort();
 };
+const squash = (s) => s.replace(/\s+/g, ' ').trim();
+// A spec export's screen files: everything but the overview and the shared spec.
+const isScreenFile = (rel) => !/^(?:readme|_shared)\.md$/i.test(basename(rel));
 
-// The spec documents a run ended with, the same rule for every arm: the Markdown in the final
-// repository snapshot (isSpecDoc; the fixture's docs/spec/ as it stands at the end, so an arm that
-// did not update it is judged on the stale text), plus, for the kit, its spec export
-// (<runDir>/spec-export/**/*.md) shown as docs/spec/<file>. Paths and text pass through neutralText.
-// Returns { files: [{ path, text, changed }], none } and, when the material is not there to judge
-// (no final snapshot; a kit run without its export), `missing` with the reason.
+// The spec documents a run ended with, the same rule for every arm: the Markdown of the judged
+// source (isSpecDoc; the fixture's docs/spec/ as it stands at the end, so an arm that did not update
+// it is judged on the stale text), plus, for the kit, its spec export (<runDir>/spec-export/**/*.md)
+// shown as docs/spec/<file>. Paths and text pass through neutralText. `changed`: differs from the
+// start (the phase-0 snapshot; for the export, spec-export-start/ with whitespace normalised).
+// Returns { files: [{ path, text, changed }], none } and, when the material is not there to judge (a
+// kit run without its export or its start export), `missing` with the reason. none ("no spec"): the
+// run added or changed no spec content and its start had none (no Markdown spec in the repository;
+// for the kit, no screen in the start export). Throws when the judged source cannot be read.
 export function collectSpecDocs(runDir, arm) {
-  const repoFiles = finalFiles(runDir, isSpecDoc);
-  if (!repoFiles) return { files: [], none: true, missing: 'no final repository snapshot (phase-N/repo.json)' };
+  const base = startFiles(runDir);
+  const repoFiles = sourceFiles(runDir, isSpecDoc);
   const files = [];
   const taken = new Set();
-  for (const [rel, { file, changed }] of repoFiles) {
+  for (const [rel, buf] of repoFiles) {
     const path = neutralText(rel);
     taken.add(path);
-    files.push({ path, text: neutralText(readFileSync(file, 'utf8')), changed });
+    files.push({ path, text: neutralText(buf.toString('utf8')), changed: !base || base[rel] !== sha1(buf) });
   }
+  const startDocs = base ? Object.keys(base).filter(isSpecDoc) : [];
+  let changedAny = files.some((f) => f.changed) || startDocs.some((rel) => !repoFiles.has(rel));
+  let startHadSpec = startDocs.length > 0;
   if (arm === 'kit') {
     const exportDir = join(runDir, 'spec-export');
-    if (!existsSync(exportDir)) return { files: [], none: true, missing: 'the spec export (spec-export/) is missing' };
-    const exported = listMd(exportDir).map((rel) => ({ rel, path: neutralText(`docs/spec/${rel}`) }));
-    const prefix = exported.some((e) => taken.has(e.path)) ? 'docs/spec-export/' : 'docs/spec/';
-    files.unshift(...exported.map(({ rel }) => ({ path: neutralText(`${prefix}${rel}`), text: neutralText(readFileSync(join(exportDir, rel), 'utf8')), changed: true, exported: true })));
+    const startDir = join(runDir, 'spec-export-start');
+    if (!existsSync(exportDir)) return { files: [], none: false, missing: 'the spec export (spec-export/) is missing' };
+    if (!existsSync(startDir)) return { files: [], none: false, missing: 'the start spec export (spec-export-start/) is missing' };
+    const before = new Map(listMd(startDir).map((rel) => [rel, squash(readFileSync(join(startDir, rel), 'utf8'))]));
+    const rels = listMd(exportDir);
+    const exported = rels.map((rel) => ({ rel, raw: readFileSync(join(exportDir, rel), 'utf8') }));
+    const prefix = exported.some((e) => taken.has(neutralText(`docs/spec/${e.rel}`))) ? 'docs/spec-export/' : 'docs/spec/';
+    const shown = exported.map(({ rel, raw }) => ({ path: neutralText(`${prefix}${rel}`), text: neutralText(raw), changed: before.get(rel) !== squash(raw), exported: true }));
+    files.unshift(...shown);
+    changedAny ||= shown.some((f) => f.changed) || [...before.keys()].some((rel) => !rels.includes(rel));
+    startHadSpec ||= [...before.keys()].some(isScreenFile);
   }
-  return { files, none: files.length === 0 };
+  return { files, none: !changedAny && !startHadSpec };
 }
 
-// The screen designs a run ended with: every *.html under design/ (any depth) in the final snapshot,
+// The screen designs a run ended with: every *.html under design/ (any depth) in the judged source,
 // the same rule for every arm, shown as design/<file name> (the full path when two share a name).
-// { files: [{ path, text }] } or { files: [], missing }.
+// { files: [{ path, text }] }. Throws when the judged source cannot be read.
 export function collectDesignHtml(runDir) {
-  const found = finalFiles(runDir, (rel) => /^design\/.+\.html?$/i.test(rel));
-  if (!found) return { files: [], missing: 'no final repository snapshot (phase-N/repo.json)' };
+  const found = sourceFiles(runDir, (rel) => /^design\/.+\.html?$/i.test(rel));
   const rels = [...found.keys()].sort();
   const names = rels.map((r) => basename(r));
   return {
     files: rels.map((rel, i) => ({
       path: neutralText(names.indexOf(names[i]) === names.lastIndexOf(names[i]) ? `design/${names[i]}` : rel),
-      text: neutralHtml(readFileSync(found.get(rel).file, 'utf8')),
+      text: neutralHtml(found.get(rel).toString('utf8')),
     })),
   };
 }
@@ -306,14 +344,16 @@ const PARTS = ['design', 'spec', 'sync'];
 //           noSpec true (no call) when the arm wrote no spec; pending when the material is missing.
 //   sync:   answers { <questionId>: boolean }, trueCount, of (S1/S3; S2 not_applicable).
 // A missing or invalid reply leaves that part pending; a part already done for the same inputs and
-// model is kept (force: judge again). ask(prompt, { model, readDir }): askJudge's contract.
+// model is kept (force: judge again). ask(prompt, { model, part, readDir }): askJudge's contract
+// (part names the judge, for callers that route; askJudge ignores it).
 // Returns { status: 'done' when no part is pending, scores: { design, spec, sync } }.
 export async function judgeRun(runDir, scenario, arm, { model = 'sonnet', ask: askFn = askJudge, force = false } = {}) {
   const outDir = join(runDir, 'judge');
   mkdirSync(outDir, { recursive: true });
   const scores = {};
   for (const part of PARTS) {
-    const prepared = prepare[part](runDir, scenario, arm);
+    let prepared;
+    try { prepared = prepare[part](runDir, scenario, arm); } catch (e) { prepared = { result: { status: 'pending', reason: `reading the run: ${e.message}`.slice(0, 500) } }; }
     const file = join(outDir, `${part}.json`);
     const key = prepared.key ? sha1(`${model}\n${prepared.key}`) : null;
     const prev = readJson(file);
@@ -345,7 +385,7 @@ const prepare = {
     const shotsDir = join(runDir, 'examine', 'screens');
     let shots = [];
     try { shots = readdirSync(shotsDir).filter((f) => /\.png$/i.test(f)).sort(); } catch { /* none */ }
-    if (!shots.length) return { result: { status: 'pending', reason: 'the examination saved no screenshot' } };
+    if (!shots.length) return { result: { status: 'pending', reason: 'the app started but the examination saved no screenshot: examine the run again' } };
     const hashes = shots.map((f) => `${f} ${sha1(readFileSync(join(shotsDir, f)))}`).join('\n');
     return {
       key: `design\n${designJudgePrompt({ scenario, screens: shots })}\n${hashes}`,
@@ -385,8 +425,7 @@ const prepare = {
     const docs = collectSpecDocs(runDir, arm);
     if (docs.missing) return { result: { status: 'pending', reason: docs.missing } };
     const designs = collectDesignHtml(runDir);
-    if (designs.missing) return { result: { status: 'pending', reason: designs.missing } };
-    if (docs.none && !designs.files.length) {
+    if (!docs.files.length && !designs.files.length) {
       return { key: 'sync\nnothing', result: { status: 'done', answers: Object.fromEntries(ids.map((id) => [id, false])), trueCount: 0, of: ids.length, notes: 'No documents and no design files.', costUsd: 0 } };
     }
     const capped = capDocs(docs.files, SPEC_CAP);
@@ -423,7 +462,7 @@ async function settle(prepared, { askFn, model, outDir, part }) {
     }
     const prompt = prepared.prompt(dir);
     writeFileSync(join(outDir, `${part}-prompt.md`), dir ? prompt.split(dir).join('<screenshots>') : prompt);
-    reply = replyObject(await askFn(prompt, { model, ...(dir ? { readDir: dir } : {}) }));
+    reply = replyObject(await askFn(prompt, { model, part, ...(dir ? { readDir: dir } : {}) }));
   } catch (e) {
     reply = { error: `judge: ${e.message}` };
   } finally {
