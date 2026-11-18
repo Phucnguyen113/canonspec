@@ -137,6 +137,15 @@ test('merge: hand rows and duplicate codes are kept at the end with a warning', 
   assert.deepEqual(rows.map((r) => r.fields.note), ['', 'mine', 'dup']);
 });
 
+test('merge: counts.manual is the hand rows kept (no AC code, or a duplicate code)', () => {
+  const a = ac('AC-1', { verify: 'manual' });
+  const b = ac('AC-2', { verify: 'manual' });
+  const hand = { fields: { ...rowFromAc(a), ac: '', note: 'mine' }, extra: {} };
+  const dup = rowFor(a, { note: 'dup' });
+  assert.equal(mergeChecklist([], [a, b]).counts.manual, 0, 'verify=manual AC are not hand rows');
+  assert.equal(mergeChecklist([hand, rowFor(a), dup], [a, b]).counts.manual, 2);
+});
+
 test('merge: an unknown result is left as typed', () => {
   const a = ac('AC-1');
   const { rows } = mergeChecklist([rowFor(a, { result: 'OK' })], [a]);

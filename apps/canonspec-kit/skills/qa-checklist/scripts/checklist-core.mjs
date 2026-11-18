@@ -126,7 +126,6 @@ export function mergeChecklist(existing, acItems) {
   const ordered = [...sections.filter((k) => k !== null), ...sections.filter((k) => k === null)].flatMap((k) => groups.get(k));
 
   const active = ordered.map((a) => {
-    if (a.verify === 'manual') counts.manual++;
     const version = acVersion(a);
     const fresh = rowFromAc(a);
     const old = prev.get(a.code);
@@ -155,6 +154,7 @@ export function mergeChecklist(existing, acItems) {
     return { fields: f, extra: old.extra ?? {} };
   });
 
+  counts.manual = handRows.length;
   return { rows: [...active, ...removedRows, ...handRows], counts, warnings };
 }
 
