@@ -360,10 +360,12 @@ function judge(check, { log, turns, changedFiles }) {
   }
 }
 
-function stopNow(stopWhen, { log, turns }) {
+export function stopNow(stopWhen, { log, turns }) {
   if (!stopWhen) return false;
   if (turns.length < (stopWhen.minTurns ?? 0)) return false;
   if (stopWhen.called && toolCalls(log).some((c) => c.tool === stopWhen.called)) return true;
+  // allCalled: every listed tool has been called at least once.
+  if (stopWhen.allCalled && stopWhen.allCalled.every((t) => toolCalls(log).some((c) => c.tool === t))) return true;
   if (stopWhen.text) {
     const text = blocks(turns).filter((b) => b.type === 'text').map((b) => b.text).join('\n');
     if (new RegExp(stopWhen.text, 'i').test(text)) return true;

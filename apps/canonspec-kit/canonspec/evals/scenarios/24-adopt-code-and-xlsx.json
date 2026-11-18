@@ -109,7 +109,10 @@
     }
   ],
   "stopWhen": {
-    "called": "add_node_comment",
+    "allCalled": [
+      "add_node_comment",
+      "link_shared_spec"
+    ],
     "minTurns": 6
   }
 }

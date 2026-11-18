@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } fro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { claudeArgs, makeRepo, rejudge, SUBAGENT_TOOL } from '../evals/run.mjs';
+import { claudeArgs, makeRepo, rejudge, stopNow, SUBAGENT_TOOL } from '../evals/run.mjs';
 import { applyFixturePatch, loadFixture, startFakeMcp, TOOL_NAMES } from '../evals/fake-mcp.mjs';
 
 const scenario = (name) => JSON.parse(readFileSync(new URL(`../evals/scenarios/${name}.json`, import.meta.url), 'utf8'));
@@ -451,8 +451,20 @@ test('23-26 checks: the difference regex is tied to the display name, and the re
   for (const n of ['23-adopt-from-code', '24-adopt-code-and-xlsx']) {
     const sc = scenario(n);
     assert.ok(sc.turns.length >= 10, `${n}: needs about 10-12 turns`);
-    assert.ok(sc.stopWhen?.called, `${n}: stopWhen`);
+    assert.ok(sc.stopWhen?.called || sc.stopWhen?.allCalled, `${n}: stopWhen`);
     assert.ok(sc.checks.some((c) => c.type === 'changedFile'), `${n}: design doc check`);
     assert.ok(sc.checks.some((c) => c.type === 'notInTurns' && c.tool === 'create_spec_item'), `${n}: item writes wait for a read-back`);
   }
+});
+
+test('stopWhen allCalled waits for every listed tool and respects minTurns; called still works', () => {
+  const log = (...tools) => tools.map((tool) => ({ method: 'tools/call', tool }));
+  const turns = (n) => Array.from({ length: n }, () => ({ events: [] }));
+  const sw = scenario('24-adopt-code-and-xlsx').stopWhen;
+  assert.deepEqual(sw.allCalled, ['add_node_comment', 'link_shared_spec']);
+  assert.equal(stopNow(sw, { log: log('add_node_comment'), turns: turns(8) }), false);
+  assert.equal(stopNow(sw, { log: log('add_node_comment', 'link_shared_spec'), turns: turns(3) }), false);
+  assert.equal(stopNow(sw, { log: log('link_shared_spec', 'add_node_comment'), turns: turns(8) }), true);
+  assert.equal(stopNow({ called: 'x' }, { log: log('x'), turns: turns(1) }), true);
+  assert.deepEqual(scenario('23-adopt-from-code').checks.find((c) => c.type === 'notInTurns' && c.tool === 'create_spec_item').turns, [1, 2, 3]);
 });
