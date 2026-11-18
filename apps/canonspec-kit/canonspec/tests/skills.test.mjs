@@ -534,7 +534,7 @@ test('canonspec-setup says restart also loads the superpowers extensions', () =>
 // reachable by an explicit request in a repository that has no .canonspec.json yet.
 test('Canonspec workflow skill descriptions are gated on .canonspec.json; setup and server are not', () => {
   const description = (skill) => read(`skills/${skill}/SKILL.md`).match(/^---\nname: [\w-]+\ndescription: (.*)\n/)[1];
-  const gated = ['spec-audit', 'spec-authoring', 'spec-design', 'spec-drift-guard', 'spec-driver', 'spec-grounding'];
+  const gated = ['spec-adopt', 'spec-audit', 'spec-authoring', 'spec-design', 'spec-drift-guard', 'spec-driver', 'spec-grounding'];
   for (const skill of gated) {
     const d = description(skill);
     assert.ok(d.startsWith('Only in a repository whose root has a .canonspec.json file'), `${skill} opens with the gate: ${d}`);
@@ -742,4 +742,48 @@ test('team setup asks a maintainer about agent reopen after verify and hands ove
   assert.doesNotMatch(verify, /tell the developer setup is done/);
   assert.match(verify, /All ids present → step 9\./);
   assert.match(setup, /\| "They said yes, I'll turn it on for them" \| No tool turns it on/);
+});
+
+test('spec-adopt rebuilds in order, reads back before writing, lists differences, marks file-only items', () => {
+  const text = read('skills/spec-adopt/SKILL.md');
+  assert.match(text, /^---\nname: spec-adopt\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill or bring up Canonspec yourself\. Use when the repository already has code, or the developer has an existing spec document/);
+  const headings = [
+    '## 1. Read what exists',
+    '## 2. Sources',
+    '## 3. Overview and actors',
+    '## 4. Screens and flows',
+    '## 5. Shared rules',
+    '## 6. Design source',
+    '## 7. Each screen, in flow order',
+    '## 8. Finish the flows',
+    '## 9. Wrap up',
+    '## The adoption record',
+    '## Red flags',
+  ];
+  let at = -1;
+  for (const h of headings) {
+    const i = text.indexOf(`\n${h}\n`);
+    assert.ok(i > at, `spec-adopt heading "${h}" is missing or out of order`);
+    at = i;
+  }
+  for (const phrase of [
+    'canonspec-kit:spec-driver',
+    'canonspec-kit:spec-grounding',
+    'canonspec-kit:spec-design',
+    'canonspec-kit:spec-audit',
+    'canonspec-kit:spec-authoring',
+    '`[not-in-code]`',
+    'scripts/xlsx-to-json.mjs',
+    'Write nothing to Canonspec before their yes',
+    'default suggestion: follow the code',
+    'screens before flows',
+    '## Spec adoption',
+    'more than about 12 screens',
+    'Never submit a screen or flow for review',
+  ]) {
+    assert.ok(text.includes(phrase), `spec-adopt is missing "${phrase}"`);
+  }
+  for (const line of text.split('\n').filter((l) => l.includes('update_shared_spec'))) {
+    assert.match(line, /never/i, `spec-adopt names update_shared_spec outside a "never": ${line}`);
+  }
 });
