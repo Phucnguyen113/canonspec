@@ -56,9 +56,10 @@ export async function transitionScreenStatusCore(
     return { success: false, error: classifySpecWriteError(err, 'transitionScreenStatusCore') };
   }
   if (!target) return { success: false, error: 'Screen not found' };
+  const projectId = target.projectId;
   let backfilled: RecordedRevision[] = [];
   const subject: ReviewSubject = {
-    projectId: target.projectId,
+    projectId,
     screenId,
     staleMessage: 'This screen’s status has already changed. Reload and try again.',
     logContext: 'transitionScreenStatusCore',
@@ -74,7 +75,7 @@ export async function transitionScreenStatusCore(
             // The agent reopen switch, re-read under a share lock: a maintainer turning it off
             // while this reopen is in flight must not be overtaken by it.
             if (options.requireAgentReopenAllowed) {
-              const rows = await tx.$queryRaw<{ allowAgentReopen: boolean }[]>`SELECT "allowAgentReopen" FROM "Project" WHERE id = ${target.projectId} FOR SHARE`;
+              const rows = await tx.$queryRaw<{ allowAgentReopen: boolean }[]>`SELECT "allowAgentReopen" FROM "Project" WHERE id = ${projectId} FOR SHARE`;
               if (!rows[0] || !effectiveAllowAgentReopen({ allowAgentReopen: rows[0].allowAgentReopen })) {
                 throw new BusinessError(AGENT_REOPEN_REFUSED_MESSAGE);
               }

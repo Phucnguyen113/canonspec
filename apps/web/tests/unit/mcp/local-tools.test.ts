@@ -4,6 +4,7 @@ vi.mock('@/lib/usage/record', () => ({ recordUsage: vi.fn() }));
 
 import { mapCoreError, registerWriteTools } from '@/lib/mcp/write-tools';
 import { SCREEN_LOCKED_MCP_MESSAGE, SCREEN_LOCKED_MESSAGE } from '@/lib/screen-editable';
+import { NARRATIVE_LOCKED_MCP_MESSAGE, NARRATIVE_LOCKED_MESSAGE } from '@/lib/spec-write/narrative-lock';
 import type { SessionUser } from '@/lib/auth-guard';
 
 function registeredNames(): string[] {
@@ -38,5 +39,16 @@ describe('screen-locked refusal an agent sees', () => {
     expect(text).toBe(SCREEN_LOCKED_MCP_MESSAGE);
     expect(text).toMatch(/ask the person first/);
     expect(text).not.toMatch(/reopen it to make changes/);
+  });
+});
+
+describe('approved flow / overview refusal', () => {
+  it('the app says "reopen it"; an agent hears that a person must reopen it in the app', () => {
+    expect(NARRATIVE_LOCKED_MESSAGE).toBe('This is approved -- reopen it to make changes.');
+    const result = mapCoreError(NARRATIVE_LOCKED_MESSAGE);
+    const text = (result.content[0] as { text: string }).text;
+    expect(result.isError).toBe(true);
+    expect(text).toBe(NARRATIVE_LOCKED_MCP_MESSAGE);
+    expect(text).toBe('This is approved -- a person must reopen it in the app to make changes.');
   });
 });

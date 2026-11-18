@@ -86,7 +86,7 @@ const WRITE_GROUND_RULES = [
   '  never copy one language into another.',
   '- If the screen is `approved`, every write is refused. Say so and stop -- it must be reopened first:',
   '  by a person in the UI, or with `reopen_screen` once the person has confirmed, if the key holds maintainer and editor',
-  '  and `list_projects` shows `allowAgentReopen: true` for the project (a person turns it on at `settingsUrl`).',
+  '  and `list_projects` shows `allowAgentReopen: true` for the project (a maintainer turns it on in the project settings).',
   "- If my API key's role is `reviewer`, the write steps are refused by design. Report that; do",
   '  not look for a way around it.',
   '- Writing convention for rule references: a sentence must read fine with every code removed.',

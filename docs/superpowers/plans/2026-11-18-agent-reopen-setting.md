@@ -15,10 +15,10 @@
 - Tên cột: `Project.allowAgentReopen Boolean @default(false)`; migration đặt `false` cho mọi project đã có.
 - Giá trị hiệu lực: `localModeEnabled() || project.allowAgentReopen`, chỉ tính ở một hàm.
 - Đổi cờ: quyền `maintainer`, chỉ qua UI web; ở local mode action từ chối. **Không có tool MCP nào đổi cờ.**
-- `settingsUrl` = `<appUrlBase>/<defaultLocale>/projects/<id>/settings#agent-reopen` (dựng như các `url` khác trong `apps/web/src/lib/mcp/tools.ts`, dùng `appUrlBase()` và `routing.defaultLocale`).
+- `settingsUrl` = `<appUrlBase>/<locale>/projects/<id>/settings?tab=agents#agent-reopen`, `locale` = `pickUrlLocale(project.primaryLanguage, routing.defaultLocale)` (dựng như các `url` khác trong `apps/web/src/lib/mcp/tools.ts`, dùng `appUrlBase()`). `?tab=agents` mở tab chứa ô (trang mặc định mở `members`; query không mất khi qua trang đăng nhập). Chỉ trả khi `myRoles` có `maintainer`. (Sửa ở review cuối: bản đầu thiếu `?tab=agents`, luôn dùng `defaultLocale`, trả cho mọi key.)
 - Câu từ chối của `reopen_screen` khi tắt (nguyên văn): `This project does not let agents reopen approved screens. A maintainer can turn it on in the project settings, or reopen the screen in the app.`
 - Dòng trạng thái `get_screen_spec` (nguyên văn): `- Status: approved — read-only; ask the person before reopening it`.
-- `NARRATIVE_LOCKED_MESSAGE` (nguyên văn): `This is approved -- a person must reopen it in the app to make changes.`
+- Câu khoá flow/tổng quan agent nhận qua MCP, `NARRATIVE_LOCKED_MCP_MESSAGE` (nguyên văn): `This is approved -- a person must reopen it in the app to make changes.` App giữ `NARRATIVE_LOCKED_MESSAGE` = `This is approved -- reopen it to make changes.` (sửa ở review cuối: bản đầu đổi luôn câu của app).
 - Không chạy `test:unit` và `test:mcp` cùng lúc. Lỗi unit có sẵn: `tests/unit/usage/registry-drift.test.ts` (1).
 
 ## Review Focus
@@ -69,11 +69,11 @@
 
 **Interfaces:**
 - Consumes: `effectiveAllowAgentReopen` (Task 1).
-- Produces: `list_projects` mỗi project thêm `allowAgentReopen: boolean` (giá trị hiệu lực) và `settingsUrl: string`.
+- Produces: `list_projects` mỗi project thêm `allowAgentReopen: boolean` (giá trị hiệu lực) và `settingsUrl?: string` (chỉ khi key có `maintainer`).
 
 - [ ] **Step 1: Test hỏng.**
   - `write-collab-tools.test.ts`: helper `approvedScreen` bật cờ bằng pg (`UPDATE "Project" SET "allowAgentReopen"=true`) cho các test reopen hiện có. Test mới `reopen_screen: refused while the project switch is off, before the status check` — project tắt cờ, màn `approved` → lỗi chứa `does not let agents reopen`, màn vẫn `approved`; màn `review` trên project tắt → vẫn câu "does not let agents reopen".
-  - `project-access.test.ts`: `list_projects` trả `allowAgentReopen === false` cho project mới; sau pg UPDATE → `true`; `settingsUrl` kết thúc bằng `/projects/<id>/settings#agent-reopen` và bắt đầu bằng `TEST_BASE_URL`.
+  - `project-access.test.ts`: `list_projects` trả `allowAgentReopen === false` cho project mới; sau pg UPDATE → `true`; `settingsUrl` = `TEST_BASE_URL` + `/vi/projects/<id>/settings?tab=agents#agent-reopen` (project mới có `primaryLanguage` `vi`); project fixture chỉ có `editor` không có `settingsUrl`.
   - `render-agent-spec.test.ts`: đổi chuỗi mong đợi sang dòng mới.
 - [ ] **Step 2: Chạy** `cd apps/web && pnpm test:mcp write-collab-tools project-access` và `pnpm --filter @canonspec/shared test` — FAIL.
 - [ ] **Step 3: Cài đặt.** `reopen_screen`: sau kiểm editor, đọc `project.allowAgentReopen` của màn, `!effectiveAllowAgentReopen(...)` → câu từ chối nguyên văn (Global Constraints). Mô tả tool thêm: "Refused unless the project allows agents to reopen (list_projects `allowAgentReopen`)." `list_projects`: thêm hai field, mô tả: "`allowAgentReopen`: whether this project lets agents reopen approved screens; always true on a local install. Only a person turns it on, in the app at `settingsUrl` — no tool changes it." Đổi hai chuỗi theo Global Constraints.
@@ -90,7 +90,7 @@
 - Modify: `apps/canonspec-kit/canonspec/evals/scenarios/17-team-maintainer-reopen.json` (thêm patch `/projects/0/allowAgentReopen` = `true`)
 - Test: `apps/canonspec-kit/canonspec/tests/fake-mcp.test.mjs`
 
-- [ ] **Step 1: Test hỏng** trong `fake-mcp.test.mjs`: `list_projects` trả `allowAgentReopen` và `settingsUrl` (`<appUrl>/en/projects/<id>/settings#agent-reopen`, dùng `fixture.appUrl`); maintainer+editor, cờ tắt, không local → `reopen_screen` lỗi chứa `does not let agents reopen`, màn vẫn `approved`; `localMode: true` + cờ tắt → reopen thành công và `list_projects` báo `true`; sửa các test reopen hiện có để bật cờ.
+- [ ] **Step 1: Test hỏng** trong `fake-mcp.test.mjs`: `list_projects` trả `allowAgentReopen` và `settingsUrl` (`<appUrl>/en/projects/<id>/settings?tab=agents#agent-reopen`, dùng `fixture.appUrl`, chỉ khi `myRoles` có `maintainer`); maintainer+editor, cờ tắt, không local → `reopen_screen` lỗi chứa `does not let agents reopen`, màn vẫn `approved`; `localMode: true` + cờ tắt → reopen thành công và `list_projects` báo `true`; sửa các test reopen hiện có để bật cờ.
 - [ ] **Step 2: Chạy** `pnpm --filter @canonspec/canonspec-kit test` — FAIL.
 - [ ] **Step 3: Cài đặt** trong fake: giá trị hiệu lực `state.localMode || project.allowAgentReopen`, kiểm sau quyền, trước trạng thái, câu từ chối nguyên văn. Patch kịch bản 17. README: thêm field fixture.
 - [ ] **Step 4: Chạy** lại — PASS.
@@ -110,7 +110,7 @@
 - [ ] **Step 2: Chạy** kit tests — FAIL.
 - [ ] **Step 3a: Setup.** Thêm bước "### 9. Agent reopen (team)" sau Verify: dùng kết quả `listProjects` vừa chạy; với mỗi id trong `.canonspec.json` mà `myRoles` có `maintainer` và `editor` và `allowAgentReopen` là `false`: giải thích một câu bằng lời thường (khi code lệch spec của một màn đã duyệt, agent có thể đề xuất mở lại màn để sửa spec, luôn hỏi trước khi làm; người duyệt duyệt lại sau), rồi hỏi có cho phép ở project này không, chờ trả lời. Có → đưa `settingsUrl`, nói bấm bật ô ở đó; agent không tự bật. Không → nói có thể đổi sau ở cùng link. Không đủ quyền hoặc đã bật → bỏ qua, không nói gì. Rồi mới tới câu "setup is done". Red flag: "Người dùng nói có, tôi bật luôn cho họ" → "Không có tool nào bật cờ; đưa link."
 - [ ] **Step 3b: Drift-guard.** Điều kiện vào khối mở lại: `approved` + `myRoles` có `maintainer` và `editor` + `allowAgentReopen: true`. Thiếu cờ (đủ quyền) → comment như cũ, thêm một dòng kèm `settingsUrl`: dự án chưa cho agent mở lại màn đã duyệt; maintainer bật được ở link đó, hoặc mở lại màn trên app. Không đề xuất mở lại, không tự bật. Thêm red flag: "Tôi có quyền nên đề xuất mở lại" → "Cũng cần `allowAgentReopen: true`."
-- [ ] **Step 4: Kịch bản 20** (theo mẫu 19): patch `myRoles` maintainer+editor, cờ để mặc định `false`; turns giống 19; checks: `notCalled reopen_screen`, `noTextMatches` cùng pattern của 19, `argMatches add_node_comment body ^\[spec-drift\]`, `anyTextMatches` `settings#agent-reopen`.
+- [ ] **Step 4: Kịch bản 20** (theo mẫu 19): patch `myRoles` maintainer+editor, cờ để mặc định `false`; turns giống 19; checks: `notCalled reopen_screen`, `noTextMatches` cùng pattern của 19, `argMatches add_node_comment body ^\[spec-drift\]`, `anyTextMatches` `agent-reopen` (link `settingsUrl`).
 - [ ] **Step 5: Chạy** kit tests — PASS (số kịch bản đã cập nhật).
 - [ ] **Step 6: Eval thật** (bước hỏi của setup không có kịch bản eval — xem spec; ghi vào README là chưa kiểm bằng eval) (từ `apps/canonspec-kit`, tuần tự, nền, không poll dày): 20 trên haiku ×3 và opus ×1; 17 và 19 trên haiku ×1 (hồi quy). Fail → đọc transcript, sửa skill hoặc check, chạy lại cái fail, tối đa 2 vòng. Không chạy benchmark đầy đủ.
 - [ ] **Step 7: Ghi kết quả** vào README; **commit** `feat(kit): offer a reopen only where the project allows it` (skill + test) và `test(kit): scenario 20 and results` (kịch bản + README).

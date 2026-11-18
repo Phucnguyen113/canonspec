@@ -79,7 +79,8 @@ const listProjectsOutputSchema = z.object({
       myRoles: z.array(z.string()),
       // Effective value: always true on a local install. Only a person changes the stored switch.
       allowAgentReopen: z.boolean(),
-      settingsUrl: z.string(),
+      // Only for a key with `maintainer` here: the settings page sends everyone else away.
+      settingsUrl: z.string().optional(),
     }),
   ),
 });
@@ -97,7 +98,8 @@ function registerListProjects(server: McpServer, guard: ToolGuard, actor: Sessio
         '`myRoles` is this key\'s role set on the project: `maintainer` and `editor` together allow `reopen_screen` ' +
         'on an approved screen. `localMode: true` means this is a single-user local install, where `approve_screen` exists. ' +
         '`allowAgentReopen`: whether this project lets agents reopen approved screens; always true on a local install. ' +
-        'Only a person turns it on, in the app at `settingsUrl` -- no tool changes it.',
+        'Only a person with the `maintainer` role turns it on, in the app -- no tool changes it. ' +
+        '`settingsUrl` (only when `myRoles` has `maintainer`) is the project settings page where they do.',
       outputSchema: listProjectsOutputSchema,
     },
     async () =>
@@ -110,19 +112,26 @@ function registerListProjects(server: McpServer, guard: ToolGuard, actor: Sessio
         });
         const accesses = await Promise.all(projects.map((project) => getProjectAccess(actor, project.id)));
         const base = appUrlBase();
-        const urlLocale = routing.defaultLocale;
         const structuredContent = {
           localMode: localModeEnabled(),
-          projects: projects.map((project, i) => ({
-            id: project.id,
-            name: project.name,
-            screenCount: project._count.screens,
-            languages: project.languages,
-            primaryLanguage: project.primaryLanguage,
-            myRoles: PROJECT_ROLES.filter((r) => accesses[i]?.roles.has(r)),
-            allowAgentReopen: effectiveAllowAgentReopen(project),
-            settingsUrl: `${base.origin}${base.basePath}/${urlLocale}/projects/${encodeURIComponent(project.id)}/settings#agent-reopen`,
-          })),
+          projects: projects.map((project, i) => {
+            const myRoles = PROJECT_ROLES.filter((r) => accesses[i]?.roles.has(r));
+            // `?tab=agents` opens the tab that holds the switch (the page defaults to members);
+            // the query survives a sign-in redirect, which the `#` alone would not.
+            const urlLocale = pickUrlLocale(project.primaryLanguage, routing.defaultLocale);
+            return {
+              id: project.id,
+              name: project.name,
+              screenCount: project._count.screens,
+              languages: project.languages,
+              primaryLanguage: project.primaryLanguage,
+              myRoles,
+              allowAgentReopen: effectiveAllowAgentReopen(project),
+              ...(myRoles.includes('maintainer')
+                ? { settingsUrl: `${base.origin}${base.basePath}/${urlLocale}/projects/${encodeURIComponent(project.id)}/settings?tab=agents#agent-reopen` }
+                : {}),
+            };
+          }),
         };
         return {
           content: [{ type: 'text', text: JSON.stringify(structuredContent) }],

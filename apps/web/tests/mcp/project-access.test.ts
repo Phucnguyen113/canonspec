@@ -102,26 +102,34 @@ test('list_projects: myRoles reflects the key\'s grants and localMode is false o
   expect(fixture?.myRoles).not.toContain('maintainer');
 });
 
-test('list_projects: allowAgentReopen follows the project switch and settingsUrl points at its block', async () => {
+test('list_projects: allowAgentReopen follows the project switch and settingsUrl opens its tab for a maintainer', async () => {
   const name = `Reopen Switch ${randomBytes(4).toString('hex')}`;
   const created = await editor.callTool({ name: 'create_project', arguments: { name } });
   const projectId = (created.structuredContent as { projectId: string }).projectId;
-  type Row = { id: string; allowAgentReopen: boolean; settingsUrl: string };
-  const read = async () => {
-    const res = await editor.callTool({ name: 'list_projects', arguments: {} });
-    return (res.structuredContent as { projects: Row[] }).projects.find((p) => p.id === projectId)!;
-  };
+  type Row = { id: string; myRoles: string[]; primaryLanguage: string; allowAgentReopen: boolean; settingsUrl?: string };
+  const list = async () => (await editor.callTool({ name: 'list_projects', arguments: {} })).structuredContent as { projects: Row[] };
+  const read = async () => (await list()).projects.find((p) => p.id === projectId)!;
   const before = await read();
   expect(before.allowAgentReopen).toBe(false);
-  // 'en' is routing.defaultLocale (src/i18n/routing.ts).
-  expect(before.settingsUrl).toBe(`${TEST_BASE_URL}/en/projects/${projectId}/settings#agent-reopen`);
+  // The creator holds maintainer; `?tab=agents` opens the tab that holds the switch. The locale is
+  // the project's primary language (a new project's is 'en').
+  expect(before.myRoles).toContain('maintainer');
+  expect(before.primaryLanguage).toBe('en');
+  expect(before.settingsUrl).toBe(`${TEST_BASE_URL}/en/projects/${projectId}/settings?tab=agents#agent-reopen`);
+  // The editor-only fixture project: the settings page would send this key away, so no link.
+  const editorOnly = (await list()).projects.find((p) => p.id === FIXTURE.writeProjectId)!;
+  expect(editorOnly.myRoles).not.toContain('maintainer');
+  expect(editorOnly).not.toHaveProperty('settingsUrl');
   const db = await createTestDbClient();
   try {
-    await db.query(`UPDATE "Project" SET "allowAgentReopen" = true WHERE id = $1`, [projectId]);
+    await db.query(`UPDATE "Project" SET "allowAgentReopen" = true, languages = ARRAY['ja','en']::TEXT[], "primaryLanguage" = 'ja' WHERE id = $1`, [projectId]);
   } finally {
     await db.end();
   }
-  expect((await read()).allowAgentReopen).toBe(true);
+  const after = await read();
+  expect(after.allowAgentReopen).toBe(true);
+  // A primary language that is also a UI locale ('ja') moves the link to it.
+  expect(after.settingsUrl).toBe(`${TEST_BASE_URL}/ja/projects/${projectId}/settings?tab=agents#agent-reopen`);
 });
 
 test('link_shared_spec: a shared spec of an ungranted project reads like a missing id', async () => {

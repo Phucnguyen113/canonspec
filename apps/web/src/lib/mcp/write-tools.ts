@@ -29,6 +29,7 @@ import { APPROVE_AFTER_SUBMIT_FAILED, approveScreenByAgentCore } from '@/lib/spe
 import { localModeEnabled } from '@/lib/local-mode-core';
 import { AGENT_REOPEN_REFUSED_MESSAGE, effectiveAllowAgentReopen } from '@/lib/agent-reopen';
 import { SCREEN_LOCKED_MCP_MESSAGE, SCREEN_LOCKED_MESSAGE } from '@/lib/screen-editable';
+import { NARRATIVE_LOCKED_MCP_MESSAGE, NARRATIVE_LOCKED_MESSAGE } from '@/lib/spec-write/narrative-lock';
 import { createSharedSpecCore, linkSpecToSharedCore, updateSharedSpecCore } from '@/lib/spec-write/shared-spec-core';
 import { itemCodeLabel, locTextOrAny, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, refKey } from '@canonspec/shared';
 import { findBrokenRefs, loadIncomingRefs, projectIdForRefKey } from '@/lib/spec-graph/load-graph';
@@ -73,10 +74,12 @@ const RETRY_RULE =
 // internal-error message respectively (mirrors tools.ts's own read-tool posture: never let an
 // internal marker or a raw error leak verbatim). Every other string (ScreenLockedError text,
 // ExcludedNodeError text, curated business messages, 'write conflict -- retry') already IS the
-// exact text a client should see, so it passes through unchanged -- except the screen-locked
-// sentence, which the UI words for a person and an agent gets as SCREEN_LOCKED_MCP_MESSAGE.
+// exact text a client should see, so it passes through unchanged -- except the two approved-lock
+// sentences, which the UI words for a person: an agent gets SCREEN_LOCKED_MCP_MESSAGE and
+// NARRATIVE_LOCKED_MCP_MESSAGE instead.
 export function mapCoreError(error: string): CallToolResult {
   if (error === SCREEN_LOCKED_MESSAGE) return businessError(SCREEN_LOCKED_MCP_MESSAGE);
+  if (error === NARRATIVE_LOCKED_MESSAGE) return businessError(NARRATIVE_LOCKED_MCP_MESSAGE);
   if (error === 'stale_fingerprint') return staleFingerprintBusinessError();
   if (error === 'stale_shared_spec_version') return staleSharedSpecVersionBusinessError();
   if (error === 'unexpected') return businessError('internal error');
