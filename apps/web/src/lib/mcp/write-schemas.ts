@@ -113,5 +113,5 @@ export const bboxSchema = z.object({
 
 // Comment bodies and review notes are short prose, not labels -- larger cap than
 // shortFieldSchema but nowhere near logic's.
-const PROSE_FIELD_MAX_LENGTH = 5000;
+export const PROSE_FIELD_MAX_LENGTH = 5000;
 export const proseFieldSchema = z.string().trim().min(1).max(PROSE_FIELD_MAX_LENGTH);

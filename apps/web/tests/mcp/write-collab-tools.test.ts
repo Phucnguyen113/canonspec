@@ -273,7 +273,6 @@ test('submit_screen_for_review: reviewer key is forbidden', async () => {
   expect(errorText(result)).toContain('forbidden');
 });
 
-
 // ---- reopen_screen -----------------------------------------------------------------------------
 
 // A fresh project (the editor key creator holds editor + maintainer on it) with one empty screen
@@ -350,6 +349,28 @@ test('reopen_screen: an editor without maintainer is refused', async () => {
   }
 });
 
+test('reopen_screen: a key with maintainer but no editor is refused', async () => {
+  const { screenDbId, fingerprint } = await approvedScreen();
+  const db = await createTestDbClient();
+  try {
+    const projectId = (await db.query(`SELECT "projectId" FROM "Screen" WHERE id = $1`, [screenDbId])).rows[0].projectId;
+    await db.query(`INSERT INTO "ProjectMemberGrant" ("projectId", "userId", "roles") VALUES ($1, $2, ARRAY['maintainer']::TEXT[])`, [
+      projectId,
+      FIXTURE.reviewerUserId,
+    ]);
+    try {
+      const result = await reviewerClient.callTool({ name: 'reopen_screen', arguments: { screenDbId, expectedFingerprint: fingerprint, note: 'try' } });
+      expect(result.isError).toBe(true);
+      expect(errorText(result)).toContain('lacks the editor role');
+      expect(await screenStatus(screenDbId)).toBe('approved');
+    } finally {
+      await db.query(`DELETE FROM "ProjectMemberGrant" WHERE "projectId" = $1 AND "userId" = $2`, [projectId, FIXTURE.reviewerUserId]);
+    }
+  } finally {
+    await db.end();
+  }
+});
+
 test('reopen_screen: refused on a draft or review screen, naming the current status', async () => {
   const { screenDbId, fingerprint } = await approvedScreen();
 
@@ -369,6 +390,7 @@ test('reopen_screen: a blank note is refused', async () => {
   const { screenDbId, fingerprint } = await approvedScreen();
   const result = await editorClient.callTool({ name: 'reopen_screen', arguments: { screenDbId, expectedFingerprint: fingerprint, note: '   ' } });
   expect(result.isError).toBe(true);
+  expect(errorText(result)).toContain('note is required');
   expect(await screenStatus(screenDbId)).toBe('approved');
 });
 

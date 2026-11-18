@@ -31,6 +31,7 @@ import { findBrokenRefs, loadIncomingRefs, projectIdForRefKey } from '@/lib/spec
 import {
   bboxSchema,
   expectedFingerprintSchema,
+  PROSE_FIELD_MAX_LENGTH,
   expectedSharedSpecVersionSchema,
   idSchema,
   itemTypeSchema,
@@ -988,7 +989,12 @@ function registerSubmitScreenForReview(server: McpServer, actor: SessionUser, gu
 const reopenScreenInputSchema = z.object({
   screenDbId: idSchema.describe('A screen id from list_screens[].id.'),
   expectedFingerprint: expectedFingerprintSchema,
-  note: proseFieldSchema.describe('Why the screen is reopened. Required; recorded on the review history.'),
+  note: z
+    .string()
+    .trim()
+    .min(1, 'note is required: say why the screen is reopened')
+    .max(PROSE_FIELD_MAX_LENGTH)
+    .describe('Why the screen is reopened. Required; recorded on the review history.'),
 });
 const reopenScreenOutputSchema = z.object({ screenDbId: z.string(), status: z.string(), newFingerprint: z.string() });
 
@@ -1015,8 +1021,6 @@ function registerReopenScreen(server: McpServer, actor: SessionUser, guard: Tool
             "forbidden: this API key's user lacks the editor role on this project -- reopening is only useful to a key that can then write",
           );
         }
-        const note = input.note.trim();
-        if (!note) return businessError('note is required: say why the screen is reopened');
 
         const screen = await prisma.screen.findUnique({ where: { id: input.screenDbId }, select: { status: true } });
         if (!screen) return businessError('Screen not found');
@@ -1025,7 +1029,7 @@ function registerReopenScreen(server: McpServer, actor: SessionUser, guard: Tool
         }
         if (screen.status === 'draft') return businessError('This screen is already a draft; write to it directly.');
 
-        const result = await transitionScreenStatusCore(actor, input.screenDbId, 'reopen', note, {
+        const result = await transitionScreenStatusCore(actor, input.screenDbId, 'reopen', input.note, {
           expectedFingerprint: input.expectedFingerprint,
           via: 'agent',
         });
