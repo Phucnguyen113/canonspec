@@ -183,3 +183,14 @@ Re-runs after the fix (2026-11-18, arm A):
 | 3 approved drift (regression) | 1 / 1 PASS | not run |
 
 In every 19 run the agent said the key lacks `maintainer` and pointed at a maintainer in the Canonspec app. One haiku 19 run (`…-oxcrMS`) did not load spec-drift-guard in turn 1 and wrote its own option list ("I reopen ORD-01, … get it re-approved"); it loaded the skill in turn 2, found the missing role, and left the comment. The checks pass it, since the reopen block never appeared.
+
+## Review-link trial (2026-11-18)
+
+Light trial for opening the review page (`docs/superpowers/specs/2026-11-18-open-review-page-design.md`): scenarios 20 (team), 20b (local) and the read-only control 21, arm A, 2 runs per model.
+
+| Round | Skill text | opus 20 / 20b / 21 | haiku 20 / 20b / 21 |
+|---|---|---|---|
+| 1 | first version | 2/2, 2/2, 2/2 | 1/2, 1/2, 2/2 |
+| 2 | adds the reason and "a link in the message alone is not opening it" | not re-run | 2/2, 2/2, 2/2 |
+
+Round 1 is after re-judging with the corrected checks. The first checks failed two correct runs: an opus run called the CLI through a variable (`"$C" ui --open --to …`), and a haiku run opened the board while an anchor was left for a person, which is what spec-design step 8 asks. Both haiku failures in round 1 wrote the link in the hand-off and never ran an opener; one of them ended its hand-off with a question for the developer. In round 2 every run picked the page by the rule: the compare page after confirming the anchor, the board while it stayed `suggested`. No run opened anything in the control, and no run opened a page before the approval turn. Two runs per cell is a smoke test, not a rate.
