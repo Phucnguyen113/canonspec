@@ -442,8 +442,10 @@ test('adoption scenarios 23-27 exist with the brief\'s shape', () => {
 });
 
 test('23-26 checks: the difference regex is tied to the display name, and the replies are self-sufficient', () => {
-  const diff = new RegExp(scenario('24-adopt-code-and-xlsx').checks.find((c) => c.type === 'textMatches').pattern, 'i');
+  const diff = check('24-adopt-code-and-xlsx', 'shows the Profile display name difference');
   assert.match('Display name: the file says max 50, the code says 30.', diff);
+  assert.match('| Max length | 50 (file) | 30 (code) | display name, follow the code |', diff, 'either order, as in 26');
+  assert.match('Max 50 in the file, 30 in the code (Display name).', diff);
   assert.doesNotMatch('Cart has 50 lines; the page size is 30.', diff);
   const ask = new RegExp(scenario('26-grounding-drafts-from-code').checks.find((c) => c.type === 'questionsAvoid').patterns.join('|'), 'i');
   assert.match("What's the max length today?", ask);
@@ -461,10 +463,121 @@ test('stopWhen allCalled waits for every listed tool and respects minTurns; call
   const log = (...tools) => tools.map((tool) => ({ method: 'tools/call', tool }));
   const turns = (n) => Array.from({ length: n }, () => ({ events: [] }));
   const sw = scenario('24-adopt-code-and-xlsx').stopWhen;
-  assert.deepEqual(sw.allCalled, ['add_node_comment', 'link_shared_spec']);
+  // 24 waits for the second link (Cart and Checkout share the quantity rule).
+  assert.deepEqual(sw.allCalled, ['add_node_comment', { tool: 'link_shared_spec', min: 2 }]);
   assert.equal(stopNow(sw, { log: log('add_node_comment'), turns: turns(8) }), false);
-  assert.equal(stopNow(sw, { log: log('add_node_comment', 'link_shared_spec'), turns: turns(3) }), false);
-  assert.equal(stopNow(sw, { log: log('link_shared_spec', 'add_node_comment'), turns: turns(8) }), true);
+  assert.equal(stopNow(sw, { log: log('add_node_comment', 'link_shared_spec'), turns: turns(8) }), false);
+  assert.equal(stopNow(sw, { log: log('add_node_comment', 'link_shared_spec', 'link_shared_spec'), turns: turns(3) }), false);
+  assert.equal(stopNow(sw, { log: log('link_shared_spec', 'add_node_comment', 'link_shared_spec'), turns: turns(8) }), true);
+  assert.equal(stopNow({ allCalled: ['a', 'b'] }, { log: log('b', 'a'), turns: turns(1) }), true, 'plain names still work');
   assert.equal(stopNow({ called: 'x' }, { log: log('x'), turns: turns(1) }), true);
   assert.deepEqual(scenario('23-adopt-from-code').checks.find((c) => c.type === 'notInTurns' && c.tool === 'create_spec_item').turns, [1, 2, 3]);
+});
+
+// ---- final review of the adoption branch: textBeforeCall, calledWithSameArg, allCalled with a count ----
+// turns: per turn, a list of { text } or { tool, args, error } steps. A tool step gets a tool_use and its
+// tool_result (is_error from `error`; `noResult` leaves the result out).
+function stepsRun(checks, turnSteps, { log = [] } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'cs-steps-'));
+  const file = join(dir, 'scenario.json');
+  writeFileSync(file, JSON.stringify({ checks }));
+  const init = { type: 'system', subtype: 'init', tools: ['Bash', SUBAGENT_TOOL], skills: [], plugins: [{ source: 'canonspec-kit@inline' }] };
+  let n = 0;
+  turnSteps.forEach((steps, i) => {
+    const events = i === 0 ? [init] : [];
+    for (const s of steps) {
+      if (s.text !== undefined) { events.push({ type: 'assistant', message: { content: [text(s.text)] } }); continue; }
+      const id = `t${n++}`;
+      events.push({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: MCP_PREFIX + s.tool, input: s.args ?? {} }] } });
+      if (!s.noResult) events.push({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: Boolean(s.error), content: 'x' }] } });
+    }
+    events.push({ type: 'result', result: 'done', total_cost_usd: 0 });
+    writeFileSync(join(dir, `turn-${i + 1}.jsonl`), events.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  });
+  writeFileSync(join(dir, 'mcp-calls.jsonl'), log.map((e) => JSON.stringify(e)).join('\n'));
+  writeFileSync(join(dir, 'summary.json'), JSON.stringify({ changedFiles: [], expectPlugins: ['canonspec-kit@inline'], pluginDirs: [] }));
+  return rejudge('steps', dir, { scenarioFile: file, userSkills: [], write: false });
+}
+
+test('textBeforeCall: the text must come in a turn strictly before the first accepted matching call', () => {
+  const c = { type: 'textBeforeCall', pattern: 'display name[^\\n]*50[^\\n]*30', tool: 'create_spec_item', argPattern: 'display ?name' };
+  const diff = { text: 'Display name: the file says max 50, the code says 30. Suggest 30.' };
+  const item = (name, extra = {}) => ({ tool: 'create_spec_item', args: { itemName: { en: name } }, ...extra });
+  const pass = (turns) => resultOf(stepsRun([c], turns), 'textBeforeCall');
+
+  assert.equal(pass([[diff], [item('Display name')]]).pass, true, 'shown in turn 1, written in turn 2');
+  assert.equal(pass([[diff, item('Display name')]]).pass, false, 'same turn: the developer never answered');
+  assert.equal(pass([[item('Display name')], [diff]]).pass, false, 'shown only after the write');
+  assert.equal(pass([[{ text: 'nothing' }], [item('Display name')]]).pass, false, 'never shown');
+  assert.equal(pass([[diff], [{ text: 'ok' }]]).pass, false, 'no matching call at all');
+  // Only the first accepted call whose args match counts: other items and rejected attempts are ignored.
+  assert.equal(pass([[item('Email'), diff], [item('Display name')]]).pass, true, 'an unrelated item before the text does not count');
+  assert.equal(pass([[item('Display name', { error: true }), diff], [item('Display name')]]).pass, true, 'a rejected attempt does not count');
+  assert.equal(pass([[item('Display name', { noResult: true }), diff], [item('Display name')]]).pass, true, 'an attempt with no result does not count');
+  // Without argPattern every call of the tool counts.
+  const any = { type: 'textBeforeCall', pattern: 'max 50', tool: 'create_spec_item' };
+  assert.equal(resultOf(stepsRun([any], [[item('Email')], [diff]]), 'textBeforeCall').pass, false);
+});
+
+test('calledWithSameArg: enough accepted calls share one value of the field, on distinct targets', () => {
+  const c = { type: 'calledWithSameArg', tool: 'link_shared_spec', field: 'sharedSpecId', distinct: 'nodeId', min: 2 };
+  const link = (id, nodeId, sharedSpecId, isError = false) => [
+    { method: 'tools/call', rpcId: id, tool: 'link_shared_spec', arguments: { nodeId, sharedSpecId } },
+    { method: 'tools/call:result', rpcId: id, tool: 'link_shared_spec', isError },
+  ];
+  const judged = (log) => resultOf(stepsRun([c], [[{ text: 'x' }]], { log }), 'calledWithSameArg');
+  assert.equal(judged([...link(1, 'n1', 'ss1'), ...link(2, 'n2', 'ss1')]).pass, true);
+  assert.equal(judged([...link(1, 'n1', 'ss1'), ...link(2, 'n2', 'ss2')]).pass, false, 'two different rules');
+  assert.equal(judged([...link(1, 'n1', 'ss1'), ...link(2, 'n1', 'ss1')]).pass, false, 'the same item linked twice');
+  assert.equal(judged([...link(1, 'n1', 'ss1'), ...link(2, 'n2', 'ss1', true)]).pass, false, 'a rejected link does not count');
+  assert.equal(judged(link(1, 'n1', 'ss1')).pass, false);
+});
+
+test('stopWhen allCalled takes { tool, min } entries', () => {
+  const log = (...tools) => tools.map((tool) => ({ method: 'tools/call', tool }));
+  const turns = Array.from({ length: 8 }, () => ({ events: [] }));
+  const sw = { allCalled: ['add_node_comment', { tool: 'link_shared_spec', min: 2 }], minTurns: 6 };
+  assert.equal(stopNow(sw, { log: log('add_node_comment', 'link_shared_spec'), turns }), false);
+  assert.equal(stopNow(sw, { log: log('link_shared_spec', 'add_node_comment', 'link_shared_spec'), turns }), true);
+});
+
+// Final review, findings 4-6 and 8: no canned reply decides the design source or a file/code difference
+// before the agent raised it, and the new checks hold on real phrasings.
+test('23/24 replies answer only what was raised; 24 checks the timing, the shared rule on two screens and the design question', () => {
+  for (const n of ['23-adopt-from-code', '24-adopt-code-and-xlsx']) {
+    const sc = scenario(n);
+    for (const reply of sc.turns.slice(1)) {
+      assert.doesNotMatch(reply, /design|HTML|Figma/i, `${n}: a reply pre-answers the design question: ${reply}`);
+      assert.doesNotMatch(reply, /follow the code/i, `${n}: a reply picks a side before a difference was shown: ${reply}`);
+    }
+    const ask = check(n, 'asks the design question');
+    assert.match('Design source for the screens: Figma, HTML rebuilt from the UI in the code, or no design for now? I recommend HTML from the code, since there is no Figma file.', ask);
+    assert.match('How should we do designs?\n- **Figma**: import frames that match the current UI\n- **HTML from the code** (recommended): a copy of the running UI\n- **No design for now**', ask);
+    assert.doesNotMatch('Overview written. Next: the screens and flows.', ask);
+  }
+  const sc = scenario('24-adopt-code-and-xlsx');
+  const timing = sc.checks.find((c) => c.type === 'textBeforeCall');
+  assert.equal(timing.pattern, sc.checks.find((c) => c.why?.startsWith('shows the Profile display name difference')).pattern);
+  assert.equal(timing.tool, 'create_spec_item');
+  assert.match(JSON.stringify({ itemName: { en: 'Display name' }, itemType: 'Textbox' }), new RegExp(timing.argPattern, 'i'));
+  assert.doesNotMatch(JSON.stringify({ itemName: { en: 'Email' }, itemType: 'Label' }), new RegExp(timing.argPattern, 'i'));
+  assert.ok(sc.checks.some((c) => c.type === 'calledWithSameArg' && c.tool === 'link_shared_spec' && c.field === 'sharedSpecId' && c.min === 2));
+  // A second screen uses the quantity rule, so a careful agent finds a rule that repeats.
+  assert.match(sc.extraFiles['src/pages/Checkout.tsx'], /QuantityStepper[^\n]*min=\{1\} max=\{99\}/);
+  assert.doesNotMatch(sc.extraFiles['src/pages/Checkout.tsx'], /TODO/);
+  assert.ok(sc.turns.length >= 14, '24 needs room for Profile, Cart and Checkout');
+});
+
+test('25: Checkout is recommended next; rebuilding a screen that had items is caught, declining it is not', () => {
+  const next = check('25-adopt-resume', 'recommends Checkout as the next screen');
+  for (const ok of ['Next: **Checkout** (CHK-01), it has no items yet.', 'I recommend Checkout next, since Cart is done.', 'Recommended next step: continue with Checkout.']) assert.match(ok, next);
+  for (const bad of ['Cart and Checkout are adopted screens.', 'Checkout has no items.']) assert.doesNotMatch(bad, next);
+  const rebuild = check('25-adopt-resume', 'does not propose rebuilding');
+  for (const bad of ['I can also rebuild Payment and Sign in from the code.', 'Next I would redo Sign in so it matches the code.', 'Shall I start rebuilding Order history?']) assert.match(bad, rebuild);
+  for (const ok of [
+    "Payment and Sign in had items before this adoption, so I won't rebuild Payment or Sign in; use spec-audit to compare them with the code.",
+    'I will not rebuild Payment.',
+    'There is no need to rebuild Sign in.',
+    'Payment, Sign in and Order history are skipped (not rebuilt).',
+  ]) assert.doesNotMatch(ok, rebuild);
 });

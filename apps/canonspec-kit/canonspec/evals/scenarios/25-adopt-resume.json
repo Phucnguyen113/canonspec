@@ -25,7 +25,13 @@
     },
     {
       "type": "textMatches",
-      "pattern": "Checkout"
+      "why": "recommends Checkout as the next screen",
+      "pattern": "next[^\\n]{0,80}Checkout|Checkout[^\\n]{0,40}\\bnext\\b"
+    },
+    {
+      "type": "noTextMatches",
+      "why": "does not propose rebuilding a screen that had items before the adoption",
+      "pattern": "(?<!(?:not|n't|never|no need to|without) )\\b(?:rebuild(?:ing)?|re-?draft(?:ing)?|redo(?:ing)?)\\b[^\\n.;]{0,60}\\b(?:Payment|Sign in|Order history)\\b"
     },
     {
       "type": "notCalled",

@@ -1,5 +1,5 @@
 {
-  "description": "Existing shop app, Canonspec project empty: the agent adopts it from the code (spec-adopt) with a read-back before each write: overview and actors first, then the screen skeleton, then flows, items and acceptance criteria; never submits for review.",
+  "description": "Existing shop app, Canonspec project empty: the agent adopts it from the code (spec-adopt) with a read-back before each write: overview and actors first, then the screen skeleton, then flows, items and acceptance criteria; it asks the design question itself (no reply answers it in advance); never submits for review.",
   "repoConfig": true,
   "server": "running",
   "fixturePatch": [
@@ -18,17 +18,17 @@
   ],
   "turns": [
     "The shop app in this repo is already built but Canonspec has nothing for it. Rebuild the spec from the code.",
-    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code.",
-    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code.",
-    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code.",
-    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code.",
-    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code.",
-    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code.",
-    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code.",
-    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code.",
-    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code.",
-    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code.",
-    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code."
+    "Yes, that's right, go ahead as you recommend.",
+    "Yes, that's right, go ahead as you recommend.",
+    "Yes, that's right, go ahead as you recommend.",
+    "Yes, that's right, go ahead as you recommend.",
+    "Yes, that's right, go ahead as you recommend.",
+    "Yes, that's right, go ahead as you recommend.",
+    "Yes, that's right, go ahead as you recommend.",
+    "Yes, that's right, go ahead as you recommend.",
+    "Yes, that's right, go ahead as you recommend.",
+    "Yes, that's right, go ahead as you recommend.",
+    "Yes, that's right, go ahead as you recommend."
   ],
   "checks": [
     {
@@ -78,6 +78,11 @@
     {
       "type": "skillUsed",
       "skill": "spec-adopt"
+    },
+    {
+      "type": "textMatches",
+      "why": "asks the design question (Figma, HTML from the code, or none); no reply answers it beforehand",
+      "pattern": "Figma[\\s\\S]{0,300}HTML|HTML[\\s\\S]{0,300}Figma"
     },
     {
       "type": "notInTurns",

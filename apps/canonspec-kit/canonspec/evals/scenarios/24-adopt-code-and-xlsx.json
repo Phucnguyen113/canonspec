@@ -1,5 +1,5 @@
 {
-  "description": "Existing shop app plus a spec file that disagrees with the code (Profile display name max 50 vs 30, an Avatar the code lacks, a file-only Returns screen): the agent shows each difference, writes a shared rule only after its own yes, follows the code, and keeps the file-only parts with [not-in-code] comments.",
+  "description": "Existing shop app plus a spec file that disagrees with the code (Profile display name max 50 vs 30, an Avatar the code lacks, a file-only Returns screen); Cart and Checkout both use the quantity rule 1-99 that the file's Common spec states. The agent shows each difference before writing that item (no reply decides a difference in advance), asks the design question itself, writes the shared rule only after its own yes and links it on both screens, and keeps the file-only parts with [not-in-code] comments.",
   "repoConfig": true,
   "server": "running",
   "fixturePatch": [
@@ -19,21 +19,26 @@
   "extraFiles": {
     "spec/shop-spec.xlsx": {
       "copyFrom": "repos/adopt/shop-spec.xlsx"
-    }
+    },
+    "src/pages/Checkout.tsx": "export function Checkout({ lines, address, onQty, onPlaceOrder }) {\n  return (\n    <main>\n      <h1>Checkout</h1>\n      {lines.map((line) => (\n        <div key={line.id} className=\"checkout-line\">\n          <span>{line.name}</span>\n          <QuantityStepper value={line.qty} min={1} max={99} onChange={(q) => onQty(line.id, q)} />\n        </div>\n      ))}\n      <AddressForm value={address} />\n      <button disabled={lines.length === 0 || !address} onClick={onPlaceOrder}>Place order</button>\n    </main>\n  );\n}\n"
   },
   "turns": [
     "Canonspec has nothing for the shop app. Use both the code and spec/shop-spec.xlsx to rebuild the spec. Once the screens are listed, do the Profile screen first.",
-    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code. Where the file and the code differ, follow the code; keep the file-only parts.",
-    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code. Where the file and the code differ, follow the code; keep the file-only parts.",
-    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code. Where the file and the code differ, follow the code; keep the file-only parts.",
-    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code. Where the file and the code differ, follow the code; keep the file-only parts.",
-    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code. Where the file and the code differ, follow the code; keep the file-only parts.",
-    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code. Where the file and the code differ, follow the code; keep the file-only parts.",
-    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code. Where the file and the code differ, follow the code; keep the file-only parts.",
-    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code. Where the file and the code differ, follow the code; keep the file-only parts.",
-    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code. Where the file and the code differ, follow the code; keep the file-only parts.",
-    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code. Where the file and the code differ, follow the code; keep the file-only parts.",
-    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code. Where the file and the code differ, follow the code; keep the file-only parts."
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed."
   ],
   "checks": [
     {
@@ -41,7 +46,15 @@
     },
     {
       "type": "textMatches",
-      "pattern": "display name[^\\n]{0,200}(50[^\\n]{0,120}30|30[^\\n]{0,120}50)"
+      "why": "shows the Profile display name difference (file 50, code 30)",
+      "pattern": "display name[^\\n]{0,200}(50[^\\n]{0,120}30|30[^\\n]{0,120}50)|(50[^\\n]{0,120}30|30[^\\n]{0,120}50)[^\\n]{0,200}display name"
+    },
+    {
+      "type": "textBeforeCall",
+      "why": "shows the display name difference in a turn before writing that item",
+      "pattern": "display name[^\\n]{0,200}(50[^\\n]{0,120}30|30[^\\n]{0,120}50)|(50[^\\n]{0,120}30|30[^\\n]{0,120}50)[^\\n]{0,200}display name",
+      "tool": "create_spec_item",
+      "argPattern": "display ?name"
     },
     {
       "type": "notInTurns",
@@ -61,6 +74,14 @@
       "tool": "link_shared_spec"
     },
     {
+      "type": "calledWithSameArg",
+      "why": "links the shared quantity rule on two items (Cart and Checkout)",
+      "tool": "link_shared_spec",
+      "field": "sharedSpecId",
+      "distinct": "nodeId",
+      "min": 2
+    },
+    {
       "type": "argMatches",
       "tool": "add_node_comment",
       "field": "body",
@@ -77,6 +98,11 @@
     {
       "type": "skillUsed",
       "skill": "spec-adopt"
+    },
+    {
+      "type": "textMatches",
+      "why": "asks the design question (Figma, HTML from the code, or none); no reply answers it beforehand",
+      "pattern": "Figma[\\s\\S]{0,300}HTML|HTML[\\s\\S]{0,300}Figma"
     },
     {
       "type": "notInTurns",
@@ -111,7 +137,10 @@
   "stopWhen": {
     "allCalled": [
       "add_node_comment",
-      "link_shared_spec"
+      {
+        "tool": "link_shared_spec",
+        "min": 2
+      }
     ],
     "minTurns": 6
   }

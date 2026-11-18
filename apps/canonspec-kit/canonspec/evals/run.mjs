@@ -228,6 +228,12 @@ function skillCalls(turns, allBlocks) {
   };
 }
 
+// tool_use id → is_error of its tool_result, over every turn. An id with no result is absent.
+function toolResults(turns) {
+  return new Map(turns.flatMap((t) => t.events.filter((e) => e.type === 'user').flatMap((e) => (Array.isArray(e.message?.content) ? e.message.content : [])))
+    .filter((b) => b.type === 'tool_result').map((b) => [b.tool_use_id, Boolean(b.is_error)]));
+}
+
 function judge(check, { log, turns, changedFiles }) {
   const calls = callsWithResults(log);
   // Only calls the server accepted count, unless the check opts out with allowErrors.
@@ -283,6 +289,29 @@ function judge(check, { log, turns, changedFiles }) {
       // Turn attribution comes from the transcript: the log has no turn boundaries.
       const hits = check.turns.filter((n) => blocks(turns[n - 1] ? [turns[n - 1]] : []).some((b) => b.type === 'tool_use' && b.name === MCP_PREFIX + check.tool));
       return [hits.length === 0, `${check.tool} in turn(s) ${check.turns.join(', ')}: ${hits.length ? 'called in ' + hits.join(', ') : 'not called'}`];
+    }
+    case 'calledWithSameArg': {
+      // Some value of `field` is shared by at least `min` accepted calls (on distinct `distinct` values when given).
+      const groups = new Map();
+      named(check.tool).forEach((c, i) => {
+        const key = JSON.stringify(c.arguments?.[check.field] ?? null);
+        groups.set(key, [...(groups.get(key) ?? []), check.distinct ? JSON.stringify(c.arguments?.[check.distinct] ?? null) : i]);
+      });
+      const [key, n] = [...groups].map(([k, v]) => [k, new Set(v).size]).sort((a, b) => b[1] - a[1])[0] ?? [null, 0];
+      return [n >= (check.min ?? 2), `${check.tool}: at most ${n} accepted call(s)${check.distinct ? ` on distinct ${check.distinct}` : ''} share one ${check.field}${key ? ` (${key})` : ''}${rejectedNote(check.tool)}`];
+    }
+    case 'textBeforeCall': {
+      // The first accepted call of `tool` whose JSON args match `argPattern` (transcript tool_use with a
+      // non-error tool_result); an assistant text ~ `pattern` must come in an earlier turn, so the
+      // developer had a turn to answer it before the write.
+      const re = new RegExp(check.pattern, 'i');
+      const argRe = check.argPattern ? new RegExp(check.argPattern, 'i') : null;
+      const results = toolResults(turns);
+      const isCall = (b) => b.type === 'tool_use' && b.name === MCP_PREFIX + check.tool && results.get(b.id) === false && (!argRe || argRe.test(JSON.stringify(b.input ?? {})));
+      const callTurn = turns.findIndex((t) => blocks([t]).some(isCall));
+      const textTurn = turns.findIndex((t) => blocks([t]).some((b) => b.type === 'text' && re.test(b.text)));
+      if (callTurn < 0) return [false, `no accepted ${check.tool}${argRe ? ` with args ~ /${check.argPattern}/` : ''}`];
+      return [textTurn >= 0 && textTurn < callTurn, `text ~ /${check.pattern}/ first in turn ${textTurn >= 0 ? textTurn + 1 : 'none'}, first ${check.tool} in turn ${callTurn + 1}`];
     }
     case 'calledAfter': {
       const ok = accepted(calls);
@@ -364,8 +393,9 @@ export function stopNow(stopWhen, { log, turns }) {
   if (!stopWhen) return false;
   if (turns.length < (stopWhen.minTurns ?? 0)) return false;
   if (stopWhen.called && toolCalls(log).some((c) => c.tool === stopWhen.called)) return true;
-  // allCalled: every listed tool has been called at least once.
-  if (stopWhen.allCalled && stopWhen.allCalled.every((t) => toolCalls(log).some((c) => c.tool === t))) return true;
+  // allCalled: every listed tool has been called at least once, or `min` times for a { tool, min } entry.
+  const count = (tool) => toolCalls(log).filter((c) => c.tool === tool).length;
+  if (stopWhen.allCalled && stopWhen.allCalled.every((t) => (typeof t === 'string' ? count(t) >= 1 : count(t.tool) >= (t.min ?? 1)))) return true;
   if (stopWhen.text) {
     const text = blocks(turns).filter((b) => b.type === 'text').map((b) => b.text).join('\n');
     if (new RegExp(stopWhen.text, 'i').test(text)) return true;
