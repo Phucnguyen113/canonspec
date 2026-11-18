@@ -170,8 +170,9 @@ test('runInstalled runs the installed script with this node', () => {
 });
 
 // End to end with a fake npm on PATH: a copy of this package laid out as npx lays it out, run as
-// `canonspec init --json`. Its stdout must be only what the runtime's canonspec printed.
-test('npx-style copy: init --json stdout is only the runtime child output', () => {
+// `canonspec init --json`. Its stdout must be only what the runtime's canonspec printed. The fake npm
+// is a shell script, which Windows cannot run; npmCommand's Windows lookup is covered in npm.test.mjs.
+test('npx-style copy: init --json stdout is only the runtime child output', { skip: process.platform === 'win32' ? 'fake npm is a shell script' : false }, () => {
   const root = tempDir('ss-selfinst-e2e-');
   const pkg = join(root, 'npxcache', 'node_modules', 'canonspec');
   for (const part of ['bin', 'lib', 'package.json']) cpSync(join(cliRoot, part), join(pkg, part), { recursive: true });

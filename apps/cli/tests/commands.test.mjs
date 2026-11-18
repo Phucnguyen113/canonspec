@@ -11,6 +11,7 @@ import { homePaths } from '../lib/paths.mjs';
 import { serverStatus } from '../lib/server-control.mjs';
 import { acquireLock, ensurePrivateDirs, writeState } from '../lib/state.mjs';
 import { writeTeamConfig } from '../lib/team-config.mjs';
+import { assertMode } from './helpers/mode.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const bin = join(here, '..', 'bin', 'canonspec.mjs');
@@ -370,11 +371,12 @@ test('ui --open opens a private redirect file; no argv and no stdout carry the t
   const paths = uiHome();
   const file = join(paths.home, 'open-ui.html');
   const { printed, spawned } = await ui(paths, true);
-  assert.deepEqual(spawned, [[process.platform === 'darwin' ? 'open' : 'xdg-open', file]]);
+  const opener = { darwin: 'open', win32: 'explorer.exe' }[process.platform] ?? 'xdg-open';
+  assert.deepEqual(spawned, [[opener, file]]);
   assert.ok(!spawned.flat().join(' ').includes(UI_TOKEN));
   assert.ok(!printed.includes(UI_TOKEN), printed);
   assert.match(printed, /http:\/\/127\.0\.0\.1:4567\//);
-  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assertMode(file, 0o600);
   const html = readFileSync(file, 'utf8');
   assert.ok(html.includes(`<meta http-equiv="refresh" content="0;url=${tokenUrl}">`), html);
   assert.ok(html.includes(`location.replace(${JSON.stringify(tokenUrl)})`), html);
@@ -388,7 +390,7 @@ test('ui --open replaces a world-readable redirect file instead of rewriting it 
   chmodSync(file, 0o644);
   const before = statSync(file).ino;
   await ui(paths, true);
-  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assertMode(file, 0o600);
   assert.notEqual(statSync(file).ino, before);
   assert.ok(readFileSync(file, 'utf8').includes(tokenUrl));
 });
@@ -499,7 +501,8 @@ function fakeRuntime() {
   return { root, pkg, paths, localBin, env };
 }
 
-test('mcp from the machine-wide install prints nothing on stdout and links nothing', () => {
+// The POSIX layout (symlinks into ~/.local/bin); Windows shims are covered in shortcuts-win.test.mjs.
+test('mcp from the machine-wide install prints nothing on stdout and links nothing', { skip: process.platform === 'win32' ? 'POSIX command links' : false }, () => {
   const rt = fakeRuntime();
   try {
     const r = spawnSync(process.execPath, [join(rt.pkg, 'bin', 'canonspec.mjs'), 'mcp'], {

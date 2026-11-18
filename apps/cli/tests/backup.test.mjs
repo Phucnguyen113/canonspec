@@ -14,6 +14,7 @@ import { migrate } from '../lib/migrate.mjs';
 import { homePaths } from '../lib/paths.mjs';
 import { startPostgres } from '../lib/postgres.mjs';
 import { acquireLock, ensurePrivateDirs, readState, writeState } from '../lib/state.mjs';
+import { assertMode } from './helpers/mode.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CLI = join(here, '..');
@@ -138,7 +139,7 @@ test('backup then restore into a fresh home', async () => {
   const { done, printed: restored } = restore(b, file);
   await done;
   assert.equal(readFileSync(join(b.uploads, IMAGE), 'utf8'), 'png-bytes');
-  assert.equal(statSync(b.uploads).mode & 0o777, 0o700);
+  assertMode(b.uploads, 0o700);
   assert.deepEqual(await inspect(b, projectNames), ['Alpha']);
   const text = restored.join('\n');
   assert.match(text, /canonspec start/);
@@ -228,5 +229,5 @@ test('restore into a non-empty home needs --force', async () => {
 test('backup file is mode 0600', async () => {
   const { paths, db } = await homeWithData('Private');
   const { file } = await runBackup({ paths, outDir: tmp('ss-backup-out-'), databaseUrl: db.databaseUrl, print: quiet, bundle });
-  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assertMode(file, 0o600);
 });
