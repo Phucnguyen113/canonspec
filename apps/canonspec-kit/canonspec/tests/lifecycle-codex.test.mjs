@@ -618,3 +618,12 @@ test('codexCliOptions: the user\'s Codex model by default, its own label, arm A 
   assert.throws(() => codexCliOptions(['run', '--codex-hook-trust', 'maybe'], { label: 'x', readDefaults }), /codex-hook-trust/);
   assert.throws(() => codexCliOptions(['run', '--codex-mcp', 'both'], { label: 'x', readDefaults }), /codex-mcp/);
 });
+
+test('isWorkspaceForced: only an installed-by-default plugin from a remote marketplace', async () => {
+  const { isWorkspaceForced } = await import('../evals/lifecycle/codex.mjs');
+  assert.equal(isWorkspaceForced({ pluginId: 'pages@openai-curated-remote', marketplaceName: 'openai-curated-remote', installPolicy: 'INSTALLED_BY_DEFAULT' }), true);
+  assert.equal(isWorkspaceForced({ pluginId: 'pages@openai-curated-remote', installPolicy: 'INSTALLED_BY_DEFAULT' }), true);
+  assert.equal(isWorkspaceForced({ pluginId: 'superpowers@superpowers-dev', marketplaceName: 'superpowers-dev', installPolicy: 'AVAILABLE' }), false);
+  assert.equal(isWorkspaceForced({ pluginId: 'x@local-market', marketplaceName: 'local-market', installPolicy: 'INSTALLED_BY_DEFAULT' }), false);
+  assert.equal(isWorkspaceForced({ pluginId: 'y@openai-curated-remote', marketplaceName: 'openai-curated-remote', installPolicy: 'AVAILABLE' }), false);
+});

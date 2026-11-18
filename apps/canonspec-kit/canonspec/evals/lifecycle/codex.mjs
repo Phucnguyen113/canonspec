@@ -25,6 +25,11 @@ export const SPEC_SERVER = 'spec-tool';
 export const KIT_PLUGIN = 'canonspec-kit';
 // The plugin ids the trial installs: superpowers from its own marketplace file (superpowers-dev, as
 // the installer's fallback does from GitHub), the kit from the dist's marketplace.
+/** A remote connector plugin a ChatGPT workspace installs for every member, which nobody can uninstall. */
+export function isWorkspaceForced(p) {
+  return p?.installPolicy === 'INSTALLED_BY_DEFAULT' && /-remote$/.test(p?.marketplaceName ?? String(p?.pluginId ?? '').split('@')[1] ?? '');
+}
+
 export const CODEX_EXPECT_PLUGINS = ['superpowers@superpowers-dev', `${KIT_PLUGIN}@${KIT_PLUGIN}`];
 export const CODEX_SANDBOXES = ['bypass', 'workspace-write'];
 export const CODEX_HOOK_TRUST = ['state', 'bypass', 'none'];
@@ -246,11 +251,17 @@ export async function prepareCodexHome({ runDir, repoDir, kit, authFile, model, 
   if (!trust.length) throw new Error(`no ${CODEX_HOOK_MARKER} hook in ${hooksFile} after installing it (${hookStatus})`);
   if (hookTrust === 'state') appendFileSync(join(codexHome, 'config.toml'), `\n${hookStateToml(trust)}`);
   const listed = JSON.parse(codex('plugin', 'list', '--json'));
-  const installed = (listed.installed ?? []).map((p) => ({ id: p.pluginId, enabled: p.enabled !== false, version: p.version ?? null }));
-  const ids = installed.filter((p) => p.enabled).map((p) => p.id).sort();
+  const installed = (listed.installed ?? []).map((p) => ({ id: p.pluginId, enabled: p.enabled !== false, version: p.version ?? null, forced: isWorkspaceForced(p) }));
+  // A ChatGPT workspace can push remote connector plugins into every Codex home of its members
+  // (installPolicy INSTALLED_BY_DEFAULT, from a *-remote marketplace). Uninstalling them is refused
+  // (403 "Installed-by-default plugins cannot be uninstalled") and they ship no skills or hooks, so
+  // they are tolerated and named in the isolation detail instead of failing the run.
+  const forced = installed.filter((p) => p.enabled && p.forced).map((p) => p.id).sort();
+  const ids = installed.filter((p) => p.enabled && !p.forced).map((p) => p.id).sort();
   const wantPlugins = [`superpowers@${spMarket}`, `${KIT_PLUGIN}@${kitMarket}`].sort();
   const pass = JSON.stringify(ids) === JSON.stringify(wantPlugins);
-  const isolation = { type: 'isolated', pass, detail: pass ? `exactly ${wantPlugins.join(', ')} installed and enabled in ${codexHome}; ${userSkills.length} user skill(s) from ~/.agents/skills turned off` : `plugins ${ids.join(', ') || 'none'}, expected ${wantPlugins.join(', ')}` };
+  const forcedNote = forced.length ? `; workspace-forced remote plugins (cannot be uninstalled, no skills): ${forced.join(', ')}` : '';
+  const isolation = { type: 'isolated', pass, forcedPlugins: forced, detail: pass ? `exactly ${wantPlugins.join(', ')} installed and enabled in ${codexHome}; ${userSkills.length} user skill(s) from ~/.agents/skills turned off${forcedNote}` : `plugins ${ids.join(', ') || 'none'}, expected ${wantPlugins.join(', ')}${forcedNote}` };
   const seen = await hooksList(codexHome, repoDir);
   const ours = new Set(trust.map((t) => t.key));
   const hookCheck = seen.error ? { error: seen.error } : { hooks: (seen.hooks ?? []).filter((h) => ours.has(h.key)).map((h) => ({ key: h.key, trustStatus: h.trustStatus, enabled: h.enabled, currentHash: h.currentHash })), warnings: seen.warnings ?? [], errors: seen.errors ?? [] };
