@@ -210,6 +210,7 @@ Thay thiết kế thì các mục spec vẫn giữ vị trí ghim, và tool báo
 | `spec-design` | Phác thảo thiết kế HTML cho màn chưa có thiết kế, hoặc cho một trạng thái khác của màn |
 | `spec-drift-guard` | Đối chiếu một thay đổi hành vi với spec của màn trước khi sửa code |
 | `spec-audit` | Kiểm tra các màn mà một branch đã xong có đụng tới, so với spec của chúng |
+| `qa-checklist` | Viết tiêu chí nghiệm thu cho những gì QA cần kiểm trên một màn và xuất file checklist |
 | `spec-driver` | Gọi tool MCP thay cho các skill khác |
 
 Kit không bao giờ gỡ, tắt hay sửa superpowers. Tuỳ chọn của trình cài đặt: [`apps/canonspec-kit/canonspec/README.md`](apps/canonspec-kit/canonspec/README.md) (tiếng Anh).

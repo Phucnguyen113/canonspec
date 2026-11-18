@@ -17,6 +17,7 @@ This kit is one part of Canonspec, next to the web app, the Figma plugin and the
 | `spec-design` | Drafts an HTML design for a screen that has none, or for another of its states |
 | `spec-drift-guard` | Checks a behavior change against the screen's spec before the code changes |
 | `spec-audit` | Checks the screens a finished branch touched against their spec |
+| `qa-checklist` | Writes acceptance criteria for what QA should test on a screen and exports the checklist file |
 | `spec-driver` | Calls the MCP tools for the other skills |
 
 The superpowers skills stay superpowers' own. In a repository with `.canonspec.json`, the kit adds a section to eight of them (brainstorming, writing-plans, executing-plans, subagent-driven-development, systematic-debugging, requesting-code-review, finishing-a-development-branch, verification-before-completion) that points them at the skills above.

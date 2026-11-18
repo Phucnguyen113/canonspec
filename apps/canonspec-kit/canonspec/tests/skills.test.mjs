@@ -22,7 +22,7 @@ function registryNames() {
 function ourSkillFiles() {
   const skillsDir = new URL('skills/', kitRoot);
   const dirs = readdirSync(skillsDir).filter(
-    (d) => d.startsWith('spec-') || d === 'canonspec-setup' || d === 'canonspec-server',
+    (d) => d.startsWith('spec-') || d.startsWith('qa-') || d === 'canonspec-setup' || d === 'canonspec-server',
   );
   return dirs
     .map((d) => `skills/${d}/SKILL.md`)
@@ -367,6 +367,34 @@ test('spec-authoring: ordered steps, read-back before writes, UI decision alone,
   assert.match(read('addendum/routing.md'), /canonspec-kit:spec-authoring/);
 });
 
+test('qa-checklist: read-back before writeAC, script export, editor fallback, open questions', () => {
+  const file = 'skills/qa-checklist/SKILL.md';
+  assert.ok(existsSync(new URL(file, kitRoot)), 'qa-checklist skill missing');
+  const text = read(file);
+  assert.match(text, /^---\nname: qa-checklist\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill or bring up Canonspec yourself\. Use when writing, updating or exporting a test checklist \(CL\) or test cases for one or more screens, or when asked what QA should test on a screen/);
+  const readBack = text.search(/read.?back/i);
+  assert.ok(readBack > 0, 'qa-checklist has a read-back');
+  const write = text.indexOf('`writeAC`', readBack);
+  assert.ok(write > readBack, 'writeAC comes after the read-back');
+  for (const phrase of [
+    'scripts/checklist.mjs export',
+    '`set_screen_fixture`',
+    'template-columns',
+    'editor',
+    'screenUrl',
+    'canonspec-kit:spec-driver',
+    'canonspec-kit:spec-grounding',
+    'CSV UTF-8',
+  ]) {
+    assert.ok(text.includes(phrase), `qa-checklist is missing "${phrase}"`);
+  }
+  assert.match(text, /open (spec )?questions/i);
+  assert.match(text, /\| Thought \| Reality \|/);
+  for (const readme of ['canonspec/README.md', '../../README.md', '../../README.vi.md']) {
+    assert.match(read(readme), /\| `qa-checklist` \|/, `${readme} lists qa-checklist`);
+  }
+});
+
 test('working context and design-gap rule (validated by experiments/design-context)', () => {
   const block = read('addendum/routing.md');
   assert.match(block, /\*\*Working context\.\*\* On the design path/);
@@ -531,7 +559,7 @@ test('canonspec-setup says restart also loads the superpowers extensions', () =>
 // reachable by an explicit request in a repository that has no .canonspec.json yet.
 test('Canonspec workflow skill descriptions are gated on .canonspec.json; setup and server are not', () => {
   const description = (skill) => read(`skills/${skill}/SKILL.md`).match(/^---\nname: [\w-]+\ndescription: (.*)\n/)[1];
-  const gated = ['spec-audit', 'spec-authoring', 'spec-design', 'spec-drift-guard', 'spec-driver', 'spec-grounding'];
+  const gated = ['qa-checklist', 'spec-audit', 'spec-authoring', 'spec-design', 'spec-drift-guard', 'spec-driver', 'spec-grounding'];
   for (const skill of gated) {
     const d = description(skill);
     assert.ok(d.startsWith('Only in a repository whose root has a .canonspec.json file'), `${skill} opens with the gate: ${d}`);
