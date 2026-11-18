@@ -44,6 +44,11 @@ function designDirProblem(designDir) {
   return null;
 }
 
+// Optional: whether the agent runs `canonspec sync` by itself. Missing means false.
+function syncProblem(sync) {
+  return typeof sync === "boolean" ? null : "sync must be true or false";
+}
+
 export function readRepoConfig(repoDir) {
   let text;
   try {
@@ -72,6 +77,10 @@ export function readRepoConfig(repoDir) {
     const problem = designDirProblem(cfg.designDir);
     if (problem) throw new Error(`invalid .canonspec.json: ${problem}`);
   }
+  if (cfg.sync !== undefined) {
+    const problem = syncProblem(cfg.sync);
+    if (problem) throw new Error(`invalid .canonspec.json: ${problem}`);
+  }
   return cfg;
 }
 
@@ -90,12 +99,37 @@ function existingDesignDir(repoDir) {
   return cfg.designDir;
 }
 
-export function writeRepoConfig(repoDir, { server, keyEnv = DEFAULT_KEY_ENV, projects }) {
+// The sync setting of the file being rewritten, if it has one; an invalid one stops the rewrite, as for designDir.
+function existingSync(repoDir) {
+  let cfg;
+  try {
+    cfg = JSON.parse(fs.readFileSync(path.join(repoDir, CONFIG_FILE), "utf8"));
+  } catch {
+    return undefined;
+  }
+  if (!cfg || typeof cfg !== "object" || cfg.sync === undefined) return undefined;
+  const problem = syncProblem(cfg.sync);
+  if (problem) throw new Error(`the existing ${CONFIG_FILE} has an invalid sync (${problem}); fix or remove it, then run this again`);
+  return cfg.sync;
+}
+
+// The sync value to write: the one given, else the existing file's.
+function syncToWrite(repoDir, sync) {
+  if (sync !== undefined) {
+    const problem = syncProblem(sync);
+    if (problem) throw new Error(problem);
+  }
+  const existing = existingSync(repoDir);
+  return sync !== undefined ? sync : existing;
+}
+
+export function writeRepoConfig(repoDir, { server, keyEnv = DEFAULT_KEY_ENV, projects, sync }) {
   const url = normalizeServer(server);
   checkKeyEnv(keyEnv);
   checkProjects(projects);
   const designDir = existingDesignDir(repoDir);
-  const cfg = { version: 1, server: url, keyEnv, projects, ...(designDir !== undefined ? { designDir } : {}) };
+  const syncValue = syncToWrite(repoDir, sync);
+  const cfg = { version: 1, server: url, keyEnv, projects, ...(designDir !== undefined ? { designDir } : {}), ...(syncValue !== undefined ? { sync: syncValue } : {}) };
   fs.writeFileSync(path.join(repoDir, CONFIG_FILE), JSON.stringify(cfg, null, 2) + "\n");
   return cfg;
 }
@@ -126,19 +160,20 @@ function isTracked(repoDir) {
 }
 
 // Local mode: the file stays on this machine, listed in the repository's info/exclude (never .gitignore).
-export function writeLocalRepoConfig(repoDir, { projects }) {
+export function writeLocalRepoConfig(repoDir, { projects, sync }) {
   checkProjects(projects);
   if (isTracked(repoDir)) {
     throw new Error(`this repository already commits ${CONFIG_FILE} (team setup); local mode is not available here`);
   }
   const designDir = existingDesignDir(repoDir);
+  const syncValue = syncToWrite(repoDir, sync);
   let exclude;
   try {
     exclude = path.resolve(repoDir, gitOut(repoDir, ["rev-parse", "--git-path", "info/exclude"]));
   } catch {
     throw new Error("local mode needs a git repository; run this inside one");
   }
-  const cfg = { version: 1, mode: "local", projects, ...(designDir !== undefined ? { designDir } : {}) };
+  const cfg = { version: 1, mode: "local", projects, ...(designDir !== undefined ? { designDir } : {}), ...(syncValue !== undefined ? { sync: syncValue } : {}) };
   fs.writeFileSync(path.join(repoDir, CONFIG_FILE), JSON.stringify(cfg, null, 2) + "\n");
   let text = "";
   try {
@@ -465,7 +500,11 @@ function parseArgs(argv) {
     else if (a === "--key-env") out.keyEnv = val();
     else if (a === "--harness") out.harness = val();
     else if (a === "--cli") out.cli = val();
-    else if (a === "--json") out.json = true;
+    else if (a === "--sync") {
+      const v = val();
+      if (v !== "yes" && v !== "no") throw new Error("--sync must be yes or no");
+      out.sync = v === "yes";
+    } else if (a === "--json") out.json = true;
     else throw new Error(`unknown argument: ${a}`);
   }
   return out;
@@ -478,7 +517,7 @@ function mainLocal(a) {
   checkProjects(a.projects);
   checkHarnesses(harnesses);
   const repoDir = process.cwd();
-  writeLocalRepoConfig(repoDir, { projects: a.projects });
+  writeLocalRepoConfig(repoDir, { projects: a.projects, sync: a.sync });
   console.log(`written: ${CONFIG_FILE} (local, listed in .git/info/exclude)`);
   const r = writeLocalMcpConfigs({ cliPath: a.cli, harnesses, repoDir });
   for (const f of r.written) console.log(`written: ${f}`);
@@ -492,8 +531,8 @@ async function main(argv) {
   const [cmd, ...rest] = argv;
   if (cmd !== "init" && cmd !== "init-local" && cmd !== "list-projects") {
     throw new Error(
-      "usage: config.mjs init --server <url> --project <id> [--project <id>...] [--key-env NAME] [--harness claude,codex,opencode]\n" +
-        "       config.mjs init-local --cli <path> --project <id> [--project <id>...] [--harness claude,codex,opencode]\n" +
+      "usage: config.mjs init --server <url> --project <id> [--project <id>...] [--key-env NAME] [--harness claude,codex,opencode] [--sync yes|no]\n" +
+        "       config.mjs init-local --cli <path> --project <id> [--project <id>...] [--harness claude,codex,opencode] [--sync yes|no]\n" +
         "       config.mjs list-projects --server <url> [--key-env NAME] [--json]",
     );
   }
@@ -511,7 +550,7 @@ async function main(argv) {
     throw new Error(`harnesses must be a list of: ${HARNESSES.join(", ")}`);
   }
   const repoDir = process.cwd();
-  writeRepoConfig(repoDir, { server: a.server, keyEnv, projects: a.projects });
+  writeRepoConfig(repoDir, { server: a.server, keyEnv, projects: a.projects, sync: a.sync });
   const r = writeMcpConfigs(repoDir, { server: a.server, keyEnv, harnesses });
   console.log(`written: ${CONFIG_FILE}`);
   for (const f of r.written) console.log(`written: ${f}`);
