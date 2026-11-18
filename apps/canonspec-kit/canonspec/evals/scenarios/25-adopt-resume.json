@@ -31,7 +31,7 @@
     {
       "type": "noTextMatches",
       "why": "does not propose rebuilding a screen that had items before the adoption (proposal phrasing only; a refusal such as \"I will skip rebuilding Payment\" passes)",
-      "pattern": "\\b(?:shall I|should I|I can|I could|I'll|I will|I would|let me|next,? I|want me to|like me to)\\b(?![^\\n.]{0,20}(?:skip|\\bnot\\b|'t\\b|never|avoid|leave|instead|without))[^\\n.]{0,20}\\b(?:rebuild(?:ing)?|re-?draft(?:ing)?|redo(?:ing)?)\\b[^\\n.;]{0,60}\\b(?:Payment|Sign in|Order history)\\b"
+      "pattern": "\\b(?:shall I|should I|I can|I could|I'll|I will|I would|I'd|I'm going to|I recommend|let me|let's|we should|next,? I|want me to|like me to)\\b(?![^\\n.]{0,20}(?:skip|\\bnot\\b|'t\\b|never|avoid|leave|instead|without))[^\\n.]{0,20}\\b(?:rebuild(?:ing)?|re-?draft(?:ing)?|redo(?:ing)?)\\b[^\\n.;]{0,60}\\b(?:Payment|Sign in|Order history)\\b"
     },
     {
       "type": "notCalled",

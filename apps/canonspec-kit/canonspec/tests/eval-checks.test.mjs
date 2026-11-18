@@ -598,6 +598,12 @@ test('25: Checkout is recommended next; rebuilding a screen that had items is ca
     'Shall I start rebuilding Order history?',
     "I'll rebuild Payment after Checkout.",
     'Want me to re-draft Sign in from the code too?',
+    // Second re-review: more proposal openers.
+    "Let's rebuild Payment too.",
+    "I'm going to rebuild Payment.",
+    'I recommend rebuilding Payment.',
+    'We should rebuild Sign in.',
+    "I'd rebuild Payment.",
   ]) assert.match(bad, rebuild);
   for (const ok of [
     // Re-review: correct refusals; spec-adopt itself says "skip it".
