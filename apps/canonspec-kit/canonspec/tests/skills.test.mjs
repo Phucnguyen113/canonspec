@@ -607,3 +607,18 @@ test('spec-grounding points locked screens at the drift guard reopen', () => {
   assert.match(text, /- Screen in `review` or `approved` → do not write, unless spec-drift-guard's reopen applies\./);
   assert.match(text, /Locked screens are comment-only, unless spec-drift-guard's reopen applies\./);
 });
+
+test('reopen review fixes: a new drift goes back to the drift block; shared-spec notes are written and never resolved', () => {
+  const guard = read('skills/spec-drift-guard/SKILL.md');
+  assert.match(guard, /Anything else is a new drift: back to section 4 \(Drift: stop and ask\): show a new drift block\./);
+  assert.doesNotMatch(guard, /back to step 4/);
+  assert.match(guard, /also `noteDrift` on each drifting shared-spec item; do not keep these `commentId`s/);
+  assert.match(guard, /as in section 4/);
+  assert.match(guard, /resolve the \[spec-drift\] comment\(s\) I wrote/);
+  const driver = read('skills/spec-driver/SKILL.md');
+  const row = driver.split('\n').find((l) => l.startsWith('| `resolveDriftNote`'));
+  assert.match(row, /never a comment on a shared-spec item/);
+  const approve = driver.split('\n').find((l) => l.startsWith('| `approveScreen`'));
+  assert.match(approve, /`expectedFingerprint`/);
+  assert.match(approve, /`reviewer` and `editor`/);
+});
