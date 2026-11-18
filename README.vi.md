@@ -191,12 +191,12 @@ Canonspec cung cấp MCP ở `/api/mcp` trên server nhóm, hoặc qua `canonspe
 
 | Nhóm | Tool |
 |---|---|
-| Đọc | `list_projects`, `list_screens`, `get_screen_spec`, `search_spec`, `get_related_specs`, `get_project_overview`, `list_flows`, `get_flow`, `list_acceptance_criteria` |
+| Đọc | `list_projects`, `list_screens`, `get_screen_spec`, `search_spec`, `get_related_specs`, `get_project_overview`, `list_flows`, `get_flow`, `list_acceptance_criteria`, `export_spec_files` |
 | Thiết kế | `get_design_image`, `get_design_image_annotated`, `create_design_from_html`, `replace_design_html`, `get_design_html`, `list_design_candidates`, `confirm_anchors` |
 | Lịch sử | `list_design_revisions`, `diff_design_revisions`, `diff_screen_spec` |
 | Ghi | `create_screen`, `create_spec_item`, `update_spec_item`, `create_shared_spec`, `link_shared_spec`, `create_flow`, `set_flow_steps`, `create_acceptance_criteria`, `add_node_comment` |
 
-Thay thiết kế thì các mục spec vẫn giữ vị trí ghim, và tool báo lại mục nào bị dời hoặc cần xem lại. Thao tác ghi cần quyền editor và bị từ chối trên màn đã duyệt. Tự kết nối một client: [`docs/agent-access.md`](docs/agent-access.md) (tiếng Anh).
+Thay thiết kế thì các mục spec vẫn giữ vị trí ghim, và tool báo lại mục nào bị dời hoặc cần xem lại. Thao tác ghi cần quyền editor và bị từ chối trên màn đã duyệt. Tự kết nối một client: [`docs/agent-access.md`](docs/agent-access.md) (tiếng Anh). `export_spec_files` chỉ đọc; để giữ một bản spec trong repository, chạy `canonspec sync` (chi tiết trong [`apps/cli/README.md`](apps/cli/README.md)).
 
 </details>
 

@@ -25,6 +25,8 @@ An optional `designDir` (a path relative to the repository root) is where spec-d
 
 Optional `qaDir` (a path relative to the repository root): where qa-checklist keeps the CL files (`<qaDir>/<screen code>/checklist.csv`); without it, `qa`. Optional `qa`: `environments` and `accounts` for qa-run, where an account holds the login and, optionally, `passwordEnv`, the name of an environment variable, never the password itself. `config.mjs set-qa-env` and `set-qa-account` write it.
 
+An optional `"sync"` (`true` or `false`) says whether the agent keeps the repository copy of the spec up to date itself ("Repository copy" below); without it, `false`.
+
 No `.canonspec.json` → no automatic spec steps: no grounding, drift gate or audit; work exactly as plain superpowers. If the user asks directly to use the spec tools anyway (and `spec-tool` is connected), do what they ask under the write rules below.
 
 ## Connection check (once per session)
@@ -33,7 +35,9 @@ Connected = `.canonspec.json` is readable **and** the `spec-tool` tools are pres
 
 If you do check the env var named by `keyEnv`, check only whether it is set, never its value: `[ -n "${SPEC_TOOL_KEY:-}" ] && echo set || echo unset` (with the configured name). Never echo, print or log the key, and never dump the environment (`env`, `printenv`, `set`, `export -p`) where it would show.
 
-Otherwise warn once per session — "canonspec not reachable — working without spec; plans will note 'not checked against spec'" — then skip every spec operation for the rest of the session (no retries). Never block work on the spec server. Never write a key value into any file.
+Otherwise, with no repository copy of the spec (next paragraph), warn once per session — "canonspec not reachable — working without spec; plans will note 'not checked against spec'" — then skip every spec operation for the rest of the session (no retries). Never block work on the spec server. Never write a key value into any file.
+
+Not connected, but `.canonspec/spec/README.md` exists (the repository copy that `canonspec sync` writes, see "Repository copy" below) → read the spec from those files instead of skipping the reads. Warn once per session — "canonspec not reachable — reading the repository copy of the spec in `.canonspec/spec/`, which may be behind the server; plans will note 'checked against the repository copy of the spec'". `README.md` lists the screens with their status and the flows (with several projects, it lists one folder per project, each with its own `README.md`); each screen has its own file; `_shared.md` holds the shared specs (CS-xx). Use them for `listScreens`, `readScreenSpec`, `screenState`, `readFlows`, `readSharedSpec` and `readOverview`. The copy has designs by name only (no image), no anchors and no comments. Every other operation (writes, drift notes, designs) is skipped as above, and the copy is never edited to stand in for one. Plans say "checked against the repository copy of the spec".
 
 In local mode, the fix to suggest is `canonspec status` and `canonspec logs` (full path `~/.canonspec/runtime/node_modules/.bin/canonspec`), which show whether the server runs and why it did not start. Do not suggest checking a URL or a key; local mode has neither.
 
@@ -107,6 +111,15 @@ When a hand-off asks the developer to look at something on Canonspec (a design y
 - **When.** At the hand-off, after the write. Never before the developer approved a push (the preview is the repository file), never for read-only questions or work that touches no screen, and at most one page per hand-off.
 - **How.** Local mode (`"mode": "local"`) → `canonspec ui --open --to "<link>"` (full path `~/.canonspec/runtime/node_modules/.bin/canonspec` when `canonspec` is not on PATH; on Windows, the Node form from canonspec-setup's `windows.md`, step 4, with `ui --open --to "<link>"` as its arguments); it opens the page signed in, which a plain opener cannot do in local mode. Team server → `open "<link>"` on macOS, `xdg-open "<link>"` on Linux, `explorer.exe "<link>"` on Windows.
 - Always write the link in your message too, and say what to look at there. The command failed, or the result has no link (an older server) → give the link, or the screen's name and code, in the message only.
+
+## Repository copy (canonspec sync)
+
+`canonspec sync` writes a read-only copy of the linked projects' spec to `.canonspec/spec/`, committed with the code, so a pull request shows the spec next to the code and the spec can be read without the server. The agent runs it only when `.canonspec.json` has `"sync": true`.
+
+- **When.** At the hand-off after this task's spec writes (items, AC, flows, a pushed design, a reopen or approval), the same moment as "Opening a Canonspec page for the developer", once per hand-off; and when the finishing-a-development-branch section says so. Never for read-only work or work that wrote nothing to the spec.
+- **How.** Local mode (`"mode": "local"`) → `canonspec sync` (full path `~/.canonspec/runtime/node_modules/.bin/canonspec` when `canonspec` is not on PATH; on Windows, the Node form from canonspec-setup's `windows.md`, step 4, with `sync` as its argument). Team server → `npx -y canonspec-sync@<cliVersion>`, with `cliVersion` from the kit's `canonspec/kit.config.json` (two levels above this skill's directory). Run it from the repository root. Then stage the changed files under `.canonspec/spec/` with the work they belong to, so they are committed together. Never edit those files by hand: a change there never reaches Canonspec, and the next sync overwrites it.
+- **Failure.** Exit 0 = written or already in sync. Exit 2 = it could not sync, and its output says why (server not reachable, key not set or refused). A local `canonspec` older than sync prints its usage instead (canonspec-setup step 1 upgrades it). Any failure → tell the developer in one line that sync failed and why, and carry on with the hand-off. Run it once; never retry it in a loop.
+- **No `"sync"` field** (a repository set up before sync existed) → counts as `false`. At most once per session, in a hand-off after a spec write, mention in one line that `canonspec sync` can keep a read-only copy of the spec in the repository and that canonspec-setup turns it on. `"sync": false` → say nothing about it.
 
 ## Snapshots
 

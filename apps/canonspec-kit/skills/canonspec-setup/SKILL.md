@@ -34,7 +34,7 @@ Ask: "Use Canonspec on this machine only, or your team's server?"
 - Team's server → **Team setup** below.
 - No team server yet → offer both, local or the **canonspec-kit:canonspec-server** skill, and let them choose, in this shape: "Nobody has set up a team server yet, so: I can help you set one up (the canonspec-server skill), or you can use Canonspec on this machine only for now." Start neither before they answer. Just trying it → suggest local.
 
-Already have `.canonspec.json` → show it and ask what the developer wants: verify it, change projects, or switch mode. It holds `"mode": "local"` → local: verify is Local step 6, a change is Local step 4. Otherwise team: verify is Team step 8, a change starts at Team step 1. The script overwrites `.canonspec.json` with exactly what you pass (keeping an existing `designDir`) and replaces only the `spec-tool` entry in the MCP configs, so on a reconfigure pass every project id to keep, existing ones included, and every harness whose config should be updated.
+Already have `.canonspec.json` → show it and ask what the developer wants: verify it, change projects, turn the repository copy of the spec (`"sync"`) on or off, or switch mode. It holds `"mode": "local"` → local: verify is Local step 6, a change is Local step 4. Otherwise team: verify is Team step 8, a change starts at Team step 1 (only the copy changes → Team step 5 with the same server, projects and harnesses). The script overwrites `.canonspec.json` with exactly what you pass (keeping an existing `designDir`, and an existing `"sync"` when `--sync` is not passed) and replaces only the `spec-tool` entry in the MCP configs, so on a reconfigure pass every project id to keep, existing ones included, and every harness whose config should be updated.
 
 Switching a repository from local to a team server: in that repository, first run `claude mcp remove spec-tool --scope local`, since the Claude Code local-scope entry would otherwise shadow the team's `.mcp.json` entry. Leave the `spec-tool` entries in `~/.codex/config.toml` and `~/.config/opencode/opencode.json` alone: they are machine-wide, shared by every local-mode repository on this machine, and the team's project-level `.codex/config.toml` and `opencode.json` take precedence over them. Removing them is the developer's call. Also remove the `.canonspec.json` line from `.git/info/exclude` if the team will commit the file.
 
@@ -102,17 +102,19 @@ Ask which harnesses the developer uses: `claude`, `codex`, `opencode`. Suggest t
 - `claude`: a local-scope entry (this repository, this user), written through `claude mcp add-json --scope local`.
 - `codex`: `~/.codex/config.toml`; `opencode`: `~/.config/opencode/opencode.json`. Both are user-level, so `spec-tool` shows up in every repository there. Repositories without `.canonspec.json` ignore it.
 
+Then ask: "Keep a read-only copy of the spec in this repository (`.canonspec/spec/`, committed with the code)?" Explain that the copy becomes part of the repository: anyone who can read the repository can read the spec, so a public repository makes the spec public. Do not pick for them. With yes, the agent refreshes the copy after its spec writes and when a branch is finished (canonspec-kit:spec-driver, "Repository copy"). Pass the answer as `--sync yes|no`.
+
 From the repository root (the script writes into the current directory), run the script that ships in this skill's own directory. Always pass the choice with `--harness`: without it the script configures `claude` only.
 
 ```bash
-node <this skill's directory>/scripts/config.mjs init-local --cli "$HOME/.canonspec/runtime/node_modules/.bin/canonspec" --project <id> [--project <id> ...] --harness <claude,codex,opencode>
+node <this skill's directory>/scripts/config.mjs init-local --cli "$HOME/.canonspec/runtime/node_modules/.bin/canonspec" --project <id> [--project <id> ...] --harness <claude,codex,opencode> --sync <yes|no>
 ```
 
-It writes `.canonspec.json` as `{ "version": 1, "mode": "local", "projects": [...] }` and adds it to `.git/info/exclude`. It checks every input before writing anything. Errors:
+It writes `.canonspec.json` as `{ "version": 1, "mode": "local", "projects": [...], "sync": true | false }` and adds it to `.git/info/exclude`. It checks every input before writing anything. Errors:
 
 - The repository already commits `.canonspec.json` → its team uses a server. Tell the developer; offer Team setup instead. Do not remove the committed file yourself.
 - Not inside a git repository → local mode needs one; run it from the repository root.
-- Anything else (no project, unknown harness) → show the message, fix the input with the developer, run it again.
+- Anything else (no project, unknown harness, `--sync` not yes or no) → show the message, fix the input with the developer, run it again.
 
 ### 5. Show the result and restart
 
@@ -121,6 +123,8 @@ Show the developer the script's output:
 - `written: .canonspec.json (local, listed in .git/info/exclude)`, and `written: <file>` for each user-level file it created or updated. A chosen `codex` harness with no line for `~/.codex/config.toml` means that file was already up to date.
 - `ran: claude mcp add-json spec-tool ... --scope local`: the Claude Code entry is in place (an existing one was replaced).
 - `skipped: <file or entry> (<reason>). Add this yourself:` followed by a snippet: the script left that config untouched (file not plain JSON, `spec-tool` defined in a form it does not rewrite, or the `claude` command failed). Show the snippet and ask the developer to add it, or to run the `claude mcp` commands it prints. Do not edit the skipped file yourself.
+
+Answered yes to the copy (`--sync yes`) → write the first copy now, before the restart: the command works already. From the repository root, run `~/.canonspec/runtime/node_modules/.bin/canonspec sync` (Windows: the Node form of `windows.md` step 4, with `sync` as its argument). Exit 0 → tell the developer the spec is now in `.canonspec/spec/` for them to commit with their next commit. Any other exit → tell them in one line that the first sync failed and why (its output says), and that the agent writes the copy at its next spec write; setup still goes on. Never retry it in a loop.
 
 There is no export line and nothing to set. Tell the developer to restart the harness or reconnect its MCP servers (in Claude Code, a restart or `/mcp`), then run this skill again to verify. Prefer a restart: it also loads Canonspec's extensions to the superpowers skills, which start only in a session opened in a repository with `.canonspec.json` (reconnecting the MCP servers does not load them).
 
@@ -190,13 +194,15 @@ Ask which harnesses the team uses in this repo: `claude` (`.mcp.json`), `codex` 
 
 ### 5. Write the config
 
+First ask: "Keep a read-only copy of the spec in this repository (`.canonspec/spec/`, committed with the code)?" Suggest yes: a pull request then shows the spec change next to the code change, and agents can still read the spec when the server is down. With yes, the agent refreshes the copy after its spec writes and when a branch is finished (canonspec-kit:spec-driver, "Repository copy"). Pass the answer as `--sync yes|no`.
+
 From the repository root (the script writes into the current directory), run the script that ships in this skill's own directory:
 
 ```bash
-node <this skill's directory>/scripts/config.mjs init --server <url> --project <id> [--project <id> ...] [--key-env <NAME>] --harness <claude,codex,opencode>
+node <this skill's directory>/scripts/config.mjs init --server <url> --project <id> [--project <id> ...] [--key-env <NAME>] --harness <claude,codex,opencode> --sync <yes|no>
 ```
 
-The script checks every input before writing anything. An error (bad URL, bad env var name, no project, unknown harness) → show the message, fix the input with the developer, run it again.
+The script checks every input before writing anything. An error (bad URL, bad env var name, no project, unknown harness, `--sync` not yes or no) → show the message, fix the input with the developer, run it again.
 
 ### 6. Show the result
 
@@ -229,7 +235,7 @@ Run `listProjects`. Every id in `.canonspec.json` must be in the result.
 | A configured id is missing | Wrong id, or the key's user has no access to that project | Rerun step 5 with the right ids, or ask a project maintainer for access |
 | `spec-tool` fails to start | Node missing or too old | Run `node --version` (Windows: also `where.exe node`). Below 22.12 → the developer switches versions and restarts the harness. Not found → the harness was started before Node was on PATH: quit it fully, then reopen it |
 
-All ids present → step 9. Do not say setup is done yet.
+All ids present → step 9. Do not say setup is done yet. With `"sync": true` in `.canonspec.json`, first write the first copy of the spec: now, not at step 5, because only now is the key's env var set in this session. From the repository root, run `npx -y canonspec-sync@<cliVersion>` (`cliVersion` as in Local step 1: the kit's `canonspec/kit.config.json`, two levels above this skill's directory). Exit 0 → tell the developer the spec is now in `.canonspec/spec/` for them to commit. Exit 2 (or any other failure) → tell them in one line that the first sync failed and why (its output says), and that the agent writes the copy at its next spec write; setup still succeeds. Never retry it in a loop. Then tell the developer once that the team may also check the copy in CI, which is optional and theirs to add: `npx -y canonspec-sync --check` on pull requests only (not on tags or release branches), with an API key stored as a CI secret under the env var named in `.canonspec.json`. It fails when the files under `.canonspec/spec/` are behind the server. Do not add it to their CI yourself.
 
 ### 9. Ask about agents reopening approved screens
 

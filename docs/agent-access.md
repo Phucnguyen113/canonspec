@@ -449,6 +449,15 @@ get_design_image({ designDbId })                    # measure pixels, divide by 
   → get_design_image_annotated({ designDbId, highlightNodeIds: [nodeId] })   # confirm what landed
 ```
 
+### `export_spec_files(projectId)`
+
+Returns the project's whole spec as repository Markdown files, the same files `canonspec sync` writes into `.canonspec/spec/`. Read-only; any role on the project may call it.
+
+**Parameters:**
+- `projectId` (string, required): From `list_projects`.
+
+**Response:** `{ projectName, folderName, files }`, where `files` is a list of `{ path, content }` (`README.md`, `_shared.md` and one `<screen>.md` per screen, sorted by path). Deterministic: the same spec gives the same bytes. Do not write these files by hand; run `canonspec sync` so the copy stays in step with the server.
+
 ### `get_design_html(designId, revision?)`
 
 Reads back the exact HTML an HTML design was rendered from (the file that was uploaded or pushed, byte for byte).
@@ -690,6 +699,7 @@ An agent whose API key belongs to a user holding the **`editor` role on a projec
 | `get_design_html` | Read-only: the exact HTML an HTML design was rendered from, plus `sourceHash` and the sibling designs of the same file — see "Designs from HTML" | any role on the project (viewer is enough) | n/a (takes `designId`, writes nothing) |
 | `list_design_revisions` | Read-only: the saved versions of a design (number, kind, note, who, when, pinned) — see its entry in Tools Reference | any role on the project (viewer is enough) | n/a (takes `designId`, writes nothing) |
 | `diff_design_revisions` | Read-only: what changed between two versions of a design, element by element — see its entry in Tools Reference | any role on the project (viewer is enough) | n/a (takes `designId`, writes nothing) |
+| `export_spec_files` | Read-only: the project's spec as repository Markdown files (`README.md`, `_shared.md`, one file per screen) — see its entry in Tools Reference. Agents should run `canonspec sync` instead of writing these files by hand | any role on the project (viewer is enough) | n/a (takes `projectId`, writes nothing) |
 | `replace_design_html` | Replace existing HTML designs with a new version of their file, keeping anchors (reported in `reconcile`). Refused on an approved screen; renders are rate limited — see "Designs from HTML" | project `editor` | n/a (returns `newFingerprint` to chain the next write) |
 | `preview_design_html` | Render HTML as create or replace would and return images and the planned anchoring, writing nothing. Costs a render (same rate limit) — see "Designs from HTML" | project `editor` | n/a (writes nothing) |
 | `add_node_comment` | Comment on a spec item | any role on the project (viewer is enough) | n/a (comments aren't hashed) |

@@ -301,6 +301,53 @@ test("writeRepoConfig refuses to rewrite over an invalid designDir instead of dr
   assert.equal(await read(dir, ".canonspec.json"), before);
 });
 
+const CONFIG_SCRIPT = fileURLToPath(new URL("../../skills/canonspec-setup/scripts/config.mjs", import.meta.url));
+const runConfig = (cwd, args) => execFileSync(process.execPath, [CONFIG_SCRIPT, ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+
+test("sync: init --sync yes writes true, a rerun without --sync keeps it, --sync no flips it", async () => {
+  const dir = await tmp();
+  const init = (...extra) => runConfig(dir, ["init", "--server", SERVER, "--project", "p1", "--harness", "claude", ...extra]);
+  init("--sync", "yes");
+  assert.equal(JSON.parse(await read(dir, ".canonspec.json")).sync, true);
+  init();
+  assert.equal(readRepoConfig(dir).sync, true);
+  init("--sync", "no");
+  assert.equal(readRepoConfig(dir).sync, false);
+});
+
+test("sync: not written unless asked for", async () => {
+  const dir = await tmp();
+  assert.equal("sync" in writeRepoConfig(dir, { server: SERVER, projects: ["p1"] }), false);
+});
+
+test("sync: field order is designDir then sync", async () => {
+  const dir = await tmp();
+  await fs.writeFile(path.join(dir, ".canonspec.json"), JSON.stringify({ version: 1, server: SERVER, keyEnv: "SPEC_TOOL_KEY", projects: ["a"], designDir: "d" }));
+  writeRepoConfig(dir, { server: SERVER, projects: ["a"], sync: true });
+  assert.deepEqual(Object.keys(JSON.parse(await read(dir, ".canonspec.json"))), ["version", "server", "keyEnv", "projects", "designDir", "sync"]);
+});
+
+test("sync: --sync maybe is an error and nothing is written", async () => {
+  const dir = await tmp();
+  assert.throws(() => runConfig(dir, ["init", "--server", SERVER, "--project", "p1", "--sync", "maybe"]), /--sync must be yes or no/);
+  assert.equal(await exists(dir, ".canonspec.json"), false);
+  assert.throws(() => runConfig(dir, ["init-local", "--cli", CLI, "--project", "p1", "--sync", "true"]), /--sync must be yes or no/);
+  assert.equal(await exists(dir, ".canonspec.json"), false);
+});
+
+test("sync: a non-boolean value in the file is refused on read, and stops a rewrite", async () => {
+  const dir = await tmp();
+  const before = JSON.stringify({ version: 1, server: SERVER, keyEnv: "SPEC_TOOL_KEY", projects: ["a"], sync: "yes" });
+  await fs.writeFile(path.join(dir, ".canonspec.json"), before);
+  assert.throws(() => readRepoConfig(dir), /invalid \.canonspec\.json: sync must be true or false/);
+  assert.throws(() => writeRepoConfig(dir, { server: SERVER, projects: ["p1"] }), /invalid sync/);
+  assert.equal(await read(dir, ".canonspec.json"), before);
+  // An explicit value repairs the file instead of being blocked by the bad one.
+  assert.equal(writeRepoConfig(dir, { server: SERVER, projects: ["p1"], sync: true }).sync, true);
+  assert.equal(readRepoConfig(dir).sync, true);
+  assert.throws(() => writeRepoConfig(dir, { server: SERVER, projects: ["p1"], sync: "yes" }), /sync must be true or false/);
+});
+
 // ---- local mode ----
 const CLI = "/home/u/.canonspec/runtime/node_modules/.bin/canonspec";
 const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
@@ -835,4 +882,18 @@ test("an account may be saved without passwordEnv (the login only)", async () =>
   const out = execFileSync(process.execPath, [SCRIPT, "set-qa-account", "--persona", "admin", "--user", "a@x.com"], { cwd: dir, encoding: "utf8" });
   assert.equal(out, "written: .canonspec.json\n");
   assert.deepEqual(readRepoConfig(dir).qa.accounts.admin, { user: "a@x.com" });
+});
+
+test("sync: local config writes, keeps and refuses sync", async () => {
+  const dir = await gitRepo();
+  assert.equal("sync" in writeLocalRepoConfig(dir, { projects: ["p1"] }), false);
+  assert.equal(writeLocalRepoConfig(dir, { projects: ["p1"], sync: true }).sync, true);
+  assert.equal(writeLocalRepoConfig(dir, { projects: ["p1"] }).sync, true);
+  const home = await tmp();
+  execFileSync(process.execPath, [CONFIG_SCRIPT, "init-local", "--cli", CLI, "--project", "p1", "--harness", "codex", "--sync", "no"], {
+    cwd: dir, encoding: "utf8", env: { ...process.env, HOME: home },
+  });
+  assert.equal(readRepoConfig(dir).sync, false);
+  await fs.writeFile(path.join(dir, ".canonspec.json"), JSON.stringify({ version: 1, mode: "local", projects: ["p1"], sync: 1 }));
+  assert.throws(() => writeLocalRepoConfig(dir, { projects: ["p1"] }), /invalid sync/);
 });

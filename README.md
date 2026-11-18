@@ -191,12 +191,12 @@ Canonspec serves MCP at `/api/mcp` on a team server, or through `canonspec mcp` 
 
 | Area | Tools |
 |---|---|
-| Reading | `list_projects`, `list_screens`, `get_screen_spec`, `search_spec`, `get_related_specs`, `get_project_overview`, `list_flows`, `get_flow`, `list_acceptance_criteria` |
+| Reading | `list_projects`, `list_screens`, `get_screen_spec`, `search_spec`, `get_related_specs`, `get_project_overview`, `list_flows`, `get_flow`, `list_acceptance_criteria`, `export_spec_files` |
 | Designs | `get_design_image`, `get_design_image_annotated`, `create_design_from_html`, `replace_design_html`, `get_design_html`, `list_design_candidates`, `confirm_anchors` |
 | History | `list_design_revisions`, `diff_design_revisions`, `diff_screen_spec` |
 | Writing | `create_screen`, `create_spec_item`, `update_spec_item`, `create_shared_spec`, `link_shared_spec`, `create_flow`, `set_flow_steps`, `create_acceptance_criteria`, `add_node_comment` |
 
-Replacing a design keeps its spec items pinned and reports any that moved or need a second look. Writes need the editor role and are refused on approved screens. Connecting a client by hand: [`docs/agent-access.md`](docs/agent-access.md).
+Replacing a design keeps its spec items pinned and reports any that moved or need a second look. Writes need the editor role and are refused on approved screens. Connecting a client by hand: [`docs/agent-access.md`](docs/agent-access.md). `export_spec_files` is read-only; to keep a copy of the spec in your repository, run `canonspec sync` (details in [`apps/cli/README.md`](apps/cli/README.md)).
 
 </details>
 

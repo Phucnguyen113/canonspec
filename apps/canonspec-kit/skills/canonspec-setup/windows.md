@@ -89,13 +89,13 @@ From the repository root. `--cli` is the same script path, with `/` separators.
 PowerShell:
 
 ```
-& "<node>" "<this skill's directory>/scripts/config.mjs" init-local --cli "<home>/.canonspec/runtime/node_modules/canonspec/bin/canonspec.mjs" --project <id> --harness <claude,codex,opencode>
+& "<node>" "<this skill's directory>/scripts/config.mjs" init-local --cli "<home>/.canonspec/runtime/node_modules/canonspec/bin/canonspec.mjs" --project <id> --harness <claude,codex,opencode> --sync <yes|no>
 ```
 
 Git Bash:
 
 ```
-"<nodePosix>" "<this skill's directory>/scripts/config.mjs" init-local --cli "<home>/.canonspec/runtime/node_modules/canonspec/bin/canonspec.mjs" --project <id> --harness <claude,codex,opencode>
+"<nodePosix>" "<this skill's directory>/scripts/config.mjs" init-local --cli "<home>/.canonspec/runtime/node_modules/canonspec/bin/canonspec.mjs" --project <id> --harness <claude,codex,opencode> --sync <yes|no>
 ```
 
 (Node on PATH: `node ...`.) The MCP entries become `node "<script>" mcp`: `node` is found on PATH when the harness starts, so a later Node switch does not break them. The team `init` is run the same way.
