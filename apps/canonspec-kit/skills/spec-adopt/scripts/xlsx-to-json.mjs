@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Reads an .xlsx file and prints its sheets as JSON: rows of strings plus merged ranges.
-// Zero dependencies (own zip + XML scan). Usage: node xlsx-to-json.mjs <file> [--sheet <name>]
+// Zero dependencies (own zip + XML scan). Usage: node xlsx-to-json.mjs <file> [--list | --sheet <name>]
+// --list prints only each sheet's name and row count. The output is compact, one row per line, so a
+// large workbook is read a sheet at a time instead of overflowing the caller's output limit.
 import fs from "node:fs";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
@@ -134,18 +136,29 @@ export function readXlsx(buf) {
   return { sheets };
 }
 
+// Valid JSON with one line per row (and per sheet header), no indentation.
+export function formatSheets({ sheets }) {
+  const sheet = ({ rows, ...head }) => {
+    const open = `${JSON.stringify(head).slice(0, -1)},"rows":[`;
+    return rows.length ? `${open}\n${rows.map((r) => JSON.stringify(r)).join(",\n")}\n]}` : `${open}]}`;
+  };
+  return `{"sheets":[\n${sheets.map(sheet).join(",\n")}\n]}\n`;
+}
+
 function main(argv) {
   const args = argv.slice(2);
   let file = null;
   let sheetName = null;
+  let list = false;
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--sheet") {
+    if (args[i] === "--list") list = true;
+    else if (args[i] === "--sheet") {
       sheetName = args[++i];
       if (sheetName === undefined) fail("--sheet needs a sheet name");
     }
     else file ??= args[i];
   }
-  if (!file) fail("usage: xlsx-to-json.mjs <file> [--sheet <name>]");
+  if (!file) fail("usage: xlsx-to-json.mjs <file> [--list | --sheet <name>]");
   let buf;
   try {
     buf = fs.readFileSync(file);
@@ -153,12 +166,17 @@ function main(argv) {
     fail(`cannot read ${file}: ${e.code ?? e.message}`);
   }
   const result = readXlsx(buf);
+  if (list) {
+    const names = result.sheets.map((s) => JSON.stringify({ name: s.name, rowCount: s.rows.length }));
+    process.stdout.write(`{"sheets":[\n${names.join(",\n")}\n]}\n`);
+    return;
+  }
   if (sheetName !== null) {
     const hit = result.sheets.filter((s) => s.name === sheetName);
     if (!hit.length) fail(`no sheet named "${sheetName}"; sheets: ${result.sheets.map((s) => s.name).join(", ")}`);
     result.sheets = hit;
   }
-  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+  process.stdout.write(formatSheets(result));
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {

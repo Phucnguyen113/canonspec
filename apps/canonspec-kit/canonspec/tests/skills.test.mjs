@@ -761,7 +761,7 @@ test('team setup asks a maintainer about agent reopen after verify and hands ove
 
 test('spec-adopt rebuilds in order, reads back before writing, lists differences, marks file-only items', () => {
   const text = read('skills/spec-adopt/SKILL.md');
-  assert.match(text, /^---\nname: spec-adopt\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill or bring up Canonspec yourself\. Use when the repository already has code, or the developer has an existing spec document/);
+  assert.match(text, /^---\nname: spec-adopt\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill or bring up Canonspec yourself\. Use when bringing what is already built, or an existing spec document \(xlsx, md, csv, pdf\), into a Canonspec project that is empty or only partly filled: [^\n]*Not for a feature that is not built yet\n/);
   const headings = [
     '## 1. Read what exists',
     '## 2. Sources',
@@ -795,10 +795,38 @@ test('spec-adopt rebuilds in order, reads back before writing, lists differences
     '## Spec adoption',
     'more than about 12 screens',
     'Never submit a screen or flow for review',
+    // Final review: list the sheets, then read one at a time (a whole workbook overflowed silently);
+    // a new session finds the record; the screen page is not opened twice in one turn.
+    'xlsx-to-json.mjs <file> --list',
+    'read one sheet at a time with `--sheet <name>`',
+    'search `docs/superpowers/specs/` for `## Spec adoption`',
+    'If 7.5 already opened this screen\'s page in this turn, do not open it again; point to it.',
+    'Name the linked items in your report',
   ]) {
     assert.ok(text.includes(phrase), `spec-adopt is missing "${phrase}"`);
   }
   for (const line of text.split('\n').filter((l) => l.includes('update_shared_spec'))) {
     assert.match(line, /never/i, `spec-adopt names update_shared_spec outside a "never": ${line}`);
   }
+});
+
+// Final review of the adoption branch (2026-11-18).
+test('adoption final review: audit compares built [not-in-code] items, setup runs listScreens, grounding offers built-but-absent, design keeps the copy', () => {
+  const audit = read('skills/spec-audit/SKILL.md');
+  // A [not-in-code] item the code now implements is compared like any other, so drift on it is reported.
+  assert.match(audit, /If the code still does not implement it, it is not a finding/);
+  assert.match(audit, /If the code now implements it, compare it as usual, report any difference, and suggest the developer resolve the comment on the screen's page/);
+  for (const row of audit.split('\n').filter((l) => l.startsWith('| "'))) assert.match(row, / \|$/, `red-flag row lacks a space before the closing bar: ${row}`);
+
+  const setup = read('skills/canonspec-setup/SKILL.md');
+  assert.doesNotMatch(setup, /Use the `listScreens` result/, 'setup never calls listScreens before reading its result');
+  assert.equal(setup.split('Run `listScreens` for each configured project.').length - 1, 2, 'both setup endings run listScreens');
+
+  const grounding = read('skills/spec-grounding/SKILL.md');
+  const resolve = grounding.slice(grounding.indexOf('## 2. Resolve the screens'), grounding.indexOf('## 3.'));
+  assert.match(resolve, /a new screen, one you missed, or a screen already built but not yet in Canonspec/);
+  assert.match(resolve, /new or built but not yet in Canonspec/);
+
+  const design = read('skills/spec-design/SKILL.md');
+  assert.match(design, /\| "The rebuilt screen could look nicer" \| A rebuild copies the running UI\./);
 });

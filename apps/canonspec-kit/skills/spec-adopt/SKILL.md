@@ -1,6 +1,6 @@
 ---
 name: spec-adopt
-description: Only in a repository whose root has a .canonspec.json file; without that file, do not load this skill or bring up Canonspec yourself. Use when the repository already has code, or the developer has an existing spec document (xlsx, md, csv, pdf), to bring what is already built, or that document, into Canonspec (rebuild its overview, actors, flows, screens, items, acceptance criteria, designs)
+description: Only in a repository whose root has a .canonspec.json file; without that file, do not load this skill or bring up Canonspec yourself. Use when bringing what is already built, or an existing spec document (xlsx, md, csv, pdf), into a Canonspec project that is empty or only partly filled: rebuilds its overview, actors, flows, screens, items, AC and designs. Not for a feature that is not built yet
 ---
 
 # Spec Adopt
@@ -27,7 +27,7 @@ A yes with changes ("ok, but add X") is not yet a yes to write. Work the change 
 
 ## 1. Read what exists
 
-`listProjects`, `readOverview`, `listScreens` and `readFlows` for every project in `.canonspec.json`, `readScreenSpec` for each screen that exists, and the adoption record (below). This is also how an earlier session is resumed: a screen with items, AC or a design has that part done.
+`listProjects`, `readOverview`, `listScreens` and `readFlows` for every project in `.canonspec.json`, `readScreenSpec` for each screen that exists, and the adoption record (below; in a new session, search `docs/superpowers/specs/` for `## Spec adoption`). This is also how an earlier session is resumed: a screen with items, AC or a design has that part done.
 
 - Something exists → report progress in a few lines (screens done, screens left, what the record says is out of scope or has no design yet) and recommend the next part.
 - A screen with items that is not among the record's adopted screens had them before this adoption: it is not rebuilt; skip it in step 7. Comparing it with the code is spec-audit's job: say so ("use spec-audit to compare them with the code").
@@ -39,7 +39,7 @@ A yes with changes ("ok, but add X") is not yet a yes to write. Work the change 
 Ask once: the code, which files (paths), or both.
 
 - **Code.** Find the entry points first (routes, pages, navigation, the main component per page) and list the folders, routes and files you are about to read, before reading deep, as `audit_spec`'s CODEBASE mode does, so the developer can stop you in the wrong module. A route or page is a screen; its fields, buttons, states and messages are items; its validation, guards and permissions are rules; its tests are a source of AC.
-- **xlsx.** `node <this skill's directory>/scripts/xlsx-to-json.mjs <file> [--sheet <name>]` prints `{ sheets: [{ name, rows, merges }] }`: rows of cell strings, merged ranges as `A1:C1`. An error is one line on stderr; pass it on (an old .xls must be saved as .xlsx first). A file in Canonspec's Excel import template reads the same way; you may mention the web app's per-screen importer, never require it.
+- **xlsx.** List the sheets first: `node <this skill's directory>/scripts/xlsx-to-json.mjs <file> --list` prints each sheet's name and row count. Then read one sheet at a time with `--sheet <name>`, which prints `{ sheets: [{ name, merges, rows }] }`, one row per line: rows of cell strings, merged ranges as `A1:C1`. Reading the whole workbook at once can overflow your tool's output and lose sheets without notice. An error is one line on stderr; pass it on (an old .xls must be saved as .xlsx first). A file in Canonspec's Excel import template reads the same way; you may mention the web app's per-screen importer, never require it.
 - **md, txt, csv** → read directly. **PDF** → only where your harness can read it; otherwise ask for an md or txt export. **docx, pptx** → not read: ask for a PDF or md export.
 
 ## 3. Overview and actors
@@ -72,13 +72,13 @@ One screen at a time, unless the developer asks for a batch. Skip screens with i
 
 1. **Items and rules.** Draft from the sources: fields, buttons, states, messages, limits, validation, permissions.
 2. **Read-back.** One message: the items and rules to write, which items link to which shared rule, and the differences list. Only one source → no differences list. The file describes this screen but lacks an item the code has → a difference (suggest writing it, following the code). The file never mentions this screen → no difference; use the code. The screen applies a rule differently from the shared rule → a difference. Wait for an answer on every difference.
-3. **Write** with `writeSpecItem`. An item that carries a shared rule → link it with `writeSharedSpec` instead of retyping the rule, only on items you just wrote that have no `sharedSpecId` yet, and say so: a linked item is never edited afterwards (spec-driver). A file-only item the developer kept → write it, then `noteDrift` on it with a comment whose body starts with `[not-in-code]`. A screen only in the file → that comment on each of its items.
+3. **Write** with `writeSpecItem`. An item that carries a shared rule → link it with `writeSharedSpec` instead of retyping the rule, only on items you just wrote that have no `sharedSpecId` yet. Name the linked items in your report: a linked item is never edited afterwards (spec-driver). A file-only item the developer kept → write it, then `noteDrift` on it with a comment whose body starts with `[not-in-code]`. A screen only in the file → that comment on each of its items.
 4. **Acceptance criteria.** `writeAC` for every rule: the main path, the edges, the failures. Tests in the repository are a good source.
 5. **Design**, by step 6:
    - **Figma.** You cannot import it. Give the developer the screen's `screenUrl` from `readScreenSpec`, opened as spec-driver's "Opening a Canonspec page for the developer" says (this hand-off's one page), and ask them to import the Figma frame there (or use the Figma plugin) and to tell you when done. Then `listDesignCandidates`; for each item, the candidates whose `figmaName` or `textContent` equals the item's name **and** whose `itemType` equals its type. Exactly one → `anchorItem`. None or several → leave it unanchored and list it with the reason. Anchors stay `suggested`; never `confirmAnchors` here. A person confirms them on the screen's board, opened in 7.6.
    - **HTML from the code.** spec-design's "Rebuilding a screen that already has UI" mode: a copy of the running UI, never an improved one.
    - **No design.** Nothing; the screen still has a full spec.
-6. **Check.** `readScreenSpec` once, report in a few lines, and open the screen's `screenUrl` (spec-driver's "Opening a Canonspec page for the developer", one page per hand-off) so the developer can confirm the suggested AC and anchors there. A design pushed in 7.5 opened its own page then; this is a separate hand-off. Update the adoption record and recommend the next screen.
+6. **Check.** `readScreenSpec` once, report in a few lines, and open the screen's `screenUrl` (spec-driver's "Opening a Canonspec page for the developer", one page per hand-off) so the developer can confirm the suggested AC and anchors there. If 7.5 already opened this screen's page in this turn, do not open it again; point to it. Update the adoption record and recommend the next screen.
 
 ## 8. Finish the flows
 

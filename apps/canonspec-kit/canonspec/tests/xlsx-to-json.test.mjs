@@ -156,3 +156,25 @@ test("tiny zip-like input and a bare --sheet give readable errors", () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /^xlsx-to-json: --sheet needs/);
 });
+
+// Final review: a large workbook printed pretty overflowed the harness's Bash output, and the cut was
+// silent. --list prints only names and row counts; the output is compact, one row per line.
+test("--list prints each sheet's name and row count, no rows", () => {
+  const r = spawnSync(process.execPath, [SCRIPT, TEMPLATE, "--list"], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  const { sheets } = readXlsx(fs.readFileSync(TEMPLATE));
+  assert.deepEqual(out, { sheets: sheets.map((s) => ({ name: s.name, rowCount: s.rows.length })) });
+  assert.doesNotMatch(r.stdout, /Display name/);
+});
+
+test("output is compact JSON with one row per line", () => {
+  const r = spawnSync(process.execPath, [SCRIPT, TEMPLATE], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), readXlsx(fs.readFileSync(TEMPLATE)));
+  const lines = r.stdout.trimEnd().split("\n");
+  assert.ok(lines.includes('["P-01","Display name","Yes","30","Show the name"],'), r.stdout);
+  assert.ok(!r.stdout.includes("\n  "), "no pretty-print indentation");
+  const total = readXlsx(fs.readFileSync(TEMPLATE)).sheets.reduce((n, s) => n + s.rows.length, 0);
+  assert.ok(lines.length <= total + 3 * 2 + 2, `${lines.length} lines for ${total} rows`);
+});

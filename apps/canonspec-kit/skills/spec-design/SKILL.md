@@ -166,6 +166,7 @@ Keep the approved HTML for the rest of the session: the UI tasks build to it (wi
 | "Third round, nearly clean" | Two rounds of fixes, then stop. What is still flagged stays `suggested`. |
 | "The reviewer said it's fine, so confirm everything" | Confirm only the items the last round answered "ok". |
 | "The developer asked me to confirm them, so skip the review" | The request runs step 7. No review possible → they confirm on the web app. |
+| "The rebuilt screen could look nicer" | A rebuild copies the running UI. Improving it is a redesign nobody asked for. |
 | "A wireframe is enough, the code will look better" | The code is built to the design. Make the design the UI you want. |
 | "This screen looks better with its own colors" | One visual system for every screen; changes go through the developer and the design doc. |
 | "They said only code matters, so skip the design" | The UI decision is theirs. Ask it; do not infer it. |
