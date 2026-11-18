@@ -32,7 +32,7 @@ import {
 import { analyzeHtml, type HtmlViolation } from '@/lib/design-ingest/html/scan';
 import { prisma } from '@/lib/prisma';
 import { checkLimits } from '@/lib/rate-limit';
-import { SCREEN_LOCKED_MESSAGE, ScreenLockedError } from '@/lib/screen-editable';
+import { SCREEN_LOCKED_MCP_MESSAGE, ScreenLockedError } from '@/lib/screen-editable';
 import { buildDimensionText, encodeImageForAgent } from '@/lib/mcp/tools';
 import { mcpAuthorize } from '@/lib/mcp/authorize';
 import { makeToolGuard, type ToolGuard } from '@/lib/mcp/tool-guard';
@@ -67,7 +67,7 @@ async function gateHtmlInput(actor: SessionUser, input: CreateDesignFromHtmlInpu
   // Before the body is looked at and before a render is charged. The core checks again in its
   // transaction, which stays the guarantee.
   const screen = await prisma.screen.findUnique({ where: { id: input.screenId }, select: { status: true } });
-  if (screen?.status === 'approved') return stop(SCREEN_LOCKED_MESSAGE);
+  if (screen?.status === 'approved') return stop(SCREEN_LOCKED_MCP_MESSAGE);
 
   const bytes = Buffer.from(input.html, 'utf8');
   if (bytes.length > HTML_MAX_BYTES) {
@@ -136,7 +136,7 @@ function chargeRender(actor: SessionUser): () => void {
 }
 
 async function refusalOf(error: unknown, screenId: string, refuse: Refuse): Promise<CallToolResult> {
-  if (error instanceof ScreenLockedError) return refuse(SCREEN_LOCKED_MESSAGE);
+  if (error instanceof ScreenLockedError) return refuse(SCREEN_LOCKED_MCP_MESSAGE);
   if (error instanceof IngestError) {
     const { message, reasons } = await ingestRefusal(error, screenId);
     return refuse(message, reasons);

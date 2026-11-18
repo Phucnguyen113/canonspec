@@ -50,8 +50,13 @@ test('tools/list shows the 5 phase-5 tools with complete descriptions', async ()
   const { tools } = await editorClient.listTools();
   const names = tools.map((t) => t.name);
   expect(names).toEqual(
-    expect.arrayContaining(['create_project', 'create_screen', 'add_node_comment', 'resolve_node_comment', 'submit_screen_for_review', 'list_node_comments']),
+    expect.arrayContaining(['create_project', 'create_screen', 'add_node_comment', 'resolve_node_comment', 'submit_screen_for_review', 'reopen_screen', 'list_node_comments']),
   );
+});
+
+test('approve_screen is not offered on a team server', async () => {
+  const { tools } = await editorClient.listTools();
+  expect(tools.map((t) => t.name)).not.toContain('approve_screen');
 });
 
 // ---- create_project ---------------------------------------------------------------------------
@@ -271,6 +276,138 @@ test('submit_screen_for_review: reviewer key is forbidden', async () => {
   const result = await reviewerClient.callTool({ name: 'submit_screen_for_review', arguments: { screenDbId: FIXTURE.writeScreenId, expectedFingerprint: fingerprint } });
   expect(result.isError).toBe(true);
   expect(errorText(result)).toContain('forbidden');
+});
+
+// ---- reopen_screen -----------------------------------------------------------------------------
+
+// A fresh project (the editor key creator holds editor + maintainer on it) with one empty screen
+// forced to `approved` in pg; returns the ids and the fingerprint a reader would hold.
+// Not named use*: the fixture helper is no React hook, and the name trips react-hooks/rules-of-hooks.
+const threeLanguagesFor = useThreeLanguages;
+
+async function approvedScreen(): Promise<{ screenDbId: string; fingerprint: string }> {
+  const project = await editorClient.callTool({ name: 'create_project', arguments: { name: uniqueCode('Reopen Test Project') } });
+  const projectId = (project.structuredContent as { projectId: string }).projectId;
+  await threeLanguagesFor(projectId);
+  const screen = await editorClient.callTool({ name: 'create_screen', arguments: { projectId, screenCode: uniqueCode('REO'), name: 'Reopen Screen' } });
+  const { screenDbId } = screen.structuredContent as { screenDbId: string };
+  await setScreenStatus(screenDbId, 'approved');
+  return { screenDbId, fingerprint: await currentFingerprint(screenDbId) };
+}
+
+async function setScreenStatus(screenDbId: string, status: string): Promise<void> {
+  const db = await createTestDbClient();
+  try {
+    await db.query(`UPDATE "Screen" SET status = $2 WHERE id = $1`, [screenDbId, status]);
+  } finally {
+    await db.end();
+  }
+}
+
+async function screenStatus(screenDbId: string): Promise<string> {
+  const db = await createTestDbClient();
+  try {
+    return (await db.query(`SELECT status FROM "Screen" WHERE id = $1`, [screenDbId])).rows[0].status;
+  } finally {
+    await db.end();
+  }
+}
+
+test('reopen_screen: maintainer+editor reopens approved -> draft with an agent ReviewEvent carrying the note', async () => {
+  const { screenDbId, fingerprint } = await approvedScreen();
+  const note = 'Owner confirmed in chat: fix the typo in the title rule';
+  const result = await editorClient.callTool({ name: 'reopen_screen', arguments: { screenDbId, expectedFingerprint: fingerprint, note } });
+  expect(result.isError).toBeFalsy();
+  const content = result.structuredContent as { screenDbId: string; status: string; newFingerprint: string };
+  expect(content.status).toBe('draft');
+  expect(content.newFingerprint).not.toBe(fingerprint);
+
+  const db = await createTestDbClient();
+  try {
+    const events = await db.query(`SELECT action, via, note FROM "ReviewEvent" WHERE "screenId" = $1 AND action = 'reopen'`, [screenDbId]);
+    expect(events.rows).toHaveLength(1);
+    expect(events.rows[0]).toMatchObject({ action: 'reopen', via: 'agent', note });
+  } finally {
+    await db.end();
+  }
+  expect(await screenStatus(screenDbId)).toBe('draft');
+});
+
+test('reopen_screen: an editor without maintainer is refused', async () => {
+  // The fixture editor holds editor only on the write project. Use a throwaway approved screen
+  // there so the shared locked fixture row is never touched.
+  const db = await createTestDbClient();
+  const screenDbId = `reopen-forbidden-${randomBytes(4).toString('hex')}`;
+  try {
+    await db.query(`INSERT INTO "Screen" (id, "projectId", "screenId", name, status) VALUES ($1, $2, $3, 'Reopen forbidden', 'approved')`, [
+      screenDbId,
+      FIXTURE.writeProjectId,
+      uniqueCode('RF'),
+    ]);
+    const fingerprint = await currentFingerprint(screenDbId);
+    // Fixture keys: the editor key's user has editor but no maintainer on the write project.
+    const result = await editorClient.callTool({ name: 'reopen_screen', arguments: { screenDbId, expectedFingerprint: fingerprint, note: 'try' } });
+    expect(result.isError).toBe(true);
+    expect(errorText(result)).toContain('forbidden');
+    expect(await screenStatus(screenDbId)).toBe('approved');
+  } finally {
+    await db.query(`DELETE FROM "ReviewEvent" WHERE "screenId" = $1`, [screenDbId]);
+    await db.query(`DELETE FROM "Screen" WHERE id = $1`, [screenDbId]);
+    await db.end();
+  }
+});
+
+test('reopen_screen: a key with maintainer but no editor is refused', async () => {
+  const { screenDbId, fingerprint } = await approvedScreen();
+  const db = await createTestDbClient();
+  try {
+    const projectId = (await db.query(`SELECT "projectId" FROM "Screen" WHERE id = $1`, [screenDbId])).rows[0].projectId;
+    await db.query(`INSERT INTO "ProjectMemberGrant" ("projectId", "userId", "roles") VALUES ($1, $2, ARRAY['maintainer']::TEXT[])`, [
+      projectId,
+      FIXTURE.reviewerUserId,
+    ]);
+    try {
+      const result = await reviewerClient.callTool({ name: 'reopen_screen', arguments: { screenDbId, expectedFingerprint: fingerprint, note: 'try' } });
+      expect(result.isError).toBe(true);
+      expect(errorText(result)).toContain('lacks the editor role');
+      expect(await screenStatus(screenDbId)).toBe('approved');
+    } finally {
+      await db.query(`DELETE FROM "ProjectMemberGrant" WHERE "projectId" = $1 AND "userId" = $2`, [projectId, FIXTURE.reviewerUserId]);
+    }
+  } finally {
+    await db.end();
+  }
+});
+
+test('reopen_screen: refused on a draft or review screen, naming the current status', async () => {
+  const { screenDbId, fingerprint } = await approvedScreen();
+
+  await setScreenStatus(screenDbId, 'draft');
+  const onDraft = await editorClient.callTool({ name: 'reopen_screen', arguments: { screenDbId, expectedFingerprint: fingerprint, note: 'why' } });
+  expect(onDraft.isError).toBe(true);
+  expect(errorText(onDraft)).toContain('draft');
+
+  await setScreenStatus(screenDbId, 'review');
+  const onReview = await editorClient.callTool({ name: 'reopen_screen', arguments: { screenDbId, expectedFingerprint: fingerprint, note: 'why' } });
+  expect(onReview.isError).toBe(true);
+  expect(errorText(onReview)).toContain('reject');
+  expect(await screenStatus(screenDbId)).toBe('review');
+});
+
+test('reopen_screen: a blank note is refused', async () => {
+  const { screenDbId, fingerprint } = await approvedScreen();
+  const result = await editorClient.callTool({ name: 'reopen_screen', arguments: { screenDbId, expectedFingerprint: fingerprint, note: '   ' } });
+  expect(result.isError).toBe(true);
+  expect(errorText(result)).toContain('note is required');
+  expect(await screenStatus(screenDbId)).toBe('approved');
+});
+
+test('reopen_screen: a stale fingerprint is refused', async () => {
+  const { screenDbId } = await approvedScreen();
+  const result = await editorClient.callTool({ name: 'reopen_screen', arguments: { screenDbId, expectedFingerprint: '0000000000000000', note: 'why' } });
+  expect(result.isError).toBe(true);
+  expect(errorText(result)).toContain('stale fingerprint');
+  expect(await screenStatus(screenDbId)).toBe('approved');
 });
 
 // ---- End-to-end flows -------------------------------------------------------------------------

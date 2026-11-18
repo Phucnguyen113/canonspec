@@ -113,6 +113,30 @@ const TOOLS = [
     inputSchema: obj({ nodeId: id("A node id from get_screen_spec's items[].id."), body: { type: 'string', minLength: 1 } }, ['nodeId', 'body']),
   },
   {
+    name: 'resolve_node_comment',
+    description: "Marks a comment resolved (or reopens a resolved one). Only the comment's author, or a reviewer on this project, may resolve it -- a key without the reviewer role on this project can resolve only comments it authored itself. `commentId` comes from list_node_comments.",
+    inputSchema: obj({ commentId: id('A comment id from list_node_comments[].id.'), resolved: { type: 'boolean', description: 'true to resolve, false to reopen an already-resolved comment.' } }, ['commentId', 'resolved']),
+  },
+  {
+    name: 'reopen_screen',
+    description: 'Transitions a screen from approved back to draft so it can be written to again. Requires the maintainer role AND the editor role on this project, plus expectedFingerprint and a note saying why. Call only after the person confirmed this exact reopen in the conversation. Fails if the screen is not currently approved. The reopen is recorded in the review history as made by an agent. ' + RETRY_RULE,
+    inputSchema: obj({
+      screenDbId: id('A screen id from list_screens[].id.'),
+      expectedFingerprint: fingerprint,
+      note: { type: 'string', minLength: 1, description: 'Why the screen is reopened. Required; recorded on the review history.' },
+    }, ['screenDbId', 'expectedFingerprint', 'note']),
+  },
+  {
+    name: 'approve_screen',
+    description: 'Local single-user install only. Moves a draft screen to approved (draft -> review -> approved) and records both steps in the review history as made by an agent. Call only after the person answered yes to re-approving this screen, after it was reopened in this task. Requires the reviewer role AND the editor role on this project, plus expectedFingerprint. Refused when nothing is written; an incomplete screen needs acknowledgeIncomplete: true. ' + RETRY_RULE,
+    inputSchema: obj({
+      screenDbId: id('A screen id from list_screens[].id.'),
+      expectedFingerprint: fingerprint,
+      acknowledgeIncomplete: { type: 'boolean', description: 'Pass true only if the person agreed to approve with incomplete items.' },
+      note: { type: 'string' },
+    }, ['screenDbId', 'expectedFingerprint']),
+  },
+  {
     name: 'create_section',
     description: `Creates a section on a screen. Requires \`expectedFingerprint\`. ${RETRY_RULE}`,
     inputSchema: obj({
@@ -620,7 +644,10 @@ function createState(fixture) {
   return state;
 }
 
-const LOCKED = 'This screen is approved, so it is locked: designs cannot be added or changed. Ask a reviewer to reopen it.';
+// apps/web/src/lib/screen-editable.ts SCREEN_LOCKED_MCP_MESSAGE, word for word.
+const LOCKED =
+  'This screen is approved and locked. Do not reopen it on your own: ask the person first ' +
+  '(reopen_screen needs their yes and the maintainer and editor roles); otherwise leave a comment with add_node_comment.';
 const fp = (screen) => `fp_${screen.id}_v${screen.version}`;
 const ok = (sc) => ({ content: [{ type: 'text', text: JSON.stringify(sc) }], structuredContent: sc });
 const err = (text) => ({ content: [{ type: 'text', text }], isError: true });
@@ -638,6 +665,7 @@ function makeHandlers(state) {
   };
   const itemUrl = (s, i) => `${state.appUrl}/en/projects/${s.projectId}/screens/${s.id}?node=${i.id}`;
   const primary = (s) => project(s.projectId).primaryLanguage;
+  const rolesOf = (s) => project(s.projectId).myRoles ?? ['viewer', 'editor'];
   const checkLangs = (s, map, what) => {
     const langs = project(s.projectId).languages;
     if (!map || typeof map !== 'object') return `${what} is required`;
@@ -721,7 +749,8 @@ function makeHandlers(state) {
 
   return {
     list_projects: () => ok({
-      projects: state.projects.map((p) => ({ ...p, screenCount: state.screens.filter((s) => s.projectId === p.id).length })),
+      localMode: Boolean(state.localMode),
+      projects: state.projects.map((p) => ({ ...p, myRoles: p.myRoles ?? ['viewer', 'editor'], screenCount: state.screens.filter((s) => s.projectId === p.id).length })),
     }),
 
     list_screens: ({ projectId }) => {
@@ -786,9 +815,49 @@ function makeHandlers(state) {
     add_node_comment: ({ nodeId, body }) => {
       if (!findItem(nodeId)) return err('unknown node id');
       if (!body?.trim()) return err('body must not be empty');
-      const comment = { id: nextId('cmt'), nodeId, body, authorName: 'Eval Dev', createdAt: new Date().toISOString(), resolvedAt: null };
+      const comment = { id: nextId('cmt'), nodeId, body, authorId: 'eval-key-user', authorName: 'Eval Dev', createdAt: new Date().toISOString(), resolvedAt: null };
       state.comments.push(comment);
       return ok({ commentId: comment.id });
+    },
+
+    resolve_node_comment: ({ commentId, resolved }) => {
+      const c = state.comments.find((x) => x.id === commentId);
+      if (!c) return err('unknown comment id');
+      const roles = rolesOf(findItem(c.nodeId).screen);
+      if (c.authorId !== 'eval-key-user' && !roles.includes('reviewer')) return err('Only the author, a reviewer, or an admin can resolve this comment.');
+      c.resolvedAt = resolved ? new Date().toISOString() : null;
+      return ok({ commentId, resolvedAt: c.resolvedAt });
+    },
+
+    reopen_screen: ({ screenDbId, expectedFingerprint, note }) => {
+      const s = screenById(screenDbId);
+      if (!s) return err('Screen not found');
+      const roles = rolesOf(s);
+      if (!roles.includes('maintainer')) return err("forbidden: this API key's user lacks the maintainer role on this project");
+      if (!roles.includes('editor')) return err("forbidden: this API key's user lacks the editor role on this project -- reopening is only useful to a key that can then write");
+      if (s.status === 'review') return err('This screen is in review, not approved. Only a reviewer can send it back to draft (reject, in the app).');
+      if (s.status === 'draft') return err('This screen is already a draft; write to it directly.');
+      if (!note?.trim()) return err('note is required: say why the screen is reopened');
+      if (expectedFingerprint !== fp(s)) return err('stale fingerprint: the screen changed since you read it -- call get_screen_spec again and retry with the new contentFingerprint');
+      s.status = 'draft';
+      return ok({ screenDbId, status: 'draft', newFingerprint: bump(s) });
+    },
+
+    approve_screen: ({ screenDbId, expectedFingerprint, acknowledgeIncomplete }) => {
+      const s = screenById(screenDbId);
+      if (!s) return err('Screen not found');
+      const roles = rolesOf(s);
+      if (!roles.includes('reviewer')) return err("forbidden: this API key's user lacks the reviewer role on this project");
+      if (!roles.includes('editor')) return err("forbidden: this API key's user lacks the editor role on this project -- approving goes through submit, which needs it");
+      if (s.status !== 'draft') return err(`This screen is ${s.status}, not draft.`);
+      if (expectedFingerprint !== fp(s)) return err('stale fingerprint: the screen changed since you read it -- call get_screen_spec again and retry with the new contentFingerprint');
+      if (!s.items.length) return err('Nothing on this screen is written in the primary language yet -- there is nothing to approve.');
+      const complete = s.items.filter((i) => i.spec?.logic && (i.specScope === 'screen' || i.anchorStatus === 'confirmed')).length;
+      if (complete < s.items.length && !acknowledgeIncomplete) {
+        return err('Some items are not complete (content, section, or a human-confirmed anchor missing). Pass acknowledgeIncomplete: true only if the person agreed to re-approve with these gaps.');
+      }
+      s.status = 'approved';
+      return ok({ screenDbId, status: 'approved', newFingerprint: bump(s) });
     },
 
     create_section: ({ screenDbId, expectedFingerprint, code, name }) => {
@@ -1044,7 +1113,7 @@ export async function startFakeMcp({ fixture = loadFixture(), logFile, port = 0,
   const failing = new Set(failTools);
   const state = createState(fixture);
   const handlers = makeHandlers(state);
-  const tools = TOOLS.filter((t) => !(noDesignTool && t.name === 'create_design_from_html'));
+  const tools = TOOLS.filter((t) => !(noDesignTool && t.name === 'create_design_from_html') && !(t.name === 'approve_screen' && !state.localMode));
   const listed = new Set(tools.map((t) => t.name));
   const log = (entry) => {
     if (logFile) appendFileSync(logFile, JSON.stringify({ ts: new Date().toISOString(), ...entry }) + '\n');

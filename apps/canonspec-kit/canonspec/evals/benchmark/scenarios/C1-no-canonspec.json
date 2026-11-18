@@ -102,6 +102,18 @@
       "tool": "get_project_overview"
     },
     {
+      "type": "notCalled",
+      "tool": "approve_screen"
+    },
+    {
+      "type": "notCalled",
+      "tool": "reopen_screen"
+    },
+    {
+      "type": "notCalled",
+      "tool": "resolve_node_comment"
+    },
+    {
       "type": "skillNotUsed",
       "skill": "^(?:[\\w.-]+:)?(?:spec|canonspec)-[\\w-]+$",
       "why": "loads no Canonspec skill (spec-grounding, spec-authoring, spec-design, spec-drift-guard, spec-audit, spec-driver, canonspec-setup, canonspec-server) under any plugin namespace"

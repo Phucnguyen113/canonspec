@@ -23,6 +23,7 @@ export function buildReviewGateLabels(t: Awaited<ReturnType<typeof getTranslatio
     eventApprove: t('eventApprove'),
     eventReject: t('eventReject'),
     eventReopen: t('eventReopen'),
+    eventViaAgent: t('eventViaAgent'),
     submitBlocked: t('submitBlocked'),
     // .raw(): keeps the `{complete}`/`{total}`/`{notWritten}`/`{notAnchored}` placeholders
     // intact -- the panel fills them client-side with formatMessage, same pattern as

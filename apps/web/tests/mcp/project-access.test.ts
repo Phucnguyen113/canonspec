@@ -88,6 +88,20 @@ test('create_project then list_projects includes it for its creator only', async
   expect((theirs.structuredContent as { projects: { id: string }[] }).projects.map((p) => p.id)).not.toContain(projectId);
 });
 
+test('list_projects: myRoles reflects the key\'s grants and localMode is false on a team server', async () => {
+  const name = `Roles E2E ${randomBytes(4).toString('hex')}`;
+  const created = await editor.callTool({ name: 'create_project', arguments: { name } });
+  expect(created.isError).toBeFalsy();
+  const projectId = (created.structuredContent as { projectId: string }).projectId;
+  const res = await editor.callTool({ name: 'list_projects', arguments: {} });
+  const sc = res.structuredContent as { localMode: boolean; projects: { id: string; myRoles: string[] }[] };
+  expect(sc.localMode).toBe(false);
+  expect(sc.projects.find((p) => p.id === projectId)?.myRoles).toEqual(['viewer', 'editor', 'maintainer']);
+  const fixture = sc.projects.find((p) => p.id === FIXTURE.writeProjectId);
+  expect(fixture?.myRoles).toContain('editor');
+  expect(fixture?.myRoles).not.toContain('maintainer');
+});
+
 test('link_shared_spec: a shared spec of an ungranted project reads like a missing id', async () => {
   const db = await createTestDbClient();
   const suffix = randomBytes(4).toString('hex');

@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 const LIB = path.resolve(__dirname, '../../../src/lib');
 
 const FILES = [
+  'spec-write/agent-approve-core.ts',
   'spec-write/comments-core.ts',
   'spec-write/flows-core.ts',
   'spec-write/link-rule-codes-core.ts',
@@ -96,6 +97,7 @@ const WRITES = new Set<string>([
 const NOT_SCREEN_WRITES = new Set<string>([
   // --- comments / review / sections / screens
   'transitionScreenStatusCore', // delegates to transitionReviewSubject
+  'approveScreenByAgentCore', // delegates to transitionScreenStatusCore
   'createComment', // delegates to createCommentCore
   'resolveComment', // delegates to resolveCommentCore
   'transitionScreenStatus', // delegates to transitionScreenStatusCore

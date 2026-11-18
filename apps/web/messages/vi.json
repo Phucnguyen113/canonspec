@@ -489,6 +489,7 @@
     "eventApprove": "đã duyệt",
     "eventReject": "đã từ chối",
     "eventReopen": "đã mở lại",
+    "eventViaAgent": "(qua agent)",
     "submitBlocked": "Chưa gửi duyệt được: màn này chưa có mục nào được viết.",
     "submitNeedsAck": "{complete}/{total} mục hoàn thành — {notWritten} mục chưa viết, {notAnchored} mục chưa xác nhận vị trí, {noSection} mục chưa gán section.",
     "submitAckLabel": "Tôi biết màn này chưa hoàn thành và vẫn muốn gửi duyệt",

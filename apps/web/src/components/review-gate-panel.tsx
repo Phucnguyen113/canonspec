@@ -34,6 +34,7 @@ export type ReviewGateLabels = Record<
   | 'eventApprove'
   | 'eventReject'
   | 'eventReopen'
+  | 'eventViaAgent'
   | 'submitBlocked'
   | 'submitNeedsAck'
   | 'submitAckLabel'
@@ -304,6 +305,11 @@ export function ReviewGatePanel({
                 <span>
                   <span className="font-medium">{actorLabel(event)}</span>{' '}
                   {labels[EVENT_LABEL_KEY[event.action] ?? 'eventSubmit']}{' '}
+                  {event.via === 'agent' && (
+                    <>
+                      <span className="text-ink-faint">{labels.eventViaAgent}</span>{' '}
+                    </>
+                  )}
                   <span className="text-ink-faint">{formatDateTime(event.createdAt, appLocale)}</span>
                 </span>
                 {event.note && <span className="text-ink-muted italic">“{event.note}”</span>}

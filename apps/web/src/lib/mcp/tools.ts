@@ -33,7 +33,8 @@ import { businessError } from '@/lib/mcp/write-guards';
 import { mcpAuthorize } from '@/lib/mcp/authorize';
 import { resolveScreenRef, screenRefInputShape } from '@/lib/mcp/screen-ref';
 import { recordScreenSnapshot } from '@/lib/agent-spec/snapshots';
-import { accessibleProjectIds, projectWhere } from '@/lib/project-access';
+import { accessibleProjectIds, getProjectAccess, projectWhere } from '@/lib/project-access';
+import { localModeEnabled } from '@/lib/local-mode';
 import { registerWriteTools } from '@/lib/mcp/write-tools';
 import { registerDiffTools } from '@/lib/mcp/diff-tools';
 import { registerAcTools } from '@/lib/mcp/ac-tools';
@@ -58,11 +59,13 @@ import {
   type DesignOverlayItem,
   type Loc,
   type LocMap,
+  PROJECT_ROLES,
 } from '@canonspec/shared';
 
 // ---- list_projects -------------------------------------------------------------------------
 
 const listProjectsOutputSchema = z.object({
+  localMode: z.boolean(),
   projects: z.array(
     z.object({
       id: z.string(),
@@ -72,6 +75,7 @@ const listProjectsOutputSchema = z.object({
       // tools is validated against this list, and defaults to `primaryLanguage`.
       languages: z.array(z.string()),
       primaryLanguage: z.string(),
+      myRoles: z.array(z.string()),
     }),
   ),
 });
@@ -85,7 +89,9 @@ function registerListProjects(server: McpServer, guard: ToolGuard, actor: Sessio
         'Lists the projects this API key\'s user can access. Returns each project\'s opaque `id` -- pass it as ' +
         '`projectId` to `list_screens` to see that project\'s screens. Also returns the languages ' +
         'that project writes spec content in, and which of them is primary: content counts as ' +
-        'written when the primary language has text, and the rest are translations.',
+        'written when the primary language has text, and the rest are translations. ' +
+        '`myRoles` is this key\'s role set on the project: `maintainer` and `editor` together allow `reopen_screen` ' +
+        'on an approved screen. `localMode: true` means this is a single-user local install, where `approve_screen` exists.',
       outputSchema: listProjectsOutputSchema,
     },
     async () =>
@@ -96,13 +102,16 @@ function registerListProjects(server: McpServer, guard: ToolGuard, actor: Sessio
           orderBy: { name: 'asc' },
           include: { _count: { select: { screens: true } } },
         });
+        const accesses = await Promise.all(projects.map((project) => getProjectAccess(actor, project.id)));
         const structuredContent = {
-          projects: projects.map((project) => ({
+          localMode: localModeEnabled(),
+          projects: projects.map((project, i) => ({
             id: project.id,
             name: project.name,
             screenCount: project._count.screens,
             languages: project.languages,
             primaryLanguage: project.primaryLanguage,
+            myRoles: PROJECT_ROLES.filter((r) => accesses[i]?.roles.has(r)),
           })),
         };
         return {

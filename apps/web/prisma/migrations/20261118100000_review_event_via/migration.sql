@@ -1,0 +1,1 @@
+ALTER TABLE "ReviewEvent" ADD COLUMN "via" TEXT NOT NULL DEFAULT 'ui';

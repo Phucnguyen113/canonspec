@@ -9,32 +9,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/lib/prisma';
 import { transitionScreenStatusCore } from '@/lib/spec-write/review-core';
 import { screenFingerprint } from '@/lib/agent-spec/build-input';
-import { actorFor, createTestNode, createTestProject, createTestScreen, createTestUser, loc } from '../support/fixtures';
+import { actorFor, createTestNode, createTestProject, createTestScreen, createTestUser, screenWith } from '../support/fixtures';
 import { resetUnitTestDb } from '../support/reset-db';
-
-// Builds a screen with one node per entry: `written` puts a Spec row (with primary-language
-// name+logic) on it, `confirmed` sets anchorStatus so the item also counts as complete. A
-// screen built from `[{ written: true, confirmed: true }]` is 'ready'; anything short of that
-// on every item is 'needs-ack' (or 'blocked' if nothing is written at all).
-async function screenWith(items: Array<{ written: boolean; confirmed: boolean }>) {
-  const project = await createTestProject();
-  const screen = await createTestScreen(project.id, { status: 'draft' });
-  const section = await prisma.section.create({
-    data: { screenId: screen.id, code: 'S1', name: loc('S') as unknown as object, order: 0 },
-  });
-  let badge = 1;
-  for (const it of items) {
-    const node = await createTestNode(screen.id, {
-      badgeNumber: badge++,
-      sectionId: section.id,
-      anchorStatus: it.confirmed ? 'confirmed' : 'none',
-    });
-    if (it.written) {
-      await prisma.spec.create({ data: { nodeId: node.id, required: false, logic: loc('rule') as unknown as object } });
-    }
-  }
-  return screen;
-}
 
 describe('transitionScreenStatusCore', () => {
   beforeEach(async () => {
@@ -55,6 +31,37 @@ describe('transitionScreenStatusCore', () => {
     expect(events).toHaveLength(1);
     expect(events[0].actorId).toBe(editor.id);
     expect(events[0].action).toBe('submit');
+  });
+
+  it('records via on the ReviewEvent: ui by default, agent when passed', async () => {
+    const editor = await createTestUser({ role: 'editor' });
+    const a = await screenWith([{ written: true, confirmed: true }]);
+    await transitionScreenStatusCore(actorFor(editor), a.id, 'submit', undefined);
+    const b = await screenWith([{ written: true, confirmed: true }]);
+    await transitionScreenStatusCore(actorFor(editor), b.id, 'submit', undefined, { via: 'agent' });
+
+    const ea = await prisma.reviewEvent.findMany({ where: { screenId: a.id } });
+    const eb = await prisma.reviewEvent.findMany({ where: { screenId: b.id } });
+    expect(ea[0].via).toBe('ui');
+    expect(eb[0].via).toBe('agent');
+  });
+
+  it('an agent approve leaves agent-confirmed anchors as agent; a ui approve upgrades them', async () => {
+    const reviewer = await createTestUser({ role: 'reviewer' });
+    const project = await createTestProject();
+    const mk = async () => {
+      const screen = await createTestScreen(project.id, { status: 'review' });
+      const made = await createTestNode(screen.id, { anchorStatus: 'confirmed' });
+      const node = await prisma.node.update({ where: { id: made.id }, data: { anchorConfirmedVia: 'agent' } });
+      return { screen, node };
+    };
+    const one = await mk();
+    const two = await mk();
+    await transitionScreenStatusCore(actorFor(reviewer), one.screen.id, 'approve', undefined, { via: 'agent' });
+    await transitionScreenStatusCore(actorFor(reviewer), two.screen.id, 'approve', undefined);
+
+    expect((await prisma.node.findUniqueOrThrow({ where: { id: one.node.id } })).anchorConfirmedVia).toBe('agent');
+    expect((await prisma.node.findUniqueOrThrow({ where: { id: two.node.id } })).anchorConfirmedVia).toBe('human');
   });
 
   it('approve (reviewer) transitions review -> approved; reject (reviewer) bounces to draft with a note', async () => {

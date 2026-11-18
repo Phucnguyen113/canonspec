@@ -9,6 +9,12 @@ import { test, expect } from '@playwright/test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { FIXTURE, FIXTURE_HANDOFF_PATH, MCP_ENDPOINT_URL, createTestDbClient, localeText, type FixtureHandoff } from './fixtures';
 
+// The agent's wording of the review-gate lock (lib/screen-editable.ts SCREEN_LOCKED_MCP_MESSAGE):
+// ask the person before reopen_screen, never "reopen it" as an instruction.
+const SCREEN_LOCKED_MCP_TEXT =
+  'This screen is approved and locked. Do not reopen it on your own: ask the person first ' +
+  '(reopen_screen needs their yes and the maintainer and editor roles); otherwise leave a comment with add_node_comment.';
+
 let handoff: FixtureHandoff;
 let editorClient: Client;
 let reviewerClient: Client;
@@ -232,7 +238,7 @@ test('anchor_spec_item: a locked (approved) screen returns the screen-locked err
     arguments: { nodeId: FIXTURE.writeLockedNodeId, designDbId: FIXTURE.writeLockedDesignId, bbox: { x: 0, y: 0, w: 1, h: 1 }, expectedFingerprint: fingerprint },
   });
   expect(result.isError).toBe(true);
-  expect(errorText(result)).toBe('This screen is approved -- reopen it to make changes.');
+  expect(errorText(result)).toBe(SCREEN_LOCKED_MCP_TEXT);
 });
 
 test('anchor_spec_item: a bbox-only out-of-band pg edit makes a chained write stale (proves bbox is hashed)', async () => {
@@ -298,7 +304,7 @@ test('unanchor_spec_item: a locked (approved) screen returns the screen-locked e
     arguments: { nodeId: FIXTURE.writeLockedNodeId, expectedFingerprint: fingerprint },
   });
   expect(result.isError).toBe(true);
-  expect(errorText(result)).toBe('This screen is approved -- reopen it to make changes.');
+  expect(errorText(result)).toBe(SCREEN_LOCKED_MCP_TEXT);
 });
 
 // ---- Business-logic scope ---------------------------------------------------------------------

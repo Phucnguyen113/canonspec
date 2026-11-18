@@ -489,6 +489,7 @@
     "eventApprove": "承認しました",
     "eventReject": "却下しました",
     "eventReopen": "再オープンしました",
+    "eventViaAgent": "(エージェント経由)",
     "submitBlocked": "まだ提出できません：この画面には記入済みの項目がありません。",
     "submitNeedsAck": "{complete}/{total} 件完了 — 未記入 {notWritten} 件、位置未確定 {notAnchored} 件、セクション未設定 {noSection} 件。",
     "submitAckLabel": "未完成であることを理解した上で、レビューに提出します",

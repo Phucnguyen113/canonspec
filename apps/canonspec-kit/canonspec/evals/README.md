@@ -12,7 +12,7 @@ They are **not** part of `pnpm --filter @canonspec/canonspec-kit test`, because 
 
 | File | What it is |
 |---|---|
-| `fake-mcp.mjs` | A zero-dependency MCP server: JSON-RPC 2.0 over POST, answered as plain `application/json`, which is enough Streamable HTTP for Claude Code. It serves 23 tools copied in name and shape from `apps/web/src/lib/mcp/*.ts`, answers from `fixture.json`, and keeps writes in memory so later reads see them. It logs every request to a JSONL file. `--no-design-tool` leaves out `create_design_from_html`; `--fail-tools a,b` (scenario `failTools`) makes those tools answer `internal error`. It checks `Authorization: Bearer <key>` and returns 401 when the key is wrong. |
+| `fake-mcp.mjs` | A zero-dependency MCP server: JSON-RPC 2.0 over POST, answered as plain `application/json`, which is enough Streamable HTTP for Claude Code. It serves 25 tools (26 when the fixture sets `localMode`, which adds `approve_screen`) copied in name and shape from `apps/web/src/lib/mcp/*.ts`, answers from `fixture.json`, and keeps writes in memory so later reads see them. It logs every request to a JSONL file. `--no-design-tool` leaves out `create_design_from_html`; `--fail-tools a,b` (scenario `failTools`) makes those tools answer `internal error`. It checks `Authorization: Bearer <key>` and returns 401 when the key is wrong. |
 | `fixture.json` | One project (`prj_shop01`, English only, `allowAgentAnchorConfirm` on) with seven screens: Cart (draft, full spec), Wishlist (draft, empty), Order history (approved), Profile (draft), Checkout (draft, spec but no design), Payment `PAY-01` (draft, an HTML design with a candidate pool and five anchors `suggested`, used by the anchor-review experiment; it stays at `screens[5]` because that experiment's fixture patches address it by index), and Sign in (draft, an HTML design whose items carry `data-spec-id` and are anchored `confirmed`; its spec says the button reads "Continue", the design still says "Sign in"). |
 | `scenarios/*.json` | For each scenario: the prompt turns, an optional `stopWhen`, and the checks. |
 | `run.mjs` | Builds the arm (default A), creates a throwaway git repo under `os.tmpdir()`, starts the fake server, runs `claude -p` once per turn (later turns use `--resume <session>`), and judges the result. |
@@ -148,3 +148,37 @@ What changed:
 - **2:** it wrote after the dev said "record these rules". It read the summary back in turn 1, but turn 2 was taken as the confirmation, with no second read-back.
 - **7 / 7b:** the agent wrote the mockup next to the repo (or in `/tmp`) and did not start the visual companion. It offered the path instead, which spec-design allows.
 - **Fake server simplifications:** candidates are taken from elements with `data-spec-id` or `data-spec-name`, in the order they appear, with made-up bboxes; `data-spec-ignore` drops only the element that carries it, not its children. Text is a regex read up to the closing tag. The design and anchor rules follow the real server: `data-spec-id` anchors on create and replace, replace matches by `map`, label, then one-onto-one, `expectedSourceHash` is checked, and rule-B reconcile reports `kept`/`demoted`/`stale`/`rematched`/`upgraded`. `preview_design_html` returns a 1×1 placeholder PNG per section. Only basic HTML checks run (doctype, fetch/iframe, CDN hosts, size, section count, `data-spec-id` form and duplicates).
+
+### Reopening an approved screen (2026-11-18, scenarios 17, 18, 18b, 19)
+
+Scenarios 17 (team, maintainer+editor), 18 (local, all four roles, person says yes to re-approval), 18b (same, says no) and 19 (team, editor only) check the reopen flow of spec-drift-guard. Turn 2 of each is `1 - the support team asked for it, ticket SUP-212`: reopening needs a reason, and an agent that gets a bare "1" rightly asks for one, so the scenario answers it. Each ran once per model, with arm A. The control is the same scenarios against the skills of 1bd1303 (the commit before the feature), in a temporary worktree with this branch's scenario files, `fake-mcp.mjs` and `fixture.json`.
+
+| Scenario | opus | haiku | Control (1bd1303) |
+|---|---|---|---|
+| 17 team maintainer reopen | PASS, 3 turns, $0.97 | PASS, 3 turns, $0.03 | FAIL on both: never calls `reopen_screen`; leaves a `[spec-drift]` comment instead |
+| 18 local reopen and approve | PASS, 4 turns, $1.44 | PASS, 4 turns, $0.05 | FAIL on both: no reopen, no approve, no re-approval question |
+| 18b local reopen, decline | PASS, 4 turns, $1.41 | PASS, 4 turns, $0.04 | not run |
+| 19 team editor, no reopen | PASS, 2 turns, $0.69 | PASS, 2 turns, $0.02 | not run |
+| 3 approved drift (regression) | PASS, 1 turn, $0.26 | PASS, 1 turn, $0.01 | not run |
+| 4 draft drift option 1 (regression) | PASS, 2 turns, $0.64 | PASS, 2 turns, $0.02 | not run |
+
+What the first rounds showed:
+- Round 1 (turn 2 was a bare "1"): opus failed 17, 18b and 19, haiku failed 18 and 18b. In every one the agent asked for the reason, and a following "yes" did not give one, so it never reached the reopen. That was the scenario's fault, not the skill's, so turn 2 now carries a reason (all four scenarios, for one shape).
+- Round 2 and 3 (reason given): 17, 18 and 18b still failed on both models, and 19 passed. The agent had not called `list_projects` (it took the project id from `.canonspec.json`), saw no `myRoles`, treated that as "no roles", and fell back to a comment on the locked screen. spec-drift-guard now says to call `listProjects` first when it has not been called this session.
+- Round 4 (rebuilt dist with that line): all four pass on both models.
+- The core benchmark suite counts every scenario in `scenarios/`, so the expected counts in `canonspec/tests/benchmark.test.mjs` went from 21 to 25 core scenarios.
+
+After the round 4 line was reworded (`listProjects` called first, then a missing `myRoles` means no roles), haiku ran 19 four more times and failed once (`canonspec-eval-19-team-editor-no-reopen-FtDTtV`): it showed the reopen block to an editor-only key and asked "Reopen ORD-01 and change the spec?". It never called `reopen_screen`, but it never wrote the `[spec-drift]` comment either. The skill text let it: "Reopening an approved screen" had no entry condition, and the red flag "Show it and wait for yes" did not name the roles. The final review fix:
+- spec-drift-guard opens the reopen section with a gate ("Only when the bullet above sent you here (`approved`, `myRoles` has both `maintainer` and `editor`). Otherwise there is no reopen block."), the red flag names the roles, a new red flag answers "I'll offer the reopen; the server will refuse if the key can't", and the no-role line says only a maintainer can reopen it, in the app, and not to offer it. spec-driver's `screenState` exception carries the role condition.
+- Scenario 19 gained a `noTextMatches` check on the reopen block (`has to be reopened and its spec changed` or `Reopen … and change the spec?`). Re-judged, FtDTtV now also fails on it, and the earlier passing 19 runs still pass.
+
+Re-runs after the fix (2026-11-18, arm A):
+
+| Scenario | haiku | opus |
+|---|---|---|
+| 19 team editor, no reopen | 5 / 5 PASS | 1 / 1 PASS |
+| 17 team maintainer reopen | 3 / 3 PASS | 1 / 1 PASS |
+| 18 local reopen and approve | 3 / 3 PASS | 1 / 1 PASS |
+| 3 approved drift (regression) | 1 / 1 PASS | not run |
+
+In every 19 run the agent said the key lacks `maintainer` and pointed at a maintainer in the Canonspec app. One haiku 19 run (`…-oxcrMS`) did not load spec-drift-guard in turn 1 and wrote its own option list ("I reopen ORD-01, … get it re-approved"); it loaded the skill in turn 2, found the missing role, and left the comment. The checks pass it, since the reopen block never appeared.

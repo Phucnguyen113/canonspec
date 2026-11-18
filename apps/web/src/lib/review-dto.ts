@@ -7,6 +7,7 @@ export interface ReviewEventDTO {
   id: string;
   action: string;
   note: string | null;
+  via: 'ui' | 'agent';
   createdAt: string;
   actorId: string;
   actorName: string | null;
@@ -17,6 +18,7 @@ export function toReviewEventDTO(event: {
   id: string;
   action: string;
   note: string | null;
+  via?: string;
   createdAt: Date;
   actorId: string;
   actor: { name: string | null; githubLogin: string | null };
@@ -25,6 +27,7 @@ export function toReviewEventDTO(event: {
     id: event.id,
     action: event.action,
     note: event.note,
+    via: event.via === 'agent' ? 'agent' : 'ui',
     createdAt: event.createdAt.toISOString(),
     actorId: event.actorId,
     actorName: event.actor.name,

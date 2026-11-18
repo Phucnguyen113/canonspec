@@ -19,7 +19,7 @@ function memorySubject(projectId: string, initial: string, verdict: SubmitVerdic
     },
     recordEvent: async (_tx, actorId, action, note) => {
       state.events.push(action);
-      return { id: 'e', action, note, createdAt: new Date().toISOString(), actorId, actorName: null, actorGithubLogin: null };
+      return { id: 'e', action, note, via: 'ui', createdAt: new Date().toISOString(), actorId, actorName: null, actorGithubLogin: null };
     },
   };
   return { subject, state };

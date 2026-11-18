@@ -691,8 +691,8 @@ function registerOverviewWrites(server: McpServer, guard: ToolGuard, actor: Sess
 }
 
 // ---- submit_flow_for_review -----------------------------------------------------------------
-// Like submit_screen_for_review, the only review transition MCP exposes: approve, reject and
-// reopen stay human actions in the app. Which roles may submit is the review core's rule
+// The only review transition MCP exposes for a flow: approve, reject and reopen stay human
+// actions in the app (screens differ: reopen_screen, and approve_screen on a local install). Which roles may submit is the review core's rule
 // (resolveReviewTransition), so the gate here only checks the flow is visible.
 
 const submitFlowInput = z.object({
@@ -711,7 +711,7 @@ function registerSubmitFlow(server: McpServer, guard: ToolGuard, actor: SessionU
     {
       title: 'Submit a business flow for review',
       description:
-        'Moves a flow from draft to review -- the only review transition exposed through MCP (approve, reject and reopen stay ' +
+        'Moves a flow from draft to review -- the only flow review transition exposed through MCP (approve, reject and reopen stay ' +
         'human actions in the app). Requires the editor role. Refused (submit_blocked) while the flow has no steps or its ' +
         'name, purpose, step titles or notes are not written in the primary language. If steps are on screens not yet ' +
         'approved, or lost their screen, it is refused with submit_needs_ack: tell the person, and call again with ' +

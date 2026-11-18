@@ -489,6 +489,7 @@
     "eventApprove": "approved",
     "eventReject": "rejected",
     "eventReopen": "reopened",
+    "eventViaAgent": "(via agent)",
     "submitBlocked": "Can't submit yet: nothing on this screen is written.",
     "submitNeedsAck": "{complete}/{total} items complete — {notWritten} not written, {notAnchored} without a confirmed position, {noSection} without a section.",
     "submitAckLabel": "I know this screen is incomplete and want to submit it anyway",

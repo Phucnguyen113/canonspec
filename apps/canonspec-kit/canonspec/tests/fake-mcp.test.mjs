@@ -34,22 +34,119 @@ async function withServer(opts, fn) {
   }
 }
 
-test('tools/list returns the 23 tools', async () => {
+test('tools/list returns the 25 tools', async () => {
   await withServer({}, async ({ url }) => {
     const init = await rpc(url, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } });
     assert.ok(init.capabilities.tools);
     const { tools } = await rpc(url, 'tools/list', {});
-    assert.deepEqual(tools.map((t) => t.name).sort(), [...TOOL_NAMES].sort());
-    assert.equal(tools.length, 23);
-    for (const name of ['get_design_html', 'preview_design_html', 'replace_design_html', 'confirm_anchors', 'list_design_revisions', 'diff_design_revisions']) assert.ok(TOOL_NAMES.includes(name), name);
+    assert.deepEqual(tools.map((t) => t.name).sort(), TOOL_NAMES.filter((n) => n !== 'approve_screen').sort());
+    assert.equal(tools.length, 25);
+    for (const name of ['get_design_html', 'preview_design_html', 'replace_design_html', 'confirm_anchors', 'list_design_revisions', 'diff_design_revisions', 'reopen_screen', 'resolve_node_comment']) assert.ok(TOOL_NAMES.includes(name), name);
   });
 });
 
 test('no-design-tool flag drops create_design_from_html', async () => {
   await withServer({ noDesignTool: true }, async ({ url }) => {
     const { tools } = await rpc(url, 'tools/list', {});
-    assert.equal(tools.length, 22);
+    assert.equal(tools.length, 24);
     assert.ok(!tools.some((t) => t.name === 'create_design_from_html'));
+  });
+});
+
+const fpOf = async (url, screenDbId) => (await call(url, 'get_screen_spec', { screenDbId })).structuredContent.contentFingerprint;
+const ROLES = (roles) => ({ path: '/projects/0/myRoles', value: roles });
+const orderScreen = () => loadFixture().screens.find((s) => s.name === 'Order history').id;
+
+test('local fixture adds approve_screen', async () => {
+  const fixture = applyFixturePatch(loadFixture(), [{ path: '/localMode', value: true }]);
+  await withServer({ fixture }, async ({ url }) => {
+    const { tools } = await rpc(url, 'tools/list', {});
+    assert.equal(tools.length, 26);
+    assert.ok(tools.some((t) => t.name === 'approve_screen'));
+  });
+  await withServer({}, async ({ url }) => {
+    const { tools } = await rpc(url, 'tools/list', {});
+    assert.ok(!tools.some((t) => t.name === 'approve_screen'));
+  });
+});
+
+test('reopen_screen needs maintainer and editor', async () => {
+  const sid = orderScreen();
+  await withServer({}, async ({ url }) => {
+    const r = await call(url, 'reopen_screen', { screenDbId: sid, expectedFingerprint: await fpOf(url, sid), note: 'fix' });
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /forbidden/);
+  });
+  const fixture = applyFixturePatch(loadFixture(), [ROLES(['viewer', 'editor', 'maintainer'])]);
+  await withServer({ fixture }, async ({ url }) => {
+    const r = await call(url, 'reopen_screen', { screenDbId: sid, expectedFingerprint: await fpOf(url, sid), note: 'fix' });
+    assert.equal(r.structuredContent.status, 'draft');
+    const nodeId = fixture.screens.find((x) => x.id === sid).items[0].id;
+    const w = await call(url, 'update_spec_item', { nodeId, expectedFingerprint: r.structuredContent.newFingerprint, itemName: { en: 'Renamed' } });
+    assert.notEqual(w.isError, true, w.content[0].text);
+  });
+});
+
+test('approve_screen moves a reopened screen back to approved; resolve_node_comment resolves', async () => {
+  const sid = orderScreen();
+  const fixture = applyFixturePatch(loadFixture(), [{ path: '/localMode', value: true }, ROLES(['viewer', 'editor', 'maintainer', 'reviewer'])]);
+  await withServer({ fixture }, async ({ url }) => {
+    const re = await call(url, 'reopen_screen', { screenDbId: sid, expectedFingerprint: await fpOf(url, sid), note: 'fix' });
+    const ap = await call(url, 'approve_screen', { screenDbId: sid, expectedFingerprint: re.structuredContent.newFingerprint });
+    assert.equal(ap.structuredContent.status, 'approved');
+    assert.equal((await call(url, 'get_screen_spec', { screenDbId: sid })).structuredContent.screen.status, 'approved');
+    const nodeId = fixture.screens.find((s) => s.id === sid).items[0].id;
+    const { commentId } = (await call(url, 'add_node_comment', { nodeId, body: 'hi' })).structuredContent;
+    const rs = await call(url, 'resolve_node_comment', { commentId, resolved: true });
+    assert.ok(rs.structuredContent.resolvedAt);
+    const list = (await call(url, 'list_node_comments', { nodeId })).structuredContent.comments;
+    assert.ok(list[0].resolvedAt);
+  });
+});
+
+test('approve_screen refuses an incomplete screen without acknowledgeIncomplete', async () => {
+  const sid = orderScreen();
+  const fixture = applyFixturePatch(loadFixture(), [{ path: '/localMode', value: true }, ROLES(['viewer', 'editor', 'maintainer', 'reviewer']), { path: '/screens/' + loadFixture().screens.findIndex((x) => x.id === sid) + '/items/0/spec/logic', value: '' }]);
+  await withServer({ fixture }, async ({ url }) => {
+    const re = await call(url, 'reopen_screen', { screenDbId: sid, expectedFingerprint: await fpOf(url, sid), note: 'fix' });
+    const fpn = re.structuredContent.newFingerprint;
+    const no = await call(url, 'approve_screen', { screenDbId: sid, expectedFingerprint: fpn });
+    assert.equal(no.isError, true);
+    assert.match(no.content[0].text, /acknowledgeIncomplete: true/);
+    const yes = await call(url, 'approve_screen', { screenDbId: sid, expectedFingerprint: fpn, acknowledgeIncomplete: true });
+    assert.equal(yes.structuredContent.status, 'approved');
+  });
+});
+
+test('resolve_node_comment on a foreign comment needs reviewer', async () => {
+  const base = loadFixture();
+  const nodeId = base.screens[0].items[0].id;
+  const seeded = { ...base, comments: [{ id: 'cmt_foreign', nodeId, body: 'x', authorId: 'someone', authorName: 'Other', createdAt: 'now', resolvedAt: null }] };
+  await withServer({ fixture: seeded }, async ({ url }) => {
+    const r = await call(url, 'resolve_node_comment', { commentId: 'cmt_foreign', resolved: true });
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /author, a reviewer/);
+  });
+  await withServer({ fixture: applyFixturePatch(seeded, [ROLES(['viewer', 'editor', 'reviewer'])]) }, async ({ url }) => {
+    assert.ok((await call(url, 'resolve_node_comment', { commentId: 'cmt_foreign', resolved: true })).structuredContent.resolvedAt);
+  });
+});
+
+test('reopen_screen with maintainer but no editor is refused', async () => {
+  const sid = orderScreen();
+  const fixture = applyFixturePatch(loadFixture(), [ROLES(['viewer', 'maintainer'])]);
+  await withServer({ fixture }, async ({ url }) => {
+    const r = await call(url, 'reopen_screen', { screenDbId: sid, expectedFingerprint: await fpOf(url, sid), note: 'fix' });
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /editor role/);
+  });
+});
+
+test('list_projects returns myRoles and localMode', async () => {
+  await withServer({}, async ({ url }) => {
+    const r = (await call(url, 'list_projects', {})).structuredContent;
+    assert.equal(r.localMode, false);
+    assert.deepEqual(r.projects[0].myRoles, ['viewer', 'editor']);
   });
 });
 

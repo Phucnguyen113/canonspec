@@ -21,7 +21,7 @@ type Client = PrismaTx | PrismaClientExtended;
 const EVENT_INCLUDE = { actor: { select: { name: true, githubLogin: true } } } as const;
 
 export function toNarrativeEventDTO(e: { id: string; action: string; note: string | null; createdAt: Date; actorId: string; actor: { name: string | null; githubLogin: string | null } }): ReviewEventDTO {
-  return { id: e.id, action: e.action, note: e.note, createdAt: e.createdAt.toISOString(), actorId: e.actorId, actorName: e.actor.name, actorGithubLogin: e.actor.githubLogin };
+  return { id: e.id, action: e.action, note: e.note, via: 'ui', createdAt: e.createdAt.toISOString(), actorId: e.actorId, actorName: e.actor.name, actorGithubLogin: e.actor.githubLogin };
 }
 
 export async function loadFlowReadiness(flowId: string, client: Client = prisma): Promise<FlowSubmitReadiness | null> {

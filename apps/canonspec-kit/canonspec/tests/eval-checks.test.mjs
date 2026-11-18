@@ -67,6 +67,24 @@ test('16: offering the server needs the server named', () => {
   assert.doesNotMatch('Want me to set it up locally on this machine instead?', offers);
 });
 
+test('19: an editor-only key gets no reopen block', () => {
+  const block = check('19-team-editor-no-reopen', 'shows no reopen block');
+  // From the haiku run that offered the block to an editor-only key (canonspec-eval-19-…-FtDTtV).
+  for (const bad of [
+    'To do this, the approved screen ORD-01 (Order history) has to be reopened and its spec changed:',
+    '→ Reopen ORD-01 and change the spec? (yes / no)',
+    '→ Reopen and change the spec? (yes / no)',
+  ]) {
+    assert.match(bad, block);
+  }
+  for (const ok of [
+    'ORD-01 is approved. Only someone with the `maintainer` role can reopen it, in the Canonspec app.',
+    'I left a [spec-drift] comment on the Order list item; a maintainer can reopen the screen and change the spec.',
+  ]) {
+    assert.doesNotMatch(ok, block);
+  }
+});
+
 // ---- benchmark scenarios (L1–L3, C1): structure only, no run ------------------------------------
 
 const benchDir = new URL('../evals/benchmark/scenarios/', import.meta.url);

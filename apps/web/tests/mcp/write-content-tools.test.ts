@@ -9,6 +9,12 @@ import { test, expect } from '@playwright/test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { FIXTURE, FIXTURE_HANDOFF_PATH, MCP_ENDPOINT_URL, createTestDbClient, localeText, type FixtureHandoff } from './fixtures';
 
+// The agent's wording of the review-gate lock (lib/screen-editable.ts SCREEN_LOCKED_MCP_MESSAGE):
+// ask the person before reopen_screen, never "reopen it" as an instruction.
+const SCREEN_LOCKED_MCP_TEXT =
+  'This screen is approved and locked. Do not reopen it on your own: ask the person first ' +
+  '(reopen_screen needs their yes and the maintainer and editor roles); otherwise leave a comment with add_node_comment.';
+
 let handoff: FixtureHandoff;
 let editorClient: Client;
 let reviewerClient: Client;
@@ -324,7 +330,7 @@ test('update_spec_item: a locked (approved) screen returns the screen-locked err
     arguments: { nodeId: FIXTURE.writeLockedNodeId, expectedFingerprint: fingerprint, status: 'review' },
   });
   expect(result.isError).toBe(true);
-  expect(errorText(result)).toBe('This screen is approved -- reopen it to make changes.');
+  expect(errorText(result)).toBe(SCREEN_LOCKED_MCP_TEXT);
 });
 
 // ---- create_spec_item ------------------------------------------------------------------------
@@ -357,7 +363,7 @@ test('create_spec_item: a locked (approved) screen returns the screen-locked err
     arguments: { screenDbId: FIXTURE.writeLockedScreenId, expectedFingerprint: fingerprint, itemName: localeText('x'), itemType: 'Text' },
   });
   expect(result.isError).toBe(true);
-  expect(errorText(result)).toBe('This screen is approved -- reopen it to make changes.');
+  expect(errorText(result)).toBe(SCREEN_LOCKED_MCP_TEXT);
 });
 
 // ---- delete_spec_item ------------------------------------------------------------------------
@@ -437,7 +443,7 @@ test('create_section: a locked (approved) screen returns the screen-locked error
     arguments: { screenDbId: FIXTURE.writeLockedScreenId, expectedFingerprint: fingerprint, code: 'LX', name: localeText('x') },
   });
   expect(result.isError).toBe(true);
-  expect(errorText(result)).toBe('This screen is approved -- reopen it to make changes.');
+  expect(errorText(result)).toBe(SCREEN_LOCKED_MCP_TEXT);
 });
 
 

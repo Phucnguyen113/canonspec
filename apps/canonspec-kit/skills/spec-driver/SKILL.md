@@ -37,6 +37,8 @@ In local mode, the fix to suggest is `canonspec status` and `canonspec logs` (fu
 
 Exception: content the developer already confirmed is waiting to be written (they approved a read-back, in this session or an earlier one) → do not just skip it. Say the server is not reachable and what is waiting, then follow "Failures mid-session" steps 3 and 4.
 
+Once connected, call `listProjects` once and keep two things for the session: `localMode` (true on a local install) and each project's `myRoles` (this key's roles on that project: `viewer`, `editor`, `reviewer`, `maintainer`). A server that returns neither → treat `localMode` as false and `myRoles` as empty.
+
 ## Failures mid-session
 
 The connection check passed but a later call fails (internal error, timeout, transport failure):
@@ -54,7 +56,7 @@ Read the server's tool list once. A missing tool disables only the operation tha
 
 | Operation | MCP tools | Notes |
 |---|---|---|
-| `listProjects` | `list_projects` | Projects the key's user can access, with each project's `id` and languages. |
+| `listProjects` | `list_projects` | Projects the key's user can access, with each project's `id`, languages and `myRoles`; plus `localMode` for the whole server. |
 | `listScreens` | `list_screens`, `search_spec` | Call `list_screens` for every id in `projects`. Use `search_spec` to find a screen or rule by text. |
 | `readScreenSpec` | `get_screen_spec`, `get_design_image_annotated`, `list_acceptance_criteria` | Read live every time. Keep `contentFingerprint` for writes. |
 | `readOverview` | `get_project_overview` | What the product is for, its actors and its flows. Read before writing a project's spec. |
@@ -63,10 +65,13 @@ Read the server's tool list once. A missing tool disables only the operation tha
 | `writeAC` | `create_acceptance_criteria`, `update_acceptance_criterion` | Acceptance criteria for a screen's rules. They land suggested; a person confirms them. |
 | `readFlows` | `get_flow`, `list_flows` | The flows a screen belongs to: `flows[].flowId` on `get_screen_spec`, then `get_flow({ flowId })` for the steps around it. `list_flows({ projectId })` lists a project's flows. |
 | `readSharedSpec` | `list_shared_specs`, `get_shared_spec` | `get_shared_spec({ sharedSpecId })` for an item's `sharedSpecId`; `list_shared_specs({ projectId })` lists a project's shared specs. Read-only here; shared specs are never edited (write rules). |
-| `screenState` | `get_screen_spec` (`screen.status`) | `draft` = writable. `review` or `approved` = comment-only. |
+| `screenState` | `get_screen_spec` (`screen.status`) | `draft` = writable. `review` or `approved` = comment-only, except an `approved` screen spec-drift-guard reopens, which needs both `maintainer` and `editor` in `myRoles`. |
 | `writeSpecItem` | `create_section`, `create_spec_item`, `update_spec_item`, `create_screen` | Rules below. Chain `expectedFingerprint` → `newFingerprint`. |
 | `noteDrift` | `add_node_comment` | Body starts with `[spec-drift]`. Comments attach to an item, not a screen: pick the item the drift is about. No such item (e.g. a new rule on a locked screen) → comment on the closest related item and state the new behavior in the comment. The screen has no item at all → no comment is possible: tell the developer what drifted and record it as a risk in the plan or handoff. |
 | `listDriftNotes` | `list_node_comments` | Keep comments that are unresolved (`resolvedAt` null) and whose body starts with `[spec-drift]`. |
+| `reopenScreen` | `reopen_screen` | `approved` → `draft`. Only after the developer answered yes to spec-drift-guard's reopen block. Needs both `maintainer` and `editor` in the project's `myRoles`. Pass `note` = the block's reason; chain `newFingerprint`. |
+| `approveScreen` | `approve_screen` | Local only (`localMode` true). Submits and approves in one call. Needs `reviewer` and `editor` (a local install's user holds every role). Pass `expectedFingerprint` = the last `newFingerprint` from the reopen flow's writes. Only after `reopenScreen` on this screen in the same task and the developer's yes to spec-drift-guard's re-approval question. `acknowledgeIncomplete: true` only when that question's `Still open:` line listed something. |
+| `resolveDriftNote` | `resolve_node_comment` | `resolved: true` with the `commentId` that `noteDrift` returned. Only for the `[spec-drift]` comments written on changed or added items in the same reopen, after `approveScreen` succeeded; never a comment on a shared-spec item. Every other drift note is resolved by a reviewer. |
 | `createDesign` | `create_design_from_html` | Only after the developer approves the HTML, only on a `draft` screen. |
 | `readDesignHtml` | `get_design_html` | The HTML an `html` design was made from, its `sourceHash`, and the other designs made from the same file. Other designs are refused. |
 | `previewDesign` | `preview_design_html` | Renders as `createDesign` (`mode: "create"`) or `replaceDesign` (`mode: "replace"`) would, returns images and the planned anchors, and writes nothing. |
@@ -81,6 +86,7 @@ Read the server's tool list once. A missing tool disables only the operation tha
 
 - Only `writeSpecItem` on a `draft` screen. On `review`/`approved`, use `noteDrift` instead.
 - Never call `submit_screen_for_review` or `submit_flow_for_review`; submitting for review is the person's decision.
+- The one exception: `approveScreen` on a local install, exactly as its row above says. Never call `approveScreen` in any other case.
 - An item linked to a shared spec (it has `sharedSpecId`) is never edited — editing would spread to every screen using that rule. Use `noteDrift` on it.
 - New items are created unanchored. Put each into an existing section that fits; create a section only when none fits. A rule with no place on the design is business logic (`specScope: "screen"`). No screen yet → `create_screen`.
 - Fill every language the project is configured for, as the write tools require (check the tool schema / project). Never rewrite or re-translate text that already exists, except the same-meaning wording fix in canonspec-kit:spec-design §7.

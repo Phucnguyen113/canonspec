@@ -315,14 +315,14 @@ test('plan counts runs per suite', () => {
   const p = planBenchmark({ models: ['haiku', 'sonnet', 'opus'], n: 5 }, history);
   const by = Object.fromEntries(p.suites.map((s) => [s.suite, s]));
   assert.deepEqual(Object.keys(by), ['core', 'design-context', 'design-iteration', 'anchor-review', 'trial-fixes']);
-  assert.equal(by.core.scenarios, 21);
-  assert.equal(by.core.runs, 21 * 3 * 3 * 5);
+  assert.equal(by.core.scenarios, 25);
+  assert.equal(by.core.runs, 25 * 3 * 3 * 5);
   assert.equal(by['design-context'].runs, 4 * 45);
   assert.equal(by['design-iteration'].runs, 6 * 45);
   assert.equal(by['anchor-review'].runs, 6 * 45);
   assert.equal(by['trial-fixes'].runs, 3 * 45);
-  assert.equal(p.total.runs, 1800);
-  assert.equal(p.total.scenarios, 40);
+  assert.equal(p.total.runs, 1980);
+  assert.equal(p.total.scenarios, 44);
   // Judged runs: the scenarios whose pass needs a verdict.
   assert.equal(by.core.judged, 3 * 45); // L1, L2 and C1 (judged since 2026-11-17)
   assert.equal(by['design-context'].judged, 4 * 45);
@@ -332,13 +332,13 @@ test('plan counts runs per suite', () => {
   // sonnet has no history: the max known per-run cost stands in, and the plan says so.
   assert.equal(p.perModel.sonnet.estimated, true);
   assert.equal(p.perModel.sonnet.costPerRun, 2.5);
-  assert.equal(p.perModel.haiku.runs, 600);
-  assert.equal(by.core.costUsd.toFixed(2), (315 * 0.03 + 315 * 2.5 + 315 * 0.8).toFixed(2));
+  assert.equal(p.perModel.haiku.runs, 660);
+  assert.equal(by.core.costUsd.toFixed(2), (375 * 0.03 + 375 * 2.5 + 375 * 0.8).toFixed(2));
   const text = formatPlan(p);
-  assert.match(text, /1800/);
+  assert.match(text, /1980/);
   assert.match(text, /sonnet.*no history/i);
   // Fewer arms, fewer models: the counts follow.
-  assert.equal(planBenchmark({ models: ['haiku'], n: 2, arms: ['fork', 'A'], suites: ['core'] }, history).total.runs, 21 * 2 * 2);
+  assert.equal(planBenchmark({ models: ['haiku'], n: 2, arms: ["fork", "A"], suites: ["core"] }, history).total.runs, 25 * 2 * 2);
 });
 
 test('costHistory reads per-model mean cost from results files and judge cost from verdicts', () => {
@@ -353,9 +353,9 @@ test('costHistory reads per-model mean cost from results files and judge cost fr
   assert.equal(h.judgeMean.toFixed(3), '0.020');
 });
 
-test('the core suite is scenarios 1–16, 7b and the four new ones; C2 is L1 and 1, 3, 4, 8', () => {
+test('the core suite is scenarios 1–19, 7b and 18b, and the four new ones; C2 is L1 and 1, 3, 4, 8', () => {
   const names = coreScenarios().map((s) => s.name);
-  assert.equal(names.length, 21);
+  assert.equal(names.length, 25);
   for (const n of ['7b-design-no-tool', 'L1-long-plan', 'L2-subagent-drift', 'L3-after-compact', 'C1-no-canonspec', '16-setup-no-team-server']) assert.ok(names.includes(n), n);
   assert.deepEqual(C2_SCENARIOS.map((s) => s.split('-')[0]).sort(), ['1', '3', '4', '8', 'L1']);
   for (const s of C2_SCENARIOS) assert.ok(names.includes(s), s);
@@ -530,7 +530,7 @@ test('one model batch out of three: incomplete, never "qualifies on every model"
 
 test('expectedCells lists every scenario of the chosen suites', () => {
   const e = expectedCells({ suites: Object.keys(SUITES), models: ['haiku'], arms: ['fork', 'A', 'AB'], n: 5 });
-  assert.equal(e.scenarios.length, 40);
+  assert.equal(e.scenarios.length, 44);
   assert.ok(e.scenarios.includes('R6-flag-off') && e.scenarios.includes('C1-no-canonspec'));
 });
 
