@@ -52,6 +52,7 @@ describe('createDesignFromHtmlTool (real renderer)', () => {
     // Where a person reviews it: the screen's board on this design (2026-11-18-open-review-page).
     const url = (out.designs[0] as { url?: string }).url;
     expect(url).toBe(`${APP}/vi/projects/${project.id}/screens/${screen.id}/curate?design=${out.designs[0].id}`);
+    expect((out as { screenUrl?: string }).screenUrl).toBe(`${APP}/vi/projects/${project.id}/screens/${screen.id}/curate`);
   });
 
   it('a push without NEXTAUTH_URL still succeeds, only without a link', async () => {
@@ -65,6 +66,7 @@ describe('createDesignFromHtmlTool (real renderer)', () => {
       const out = res.structuredContent as { designs: { id: string; url?: string }[] };
       expect(out.designs).toHaveLength(1);
       expect(out.designs[0].url).toBeUndefined();
+      expect((out as { screenUrl?: string }).screenUrl).toBeUndefined();
     } finally {
       process.env.NEXTAUTH_URL = APP;
     }
@@ -128,6 +130,8 @@ describe('replace_design_html and preview_design_html (real renderer)', () => {
     const prefix = `${APP}/vi/projects/${screen.projectId}/screens/${screen.id}`;
     expect(home.url).toBe(`${prefix}/designs/${home.id}/compare`);
     expect(second.url).toBe(`${prefix}/curate?design=${second.id}`);
+    // The board too: anchors left for a person are confirmed there, not on the compare page.
+    expect((res.structuredContent as { screenUrl?: string }).screenUrl).toBe(`${prefix}/curate`);
   });
 
   it('replace with nothing matching lists the screen html designs', async () => {

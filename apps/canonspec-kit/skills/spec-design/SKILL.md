@@ -100,7 +100,7 @@ Run this once per screen, after step 6, on the `suggested` anchors this push pro
    - you have no subagent tool that can start a reviewer in a fresh context (in Claude Code: the Task/Agent tool with a new agent, not `fork`), or the subagent cannot reach the Canonspec tools;
    - `screenState` is not `draft`.
 
-   The developer confirms them on the board: step 8 opens it for them.
+   A person confirms them on the screen's board: step 8 opens it.
 1. **Dispatch a reviewer**: one new subagent that starts with no conversation history: not a fork, not a resumed or continued agent, not a teammate already in the session. Its brief holds only:
    - the screen (code and id), the designs to review (label and `designDbId`), and the names of the items in scope when that is not every boxed item;
    - how to read them, read-only: `readScreenSpec` (`get_screen_spec`) for the items, and `get_design_image_annotated({ designDbId })` for the image, where each anchored item is boxed and labelled `#badge`;
@@ -122,13 +122,13 @@ Run this once per screen, after step 6, on the `suggested` anchors this push pro
 
 ## 8. Hand off
 
-First open the page to review (spec-driver's "Opening a Canonspec page for the developer"): the design's `url`, which is the compare page (old version against the new one) after a replace and the screen's board after a create. Then tell the developer:
+First open one page to review (spec-driver's "Opening a Canonspec page for the developer"). Anchors left `suggested` for a person to confirm, or several designs pushed → the push result's `screenUrl` (the screen's board), and give each design's `url` in your message. Otherwise → the design's `url`: the compare page (old version against the new one) after a replace, the board on the design after a create. Then tell the developer:
 
 - which designs were created or replaced on which screen (labels, with the link you opened),
 - how many items were anchored, and which stayed unanchored and why,
 - after a replace: how many anchors were kept, each demoted item by name with its old text → new text (from `reconcile`), each upgraded item that is now `suggested` by name, with its old text → new text when `reconcile` gives one, and each stale item by name. Never leave these out because the server or the review handled the rest,
 - how many anchors you confirmed after review, with a short summary of the review note; they show as "Agent-confirmed" on the curate page, where a person can mark them "Checked",
-- which anchors stayed `suggested` and why (gate, reviewer finding, round limit, refusal), and that a person confirms them on the screen's board (the page you opened, or its `screenUrl`),
+- which anchors stayed `suggested` and why (gate, reviewer finding, round limit, refusal), and that a person confirms them on the screen's board (the page you opened),
 - the questions the review left for them,
 - the path of the HTML file, suggesting they commit it.
 

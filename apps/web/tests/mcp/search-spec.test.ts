@@ -209,7 +209,7 @@ test('get_screen_spec carries the screen board as screenUrl, in json and markdow
   expect((json.structuredContent as { screenUrl?: string }).screenUrl).toBe(expected);
 
   const markdown = await client.callTool({ name: 'get_screen_spec', arguments: { screenDbId: S.approvedScreenId } });
-  expect(textOf(markdown)).toContain(`Link: ${expected}\n`);
+  expect(textOf(markdown)).toContain(`- Screen link: ${expected}\n`);
 });
 
 test('get_screen_spec shows a seeded rule by its BR code, never BR-?', async () => {

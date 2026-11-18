@@ -481,7 +481,7 @@ export function renderAgentSpecMarkdown(
   lines.push('');
   lines.push(`- Project: ${canon.project.name} (\`${canon.project.id}\`)`);
   lines.push(`- Screen ID: \`${canon.screen.id}\``);
-  if (options.screenUrl) lines.push(`- Link: ${options.screenUrl}`);
+  if (options.screenUrl) lines.push(`- Screen link: ${options.screenUrl}`);
   lines.push(
     canon.screen.status === 'approved'
       ? `- Status: approved — read-only, reopen required before any write`

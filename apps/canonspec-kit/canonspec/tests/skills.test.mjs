@@ -649,3 +649,16 @@ test('review pages: spec-driver says how to open one, spec-design and spec-autho
   assert.match(design, /compare/);
   assert.ok(read('skills/spec-authoring/SKILL.md').includes('Opening a Canonspec page for the developer'));
 });
+
+// Final review of 2026-11-18-open-review-page: one rule for which page, a link the agent always
+// holds, the markdown label, and the Windows Node form for local mode.
+test('review pages: anchors left for a person open the board; every source of the link is named', () => {
+  const driver = read('skills/spec-driver/SKILL.md');
+  assert.ok(driver.includes('`Screen link:`'), 'spec-driver names the markdown label of screenUrl');
+  assert.match(driver, /canonspec-setup's `windows\.md`/);
+  const design = read('skills/spec-design/SKILL.md');
+  assert.match(design, /anchors? (are )?left `suggested` for a person[^\n]*`screenUrl`/i);
+  assert.ok(!design.includes('step 8 opens it for them'), 'step 7 no longer promises the board unconditionally');
+  const authoring = read('skills/spec-authoring/SKILL.md');
+  assert.match(authoring, /Items \(step 1\) or AC \(step 3\) were written/);
+});

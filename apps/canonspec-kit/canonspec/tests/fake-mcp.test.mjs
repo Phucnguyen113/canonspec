@@ -202,6 +202,7 @@ test('replace keeps a confirmed anchor whose element is unchanged and demotes a 
     const out = r.structuredContent;
     assert.deepEqual(out.designs.map((d) => [d.id, d.label, d.action]), [['des_sign01', 'Sign in main', 'replaced']]);
     assert.match(out.designs[0].url, /\/en\/projects\/[^/]+\/screens\/scr_sign01\/designs\/des_sign01\/compare$/);
+    assert.match(out.screenUrl, /\/screens\/scr_sign01\/curate$/);
     assert.deepEqual(out.untouched, []);
     const [rec] = out.reconcile;
     assert.equal(rec.designId, 'des_sign01');
@@ -521,6 +522,6 @@ test('get_screen_spec carries screenUrl, the screen board, in json and markdown'
     const json = (await call(url, 'get_screen_spec', { screenDbId: 'scr_sign01', format: 'json' })).structuredContent;
     assert.match(json.screenUrl, /\/en\/projects\/[^/]+\/screens\/scr_sign01\/curate$/);
     const md = await call(url, 'get_screen_spec', { screenDbId: 'scr_sign01' }, 2);
-    assert.ok(md.content[0].text.includes(`Link: ${json.screenUrl}`));
+    assert.ok(md.content[0].text.includes(`Screen link: ${json.screenUrl}`));
   });
 });
