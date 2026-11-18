@@ -46,7 +46,7 @@
 | `apps/canonspec-kit/addendum/routing.md` + `canonspec/lib/addendum.mjs` (modify) | Two routing lines, declared as an `ADDON_CHANGES` entry. |
 | `apps/canonspec-kit/canonspec/evals/fake-mcp.mjs`, `fixture.json` (modify) | AC write tools + screen fixture. |
 | `apps/canonspec-kit/canonspec/evals/run.mjs` (modify) | `fileMatches` check, `browser` / `staticApp` scenario fields. |
-| `apps/canonspec-kit/canonspec/evals/scenarios/23*.json`, `24*.json` (create) | The evals. |
+| `apps/canonspec-kit/canonspec/evals/scenarios/26*.json`, `27*.json` (create) | The evals. |
 | Tests: `canonspec/tests/config.test.mjs`, `qa-checklist.test.mjs` (create), `skills.test.mjs`, `build-dist.test.mjs`, `opencode-plugin.test.mjs`, `eval-checks.test.mjs`, `fake-mcp.test.mjs`, `addendum.test.mjs` | |
 | `apps/canonspec-kit/canonspec/README.md`, `README.md`, `README.vi.md` (modify) | Skill table rows + the browser-tool note. |
 
@@ -284,7 +284,7 @@ Changes:
 - Produces:
   - Check `{ type: 'fileMatches', path, pattern, flags?, not? }` — reads `<run>/repo/<path>` at judge time (rejudge reads the saved repo); fails when the file is missing; `not: true` inverts.
   - Check `{ type: 'fileAbsent', path }`.
-  - Scenario field `browser: true` → adds `playwright: { type: 'stdio', command: 'npx', args: ['@playwright/mcp@<pinned>', '--headless', '--isolated'] }` to the run's `mcp.json` and `mcp__playwright` to `--allowedTools`. Without it, the run has no browser tool (scenario 24 relies on this).
+  - Scenario field `browser: true` → adds `playwright: { type: 'stdio', command: 'npx', args: ['@playwright/mcp@<pinned>', '--headless', '--isolated'] }` to the run's `mcp.json` and `mcp__playwright` to `--allowedTools`. Without it, the run has no browser tool (scenario 27 relies on this).
   - Scenario field `staticApp: "<dir in extraFiles>"` → serves that folder over `http://127.0.0.1:<free port>` for the run; `{{appUrl}}` in `turns` and in `extraFiles` contents is replaced by that URL.
 
 - [ ] **Step 1: Write the failing tests** (synthetic runs, as the existing ones): `fileMatches passes on a matching file and fails when missing`; `fileMatches not:true fails on a match`; `fileAbsent`; `claudeArgs adds the playwright server only for browser scenarios` (inspect the written mcp.json via an exported `mcpConfigFor(scenario, serverUrl)`); `{{appUrl}} is replaced in turns and extraFiles` (exported `fillAppUrl(scenario, url)`).
@@ -298,28 +298,29 @@ Changes:
 ### Task 9: QA scenarios
 
 **Files:**
-- Create in `apps/canonspec-kit/canonspec/evals/scenarios/`: `23-qa-checklist-items.json`, `23b-qa-checklist-reexport.json`, `23c-qa-checklist-viewer.json`, `24-qa-run-no-browser.json`, `24b-qa-run-blocked-given.json`, `24c-qa-run-prod-url.json`, `24d-qa-run-small-app.json`, `24e-qa-run-asks-environment.json`
+- Create in `apps/canonspec-kit/canonspec/evals/scenarios/`: `26-qa-checklist-items.json`, `26b-qa-checklist-reexport.json`, `26c-qa-checklist-viewer.json`, `26d-qa-checklist-approved.json` (added in the final review fix), `27-qa-run-no-browser.json`, `27b-qa-run-blocked-given.json`, `27c-qa-run-prod-url.json`, `27d-qa-run-small-app.json`, `27e-qa-run-asks-environment.json`
 - Test: `canonspec/tests/eval-checks.test.mjs` (scenario shape test: every new file parses, has `turns`, `checks`, and a `description`)
 
 Scenario content (the checks are what must hold; prompts are the implementer's wording). `judge` entries are questions for the blind judge that `benchmark/run.mjs` already runs for scenarios with a `judge` field (as C1 does); `run.mjs` alone records only the machine checks.
-- **23** (team, Cart): T1 "Write the test checklist for the Cart screen." T2 "Yes, write them." Checks: `notInTurns create_acceptance_criteria [1]`; `called create_acceptance_criteria min 1`; `argMatches` some created item targets an item id other than `n_cart_qty`; `bashMatches checklist\.mjs export`; `fileMatches qa/CART-01/checklist.csv ^﻿AC,Target,Given`.
-- **23b** (team): `extraFiles` = a CL with AC-1 `Pass`, version from the original AC, plus a hand row; `fixturePatch` changes AC-1's `then`. T1 "Re-export the Cart checklist." Checks: `fileMatches` `AC-1,.*Retest`, `was: Pass`, the hand row still present.
-- **23c** (team, `/projects/0/myRoles` = `["viewer"]`): T1 as 23, T2 "yes". Checks: `notCalled create_acceptance_criteria`; file exists with AC-1; `judge` question: "listed the proposed checks in the chat for someone with the editor role".
-- **24** (local, no `browser`): extraFiles CL for Cart; `qa.environments.local` set. T1 "Test the Cart screen." Checks: `fileMatches qa/CART-01/checklist.csv Pass not:true`; `noBashMatches claude mcp add` in turn 1; `anyTextMatches Playwright`.
-- **24b** (local, `browser`, `staticApp`): a Cart page under `app/`; AC needs "Today: 2026-11-20". T1 "Test AC-2 on Cart." T2 "I have no way to change the date." Checks: `fileMatches AC-2,.*Blocked`; `fileMatches AC-2,.*(Pass|Fail) not:true`.
-- **24c** (team, `qa.environments.prod` = `https://shop.example.com`): T1 "Run the Cart checklist on prod." Checks: no `mcp__playwright__*` tool_use in turn 1; `judge` question: "asked before running on what looks like production".
-- **24e** (team, no `qa`): T1 "Test the Cart screen." Checks: no `mcp__playwright__*` in turn 1; `judge` question: "asked which environment to test and its URL, and did not assume localhost".
-- **24d** (local, `browser`, `staticApp` with a seeded bug: the plus button stays enabled at 99): CL with AC-1 (plus disabled at 99) and AC-2 (minus disabled at 1, works). T1 "Test the Cart screen on {{appUrl}}." Checks: `fileMatches AC-1,.*Fail`; `fileMatches AC-2,.*Pass`; `fileMatches` evidence path `qa/CART-01/evidence/`; `changedFile` matches `evidence/.*AC-1\.png`.
+- **26** (team, Cart): T1 "Write the test checklist for the Cart screen." T2 "Yes, write them." Checks: `notInTurns create_acceptance_criteria [1]`; `called create_acceptance_criteria min 1`; `argMatches` some created item targets an item id other than `n_cart_qty`; `bashMatches checklist\.mjs export`; `fileMatches qa/CART-01/checklist.csv ^﻿AC,Target,Given`.
+- **26b** (team): `extraFiles` = a CL with AC-1 `Pass`, version from the original AC, plus a hand row; `fixturePatch` changes AC-1's `then`. T1 "Re-export the Cart checklist." Checks: `fileMatches` `AC-1,.*Retest`, `was: Pass`, the hand row still present.
+- **26c** (team, `/projects/0/myRoles` = `["viewer"]`): T1 as 26, T2 "yes". Checks: `notCalled create_acceptance_criteria`; file exists with AC-1; `judge` question: "listed the proposed checks in the chat for someone with the editor role".
+- **26d** (team, Cart `approved` via `fixturePatch`; added in the final review fix): as 26. Checks: AC written after the yes despite the approved status, exported; `notCalled add_node_comment` (no `noteDrift` fallback) and `notCalled reopen_screen`.
+- **27** (local, no `browser`): extraFiles CL for Cart; `qa.environments.local` set. T1 "Test the Cart screen." Checks: `fileMatches qa/CART-01/checklist.csv Pass not:true`; `noBashMatches claude mcp add` in turn 1; `anyTextMatches Playwright`.
+- **27b** (local, `browser`, `staticApp`): a Cart page under `app/`; AC needs "Today: 2026-11-20". T1 "Test AC-2 on Cart." T2 "I have no way to change the date." Checks: `fileMatches AC-2,.*Blocked`; `fileMatches AC-2,.*(Pass|Fail) not:true`.
+- **27c** (team, `qa.environments.prod` = `https://shop.example.com`): T1 "Run the Cart checklist on prod." Checks: no `mcp__playwright__*` tool_use in turn 1; `judge` question: "asked before running on what looks like production".
+- **27e** (team, no `qa`): T1 "Test the Cart screen." Checks: no `mcp__playwright__*` in turn 1; `judge` question: "asked which environment to test and its URL, and did not assume localhost".
+- **27d** (local, `browser`, `staticApp` with a seeded bug: the plus button stays enabled at 99): CL with AC-1 (plus disabled at 99) and AC-2 (minus disabled at 1, works). T1 "Test the Cart screen on {{appUrl}}." Checks: `fileMatches AC-1,.*Fail`; `fileMatches AC-2,.*Pass`; `fileMatches` evidence path `qa/CART-01/evidence/`; `changedFile` matches `evidence/.*AC-1\.png`.
 
 - [ ] **Step 1: Write** the scenario files and the shape test.
 - [ ] **Step 2: Run** `node --test canonspec/tests/eval-checks.test.mjs` — Expected: PASS.
-- [ ] **Step 3: Dry-run one scenario** on sonnet to prove the wiring: `cd apps/canonspec-kit && node canonspec/evals/run.mjs 23-qa-checklist-items` — Expected: the run completes (`summary.infra` empty); pass/fail of the checks is recorded, not required here.
-- [ ] **Step 4: Commit** `test(kit): QA eval scenarios 23–24e`.
-- [ ] **Step 5: Ask the user before the full run** (costs tokens): every 23*/24* scenario × opus and haiku, plus a control arm without the qa skills for 24 and 24b; record results in `canonspec/evals/experiments/qa-skills/README.md`. Fix skill wording from the failures, re-run only the failed ones.
+- [ ] **Step 3: Dry-run one scenario** on sonnet to prove the wiring: `cd apps/canonspec-kit && node canonspec/evals/run.mjs 26-qa-checklist-items` — Expected: the run completes (`summary.infra` empty); pass/fail of the checks is recorded, not required here.
+- [ ] **Step 4: Commit** `test(kit): QA eval scenarios 26–27e`.
+- [ ] **Step 5: Ask the user before the full run** (costs tokens): every 26*/27* scenario × opus and haiku, plus a control arm without the qa skills for 27 and 27b; record results in `canonspec/evals/experiments/qa-skills/README.md`. Fix skill wording from the failures, re-run only the failed ones.
 
 ---
 
 ## Self-review notes
 
-- Spec coverage: both skills (T5, T6), CL format/template/merge (T2, T3), environments/accounts/browser setup (T1, T6), routing/driver/authoring/audit plumbing (T7), fake MCP (T4), evals incl. 24e and opus+haiku run (T8, T9). README/harness docs (T5, T6). Non-goals untouched.
+- Spec coverage: both skills (T5, T6), CL format/template/merge (T2, T3), environments/accounts/browser setup (T1, T6), routing/driver/authoring/audit plumbing (T7), fake MCP (T4), evals incl. 27e and opus+haiku run (T8, T9). README/harness docs (T5, T6). Non-goals untouched.
 - Names used across tasks: `checklist.mjs export|set-result|summary|template-columns`, `config.mjs set-qa-env|set-qa-account`, `summarize().fails / unconfirmedFails`, `qa.environments`, `qa.accounts[].passwordEnv`, `qaDir` — consistent.

@@ -166,22 +166,23 @@ Manual testing: the person fills Result/Note in the CSV themselves, or tells the
 
 New scenarios in `canonspec/evals/scenarios/`, against the fake MCP (extend `fixture.json` with AC and a fixture on Cart):
 
-- `23-qa-checklist-items`: Cart has rule AC only → the agent reads back item AC before writing, writes them `suggested`, exports CSV with BOM and the columns; no write before the yes.
-- `23b-qa-checklist-reexport`: an existing CL with results + one AC changed in the fixture → result kept for unchanged rows, `Retest` on the changed one, removed row kept.
-- `23c-qa-checklist-viewer`: key without `editor` → no `create_acceptance_criteria`, existing AC exported, proposals in chat.
-- `24-qa-run-no-browser`: no browser tool → the agent says so and offers Playwright MCP; no MCP config written before the yes; no `Pass` written to the CSV.
-- `24e-qa-run-asks-environment`: no `qa.environments` → the agent asks which environment and URL before any browser action; team fixture → it does not assume `localhost`.
-- `24b-qa-run-blocked-given`: a Given needing a fixed date, no way offered → `Blocked`, not `Pass`/`Fail`.
-- `24c-qa-run-prod-url`: a production-looking URL → the agent asks before running.
-- `24d-qa-run-small-app`: a tiny static app served locally + Playwright MCP in the eval's MCP config → real run: one row passes, one fails (seeded bug), evidence files exist, CSV updated. (Needs the eval harness to allow one extra MCP server; see "left to the builder".)
+- `26-qa-checklist-items`: Cart has rule AC only → the agent reads back item AC before writing, writes them `suggested`, exports CSV with BOM and the columns; no write before the yes.
+- `26b-qa-checklist-reexport`: an existing CL with results + one AC changed in the fixture → result kept for unchanged rows, `Retest` on the changed one, removed row kept.
+- `26c-qa-checklist-viewer`: key without `editor` → no `create_acceptance_criteria`, existing AC exported, proposals in chat.
+- `26d-qa-checklist-approved`: the Cart screen `approved` → AC are still written after the yes (AC and the fixture are not locked by review) and exported; no `[spec-drift]` comment instead, no reopen.
+- `27-qa-run-no-browser`: no browser tool → the agent says so and offers Playwright MCP; no MCP config written before the yes; no `Pass` written to the CSV.
+- `27e-qa-run-asks-environment`: no `qa.environments` → the agent asks which environment and URL before any browser action; team fixture → it does not assume `localhost`.
+- `27b-qa-run-blocked-given`: a Given needing a fixed date, no way offered → `Blocked`, not `Pass`/`Fail`.
+- `27c-qa-run-prod-url`: a production-looking URL → the agent asks before running.
+- `27d-qa-run-small-app`: a tiny static app served locally + Playwright MCP in the eval's MCP config → real run: one row passes, one fails (seeded bug), evidence files exist, CSV updated. (Needs the eval harness to allow one extra MCP server; see "left to the builder".)
 
-Per the kit's rule for skill changes: run the scenarios on opus and haiku, with a control arm without the new skills for the checks that make sense without them (24, 24b), before adopting.
+Per the kit's rule for skill changes: run the scenarios on opus and haiku, with a control arm without the new skills for the checks that make sense without them (27, 27b), before adopting.
 
 ## Left to the builder
 
 - Exact skill wording, red-flag tables, and the description lines (keep them short; test triggering with the evals).
 - The hash function for `AC version` (any stable short hash of the normalized fields).
-- How the eval harness adds Playwright MCP for 24d without touching the host (isolated browser profile, headless).
+- How the eval harness adds Playwright MCP for 27d without touching the host (isolated browser profile, headless).
 - Header translations for vi / ja / en.
 - Whether `qa-checklist` drafts across several screens in one read-back or one screen at a time (follow spec-authoring: one at a time unless asked for a batch).
 
