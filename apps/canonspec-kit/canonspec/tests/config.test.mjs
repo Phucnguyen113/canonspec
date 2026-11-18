@@ -11,6 +11,7 @@ import {
   writeMcpConfigs,
   writeLocalRepoConfig,
   writeLocalMcpConfigs,
+  codexConfigFile,
   mcpCommand,
   claudeCommand,
   keyEnvLine,
@@ -423,7 +424,7 @@ test("codex and opencode get user-scope stdio entries", async () => {
   const dir = await tmp();
   const home = await tmp();
   const calls = [];
-  const r = writeLocalMcpConfigs({ cliPath: CLI, harnesses: ["codex", "opencode"], repoDir: dir, home, run: (...a) => calls.push(a) });
+  const r = writeLocalMcpConfigs({ cliPath: CLI, harnesses: ["codex", "opencode"], repoDir: dir, home, env: {}, run: (...a) => calls.push(a) });
   assert.equal(calls.length, 0);
   assert.equal(
     await read(home, ".codex/config.toml"),
@@ -435,6 +436,18 @@ test("codex and opencode get user-scope stdio entries", async () => {
   });
   assert.equal(r.written.length, 2);
   assert.deepEqual(r.skipped, []);
+});
+
+test("codex's user-scope entry goes to $CODEX_HOME/config.toml when CODEX_HOME is set, as Codex reads it", async () => {
+  const dir = await tmp();
+  const home = await tmp();
+  const codexHome = await tmp();
+  const r = writeLocalMcpConfigs({ cliPath: CLI, harnesses: ["codex"], repoDir: dir, home, env: { CODEX_HOME: codexHome }, run: () => assert.fail("ran") });
+  assert.deepEqual(r.written, [path.join(codexHome, "config.toml")]);
+  assert.match(await read(codexHome, "config.toml"), /^\[mcp_servers\.spec-tool\]\ncommand = /);
+  await assert.rejects(fs.access(path.join(home, ".codex", "config.toml")), "~/.codex untouched");
+  assert.equal(codexConfigFile({ home, env: {} }), path.join(home, ".codex", "config.toml"));
+  assert.equal(codexConfigFile({ home, env: { CODEX_HOME: "" } }), path.join(home, ".codex", "config.toml"));
 });
 
 test("local MCP config reports a skipped file and validates harnesses first", async () => {

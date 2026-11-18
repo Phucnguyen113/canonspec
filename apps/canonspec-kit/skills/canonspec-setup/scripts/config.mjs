@@ -298,6 +298,12 @@ export function keyEnvLine(keyEnv, platform = process.platform) {
   return `export ${keyEnv}=${paste}`;
 }
 
+// Where Codex keeps its user config: $CODEX_HOME when set (Codex itself reads config.toml there),
+// else ~/.codex.
+export function codexConfigFile({ home = os.homedir(), env = process.env } = {}) {
+  return env.CODEX_HOME ? path.join(env.CODEX_HOME, "config.toml") : path.join(home, ".codex", "config.toml");
+}
+
 // Local mode MCP: every harness runs the CLI over stdio. Claude's entry is local-scope (per repo, in
 // ~/.claude.json) through the claude CLI; codex and opencode have only user-scope files.
 export function writeLocalMcpConfigs({
@@ -336,7 +342,7 @@ export function writeLocalMcpConfigs({
         });
       }
     } else if (h === "codex") {
-      const file = path.join(home, ".codex", "config.toml");
+      const file = codexConfigFile({ home, env });
       // A cold start initialises Postgres and runs migrations: more than Codex's 10 s default.
       const block = `[mcp_servers.${SERVER_NAME}]\ncommand = ${JSON.stringify(mcp.command)}\nargs = [${mcp.args.map((x) => JSON.stringify(x)).join(", ")}]\nstartup_timeout_sec = 60\n`;
       const r = mergeToml(file, block);

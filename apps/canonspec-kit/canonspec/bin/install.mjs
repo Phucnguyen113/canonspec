@@ -425,8 +425,9 @@ export function removeCodexHook(file) {
 }
 
 // Copies the hook script and the rendered addendum parts from a built dist's hooks/ to
-// dir, then registers the hook. Throws when hooksDir has no parts (a source checkout).
-function installCodexHook({ file, dir }, hooksDir, platform, env) {
+// dir, then registers the hook. Throws when hooksDir has no parts (a source checkout). Exported for
+// the lifecycle benchmark's Codex trial, which installs the hook the way this installer does.
+export function installCodexHook({ file, dir }, hooksDir, platform, env) {
   const parts = existsSync(hooksDir) ? readdirSync(hooksDir).filter((f) => /^addendum-\d+\.md$/.test(f)) : [];
   if (parts.length === 0 || !existsSync(join(hooksDir, CODEX_HOOK_SCRIPT))) {
     throw new Error(`no rendered addendum parts in ${hooksDir}; the Codex hook installs from a built dist (canonspec/release/build-dist.mjs)`);
