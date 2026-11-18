@@ -270,6 +270,7 @@ test('each addendum section names the right canonspec-kit skill', () => {
     'verification-before-completion': ['canonspec-kit:spec-audit'],
     'requesting-code-review': ['canonspec-kit:spec-audit'],
     'finishing-a-development-branch': ['canonspec-kit:spec-audit'],
+    routing: ['canonspec-kit:qa-checklist', 'canonspec-kit:qa-run'],
   };
   for (const [skill, names] of Object.entries(expected)) {
     const text = read(`addendum/${skill}.md`);
@@ -864,4 +865,13 @@ test('team setup asks a maintainer about agent reopen after verify and hands ove
   assert.doesNotMatch(verify, /tell the developer setup is done/);
   assert.match(verify, /All ids present → step 9\./);
   assert.match(setup, /\| "They said yes, I'll turn it on for them" \| No tool turns it on/);
+});
+
+test('the existing skills point at the QA skills', () => {
+  const driver = read('skills/spec-driver/SKILL.md');
+  for (const t of ['`qaDir`', '`set_screen_fixture`', '`passwordEnv`', 'set-qa-env', 'set-qa-account']) assert.ok(driver.includes(t), `spec-driver is missing ${t}`);
+  assert.match(driver, /\| `writeAC` \|[^\n]*`set_screen_fixture`/);
+  assert.match(read('skills/spec-authoring/SKILL.md'), /canonspec-kit:qa-checklist/);
+  const audit = read('skills/spec-audit/SKILL.md');
+  assert.match(audit.slice(audit.indexOf('## 5. Report'), audit.indexOf('## 6.')), /canonspec-kit:qa-run/);
 });

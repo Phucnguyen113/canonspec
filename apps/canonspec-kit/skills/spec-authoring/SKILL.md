@@ -48,7 +48,7 @@ Recommend the order (usually the order the flows run) and go one screen at a tim
 
 1. **Items.** Draft the sections, items and business rules (`specScope: "screen"` for rules with no place on the design), with the states, messages and limits. Read them back in one message: what they told you, and what you decided (each with its reason). Write with `writeSpecItem` only after their yes. A batch of screens gets one read-back per screen, still before any write.
 2. **Design** (design path): spec-design for this screen. The first screen settles the visual system, which goes into the design doc once approved.
-3. **Acceptance criteria.** `writeAC` for the screen's business rules: the main path, the edges and the failures. They land as suggested; a person confirms them.
+3. **Acceptance criteria.** `writeAC` for the screen's business rules: the main path, the edges and the failures. They land as suggested; a person confirms them. For full test coverage of items too (what QA tests), canonspec-kit:qa-checklist.
 4. **Check.** `readScreenSpec` once, then report in a few lines: items, designs, AC, anything left open. Items (step 1) or AC (step 3) were written for this screen → open the screen's `screenUrl` with the report (spec-driver's "Opening a Canonspec page for the developer"), so the developer can confirm the suggested AC there. A design pushed in step 2 opened its own page then; this is a separate hand-off. Recommend the next screen.
 
 ### 6. Hand over to building

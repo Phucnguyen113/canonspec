@@ -63,6 +63,8 @@ Per screen: its state, the findings (spec says / code does / files / pairing con
 
 No findings → say so in one line and return to the calling skill.
 
+A screen that has a CL (`<qaDir>/<code>/checklist.csv`) → name canonspec-kit:qa-run as the next step, in one line, not a menu.
+
 ## 6. Findings go through spec-drift-guard
 
 Ask the developer whether to go through the findings now. Not now → list them as open in the handoff (plan, review request or branch summary) and return; nothing is blocked.
