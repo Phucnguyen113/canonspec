@@ -26,7 +26,9 @@ const team = {
   githubClientSecret: 'github-secret',
 };
 
-const base = () => ({ PATH: process.env.PATH, HOME: process.env.HOME });
+// What every child inherits from the launcher's environment (PATH and HOME; on Windows also the
+// system variables, see systemEnv).
+const base = () => systemEnv();
 
 // Pinned from runLauncher's inline env before it moved into appEnvironment: local mode must not
 // change.
@@ -41,9 +43,9 @@ test('local env is unchanged', () => {
     NEXTAUTH_SECRET: 'nextauth-secret',
     FIGMA_TOKEN_ENCRYPTION_KEY: 'figma-key',
     CANONSPEC_LOCAL: '1',
-    UPLOADS_DIR: '/data/home/uploads',
+    UPLOADS_DIR: paths.uploads,
     RENDERER_WS_URL: 'ws://127.0.0.1:40003',
-    RENDERER_STATUS_FILE: '/data/home/renderer-status',
+    RENDERER_STATUS_FILE: paths.rendererStatusFile,
     FIGMA_PLUGIN_DIST_DIR: join(distDir, 'figma-plugin'),
     FIGMA_PLUGIN_BUILD_ORIGIN: 'http://canonspec-origin.invalid',
     REALTIME_PORT: '40002',
@@ -68,9 +70,9 @@ test('team env', () => {
     NEXTAUTH_URL: 'https://spec.example.com',
     NEXTAUTH_SECRET: 'nextauth-secret',
     FIGMA_TOKEN_ENCRYPTION_KEY: 'figma-key',
-    UPLOADS_DIR: '/data/home/uploads',
+    UPLOADS_DIR: paths.uploads,
     RENDERER_WS_URL: 'ws://127.0.0.1:40003',
-    RENDERER_STATUS_FILE: '/data/home/renderer-status',
+    RENDERER_STATUS_FILE: paths.rendererStatusFile,
     FIGMA_PLUGIN_DIST_DIR: join(distDir, 'figma-plugin'),
     FIGMA_PLUGIN_BUILD_ORIGIN: 'http://canonspec-origin.invalid',
     REALTIME_PORT: '40002',

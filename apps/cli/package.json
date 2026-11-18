@@ -10,7 +10,7 @@
   "engines": { "node": ">=22.12" },
   "os": ["darwin", "linux", "win32"],
   "scripts": {
-    "test": "node --test --test-concurrency=1 \"tests/**/*.test.mjs\"",
+    "test": "node --test --test-concurrency=1 --test-timeout=180000 \"tests/**/*.test.mjs\"",
     "build": "node scripts/build-app.mjs",
     "smoke": "node scripts/smoke.mjs"
   },

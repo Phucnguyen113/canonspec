@@ -138,9 +138,11 @@ test('a renderer that exits on its own is marked failed and logged; one that is 
   writeFileSync(paths.rendererStatusFile, 'ready\n');
   const crashing = await startRenderer(paths, rendererDir, { port: await freePort() });
   process.kill(crashing.pid, 'SIGKILL');
-  assert.deepEqual(await crashing.exited, { code: null, signal: 'SIGKILL', expected: false });
+  // Windows has no signals: a process killed from outside exits with code 1.
+  const killed = process.platform === 'win32' ? { code: 1, signal: null } : { code: null, signal: 'SIGKILL' };
+  assert.deepEqual(await crashing.exited, { ...killed, expected: false });
   assert.equal(status(paths), 'failed');
-  assert.match(rendererLog(paths), /renderer exited unexpectedly \(SIGKILL\)/);
+  assert.match(rendererLog(paths), process.platform === 'win32' ? /renderer exited unexpectedly \(code 1\)/ : /renderer exited unexpectedly \(SIGKILL\)/);
 
   writeFileSync(paths.rendererStatusFile, 'ready\n');
   const stopped = await startRenderer(paths, rendererDir, { port: await freePort() });

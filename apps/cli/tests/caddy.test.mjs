@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { homePaths } from '../lib/paths.mjs';
 import { CADDY_SHA512, CADDY_VERSION, caddyAssetUrl, caddyfile, ensureCaddy, startCaddy } from '../lib/caddy.mjs';
+import { assertMode } from './helpers/mode.mjs';
 
 
 const tmpPaths = () => homePaths(mkdtempSync(join(tmpdir(), 'ss-caddy-')));
@@ -110,7 +111,7 @@ test('ensureCaddy downloads, checks and installs the binary 0755; a second call 
   assert.equal(binary, join(paths.bin, `caddy-${CADDY_VERSION}`, 'caddy'));
   assert.deepEqual(calls, [caddyAssetUrl('linux', 'x64')]);
   assert.equal(readFileSync(binary, 'utf8'), '#!/bin/sh\necho fake caddy\n');
-  assert.equal(statSync(binary).mode & 0o777, 0o755);
+  assertMode(binary, 0o755);
   // Only the caddy entry is extracted, and the download is gone.
   assert.deepEqual(readdirSync(join(paths.bin, `caddy-${CADDY_VERSION}`)), ['caddy']);
   assert.deepEqual(readdirSync(paths.bin), [`caddy-${CADDY_VERSION}`]);
@@ -179,7 +180,7 @@ test('startCaddy writes the Caddyfile 0600 and runs caddy with its own XDG dirs'
 
   const file = join(paths.caddy, 'Caddyfile');
   assert.equal(readFileSync(file, 'utf8'), caddyfile(config));
-  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assertMode(file, 0o600);
 
   assert.deepEqual(readFileSync(`${out}.argv`, 'utf8').split('\n').filter(Boolean), [
     'run', '--config', file, '--adapter', 'caddyfile',

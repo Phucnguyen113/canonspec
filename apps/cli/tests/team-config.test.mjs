@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { homePaths } from '../lib/paths.mjs';
 import { normalizeDomain, readTeamConfig, validateTeamConfig, writeTeamConfig } from '../lib/team-config.mjs';
+import { assertMode } from './helpers/mode.mjs';
 
 const tmpPaths = () => homePaths(mkdtempSync(join(tmpdir(), 'ss-team-')));
 
@@ -72,7 +73,7 @@ test('writeTeamConfig writes 0600 and round-trips', () => {
   const paths = tmpPaths();
   const config = { ...sample(), databaseUrl: 'postgresql://u:p@db:5432/x', rendererImage: 'ghcr.io/x/y:1' };
   assert.deepEqual(writeTeamConfig(paths, config), config);
-  assert.equal(statSync(paths.teamFile).mode & 0o777, 0o600);
+  assertMode(paths.teamFile, 0o600);
   assert.deepEqual(readTeamConfig(paths), config);
   assert.deepEqual(readdirSync(paths.home).filter((n) => n.endsWith('.tmp')), []);
 });
