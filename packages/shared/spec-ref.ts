@@ -68,3 +68,17 @@ export function rewriteRefLabels(markdown: string, relabel: (kind: SpecRefKind, 
     return formatSpecRefMarkdown(ref.kind, ref.id, relabel(ref.kind, ref.id, label.replace(/^@/, '')));
   });
 }
+
+/** Turns every ref token into a plain Markdown link for a rendered copy of the spec (the repo
+ * sync writes one file per screen, so a ref becomes a relative link between those files). When
+ * `toHref` returns null the target has no file to link to, and the token degrades to its bare
+ * label. Same regex scope as rewriteRefLabels; everything else stays byte-identical. */
+export function rewriteRefLinks(markdown: string, toHref: (kind: SpecRefKind, id: string, label: string) => string | null): string {
+  return markdown.replace(REF_LINK_RE, (whole, label: string, href: string) => {
+    const ref = parseSpecRefHref(href);
+    if (!ref) return whole;
+    const text = label.replace(/^@/, '');
+    const target = toHref(ref.kind, ref.id, text);
+    return target === null ? text : `[${text}](${target})`;
+  });
+}

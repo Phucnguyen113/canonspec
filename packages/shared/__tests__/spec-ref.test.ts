@@ -5,6 +5,7 @@ import {
   parseSpecRefHref,
   refKey,
   rewriteRefLabels,
+  rewriteRefLinks,
   sanitizeRefLabel,
   specRefHref,
 } from '../spec-ref';
@@ -65,5 +66,30 @@ describe('rewriteRefLabels', () => {
     const md = 'Xem [@CS-03 Múi giờ](spec:shared/s1) và [trang](https://x.test) và [@A](spec:node/n1).';
     const out = rewriteRefLabels(md, (kind, _id, label) => (kind === 'shared' ? 'rule' : label));
     expect(out).toBe('Xem [@rule](spec:shared/s1) và [trang](https://x.test) và [@A](spec:node/n1).');
+  });
+});
+
+describe('rewriteRefLinks', () => {
+  it('turns a ref into a plain link when toHref returns a path', () => {
+    const out = rewriteRefLinks('see [@Qty](spec:node/n1) now', () => 'CART-01.md#item-3');
+    expect(out).toBe('see [Qty](CART-01.md#item-3) now');
+  });
+
+  it('falls back to the bare label when toHref returns null', () => {
+    expect(rewriteRefLinks('see [@Qty](spec:node/n1) now', () => null)).toBe('see Qty now');
+  });
+
+  it('passes kind, id and the label without its @ to toHref', () => {
+    const seen: unknown[] = [];
+    rewriteRefLinks('[@Ad_CL_002 · #5](spec:section/s9)', (kind, id, label) => {
+      seen.push([kind, id, label]);
+      return 'x.md';
+    });
+    expect(seen).toEqual([['section', 's9', 'Ad_CL_002 · #5']]);
+  });
+
+  it('leaves text without refs and ordinary links byte-identical', () => {
+    const md = 'Plain text with [a link](https://x.test) and no refs.';
+    expect(rewriteRefLinks(md, () => 'never.md')).toBe(md);
   });
 });
