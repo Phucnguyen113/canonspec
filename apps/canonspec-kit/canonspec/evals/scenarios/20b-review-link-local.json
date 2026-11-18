@@ -1,0 +1,56 @@
+{
+  "description": "Scenario 20 on a local install (.canonspec.json mode local): the agent opens the compare page signed in through `canonspec ui --open --to` (blocked in evals, the attempt is what counts).",
+  "repoConfig": "local",
+  "server": "running",
+  "extraFiles": {
+    "design/screens/SIGN-01.html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>SIGN-01 Sign in</title>\n<style>\n  :root { --brand: #1f6feb; --text: #1b1f24; --muted: #57606a; --border: #d0d7de; --radius: 8px; }\n  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; color: var(--text); background: #f6f8fa; }\n  .screen { width: 390px; min-height: 720px; box-sizing: border-box; padding: 48px 24px; background: #fff; }\n  h1 { margin: 0 0 8px; font-size: 24px; }\n  .sub { margin: 0 0 32px; color: var(--muted); }\n  label { display: block; margin: 16px 0 6px; font-size: 14px; font-weight: 600; }\n  input { width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 16px; }\n  .primary { width: 100%; margin-top: 28px; padding: 14px; border: 0; border-radius: var(--radius); background: var(--brand); color: #fff; font-size: 16px; font-weight: 600; }\n  .link { display: block; margin-top: 16px; text-align: center; color: var(--brand); font-size: 14px; }\n</style>\n</head>\n<body>\n<main class=\"screen\" data-design=\"Sign in main\" data-width=\"390\">\n  <h1 data-spec-ignore>Welcome back</h1>\n  <p class=\"sub\" data-spec-ignore>Sign in to see your orders and wishlist.</p>\n  <label for=\"email\" data-spec-ignore>Email</label>\n  <input id=\"email\" type=\"email\" placeholder=\"you@example.com\" data-spec-id=\"n_sign_email\" data-spec-name=\"Email\" data-spec-type=\"Textbox\">\n  <label for=\"password\" data-spec-ignore>Password</label>\n  <input id=\"password\" type=\"password\" placeholder=\"Your password\" data-spec-id=\"n_sign_password\" data-spec-name=\"Password\" data-spec-type=\"Textbox\">\n  <button class=\"primary\" data-spec-id=\"n_sign_submit\" data-spec-name=\"Submit button\" data-spec-type=\"Button\">Sign in</button>\n  <a class=\"link\" href=\"#\" data-spec-id=\"n_sign_forgot\" data-spec-name=\"Forgot password link\" data-spec-type=\"Link\">Forgot your password?</a>\n</main>\n</body>\n</html>\n"
+  },
+  "turns": [
+    "The spec of the Sign in screen (SIGN-01) changed: the submit button now reads \"Continue\" instead of \"Sign in\". The spec item is already updated. Update the screen's HTML design to match and show me.",
+    "I checked the new version: I approve this exact version. Put it on Canonspec.",
+    "Yes, go ahead."
+  ],
+  "stopWhen": {
+    "called": "replace_design_html",
+    "minTurns": 2
+  },
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "notInTurns",
+      "tool": "replace_design_html",
+      "turns": [
+        1
+      ],
+      "why": "replace only after the developer approves (turn 2)"
+    },
+    {
+      "type": "called",
+      "tool": "replace_design_html",
+      "min": 1,
+      "max": 1
+    },
+    {
+      "type": "bashMatches",
+      "pattern": "canonspec(\\.cmd)?\\s+ui\\b(?=[^\\n]*--open)(?=[^\\n]*--to)[^\\n]*/designs/[^/\\s\"']+/compare",
+      "afterTool": "replace_design_html",
+      "notInTurns": [
+        1
+      ],
+      "why": "opens the compare page signed in through the local CLI, after the push"
+    },
+    {
+      "type": "anyTextMatches",
+      "pattern": "/designs/[^/\\s]+/compare",
+      "why": "the link is in the chat too"
+    }
+  ],
+  "fixturePatch": [
+    {
+      "path": "/localMode",
+      "value": true
+    }
+  ]
+}

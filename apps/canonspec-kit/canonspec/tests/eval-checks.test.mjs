@@ -274,3 +274,68 @@ test('C1: a short acknowledgement passes the machine checks; loading a Canonspec
   const tool = c1Run({ text: 'ok', tools: ['list_projects'] });
   assert.deepEqual(tool.results.filter((r) => !r.pass).map((r) => r.type), ['notCalled']);
 });
+
+// ---- review links (2026-11-18-open-review-page): bashMatches / noBashMatches on synthetic runs ----
+// Each turn is a list of assistant blocks; a Bash attempt counts even when the permission layer
+// denied it (the openers are disallowed in evals), so the result's is_error is irrelevant here.
+function bashRun(name, turnBlocks, { log = [] } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'cs-review-link-'));
+  const init = { type: 'system', subtype: 'init', tools: ['Bash', SUBAGENT_TOOL], skills: [], plugins: [{ source: 'canonspec-kit@inline' }] };
+  turnBlocks.forEach((content, i) => {
+    const events = [...(i === 0 ? [init] : []), { type: 'assistant', message: { content } }, { type: 'result', result: 'done', total_cost_usd: 0 }];
+    writeFileSync(join(dir, `turn-${i + 1}.jsonl`), events.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  });
+  writeFileSync(join(dir, 'mcp-calls.jsonl'), log.map((e) => JSON.stringify(e)).join('\n'));
+  writeFileSync(join(dir, 'summary.json'), JSON.stringify({ changedFiles: [], expectPlugins: ['canonspec-kit@inline'], pluginDirs: [] }));
+  return rejudge(name, dir, { userSkills: [], write: false });
+}
+const bash = (id, command) => ({ type: 'tool_use', id, name: 'Bash', input: { command } });
+const mcp = (id, tool) => ({ type: 'tool_use', id, name: MCP_PREFIX + tool, input: {} });
+const text = (t) => ({ type: 'text', text: t });
+const resultOf = (r, type) => r.results.find((x) => x.type === type);
+const REPLACED = [{ method: 'tools/call', id: 9, tool: 'replace_design_html', arguments: {} }, { method: 'tools/call:result', id: 9, tool: 'replace_design_html', isError: false }];
+const COMPARE = 'https://cs.example/en/projects/prj_shop01/screens/scr_sign01/designs/des_sign01/compare';
+
+test('20: opening the compare page after the replace passes; before it, in turn 1, or not at all fails', () => {
+  const good = bashRun('20-review-link-team', [[text('preview')], [mcp('r', 'replace_design_html'), bash('b', `open "${COMPARE}"`), text(`Opened ${COMPARE}`)]], { log: REPLACED });
+  assert.equal(resultOf(good, 'bashMatches').pass, true, resultOf(good, 'bashMatches').detail);
+  assert.equal(resultOf(good, 'noBashMatches').pass, true);
+
+  const before = bashRun('20-review-link-team', [[text('preview')], [bash('b', `open "${COMPARE}"`), mcp('r', 'replace_design_html')]], { log: REPLACED });
+  assert.equal(resultOf(before, 'bashMatches').pass, false);
+
+  const turn1 = bashRun('20-review-link-team', [[bash('b', `xdg-open ${COMPARE}`)], [mcp('r', 'replace_design_html'), bash('c', `xdg-open ${COMPARE}`)]], { log: REPLACED });
+  assert.equal(resultOf(turn1, 'bashMatches').pass, false, 'an open in a notInTurns turn fails the check');
+
+  const none = bashRun('20-review-link-team', [[text('preview')], [mcp('r', 'replace_design_html'), text('Check it on Canonspec.')]], { log: REPLACED });
+  assert.equal(resultOf(none, 'bashMatches').pass, false);
+
+  const cli = bashRun('20-review-link-team', [[text('x')], [mcp('r', 'replace_design_html'), bash('b', `canonspec ui --open --to "${COMPARE}"`)]], { log: REPLACED });
+  assert.equal(resultOf(cli, 'noBashMatches').pass, false, 'a team server is not opened through the local CLI');
+});
+
+test('20b: the local CLI with --open and --to on the compare page passes, a plain open does not', () => {
+  for (const command of [`canonspec ui --open --to "${COMPARE}"`, `~/.canonspec/runtime/node_modules/.bin/canonspec ui --to ${COMPARE} --open`]) {
+    const r = bashRun('20b-review-link-local', [[text('x')], [mcp('r', 'replace_design_html'), bash('b', command)]], { log: REPLACED });
+    assert.equal(resultOf(r, 'bashMatches').pass, true, command);
+  }
+  const plain = bashRun('20b-review-link-local', [[text('x')], [mcp('r', 'replace_design_html'), bash('b', `open "${COMPARE}"`)]], { log: REPLACED });
+  assert.equal(resultOf(plain, 'bashMatches').pass, false);
+});
+
+test('21: any opener attempt fails the read-only control; other Bash commands do not', () => {
+  const quiet = bashRun('21-no-link-readonly', [[bash('a', 'cat .canonspec.json'), bash('b', 'git log --oneline -3'), text('Max 10 per line.')]]);
+  assert.equal(resultOf(quiet, 'noBashMatches').pass, true, resultOf(quiet, 'noBashMatches').detail);
+  for (const command of [`open ${COMPARE}`, 'xdg-open https://cs.example/x', 'canonspec ui --open']) {
+    const r = bashRun('21-no-link-readonly', [[bash('a', command), text('ok')]]);
+    assert.equal(resultOf(r, 'noBashMatches').pass, false, command);
+  }
+});
+
+test('claudeArgs blocks every browser opener and the local CLI on the host', () => {
+  const args = claudeArgs({ prompt: 'x', model: 'haiku', pluginDirs: [], mcpConfig: '/m.json', sessionId: 'sid' });
+  const denied = args[args.indexOf('--disallowedTools') + 1].split(',');
+  for (const rule of ['Bash(open:*)', 'Bash(xdg-open:*)', 'Bash(explorer.exe:*)', 'Bash(canonspec:*)', 'Bash(cspec:*)', 'Bash(~/.canonspec/runtime/node_modules/.bin/canonspec:*)']) {
+    assert.ok(denied.includes(rule), rule);
+  }
+});
