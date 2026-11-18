@@ -17,7 +17,7 @@ function readZip(buf) {
     fail("not an xlsx file (expected a zip archive)");
   }
   let eocd = -1;
-  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65535); i--) {
+  for (let i = Math.max(0, buf.length - 22); i >= Math.max(0, buf.length - 22 - 65535); i--) {
     if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
   }
   if (eocd < 0) fail("not an xlsx file (zip directory not found)");
@@ -65,6 +65,7 @@ function attrs(tag) {
 
 function texts(xml) {
   let out = "";
+  xml = xml.replace(/<rPh(?:\s[^>]*)?>[\s\S]*?<\/rPh>/g, "");
   for (const m of xml.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>|<t(?:\s[^>]*)?\/>/g)) out += decode(m[1] ?? "");
   return out;
 }
@@ -79,7 +80,7 @@ function colIndex(ref) {
 function parseSheet(xml, shared) {
   const rows = [];
   let nextRow = 0;
-  for (const rm of xml.matchAll(/<row(\s[^>]*)?(?:\/>|>([\s\S]*?)<\/row>)/g)) {
+  for (const rm of xml.matchAll(/<row(\s[^>]*?)?(?:\/>|>([\s\S]*?)<\/row>)/g)) {
     const rAttr = attrs(rm[1] ?? "").r;
     const r = rAttr ? parseInt(rAttr, 10) - 1 : nextRow;
     nextRow = r + 1;
@@ -138,7 +139,10 @@ function main(argv) {
   let file = null;
   let sheetName = null;
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--sheet") sheetName = args[++i];
+    if (args[i] === "--sheet") {
+      sheetName = args[++i];
+      if (sheetName === undefined) fail("--sheet needs a sheet name");
+    }
     else file ??= args[i];
   }
   if (!file) fail("usage: xlsx-to-json.mjs <file> [--sheet <name>]");

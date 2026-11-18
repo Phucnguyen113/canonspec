@@ -134,3 +134,25 @@ test("--sheet picks one sheet; an unknown one lists the names", () => {
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /Profile, Common spec/);
 });
+
+test("a self-closing row with attributes does not swallow the next row", () => {
+  const buf = xlsx(
+    `<row r="1"><c r="A1"><v>1</v></c></row><row r="2" ht="15" customHeight="1"/><row r="3"><c r="A3"><v>3</v></c></row><row r="4"><c r="A4"><v>4</v></c></row>`,
+  );
+  assert.deepEqual(rows0(buf), [["1"], [], ["3"], ["4"]]);
+});
+
+test("phonetic runs are not part of the text", () => {
+  const buf = xlsx(
+    `<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><r><t>東京</t></r><rPh sb="0" eb="2"><t>トウキョウ</t></rPh></is></c></row>`,
+    { sharedStrings: `<si><r><t>日本</t></r><rPh sb="0" eb="2"><t>ニホン</t></rPh><phoneticPr fontId="1"/></si>` },
+  );
+  assert.deepEqual(rows0(buf), [["日本", "東京"]]);
+});
+
+test("tiny zip-like input and a bare --sheet give readable errors", () => {
+  assert.throws(() => readXlsx(Buffer.from([0x50, 0x4b, 0x03, 0x04, 1, 2])), /not an xlsx file/);
+  const r = spawnSync(process.execPath, [SCRIPT, TEMPLATE, "--sheet"], { encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^xlsx-to-json: --sheet needs/);
+});
