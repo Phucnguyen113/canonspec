@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CADDY_VERSION } from '../lib/caddy.mjs';
-import { openBrowser, parseArgs, runStart, runUi, runUpgrade, UsageError } from '../lib/commands.mjs';
+import { openBrowser, parseArgs, runStart, runUi, runUpgrade, uiCallbackPath, UsageError } from '../lib/commands.mjs';
 import { homePaths } from '../lib/paths.mjs';
 import { serverStatus } from '../lib/server-control.mjs';
 import { acquireLock, ensurePrivateDirs, writeState } from '../lib/state.mjs';
@@ -338,13 +338,14 @@ function uiHome() {
   return paths;
 }
 
-async function ui(paths, open) {
+async function ui(paths, open, to) {
   const printed = [];
   const spawned = [];
   await runUi({
     paths,
     version: '0.9.0',
     open,
+    to,
     ensure: async () => ({ port: 4567 }),
     spawner: (command, args) => {
       spawned.push([command, ...args]);
@@ -390,6 +391,37 @@ test('ui --open replaces a world-readable redirect file instead of rewriting it 
   assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.notEqual(statSync(file).ino, before);
   assert.ok(readFileSync(file, 'utf8').includes(tokenUrl));
+});
+
+// --to: the page to land on once signed in (2026-11-18-open-review-page). The agent passes the
+// `url` a design push returned; only its path goes on, and /api/local-session validates it again.
+test('ui --to prints the token link with the page as callbackUrl', async () => {
+  const { printed, spawned } = await ui(uiHome(), false, '/en/projects/p1/screens/s1/curate?design=d1');
+  assert.equal(printed, `${tokenUrl}&callbackUrl=%2Fen%2Fprojects%2Fp1%2Fscreens%2Fs1%2Fcurate%3Fdesign%3Dd1`);
+  assert.deepEqual(spawned, []);
+});
+
+test('ui --open --to <app url>: the redirect file lands on that page; no stdout or argv carries the token', async () => {
+  const paths = uiHome();
+  const file = join(paths.home, 'open-ui.html');
+  const { printed, spawned } = await ui(paths, true, 'http://127.0.0.1:4567/en/projects/p1/screens/s1/designs/d1/compare');
+  const target = `${tokenUrl}&callbackUrl=%2Fen%2Fprojects%2Fp1%2Fscreens%2Fs1%2Fdesigns%2Fd1%2Fcompare`;
+  assert.ok(readFileSync(file, 'utf8').includes(`location.replace(${JSON.stringify(target)})`));
+  assert.ok(!spawned.flat().join(' ').includes(UI_TOKEN));
+  assert.ok(!printed.includes(UI_TOKEN), printed);
+  assert.match(printed, /http:\/\/127\.0\.0\.1:4567\//);
+});
+
+test('uiCallbackPath keeps only the path of any URL and never returns a protocol-relative path', () => {
+  assert.equal(uiCallbackPath('/en/a?b=1#c'), '/en/a?b=1#c');
+  assert.equal(uiCallbackPath('https://evil.example/x?y=1'), '/x?y=1');
+  assert.equal(uiCallbackPath('//evil.example/x'), '/x');
+  assert.throws(() => uiCallbackPath('/.//evil.example'), UsageError);
+});
+
+test('ui --to needs a value', () => {
+  assert.throws(() => parseArgs(['--to']), /--to needs a value/);
+  assert.deepEqual(parseArgs(['--open', '--to', '/en/a']).flags, { open: true, to: '/en/a' });
 });
 
 // ---- init / start: the commands on PATH (in-process, server and linking stubbed) ----------------
