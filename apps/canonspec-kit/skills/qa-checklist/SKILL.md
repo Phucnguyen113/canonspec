@@ -21,7 +21,7 @@ Resolve the screen (spec-grounding step 2), then `readScreenSpec`. Keep: the scr
 
 ### 2. Coverage
 
-`uncoveredRules` lists rules (items with `specScope: "screen"`) that no AC targets. It does not cover items: work those out yourself. An uncovered item is an item on the screen (not a rule) whose id appears in no AC's `targets`.
+`uncoveredRules` lists rules (items with `specScope: "screen"`) that no AC targets. It does not cover items: work those out yourself. An uncovered item is an item on the screen (not a rule) whose id appears in no AC's `targets`. Count only AC that are not `ui` checks (Viewpoint `ui` in the CL, or about the look): UI checks target every anchored item and would hide a missing display, input or action check.
 
 Not every item needs a check. A static label or a decoration with nothing the spec asks of it is skipped, with a one-line reason in the read-back. Never skip an item silently.
 
@@ -44,7 +44,8 @@ Only where the spec or its designs state something to check. Go through the scre
 
 **UI checks (viewpoint `ui`).** A wrong UI is a bug, even a small one such as a button with no hover state.
 
-- Call `get_design_html` on each design first: the screen's design list does not say what a design was made from, and only a design made from HTML answers. It answers → an HTML design: W is the `data-width` on that design's `data-design` element when present, else half the design's `width` (HTML designs are stored at 2x), and its CSS gives the states below. It is refused → in the read-back, propose half its `width` as W and ask whether the design came from Figma (stored at 2x, so half is right) or is an uploaded image, and if uploaded, at what width.
+- Call `get_design_html` on each design first: the screen's design list does not say what a design was made from, and only a design made from HTML answers. It answers → an HTML design: W is the `data-width` on that design's `data-design` element when present, else half the design's `width` (HTML designs are stored at 2x), and its CSS gives the states below. It is refused → the refusal names the source: `source: figma` → a Figma design, stored at 2x, so W is half its `width`, no question; `source: image` → an uploaded image: ask in the read-back at what width it was made.
+- A design narrower than the page (a modal or toast section) takes W from the page: the width of the screen's full-page design, not its own.
 - Per design of the screen (each design is one state of it): one AC "at width W px, the screen matches design <label>", W in CSS px: fields, labels, order, layout, colours, type, spacing, icons. Targets: the items anchored on that design; no `sectionId`.
 - Per interactive item (button, link, input, select, checkbox, tab…): one AC per state that applies: hover, focus (reached with the keyboard Tab key), active (pressed) and disabled, plus one for the pointer cursor on anything clickable (a text field shows the text cursor: no pointer check there). Target: that item.
 - The Then is the look the design gives that state: another design of the screen that shows it, or, for an HTML design, its CSS from `get_design_html` (`:hover`, `:focus`, `:focus-visible`, `:active`, `:disabled`). When the design does not define the state, the Then is the baseline, worded as the expected result and ending "(baseline: design does not define this state)":
@@ -52,6 +53,7 @@ Only where the spec or its designs state something to check. Go through the scre
   - focus: a visible outline appears;
   - disabled: it looks different from the enabled control and does not react to clicks or typing;
   - cursor: the pointer cursor over anything clickable.
+- "Matches design" and the baseline marker are written in the AC's language like the rest of the AC; qa-run recognises them in any language.
 - A state the design leaves out is not an open question: the baseline is the check. Active has no baseline, so it gets an AC only when the design defines it. Disabled applies only when the spec or a design shows the item disabled.
 
 Each AC checks one behaviour. The Given uses the fixture's concrete data. Set `targetIds` to the ids of the items and rules the AC checks, and `sectionId` to the section of the item or rule it checks (none when that item or rule has no section), and refer to an item in the text by its id (`[@Name](spec:node/<id>)`), never by a guessed name. Check the existing AC first: never draft one that repeats a check already there.
@@ -81,7 +83,7 @@ Always with the script, never by writing the CSV yourself: the script adds the b
 No `<qaDir>/template.csv` and no CL under `<qaDir>` yet (no `<qaDir>/*/checklist.csv`; `qaDir` comes from `.canonspec.json`, default `qa`) → ask about the team's template first, as "Asking for the template" below says, and wait for the answer. `<qaDir>/template.csv` exists → follow "QA's own column template" below before you run `export`.
 
 1. Call `list_acceptance_criteria` again, after the writes, so the export has the new codes.
-2. Save its result object as JSON to a temporary file outside the repository (or pipe it in with `--ac -`). On each AC you drafted in this run, add its viewpoint as a `"viewpoint"` key (`"viewpoint": "ui"`). For any other AC, leave it out: the Viewpoint cell already in the CL is kept. A value outside the six is refused and nothing is written.
+2. Save its result object as JSON to a temporary file outside the repository (or pipe it in with `--ac -`). On each AC you drafted in this run, add its viewpoint as a `"viewpoint"` key (`"viewpoint": "ui"`). Do the same, picking the viewpoint from the AC's wording, for each existing AC whose Viewpoint cell in the CL is empty, and for every AC when there is no CL yet. For any other AC, leave it out: the Viewpoint cell already in the CL is kept. A value outside the six is refused and nothing is written.
 3. From the repository root, run:
 
    ```

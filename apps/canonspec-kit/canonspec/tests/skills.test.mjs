@@ -457,7 +457,7 @@ test('qa-checklist: template question before the first export, viewpoint per AC,
   // How a design is classified: get_design_html answers → HTML (data-width, else width/2); refused → ask in the read-back.
   assert.match(ui, /Call `get_design_html` on each design/);
   assert.match(ui, /`data-width`/);
-  assert.match(ui, /refused[^\n]*read-back[^\n]*Figma[^\n]*uploaded image/);
+  assert.match(ui, /refused[^\n]*Figma[^\n]*uploaded image[^\n]*read-back/);
   // A text field shows the text cursor: no pointer check there.
   assert.match(ui, /text field[^\n]*text cursor[^\n]*no pointer/);
   assert.match(step5, /state[^\n]*reason|reason[^\n]*state/);
@@ -644,6 +644,27 @@ test('qa-run: final review of the ui checks (blank viewpoint, safe presses, unre
   const flag = rows.find((r) => /no hover state/.test(r));
   assert.match(flag, /[Nn]ever `Pass` because the design is silent; `Blocked` only when the tool cannot hover/);
   assert.doesNotMatch(flag, /Never `Pass`, never `Blocked`/);
+});
+
+test('qa-checklist: final review of the ui checks (viewpoint for blank cells, design source, coverage, language, narrow designs)', () => {
+  const text = read('skills/qa-checklist/SKILL.md');
+  const step2 = text.slice(text.indexOf('### 2.'), text.indexOf('### 3.'));
+  const step4 = text.slice(text.indexOf('### 4.'), text.indexOf('### 5.'));
+  const step7 = text.slice(text.indexOf('### 7.'), text.indexOf('### 8.'));
+  const ui = step4.slice(step4.indexOf('**UI checks'));
+  // Viewpoints for existing AC with an empty cell, and for every AC on a first export.
+  assert.match(step7, /existing AC whose Viewpoint cell in the CL is empty/);
+  assert.match(step7, /every AC when there is no CL yet/);
+  // The refusal names the source: figma → half the width, no question; image → ask the width.
+  assert.match(ui, /refusal names the source[^\n]*`source: figma`[^\n]*half its `width`[^\n]*no question/);
+  assert.match(ui, /`source: image`[^\n]*ask[^\n]*width/);
+  assert.doesNotMatch(ui, /ask whether the design came from Figma/);
+  // A narrow design (modal, toast) takes W from the page.
+  assert.match(ui, /narrower than the page[^\n]*W[^\n]*page/);
+  // The phrases and the marker are written in the AC's language; qa-run reads them in any language.
+  assert.match(ui, /AC's language[^\n]*qa-run[^\n]*any language/);
+  // Coverage counts only AC that are not ui checks.
+  assert.match(step2, /only AC that are not `ui`/);
 });
 
 test('spec-driver: AC and the fixture are writable at any screen status', () => {
