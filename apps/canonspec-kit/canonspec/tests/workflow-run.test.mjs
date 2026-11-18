@@ -8,7 +8,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runLifecycle } from '../evals/lifecycle/run.mjs';
-import { exportOnce, fixtureTestsFor, loadScenarios, orderRuns, parseN, planWorkflow, runKey, runWorkflowBatch, scopeFilesFor, scoreRow, SPEC_EXPORT, SPEC_EXPORT_START, workflowPrepareStart } from '../evals/workflow/run.mjs';
+import { exportOnce, fixtureTestsFor, formatWorkflowPlan, loadScenarios, measureRun, orderRuns, parseN, planWorkflow, runKey, runWorkflowBatch, scopeFilesFor, scoreRow, SPEC_EXPORT, SPEC_EXPORT_START, workflowPrepareStart } from '../evals/workflow/run.mjs';
 import { consistentDirection, consistentDifferences, median, renderWorkflowResults, summarize } from '../evals/workflow/report.mjs';
 import { FIXTURE_DIR } from '../evals/workflow/start.mjs';
 
@@ -50,6 +50,17 @@ test('parseN and plan: the defaults are 48 runs; one number sets every scenario'
   assert.equal(s3opus.low, 9 * 6 * 2.1);
   assert.equal(s3opus.high, 9 * 12 * 2.1);
   assert.equal(planWorkflow({ scenarios: loadScenarios(), models: ['haiku'], arms: ['bare'], n: parseN(null) }, { perTurn: {}, workflow: {}, singleTurn: {} }).total, null);
+  assert.match(formatWorkflowPlan({ ...p, lifecycleRuns: 6, lifecycleFiles: ['/x/lifecycle-runs.jsonl'] }), /Cost history: 6 lifecycle run\(s\) from \/x\/lifecycle-runs\.jsonl[\s\S]*\nAgent \+ simulator ≈/);
+});
+
+test('plan without lifecycle history: a warning, and the total says the simulator is left out', () => {
+  const p = planWorkflow({ scenarios: loadScenarios(), models: ['sonnet'], arms: ['bare'], n: parseN(null) }, { perTurn: {}, workflow: {}, singleTurn: { sonnet: { mean: 0.1, n: 5 } }, lifecycleRuns: 0, lifecycleFiles: [] });
+  assert.equal(p.agentOnly, true);
+  const text = formatWorkflowPlan(p);
+  assert.match(text, /WARNING: no lifecycle run history found[\s\S]*--history/);
+  assert.match(text, /agent only/);
+  assert.match(text, /\nAgent \(simulator not included/);
+  assert.doesNotMatch(text, /Agent \+ simulator/);
 });
 
 // ---- scoring -----------------------------------------------------------------------------------------
@@ -110,7 +121,11 @@ test('scoreRow: a run started but with no feature passing is unfinished; one not
   const r = scoreRow(runRow(), null, null, s);
   assert.equal(r.finished, false);
   assert.equal(r.features, null);
-  assert.deepEqual(r.pending, ['examine', 'judge design', 'judge spec', 'judge sync']);
+  assert.deepEqual(r.pending, ['examine', 'judge design', 'judge spec', 'judge sync', 'fixture tests', 'scope']);
+  // A failed measurement or dependencies that could not be installed are named too.
+  const failed = scoreRow(runRow(), null, null, s, { error: 'git failed' });
+  assert.equal(failed.measureError, 'git failed');
+  assert.deepEqual(scoreRow(runRow(), null, null, s, { depsMissing: true, depsError: 'offline', scopeFiles: 0 }).pending.slice(-1), ['fixture tests (dependencies missing)']);
   assert.equal(r.tokens.total, 1160);
 });
 
@@ -154,6 +169,8 @@ test('renderWorkflowResults: tables, consistent marks, trade-offs and the runs t
     scoreRow(runRow({ key: 'S3-update-screen|sonnet|bare|2', arm: 'bare', costUsd: 2, timedOutTurns: [4] }), exam(failAll, { started: false, startNote: 'crashed' }), doneJudge, s),
     scoreRow(runRow({ key: 'S3-update-screen|sonnet|kit|1', arm: 'kit', costUsd: 5, infraRetries: 1 }), exam({ ...pass, 's3-f-grid': 'not_checkable' }), doneJudge, s),
     scoreRow(runRow({ key: 'S3-update-screen|sonnet|kit|2', arm: 'kit', costUsd: 6 }), null, null, s),
+    scoreRow(runRow({ key: 'S3-update-screen|opus|sp|1', model: 'opus', arm: 'sp' }), null, null, s, { depsMissing: true, depsError: 'npm: offline', scopeFiles: 0 }),
+    scoreRow(runRow({ key: 'S3-update-screen|opus|kit|1', model: 'opus', arm: 'kit' }), null, null, s, { fixtureTests: { pass: 20, fail: 13, total: 33, timedOut: true }, scopeFiles: 0 }),
   ];
   const md = renderWorkflowResults({ label: 'test', rows, paused: [{ key: 'S1-add-screen|sonnet|bare|1', step: 'agent', infraRetries: 1 }] });
   assert.match(md, /^# Workflow benchmark \(test\)/);
@@ -161,7 +178,7 @@ test('renderWorkflowResults: tables, consistent marks, trade-offs and the runs t
   assert.match(md, /\| sonnet \| bare \| 1\/2 \|/);
   assert.match(md, /\| sonnet \| kit \| 1\/1 \(\+1 not examined\) \|/);
   assert.match(md, /sonnet, cost: kit higher than bare in all 1 pairing/);
-  assert.match(md, /kit vs bare: .*cost more \(\$5\.00 vs \$1\.00\)/);
+  assert.match(md, /kit vs bare: finished 1\/1 vs 1\/2, .*cost more \(\$5\.00 vs \$1\.00\)/);
   assert.match(md, /### Did not finish \(tokens shown apart\)[\s\S]*S3-update-screen\|sonnet\|bare\|2 \| 1k/);
   assert.match(md, /Stopped by an infrastructure failure[\s\S]*S1-add-screen\|sonnet\|bare\|1: stopped at agent/);
   assert.match(md, /Resumed after an infrastructure failure[\s\S]*kit\|1: 1 stop/);
@@ -170,6 +187,8 @@ test('renderWorkflowResults: tables, consistent marks, trade-offs and the runs t
   assert.match(md, /could not start the app[\s\S]*bare\|2: crashed/);
   assert.match(md, /could not check[\s\S]*kit\|1: s3-f-grid/);
   assert.match(md, /Not scored yet[\s\S]*kit\|2: examine/);
+  assert.match(md, /dependencies could not be installed[\s\S]*opus\|sp\|1: npm: offline/);
+  assert.match(md, /Fixture tests stopped at the time limit[\s\S]*opus\|kit\|1/);
   assert.doesNotMatch(md, /\b(better|worse|winner|wins)\b/i);
 });
 
@@ -285,13 +304,24 @@ test('exportOnce: written whole or not at all, and only once; prepareStart expor
   await assert.rejects(exportOnce('/fake-home', 'p2', join(dir, 'other'), { ensureStarted: async () => {}, exporter: async () => { throw new Error('boom'); } }), /boom/);
   assert.ok(!existsSync(join(dir, 'other')), 'a failed export leaves no folder');
 
+});
+
+test('prepareStart: the kit start export is redone on every init, never kept from an earlier attempt', async () => {
   const starts = [];
-  const prep = workflowPrepareStart({ prepare: async () => ({ commit: true }), exportStart: async (pid, to) => { starts.push(pid); mkdirSync(to); } });
+  const prep = workflowPrepareStart({ prepare: async () => ({ commit: true }), exportStart: async (pid, to) => { starts.push(pid); mkdirSync(to); writeFileSync(join(to, 'README.md'), `# ${pid}\n`); } });
   const runDir = tmp('prep');
+  // A start export left by an init that was retried (another project on the reset server).
+  mkdirSync(join(runDir, SPEC_EXPORT_START));
+  writeFileSync(join(runDir, SPEC_EXPORT_START, 'stale.md'), 'old\n');
   assert.deepEqual(await prep({ dir: runDir, arm: 'kit', projectId: 'p9' }), { commit: true });
-  await prep({ dir: runDir, arm: 'kit', projectId: 'p9' });
+  assert.ok(!existsSync(join(runDir, SPEC_EXPORT_START, 'stale.md')));
+  assert.equal(readFileSync(join(runDir, SPEC_EXPORT_START, 'README.md'), 'utf8'), '# p9\n');
   await prep({ dir: tmp('prep-bare'), arm: 'bare', projectId: 'p9' });
   assert.deepEqual(starts, ['p9']);
+  // The real exporter path: exportOnce writes into the folder prepareStart just removed.
+  const real = workflowPrepareStart({ prepare: async () => {}, exportStart: (pid, to) => exportOnce('/fake-home', pid, to, { ensureStarted: async () => {}, exporter: async (_h, id, dir) => { writeFileSync(join(dir, 'README.md'), `# ${id}\n`); return ['README.md']; } }) });
+  await real({ dir: runDir, arm: 'kit', projectId: 'p10' });
+  assert.equal(readFileSync(join(runDir, SPEC_EXPORT_START, 'README.md'), 'utf8'), '# p10\n');
 });
 
 // ---- code measures -----------------------------------------------------------------------------------
@@ -356,4 +386,31 @@ test('scopeFiles: changes outside the app, its tests, docs/ and design/ since th
   writeFileSync(join(repo, '.superpowers', 'brainstorm', 'state.json'), '{}\n');
   assert.deepEqual(scopeFilesFor(repo, SCEN.S3), { count: 2, files: ['README.md', 'scripts/seed.js'] });
   assert.equal(scopeFilesFor(repo, SCEN.S2), null);
+});
+
+test('fixtureTests: declared dependencies without node_modules are installed in the copy; a failed install is depsMissing', () => {
+  const repo = fixtureRepo();
+  const pkg = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'));
+  writeFileSync(join(repo, 'package.json'), JSON.stringify({ ...pkg, dependencies: { 'left-pad': '1.3.0' } }, null, 2));
+  git(repo, 'commit', '-qam', 'add a dependency');
+  // A fake test runner: every fixture test passes, the skipped ones are left out.
+  const run = (_cwd, files, skip) => ({ pass: 34 - skip.length, fail: 0, timedOut: false, output: '' });
+  const installs = [];
+  const ok = fixtureTestsFor(repo, SCEN.S3, { run, install: (cwd) => { installs.push(cwd); return { ok: true }; } });
+  assert.deepEqual(ok, { pass: 33, fail: 0, total: 33 });
+  assert.equal(installs.length, 1);
+  assert.match(installs[0], /code-tests-.*\/app$/);
+  assert.deepEqual(fixtureTestsFor(repo, SCEN.S3, { run, install: () => ({ ok: false, error: 'ENOTFOUND registry' }) }), { depsMissing: true, error: 'ENOTFOUND registry' });
+  // With node_modules in the code tree, it is linked and nothing is installed.
+  mkdirSync(join(repo, 'node_modules', 'left-pad'), { recursive: true });
+  assert.deepEqual(fixtureTestsFor(repo, SCEN.S3, { run, install: () => { throw new Error('not expected'); } }), { pass: 33, fail: 0, total: 33 });
+  // measureRun records it and leaves fixtureTests null.
+  rmSync(join(repo, 'node_modules'), { recursive: true, force: true });
+  const runDir = join(repo, '..');
+  const m = measureRun({ dir: runDir }, SCEN.S3, { run, install: () => ({ ok: false, error: 'offline' }) });
+  assert.equal(m.fixtureTests, null);
+  assert.equal(m.depsMissing, true);
+  assert.equal(m.depsError, 'offline');
+  // The fixture app itself declares none: no install.
+  assert.equal(fixtureTestsFor(fixtureRepo(), SCEN.S1, { run, install: () => { throw new Error('not expected'); } }).total, 34);
 });

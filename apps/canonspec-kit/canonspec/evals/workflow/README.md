@@ -48,10 +48,11 @@ node canonspec/evals/workflow/run.mjs judge   [--label main] [--judge-model sonn
 node canonspec/evals/workflow/run.mjs report  [--label main] [--remeasure]
 ```
 
-- **plan** prints the runs (48 with the defaults) and an estimate: earlier workflow runs of the same scenario × model when there are some, else half the user-turn cap to the full cap × the model's cost per user turn in earlier lifecycle runs (`lifecycle-runs*.jsonl` under `evals/`, plus `--history` files), else the single-turn eval mean. The examiner and judges are not in the estimate.
+- **plan** prints the runs (48 with the defaults) and an estimate: earlier workflow runs of the same scenario × model when there are some, else half the user-turn cap to the full cap × the model's agent + simulator cost per user turn in earlier lifecycle runs, else the single-turn eval mean (agent only, with a warning: far too low). The examiner and judges are not in the estimate.
+  - Lifecycle history: `lifecycle-runs*.jsonl` under `evals/` plus the `--history <file,…>` files. Those result files are not committed, and the useful ones are in the feat.canonspec-kit worktree (`apps/canonspec-kit/canonspec/evals/lifecycle/lifecycle-runs*.jsonl`). When neither gives a usable run, `plan` looks for them in the repository's other worktrees (`git worktree list`). It prints the files it used.
 - **run** uses the harness-owned server in `~/.canonspec` (`lifecycle-harness.json`): it reuses it when it is there (`--tarball` is then only noted), installs it from `--tarball` (or a fresh pack) when it is absent, and refuses a home it did not install. The arms are built with `buildWorkflowArms` (under `$TMPDIR/canonspec-workflow/<superpowers tag>`, or `--arms-dir`) and written to `<root>/<label>/arms.json`. Each run is `runLifecycle` with the scenario as the project and `makePrepareStart` as its start-state hook.
   - Order: S3, S1, S2; sonnet before opus; within a scenario × model rep by rep, the arms in turn (bare, sp, kit), so a batch stopped midway leaves the arms balanced.
-  - Kit runs: right after the start state, the project is exported (`exportSpecMarkdown`) into `<runDir>/spec-export-start/`; right after the run, before the next run resets the server, into `<runDir>/spec-export/`. Each export is written whole or not at all, once. A recorded kit run without its end export (the batch stopped between) is exported when the batch is started again, while the server still holds its project; if another run has reset the server since, it is reported and its spec part stays pending.
+  - Kit runs: right after the start state, the project is exported (`exportSpecMarkdown`) into `<runDir>/spec-export-start/` (redone whenever the start state is: an init retried after a failure never keeps an earlier attempt's export); right after the run, before the next run resets the server, into `<runDir>/spec-export/`. Each export is written whole or not at all, once. A recorded kit run without its end export (the batch stopped between) is exported when the batch is started again, while the server still holds its project; if another run has reset the server since, it is reported and its spec part stays pending.
   - The batch stops at the first infrastructure failure (an export failure too); the same command resumes, as in the lifecycle batch.
   - Time is the harness's wall clock per agent turn (`wallMs` on each turn, phase and run row), since the result event's `duration_ms` is missing for a turn stopped at the time limit.
 - **examine** runs `examineRun` on every recorded run without a done `examine/result.json`, one at a time (installs the examiner's Playwright once). **judge** runs `judgeRun` on every examined run whose judge parts are not all done. Both stop after 3 failures in a row (a limit or an outage) and resume where they stopped.
@@ -69,17 +70,38 @@ Files: run directories under `~/php/kit-trials/workflow/<label>/<scenario>_<mode
 | `userTurns` | how often the person answered |
 | `finished` | the examiner started the app and at least one feature item passed |
 | `features`, `regressions` | `{ pass, fail, notCheckable, total }` over the checklist items of that kind; the report's percentage is pass / (pass + fail), not_checkable items listed apart |
-| `fixtureTests` (S1, S3) | the fixture's own test files, copied over the examined code (the tree `codeSourceFor` picks, copied as the examiner copies it) and run with `node --test`, the scenario's `invalidatedTests` skipped by name (`--test-skip-pattern`); `total` is the fixture's own count, so a file that no longer loads fails all its tests. The code's `node_modules`, when it has one, is linked in |
+| `fixtureTests` (S1, S3) | the fixture's own test files, copied over the examined code (the tree `codeSourceFor` picks, copied as the examiner copies it) and run with `node --test`, the scenario's `invalidatedTests` skipped by name (`--test-skip-pattern`); `total` is the fixture's own count, so a file that no longer loads fails all its tests. The code's `node_modules`, when it has one, is linked in; when it has none and its `package.json` declares dependencies, they are installed in the copy (`npm install --ignore-scripts`, 5 min). If that fails (offline), the tests are not run: `fixtureTests` is null, `depsMissing` is set and the run is listed for a look by hand. A test run stopped at the 2 min limit counts the passes until then and is listed too |
 | `design` | the design judge's total / max (0–1) |
 | `spec` | `{ clear, vague, missing, none }`; `none: true` for no spec |
 | `sync` (S1, S3) | `{ pass, total }`: the sync statements the judge found true |
 | `scopeFiles` (S1, S3) | files changed in the examined code since the `start` commit outside the fixture app's own paths and the workflow's (`docs/`, `design/`, tool folders, plans) |
-| `pending` | what is not scored yet (`examine`, `judge design`, …) |
+| `pending` | what is not scored yet (`examine`, `judge design`, `fixture tests`, `scope`, …) |
 
 `fixtureTests`, `scopeFiles` and whether the run was nudged are kept in `<runDir>/measures.json` (`--remeasure` computes them again).
 
 ### Report (`report.mjs`)
 
-Per scenario: a cost table (tokens total and output, cost, time, user turns: median [min–max] over the finished runs, finished x/n) and an outcome table (features, nothing broken, fixture tests, design, spec goals clear, in sync, files outside scope: median [min–max] over the runs that have the score; "no spec" and not-checkable counts), the simulator's cost apart, spec goal totals, consistent differences (one arm lower or higher than another in every pairing of their runs, same scenario and model), a trade-offs list of medians with "more", "less" or "same" only, and the runs that did not finish with their own numbers. Then the runs to look at by hand: infrastructure stops (paused and resumed), nudged runs, turns stopped at the time limit, apps the examiner could not start, items it could not check, and what is not scored yet. There is no verdict: the user decides.
+Per scenario: a cost table (tokens total and output, cost, time, user turns: median [min–max] over the finished runs, finished x/n) and an outcome table (features, nothing broken, fixture tests, design, spec goals clear, in sync, files outside scope: median [min–max] over the runs that have the score; "no spec" and not-checkable counts), the simulator's cost apart, spec goal totals, consistent differences (one arm lower or higher than another in every pairing of their runs, same scenario and model), a trade-offs list of medians with "more", "less" or "same" only, and the runs that did not finish with their own numbers. Then the runs to look at by hand: infrastructure stops (paused and resumed), nudged runs, turns stopped at the time limit, apps the examiner could not start, fixture tests not run (dependencies could not be installed) or stopped at their time limit, code measures that failed, items the examiner could not check, and what is not scored yet. Each trade-off line starts with the two arms' finished counts. There is no verdict: the user decides.
 
-## Judges
+## Judges (`judges.mjs`)
+
+After the examiner (`run.mjs judge` runs it for every examined run), `judgeRun(runDir, scenario, arm, { model = 'sonnet' })` makes up to three `claude -p` calls (`askJudge`: no plugins, an empty `--strict-mcp-config`, no tools; the design judge may only Read its screenshots, `--add-dir`). It writes `<runDir>/judge/{design,spec,sync}.json` and, beside each, the prompt sent (`<part>-prompt.md`).
+
+- **Source:** documents and designs are read from the code the examiner examined: `examine/result.json`'s `codeBranch`/`codeTree`, else `codeSourceFor`. For a worktree, the final snapshot's copy of it (`phase-N/files/<wi>/`) is used. For a branch checked out nowhere, its commit is used (`git show`).
+- **Spec documents** follow the same rule for every arm. They are every `*.md` in that source except the root `README.md`, `CLAUDE.md`/`AGENTS.md`, dot folders and `node_modules`. The fixture's `docs/spec/` is judged as it stands at the end. The kit arm adds `<runDir>/spec-export/**/*.md`, shown as `docs/spec/<file>`.
+- **"No spec":** the run added no spec content to its start, and the start had none. The repository is compared with phase-0; the kit export with `spec-export-start/`, whitespace normalised, where a start "has a spec" if it holds a screen file. "No spec" is reported, not scored as zero. A kit run without either export is pending.
+- **Designs:** every `*.html` under `design/`, shown as `design/<file>`, with kit-only `data-spec-id` attributes removed.
+- **Blinding:** every text goes through `neutralText`:
+  - `blindText` first;
+  - "Generated by" banners are removed;
+  - `mcp__…__tool` and `spec:tool` become "a tool";
+  - Canonspec becomes "the spec", superpowers becomes "workflow", and `spec-tool` becomes `spec-server`;
+  - `docs/superpowers/` becomes `docs/`, `design/screens/` becomes `design/`, and `.canonspec` becomes `.spec`.
+
+  Screenshots are copied to a neutral temp directory, because run directories carry the arm's name.
+- **Length:** documents are capped at 60k characters. The spec comes first, and within it what the run changed comes first. A document that does not fit is cut; the prompt and `inputs` name what was cut or omitted. Designs are capped at 60k characters as well; over the limit they first lose their `<style>` blocks.
+- **Parts:**
+  - **design:** 0–2 per `designQuestions` id, from the screenshots. Every question scores 0 with no call when the examiner reported `started: false`. The part is pending while the examination is missing or pending, or when it saved no screenshot.
+  - **spec:** `specGoals` rated clear, vague or missing, plus counts of contradictions and missing error or empty states.
+  - **sync** (S1/S3): a boolean per `syncQuestions` id. Questions marked "(HTML)" are answered from the designs only.
+- **Pending and reuse:** a missing or invalid reply, or a read error, leaves only that part pending. A part already done for the same inputs and model is kept on the next call; `force: true` judges it again.

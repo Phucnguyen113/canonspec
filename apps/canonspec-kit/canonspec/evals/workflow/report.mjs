@@ -113,7 +113,8 @@ export function tradeOffs(rows, arms) {
       const word = sa.median > sb.median ? 'more' : sa.median < sb.median ? 'less' : 'same';
       parts.push(`${m.label} ${word} (${m.fmt(sa.median)} vs ${m.fmt(sb.median)})`);
     }
-    if (parts.length) lines.push(`${a} vs ${b}: ${parts.join(', ')}.`);
+    const fin = (arm) => { const rs = rows.filter((r) => r.arm === arm && !r.pending?.includes('examine')); return `${rs.filter(isFinished).length}/${rs.length}`; };
+    if (parts.length) lines.push(`${a} vs ${b}: finished ${fin(a)} vs ${fin(b)}, ${parts.join(', ')}.`);
   }
   return lines;
 }
@@ -189,6 +190,9 @@ export function renderWorkflowResults({ label, rows, paused = [] }) {
   list('Nudged (the fixed "build it now" message was sent)', rows.filter((r) => r.nudged).map((r) => r.key));
   list('Turns stopped at the time limit', rows.filter((r) => r.timedOutTurns?.length).map((r) => `${r.key}: turn(s) ${r.timedOutTurns.join(', ')}`));
   list('The examiner could not start the app', rows.filter((r) => r.appStarted === false).map((r) => `${r.key}${r.startNote ? `: ${r.startNote}` : ''}`));
+  list('Fixture tests not run: the dependencies could not be installed', rows.filter((r) => r.depsMissing).map((r) => `${r.key}${r.depsError ? `: ${r.depsError}` : ''}`));
+  list('Fixture tests stopped at the time limit (the passes counted until then)', rows.filter((r) => r.fixtureTests?.timedOut).map((r) => r.key));
+  list('Code measures failed', rows.filter((r) => r.measureError).map((r) => `${r.key}: ${r.measureError}`));
   list('Items the examiner could not check', rows.filter((r) => r.notCheckable?.length).map((r) => `${r.key}: ${r.notCheckable.join(', ')}`));
   list('Not scored yet', rows.filter((r) => r.pending?.length).map((r) => `${r.key}: ${r.pending.join(', ')}`));
   out.push('Each run\'s transcripts, simulator notes, snapshots, examination and judge files are in its `dir` (workflow runs file).');

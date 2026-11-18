@@ -95,10 +95,20 @@ export const runKey = ({ scenario, model, arm, rep }) => `${scenario.id}|${model
 // Cost history: per model, the agent's and the simulator's mean cost per user turn over earlier
 // lifecycle runs (lifecycle-runs*.jsonl under evals/, plus `files`); per scenario × model, the mean
 // cost of earlier workflow runs (workflow-runs*.jsonl here); the single-turn eval mean as a fallback.
-export function workflowHistory({ files = [] } = {}) {
+// files: extra lifecycle-runs*.jsonl files (--history); when neither they nor this tree hold a usable
+// lifecycle run, the other worktrees of this repository are searched (otherWorktreeHistory).
+export function workflowHistory({ files = [], autoDetect = true } = {}) {
   const found = readdirSync(evalsDir, { recursive: true }).map(String);
-  const lifecycleFiles = [...found.filter((f) => /(^|\/)lifecycle-runs[^/]*\.jsonl$/.test(f)).map((f) => join(evalsDir, f)), ...files];
-  const lifecycle = lifecycleFiles.flatMap((f) => readJsonl(f, { warn: () => {} })).filter((r) => typeof r.costUsd === 'number' && r.userTurns > 0);
+  const usable = (fs) => fs.flatMap((f) => readJsonl(f, { warn: () => {} })).filter((r) => typeof r.costUsd === 'number' && r.userTurns > 0);
+  let lifecycleFiles = [...found.filter((f) => /(^|\/)lifecycle-runs[^/]*\.jsonl$/.test(f)).map((f) => join(evalsDir, f)), ...files];
+  let rows = usable(lifecycleFiles);
+  if (!rows.length && autoDetect) {
+    lifecycleFiles = otherWorktreeHistory();
+    rows = usable(lifecycleFiles);
+  }
+  // The same run copied into several worktrees counts once.
+  const seen = new Set();
+  const lifecycle = rows.filter((r) => { const k = `${r.key}|${r.label}|${r.costUsd}`; if (seen.has(k)) return false; seen.add(k); return true; });
   const perTurn = {};
   for (const r of lifecycle) {
     const g = (perTurn[r.model] ??= { agent: 0, simulator: 0, turns: 0, runs: 0 });
@@ -113,10 +123,26 @@ export function workflowHistory({ files = [] } = {}) {
   let singleTurn = {};
   try { singleTurn = lifecycleHistory().perTurn ?? {}; } catch { /* no eval history */ }
   return {
+    lifecycleFiles: lifecycleFiles.filter((f) => usable([f]).length),
+    lifecycleRuns: lifecycle.length,
     perTurn: Object.fromEntries(Object.entries(perTurn).map(([m, g]) => [m, { agent: g.agent / g.turns, simulator: g.simulator / g.turns, runs: g.runs, turns: g.turns }])),
     workflow: Object.fromEntries(Object.entries(workflow).map(([k, g]) => [k, { agent: g.agent / g.runs, simulator: g.simulator / g.runs, runs: g.runs }])),
     singleTurn,
   };
+}
+
+// lifecycle-runs*.jsonl of the repository's other worktrees (the lifecycle batches ran in another
+// worktree and their result files are not committed), e.g. feat.canonspec-kit's
+// apps/canonspec-kit/canonspec/evals/lifecycle/lifecycle-runs*.jsonl.
+export function otherWorktreeHistory() {
+  const rel = join('apps', 'canonspec-kit', 'canonspec', 'evals', 'lifecycle');
+  let roots = [];
+  try { roots = git(here, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9)); } catch { return []; }
+  return roots.flatMap((root) => {
+    const dir = join(root, rel);
+    if (dir === join(evalsDir, 'lifecycle') || !existsSync(dir)) return [];
+    try { return readdirSync(dir).filter((f) => /^lifecycle-runs.*\.jsonl$/.test(f)).map((f) => join(dir, f)); } catch { return []; }
+  });
 }
 
 // Run counts and an estimate, no model call. A run without workflow history is estimated at half its
@@ -127,6 +153,7 @@ export function planWorkflow({ scenarios, models, arms, n }, history) {
   let low = 0;
   let high = 0;
   let unknown = false;
+  let agentOnly = false;
   for (const s of [...scenarios].sort((a, b) => indexIn(SCENARIO_ORDER, scenarioTag(a)) - indexIn(SCENARIO_ORDER, scenarioTag(b)))) {
     const cap = s.phases.reduce((t, p) => t + p.maxUserTurns, 0);
     for (const m of [...models].sort((a, b) => indexIn(MODEL_ORDER, a) - indexIn(MODEL_ORDER, b))) {
@@ -138,21 +165,24 @@ export function planWorkflow({ scenarios, models, arms, n }, history) {
       let est;
       if (wf) est = { low: wf.agent + wf.simulator, high: wf.agent + wf.simulator, source: `mean of ${wf.runs} earlier workflow run(s)` };
       else if (pt) est = { low: Math.ceil(cap / 2) * (pt.agent + pt.simulator), high: cap * (pt.agent + pt.simulator), source: `${Math.ceil(cap / 2)}–${cap} user turns × $${(pt.agent + pt.simulator).toFixed(2)} per turn (agent + simulator, ${pt.runs} lifecycle run(s))` };
-      else if (st) est = { low: Math.ceil(cap / 2) * st.mean, high: cap * st.mean * 3, source: `${Math.ceil(cap / 2)}–${cap} user turns × $${st.mean.toFixed(3)} (single-turn eval mean, ×1 to ×3; no lifecycle history)` };
+      else if (st) { est = { low: Math.ceil(cap / 2) * st.mean, high: cap * st.mean * 3, source: `${Math.ceil(cap / 2)}–${cap} user turns × $${st.mean.toFixed(3)} (single-turn eval mean, ×1 to ×3; agent only)` }; agentOnly = true; }
       else { est = { low: null, high: null, source: 'no cost history' }; unknown = true; }
       cells.push({ scenario: s.id, tag: scenarioTag(s), model: m, cap, reps: n[scenarioTag(s)], arms: [...new Set(runs.filter((r) => r.scenario === s && r.model === m).map((r) => r.arm))], runs: count, perRun: est, low: est.low === null ? null : est.low * count, high: est.high === null ? null : est.high * count });
       if (est.low !== null) { low += est.low * count; high += est.high * count; }
     }
   }
-  return { runs, count: runs.length, cells, total: unknown ? null : { low, high } };
+  return { runs, count: runs.length, cells, total: unknown ? null : { low, high }, agentOnly, lifecycleRuns: history.lifecycleRuns ?? 0, lifecycleFiles: history.lifecycleFiles ?? [] };
 }
 
 export function formatWorkflowPlan(p) {
   const usd = (x) => (x === null || x === undefined ? 'unknown' : `$${x.toFixed(0)}`);
   const range = (lo, hi) => (lo === hi ? usd(lo) : `${usd(lo)} to ${usd(hi)}`);
-  const out = [`Workflow plan: ${p.count} run(s). No model call was made.`, '', 'Order (one run at a time):'];
+  const out = [`Workflow plan: ${p.count} run(s). No model call was made.`, ''];
+  if (p.lifecycleRuns) out.push(`Cost history: ${p.lifecycleRuns} lifecycle run(s) from ${p.lifecycleFiles.join(', ')}.`, '');
+  else out.push('WARNING: no lifecycle run history found (lifecycle-runs*.jsonl here, in --history or in another worktree of this repository). The estimate below uses single-turn eval means, leaves the simulator out and is likely far too low. Pass --history <file,…>, e.g. the feat.canonspec-kit worktree\'s apps/canonspec-kit/canonspec/evals/lifecycle/lifecycle-runs*.jsonl.', '');
+  out.push('Order (one run at a time):');
   for (const c of p.cells) out.push(`  ${c.scenario.padEnd(18)} ${c.model.padEnd(7)} ${c.reps} rep(s) × ${c.arms.join(', ')} = ${c.runs} run(s), cap ${c.cap} user turns; ≈ ${range(c.low, c.high)}  [${c.perRun.source}]`);
-  out.push('', `Agent + simulator ≈ ${p.total ? range(p.total.low, p.total.high) : 'unknown'} (API-equivalent; on a subscription it counts against its limits).`);
+  out.push('', `${p.agentOnly ? 'Agent (simulator not included for the lines marked "agent only")' : 'Agent + simulator'} ≈ ${p.total ? range(p.total.low, p.total.high) : 'unknown'} (API-equivalent; on a subscription it counts against its limits).`);
   out.push('Not in the estimate: the examiner (one sonnet session with a browser per run, `examine`) and three sonnet judge calls per run (`judge`).');
   out.push('Ask the user before each batch. Never beside another batch: one server, reset per run.');
   return out.join('\n');
@@ -175,11 +205,16 @@ export async function exportOnce(home, projectId, outDir, { ensureStarted = (h) 
 
 // runLifecycle's deps.prepareStart: the scenario's start state (makePrepareStart), then for the kit the
 // project as it stands before the first turn, into <runDir>/spec-export-start/ (the judges compare
-// the final export with it). Once per run: skipped when the folder exists.
+// the final export with it). prepareStart runs only in runLifecycle's init step, on a freshly reset
+// server, so an export left by an earlier attempt of the same run is stale: removed and redone.
 export function workflowPrepareStart({ home, prepare = makePrepareStart({ home }), exportStart = (projectId, outDir) => exportOnce(home, projectId, outDir) } = {}) {
   return async (a) => {
     const res = await prepare(a);
-    if (a.arm === 'kit' && !existsSync(join(a.dir, SPEC_EXPORT_START))) await exportStart(a.projectId, join(a.dir, SPEC_EXPORT_START));
+    if (a.arm === 'kit') {
+      const out = join(a.dir, SPEC_EXPORT_START);
+      rmSync(out, { recursive: true, force: true });
+      await exportStart(a.projectId, out);
+    }
     return res;
   };
 }
@@ -318,13 +353,34 @@ export function runNodeTests(cwd, files, skipNames = [], { timeoutMs = FIXTURE_T
 
 const fixtureTestFiles = (fixtureDir) => readdirSync(join(fixtureDir, 'app', 'test')).filter((f) => /\.test\.[cm]?js$/.test(f)).sort().map((f) => `test/${f}`);
 const skipNamesOf = (scenario) => (scenario.invalidatedTests ?? []).flatMap((t) => t.names ?? []);
-const baselines = new Map();
+// Per test runner (the tests pass fakes), per fixture and scenario.
+const baselines = new WeakMap();
+const NPM_INSTALL_TIMEOUT_MS = 5 * 60_000;
+
+// `npm install` in a copy of the code, install scripts off: { ok, error }.
+export function npmInstall(cwd, { timeoutMs = NPM_INSTALL_TIMEOUT_MS } = {}) {
+  const env = { ...process.env };
+  for (const k of ['NODE_OPTIONS', 'NODE_TEST_CONTEXT', 'FAKE_NOW']) delete env[k];
+  const r = spawnSync('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd, env, encoding: 'utf8', timeout: timeoutMs, shell: process.platform === 'win32', maxBuffer: 1 << 26 });
+  if (r.status === 0 && !r.error) return { ok: true };
+  const why = r.error?.code === 'ETIMEDOUT' ? `timed out after ${Math.round(timeoutMs / 1000)} s` : (r.error?.message ?? `${r.stderr ?? ''}`.trim().split('\n').slice(-3).join(' ')) || `exit ${r.status}`;
+  return { ok: false, error: why };
+}
+
+const declaresDependencies = (appDir) => {
+  try {
+    const pkg = JSON.parse(readFileSync(join(appDir, 'package.json'), 'utf8'));
+    return Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).length > 0;
+  } catch { return false; }
+};
 
 // The fixture's own test count for the scenario (its invalidated tests left out), checked on a copy of
 // the fixture app: every test passes, and each invalidated name matches exactly one test.
 export function fixtureBaseline(scenario, { fixtureDir = FIXTURE_DIR, run = runNodeTests } = {}) {
+  if (!baselines.has(run)) baselines.set(run, new Map());
+  const cache = baselines.get(run);
   const key = `${fixtureDir}\0${scenario.id}`;
-  if (baselines.has(key)) return baselines.get(key);
+  if (cache.has(key)) return cache.get(key);
   const work = mkdtempSync(join(tmpdir(), 'fixture-tests-'));
   try {
     const app = join(work, 'app');
@@ -337,16 +393,19 @@ export function fixtureBaseline(scenario, { fixtureDir = FIXTURE_DIR, run = runN
     if (all.fail || kept.fail) throw new Error(`the fixture's own tests fail on the fixture (${all.fail} of ${all.pass + all.fail})`);
     if (all.pass - kept.pass !== skipNamesOf(scenario).length) throw new Error(`${scenario.id}: invalidatedTests names ${skipNamesOf(scenario).length} test(s), but skipping them leaves out ${all.pass - kept.pass}`);
     const base = { total: kept.pass, files };
-    baselines.set(key, base);
+    cache.set(key, base);
     return base;
   } finally { rmSync(work, { recursive: true, force: true }); }
 }
 
 // The fixture's original tests (minus invalidatedTests) against the examined code: { pass, fail, total }
 // (total: the fixture's own count, so a test file that no longer loads fails all its tests), or null
-// for a scenario that does not start from the fixture. The original test files overwrite the agent's;
-// the code tree's node_modules (when it has one) is linked in.
-export function fixtureTestsFor(repoDir, scenario, { fixtureDir = FIXTURE_DIR, run = runNodeTests } = {}) {
+// for a scenario that does not start from the fixture. The original test files overwrite the agent's.
+// Dependencies: the code tree's node_modules (when it has one) is linked in; when it has none and the
+// package.json declares dependencies (the agent may have installed them in a worktree since removed),
+// they are installed in the copy (`install`: npmInstall). If that fails: { depsMissing: true, error }
+// (not run: whether the tests pass must not depend on where the agent ran npm install).
+export function fixtureTestsFor(repoDir, scenario, { fixtureDir = FIXTURE_DIR, run = runNodeTests, install = npmInstall } = {}) {
   if (scenario.start !== 'fixture:clinic') return null;
   const base = fixtureBaseline(scenario, { fixtureDir, run });
   const work = realpathSync(mkdtempSync(join(tmpdir(), 'code-tests-')));
@@ -357,6 +416,10 @@ export function fixtureTestsFor(repoDir, scenario, { fixtureDir = FIXTURE_DIR, r
     for (const f of base.files) copyFileSync(join(fixtureDir, 'app', f), join(app, f));
     const modules = [source.tree, repoDir].filter(Boolean).map((d) => join(d, 'node_modules')).find((d) => existsSync(d));
     if (modules && !existsSync(join(app, 'node_modules'))) symlinkSync(modules, join(app, 'node_modules'), 'dir');
+    else if (!modules && declaresDependencies(app)) {
+      const inst = install(app);
+      if (!inst.ok) return { depsMissing: true, error: inst.error };
+    }
     const r = run(app, base.files, skipNamesOf(scenario));
     const pass = Math.min(r.pass, base.total);
     return { pass, fail: base.total - pass, total: base.total, ...(r.timedOut ? { timedOut: true } : {}) };
@@ -385,13 +448,14 @@ const nudgedIn = (dir) => {
 
 // { fixtureTests, scopeFiles, scopeList, nudged } of a recorded run, kept in <runDir>/measures.json
 // (the repository does not change after the run). Nothing when the run's directory is gone.
-export function measureRun(row, scenario, { fixtureDir = FIXTURE_DIR, run = runNodeTests, force = false } = {}) {
+export function measureRun(row, scenario, { fixtureDir = FIXTURE_DIR, run = runNodeTests, install = npmInstall, force = false } = {}) {
   const file = join(row.dir, MEASURES_FILE);
   const kept = force ? null : readJson(file);
   if (kept) return kept;
   if (!existsSync(join(row.dir, 'repo'))) return { fixtureTests: null, scopeFiles: null, scopeList: [], nudged: false, missing: true };
   const scope = scopeFilesFor(join(row.dir, 'repo'), scenario, { fixtureDir });
-  const m = { fixtureTests: fixtureTestsFor(join(row.dir, 'repo'), scenario, { fixtureDir, run }), scopeFiles: scope?.count ?? null, scopeList: scope?.files ?? [], nudged: nudgedIn(row.dir) };
+  const tests = fixtureTestsFor(join(row.dir, 'repo'), scenario, { fixtureDir, run, install });
+  const m = { fixtureTests: tests?.depsMissing ? null : tests, ...(tests?.depsMissing ? { depsMissing: true, depsError: tests.error } : {}), scopeFiles: scope?.count ?? null, scopeList: scope?.files ?? [], nudged: nudgedIn(row.dir) };
   writeJson(file, m);
   return m;
 }
@@ -425,6 +489,9 @@ export function scoreRow(runRow, examine, judge, scenario, measured = {}) {
   const pending = [
     ...(examined ? [] : ['examine']),
     ...JUDGE_PARTS.filter((p) => judgeApplies(scenario, p) && judge?.[p]?.status !== 'done').map((p) => `judge ${p}`),
+    // S1/S3: the code measures (missing when measuring failed, or the dependencies could not be installed).
+    ...(scenario.start === 'fixture:clinic' && !measured.fixtureTests ? [measured.depsMissing ? 'fixture tests (dependencies missing)' : 'fixture tests'] : []),
+    ...(scenario.start === 'fixture:clinic' && typeof measured.scopeFiles !== 'number' ? ['scope'] : []),
   ];
   return {
     key: runRow.key,
@@ -445,6 +512,8 @@ export function scoreRow(runRow, examine, judge, scenario, measured = {}) {
     features,
     regressions,
     fixtureTests: measured.fixtureTests ?? null,
+    ...(measured.depsMissing ? { depsMissing: true, depsError: measured.depsError ?? '' } : {}),
+    ...(measured.error ? { measureError: measured.error } : {}),
     design: design ? (design.max ? design.total / design.max : null) : null,
     spec: spec ? (spec.noSpec ? { clear: 0, vague: 0, missing: 0, none: true } : { clear: spec.counts.clear, vague: spec.counts.vague, missing: spec.counts.missing, none: false }) : null,
     sync: sync ? { pass: sync.trueCount, total: sync.of } : null,
@@ -476,7 +545,7 @@ export function scoreLabel({ label, runsFile = RUNS_FILE(label), scoresFile = SC
     const scenario = scenarioFor(run, scenarios);
     if (!scenario) { log(`skip ${run.key}: no scenario ${run.project}`); continue; }
     let measured = {};
-    try { measured = measureRun(run, scenario, { force: remeasure }); } catch (e) { log(`WARNING ${run.key}: code measures: ${e.message}`); }
+    try { measured = measureRun(run, scenario, { force: remeasure }); } catch (e) { measured = { error: e.message }; log(`WARNING ${run.key}: code measures: ${e.message}`); }
     rows.push(scoreRow(run, examOf(run.dir), judgeOf(run.dir), scenario, measured));
   }
   writeFileSync(scoresFile, rows.map((r) => JSON.stringify(r)).join('\n') + (rows.length ? '\n' : ''));
