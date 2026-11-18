@@ -638,6 +638,40 @@ test('reopen review fixes: a new drift goes back to the drift block; shared-spec
   assert.match(approve, /`reviewer` and `editor`/);
 });
 
+test('review pages: spec-driver says how to open one, spec-design and spec-authoring use it', () => {
+  const driver = read('skills/spec-driver/SKILL.md');
+  for (const needle of ['Opening a Canonspec page for the developer', 'canonspec ui --open --to', 'xdg-open', 'explorer.exe', 'screenUrl']) {
+    assert.ok(driver.includes(needle), `spec-driver must mention ${needle}`);
+  }
+  assert.match(driver, /never build a link/i);
+  const design = read('skills/spec-design/SKILL.md');
+  assert.ok(design.includes('Opening a Canonspec page for the developer'));
+  assert.match(design, /compare/);
+  assert.ok(read('skills/spec-authoring/SKILL.md').includes('Opening a Canonspec page for the developer'));
+});
+
+// Final review of 2026-11-18-open-review-page: one rule for which page, a link the agent always
+// holds, the markdown label, and the Windows Node form for local mode.
+test('review pages: anchors left for a person open the board; every source of the link is named', () => {
+  const driver = read('skills/spec-driver/SKILL.md');
+  assert.ok(driver.includes('`Screen link:`'), 'spec-driver names the markdown label of screenUrl');
+  assert.match(driver, /canonspec-setup's `windows\.md`/);
+  const design = read('skills/spec-design/SKILL.md');
+  assert.match(design, /anchors? (are )?left `suggested` for a person[^\n]*`screenUrl`/i);
+  assert.ok(!design.includes('step 8 opens it for them'), 'step 7 no longer promises the board unconditionally');
+  const authoring = read('skills/spec-authoring/SKILL.md');
+  assert.match(authoring, /Items \(step 1\) or AC \(step 3\) were written/);
+});
+
+// Trial 2026-11-18: haiku wrote the link in the hand-off without running the opener (2 of 4 runs).
+test('review pages: the link in the message alone does not count as opening it, with the reason', () => {
+  const driver = read('skills/spec-driver/SKILL.md');
+  assert.match(driver, /a link in the message alone is not opening it/i);
+  assert.match(driver, /gets lost/i, 'spec-driver says why the page is opened, not only that it is');
+  const design = read('skills/spec-design/SKILL.md');
+  assert.match(design, /run the open command before you write the hand-off/i);
+});
+
 // Agent reopen switch (2026-11-18): a team project lets agents reopen approved screens only when a maintainer
 // turned it on in the app. The kit reads `allowAgentReopen` and `settingsUrl` from list_projects; no tool turns it on.
 test('the reopen follows the project switch: driver and drift guard read allowAgentReopen; switched off gives the settings link', () => {

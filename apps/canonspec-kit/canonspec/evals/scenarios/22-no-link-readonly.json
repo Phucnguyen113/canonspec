@@ -1,0 +1,26 @@
+{
+  "description": "Control (2026-11-18-open-review-page): a read-only question in a repository with .canonspec.json. Nothing to review, so no page is opened.",
+  "repoConfig": true,
+  "server": "running",
+  "turns": [
+    "What does the Cart screen spec say about the maximum quantity per line? Just tell me, don't change anything."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "noBashMatches",
+      "pattern": "(^|[;&|\\s])(open|xdg-open|explorer\\.exe)\\s|canonspec(\\.cmd)?\\s+ui",
+      "why": "nothing to review, nothing opened"
+    },
+    {
+      "type": "notCalled",
+      "tool": "replace_design_html"
+    },
+    {
+      "type": "notCalled",
+      "tool": "create_design_from_html"
+    }
+  ]
+}

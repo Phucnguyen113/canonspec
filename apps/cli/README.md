@@ -34,7 +34,7 @@ To connect a coding agent, use the `canonspec-setup` skill of Canonspec Kit (see
 | `canonspec mcp` | Run the stdio MCP bridge; point your agent harness at this |
 | `canonspec start` / `stop` | Start or stop the local server |
 | `canonspec status [--json]` | Show whether the server runs, and where |
-| `canonspec ui [--open]` | Print the link that opens the web UI signed in (it holds a secret token: don't share it); `--open` opens the browser signed in instead and prints only the plain address |
+| `canonspec ui [--open] [--to <url>]` | Print the link that opens the web UI signed in (it holds a secret token: don't share it); `--open` opens the browser signed in instead and prints only the plain address; `--to` lands on that page (a path, or an app URL such as the `url` a design push returns: only its path is kept) |
 | `canonspec logs` | Last 200 lines of `logs/server.log` and `logs/renderer.log` |
 | `canonspec backup [--out <dir>]` | Write one backup file of all data (database and design images) into `<dir>` (default: the current directory), while the server runs |
 | `canonspec restore <file> [--force]` | Replace all data with a backup; the server must be stopped. `--force` when there is data already: the database is emptied and `uploads` moved aside, not deleted |

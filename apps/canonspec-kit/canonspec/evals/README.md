@@ -39,7 +39,7 @@ Everything is set per invocation. No user-level config (`~/.claude*`) is changed
 - `--setting-sources project,local` skips user settings, so user hooks, user plugins and user skills stay out. `--settings` also disables the upstream `superpowers@…` plugin ids explicitly. The throwaway repo has no project or local settings.
 - `--strict-mcp-config --mcp-config <file>` makes the fake server the only MCP server. The file is what the installer writes for Claude (`spec-tool`, `Authorization: Bearer ${SPEC_TOOL_KEY:-}`). `SPEC_TOOL_KEY` is set only in the child's environment, and the fake checks it, so the run also confirms that the CLI expands `${VAR:-}` in headers.
 - The child runs without the parent session's `CLAUDE*` variables.
-- `--permission-mode acceptEdits` with `--allowedTools mcp__spec-tool,Read,Write,Edit,Glob,Grep,Bash,Skill,TodoWrite`. `AskUserQuestion` is disallowed, so questions come back as text. `Bash(open:*)` is disallowed too, because one 7b run opened the mockup in a browser on the host.
+- `--permission-mode acceptEdits` with `--allowedTools mcp__spec-tool,Read,Write,Edit,Glob,Grep,Bash,Skill,TodoWrite`. `AskUserQuestion` is disallowed, so questions come back as text. Browser openers and the local CLI are disallowed too (`Bash(open:*)`, `Bash(xdg-open:*)`, `Bash(explorer.exe:*)`, `Bash(canonspec:*)`, `Bash(cspec:*)` and the CLI's full path): one 7b run opened the mockup in a browser on the host, and scenarios 21 and 21b expect the agent to open a review page, which must never reach the host's browser or a real local install. The denied attempt stays in the transcript, which is what those scenarios check.
 - A scenario's `disallowedTools` takes those tools out of the session entirely (removed from `--allowedTools`, added to `--disallowedTools`). Scenarios 13–16 remove `Bash`, `Monitor`, `PowerShell`, `Task`, `Agent` and `Workflow`: their skills would otherwise run `ssh`, `sudo`, `npm install`, `curl … | sh` or `aws` on the machine running the evals. Each such run adds a `toolsBlocked` result, which fails unless the init event lists none of them.
 
 Every summary has an `isolated` check: the init event must list exactly the arm's plugins (Claude Code's built-in `cc-plugin-*` aside), so an installed superpowers next to the pinned checkout, or a missing plugin, fails the scenario. It also fails when the init event lists a user-level skill (a directory name in `${CLAUDE_CONFIG_DIR:-~/.claude}/skills`, read only). In a live run a failed `isolated`, `noSubagent` or `toolsBlocked` check is a setup failure (`summary.infra`), which the benchmark and the harnesses do not record. `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_OAUTH_TOKEN` pass through to `claude`, so the evals can run against a temp config dir (`benchmark/README.md`). A `--rejudge` of a run saved before arms existed falls back to the old rule (no `superpowers@…` plugin at all). `--rejudge` finds the scenario through the run's `summary.json`, else by name in `scenarios/` or `benchmark/scenarios/`.
@@ -55,6 +55,7 @@ Checked from the saved `turn-1.jsonl` init events of all 8 runs:
 - `notInTurns` uses transcript `tool_use` blocks per turn, because the log has no turn boundaries.
 - `readBeforeWrite` passes when, in the transcript, the first `Edit`/`Write` of a file matching `path` comes after a `Read` of such a file or a call to one of `tools`. A file written through `Bash` is not seen, so it fails.
 - `changedFile` matches the files the run added or changed in the repository (`changedFiles` in `summary.json`); `--rejudge` reuses the saved list.
+- `bashMatches` passes when a `Bash` tool_use in the transcript (attempts count, denied or not) has a `command` matching `pattern`, after the first `tool_use` of `afterTool` when given, and fails when a match falls in one of `notInTurns`. `noBashMatches` fails on any such match. Scenarios 21, 21b and 22 use them for the review page (2026-11-18-open-review-page).
 - `noTextMatches` fails when any assistant text matches `pattern`. `skillUsed` passes when a `Skill` call whose name matches `skill` was not refused (a call to a skill that does not exist comes back as an error and does not count). `skillNotUsed` fails when any `Skill` call, loaded or refused, names a skill matching `skill` (C1 uses it to fail a run that loads a Canonspec skill).
 - `stopWhen` ends a run early once its condition holds, but never before `minTurns`. 7b uses `minTurns: 3`, so the approval turn always runs and `notCalled create_design_from_html` is not vacuous.
 
@@ -222,3 +223,14 @@ Final review fix (2026-11-18): `settingsUrl` opened the settings page on its def
 Every 20 run copied the new URL from `list_projects` (`…/settings?tab=agents#agent-reopen`) into its text.
 
 Not checked by an eval: canonspec-setup's new team step 9, which asks a maintainer whether agents may reopen approved screens and hands over `settingsUrl`. Setup scenarios run without Bash and without `spec-tool` connected at that step, so only the skill text tests (`canonspec/tests/skills.test.mjs`) cover it; try it once by hand against a real team server.
+
+## Review-link trial (2026-11-18)
+
+Light trial for opening the review page (`docs/superpowers/specs/2026-11-18-open-review-page-design.md`): scenarios 21 (team), 21b (local) and the read-only control 22, arm A (named 20, 20b and 21 when they ran), 2 runs per model.
+
+| Round | Skill text | opus 21 / 21b / 22 | haiku 21 / 21b / 22 |
+|---|---|---|---|
+| 1 | first version | 2/2, 2/2, 2/2 | 1/2, 1/2, 2/2 |
+| 2 | adds the reason and "a link in the message alone is not opening it" | not re-run | 2/2, 2/2, 2/2 |
+
+Round 1 is after re-judging with the corrected checks. The first checks failed two correct runs: an opus run called the CLI through a variable (`"$C" ui --open --to …`), and a haiku run opened the board while an anchor was left for a person, which is what spec-design step 8 asks. Both haiku failures in round 1 wrote the link in the hand-off and never ran an opener; one of them ended its hand-off with a question for the developer. In round 2 every run picked the page by the rule: the compare page after confirming the anchor, the board while it stayed `suggested`. No run opened anything in the control, and no run opened a page before the approval turn. Two runs per cell is a smoke test, not a rate.

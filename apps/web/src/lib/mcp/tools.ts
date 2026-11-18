@@ -46,7 +46,9 @@ import {
   agentSpecItemInclusion,
   buildAgentSpecJson,
   buildDesignOverlaySvg,
+  buildAppUrl,
   buildItemUrl,
+  screenBoardPath,
   renderAgentSpecMarkdown,
   resolveAgentSpecView,
   toOutlineItem,
@@ -353,6 +355,8 @@ const getScreenSpecOutputSchema = z.object({
   designs: z.array(agentSpecDesignSchema),
   sections: z.array(agentSpecJsonSectionSchema),
   items: z.array(agentSpecJsonItemSchema),
+  // The screen's board in the app, where a person reviews it (2026-11-18-open-review-page).
+  screenUrl: z.string().optional(),
   // Always sent. Optional in the schema, but the output schema forbids unknown fields, so a client
   // holding the older tool list must reconnect / refetch it before calling this tool.
   view: z
@@ -394,6 +398,7 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
         'accepts writes -- `writable: false` once `status` is `"approved"` -- so a write is never ' +
         'the first place you learn a screen is locked. `format: "markdown"` (default) ' +
         'returns human-readable prose; `format: "json"` returns the same content structured. ' +
+        '`screenUrl` is the screen\'s board in the app, where a person reviews it. ' +
         'The response always carries `designs[].id` -- pass one to get_design_image to see the ' +
         'design background. Anchored items (those with a `designId`) also carry `bbox` -- ' +
         "{x,y,w,h} fractions of that design's ORIGINAL width/height (see designs[].width/" +
@@ -446,6 +451,7 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
         // agentInput, and a URL is deployment config, not content.
         const base = appUrlBase();
         const urlLocale = pickUrlLocale(resolvedLocale, routing.defaultLocale);
+        const screenUrl = buildAppUrl(base, screenBoardPath({ projectId: agentInput.project.id, screenId: agentInput.screen.id, locale: urlLocale }));
         const itemUrls: Record<string, string> = {};
         for (const item of agentInput.items) {
           itemUrls[item.id] = buildItemUrl(base, {
@@ -510,6 +516,7 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
         const shown = view.itemIds ? fullItems.filter((item) => view.itemIds!.has(item.id)) : fullItems;
         const structuredContent = {
           ...json,
+          screenUrl,
           items: view.outline ? shown.map(toOutlineItem) : shown,
           view: { partial: view.itemIds !== null, outline: view.outline, shownItems: shown.length, totalItems: fullItems.length },
           flows,
@@ -520,7 +527,7 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
         const text =
           resolvedFormat === 'json'
             ? JSON.stringify(structuredContent)
-            : renderAgentSpecMarkdown(agentInput, resolvedLocale, { itemUrls, itemRefs, view, agentConfirmedIds }) + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + `\n\nTiêu chí nghiệm thu: ${acceptanceCriteria.total} (${acceptanceCriteria.suggested} chờ xác nhận) — dùng \`list_acceptance_criteria\``;
+            : renderAgentSpecMarkdown(agentInput, resolvedLocale, { itemUrls, itemRefs, view, agentConfirmedIds, screenUrl }) + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + `\n\nTiêu chí nghiệm thu: ${acceptanceCriteria.total} (${acceptanceCriteria.suggested} chờ xác nhận) — dùng \`list_acceptance_criteria\``;
 
         return {
           content: [{ type: 'text', text }],

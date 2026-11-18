@@ -28,7 +28,8 @@ const USAGE = `Usage: canonspec <command>
   mcp                                 Run the stdio MCP bridge (for an agent harness)
   start | stop                        Start or stop the local server
   status [--json]                     Show whether the server is running
-  ui [--open]                         Print the link that opens the web UI signed in, or open it
+  ui [--open] [--to <url>]            Print the link that opens the web UI signed in, or open it
+                                      (--to: on that page, e.g. a url an agent got from the server)
   logs                                Show the end of the server and renderer logs
   backup [--out <dir>]                Write a backup file of all data (default: this directory)
   restore <file> [--force]            Replace all data with a backup (stop the server first)
@@ -125,15 +126,33 @@ export function writeUiRedirect(paths, url) {
   return file;
 }
 
+/** `--to`: the page to land on after sign-in, as a path. A full URL (an agent passes the `url` a
+ * design push returned) keeps only its path, query and hash, whatever its origin; the server's
+ * /api/local-session validates the callback again. */
+export function uiCallbackPath(to) {
+  let path;
+  try {
+    const u = new URL(to, 'http://x.invalid');
+    path = u.pathname + u.search + u.hash;
+  } catch {
+    throw new UsageError('--to needs a page path or an app URL');
+  }
+  if (!path.startsWith('/') || path.startsWith('//') || path.startsWith('/\\')) {
+    throw new UsageError('--to needs a page path or an app URL');
+  }
+  return path;
+}
+
 /** `canonspec ui`: prints the link that signs a browser in (it carries the install's UI token,
  * from server.json, readable by this user only). With `open`, opens it through the private
  * redirect file instead and prints only the plain address: stdout often ends up in an agent's
  * transcript. */
-export async function runUi({ paths, version, open, ensure = ensureServer, spawner = spawn, print = console.log }) {
+export async function runUi({ paths, version, open, to, ensure = ensureServer, spawner = spawn, print = console.log }) {
+  const callback = to === undefined ? '' : `&callbackUrl=${encodeURIComponent(uiCallbackPath(to))}`;
   const { port } = await ensure(paths, { version });
   const { uiToken } = readState(paths) ?? {};
   if (!uiToken) throw new Error('server.json has no UI token');
-  const url = `http://${LOOPBACK}:${port}/api/local-session?token=${encodeURIComponent(uiToken)}`;
+  const url = `http://${LOOPBACK}:${port}/api/local-session?token=${encodeURIComponent(uiToken)}${callback}`;
   if (!open) {
     print(url);
     return;
@@ -280,7 +299,7 @@ const commands = {
   },
 
   async ui({ paths, flags, version }) {
-    await runUi({ paths, version, open: Boolean(flags.open) });
+    await runUi({ paths, version, open: Boolean(flags.open), to: flags.to });
   },
 
   async logs({ paths }) {
@@ -382,7 +401,7 @@ export class UsageError extends Error {}
 
 // Flags that take a value, as `--name value` or `--name=value`. Every other flag is a boolean.
 const VALUE_FLAGS = [
-  'out', 'domain', 'admin', 'github-client-id', 'github-client-secret-file', 'database-url', 'database-url-file', 'port',
+  'out', 'domain', 'admin', 'github-client-id', 'github-client-secret-file', 'database-url', 'database-url-file', 'port', 'to',
 ];
 
 export function parseArgs(argv) {

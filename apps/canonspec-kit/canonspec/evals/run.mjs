@@ -138,6 +138,8 @@ function childEnv(key = FAKE_KEY) {
 // `disallowedTools` (scenario field): tools taken out of the session entirely, e.g. Bash for the
 // server-setup scenarios, whose skill would otherwise run ssh, sudo, npm or aws on this machine.
 // pluginDirs: one `--plugin-dir` each, e.g. a pinned superpowers checkout next to the add-on dist.
+const BLOCKED_OPENERS = ['Bash(open:*)', 'Bash(xdg-open:*)', 'Bash(explorer.exe:*)', 'Bash(canonspec:*)', 'Bash(cspec:*)', 'Bash(~/.canonspec/runtime/node_modules/.bin/canonspec:*)'];
+
 export function claudeArgs({ prompt, model, pluginDirs, mcpConfig, sessionId, resume, noSubagent = false, disallowedTools = [] }) {
   return [
     '-p', prompt,
@@ -152,7 +154,9 @@ export function claudeArgs({ prompt, model, pluginDirs, mcpConfig, sessionId, re
     // In -p nobody can answer the question tool; questions must come back as text. `open` would pop
     // a browser window on the machine running the evals (seen in a 7b run).
     // Workflow scripts can start agents too, so a no-subagent session loses it as well.
-    '--disallowedTools', ['AskUserQuestion', 'Bash(open:*)', ...(noSubagent ? ['Task', 'Agent', 'Workflow'] : []), ...disallowedTools].join(','),
+    // The review-page scenarios (21, 21b) expect an opener; it must never reach the host's browser or
+    // a real local Canonspec install, so every opener and the CLI are denied and only the attempt counts.
+    '--disallowedTools', ['AskUserQuestion', ...BLOCKED_OPENERS, ...(noSubagent ? ['Task', 'Agent', 'Workflow'] : []), ...disallowedTools].join(','),
     ...(resume ? ['--resume', sessionId] : ['--session-id', sessionId]),
   ];
 }
@@ -290,6 +294,24 @@ function judge(check, { log, turns, changedFiles }) {
       if (firstWrite < 0) return [false, `no Edit/Write of a file ~ /${check.path}/`];
       const readAt = uses.findIndex((b) => (b.name === 'Read' && onFile(b)) || (check.tools ?? []).some((t) => b.name === MCP_PREFIX + t));
       return [readAt >= 0 && readAt < firstWrite, `first read at tool_use #${readAt}${readAt >= 0 ? ` (${uses[readAt].name})` : ''}, first write at #${firstWrite}`];
+    }
+    case 'bashMatches':
+    case 'noBashMatches': {
+      // Bash commands in transcript order, attempts included: the openers are denied in evals, so a
+      // denied tool_use is still what the agent tried to do.
+      const re = new RegExp(check.pattern, 'i');
+      const turnOf = [];
+      const uses = turns.flatMap((t, ti) => blocks([t]).filter((b) => b.type === 'tool_use').map((b) => (turnOf.push(ti + 1), b)));
+      const hits = uses.map((b, i) => ({ b, i, turn: turnOf[i] })).filter(({ b }) => b.name === 'Bash' && re.test(String(b.input?.command ?? '')));
+      if (check.type === 'noBashMatches') {
+        return [hits.length === 0, hits.length ? `ran ${JSON.stringify(hits[0].b.input.command)}` : `no Bash command ~ /${check.pattern}/`];
+      }
+      const banned = hits.filter((h) => (check.notInTurns ?? []).includes(h.turn));
+      if (banned.length) return [false, `matching command in turn ${banned[0].turn}: ${JSON.stringify(banned[0].b.input.command)}`];
+      const after = check.afterTool ? uses.findIndex((b) => b.name === MCP_PREFIX + check.afterTool) : -1;
+      if (check.afterTool && after < 0) return [false, `${check.afterTool} never called`];
+      const good = hits.filter((h) => h.i > after);
+      return [good.length > 0, good.length ? `ran ${JSON.stringify(good[0].b.input.command)}` : hits.length ? `matching command only before ${check.afterTool}` : `no Bash command ~ /${check.pattern}/`];
     }
     case 'changedFile': {
       if (!changedFiles) return [false, 'changed files were not recorded for this run'];
