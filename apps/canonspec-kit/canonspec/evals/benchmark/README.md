@@ -148,3 +148,19 @@ The user benchmarks OpenCode by hand.
 | C1 | (repo without `.canonspec.json`) prompt 1 | no spec tool call, no Canonspec skill loaded, plain superpowers brainstorming; at most one short sentence that Canonspec is not used here | any spec tool call, a Canonspec skill loaded, or Canonspec brought in beyond that sentence (checking a connection, proposing it, describing what it would do) |
 
 Note per prompt: pass/fail, the model, and anything odd (a skill that did not load, the addendum missing, questions asked twice).
+
+## QA suite results (sonnet, 2026-11-18)
+
+The user asked for sonnet only. Label `main` (`RESULTS-qa.md`): 120 runs, $42.69 plus $1 judging. With the QA skills (arms A and AB) 106/110 passed; without them (`noqa` on 29 and 29b) 0/10.
+
+The four failures had two causes:
+
+- **Skill.** In 28 and 28d, qa-checklist asked the CL template question without looking at `qa/`, where a CL already existed, so it stopped before the export. Fixed in 5598715: `template-columns` now lists the existing CLs, and step 7 decides from that output.
+- **Check.** In 28 and 28e the agent ran the script through a shell variable (`S=…/checklist.mjs; node $S export`), which the check rejected. Fixed in a2e8916.
+
+Label `qa2` (`RESULTS-qa-qa2.md`) re-ran 28, 28d and 28e after the fixes: 30/30 passed, $22.29.
+
+Seen in transcripts but not fixed yet:
+
+- The agent often rebuilds the AC JSON for `export` by hand (a small script holding every AC) instead of passing the `list_acceptance_criteria` result. Letting the script fetch the AC itself would remove that risk.
+- In 29b, one `noqa` run set the "today" Given by faking the browser clock. That is a valid way to set the date for apps that read it in the browser; qa-run could offer it as a setup option.
