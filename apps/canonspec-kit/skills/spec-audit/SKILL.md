@@ -55,11 +55,13 @@ Sort what you find:
 
 `listDriftNotes` for each screen. A finding is already accepted when its item (or, for new behavior on a locked screen, the closest related item spec-drift-guard used) has an unresolved `[spec-drift]` comment whose second line (`Code now: …`) describes what the code does now. Leave it out of the findings and only count it ("2 accepted deviations awaiting review"); a reviewer resolves it, not the audit.
 
+An item with an unresolved comment whose body starts with `[not-in-code]` was written by spec-adopt for an item a spec file describes but the code did not implement. If the code still does not implement it, it is not a finding; count it ("3 items not built yet"). If the code now implements it, compare it as usual, report any difference, and suggest the developer resolve the comment on the screen's page; the audit never writes.
+
 The comment says something different from what the code does now (the code changed again) → it does not cover the finding; report it.
 
 ## 5. Report
 
-Per screen: its state, the findings (spec says / code does / files / pairing confidence), the spec gaps, and the count of accepted deviations skipped. Then the files not audited, and a confidence line: which pairings were probable and what could not be checked at all.
+Per screen: its state, the findings (spec says / code does / files / pairing confidence), the spec gaps, the count of accepted deviations skipped, and the count of items not built yet. Then the files not audited, and a confidence line: which pairings were probable and what could not be checked at all.
 
 No findings → say so in one line and return to the calling skill.
 
@@ -81,5 +83,6 @@ If you cannot ask the developer (for example, you are a subagent), return the re
 | "The code is clearly right, I'll update the spec to match" | That is option (1), and only the developer picks it. Show the block. |
 | "I'll fix these small mismatches while auditing" | The comparison is read-only. Changes come after a choice, one finding at a time. |
 | "This deviation shows up every time, I'll report it again" | An unresolved `[spec-drift]` comment that matches the current code means it was accepted. Skip it. |
+| "This item has no code, so it is a finding" | With an unresolved `[not-in-code]` comment it is known and not built yet. Count it; do not report it. |
 | "Couldn't map this file to a screen, I'll guess" | List it as not audited. Never invent a screen. |
 | "The diff looks fine, so the screen matches" | Compare what the screen does now with the whole spec, not the diff. |

@@ -44,7 +44,7 @@ test('addendum equals the fork blocks after the allowed edits', () => {
 // The add-on's intentional divergences from the fork: every one named, dated and explained, and each
 // applies to exactly one place in its fork block, so every other line still equals the fork.
 test('ADDON_CHANGES are named, explained, and each applies once to its fork block', () => {
-  assert.deepEqual(ADDON_CHANGES.map((c) => c.name), ['no-canonspec-guard', 'ui-decision-timing', 'ui-decision-open-in-plan', 'qa-routing']);
+  assert.deepEqual(ADDON_CHANGES.map((c) => c.name), ['no-canonspec-guard', 'ui-decision-timing', 'ui-decision-open-in-plan', 'qa-routing', 'route-existing-to-spec-adopt', 'brainstorming-existing-to-spec-adopt']);
   for (const c of ADDON_CHANGES) {
     assert.match(c.reason, /^[A-Za-z0-9 ,-]+, \d{4}-\d{2}-\d{2}: .{20,}/, c.name);
     assert.ok([...TARGET_SKILLS, 'using-superpowers'].includes(c.skill), c.name);

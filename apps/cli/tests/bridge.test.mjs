@@ -10,7 +10,7 @@ import * as nodeModule from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { homePaths } from '../lib/paths.mjs';
 import { readState, writeState } from '../lib/state.mjs';
-import { serverStatus } from '../lib/server-control.mjs';
+import { serverStatus, stopServer } from '../lib/server-control.mjs';
 import { ensureServer, runBridge, stillServing } from '../lib/bridge.mjs';
 
 // The import probe (fixtures/import-probe.mjs) needs module.registerHooks, Node 22.15 and newer.
@@ -173,6 +173,17 @@ test('starts the server when health fails, then relays', async () => {
   } finally {
     impostor.close();
   }
+});
+
+// Windows has no SIGTERM: stopServer asks the launcher over HTTP. The bridge's restart of an older
+// server (next test) waits on that, so a launcher that ignored it would hang the suite there.
+test('stopServer the Windows way stops a running launcher', async () => {
+  const paths = tmpPaths();
+  const server = startFake(paths);
+  await waitRunning(paths);
+  assert.equal(await stopServer(paths, { platform: 'win32' }), true);
+  assert.equal(await server.exited, 0);
+  assert.deepEqual(await serverStatus(paths), { running: false });
 });
 
 test('restarts a server running an older version', async () => {

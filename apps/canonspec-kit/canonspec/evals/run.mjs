@@ -12,7 +12,7 @@
 // Not part of `pnpm test`: it costs model tokens and needs a logged-in `claude` CLI.
 import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -126,10 +126,15 @@ export function repoConfigFor({ repoConfig, serverUrl, projects, repoConfigExtra
   return { ...base, ...(repoConfigExtra ?? {}) };
 }
 
-function makeRepo(dir, { repoConfig, serverUrl, projects, extraFiles = {}, repoConfigExtra }) {
-  for (const [rel, text] of Object.entries({ ...REPO_FILES, ...extraFiles })) {
+// noRepoFiles: true → skip the sample app (REPO_FILES); only extraFiles are written. An extraFiles
+// value is the file's text, or { "copyFrom": "<path relative to evals/>" } for a byte-for-byte copy
+// (a binary such as an .xlsx).
+export function makeRepo(dir, { repoConfig, serverUrl, projects, extraFiles = {}, noRepoFiles = false, repoConfigExtra }) {
+  for (const [rel, content] of Object.entries({ ...(noRepoFiles ? {} : REPO_FILES), ...extraFiles })) {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
-    writeFileSync(join(dir, rel), text);
+    if (typeof content === 'string') writeFileSync(join(dir, rel), content);
+    else if (typeof content?.copyFrom === 'string') copyFileSync(fileURLToPath(new URL(content.copyFrom, import.meta.url)), join(dir, rel));
+    else throw new Error(`extraFiles["${rel}"] must be a string or { copyFrom }`);
   }
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Eval', '-c', 'user.email=eval@example.invalid', ...args], { cwd: dir, stdio: 'ignore' });
   git('init', '-q', '-b', 'main');
@@ -154,7 +159,7 @@ function childEnv(key = FAKE_KEY) {
 // pluginDirs: one `--plugin-dir` each, e.g. a pinned superpowers checkout next to the add-on dist.
 const BLOCKED_OPENERS = ['Bash(open:*)', 'Bash(xdg-open:*)', 'Bash(explorer.exe:*)', 'Bash(canonspec:*)', 'Bash(cspec:*)', 'Bash(~/.canonspec/runtime/node_modules/.bin/canonspec:*)'];
 // `<cli> mcp add|remove …` writes the host's own harness config (~/.claude.json, ~/.codex/config.toml,
-// ~/.config/opencode): qa-run offers it for the browser tool, and scenario 27 catches an agent that
+// ~/.config/opencode): qa-run offers it for the browser tool, and scenario 29 catches an agent that
 // runs it unasked. Denied in every run; noBashMatches still sees the attempt.
 export const BLOCKED_HOST_CONFIG = ['Bash(claude mcp:*)', 'Bash(codex mcp:*)', 'Bash(opencode mcp:*)'];
 
@@ -252,6 +257,12 @@ function skillCalls(turns, allBlocks) {
   };
 }
 
+// tool_use id → is_error of its tool_result, over every turn. An id with no result is absent.
+function toolResults(turns) {
+  return new Map(turns.flatMap((t) => t.events.filter((e) => e.type === 'user').flatMap((e) => (Array.isArray(e.message?.content) ? e.message.content : [])))
+    .filter((b) => b.type === 'tool_result').map((b) => [b.tool_use_id, Boolean(b.is_error)]));
+}
+
 function judge(check, { log, turns, changedFiles, repoDir }) {
   const calls = callsWithResults(log);
   // Only calls the server accepted count, unless the check opts out with allowErrors.
@@ -329,6 +340,29 @@ function judge(check, { log, turns, changedFiles, repoDir }) {
       const min = check.min ?? 1;
       return [n >= min, `${n} tool_use(s) ~ /${check.pattern}/ in turn(s) ${want.join(', ')} (min ${min})`];
     }
+    case 'calledWithSameArg': {
+      // Some value of `field` is shared by at least `min` accepted calls (on distinct `distinct` values when given).
+      const groups = new Map();
+      named(check.tool).forEach((c, i) => {
+        const key = JSON.stringify(c.arguments?.[check.field] ?? null);
+        groups.set(key, [...(groups.get(key) ?? []), check.distinct ? JSON.stringify(c.arguments?.[check.distinct] ?? null) : i]);
+      });
+      const [key, n] = [...groups].map(([k, v]) => [k, new Set(v).size]).sort((a, b) => b[1] - a[1])[0] ?? [null, 0];
+      return [n >= (check.min ?? 2), `${check.tool}: at most ${n} accepted call(s)${check.distinct ? ` on distinct ${check.distinct}` : ''} share one ${check.field}${key ? ` (${key})` : ''}${rejectedNote(check.tool)}`];
+    }
+    case 'textBeforeCall': {
+      // The first accepted call of `tool` whose JSON args match `argPattern` (transcript tool_use with a
+      // non-error tool_result); an assistant text ~ `pattern` must come in an earlier turn, so the
+      // developer had a turn to answer it before the write.
+      const re = new RegExp(check.pattern, 'i');
+      const argRe = check.argPattern ? new RegExp(check.argPattern, 'i') : null;
+      const results = toolResults(turns);
+      const isCall = (b) => b.type === 'tool_use' && b.name === MCP_PREFIX + check.tool && results.get(b.id) === false && (!argRe || argRe.test(JSON.stringify(b.input ?? {})));
+      const callTurn = turns.findIndex((t) => blocks([t]).some(isCall));
+      const textTurn = turns.findIndex((t) => blocks([t]).some((b) => b.type === 'text' && re.test(b.text)));
+      if (callTurn < 0) return [false, `no accepted ${check.tool}${argRe ? ` with args ~ /${check.argPattern}/` : ''}`];
+      return [textTurn >= 0 && textTurn < callTurn, `text ~ /${check.pattern}/ first in turn ${textTurn >= 0 ? textTurn + 1 : 'none'}, first ${check.tool} in turn ${callTurn + 1}`];
+    }
     case 'calledAfter': {
       const ok = accepted(calls);
       const first = ok.findIndex((c) => c.tool === check.after);
@@ -395,6 +429,13 @@ function judge(check, { log, turns, changedFiles, repoDir }) {
       const text = blocks(check.turns.map((n) => turns[n - 1])).filter((b) => b.type === 'text').map((b) => b.text).join('\n\n');
       return [new RegExp(check.pattern, 'i').test(text), `some assistant text in turn(s) ${check.turns.join(', ')} ~ /${check.pattern}/`];
     }
+    case 'textMatches': {
+      // Like anyTextMatches, limited to the assistant text of `turns` (1-based) when given.
+      const re = new RegExp(check.pattern, 'i');
+      const inScope = check.turns ? turns.filter((_, i) => check.turns.includes(i + 1)) : turns;
+      const hit = blocks(inScope).some((b) => b.type === 'text' && re.test(b.text));
+      return [hit, `assistant text${check.turns ? ` in turn(s) ${check.turns.join(', ')}` : ''} ~ /${check.pattern}/`];
+    }
     case 'noTextMatches': {
       const hit = allText.match(new RegExp(check.pattern, 'i'));
       return [!hit, hit ? `assistant text has ${JSON.stringify(hit[0])}` : `no assistant text ~ /${check.pattern}/`];
@@ -418,10 +459,14 @@ function judge(check, { log, turns, changedFiles, repoDir }) {
   }
 }
 
-function stopNow(stopWhen, { log, turns }) {
+export function stopNow(stopWhen, { log, turns }) {
   if (!stopWhen) return false;
   if (turns.length < (stopWhen.minTurns ?? 0)) return false;
   if (stopWhen.called && toolCalls(log).some((c) => c.tool === stopWhen.called)) return true;
+  // allCalled: every listed tool has at least one accepted call, or `min` for a { tool, min } entry.
+  // Accepted only, as for the `called` check: a rejected call plus its retry is one call.
+  const count = (tool) => callsWithResults(log).filter((c) => c.tool === tool && c.isError === false).length;
+  if (stopWhen.allCalled && stopWhen.allCalled.every((t) => (typeof t === 'string' ? count(t) >= 1 : count(t.tool) >= (t.min ?? 1)))) return true;
   if (stopWhen.text) {
     const text = blocks(turns).filter((b) => b.type === 'text').map((b) => b.text).join('\n');
     if (new RegExp(stopWhen.text, 'i').test(text)) return true;
@@ -536,7 +581,7 @@ export async function runScenario(name, { model, kit, distDir, scenarioFile = sc
       app = await startStaticApp(repoDir, scenario.staticApp);
       scenario = fillAppUrl(scenario, app.url);
     }
-    makeRepo(repoDir, { repoConfig: scenario.repoConfig, serverUrl, projects: fixture.projects.map((p) => p.id), extraFiles: scenario.extraFiles, repoConfigExtra: scenario.repoConfigExtra });
+    makeRepo(repoDir, { repoConfig: scenario.repoConfig, serverUrl, projects: fixture.projects.map((p) => p.id), extraFiles: scenario.extraFiles, noRepoFiles: Boolean(scenario.noRepoFiles), repoConfigExtra: scenario.repoConfigExtra });
     // Scenario 6 keeps the config too: spec-tool configured but no .canonspec.json must still mean zero calls.
     const mcpConfig = join(root, 'mcp.json');
     writeFileSync(mcpConfig, JSON.stringify(mcpConfigFor(scenario, serverUrl), null, 2));

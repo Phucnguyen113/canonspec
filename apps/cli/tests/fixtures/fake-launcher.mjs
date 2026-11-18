@@ -31,6 +31,16 @@ const server = http.createServer(async (req, res) => {
     res.end(JSON.stringify({ version }));
     return;
   }
+  // Windows has no SIGTERM to catch: stopServer asks over HTTP, as the real front proxy allows.
+  if (req.method === 'POST' && req.url === '/__canonspec/stop') {
+    if (req.headers['x-canonspec-stop'] !== key) {
+      res.writeHead(403).end();
+      return;
+    }
+    res.writeHead(202, { 'content-type': 'application/json', connection: 'close' });
+    res.end(JSON.stringify({ stopping: true }), () => shutdown());
+    return;
+  }
   if (req.method !== 'POST' || req.url !== '/api/mcp') {
     res.writeHead(404).end();
     return;
@@ -92,9 +102,11 @@ function stop() {
   lock.release();
 }
 
-process.on('SIGTERM', () => {
+function shutdown() {
   server.closeAllConnections();
   server.close();
   stop();
   process.exit(0);
-});
+}
+
+process.on('SIGTERM', shutdown);

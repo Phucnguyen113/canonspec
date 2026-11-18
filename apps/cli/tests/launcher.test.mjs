@@ -15,6 +15,7 @@ import { ensureSecrets } from '../lib/launcher.mjs';
 import { serverStatus, stopServer } from '../lib/server-control.mjs';
 import { writeUiRedirect } from '../lib/commands.mjs';
 import { headlessShellDir } from '../lib/renderer.mjs';
+import { assertMode } from './helpers/mode.mjs';
 
 // The import probe (fixtures/import-probe.mjs) needs module.registerHooks, Node 22.15 and newer.
 const noRegisterHooks = typeof nodeModule.registerHooks === 'function' ? false : `module.registerHooks needs Node 22.15+ (this is ${process.version})`;
@@ -230,7 +231,7 @@ test('generates the secrets once and keeps them across restarts', () => {
     assert.equal(Buffer.from(first[name], 'base64').length, 32, name);
     assert.equal(first[name].length, 44, name);
   }
-  assert.equal(statSync(paths.stateFile).mode & 0o777, 0o600);
+  assertMode(paths.stateFile, 0o600);
   writeState(paths, { figmaKey: 'kept-as-is' });
   const second = ensureSecrets(paths);
   assert.equal(second.key, first.key);
@@ -333,7 +334,7 @@ test('starts, serves the sign-in redirect and MCP, then stops on SIGTERM', { ski
   assert.ok(state.pgPort);
   // Other OS users of the machine can open nothing of the data home.
   for (const dir of [paths.home, paths.logs, paths.uploads, paths.browsers, paths.pgData]) {
-    assert.equal(statSync(dir).mode & 0o777, 0o700, dir);
+    assertMode(dir, 0o700, dir);
   }
 
   // Without the UI token the browser is told to run `canonspec ui`, and is not signed in.

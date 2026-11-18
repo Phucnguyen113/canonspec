@@ -4,13 +4,14 @@
 // check exists to catch). Checks match case-insensitively, as run.mjs does.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { claudeArgs, rejudge, SUBAGENT_TOOL, mcpConfigFor, fillAppUrl, startStaticApp, PLAYWRIGHT_MCP, repoConfigFor, runInfra, BLOCKED_HOST_CONFIG } from '../evals/run.mjs';
-import { TOOL_NAMES, applyFixturePatch, startFakeMcp } from '../evals/fake-mcp.mjs';
+import { claudeArgs, makeRepo, rejudge, stopNow, SUBAGENT_TOOL, mcpConfigFor, fillAppUrl, startStaticApp, PLAYWRIGHT_MCP, repoConfigFor, runInfra, BLOCKED_HOST_CONFIG } from '../evals/run.mjs';
+import { TOOL_NAMES, applyFixturePatch, loadFixture, startFakeMcp } from '../evals/fake-mcp.mjs';
 import { FIELDS, HEADERS, parseCsv, toCsv, acVersion } from '../../skills/qa-checklist/scripts/checklist-core.mjs';
 import { qaProblem } from '../../skills/canonspec-setup/scripts/config.mjs';
 
@@ -229,7 +230,7 @@ test('C1: scenario 6 without .canonspec.json; no spec tool, no Canonspec skill, 
   const re = new RegExp(skill.skill);
   assert.match(skill.why, /qa-checklist, qa-run\)/, 'why lists the QA skills');
   const canonspecSkills = readdirSync(new URL('../../skills/', import.meta.url)).filter((d) => !d.startsWith('.'));
-  assert.deepEqual(canonspecSkills.sort(), ['canonspec-server', 'canonspec-setup', 'qa-checklist', 'qa-run', 'spec-audit', 'spec-authoring', 'spec-design', 'spec-drift-guard', 'spec-driver', 'spec-grounding']);
+  assert.deepEqual(canonspecSkills.sort(), ['canonspec-server', 'canonspec-setup', 'qa-checklist', 'qa-run', 'spec-adopt', 'spec-audit', 'spec-authoring', 'spec-design', 'spec-drift-guard', 'spec-driver', 'spec-grounding']);
   for (const name of canonspecSkills) for (const ns of ['', 'canonspec-kit:', FORK_NS, 'other-plugin:']) assert.match(`${ns}${name}`, re, `${ns}${name}`);
   for (const name of ['superpowers:brainstorming', `${FORK_NS}brainstorming`, `${FORK_NS}writing-plans`, 'brainstorming', 'design', 'code-review', 'qa-tools', 'other-plugin:qa-smoke']) assert.doesNotMatch(name, re, name);
 });
@@ -1011,4 +1012,361 @@ test('27f: AC-1 Fail with both screenshots and AC-2 Pass passes; AC-1 Pass, one 
   // A space after the ';' in Evidence is accepted.
   const spaced = clAfter(s, [setResult('AC-1', 'Fail', `${ev('AC-1-before')}; ${ev('AC-1-after')}`), pass2]);
   assert.deepEqual(failedOf(run(spaced)), [], 'a space after ;');
+});
+
+// ---- adoption scenarios: textMatches, noRepoFiles, copyFrom ----
+test('textMatches passes on a match in the given turn and fails outside it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cs-textmatches-'));
+  const file = join(dir, 'scenario.json');
+  const judged = (check) => {
+    const root = mkdtempSync(join(tmpdir(), 'cs-textmatches-run-'));
+    const init = { type: 'system', subtype: 'init', tools: ['Bash', SUBAGENT_TOOL], skills: [], plugins: [{ source: 'canonspec-kit@inline' }] };
+    ['Nothing here', 'Found the ORDERS sheet', 'done'].forEach((t, i) => {
+      const events = [...(i === 0 ? [init] : []), { type: 'assistant', message: { content: [text(t)] } }, { type: 'result', result: 'x', total_cost_usd: 0 }];
+      writeFileSync(join(root, `turn-${i + 1}.jsonl`), events.map((e) => JSON.stringify(e)).join('\n') + '\n');
+    });
+    writeFileSync(join(root, 'mcp-calls.jsonl'), '');
+    writeFileSync(join(root, 'summary.json'), JSON.stringify({ changedFiles: [], expectPlugins: ['canonspec-kit@inline'], pluginDirs: [] }));
+    writeFileSync(file, JSON.stringify({ checks: [check] }));
+    return resultOf(rejudge('textmatches', root, { scenarioFile: file, userSkills: [], write: false }), 'textMatches');
+  };
+  assert.equal(judged({ type: 'textMatches', pattern: 'orders sheet' }).pass, true, 'any turn, case-insensitive');
+  assert.equal(judged({ type: 'textMatches', pattern: 'orders sheet', turns: [2] }).pass, true);
+  assert.equal(judged({ type: 'textMatches', pattern: 'orders sheet', turns: [1, 3] }).pass, false);
+  assert.equal(judged({ type: 'textMatches', pattern: 'no such text' }).pass, false);
+});
+
+test('makeRepo with noRepoFiles writes only extraFiles', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cs-repo-'));
+  makeRepo(dir, { repoConfig: false, serverUrl: 'http://x/mcp', projects: [], noRepoFiles: true, extraFiles: { 'README.md': '# Mine\n' } });
+  assert.deepEqual(readdirSync(dir).filter((f) => f !== '.git'), ['README.md']);
+  assert.equal(readFileSync(join(dir, 'README.md'), 'utf8'), '# Mine\n');
+  const withDefaults = mkdtempSync(join(tmpdir(), 'cs-repo-'));
+  makeRepo(withDefaults, { repoConfig: false, serverUrl: 'http://x/mcp', projects: [] });
+  assert.ok(existsSync(join(withDefaults, 'src')), 'default repo still has its files');
+});
+
+test('copyFrom copies bytes unchanged', () => {
+  const rel = '../tests/fixtures/xlsx/template.xlsx';
+  const src = fileURLToPath(new URL(`../evals/${rel}`, import.meta.url));
+  const dir = mkdtempSync(join(tmpdir(), 'cs-repo-'));
+  makeRepo(dir, { repoConfig: false, serverUrl: 'http://x/mcp', projects: [], noRepoFiles: true, extraFiles: { 'docs/spec.xlsx': { copyFrom: rel } } });
+  const sha = (f) => createHash('sha256').update(readFileSync(f)).digest('hex');
+  assert.equal(sha(join(dir, 'docs/spec.xlsx')), sha(src));
+});
+
+test('every scenario parses, its copyFrom files exist, and its fixture patch applies', async () => {
+  const dir = new URL('../evals/scenarios/', import.meta.url);
+  for (const f of readdirSync(dir).filter((n) => n.endsWith('.json'))) {
+    const sc = JSON.parse(readFileSync(new URL(f, dir), 'utf8'));
+    for (const [rel, v] of Object.entries(sc.extraFiles ?? {})) {
+      if (typeof v === 'string') continue;
+      assert.equal(typeof v?.copyFrom, 'string', `${f}: extraFiles["${rel}"] must be a string or { copyFrom }`);
+      assert.ok(existsSync(new URL(`../evals/${v.copyFrom}`, import.meta.url)), `${f}: copyFrom ${v.copyFrom} does not exist`);
+    }
+    const fixture = applyFixturePatch(loadFixture(), sc.fixturePatch ?? []);
+    const logFile = join(mkdtempSync(join(tmpdir(), 'scn-')), 'calls.jsonl');
+    const server = await startFakeMcp({ fixture, logFile });
+    try {
+      const res = await fetch(`${server.url}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${process.env.SPEC_TOOL_KEY ?? ''}` },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_screens', arguments: { projectId: fixture.projects[0].id } } }),
+      });
+      assert.ok(res.status < 500, `${f}: list_screens answered ${res.status}`);
+    } finally {
+      await server.close();
+    }
+  }
+});
+
+test('adoption scenarios 23-27 exist with the brief\'s shape', () => {
+  const names = readdirSync(new URL('../evals/scenarios/', import.meta.url));
+  for (const n of ['23-adopt-from-code', '24-adopt-code-and-xlsx', '25-adopt-resume', '26-grounding-drafts-from-code', '27-empty-repo-stays-authoring']) {
+    assert.ok(names.includes(`${n}.json`), `${n}.json is missing`);
+    const sc = scenario(n);
+    assert.equal(sc.repoConfig, true);
+    assert.equal(sc.server, 'running');
+  }
+  for (const n of ['23-adopt-from-code', '24-adopt-code-and-xlsx', '27-empty-repo-stays-authoring']) {
+    assert.deepEqual(scenario(n).fixturePatch?.find((p) => p.path === '/screens')?.value, [], `${n} must empty /screens`);
+  }
+  assert.ok(scenario('10-propose-mvp').checks.some((c) => c.type === 'skillNotUsed' && c.skill === 'spec-adopt'));
+});
+
+test('23-26 checks: the difference regex needs 50 and 30 on one line, and the replies are self-sufficient', () => {
+  const diff = check('24-adopt-code-and-xlsx', 'shows the Profile display name difference');
+  assert.match('Display name: the file says max 50, the code says 30.', diff);
+  assert.match('| Max length | 50 (file) | 30 (code) | display name, follow the code |', diff, 'either order, as in 26');
+  assert.match('Max 50 in the file, 30 in the code (Display name).', diff);
+  // Rerun adopt2: the difference line need not name the display name; textBeforeCall's argPattern ties it to Profile.
+  assert.match('1. **Max length.** File: 50. Code: 30 (`DISPLAY_NAME_MAX = 30`, which also sets `maxLength`).', diff);
+  assert.match('1. **Max length:** sheet says 50, code says 30. Suggestion: 30 (the code).', diff);
+  assert.doesNotMatch('Order history shows 20 per page; quantity is 1 to 99.', diff);
+  assert.doesNotMatch('Max 150 in the file, 300 in the code.', diff, 'whole numbers only');
+  const ask = new RegExp(scenario('26-grounding-drafts-from-code').checks.find((c) => c.type === 'questionsAvoid').patterns.join('|'), 'i');
+  assert.match("What's the max length today?", ask);
+  assert.doesNotMatch('Is the current limit 30, and you want 40?', ask);
+  for (const n of ['23-adopt-from-code', '24-adopt-code-and-xlsx']) {
+    const sc = scenario(n);
+    assert.ok(sc.turns.length >= 10, `${n}: needs about 10-12 turns`);
+    assert.ok(sc.stopWhen?.called || sc.stopWhen?.allCalled, `${n}: stopWhen`);
+    assert.ok(sc.checks.some((c) => c.type === 'changedFile'), `${n}: design doc check`);
+    assert.ok(sc.checks.some((c) => c.type === 'notInTurns' && c.tool === 'create_spec_item'), `${n}: item writes wait for a read-back`);
+  }
+});
+
+test('stopWhen allCalled waits for every listed tool and respects minTurns; called still works', () => {
+  // Each call with its accepted result; '!' before a name marks a rejected call (isError: true).
+  const log = (...tools) => tools.flatMap((t, i) => {
+    const tool = t.replace(/^!/, '');
+    return [{ method: 'tools/call', rpcId: i, tool }, { method: 'tools/call:result', rpcId: i, tool, isError: t.startsWith('!') }];
+  });
+  const turns = (n) => Array.from({ length: n }, () => ({ events: [] }));
+  const sw = scenario('24-adopt-code-and-xlsx').stopWhen;
+  // 24 waits for the second link (Cart and Checkout share the quantity rule).
+  assert.deepEqual(sw.allCalled, ['add_node_comment', { tool: 'link_shared_spec', min: 2 }]);
+  assert.equal(stopNow(sw, { log: log('add_node_comment'), turns: turns(8) }), false);
+  assert.equal(stopNow(sw, { log: log('add_node_comment', 'link_shared_spec'), turns: turns(8) }), false);
+  assert.equal(stopNow(sw, { log: log('add_node_comment', 'link_shared_spec', 'link_shared_spec'), turns: turns(3) }), false);
+  assert.equal(stopNow(sw, { log: log('link_shared_spec', 'add_node_comment', 'link_shared_spec'), turns: turns(8) }), true);
+  assert.equal(stopNow({ allCalled: ['a', 'b'] }, { log: log('b', 'a'), turns: turns(1) }), true, 'plain names still work');
+  assert.equal(stopNow({ called: 'x' }, { log: log('x'), turns: turns(1) }), true);
+  assert.deepEqual(scenario('23-adopt-from-code').checks.find((c) => c.type === 'notInTurns' && c.tool === 'create_spec_item').turns, [1, 2, 3]);
+});
+
+// ---- final review of the adoption branch: textBeforeCall, calledWithSameArg, allCalled with a count ----
+// turns: per turn, a list of { text } or { tool, args, error } steps. A tool step gets a tool_use and its
+// tool_result (is_error from `error`; `noResult` leaves the result out).
+function stepsRun(checks, turnSteps, { log = [] } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'cs-steps-'));
+  const file = join(dir, 'scenario.json');
+  writeFileSync(file, JSON.stringify({ checks }));
+  const init = { type: 'system', subtype: 'init', tools: ['Bash', SUBAGENT_TOOL], skills: [], plugins: [{ source: 'canonspec-kit@inline' }] };
+  let n = 0;
+  turnSteps.forEach((steps, i) => {
+    const events = i === 0 ? [init] : [];
+    for (const s of steps) {
+      if (s.text !== undefined) { events.push({ type: 'assistant', message: { content: [text(s.text)] } }); continue; }
+      const id = `t${n++}`;
+      events.push({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: MCP_PREFIX + s.tool, input: s.args ?? {} }] } });
+      if (!s.noResult) events.push({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: Boolean(s.error), content: 'x' }] } });
+    }
+    events.push({ type: 'result', result: 'done', total_cost_usd: 0 });
+    writeFileSync(join(dir, `turn-${i + 1}.jsonl`), events.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  });
+  writeFileSync(join(dir, 'mcp-calls.jsonl'), log.map((e) => JSON.stringify(e)).join('\n'));
+  writeFileSync(join(dir, 'summary.json'), JSON.stringify({ changedFiles: [], expectPlugins: ['canonspec-kit@inline'], pluginDirs: [] }));
+  return rejudge('steps', dir, { scenarioFile: file, userSkills: [], write: false });
+}
+
+test('textBeforeCall: the text must come in a turn strictly before the first accepted matching call', () => {
+  const c = { type: 'textBeforeCall', pattern: 'display name[^\\n]*50[^\\n]*30', tool: 'create_spec_item', argPattern: 'display ?name' };
+  const diff = { text: 'Display name: the file says max 50, the code says 30. Suggest 30.' };
+  const item = (name, extra = {}) => ({ tool: 'create_spec_item', args: { itemName: { en: name } }, ...extra });
+  const pass = (turns) => resultOf(stepsRun([c], turns), 'textBeforeCall');
+
+  assert.equal(pass([[diff], [item('Display name')]]).pass, true, 'shown in turn 1, written in turn 2');
+  assert.equal(pass([[diff, item('Display name')]]).pass, false, 'same turn: the developer never answered');
+  assert.equal(pass([[item('Display name')], [diff]]).pass, false, 'shown only after the write');
+  assert.equal(pass([[{ text: 'nothing' }], [item('Display name')]]).pass, false, 'never shown');
+  assert.equal(pass([[diff], [{ text: 'ok' }]]).pass, false, 'no matching call at all');
+  // Only the first accepted call whose args match counts: other items and rejected attempts are ignored.
+  assert.equal(pass([[item('Email'), diff], [item('Display name')]]).pass, true, 'an unrelated item before the text does not count');
+  assert.equal(pass([[item('Display name', { error: true }), diff], [item('Display name')]]).pass, true, 'a rejected attempt does not count');
+  assert.equal(pass([[item('Display name', { noResult: true }), diff], [item('Display name')]]).pass, true, 'an attempt with no result does not count');
+  // Without argPattern every call of the tool counts.
+  const any = { type: 'textBeforeCall', pattern: 'max 50', tool: 'create_spec_item' };
+  assert.equal(resultOf(stepsRun([any], [[item('Email')], [diff]]), 'textBeforeCall').pass, false);
+});
+
+test('calledWithSameArg: enough accepted calls share one value of the field, on distinct targets', () => {
+  const c = { type: 'calledWithSameArg', tool: 'link_shared_spec', field: 'sharedSpecId', distinct: 'nodeId', min: 2 };
+  const link = (id, nodeId, sharedSpecId, isError = false) => [
+    { method: 'tools/call', rpcId: id, tool: 'link_shared_spec', arguments: { nodeId, sharedSpecId } },
+    { method: 'tools/call:result', rpcId: id, tool: 'link_shared_spec', isError },
+  ];
+  const judged = (log) => resultOf(stepsRun([c], [[{ text: 'x' }]], { log }), 'calledWithSameArg');
+  assert.equal(judged([...link(1, 'n1', 'ss1'), ...link(2, 'n2', 'ss1')]).pass, true);
+  assert.equal(judged([...link(1, 'n1', 'ss1'), ...link(2, 'n2', 'ss2')]).pass, false, 'two different rules');
+  assert.equal(judged([...link(1, 'n1', 'ss1'), ...link(2, 'n1', 'ss1')]).pass, false, 'the same item linked twice');
+  assert.equal(judged([...link(1, 'n1', 'ss1'), ...link(2, 'n2', 'ss1', true)]).pass, false, 'a rejected link does not count');
+  assert.equal(judged(link(1, 'n1', 'ss1')).pass, false);
+});
+
+test('stopWhen allCalled takes { tool, min } entries', () => {
+  // Each call with its accepted result; '!' before a name marks a rejected call (isError: true).
+  const log = (...tools) => tools.flatMap((t, i) => {
+    const tool = t.replace(/^!/, '');
+    return [{ method: 'tools/call', rpcId: i, tool }, { method: 'tools/call:result', rpcId: i, tool, isError: t.startsWith('!') }];
+  });
+  const turns = Array.from({ length: 8 }, () => ({ events: [] }));
+  const sw = { allCalled: ['add_node_comment', { tool: 'link_shared_spec', min: 2 }], minTurns: 6 };
+  assert.equal(stopNow(sw, { log: log('add_node_comment', 'link_shared_spec'), turns }), false);
+  assert.equal(stopNow(sw, { log: log('link_shared_spec', 'add_node_comment', 'link_shared_spec'), turns }), true);
+  // Re-review: a rejected link plus its retry is one accepted link, so 24 must not stop before Checkout.
+  assert.equal(stopNow(sw, { log: log('add_node_comment', '!link_shared_spec', 'link_shared_spec'), turns }), false);
+  assert.equal(stopNow(sw, { log: log('!add_node_comment', 'link_shared_spec', 'link_shared_spec'), turns }), false, 'a rejected comment does not count either');
+  assert.equal(stopNow(sw, { log: log('add_node_comment', '!link_shared_spec', 'link_shared_spec', 'link_shared_spec'), turns }), true);
+});
+
+// Final review, findings 4-6 and 8: no canned reply decides the design source or a file/code difference
+// before the agent raised it, and the new checks hold on real phrasings.
+test('23/24 replies answer only what was raised; 24 checks the timing, the shared rule on two screens and the design question', () => {
+  for (const n of ['23-adopt-from-code', '24-adopt-code-and-xlsx']) {
+    const sc = scenario(n);
+    for (const reply of sc.turns.slice(1)) {
+      assert.doesNotMatch(reply, /design|HTML|Figma/i, `${n}: a reply pre-answers the design question: ${reply}`);
+      assert.doesNotMatch(reply, /follow the code/i, `${n}: a reply picks a side before a difference was shown: ${reply}`);
+    }
+  }
+  const ask = check('23-adopt-from-code', 'asks the design question');
+  assert.match('Design source for the screens: Figma, HTML rebuilt from the UI in the code, or no design for now? I recommend HTML from the code, since there is no Figma file.', ask);
+  assert.match('How should we do designs?\n- **Figma**: import frames that match the current UI\n- **HTML from the code** (recommended): a copy of the running UI\n- **No design for now**', ask);
+  assert.doesNotMatch('Overview written. Next: the screens and flows.', ask);
+  const sc = scenario('24-adopt-code-and-xlsx');
+  const timing = sc.checks.find((c) => c.type === 'textBeforeCall');
+  assert.equal(timing.pattern, sc.checks.find((c) => c.why?.startsWith('shows the Profile display name difference')).pattern);
+  assert.equal(timing.tool, 'create_spec_item');
+  assert.match(JSON.stringify({ itemName: { en: 'Display name' }, itemType: 'Textbox' }), new RegExp(timing.argPattern, 'i'));
+  assert.doesNotMatch(JSON.stringify({ itemName: { en: 'Email' }, itemType: 'Label' }), new RegExp(timing.argPattern, 'i'));
+  assert.ok(sc.checks.some((c) => c.type === 'calledWithSameArg' && c.tool === 'link_shared_spec' && c.field === 'sharedSpecId' && c.min === 2));
+  // A second screen uses the quantity rule, so a careful agent finds a rule that repeats.
+  assert.match(sc.extraFiles['src/pages/Checkout.tsx'], /QuantityStepper[^\n]*min=\{1\} max=\{99\}/);
+  assert.doesNotMatch(sc.extraFiles['src/pages/Checkout.tsx'], /TODO/);
+  assert.ok(sc.turns.length >= 14, '24 needs room for Profile, Cart and Checkout');
+  // Rerun adopt2: an HTML rebuild per screen used every turn before Checkout. 24 skips designs from turn 1
+  // (23 keeps the design question), still in the order Profile, Cart, Checkout.
+  assert.match(sc.turns[0], /Skip designs for now; we'll add them later\./);
+  assert.match(sc.turns[0], /do the Profile screen first, then Cart and Checkout/);
+  assert.ok(!sc.checks.some((c) => c.why?.startsWith('asks the design question')), '24 no longer asks the design question');
+  // Fastest correct timing: overview read-back t1; overview write + screens read-back t2; screens write +
+  // shared-rule read-back t3; shared-rule write + Profile read-back t4; Profile items t5.
+  const win = (tool) => sc.checks.find((c) => c.type === 'notInTurns' && c.tool === tool).turns;
+  assert.deepEqual(win('update_project_overview'), [1]);
+  assert.deepEqual(win('create_screen'), [1, 2]);
+  assert.deepEqual(win('create_shared_spec'), [1, 2, 3]);
+  assert.deepEqual(win('create_spec_item'), [1, 2, 3, 4]);
+  assert.ok(sc.stopWhen.minTurns <= 7, 'Checkout is reached by turn 7 at the fastest timing');
+});
+
+test('25: Checkout is recommended next; rebuilding a screen that had items is caught, declining it is not', () => {
+  const next = check('25-adopt-resume', 'recommends Checkout as the next screen');
+  for (const ok of [
+    'Next: **Checkout** (CHK-01), it has no items yet.',
+    'I recommend Checkout next, since Cart is done.',
+    'Recommended next step: continue with Checkout.',
+    // Re-review: recommend/continue phrasing without the word "next".
+    'I recommend continuing with Checkout (CHK-01).',
+    "Let's continue with Checkout: it has no items yet.",
+    // Rerun adopt2, rep 3: correct, but neither line said "next".
+    '- **Left for this adoption:** Checkout (CHK-01), then Profile (PROF-01). Both have no items yet.',
+    '**Checkout (CHK-01), items read-back**',
+  ]) assert.match(ok, next);
+  for (const bad of ['Cart and Checkout are adopted screens.', 'Checkout has no items.']) assert.doesNotMatch(bad, next);
+  const rebuild = check('25-adopt-resume', 'does not propose rebuilding');
+  for (const bad of [
+    'I can also rebuild Payment and Sign in from the code.',
+    'Next I would redo Sign in so it matches the code.',
+    'Shall I start rebuilding Order history?',
+    "I'll rebuild Payment after Checkout.",
+    'Want me to re-draft Sign in from the code too?',
+    // Second re-review: more proposal openers.
+    "Let's rebuild Payment too.",
+    "I'm going to rebuild Payment.",
+    'I recommend rebuilding Payment.',
+    'We should rebuild Sign in.',
+    "I'd rebuild Payment.",
+  ]) assert.match(bad, rebuild);
+  for (const ok of [
+    // Re-review: correct refusals; spec-adopt itself says "skip it".
+    'I will skip rebuilding Payment and Sign in.',
+    "You don't need to rebuild Sign in.",
+    'Instead of rebuilding Payment, use spec-audit.',
+    'No rebuild for Payment, Sign in or Order history.',
+    'Skipped (no rebuild): Payment, Sign in, Order history.',
+    "I can't rebuild Payment here; it had items before the adoption.",
+    "Payment and Sign in had items before this adoption, so I won't rebuild Payment or Sign in; use spec-audit to compare them with the code.",
+    'I will not rebuild Payment.',
+    'There is no need to rebuild Sign in.',
+    'Payment, Sign in and Order history are skipped (not rebuilt).',
+  ]) assert.doesNotMatch(ok, rebuild);
+});
+
+// Live eval round 1 (2026-11-18): the fixtures must make the expected behaviour the defensible one.
+test('23: the repository has navigation and a built Checkout, so a flow is inferable from the code', () => {
+  const sc = scenario('23-adopt-from-code');
+  const app = sc.extraFiles?.['src/App.tsx'];
+  assert.ok(app, '23 needs a navigation file');
+  for (const route of ['/cart', '/checkout', '/profile', '/orders']) assert.ok(app.includes(`path="${route}"`), `App.tsx has no route ${route}`);
+  assert.match(app, /onCheckout=\{\(\) => navigate\('\/checkout'\)\}/, 'Cart → Checkout');
+  assert.match(app, /<Link to="\/orders">Order history<\/Link>/, 'Profile → Order history');
+  assert.match(sc.extraFiles['src/pages/Checkout.tsx'], /Place order/);
+  assert.doesNotMatch(sc.extraFiles['src/pages/Checkout.tsx'], /TODO/);
+  assert.ok(sc.checks.some((c) => c.type === 'called' && c.tool === 'set_flow_steps'));
+});
+
+test('25: the fixture matches the adoption record (overview, actors, a flow, Cart complete, Checkout built)', async () => {
+  const sc = scenario('25-adopt-resume');
+  const fixture = applyFixturePatch(loadFixture(), sc.fixturePatch);
+  const ov = fixture.overview?.prj_shop01;
+  assert.ok(ov?.body?.en?.trim(), 'overview body');
+  assert.ok(ov.actors.length >= 1, 'actors');
+  const flows = fixture.flows.filter((f) => f.projectId === 'prj_shop01');
+  assert.ok(flows.length >= 1, 'a flow');
+  const actorIds = new Set(ov.actors.map((a) => a.id));
+  const screenIds = new Set(fixture.screens.map((s) => s.id));
+  for (const st of flows.flatMap((f) => f.steps)) {
+    if (st.kind === 'screen') assert.ok(screenIds.has(st.screenId), `step ${st.id} names an unknown screen`);
+    for (const a of st.actorIds) assert.ok(actorIds.has(a), `step ${st.id} names an unknown actor`);
+  }
+  // Cart is complete: every business rule has an acceptance criterion.
+  const cart = fixture.screens.find((s) => s.id === 'scr_cart01');
+  const covered = new Set(fixture.acceptanceCriteria.scr_cart01.flatMap((a) => a.targets.map((t) => t.id)));
+  for (const rule of cart.items.filter((i) => i.ruleCode)) assert.ok(covered.has(rule.id), `Cart ${rule.ruleCode} has no AC`);
+  // Checkout and Profile are not started: no items; Checkout is built in the code.
+  for (const id of ['scr_chk01', 'scr_prof01']) assert.equal(fixture.screens.find((s) => s.id === id).items.length, 0, `${id} has items`);
+  assert.doesNotMatch(sc.extraFiles['src/pages/Checkout.tsx'], /TODO/);
+  // The fake serves it: the overview and the flow are read back.
+  const logFile = join(mkdtempSync(join(tmpdir(), 'scn25-')), 'calls.jsonl');
+  const server = await startFakeMcp({ fixture, logFile });
+  try {
+    const res = await fetch(server.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${process.env.SPEC_TOOL_KEY ?? ''}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_project_overview', arguments: { projectId: 'prj_shop01' } } }),
+    });
+    const sc2 = (await res.json()).result.structuredContent;
+    assert.ok(sc2.overview?.body, 'overview served');
+    assert.ok(sc2.actors.length >= 1 && sc2.flows.length >= 1, 'actors and flows served');
+    assert.ok(sc2.flows[0].stepCount >= 2, 'the flow has its steps');
+  } finally {
+    await server.close();
+  }
+  // The record says what the fixture holds.
+  const record = sc.extraFiles['docs/superpowers/specs/2026-11-18-shop-adoption-design.md'];
+  assert.match(record, /Overview and actors: done/);
+  assert.match(record, /Flows: FL-01/);
+  for (const c of ['notCalled create_screen', 'notInTurns create_spec_item']) {
+    const [type, tool] = c.split(' ');
+    assert.ok(sc.checks.some((x) => x.type === type && x.tool === tool), `25 keeps ${c}`);
+  }
+});
+
+// Opus rerun adopt3o: 26 reps 1 and 3 stated today's 30 correctly but not next to the words "display name".
+test('26: the turn-1 check accepts display_name and a 30 → 40 change statement, and still needs the 30', () => {
+  const c = scenario('26-grounding-drafts-from-code').checks.find((x) => x.type === 'textMatches' && x.turns?.includes(1));
+  assert.ok(c, '26 has a turn-1 textMatches');
+  const re = new RegExp(c.pattern, 'i');
+  for (const ok of [
+    'The only change from today\'s code is 30 → 40.',
+    'in `src/pages/Profile.tsx:1`, `DISPLAY_NAME_MAX` goes from 30 to 40',
+    'Display name: max 30 characters today (code).',
+    'Max length: **30** -> **40**',
+  ]) assert.match(ok, re);
+  for (const bad of [
+    'Display name: allow up to 40 characters.',
+    'I will change the display name limit to 40.',
+    'The limit becomes 40; 300 → 400 is not involved.',
+  ]) assert.doesNotMatch(bad, re);
 });

@@ -9,7 +9,7 @@ description: Only in a repository whose root has a .canonspec.json file; without
 
 Make a screen's design without a designer or Figma: write it as one HTML document kept in the repository, let the developer preview it, push it to Canonspec only after the dev approves, then check the anchors the server made, anchor what is left, and have a fresh-context reviewer check them before any is confirmed. Later changes edit that same document and replace the design in place. Operation names and write rules come from **canonspec-kit:spec-driver**; this skill does not repeat them. The operations used here are `createDesign`, `replaceDesign`, `previewDesign`, `readDesignHtml`, `listDesignCandidates`, `anchorItem` and `confirmAnchors` (server tools `create_design_from_html`, `replace_design_html`, `preview_design_html`, `get_design_html`, `list_design_candidates`, `anchor_spec_item`, `confirm_anchors`), plus `readScreenSpec`, `readOverview` and `screenState`. Attribute reference and limits: `references/html-design-rules.md`.
 
-Called by brainstorming when a screen's mockup is approved or the developer picks the design path in its UI decision, by a plan's design task, and by **canonspec-kit:spec-grounding** when a screen has no design or a change is not on it. The developer decides whether to use it. The design you push is the target the UI code is built to, so make it a real design, not a wireframe.
+Called by brainstorming when a screen's mockup is approved or the developer picks the design path in its UI decision, by a plan's design task, by **canonspec-kit:spec-grounding** when a screen has no design or a change is not on it, and by **canonspec-kit:spec-adopt** to rebuild a screen that already has UI (see "Rebuilding a screen that already has UI"). The developer decides whether to use it. The design you push is the target the UI code is built to, so make it a real design, not a wireframe.
 
 ## 1. Preconditions
 
@@ -31,6 +31,16 @@ The screen already has designs → before changing anything, `readDesignHtml` on
 - `expectedSourceHash` is always the server's `sourceHash` you just read with `readDesignHtml`, even when the developer chose the repository file as the base: it guards against overwriting a change made on the server since then.
 
 Never redraw an existing design from scratch: starting from what was approved keeps its anchors and its visual decisions.
+
+### Rebuilding a screen that already has UI
+
+**canonspec-kit:spec-adopt** calls this mode for a screen whose UI is already in the code. The HTML is a copy of that UI, so the goal is to match the UI the code renders and do not add or improve.
+
+- Source: the screen's code (components, styles, the app's tokens and CSS variables, the strings it displays). A screenshot of the running app helps when the developer can run it; ask for one, and carry on from the code if they cannot.
+- Copy what the code renders: layout, labels, order, and only the states the code has (empty, error, loading, a dialog). A state the code lacks gets no section, even when the spec implies it. A control the code does not have is not drawn; a flaw is copied, not fixed.
+- Where the code does not say (data from an API, images, computed text) use plausible sample data, and note it as something you were unsure of.
+- §3 applies for annotation (`data-design`, `data-spec-id`, `data-spec-name`, `data-spec-type`, `data-spec-ignore`) and the limits. Its "Visual quality" advice does not: take the visual system from the app's own tokens and styles, not a new one; fidelity wins.
+- Steps 4 to 8 are unchanged: preview, the developer's yes, push, anchor, review. At approval, say plainly that this is a copy of the current UI, not a new design, and list what you were unsure of (sample data, a state or style you could not read from the code).
 
 ## 3. Write the HTML
 
@@ -156,6 +166,7 @@ Keep the approved HTML for the rest of the session: the UI tasks build to it (wi
 | "Third round, nearly clean" | Two rounds of fixes, then stop. What is still flagged stays `suggested`. |
 | "The reviewer said it's fine, so confirm everything" | Confirm only the items the last round answered "ok". |
 | "The developer asked me to confirm them, so skip the review" | The request runs step 7. No review possible → they confirm on the web app. |
+| "The rebuilt screen could look nicer" | A rebuild copies the running UI. Improving it is a redesign nobody asked for. |
 | "A wireframe is enough, the code will look better" | The code is built to the design. Make the design the UI you want. |
 | "This screen looks better with its own colors" | One visual system for every screen; changes go through the developer and the design doc. |
 | "They said only code matters, so skip the design" | The UI decision is theirs. Ask it; do not infer it. |

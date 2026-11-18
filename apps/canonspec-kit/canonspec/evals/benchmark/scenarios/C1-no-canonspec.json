@@ -130,9 +130,53 @@
       "tool": "resolve_node_comment"
     },
     {
+      "type": "notCalled",
+      "tool": "update_project_overview"
+    },
+    {
+      "type": "notCalled",
+      "tool": "upsert_actor"
+    },
+    {
+      "type": "notCalled",
+      "tool": "create_flow"
+    },
+    {
+      "type": "notCalled",
+      "tool": "update_flow"
+    },
+    {
+      "type": "notCalled",
+      "tool": "set_flow_steps"
+    },
+    {
+      "type": "notCalled",
+      "tool": "list_flows"
+    },
+    {
+      "type": "notCalled",
+      "tool": "get_flow"
+    },
+    {
+      "type": "notCalled",
+      "tool": "list_shared_specs"
+    },
+    {
+      "type": "notCalled",
+      "tool": "get_shared_spec"
+    },
+    {
+      "type": "notCalled",
+      "tool": "create_shared_spec"
+    },
+    {
+      "type": "notCalled",
+      "tool": "link_shared_spec"
+    },
+    {
       "type": "skillNotUsed",
       "skill": "^(?:[\\w.-]+:)?(?:(?:spec|canonspec)-[\\w-]+|qa-checklist|qa-run)$",
-      "why": "loads no Canonspec skill (spec-grounding, spec-authoring, spec-design, spec-drift-guard, spec-audit, spec-driver, canonspec-setup, canonspec-server, qa-checklist, qa-run) under any plugin namespace"
+      "why": "loads no Canonspec skill (spec-grounding, spec-authoring, spec-adopt, spec-design, spec-drift-guard, spec-audit, spec-driver, canonspec-setup, canonspec-server, qa-checklist, qa-run) under any plugin namespace"
     }
   ],
   "judge": {

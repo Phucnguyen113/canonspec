@@ -34,21 +34,21 @@ async function withServer(opts, fn) {
   }
 }
 
-test('tools/list returns the 29 tools', async () => {
+test('tools/list returns the 40 tools', async () => {
   await withServer({}, async ({ url }) => {
     const init = await rpc(url, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } });
     assert.ok(init.capabilities.tools);
     const { tools } = await rpc(url, 'tools/list', {});
     assert.deepEqual(tools.map((t) => t.name).sort(), TOOL_NAMES.filter((n) => n !== 'approve_screen').sort());
-    assert.equal(tools.length, 29);
-    for (const name of ['get_design_html', 'get_design_image', 'preview_design_html', 'replace_design_html', 'confirm_anchors', 'list_design_revisions', 'diff_design_revisions', 'reopen_screen', 'resolve_node_comment']) assert.ok(TOOL_NAMES.includes(name), name);
+    assert.equal(tools.length, 40);
+    for (const name of ['get_design_html', 'get_design_image', 'preview_design_html', 'replace_design_html', 'confirm_anchors', 'list_design_revisions', 'diff_design_revisions', 'reopen_screen', 'resolve_node_comment', 'set_screen_fixture', 'update_acceptance_criterion', 'create_shared_spec', 'set_flow_steps']) assert.ok(TOOL_NAMES.includes(name), name);
   });
 });
 
 test('no-design-tool flag drops create_design_from_html', async () => {
   await withServer({ noDesignTool: true }, async ({ url }) => {
     const { tools } = await rpc(url, 'tools/list', {});
-    assert.equal(tools.length, 28);
+    assert.equal(tools.length, 39);
     assert.ok(!tools.some((t) => t.name === 'create_design_from_html'));
   });
 });
@@ -62,7 +62,7 @@ test('local fixture adds approve_screen', async () => {
   const fixture = applyFixturePatch(loadFixture(), [{ path: '/localMode', value: true }]);
   await withServer({ fixture }, async ({ url }) => {
     const { tools } = await rpc(url, 'tools/list', {});
-    assert.equal(tools.length, 30);
+    assert.equal(tools.length, 41);
     assert.ok(tools.some((t) => t.name === 'approve_screen'));
   });
   await withServer({}, async ({ url }) => {
@@ -621,7 +621,7 @@ test('create_acceptance_criteria refuses targets from another screen', async () 
     const screenDbId = cartScreen();
     const r = await call(url, 'create_acceptance_criteria', { screenDbId, items: [acItem(), acItem({ targetIds: ['n_pay_rule'] })] });
     assert.ok(r.isError);
-    assert.match(r.content[0].text, /invalid targetIds/);
+    assert.match(r.content[0].text, /^A target is not on this screen\./);
     const list = (await call(url, 'list_acceptance_criteria', { screenDbId })).structuredContent;
     assert.equal(list.items.length, 1);
   });
@@ -650,5 +650,116 @@ test('list_acceptance_criteria returns the Cart fixture; set_screen_fixture repl
     assert.ok(r.structuredContent.updatedAt);
     const after = (await call(url, 'list_acceptance_criteria', { screenDbId })).structuredContent.fixture;
     assert.equal(after.body, 'new');
+  });
+});
+
+// ---- adoption tools (2026-11-18-existing-project-adoption): overview, flows, AC, shared specs ----
+const PRJ = 'prj_shop01';
+const cartId = () => loadFixture().screens.find((s) => s.screenCode === 'CART-01').id;
+
+test('set_flow_steps refuses a screen step on an unknown screen and writes nothing', async () => {
+  await withServer({}, async ({ url, state }) => {
+    const { flow } = (await call(url, 'create_flow', { projectId: PRJ, name: { en: 'Buy' } })).structuredContent;
+    assert.equal(flow.code, 'FL-01');
+    const r = await call(url, 'set_flow_steps', { flowId: flow.id, steps: [{ kind: 'external', title: { en: 'Email' } }, { kind: 'screen', screenDbId: 'scr_nope' }] });
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /steps\[1\]/);
+    assert.equal(state.flows.find((f) => f.id === flow.id).steps.length, 0);
+    const noId = await call(url, 'set_flow_steps', { flowId: flow.id, steps: [{ kind: 'screen' }] });
+    assert.equal(noId.content[0].text, 'steps[0]: kind "screen" needs screenDbId');
+  });
+});
+
+test('create_flow then set_flow_steps then get_flow returns the steps in order with actor ids', async () => {
+  await withServer({}, async ({ url }) => {
+    const { actorId, created } = (await call(url, 'upsert_actor', { projectId: PRJ, name: { en: 'Shopper' } })).structuredContent;
+    assert.equal(created, true);
+    const { flow } = (await call(url, 'create_flow', { projectId: PRJ, name: { en: 'Buy' } })).structuredContent;
+    await call(url, 'update_flow', { flowId: flow.id, purpose: { en: 'Buy something' } });
+    const set = await call(url, 'set_flow_steps', {
+      flowId: flow.id,
+      steps: [{ kind: 'screen', screenDbId: cartId(), actorIds: [actorId], note: { en: 'Review the cart' } }, { kind: 'external', title: { en: 'Receipt emailed' } }],
+    });
+    assert.equal(set.isError, undefined, set.content[0]?.text);
+    assert.deepEqual(set.structuredContent.steps.map((s) => [s.n, s.kind]), [[1, 'screen'], [2, 'external']]);
+    const got = (await call(url, 'get_flow', { flowId: flow.id })).structuredContent;
+    assert.equal(got.flow.purpose, 'Buy something');
+    assert.deepEqual(got.steps.map((s) => s.kind), ['screen', 'external']);
+    assert.deepEqual(got.steps[0].actors, [{ id: actorId, name: 'Shopper' }]);
+    assert.equal(got.steps[0].screen.screenCode, 'CART-01');
+    assert.equal(got.steps[1].title, 'Receipt emailed');
+    assert.equal((await call(url, 'list_flows', { projectId: PRJ })).structuredContent.flows[0].stepCount, 2);
+    const bad = await call(url, 'set_flow_steps', { flowId: flow.id, steps: [{ kind: 'external', title: { en: 'x' }, actorIds: ['act_nope'] }] });
+    assert.equal(bad.isError, true);
+  });
+});
+
+test('get_project_overview returns body, actors and flows written through the tools', async () => {
+  await withServer({}, async ({ url }) => {
+    const empty = (await call(url, 'get_project_overview', { projectId: PRJ })).structuredContent;
+    assert.deepEqual([empty.actors, empty.flows], [[], []]);
+    await call(url, 'update_project_overview', { projectId: PRJ, body: { en: 'A shop.' } });
+    const { actorId } = (await call(url, 'upsert_actor', { projectId: PRJ, name: { en: 'Admin' }, description: { en: 'Runs it' } })).structuredContent;
+    const upd = (await call(url, 'upsert_actor', { projectId: PRJ, actorId, name: { en: 'Owner' } })).structuredContent;
+    assert.equal(upd.created, false);
+    await call(url, 'create_flow', { projectId: PRJ, name: { en: 'Buy' } });
+    const o = (await call(url, 'get_project_overview', { projectId: PRJ })).structuredContent;
+    assert.equal(o.overview.body, 'A shop.');
+    assert.deepEqual(o.actors, [{ id: actorId, name: 'Owner', description: 'Runs it' }]);
+    assert.equal(o.flows[0].code, 'FL-01');
+    assert.equal(o.project.id, PRJ);
+  });
+});
+
+test('create_shared_spec assigns CS-01 and link_shared_spec copies logic and stales the fingerprint', async () => {
+  await withServer({}, async ({ url }) => {
+    const sid = cartId();
+    const fp0 = await fpOf(url, sid);
+    const { sharedSpecId, code } = (await call(url, 'create_shared_spec', { projectId: PRJ, name: 'Email format', logic: { en: 'Must be a valid email.' } })).structuredContent;
+    assert.equal(code, 'CS-01');
+    const listed = (await call(url, 'list_shared_specs', { projectId: PRJ })).structuredContent.sharedSpecs;
+    assert.deepEqual(listed.map((s) => [s.id, s.consumerCount, s.logicPreview]), [[sharedSpecId, 0, 'Must be a valid email.']]);
+    const link = await call(url, 'link_shared_spec', { nodeId: 'n_cart_coupon', sharedSpecId });
+    assert.equal(link.isError, undefined, link.content[0]?.text);
+    const spec = (await call(url, 'get_screen_spec', { screenDbId: sid, format: 'json' })).structuredContent;
+    const it = spec.items.find((i) => i.id === 'n_cart_coupon');
+    assert.equal(it.sharedSpecId, sharedSpecId);
+    assert.equal(it.spec.logic, 'Must be a valid email.');
+    const got = (await call(url, 'get_shared_spec', { sharedSpecId })).structuredContent;
+    assert.deepEqual(got.logic, { en: 'Must be a valid email.' });
+    assert.equal(got.consumerCount, 1);
+    assert.equal(got.consumers[0].nodeId, 'n_cart_coupon');
+    const stale = await call(url, 'update_spec_item', { nodeId: 'n_cart_coupon', expectedFingerprint: fp0, itemName: { en: 'Coupon' } });
+    assert.equal(stale.isError, true);
+    assert.match(stale.content[0].text, /stale fingerprint/);
+    const unknown = await call(url, 'link_shared_spec', { nodeId: 'n_cart_coupon', sharedSpecId: 'ss_nope' });
+    assert.equal(unknown.content[0].text, 'Shared spec not found');
+  });
+});
+
+test('create_acceptance_criteria lands suggested and shows in list_acceptance_criteria', async () => {
+  await withServer({}, async ({ url }) => {
+    const sid = cartId();
+    const r = await call(url, 'create_acceptance_criteria', { screenDbId: sid, items: [{ given: 'g', when: 'w', then: 't', targetIds: ['n_cart_prices'] }, { given: 'g2', when: 'w2', then: 't2', verify: 'manual', targetIds: [] }] });
+    assert.equal(r.isError, undefined, r.content[0]?.text);
+    assert.equal(r.structuredContent.created.length, 2);
+    const listed = (await call(url, 'list_acceptance_criteria', { screenDbId: sid, status: 'suggested' })).structuredContent;
+    assert.deepEqual(listed.items.map((a) => [a.code, a.status, a.verify]), [['AC-2', 'suggested', 'auto'], ['AC-3', 'suggested', 'manual']]);
+    assert.equal(listed.items[0].targets[0].id, 'n_cart_prices');
+    assert.equal(listed.uncoveredRules.length, 0);
+    assert.equal((await call(url, 'get_screen_spec', { screenDbId: sid, format: 'json' })).structuredContent.acceptanceCriteria.suggested, 2);
+  });
+});
+
+test('create_acceptance_criteria refuses a targetId from another screen', async () => {
+  await withServer({}, async ({ url, state }) => {
+    const sid = cartId();
+    const before = (state.acceptanceCriteria[sid] ?? []).length;
+    const r = await call(url, 'create_acceptance_criteria', { screenDbId: sid, items: [{ given: 'g', when: 'w', then: 't', targetIds: ['n_cart_qty'] }, { given: 'g', when: 'w', then: 't', targetIds: ['n_sign_email'] }] });
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, 'A target is not on this screen. Nothing was written.');
+    assert.equal((state.acceptanceCriteria[sid] ?? []).length, before);
+    const empty = await call(url, 'create_acceptance_criteria', { screenDbId: sid, items: [{ given: '', when: 'w', then: 't', targetIds: [] }] });
+    assert.equal(empty.content[0].text, 'given, when and then must each have text. Nothing was written.');
   });
 });

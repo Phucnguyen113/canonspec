@@ -18,6 +18,7 @@ const CANONSPEC_SKILLS = [
   'canonspec-setup',
   'qa-checklist',
   'qa-run',
+  'spec-adopt',
   'spec-audit',
   'spec-authoring',
   'spec-design',

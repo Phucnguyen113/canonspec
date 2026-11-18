@@ -18,6 +18,7 @@ import {
 } from '../lib/postgres.mjs';
 import { migrate } from '../lib/migrate.mjs';
 import { ensureLocalUserAndKey } from '../lib/local-user.mjs';
+import { assertMode } from './helpers/mode.mjs';
 
 const tmpHome = () => mkdtempSync(join(tmpdir(), 'ss-pg-'));
 const REPO_MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), '../../web/prisma/migrations');
@@ -71,7 +72,9 @@ test('fresh init, then restart reuses the data dir', async () => {
   }
 });
 
-test('recovers from a stale postmaster.pid', async () => {
+// POSIX: a SIGKILLed postmaster. On Windows a killed launcher leaves Postgres running instead, which
+// stopOrphanedPostgres handles through pg_ctl (tests below).
+test('recovers from a stale postmaster.pid', { skip: process.platform === 'win32' ? 'POSIX signals' : false }, async () => {
   const paths = homePaths(tmpHome());
   const first = await startPostgres(paths, { password: PASSWORD });
   const pid = Number(readFileSync(join(paths.pgData, 'postmaster.pid'), 'utf8').split('\n')[0]);
@@ -111,7 +114,7 @@ test('a new install gets the password it is given, in a data directory only its 
     assert.equal(new URL(server.databaseUrl).password, PASSWORD);
     assert.equal(await tryPassword(server.port, PASSWORD), 'ok');
     assert.equal(await tryPassword(server.port, 'canonspec'), '28P01');
-    assert.equal(statSync(paths.pgData).mode & 0o777, 0o700);
+    assertMode(paths.pgData, 0o700);
   } finally {
     await server.stop();
   }

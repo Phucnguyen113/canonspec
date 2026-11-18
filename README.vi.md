@@ -159,6 +159,7 @@ Giữ superpowers của bạn, thêm Canonspec. Canonspec Kit cài bên cạnh [
 |---|---|
 | **brainstorming**, **writing-plans** | `spec-grounding` đọc spec của mọi màn mà công việc đụng tới, cho bạn biết spec đã quyết những gì và chỉ hỏi những chỗ còn bỏ ngỏ. Câu trả lời của bạn được ghi lại vào Canonspec thành mục spec nháp. Chỗ còn thiếu trên màn đang chờ duyệt thì thành bình luận trên mục đó và một rủi ro ghi trong kế hoạch. |
 | Sản phẩm hoặc tính năng chưa có spec | `spec-authoring` phác thảo phạm vi, actor, luồng và danh sách màn, đọc lại cho bạn và không ghi gì trước khi bạn đồng ý. Sau đó nó hỏi giao diện nên theo thiết kế hay đi code-first. |
+| App hoặc file spec đã có sẵn | `spec-adopt` đọc code và file spec, phác thảo các màn và luồng, đọc lại cho bạn và không ghi gì trước khi bạn đồng ý. |
 | Màn chưa có thiết kế | `spec-design` viết màn đó thành file HTML trong repo (`design/screens/<mã màn>.html`), cho bạn xem trước, và chỉ đẩy lên khi bạn duyệt. Server ghim các mục spec lên thiết kế, rồi một reviewer với ngữ cảnh mới kiểm tra các vị trí ghim trước khi xác nhận. |
 | **subagent-driven-development**, **test-driven-development**, debug, yêu cầu thường | `spec-drift-guard` chạy trước khi code làm thay đổi hành vi của một màn. Nó so kết quả với spec của màn, và nếu hai bên khác nhau thì dừng lại trước khi sửa bất cứ thứ gì. |
 | **requesting-code-review**, **finishing-a-development-branch** | `spec-audit` so code của mọi màn mà branch đã đụng tới với spec của chúng. Nó chỉ để tham khảo, không bao giờ chặn merge, và bắt được những gì lọt qua bước trên: sửa tay, phiên làm việc không kết nối server, code cũ. |
@@ -207,6 +208,7 @@ Thay thiết kế thì các mục spec vẫn giữ vị trí ghim, và tool báo
 | `canonspec-server` | Hướng dẫn cài server cho nhóm, hiện từng lệnh trước khi chạy |
 | `spec-grounding` | Đọc spec của các màn mà kế hoạch đụng tới, trước khi brainstorm hay lên kế hoạch |
 | `spec-authoring` | Xây dựng chính bộ spec: tổng quan, actor, luồng, màn, mục spec |
+| `spec-adopt` | Dựng lại spec của app đã có từ code và file spec |
 | `spec-design` | Phác thảo thiết kế HTML cho màn chưa có thiết kế, hoặc cho một trạng thái khác của màn |
 | `spec-drift-guard` | Đối chiếu một thay đổi hành vi với spec của màn trước khi sửa code |
 | `spec-audit` | Kiểm tra các màn mà một branch đã xong có đụng tới, so với spec của chúng |

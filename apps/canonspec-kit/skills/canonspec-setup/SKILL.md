@@ -138,6 +138,8 @@ Run `listProjects`. Every id in `.canonspec.json` must be in the result.
 
 All ids present → tell the developer setup is done: grounding, the drift gate and the audit are now on for this repository, on this machine.
 
+Then recommend the next step, once and without a menu. Run `listScreens` for each configured project. Empty for every configured project and the repository has application code (source files beyond config and README), or the developer mentioned a spec file → recommend `canonspec-kit:spec-adopt` (it rebuilds the spec of what already exists). No application code (nothing beyond config and README) in an empty project → recommend `canonspec-kit:spec-authoring`. Anything else (for example a partly filled project) → `canonspec-kit:spec-authoring`, or the next step the developer named.
+
 ## Team setup
 
 On Windows, `windows.md` (in this skill's directory) covers Node, the key variable and the restart.
@@ -250,6 +252,8 @@ Stop and wait for the answer. Do not finish setup before it. Take a yes or no fo
 - No for a project → leave it off. Tell them they can change it later at that project's `settingsUrl`, and give it.
 
 Then tell the developer setup is done: grounding, the drift gate and the audit are now on for this repository.
+
+Then recommend the next step, once and without a menu. Run `listScreens` for each configured project. Empty for every configured project and the repository has application code (source files beyond config and README), or the developer mentioned a spec file → recommend `canonspec-kit:spec-adopt` (it rebuilds the spec of what already exists). No application code (nothing beyond config and README) in an empty project → recommend `canonspec-kit:spec-authoring`. Anything else (for example a partly filled project) → `canonspec-kit:spec-authoring`, or the next step the developer named.
 
 ## Red flags
 

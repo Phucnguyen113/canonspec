@@ -17,6 +17,7 @@ import {
   parseProcStatStartTime,
   processIdentity,
 } from '../lib/state.mjs';
+import { assertMode } from './helpers/mode.mjs';
 
 const tmpHome = () => mkdtempSync(join(tmpdir(), 'ss-home-'));
 
@@ -26,7 +27,7 @@ test('state file is written 0600 and merged', () => {
   writeState(paths, { version: '0.1.0', port: 3911, key: 'k' });
   writeState(paths, { pid: 42 });
   assert.deepEqual(readState(paths), { version: '0.1.0', port: 3911, key: 'k', pid: 42 });
-  assert.equal(statSync(paths.stateFile).mode & 0o777, 0o600);
+  assertMode(paths.stateFile, 0o600);
 });
 
 test('second acquireLock returns null while the first holds it', () => {
@@ -110,7 +111,7 @@ test('release leaves a lock that is no longer ours', () => {
 // unrelated live process; that must not hold the lock.
 test('a lock naming a pid now used by an unrelated process is taken over', async () => {
   const paths = homePaths(tmpHome());
-  const unrelated = spawn('sleep', ['30'], { stdio: 'ignore' });
+  const unrelated = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' });
   try {
     // Same identity scheme as this platform records, different process.
     const scheme = processIdentity(unrelated.pid).split(':')[0];
@@ -230,7 +231,7 @@ test('ensurePrivateDirs creates the data home and its private dirs 0700, and tig
   const paths = homePaths(join(tmpHome(), 'nested', 'home'));
   ensurePrivateDirs(paths);
   for (const dir of [paths.home, paths.logs, paths.uploads, paths.browsers]) {
-    assert.equal(statSync(dir).mode & 0o777, 0o700, dir);
+    assertMode(dir, 0o700, dir);
   }
   // An install from before: npm and mkdir left them 0755.
   for (const dir of [paths.home, paths.logs, paths.uploads, paths.browsers]) chmodSync(dir, 0o755);
@@ -238,19 +239,19 @@ test('ensurePrivateDirs creates the data home and its private dirs 0700, and tig
   chmodSync(paths.runtime, 0o755);
   ensurePrivateDirs(paths);
   for (const dir of [paths.home, paths.logs, paths.uploads, paths.browsers]) {
-    assert.equal(statSync(dir).mode & 0o777, 0o700, dir);
+    assertMode(dir, 0o700, dir);
   }
   // The installed code is not private.
-  assert.equal(statSync(paths.runtime).mode & 0o777, 0o755);
+  assertMode(paths.runtime, 0o755);
 });
 
 test('a fresh data home is created 0700 by whoever writes to it first', () => {
   const paths = homePaths(join(tmpHome(), 'home'));
   writeState(paths, { a: 1 });
-  assert.equal(statSync(paths.home).mode & 0o777, 0o700);
+  assertMode(paths.home, 0o700);
   const other = homePaths(join(tmpHome(), 'home'));
   acquireLock(other).release();
-  assert.equal(statSync(other.home).mode & 0o777, 0o700);
+  assertMode(other.home, 0o700);
 });
 
 test('processIdentity on Windows is the start time PowerShell reports', () => {

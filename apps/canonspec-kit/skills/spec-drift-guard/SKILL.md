@@ -13,7 +13,7 @@ Operation names and write rules come from **canonspec-kit:spec-driver**. Screen 
 
 ## When to use
 
-Use it for every request that changes the behavior of a screen with a spec: plan tasks (executing-plans, subagent-driven-development), bug fixes (systematic-debugging), and plain chat requests ("make this button disabled"), including backend, API or validation changes whose effect shows on a screen. spec-audit also sends each finding here.
+Use it for every request that changes the behavior of a screen: plan tasks (executing-plans, subagent-driven-development), bug fixes (systematic-debugging), and plain chat requests ("make this button disabled"), including backend, API or validation changes whose effect shows on a screen. spec-audit also sends each finding here.
 
 Skip it for changes that leave screen behavior the same, such as a refactor, renames, tests only, or build config.
 
@@ -26,7 +26,8 @@ Run spec-driver's connection check first. No `.canonspec.json` → do nothing an
 Follow spec-grounding step 2: use the name or code if given, otherwise infer from the code, route, component or UI text, then search by text, and ask the developer only if inference fails. Never invent a screen.
 
 - Still unresolved and the developer does not know → go ahead without the gate, and say the change was not checked against the spec.
-- Screen has no spec → nothing to drift from; go ahead.
+- Screen has no spec (no items) and the repository has code for it → follow canonspec-kit:spec-grounding step 4 for the part the request touches: draft its items from the current code, read them back in one message together with the change, and wait for the yes before editing code. After the yes, write them with the change in. Do not interview for what the code answers. Then continue with step 3 against that spec; the change agreed in that read-back matches it.
+- Screen has no spec and no code for it (a stub, or not built yet) → nothing to drift from; go ahead.
 
 ## 3. Compare the expected result with the spec
 

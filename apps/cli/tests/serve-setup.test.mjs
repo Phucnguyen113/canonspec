@@ -13,6 +13,7 @@ import { CADDY_VERSION } from '../lib/caddy.mjs';
 import { ensureSecrets } from '../lib/launcher.mjs';
 import { checkServeFlags, isLoopbackHealthy, runServeSetup, waitForHealth } from '../lib/serve-setup.mjs';
 import { writeTeamConfig } from '../lib/team-config.mjs';
+import { assertMode } from './helpers/mode.mjs';
 
 
 const SECRET = 'gh-secret-0123456789abcdef';
@@ -261,7 +262,7 @@ test('secret never in argv', async () => {
   for (const line of s.out) assert.ok(!line.includes(SECRET), `printed: ${line}`);
 
   const team = JSON.parse(readFileSync(s.paths.teamFile, 'utf8'));
-  assert.equal(statSync(s.paths.teamFile).mode & 0o777, 0o600);
+  assertMode(s.paths.teamFile, 0o600);
   assert.deepEqual(team, {
     version: 1,
     domain: 'spec.example.com',

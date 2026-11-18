@@ -45,6 +45,9 @@ const id = (description) => ({ type: 'string', minLength: 1, description });
 const loc = (description) => ({ type: 'object', additionalProperties: { type: 'string' }, description });
 const bbox = { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } }, required: ['x', 'y', 'w', 'h'] };
 const obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
+const PATCH_LANGS = 'Only the languages you are changing, keyed by language code; a language you leave out keeps its text.';
+const USERS_ARE_ROLES =
+  '"Actors" are the users of the product being specified -- its user types / business roles, e.g. Candidate, HR, Admin, System. They are not project members and have nothing to do with who may edit this project.';
 const fingerprint = id("The screen's contentFingerprint from get_screen_spec, or a prior write's newFingerprint.");
 
 const HTML_INPUT = {
@@ -370,8 +373,100 @@ const TOOLS = [
   },
   {
     name: 'get_project_overview',
-    description: 'Returns what the product is for, who uses it (actors) and which business flows exist, plus the project setting `allowAgentAnchorConfirm`: when false, only people may confirm anchors. (This fake returns the setting only.)',
+    description: 'Returns what the product is for, who uses it (actors) and which business flows exist, plus the project setting `allowAgentAnchorConfirm`: when false, only people may confirm anchors.',
     inputSchema: obj({ projectId: id('A project id from list_projects[].id.') }, ['projectId']),
+  },
+
+  {
+    name: 'update_project_overview',
+    description: 'Writes the project overview body (what the product is, who it is for, the big picture), merged per language: a language you leave out keeps its text. Creates the overview if the project has none yet. Requires the editor role. ' + RETRY_RULE,
+    inputSchema: obj({ projectId: id('A project id from list_projects[].id.'), body: loc(`What the product is, for whom, and why. Markdown. ${PATCH_LANGS}`) }, ['projectId', 'body']),
+  },
+  {
+    name: 'upsert_actor',
+    description: `Creates a user (no \`actorId\`) or patches one (\`actorId\`). ${USERS_ARE_ROLES} Users belong to the project overview: they are listed by get_project_overview and named on flow steps through set_flow_steps \`actorIds\`. Requires the editor role. ${RETRY_RULE}`,
+    inputSchema: obj({
+      projectId: id('A project id from list_projects[].id.'),
+      actorId: id('Omit to create a new user; pass an actors[].id from get_project_overview to update that one.'),
+      name: loc(`Required when creating: ${LANG_NOTE} When updating: ${PATCH_LANGS}`),
+      description: loc('Optional. Who they are and what they do in the product. Same language rules as `name`.'),
+    }, ['projectId']),
+  },
+  {
+    name: 'create_flow',
+    description: `Creates an empty business flow (a user journey through the product) at the end of the project's flow list; the app assigns its code FL-xx. Then write its purpose with update_flow and its steps with set_flow_steps. Requires the editor role on the project. ${RETRY_RULE}`,
+    inputSchema: obj({ projectId: id('A project id from list_projects[].id.'), name: loc(LANG_NOTE) }, ['projectId', 'name']),
+  },
+  {
+    name: 'update_flow',
+    description: "Patches a flow's `name` and/or `purpose`; an omitted field, or an omitted language, is left as it is. Requires the editor role. " + RETRY_RULE,
+    inputSchema: obj({
+      flowId: id('A flow id from get_project_overview flows[].id, list_flows or create_flow.'),
+      name: loc(PATCH_LANGS),
+      purpose: loc(`What the flow achieves and for whom. Markdown. ${PATCH_LANGS}`),
+    }, ['flowId']),
+  },
+  {
+    name: 'set_flow_steps',
+    description:
+      "Sets a flow's step list, in order. Read the flow with get_flow first and send back its steps by `stepId`: a listed step is updated in place and moved to its new position. Entries without `stepId` are new steps. A step is \"screen\" (happens on one of this project's screens) or \"external\" (a step without a screen: an email, a payment gateway, a batch job, another system). " +
+      'Every deletion is explicit: list every step you keep and put the ones to remove in `deleteStepIds`. ' + USERS_ARE_ROLES +
+      " All or nothing: a screen, design, user or stepId that is not this flow's project's refuses the whole call and the flow stays as it was. Requires the editor role. " + RETRY_RULE,
+    inputSchema: obj({
+      flowId: id('A flow id from get_project_overview flows[].id, list_flows or create_flow.'),
+      steps: {
+        type: 'array',
+        maxItems: 200,
+        description: 'The whole flow, first step first: every step you keep (by stepId) plus the new ones. Never leave a step out to delete it.',
+        items: obj({
+          stepId: id('An existing step of THIS flow (get_flow steps[].id): it is updated in place and moved to this position. Omit for a new step.'),
+          kind: { type: 'string', enum: ['screen', 'external'], description: '"screen" = happens on one of this project\'s screens (send `screenDbId`). "external" = a step without a screen (send `title`). Required for a new step.' },
+          screenDbId: id("kind \"screen\" only: a screen of this project, from list_screens[].id."),
+          designDbId: { type: ['string', 'null'], description: 'kind "screen" only, optional: which design of that screen the step shows.' },
+          title: loc('External steps only: what happens off-screen, e.g. "Confirmation email sent". ' + PATCH_LANGS),
+          actorIds: { type: 'array', maxItems: 50, items: { type: 'string', minLength: 1 }, description: "The users acting in this step, 0..n -- ids from get_project_overview actors[].id (create one with upsert_actor). Replaces the step's users when sent ([] clears them); omit to keep them." },
+          note: loc(`What happens in this step. Markdown. ${PATCH_LANGS}`),
+        }),
+      },
+      deleteStepIds: { type: 'array', maxItems: 200, items: { type: 'string', minLength: 1 }, description: 'The steps to delete (get_flow steps[].id of THIS flow) -- the only way to delete one.' },
+    }, ['flowId', 'steps']),
+  },
+  {
+    name: 'list_flows',
+    description: "Lists a project's business flows in the team's order, each with its purpose, step count and the users (`actorIds`) acting in it. Pass `actorId` to keep only the flows that user acts in. " + USERS_ARE_ROLES,
+    inputSchema: obj({ projectId: id('A project id from list_projects[].id.'), actorId: id('Keep only the flows this user acts in.') }, ['projectId']),
+  },
+  {
+    name: 'get_flow',
+    description: 'Returns one business flow step by step: each step is on a screen, off-screen (external), or broken (its screen was deleted), with the users acting in it.',
+    inputSchema: obj({ flowId: id('A flow id from get_project_overview flows[].id, list_flows, or get_screen_spec flows[].flowId.') }, ['flowId']),
+  },
+  {
+    name: 'list_shared_specs',
+    description: 'Lists every SharedSpec in a project, ordered by `code`. Call this BEFORE create_shared_spec: a rule that already exists should be reused via link_shared_spec, not duplicated. `logicPreview` is a whitespace-collapsed, truncated rendering of the rule; call get_shared_spec for the full text. `consumerCount` is how many spec items currently copy this rule.',
+    inputSchema: obj({ projectId: id('A project id from list_projects[].id.'), locale: { type: 'string' } }, ['projectId']),
+  },
+  {
+    name: 'get_shared_spec',
+    description: "Returns one SharedSpec's `logic` in every language the project configures plus every spec item currently linked to it. Use it to compare a rule you are about to write against one that already exists.",
+    inputSchema: obj({ sharedSpecId: id("A shared spec id from list_shared_specs[].id (or create_shared_spec's response)."), locale: { type: 'string' } }, ['sharedSpecId']),
+  },
+  {
+    name: 'create_shared_spec',
+    description: 'Creates a project-level SharedSpec: a business rule authored once and reusable across many spec items via link_shared_spec, instead of copy-pasting the same `logic` onto every node that needs it. `code` (e.g. "CS-01") is generated automatically, unique within the project. A blind retry after a dropped response duplicates the shared spec -- confirm via list_shared_specs before retrying. Call list_shared_specs FIRST in any case: a rule that already exists should be reused via link_shared_spec, not duplicated.',
+    inputSchema: obj({
+      projectId: id('A project id from list_projects[].id.'),
+      name: { type: 'string', minLength: 1, description: 'A short label for authoring/discovery -- never appears in exported spec content.' },
+      logic: loc(`The shared rule text, ${LANG_NOTE} Copied verbatim onto every node this gets linked to.`),
+    }, ['projectId', 'name', 'logic']),
+  },
+  {
+    name: 'link_shared_spec',
+    description: "Points an existing spec item's `logic` at a SharedSpec -- copies the SharedSpec's current text onto the item immediately. Works on a `specScope: \"screen\"` (business-logic) item too. Rejected if the shared spec belongs to a different project than the item's screen, or if the item's screen is approved (reopen it first). Re-linking an already-linked item points it at the new shared spec instead.",
+    inputSchema: obj({
+      nodeId: id("A node id from get_screen_spec's items[].id."),
+      sharedSpecId: id("A shared spec id from list_shared_specs[].id, get_screen_spec's items[].sharedSpecId, or create_shared_spec's response."),
+    }, ['nodeId', 'sharedSpecId']),
   },
 ];
 
@@ -688,6 +783,10 @@ function createState(fixture) {
   state.comments ??= [];
   state.acceptanceCriteria ??= {};
   state.screenFixtures ??= {};
+  state.overview ??= {}; // projectId -> { body: loc, actors: [{ id, name: loc, description: loc }] }
+  for (const p of state.projects) state.overview[p.id] ??= { body: {}, actors: [] };
+  state.flows ??= []; // { id, projectId, code, name: loc, purpose: loc, status, steps: [...] }, in order
+  state.sharedSpecs ??= []; // { id, projectId, code, name, logic: loc, version }
   state.candidates ??= {}; // fixture.candidates pre-seeds pools, standing in for an earlier create_design_from_html
   state.seq = 0;
   for (const s of state.screens) {
@@ -746,6 +845,30 @@ function makeHandlers(state) {
     return null;
   };
   const bump = (s) => { s.version += 1; return fp(s); };
+
+  // Project-level text: loc maps keyed by language, as the real tools take them.
+  const pick = (p, loc) => (loc ? loc[p.primaryLanguage] ?? Object.values(loc).find(Boolean) ?? '' : '');
+  // create: every language the project writes in, all non-empty; patch: only known languages.
+  const locProblem = (p, map, what, mode) => {
+    if (!map || typeof map !== 'object') return `${what} is required`;
+    const unknown = Object.keys(map).filter((l) => !p.languages.includes(l));
+    if (unknown.length) return `${what}: unknown language ${unknown.join(', ')} -- this project writes in ${p.languages.join(', ')}`;
+    if (mode === 'create') {
+      const missing = p.languages.filter((l) => !map[l]?.trim());
+      if (missing.length) return `${what}: missing language ${missing.join(', ')}`;
+    }
+    return null;
+  };
+  const NOT_FOUND = 'not found -- that id does not exist (it may have been deleted); re-read before retrying';
+  const flowById = (fid) => state.flows.find((f) => f.id === fid);
+  const flowsOf = (p) => state.flows.filter((f) => f.projectId === p.id);
+  const flowSummary = (f) => {
+    const p = project(f.projectId);
+    return { id: f.id, code: f.code, name: pick(p, f.name), purpose: pick(p, f.purpose), status: f.status, stepCount: f.steps.length, actorIds: [...new Set(f.steps.flatMap((st) => st.actorIds))] };
+  };
+  const sharedOf = (p) => state.sharedSpecs.filter((x) => x.projectId === p.id);
+  const consumersOf = (ss) => state.screens.flatMap((s) => s.items.filter((i) => i.sharedSpecId === ss.id).map((item) => ({ screen: s, item })));
+  const sharedStamp = (ss) => new Date(Date.UTC(2026, 10, 1, 9, 0, ss.version)).toISOString();
 
   function specJson(s) {
     const counts = { total: s.items.length, confirmed: 0, suggested: 0, stale: 0, none: 0, unspecified: 0 };
@@ -1020,7 +1143,7 @@ function makeHandlers(state) {
       for (const it of items) {
         if (![it.given, it.when, it.then].every((t) => typeof t === 'string' && t.trim())) return err('given, when and then must each have text. Nothing was written.');
         if (it.verify !== undefined && !['auto', 'manual'].includes(it.verify)) return err('Invalid input (check verify is "auto" or "manual"). Nothing was written.');
-        if (!Array.isArray(it.targetIds) || it.targetIds.some((t) => !ids.has(t))) return err('invalid targetIds: a target is not on this screen. Nothing was written.');
+        if (!Array.isArray(it.targetIds) || it.targetIds.some((t) => !ids.has(t))) return err('A target is not on this screen. Nothing was written.');
         if (it.sectionId && !s.sections.some((x) => x.id === it.sectionId)) return err('invalid sectionId: not a section of this screen. Nothing was written.');
       }
       const list = (state.acceptanceCriteria[s.id] ??= []);
@@ -1056,7 +1179,7 @@ function makeHandlers(state) {
       }
       if (p.verify !== undefined && !['auto', 'manual'].includes(p.verify)) return err('Invalid input (check verify is "auto" or "manual"). Nothing was written.');
       const ids = new Set(s.items.map((i) => i.id));
-      if (p.targetIds && p.targetIds.some((t) => !ids.has(t))) return err('invalid targetIds: a target is not on this screen. Nothing was written.');
+      if (p.targetIds && p.targetIds.some((t) => !ids.has(t))) return err('A target is not on this screen. Nothing was written.');
       if (p.sectionId && !s.sections.some((x) => x.id === p.sectionId)) return err('invalid sectionId: not a section of this screen. Nothing was written.');
       for (const k of ['given', 'when', 'then', 'verify']) if (p[k] !== undefined) ac[k] = p[k];
       if (p.sectionId !== undefined) {
@@ -1261,13 +1384,200 @@ function makeHandlers(state) {
     get_project_overview: ({ projectId }) => {
       const p = project(projectId);
       if (!p) return err('Project not found');
-      return ok({ project: { id: p.id, name: p.name, allowAgentAnchorConfirm: Boolean(p.allowAgentAnchorConfirm) }, overview: null, actors: [], flows: [] });
+      const ov = state.overview[p.id];
+      const written = Object.keys(ov.body).length > 0;
+      return ok({
+        project: { id: p.id, name: p.name, allowAgentAnchorConfirm: Boolean(p.allowAgentAnchorConfirm) },
+        overview: written ? { status: 'draft', body: pick(p, ov.body) } : null,
+        actors: ov.actors.map((a) => ({ id: a.id, name: pick(p, a.name), description: pick(p, a.description) })),
+        flows: flowsOf(p).map(flowSummary),
+      });
+    },
+
+    update_project_overview: ({ projectId, body }) => {
+      const p = project(projectId);
+      if (!p) return err('unknown project id');
+      const problem = locProblem(p, body, 'body', 'patch');
+      if (problem) return err(problem);
+      Object.assign(state.overview[p.id].body, body);
+      return ok({ projectId, status: 'draft' });
+    },
+
+    upsert_actor: ({ projectId, actorId, name, description }) => {
+      const p = project(projectId);
+      if (!p) return err('unknown project id');
+      const creating = !actorId;
+      if (creating && !name) return err('`name` is required to create a user');
+      if (!creating && !name && !description) return err('nothing to change -- send `name` and/or `description`');
+      const mode = creating ? 'create' : 'patch';
+      const problem = (name && locProblem(p, name, 'name', mode)) || (description && locProblem(p, description, 'description', mode));
+      if (problem) return err(problem);
+      const actors = state.overview[p.id].actors;
+      if (creating) {
+        const a = { id: nextId('act'), name, description: description ?? {} };
+        actors.push(a);
+        return ok({ actorId: a.id, created: true });
+      }
+      const a = actors.find((x) => x.id === actorId);
+      if (!a) return err(NOT_FOUND);
+      if (name) Object.assign(a.name, name);
+      if (description) Object.assign(a.description, description);
+      return ok({ actorId, created: false });
+    },
+
+    create_flow: ({ projectId, name }) => {
+      const p = project(projectId);
+      if (!p) return err('unknown project id');
+      const problem = locProblem(p, name, 'name', 'create');
+      if (problem) return err(problem);
+      const flow = { id: nextId('flow'), projectId, code: `FL-${String(flowsOf(p).length + 1).padStart(2, '0')}`, name, purpose: {}, status: 'draft', steps: [] };
+      state.flows.push(flow);
+      return ok({ flow: { id: flow.id, code: flow.code } });
+    },
+
+    update_flow: ({ flowId, name, purpose }) => {
+      const flow = flowById(flowId);
+      if (!flow) return err('unknown flow id');
+      if (!name && !purpose) return err('nothing to change -- send `name` and/or `purpose`');
+      const p = project(flow.projectId);
+      const problem = (name && locProblem(p, name, 'name', 'patch')) || (purpose && locProblem(p, purpose, 'purpose', 'patch'));
+      if (problem) return err(problem);
+      if (name) Object.assign(flow.name, name);
+      if (purpose) Object.assign(flow.purpose, purpose);
+      return ok({ flowId });
+    },
+
+    set_flow_steps: ({ flowId, steps, deleteStepIds = [] }) => {
+      const flow = flowById(flowId);
+      if (!flow) return err('unknown flow id');
+      const p = project(flow.projectId);
+      const actorIds = new Set(state.overview[p.id].actors.map((a) => a.id));
+      const known = new Map(flow.steps.map((st) => [st.id, st]));
+      const listed = new Set();
+      const next = [];
+      for (const [i, st] of steps.entries()) {
+        if (st.kind === 'screen' && !st.screenDbId) return err(`steps[${i}]: kind "screen" needs screenDbId`);
+        if (st.kind !== 'screen' && (st.screenDbId || st.designDbId !== undefined)) return err(`steps[${i}]: screenDbId/designDbId need kind "screen"`);
+        const old = st.stepId ? known.get(st.stepId) : undefined;
+        if (st.stepId && !old) return err(`steps[${i}]: ${NOT_FOUND}`);
+        if (st.stepId && listed.has(st.stepId)) return err('A step is listed twice');
+        if (st.stepId) listed.add(st.stepId);
+        const kind = st.kind ?? old?.kind;
+        if (!kind) return err('A new step needs a kind: screen or external');
+        if (kind === 'screen') {
+          const sc = st.screenDbId ? screenById(st.screenDbId) : undefined;
+          if (st.screenDbId && sc?.projectId !== flow.projectId) return err(`steps[${i}]: ${NOT_FOUND}`);
+        } else if (!(st.title ?? old?.title) || !Object.keys(st.title ?? old?.title ?? {}).length) return err('An off-screen step needs a title');
+        for (const a of st.actorIds ?? []) if (!actorIds.has(a)) return err(`steps[${i}]: ${NOT_FOUND}`);
+        for (const [k, v] of [['title', st.title], ['note', st.note]]) {
+          const problem = v && locProblem(p, v, k, 'patch');
+          if (problem) return err(`steps[${i}]: ${problem}`);
+        }
+        next.push({
+          id: old?.id ?? nextId('step'),
+          kind,
+          screenId: kind === 'screen' ? (st.screenDbId ?? old?.screenId) : null,
+          designId: kind === 'screen' ? (st.designDbId === undefined ? old?.designId ?? null : st.designDbId) : null,
+          title: kind === 'external' ? { ...(old?.title ?? {}), ...(st.title ?? {}) } : null,
+          actorIds: st.actorIds ?? old?.actorIds ?? [],
+          note: { ...(old?.note ?? {}), ...(st.note ?? {}) },
+        });
+      }
+      for (const d of deleteStepIds) {
+        if (!known.has(d)) return err(NOT_FOUND);
+        if (listed.has(d)) return err('A step is both listed and in deleteStepIds');
+      }
+      const unaccounted = flow.steps.filter((st) => !listed.has(st.id) && !deleteStepIds.includes(st.id)).map((st) => st.id);
+      if (unaccounted.length) {
+        return err(`${unaccounted.length} step(s) of this flow are neither listed nor in deleteStepIds: ${unaccounted.join(', ')}. Nothing was written. Read the flow again with get_flow, list every step you keep by stepId, and put the ones to remove in deleteStepIds`);
+      }
+      flow.steps = next;
+      return ok({ flowId, steps: next.map((st, i) => ({ id: st.id, n: i + 1, kind: st.kind })) });
+    },
+
+    list_flows: ({ projectId, actorId }) => {
+      const p = project(projectId);
+      if (!p) return err('unknown project id');
+      const flows = flowsOf(p).map(flowSummary);
+      return ok({ flows: actorId ? flows.filter((f) => f.actorIds.includes(actorId)) : flows });
+    },
+
+    get_flow: ({ flowId }) => {
+      const flow = flowById(flowId);
+      if (!flow) return err('unknown flow id');
+      const p = project(flow.projectId);
+      const actors = state.overview[p.id].actors;
+      return ok({
+        flow: { id: flow.id, code: flow.code, name: pick(p, flow.name), purpose: pick(p, flow.purpose), status: flow.status },
+        steps: flow.steps.map((st, i) => {
+          const sc = st.screenId ? screenById(st.screenId) : null;
+          return {
+            id: st.id,
+            n: i + 1,
+            kind: st.kind,
+            actors: st.actorIds.map((a) => ({ id: a, name: pick(p, actors.find((x) => x.id === a)?.name) })),
+            screen: sc ? { id: sc.id, screenCode: sc.screenCode, name: sc.name, status: sc.status } : null,
+            designId: st.designId,
+            title: st.title ? pick(p, st.title) : null,
+            targetLabel: null,
+            note: pick(p, st.note),
+            untranslated: [],
+          };
+        }),
+      });
+    },
+
+    list_shared_specs: ({ projectId }) => {
+      const p = project(projectId);
+      if (!p) return err('unknown project id');
+      return ok({
+        sharedSpecs: sharedOf(p).map((ss) => {
+          const text = pick(p, ss.logic).replace(/\s+/g, ' ').trim();
+          return { id: ss.id, code: ss.code, name: ss.name, updatedAt: sharedStamp(ss), consumerCount: consumersOf(ss).length, logicPreview: text.slice(0, 200), logicPreviewTruncated: text.length > 200 };
+        }),
+      });
+    },
+
+    get_shared_spec: ({ sharedSpecId }) => {
+      const ss = state.sharedSpecs.find((x) => x.id === sharedSpecId);
+      if (!ss) return err('unknown shared spec id');
+      const p = project(ss.projectId);
+      const consumers = consumersOf(ss).map(({ screen, item }) => ({ nodeId: item.id, itemName: item.name, screenDbId: screen.id, screenCode: screen.screenCode, screenName: screen.name, screenStatus: screen.status, included: true }));
+      return ok({
+        id: ss.id, code: ss.code, name: ss.name,
+        logic: Object.fromEntries(p.languages.map((l) => [l, ss.logic[l] ?? ''])),
+        createdAt: sharedStamp({ version: 1 }), updatedAt: sharedStamp(ss),
+        consumerCount: consumers.length, consumers, consumersTruncated: false,
+      });
+    },
+
+    create_shared_spec: ({ projectId, name, logic }) => {
+      const p = project(projectId);
+      if (!p) return err('unknown project id');
+      const problem = locProblem(p, logic, 'logic', 'create');
+      if (problem) return err(problem);
+      const ss = { id: nextId('ss'), projectId, code: `CS-${String(sharedOf(p).length + 1).padStart(2, '0')}`, name, logic: { ...logic }, version: 1 };
+      state.sharedSpecs.push(ss);
+      return ok({ sharedSpecId: ss.id, code: ss.code, updatedAt: sharedStamp(ss) });
+    },
+
+    link_shared_spec: ({ nodeId, sharedSpecId }) => {
+      const found = findItem(nodeId);
+      if (!found) return err('unknown node id');
+      const ss = state.sharedSpecs.find((x) => x.id === sharedSpecId);
+      if (!ss) return err('Shared spec not found');
+      const { screen: s, item } = found;
+      if (s.status === 'approved') return err(LOCKED);
+      if (ss.projectId !== s.projectId) return err("this shared spec belongs to a different project than the item's screen");
+      item.sharedSpecId = ss.id;
+      item.spec = { ...(item.spec ?? {}), logic: ss.logic[primary(s)] ?? '' };
+      bump(s);
+      return ok({ nodeId, sharedSpecId });
     },
   };
 }
 
 // ---- HTTP / JSON-RPC ------------------------------------------------------------------------------
-
 export async function startFakeMcp({ fixture = loadFixture(), logFile, port = 0, noDesignTool = false, failTools = [], key = process.env.SPEC_TOOL_KEY } = {}) {
   const failing = new Set(failTools);
   const state = createState(fixture);
