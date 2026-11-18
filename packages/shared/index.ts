@@ -52,3 +52,4 @@ export * from './plain-rule-codes';
 export * from './acceptance-criteria';
 export * from './design-revision-diff';
 export * from './screen-slug';
+export * from './render-repo-spec';
