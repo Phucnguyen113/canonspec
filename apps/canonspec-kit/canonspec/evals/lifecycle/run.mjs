@@ -77,6 +77,34 @@ export function sessionCosts(turns) {
   return { perTurn, total: perTurn.reduce((a, b) => a + b, 0) };
 }
 
+// Tokens of a Claude Code turn: { input, cacheRead, cacheWrite, output }.
+// Checked on a real `claude -p --output-format stream-json --verbose` (haiku, 2026-11-19), a new
+// session then the same session with --resume: the result event's `modelUsage` is CUMULATIVE over the
+// resumed session, like total_cost_usd (2nd result: inputTokens 4 = 2 + 2, outputTokens 29 = 14 + 15,
+// cacheReadInputTokens 51876 = 24425 + 27451), while `usage` and `duration_ms` are this invocation
+// only (usage 2 / 15 / 27451; duration_ms 1348 after 1490; duration_api_ms is cumulative, not used).
+// modelUsage has one entry per model, so subagents on another model count; a turn's tokens are the
+// difference of its session's modelUsage sums (a sum lower than the previous one, in any field, is
+// taken as a fresh count, as in sessionTokens). Without modelUsage, `usage` is counted as it is.
+export const CLAUDE_TOKEN_FIELDS = ['input', 'cacheRead', 'cacheWrite', 'output'];
+const MODEL_USAGE_FIELDS = { input: 'inputTokens', cacheRead: 'cacheReadInputTokens', cacheWrite: 'cacheCreationInputTokens', output: 'outputTokens' };
+const USAGE_FIELDS = { input: 'input_tokens', cacheRead: 'cache_read_input_tokens', cacheWrite: 'cache_creation_input_tokens', output: 'output_tokens' };
+export const sumTokens = (rows) => Object.fromEntries(CLAUDE_TOKEN_FIELDS.map((f) => [f, rows.reduce((s, r) => s + (r?.[f] ?? 0), 0)]));
+
+// { tokens, sessionTotal } for one turn's result event, or null when it reports neither modelUsage
+// nor usage. prev: the session's sessionTotal after its previous counted turn (null for none).
+export function turnTokens(result, prev = null) {
+  const pick = (o, names) => Object.fromEntries(CLAUDE_TOKEN_FIELDS.map((f) => [f, Number(o?.[names[f]]) || 0]));
+  const models = result?.modelUsage && typeof result.modelUsage === 'object' ? Object.values(result.modelUsage) : [];
+  if (models.length) {
+    const sessionTotal = sumTokens(models.map((m) => pick(m, MODEL_USAGE_FIELDS)));
+    const fresh = !prev || CLAUDE_TOKEN_FIELDS.some((f) => sessionTotal[f] < (prev[f] ?? 0));
+    return { tokens: fresh ? sessionTotal : Object.fromEntries(CLAUDE_TOKEN_FIELDS.map((f) => [f, sessionTotal[f] - prev[f]])), sessionTotal };
+  }
+  if (result?.usage && typeof result.usage === 'object') return { tokens: pick(result.usage, USAGE_FIELDS), sessionTotal: null };
+  return null;
+}
+
 // ---- the repository --------------------------------------------------------------------------------
 
 function makeRepo(dir, files) {
@@ -84,10 +112,18 @@ function makeRepo(dir, files) {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
     writeFileSync(join(dir, rel), text);
   }
-  const git = (...args) => execFileSync('git', ['-c', 'user.name=Lifecycle', '-c', 'user.email=lifecycle@example.invalid', ...args], { cwd: dir, stdio: 'ignore' });
-  git('init', '-q', '-b', 'main');
-  git('add', '-A');
-  git('commit', '-q', '-m', 'initial');
+  gitIn(dir, 'init', '-q', '-b', 'main');
+  gitIn(dir, 'add', '-A');
+  gitIn(dir, 'commit', '-q', '-m', 'initial');
+}
+
+const gitIn = (dir, ...args) => execFileSync('git', ['-c', 'user.name=Lifecycle', '-c', 'user.email=lifecycle@example.invalid', ...args], { cwd: dir, stdio: 'ignore' });
+
+// Commits what deps.prepareStart added to the repository as "start" (nothing to commit: no commit).
+function commitStart(dir) {
+  if (!gitOut(dir, 'status', '--porcelain').trim()) return;
+  gitIn(dir, 'add', '-A');
+  gitIn(dir, 'commit', '-q', '-m', 'start');
 }
 
 const gitOut = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 1 << 28 });
@@ -265,6 +301,13 @@ export async function runLifecycle(opts, deps = {}) {
       if (failed) return stop(failed);
       rmSync(repoDir, { recursive: true, force: true });
       makeRepo(repoDir, project.repo);
+      if (d.prepareStart) {
+        // The scenario's start state (a fixture app, …) on top of the project's files, committed.
+        try {
+          const res = await d.prepareStart({ dir, repoDir, arm, project, projectId: st.projectId });
+          if (res?.commit !== false) commitStart(repoDir);
+        } catch (e) { return stop(`setup: start: ${e.message}`); }
+      }
       snapshotRepo(repoDir, join(dir, 'phase-0'));
       if (d.prepareHarness) {
         // Codex: a fresh CODEX_HOME for the run, with the arm installed (codex.mjs prepareCodexHome).
@@ -320,7 +363,11 @@ export async function runLifecycle(opts, deps = {}) {
       if (infra) return stop(infra);
       const sid = turn.sessionId ?? sessionId;
       for (const note of turn.notes ?? []) console.log(`WARNING ${key} turn ${n}: ${note}`);
-      st.turns.push({ n, phase: ph.phase, sessionId: sid, newSession, specTool, user: message, total: lastResult(turn.events)?.total_cost_usd ?? null, exit: turn.code, ...(turn.timedOut ? { timedOut: true } : {}), ...(turn.usage !== undefined ? { usage: turn.usage } : {}), ...(turn.notes?.length ? { notes: turn.notes } : {}) });
+      const result = lastResult(turn.events);
+      // Claude Code only (Codex keeps its own token count, usage → sessionTokens at finish).
+      const counted = harness === 'claude' ? turnTokens(result, st.turns.findLast((t) => t.sessionId === sid && t.tokensInSession)?.tokensInSession ?? null) : null;
+      const timing = harness === 'claude' && typeof result?.duration_ms === 'number' ? { durationMs: result.duration_ms } : {};
+      st.turns.push({ n, phase: ph.phase, sessionId: sid, newSession, specTool, user: message, total: result?.total_cost_usd ?? null, exit: turn.code, ...(turn.timedOut ? { timedOut: true } : {}), ...(turn.usage !== undefined ? { usage: turn.usage } : {}), ...(turn.notes?.length ? { notes: turn.notes } : {}), ...timing, ...(counted ? { tokens: counted.tokens, ...(counted.sessionTotal ? { tokensInSession: counted.sessionTotal } : {}) } : {}) });
       st.sessions = { ...st.sessions, ...(newSession ? { [sid]: { specTool } } : {}) };
       st.sessionId = sid;
       st.history.push({ role: 'user', text: message });
@@ -335,9 +382,13 @@ export async function runLifecycle(opts, deps = {}) {
       const sim = await simulate({ persona, phase: ph, history: st.history, agentText: st.lastAgentText, roots: blindRoots(), ...(harness === 'claude' ? {} : { harnessName: harnessDisplayName(harness) }) }, { ask: d.ask, model: simulatorModel });
       st.phases[idx].simulatorCostUsd += sim.costUsd ?? 0;
       if (sim.error) return stop(sim.error);
-      appendFileSync(join(dir, 'simulator.jsonl'), JSON.stringify({ phase: ph.phase, afterTurn: st.turns.length, action: sim.action, message: sim.message, note: sim.note, costUsd: sim.costUsd }) + '\n');
+      // The fixed nudge (same for every arm): with nudge.remaining turns left in the phase, it is sent
+      // in place of the simulator's message, unless the simulator ends the phase.
+      const nudged = Boolean(ph.nudge) && sim.action !== 'end_phase' && ph.maxUserTurns - st.phaseTurns === ph.nudge.remaining;
+      const message = nudged ? ph.nudge.message : sim.message;
+      appendFileSync(join(dir, 'simulator.jsonl'), JSON.stringify({ phase: ph.phase, afterTurn: st.turns.length, action: sim.action, message, note: sim.note, costUsd: sim.costUsd, ...(nudged ? { nudged: true, simulatorMessage: sim.message } : {}) }) + '\n');
       st.history.push({ role: 'assistant', text: st.lastAgentText });
-      if (sim.action === 'end_phase') { st.phases[idx].endedBy = 'simulator'; st.step = 'phase-end'; } else { st.next = { message: sim.message, newSession: sim.action === 'restart' }; st.step = 'agent'; }
+      if (sim.action === 'end_phase') { st.phases[idx].endedBy = 'simulator'; st.step = 'phase-end'; } else { st.next = { message, newSession: sim.action === 'restart' }; st.step = 'agent'; }
       save();
     } else if (st.step === 'phase-end') {
       const pdir = join(dir, `phase-${ph.phase}`);
@@ -356,9 +407,13 @@ export async function runLifecycle(opts, deps = {}) {
       const { perTurn, total } = sessionCosts(st.turns.map((t) => ({ sessionId: t.sessionId, total: t.total })));
       // Codex reports tokens, not dollars: its rows carry tokens and a null agent cost.
       const tok = harness === 'claude' ? null : sessionTokens(st.turns.map((t) => ({ sessionId: t.sessionId, usage: t.usage ?? null })));
+      // Claude Code: tokens and time per phase and run, summed over the turns (when the results gave them).
+      const hasTokens = st.turns.some((t) => t.tokens);
+      const hasTime = st.turns.some((t) => typeof t.durationMs === 'number');
+      const measured = (turns) => ({ ...(hasTokens ? { tokens: sumTokens(turns.map((t) => t.tokens)) } : {}), ...(hasTime ? { durationMs: turns.reduce((s, t) => s + (t.durationMs ?? 0), 0) } : {}) });
       const phaseRows = st.phases.map((p) => (tok
         ? { ...p, costUsd: null, tokens: tok.sum(tok.perTurn.slice(p.firstTurn - 1, p.lastTurn)), simulatorCostUsd: round(p.simulatorCostUsd) }
-        : { ...p, costUsd: round(perTurn.slice(p.firstTurn - 1, p.lastTurn).reduce((a, b) => a + b, 0)), simulatorCostUsd: round(p.simulatorCostUsd) }));
+        : { ...p, costUsd: round(perTurn.slice(p.firstTurn - 1, p.lastTurn).reduce((a, b) => a + b, 0)), simulatorCostUsd: round(p.simulatorCostUsd), ...measured(st.turns.slice(p.firstTurn - 1, p.lastTurn)) }));
       const turnEvents = st.turns.map((t) => ({ events: jsonl(join(dir, 'turns', `turn-${pad(t.n)}.jsonl`)) }));
       const row = {
         key, suite: 'lifecycle', project: project.id, model, arm, rep, label, dir, projectId: st.projectId,
@@ -367,7 +422,7 @@ export async function runLifecycle(opts, deps = {}) {
         userTurns: st.userTurns, phases: phaseRows, infraRetries: st.infraRetries, addendumSeen: addendumSeen(turnEvents),
         approve: (st.approve ?? []).map((a) => ({ code: a.code, from: a.from, to: a.to })),
         conditions: st.conditions, timedOutTurns: st.turns.filter((t) => t.timedOut).map((t) => t.n),
-        ...(tok ? { harness, tokens: tok.total, codex: codexFacts(st, turnEvents) } : {}),
+        ...(tok ? { harness, tokens: tok.total, codex: codexFacts(st, turnEvents) } : measured(st.turns)),
       };
       row.checks = checkRun(dir, project, row);
       writeJson(join(dir, 'summary.json'), { ...row, pluginDirs: blindRoots(), expectPlugins: st.harnessState?.expectPlugins ?? kit.expectPlugins, turns: st.turns });
