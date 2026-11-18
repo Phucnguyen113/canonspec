@@ -174,3 +174,19 @@ cho khớp, không thêm luồng mới.
 - Chia migration / tool / kit thành task nào, thứ tự commit.
 - Câu chữ chính xác của mô tả tool và nhãn "qua agent" ba ngôn ngữ.
 - `approve_screen` gọi core hai lần hay gộp một transaction — miễn là hành vi khi hỏng giữa chừng như §7.1.
+
+## 9. Rủi ro đã chấp nhận và hướng cải tiến (chốt 2026-11-18, sau review toàn branch)
+
+**Đã chọn (B):** ở team server, mọi key có cả `maintainer` và `editor` (gồm mọi key admin) đều gọi được
+`reopen_screen`. Việc người dùng đã đồng ý chỉ được giữ bởi skill (khối xác nhận) và mô tả tool; server không
+kiểm được. Một comment do bất kỳ thành viên project nào viết có thể đẩy agent mở lại màn. Chấp nhận vì: mở lại
+đảo ngược được (duyệt lại), lịch sử review và feed ghi rõ "qua agent", và thông báo khoá màn mà agent thấy nay bảo
+hỏi người dùng trước khi mở lại.
+
+**Hướng cải tiến (A, để sau):** cài đặt theo project `allowAgentReopen`, giống `allowAgentAnchorConfirm`: tắt
+mặc định trên team server, bật sẵn ở local; `reopen_screen` từ chối khi tắt, `list_projects` báo cờ này để skill
+không đề xuất.
+
+**Còn lại, chưa sửa:** dòng trạng thái của `get_screen_spec` ("read-only, reopen required before any write") và
+`NARRATIVE_LOCKED_MESSAGE` (flow, tổng quan) vẫn bảo agent "reopen". Flow và tổng quan không có tool mở lại qua MCP
+nên không gây hại; dòng của `get_screen_spec` nên đổi sang "ask the person before reopen_screen" khi làm A.
