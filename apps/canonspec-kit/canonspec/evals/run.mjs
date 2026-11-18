@@ -335,13 +335,16 @@ function judge(check, { log, turns, changedFiles, repoDir }) {
     }
     case 'fileMatches': {
       // The file as the run left it in <run>/repo. A missing file fails, `not` or not.
-      const file = repoDir ? join(repoDir, check.path) : null;
-      if (!file || !existsSync(file)) return [false, `${check.path} is missing`];
+      if (!repoDir || !existsSync(repoDir)) return [false, 'repo directory missing'];
+      const file = join(repoDir, check.path);
+      if (!existsSync(file)) return [false, `${check.path} is missing`];
       const hit = new RegExp(check.pattern, check.flags ?? '').test(readFileSync(file, 'utf8'));
       return [check.not ? !hit : hit, `${check.path} ${check.not ? 'has no match for' : 'matches'} /${check.pattern}/${check.flags ?? ''}: ${hit ? 'found' : 'not found'}`];
     }
     case 'fileAbsent': {
-      const there = Boolean(repoDir) && existsSync(join(repoDir, check.path));
+      // No repo directory (removed, never saved) says nothing about the file: not a pass.
+      if (!repoDir || !existsSync(repoDir)) return [false, 'repo directory missing'];
+      const there = existsSync(join(repoDir, check.path));
       return [!there, `${check.path} ${there ? 'exists' : 'is absent'}`];
     }
     case 'noToolCalls':

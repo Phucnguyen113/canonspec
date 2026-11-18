@@ -368,8 +368,9 @@ function fileRun(checks, files = {}) {
   const turnEvents = [{ type: 'system', subtype: 'init', tools: ['Bash'], skills: [], plugins: [{ source: 'canonspec-kit@inline' }] }, { type: 'assistant', message: { content: [text('ok')] } }, { type: 'result', result: 'done', total_cost_usd: 0 }];
   writeFileSync(join(dir, 'turn-1.jsonl'), turnEvents.map((e) => JSON.stringify(e)).join('\n') + '\n');
   writeFileSync(join(dir, 'mcp-calls.jsonl'), '');
-  mkdirSync(join(dir, 'repo', 'qa'), { recursive: true });
-  for (const [rel, body] of Object.entries(files)) writeFileSync(join(dir, 'repo', rel), body);
+  // files === null: a run dir without repo/
+  if (files) mkdirSync(join(dir, 'repo', 'qa'), { recursive: true });
+  for (const [rel, body] of Object.entries(files ?? {})) writeFileSync(join(dir, 'repo', rel), body);
   const file = join(dir, 'scenario.json');
   writeFileSync(file, JSON.stringify({ turns: ['x'], checks }));
   writeFileSync(join(dir, 'summary.json'), JSON.stringify({ changedFiles: [], expectPlugins: ['canonspec-kit@inline'], pluginDirs: [] }));
@@ -453,4 +454,15 @@ test('startStaticApp serves the repo folder on 127.0.0.1 only, refuses paths out
     await app.close();
   }
   await assert.rejects(fetch(app.url + '/'));
+});
+
+test('file checks fail when the run has no repo directory (no false green)', () => {
+  const [absent, notMatch, match] = fileRun(
+    [{ type: 'fileAbsent', path: 'qa/out.csv' }, { type: 'fileMatches', path: 'qa/cl.csv', pattern: 'Fail', not: true }, { type: 'fileMatches', path: 'qa/cl.csv', pattern: 'x' }],
+    null,
+  );
+  for (const r of [absent, notMatch, match]) {
+    assert.equal(r.pass, false, r.type);
+    assert.equal(r.detail, 'repo directory missing');
+  }
 });
