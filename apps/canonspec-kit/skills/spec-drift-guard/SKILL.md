@@ -69,7 +69,7 @@ Spec: <what the spec says>. Code now: <new behavior>.
 
 - If you have not called `listProjects` this session, call it now (only when connected, per spec-driver). Once it has been called, a missing `myRoles` means no roles.
 - Screen in `approved`, at least one drifting item not linked to a shared spec, and the project's `myRoles` (spec-driver) has both `maintainer` and `editor` → do not write yet. Follow "Reopening an approved screen" below.
-- Screen in `review` or `approved` (when the line above does not apply), item linked to a shared spec, or key with only the `viewer` role → `noteDrift` only; do not edit the spec. On an `approved` screen whose key lacks `maintainer` or `editor`, also tell the developer in one line that someone with the `maintainer` role can reopen the screen in Canonspec.
+- Screen in `review` or `approved` (when the line above does not apply), item linked to a shared spec, or key with only the `viewer` role → `noteDrift` only; do not edit the spec. On an `approved` screen whose key lacks `maintainer` or `editor`, also tell the developer in one line that only someone with the `maintainer` role can reopen it, in the Canonspec app; do not offer to reopen it yourself.
 - Otherwise (screen in `draft`, item not shared, key can write) → `writeSpecItem` to change the item (or add one for new behavior) **and** `noteDrift` on that item. Both, every time: the comment is what puts the change in front of a reviewer.
 - On a locked screen, new behavior may have no item to attach to → comment on the screen's closest related item, add to the second line that the new behavior has no item of its own, and tell the developer which item you used.
 
@@ -79,9 +79,11 @@ The change can make other parts of the screen's spec stale: acceptance criteria 
 
 **Reopening an approved screen**
 
+Only when the bullet above sent you here (`approved`, `myRoles` has both `maintainer` and `editor`). Otherwise there is no reopen block.
+
 Option (1) is not yet a yes to reopen. Write the two questions below in the language the developer is writing in; the spec text you write still follows spec-driver's language rule, and the `[spec-drift]` comment keeps its format above.
 
-1. Read the screen's acceptance criteria and designs (`readScreenSpec`), as in the paragraph on stale parts above. Show the reopen block, with one line per change: `Change` for an item or rule whose text changes, `Add` for a new item or rule, `AC` for an acceptance criterion that tests the old behavior. Leave out lines that do not apply. Items linked to a shared spec never go in the block; they get `noteDrift` only, in step 4. `After the change:` reads "the screen stays a draft until a reviewer approves it" when `localMode` is false, and "I'll ask whether to re-approve" when it is true.
+1. Read the screen's acceptance criteria and designs (`readScreenSpec`), as in the paragraph on stale parts above. Show the reopen block, with one line per change: `Change` for an item or rule whose text changes, `Add` for a new item or rule, `AC` for an acceptance criterion that tests the old behavior. Leave out lines that do not apply. Items linked to a shared spec never go in the block; they get `noteDrift` only, in step 4. `After the change:` reads "the screen stays a draft until it is submitted for review in the app and approved" when `localMode` is false, and "I'll ask whether to re-approve" when it is true.
 
    ```
    To do this, the approved screen <SCREEN_CODE> (<screen name>) has to be reopened and its spec changed:
@@ -89,14 +91,14 @@ Option (1) is not yet a yes to reopen. Write the two questions below in the lang
      Add [<new item>]   : <text>
      AC [<AC ref>]      : <change>
    Reason: <reason>
-   After the change: <the screen stays a draft until a reviewer approves it | I'll ask whether to re-approve>
+   After the change: <the screen stays a draft until it is submitted for review in the app and approved | I'll ask whether to re-approve>
    → Reopen and change the spec? (yes / no)
    ```
 
 2. Stop and wait for the answer. Do not reopen, write or edit code before it. If you cannot ask the developer (for example, you are a subagent), stop and hand the block, unanswered, to whoever dispatched you, as in section 4.
 3. No → `noteDrift` only, as on any locked screen. Make the code change and tell the developer what you wrote. Stop here.
 4. Yes → `reopenScreen` with `note` = the `Reason` line. Then `writeSpecItem` and `writeAC` for exactly the lines in the block, nothing else. Then `noteDrift` on each changed or added item, and keep each returned `commentId`. Then also `noteDrift` on each drifting shared-spec item; do not keep these `commentId`s (a reviewer resolves them). `reopenScreen` refused → `noteDrift` only, tell the developer why, and go to step 7.
-5. `localMode` false → go to step 7. The screen stays `draft` for a reviewer.
+5. `localMode` false → go to step 7. The screen stays `draft` until someone submits it for review in the app and it is approved.
 6. `localMode` true → the spec is written; now work out what is still open. `listScreens` for the screen: items not complete = `itemCounts.total` minus `itemCounts.complete`. Add each design (from `readScreenSpec`) that still shows the old behavior. Then show the re-approval question:
 
    ```
@@ -109,7 +111,7 @@ Option (1) is not yet a yes to reopen. Write the two questions below in the lang
    Stop and wait for the answer.
    - Yes → `approveScreen` with `acknowledgeIncomplete: true` only if `Still open:` listed something. After it succeeds, `resolveDriftNote` for each `commentId` from step 4. Refused as incomplete → do not retry with `acknowledgeIncomplete`; tell the developer what is missing and leave the screen in draft. The approval failed with the screen left in `review` → tell the developer to approve it in the app, and leave the comments open. Any other refusal (forbidden, stale fingerprint, nothing written) → tell the developer what the server said; the screen stays draft and the comments stay open.
    - No → leave the screen in draft and the comments open. Tell the developer they can approve it in the app later.
-7. Make the code change, whatever the answers. Then tell the developer: which screen was reopened, which items, rules and AC were changed or added, the screen's status now, what is still open, and (when `localMode` is false) that a reviewer needs to approve the screen. Designs are not changed in this flow (that is spec-design's work); list the ones that still show the old behavior. List shared-spec items that only got a comment.
+7. Make the code change, whatever the answers. Then tell the developer: which screen was reopened, which items, rules and AC were changed or added, the screen's status now, what is still open, and (when `localMode` is false) that the screen needs to be submitted for review in the app, then approved. Designs are not changed in this flow (that is spec-design's work); list the ones that still show the old behavior. List shared-spec items that only got a comment.
 
 **(2) Follow the spec, drop the request**
 
@@ -129,6 +131,7 @@ Stop work on this change: no code edits, no spec writes. Tell the developer to a
 | "The dev said 'just do it', so that's option (1)" | Only an answer to the block counts. Show it and wait. |
 | "That item is only a draft / its anchor is stale, so it doesn't count" | Every item counts, including draft screens and `suggested`/`stale` anchors. |
 | "Draft screen, I updated the item, the comment is redundant" | Option (1) on `draft` means `writeSpecItem` **and** `noteDrift`. |
-| "They chose (1), so I can reopen the screen now" | The reopen block is its own question. Show it and wait for yes. |
+| "They chose (1), so I can reopen the screen now" | Only with `maintainer` and `editor` in `myRoles`; then the reopen block is its own question. Show it and wait for yes. |
+| "I'll offer the reopen; the server will refuse if the key can't" | No `maintainer` + `editor` in `myRoles` means no reopen block. Comment, and say who can reopen it in the app. |
 | "The screen is open now, I'll fix this other item too" | Change only what the reopen block listed. Anything else is a new drift: back to section 4 (Drift: stop and ask): show a new drift block. |
 | "They agreed to reopen, so I'll re-approve it too" | Re-approval is a separate question, asked only on a local install and only after the spec is changed. |

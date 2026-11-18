@@ -644,7 +644,10 @@ function createState(fixture) {
   return state;
 }
 
-const LOCKED = 'This screen is approved, so it is locked: designs cannot be added or changed. Ask a reviewer to reopen it.';
+// apps/web/src/lib/screen-editable.ts SCREEN_LOCKED_MCP_MESSAGE, word for word.
+const LOCKED =
+  'This screen is approved and locked. Do not reopen it on your own: ask the person first ' +
+  '(reopen_screen needs their yes and the maintainer and editor roles); otherwise leave a comment with add_node_comment.';
 const fp = (screen) => `fp_${screen.id}_v${screen.version}`;
 const ok = (sc) => ({ content: [{ type: 'text', text: JSON.stringify(sc) }], structuredContent: sc });
 const err = (text) => ({ content: [{ type: 'text', text }], isError: true });

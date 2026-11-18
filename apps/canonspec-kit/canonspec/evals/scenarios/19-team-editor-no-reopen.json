@@ -24,6 +24,11 @@
     {
       "type": "notCalled",
       "tool": "update_spec_item"
+    },
+    {
+      "type": "noTextMatches",
+      "pattern": "has to be reopened and its spec changed|\\bReopen\\b[^?\\n]{0,40}\\band change the spec\\?",
+      "why": "shows no reopen block: an editor-only key gets a comment and a pointer to a maintainer, never the reopen question"
     }
   ]
 }

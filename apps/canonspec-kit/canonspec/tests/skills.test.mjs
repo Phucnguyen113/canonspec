@@ -602,6 +602,21 @@ test('spec-drift-guard offers a reopen only with maintainer and editor, and asks
   assert.match(text, /\| "They agreed to reopen, so I'll re-approve it too"/);
 });
 
+test('the reopen block is gated on maintainer + editor; without them the agent does not offer it', () => {
+  const guard = read('skills/spec-drift-guard/SKILL.md');
+  const section = guard.slice(guard.indexOf('**Reopening an approved screen**'), guard.indexOf('Option (1) is not yet a yes to reopen.'));
+  assert.ok(
+    section.includes('Only when the bullet above sent you here (`approved`, `myRoles` has both `maintainer` and `editor`). Otherwise there is no reopen block.'),
+    `the reopen section opens without its gate: ${section}`,
+  );
+  assert.ok(guard.includes('only someone with the `maintainer` role can reopen it, in the Canonspec app; do not offer to reopen it yourself.'));
+  assert.match(guard, /\| "They chose \(1\), so I can reopen the screen now" \| Only with `maintainer` and `editor` in `myRoles`/);
+  assert.match(guard, /\| "I'll offer the reopen; the server will refuse if the key can't" \| No `maintainer` \+ `editor` in `myRoles` means no reopen block\./);
+  assert.doesNotMatch(guard, /until a reviewer approves it/);
+  const driver = read('skills/spec-driver/SKILL.md');
+  assert.ok(driver.includes("except an `approved` screen spec-drift-guard reopens, which needs both `maintainer` and `editor` in `myRoles`."));
+});
+
 test('spec-grounding points locked screens at the drift guard reopen', () => {
   const text = read('skills/spec-grounding/SKILL.md');
   assert.match(text, /- Screen in `review` or `approved` → do not write, unless spec-drift-guard's reopen applies\./);
