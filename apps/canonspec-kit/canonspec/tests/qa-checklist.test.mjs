@@ -296,3 +296,48 @@ test('writeChecklist reports a locked file plainly', () => {
   assert.deepEqual(readdirSync(d).filter((n) => n.endsWith('.tmp')), []);
   assert.equal(typeof checklistPath, 'function');
 });
+
+// ---- template and map round trips ----
+const mapTemplate = (d, header, map) => {
+  mkdirSync(join(d, 'qa'), { recursive: true });
+  writeFileSync(join(d, 'qa/template.csv'), header + '\r\n');
+  writeFileSync(join(d, 'qa/template-map.json'), JSON.stringify(map));
+};
+const TMAP = { No: 'ac', 'Test case': 'when', Expected: 'then', Status: 'result', Remarks: 'note' };
+const clFile = (d) => join(d, 'qa/CART-01/checklist.csv');
+
+test('re-exporting a template CL keeps one AC version column and turns a changed AC into Retest', () => {
+  const d = repo();
+  mapTemplate(d, 'No,Test case,Expected,Status,Remarks', TMAP);
+  exportCart(d);
+  run(d, ['set-result', '--screen', 'CART-01', '--ac-code', cartAc1.code, '--result', 'Pass']);
+  exportCart(d);
+  assert.equal(parseCsv(readFileSync(clFile(d), 'utf8'))[0].join(), 'No,Test case,Expected,Status,Remarks,AC version');
+  const changed = JSON.stringify({ items: [{ ...cartAc1, then: 'something else entirely' }] });
+  const r = run(d, ['export', '--screen', 'CART-01', '--ac', '-'], changed);
+  assert.equal(JSON.parse(r.stdout).counts.retest, 1);
+  assert.equal(parseCsv(readFileSync(clFile(d), 'utf8'))[0].length, 6);
+  assert.equal(parseCsv(readFileSync(clFile(d), 'utf8'))[1][3], 'Retest');
+});
+
+test('a default CL keeps its results after a template and map are added', () => {
+  const d = repo();
+  exportCart(d);
+  mapTemplate(d, 'No,Test case,Expected,Status,Remarks', TMAP);
+  run(d, ['set-result', '--screen', 'CART-01', '--ac-code', cartAc1.code, '--result', 'Pass']);
+  const r = exportCart(d);
+  assert.equal(JSON.parse(r.stdout).counts.added, 0);
+  const s = JSON.parse(run(d, ['summary', '--screen', 'CART-01']).stdout);
+  assert.deepEqual(s.byResult, { Pass: 1 });
+  assert.equal(parseCsv(readFileSync(clFile(d), 'utf8'))[0].filter((h) => h === 'AC').length, 1);
+});
+
+test('a map without ac does not duplicate rows on re-export', () => {
+  const d = repo();
+  mapTemplate(d, 'Test case,Expected,Status', { 'Test case': 'when', Expected: 'then', Status: 'result' });
+  exportCart(d);
+  exportCart(d);
+  const t = parseCsv(readFileSync(clFile(d), 'utf8'));
+  assert.equal(t.length, 2);
+  assert.equal(t[0].join(), 'Test case,Expected,Status,AC,AC version');
+});

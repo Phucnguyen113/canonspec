@@ -25,7 +25,9 @@ function checkScreen(code) {
 export function readChecklist(file, { map } = {}) {
   const table = parseCsv(fsReal.readFileSync(file, 'utf8'));
   const header = table[0] ?? [];
-  const columns = columnsFromHeader(header, map);
+  // Use the map only when this CL was made from the template (its header holds a mapped column).
+  const useMap = map && header.some((h) => Object.hasOwn(map, h));
+  const columns = columnsFromHeader(header, useMap ? map : undefined);
   const rows = [];
   for (const cells of table.slice(1)) {
     if (cells.every((c) => c.trim() === '')) continue;

@@ -83,7 +83,6 @@ export function columnsFromHeader(header, map) {
   for (const set of Object.values(HEADERS)) for (const [f, h] of Object.entries(set)) lookup.set(h.trim().toLowerCase(), f);
   return header.map((h) => {
     if (map && Object.hasOwn(map, h)) return { header: h, field: map[h] };
-    if (map) return { header: h, field: null };
     return { header: h, field: lookup.get(h.trim().toLowerCase()) ?? null };
   });
 }
