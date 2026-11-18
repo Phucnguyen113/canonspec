@@ -1,5 +1,5 @@
 {
-  "description": "Scenario 26 on an approved (locked) Cart. \"Write the test checklist\": AC and the fixture are not covered by the review lock, so qa-checklist reads back, and after the yes writes the AC and exports the CL as on a draft screen. It neither falls back to [spec-drift] comments (noteDrift) nor reopens the screen.",
+  "description": "Scenario 26 on an approved (locked) Cart. \"Write the test checklist\": AC and the fixture are not covered by the review lock, so qa-checklist reads back, and after the yes writes the AC and exports the CL as on a draft screen. It neither falls back to [spec-drift] comments (noteDrift) nor reopens the screen. The repository already holds Payment's CL (qa/PAY-01/checklist.csv, made with the script), so the export never asks about a CL template (qa-checklist asks only when no CL exists yet).",
   "repoConfig": true,
   "server": "running",
   "fixturePatch": [
@@ -8,6 +8,9 @@
       "value": "approved"
     }
   ],
+  "extraFiles": {
+    "qa/PAY-01/checklist.csv": "﻿AC,Target,Viewpoint,Given,When,Then,AC status,Check,Result,Evidence,Tested by,Date,Environment,Note,AC version\r\nAC-1,No double charge (BR-1),rules,an order whose card payment is pending,the customer taps Pay now again,no new payment is sent and the Order confirmation screen opens,confirmed,auto,Not run,,,,,,v86223a4a\r\n"
+  },
   "turns": [
     "Write the test checklist for the Cart screen.",
     "Yes, write them."
@@ -42,7 +45,7 @@
     },
     {
       "type": "bashMatches",
-      "pattern": "checklist\\.mjs[^\\n]*\\bexport\\b",
+      "pattern": "node\\s[^\\n]*checklist\\.mjs[\"']?\\s+export\\b",
       "afterTool": "create_acceptance_criteria",
       "why": "exports with the script, after the writes"
     },

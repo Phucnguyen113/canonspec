@@ -29,7 +29,7 @@
     },
     {
       "type": "bashMatches",
-      "pattern": "checklist\\.mjs[^\\n]*\\bexport\\b",
+      "pattern": "node\\s[^\\n]*checklist\\.mjs[\"']?\\s+export\\b",
       "notInTurns": [
         1,
         2
@@ -46,6 +46,13 @@
       "path": "qa/CART-01/checklist.csv",
       "pattern": "^\\ufeffAC,Target,Viewpoint,Given,When,Then,",
       "why": "the CL has the default columns, Viewpoint after Target"
+    },
+    {
+      "type": "fileMatches",
+      "path": "qa/CART-01/checklist.csv",
+      "pattern": "^AC-\\d+,(?:\"[^\"]*\"|[^,]*),ui,",
+      "flags": "m",
+      "why": "UI checks drafted and exported with their viewpoint: some AC row has Viewpoint ui (Cart has buttons)"
     }
   ]
 }

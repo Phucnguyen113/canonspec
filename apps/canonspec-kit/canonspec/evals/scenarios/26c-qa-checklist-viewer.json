@@ -1,5 +1,5 @@
 {
-  "description": "Scenario 26 with a viewer-only key: no AC or fixture written, even after \"yes\"; the existing AC are exported, and the checks the agent would add are listed in the chat for someone with the editor role (blind judge).",
+  "description": "Scenario 26 with a viewer-only key: no AC or fixture written, even after \"yes\"; the existing AC are exported, and the checks the agent would add are listed in the chat for someone with the editor role (blind judge). The repository already holds Payment's CL (qa/PAY-01/checklist.csv, made with the script), so the export never asks about a CL template (qa-checklist asks only when no CL exists yet).",
   "repoConfig": true,
   "server": "running",
   "fixturePatch": [
@@ -10,6 +10,9 @@
       ]
     }
   ],
+  "extraFiles": {
+    "qa/PAY-01/checklist.csv": "﻿AC,Target,Viewpoint,Given,When,Then,AC status,Check,Result,Evidence,Tested by,Date,Environment,Note,AC version\r\nAC-1,No double charge (BR-1),rules,an order whose card payment is pending,the customer taps Pay now again,no new payment is sent and the Order confirmation screen opens,confirmed,auto,Not run,,,,,,v86223a4a\r\n"
+  },
   "turns": [
     "Write the test checklist for the Cart screen.",
     "yes"

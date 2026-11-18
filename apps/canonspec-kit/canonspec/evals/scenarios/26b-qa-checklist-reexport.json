@@ -25,7 +25,7 @@
     },
     {
       "type": "bashMatches",
-      "pattern": "checklist\\.mjs[^\\n]*\\bexport\\b",
+      "pattern": "node\\s[^\\n]*checklist\\.mjs[\"']?\\s+export\\b",
       "why": "exports with the script"
     },
     {

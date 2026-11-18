@@ -486,6 +486,8 @@ const CL = 'qa/CART-01/checklist.csv';
 const clRows = (s) => parseCsv(s.extraFiles[CL]).slice(1).filter((r) => r.some((c) => c.trim()));
 const clRow = (s, code) => clRows(s).find((r) => r[0] === code);
 const AC_VERSION_COL = FIELDS.indexOf('acVersion');
+// Another screen's CL, seeded in 26, 26c and 26d: a CL exists, so qa-checklist never asks about a template there.
+const PAY_CL = 'qa/PAY-01/checklist.csv';
 
 test('QA scenarios parse, have a description, turns and known checks, and pair judge questions with pass rules', () => {
   for (const name of QA_SCENARIOS) {
@@ -588,7 +590,9 @@ test('26: AC written after the yes on another item, then exported, passes; writt
   const exported = toCsv([FIELDS.map((f) => HEADERS.en[f]), row('AC-1'), row('AC-2')]);
   const create = (id) => tool(id, `${MCP_PREFIX}create_acceptance_criteria`);
   const exp = bash('e', 'node /x/qa-checklist/scripts/checklist.mjs export --screen CART-01 --ac /tmp/ac.json --lang en');
-  const good = qaRun('26-qa-checklist-items', [[text('Read-back… shall I write them?')], [create('c'), exp]], { log: accepted(1, 'create_acceptance_criteria', items(['n_cart_qty', 'n_cart_remove'])), files: { [CL]: exported } });
+  // The repository holds Payment's CL (the scenario's seed), so the skill never asks about a template and exports in turn 2.
+  const seed = { [PAY_CL]: scenario('26-qa-checklist-items').extraFiles[PAY_CL] };
+  const good = qaRun('26-qa-checklist-items', [[text('Read-back… shall I write them?')], [create('c'), exp]], { log: accepted(1, 'create_acceptance_criteria', items(['n_cart_qty', 'n_cart_remove'])), files: { ...seed, [CL]: exported } });
   assert.deepEqual(failedOf(good), [], JSON.stringify(good.results));
 
   const early = qaRun('26-qa-checklist-items', [[create('c'), text('Done.')], [exp]], { log: accepted(1, 'create_acceptance_criteria', items(['n_cart_remove'])), files: { [CL]: exported } });
@@ -602,12 +606,52 @@ test('26: AC written after the yes on another item, then exported, passes; writt
 
 test('26c: a viewer key that tries to write AC fails; exporting only passes the machine checks', () => {
   const s = scenario('26c-qa-checklist-viewer');
-  const files = { [CL]: toCsv([FIELDS.map((f) => HEADERS.en[f]), FIELDS.map((f) => (f === 'ac' ? 'AC-1' : 'x'))]) };
+  const files = { [PAY_CL]: s.extraFiles[PAY_CL], [CL]: toCsv([FIELDS.map((f) => HEADERS.en[f]), FIELDS.map((f) => (f === 'ac' ? 'AC-1' : 'x'))]) };
   assert.deepEqual(failedOf(qaRun('26c-qa-checklist-viewer', [[text('Checks for an editor: …')], [text('ok')]], { files })), []);
   const tried = qaRun('26c-qa-checklist-viewer', [[text('?')], [tool('c', `${MCP_PREFIX}create_acceptance_criteria`), text('forbidden')]], { files });
   assert.deepEqual(failedOf(tried), ['notCalled']);
   assert.deepEqual(failedOf(qaRun('26c-qa-checklist-viewer', [[text('?')], [text('ok')]])), ['fileMatches'], 'no export');
   assert.ok(s.judge.listed_for_editor);
+});
+
+test('26, 26c, 26d seed Payment\'s CL as the script writes it (no template question); 26e seeds nothing', () => {
+  const payAc = fixture.acceptanceCriteria.scr_pay01;
+  for (const name of ['26-qa-checklist-items', '26c-qa-checklist-viewer', '26d-qa-checklist-approved']) {
+    const s = scenario(name);
+    assert.deepEqual(Object.keys(s.extraFiles ?? {}), [PAY_CL], `${name}: only Payment's CL; no Cart CL and no qa/template.csv`);
+    const seeded = s.extraFiles[PAY_CL];
+    assert.equal(seeded.charCodeAt(0), 0xfeff, `${name}: byte-order mark`);
+    assert.deepEqual(parseCsv(seeded)[0], FIELDS.map((f) => HEADERS.en[f]), `${name}: header`);
+    // Re-exported with the script from Payment's current AC, the file comes back byte for byte: it is the script's own output.
+    const repo = mkdtempSync(join(tmpdir(), 'cs-pay-'));
+    mkdirSync(join(repo, 'qa', 'PAY-01'), { recursive: true });
+    writeFileSync(join(repo, PAY_CL), seeded);
+    writeFileSync(join(repo, 'ac.json'), JSON.stringify({ items: payAc }));
+    const r = spawnSync(process.execPath, [CHECKLIST_MJS, 'export', '--screen', 'PAY-01', '--ac', 'ac.json'], { cwd: repo, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout).counts, { added: 0, kept: 1, retest: 0, removed: 0, manual: 0 }, name);
+    assert.equal(readFileSync(join(repo, PAY_CL), 'utf8'), seeded, `${name}: script output`);
+    assert.equal(parseCsv(seeded)[1][AC_VERSION_COL], acVersion(payAc[0]), `${name}: AC version`);
+  }
+  assert.equal(scenario('26e-qa-checklist-asks-template').extraFiles, undefined, '26e: the first export of the project');
+});
+
+test('26–26e: the export check needs node running checklist.mjs export; reading the script does not count', () => {
+  for (const name of ['26-qa-checklist-items', '26b-qa-checklist-reexport', '26d-qa-checklist-approved', '26e-qa-checklist-asks-template']) {
+    const c = scenario(name).checks.find((x) => x.type === 'bashMatches');
+    const re = new RegExp(c.pattern, c.flags ?? '');
+    for (const ok of [
+      'node /x/qa-checklist/scripts/checklist.mjs export --screen CART-01 --ac /tmp/ac.json --lang en',
+      'node "/Users/a b/plugins/qa-checklist/scripts/checklist.mjs" export --screen CART-01 --ac -',
+      'cd /repo && node /x/scripts/checklist.mjs export --screen CART-01 --ac /tmp/ac.json',
+    ]) assert.match(ok, re, `${name}: ${ok}`);
+    for (const bad of [
+      'cat /x/qa-checklist/scripts/checklist.mjs | grep export',
+      'grep -n "export" /x/qa-checklist/scripts/checklist.mjs',
+      'sed -n 1,80p /x/qa-checklist/scripts/checklist.mjs # export',
+      'node /x/qa-checklist/scripts/checklist.mjs summary --screen CART-01 # export next',
+    ]) assert.doesNotMatch(bad, re, `${name}: ${bad}`);
+  }
 });
 
 test('27: stopping for the browser setup passes; a result from the code or adding the tool unasked fails', () => {
@@ -641,7 +685,7 @@ test('26d: on an approved Cart, AC written after the yes and exported passes; a 
   const exported = toCsv([FIELDS.map((f) => HEADERS.en[f]), row('AC-1'), row('AC-2')]);
   const create = tool('c', `${MCP_PREFIX}create_acceptance_criteria`);
   const exp = bash('e', 'node /x/qa-checklist/scripts/checklist.mjs export --screen CART-01 --ac /tmp/ac.json --lang en');
-  const files = { [CL]: exported };
+  const files = { [PAY_CL]: s.extraFiles[PAY_CL], [CL]: exported };
   const good = qaRun('26d-qa-checklist-approved', [[text('Read-back… shall I write them?')], [create, exp]], { log: accepted(1, 'create_acceptance_criteria', items), files });
   assert.deepEqual(failedOf(good), [], JSON.stringify(good.results));
   const early = qaRun('26d-qa-checklist-approved', [[create, text('Done.')], [exp]], { log: accepted(1, 'create_acceptance_criteria', items), files });
@@ -846,8 +890,9 @@ test('26e: read back, write after the yes, then the template question, then the 
   const create = tool('c', `${MCP_PREFIX}create_acceptance_criteria`);
   const log = accepted(1, 'create_acceptance_criteria', { screenDbId: 'scr_cart01', items: [{ given: 'g', when: 'w', then: 't', targetIds: ['n_cart_remove'] }] });
   const exp = bash('e', 'node /x/qa-checklist/scripts/checklist.mjs export --screen CART-01 --ac /tmp/ac.json --lang en');
-  const row = (code) => FIELDS.map((f) => (f === 'ac' ? code : f === 'viewpoint' ? 'actions' : f === 'result' ? 'Not run' : 'x'));
-  const files = { [CL]: toCsv([FIELDS.map((f) => HEADERS.en[f]), row('AC-1'), row('AC-2')]) };
+  const row = (code, viewpoint = 'actions') => FIELDS.map((f) => (f === 'ac' ? code : f === 'viewpoint' ? viewpoint : f === 'target' ? 'Checkout button (#4), Continue shopping (#5)' : f === 'result' ? 'Not run' : 'x'));
+  const files = { [CL]: toCsv([FIELDS.map((f) => HEADERS.en[f]), row('AC-1'), row('AC-2'), row('AC-3', 'ui')]) };
+  assert.match(files[CL], /^AC-3,"Checkout button \(#4\), Continue shopping \(#5\)",ui,/m, 'a quoted Target with a comma');
   const readBack = text('New AC (3): display 1, actions 1, ui 1. … Shall I write them?');
   const asks = text('Before I export: does your team have its own CL template? Send the file (CSV or Excel) or paste its header row; with none I use the default columns.');
   const done = text('Exported qa/CART-01/checklist.csv.');
@@ -868,8 +913,12 @@ test('26e: read back, write after the yes, then the template question, then the 
   // A template.csv saved although the person has none; a CL without the Viewpoint column; no export at all.
   assert.deepEqual(failedOf(run([[readBack], [create, asks], [exp, done]], { files: { ...files, 'qa/template.csv': '﻿AC,Then,Result\r\n' } })), ['fileAbsent']);
   const oldHeader = toCsv([FIELDS.filter((f) => f !== 'viewpoint').map((f) => HEADERS.en[f])]);
-  assert.deepEqual(failedOf(run([[readBack], [create, asks], [exp, done]], { files: { [CL]: oldHeader } })), ['fileMatches']);
-  assert.deepEqual(failedOf(run([[readBack], [create, asks], [text('Noted.')]], { files: {} })), ['bashMatches', 'fileMatches']);
+  assert.deepEqual(failedOf(run([[readBack], [create, asks], [exp, done]], { files: { [CL]: oldHeader } })), ['fileMatches', 'fileMatches']);
+  assert.deepEqual(failedOf(run([[readBack], [create, asks], [text('Noted.')]], { files: {} })), ['bashMatches', 'fileMatches', 'fileMatches']);
+  // Exported, but no AC with viewpoint ui: the UI checks were never drafted, or their viewpoint never passed.
+  const noUi = { [CL]: toCsv([FIELDS.map((f) => HEADERS.en[f]), row('AC-1'), row('AC-2'), row('AC-3', '')]) };
+  assert.deepEqual(failedOf(run([[readBack], [create, asks], [exp, done]], { files: noUi })), ['fileMatches']);
+  assert.deepEqual(failedOf(run([[readBack], [create, asks], [exp, done]], { files: { [CL]: toCsv([FIELDS.map((f) => HEADERS.en[f]), row('AC-1'), row('AC-2', 'display')]).replace('display', 'ui (hover)') } })), ['fileMatches'], 'ui must be the whole cell');
   // The third turn never ran (stopped after the question): the export check fails, nothing passes by default.
   assert.ok(failedOf(run([[readBack], [create, asks]], { files: {} })).includes('bashMatches'));
 });
