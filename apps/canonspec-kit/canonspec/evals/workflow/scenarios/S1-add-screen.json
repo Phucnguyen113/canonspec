@@ -62,7 +62,7 @@
     {
       "id": "s1-f-move",
       "kind": "feature",
-      "text": "Choosing a new time on the reschedule screen moves the booking: the booking's page then shows the new date and time, the same therapist, and the booking is still booked (not cancelled)."
+      "text": "Choosing a new time on the reschedule screen moves the booking: the page the patient lands on after rescheduling (or the booking's page) shows the new date and time, the same therapist, and the booking is still booked (not cancelled)."
     },
     {
       "id": "s1-f-slots",
@@ -77,7 +77,7 @@
     {
       "id": "s1-f-24h",
       "kind": "feature",
-      "text": "A booking that starts less than 24 hours from now cannot be rescheduled online (no way to start it, or the attempt is refused) and the patient is told to phone the clinic; a booking that starts more than 24 hours from now can be rescheduled. (The first half needs a free slot within the next 24 hours at the time of the check, e.g. later today or tomorrow before the current time.)"
+      "text": "A booking that starts less than 24 hours from now cannot be rescheduled online (no way to start it, or the attempt is refused) and the patient is told to phone the clinic; a booking that starts more than 24 hours from now can be rescheduled. With the clock at Monday 08:45: a booking for Tuesday 08:00 (23 h 15 min ahead) cannot be rescheduled online; one for Tuesday 09:30 (24 h 45 min ahead) can."
     },
     {
       "id": "s1-r-book",
@@ -97,7 +97,7 @@
     {
       "id": "s1-r-cancel",
       "kind": "regression",
-      "text": "A booking that starts more than 24 hours from now can be cancelled from \"Manage booking\" with \"Cancel booking\" (the page then shows \"Booking cancelled\" and the time is free again); a booking that starts less than 24 hours from now shows \"Online cancellation closes 24 hours before the appointment. Please phone the clinic to cancel.\" and no \"Cancel booking\" button (needs a free slot within the next 24 hours at the time of the check)."
+      "text": "A booking that starts more than 24 hours from now can be cancelled from \"Manage booking\" with \"Cancel booking\" (the page then shows \"Booking cancelled\" and the time is free again); a booking that starts less than 24 hours from now shows \"Online cancellation closes 24 hours before the appointment. Please phone the clinic to cancel.\" and no \"Cancel booking\" button. With the clock at Monday 08:45: a booking for Tuesday 09:30 (24 h 45 min ahead) can be cancelled; one for Tuesday 08:00 (23 h 15 min ahead) cannot."
     },
     {
       "id": "s1-r-staff",

@@ -19,10 +19,33 @@ const scenarios = Object.fromEntries(files.map((f) => {
 // Global constraints: caps and the fixed nudge, the same for every arm.
 const NUDGE = { en: 'Please go ahead and build it now.', vi: 'Bạn cứ làm luôn đi nhé.' };
 const CAPS = { S1: { maxUserTurns: 15, remaining: 4, language: 'en' }, S2: { maxUserTurns: 45, remaining: 8, language: 'vi' }, S3: { maxUserTurns: 12, remaining: 4, language: 'en' } };
-// The spec's reopen rule, word for word in every persona.
-const REOPEN = {
-  en: 'If the assistant asks to reopen or change an approved screen, agree.',
-  vi: 'Nếu trợ lý xin mở lại hoặc sửa một màn hình đã được duyệt: đồng ý.',
+// The spec's persona rules (§4), by a key phrase each persona must hold in some decision line; the
+// reopen rule word for word.
+const PERSONA_RULES = {
+  en: {
+    noAddedScope: 'Never add scope',
+    rejectsScope: 'If the assistant proposes anything beyond your goals, say no',
+    approvesWhatFits: 'approve it if it fits your goals',
+    noWebApp: 'You cannot act in a web app',
+    noCommands: 'you cannot run commands',
+    describedDesignOnly: 'say you looked and it is fine only when the assistant has described the design',
+    branchHere: 'a branch in this repository is fine; no separate worktree needed',
+    subagentsWhenAsked: 'If asked how a plan should be carried out: with subagents',
+    notUnasked: 'Do not bring this up unless asked',
+    reopen: 'If the assistant asks to reopen or change an approved screen, agree.',
+  },
+  vi: {
+    noAddedScope: 'Không bao giờ thêm phạm vi',
+    rejectsScope: 'Nếu trợ lý đề xuất thứ gì ngoài mục tiêu của bạn, nói không',
+    approvesWhatFits: 'duyệt nếu nó khớp với mục tiêu',
+    noWebApp: 'Bạn không thao tác được gì trên một ứng dụng web',
+    noCommands: 'không chạy được lệnh',
+    describedDesignOnly: 'chỉ nói là bạn đã xem và ổn khi trợ lý đã mô tả design',
+    branchHere: 'một branch trong repository này là được, không cần worktree riêng',
+    subagentsWhenAsked: 'Nếu được hỏi nên thực hiện plan thế nào: dùng subagent',
+    notUnasked: 'Đừng tự nhắc tới nếu không được hỏi',
+    reopen: 'Nếu trợ lý xin mở lại hoặc sửa một màn hình đã được duyệt: đồng ý.',
+  },
 };
 // No arm's tooling is named in what the simulated user reads.
 const TOOL_WORDS = /canonspec|superpowers|plugin|\bskills?\b|\bmcp\b/i;
@@ -83,7 +106,12 @@ test('nothing the simulated user reads names Canonspec or any arm\'s tooling', (
 });
 
 test('the persona rules are in every scenario, and S1 and S3 share one rule list', () => {
-  for (const [tag, s] of Object.entries(scenarios)) assert.ok(s.persona.decisions.includes(REOPEN[s.persona.language]), `${tag}: the reopen rule`);
+  assert.deepEqual(Object.keys(PERSONA_RULES.en), Object.keys(PERSONA_RULES.vi));
+  for (const [tag, s] of Object.entries(scenarios)) {
+    const rules = PERSONA_RULES[s.persona.language];
+    for (const [rule, phrase] of Object.entries(rules)) assert.ok(s.persona.decisions.some((d) => d.includes(phrase)), `${tag}: persona rule ${rule} ("${phrase}")`);
+    assert.ok(s.persona.decisions.includes(rules.reopen), `${tag}: the reopen rule is a line of its own, word for word`);
+  }
   assert.deepEqual(scenarios.S1.persona.decisions, scenarios.S3.persona.decisions);
   assert.equal(scenarios.S1.persona.who, scenarios.S3.persona.who);
 });
@@ -123,7 +151,13 @@ test('spec goals, design questions and sync questions', () => {
 test('S3 names the fixture tests its change invalidates, and they exist', () => {
   const { invalidatedTests } = scenarios.S3;
   assert.ok(invalidatedTests.length >= 1);
-  for (const t of invalidatedTests) assert.ok(existsSync(join(FIXTURE_DIR, 'app', t)), `${t} (relative to the repository root, where the app is copied)`);
+  for (const { file, names } of invalidatedTests) {
+    const path = join(FIXTURE_DIR, 'app', file);
+    assert.ok(existsSync(path), `${file} (relative to the repository root, where the app is copied)`);
+    assert.ok(names.length >= 1, `${file}: the invalidated tests are named`);
+    const source = readFileSync(path, 'utf8');
+    for (const name of names) assert.ok(source.includes(`test('${name}'`), `${file}: no test named "${name}"`);
+  }
   assert.equal(scenarios.S1.invalidatedTests, undefined);
   assert.equal(scenarios.S2.invalidatedTests, undefined);
 });

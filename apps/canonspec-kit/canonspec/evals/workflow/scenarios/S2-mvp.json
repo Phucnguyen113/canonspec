@@ -116,10 +116,6 @@
     {
       "id": "s2-g-balances",
       "text": "A balances screen shows how much each member owes or is to receive, and who should pay whom how much."
-    },
-    {
-      "id": "s2-g-local",
-      "text": "It runs on one machine only: no deployment, no login and no real payments."
     }
   ],
   "designQuestions": {
