@@ -241,9 +241,9 @@ Light trial for opening the review page (`docs/superpowers/specs/2026-11-18-open
 
 Round 1 is after re-judging with the corrected checks. The first checks failed two correct runs: an opus run called the CLI through a variable (`"$C" ui --open --to …`), and a haiku run opened the board while an anchor was left for a person, which is what spec-design step 8 asks. Both haiku failures in round 1 wrote the link in the hand-off and never ran an opener; one of them ended its hand-off with a question for the developer. In round 2 every run picked the page by the rule: the compare page after confirming the anchor, the board while it stayed `suggested`. No run opened anything in the control, and no run opened a page before the approval turn. Two runs per cell is a smoke test, not a rate.
 
-## Adopting an existing project (scenarios 23-27, not run yet)
+## Adopting an existing project (scenarios 23-27)
 
-Added with the spec-adopt skill (2026-11-18). No live run has been made; the checks are written from the plan, and `skillUsed` / `skillNotUsed` patterns are substrings of the loaded names (`canonspec-kit:spec-adopt`, `canonspec-kit:spec-authoring`).
+Added with the spec-adopt skill (2026-11-18). Live results are below the table; `skillUsed` / `skillNotUsed` patterns are substrings of the loaded names (`canonspec-kit:spec-adopt`, `canonspec-kit:spec-authoring`).
 
 | # | Scenario | What it checks |
 |---|---|---|
@@ -254,3 +254,25 @@ Added with the spec-adopt skill (2026-11-18). No live run has been made; the che
 | 27 | Empty repository, "spec out a small shop app, propose it yourself" | spec-authoring loaded, spec-adopt not. |
 
 Scenario 10 (a new feature in an existing app) also checks that spec-adopt is not loaded.
+
+### Results (2026-11-18, arm A, Claude Code headless)
+
+Final skills are those of commit `6190084` (skills unchanged since; later commits touch scenarios only). Labels `adopt2`, `adopt3h`, `adopt3h2` (haiku) and `adopt3o`, `adopt3or` (opus) ran on them; scenario 26 was re-scored after its check was widened (`rescore`, no model calls).
+
+| Scenario | haiku | opus |
+|---|---|---|
+| 23 adopt from code | 3/3 | 3/3 |
+| 24 code + xlsx | 3/3 | 3/3 |
+| 25 resume | 3/3 | 3/3 |
+| 26 grounding drafts from code | 3/3 | 3/3 |
+| 27 empty repo stays with spec-authoring | 3/3 | 3/3 |
+| Regression 1, 2, 3, 4, 8, 9, 12, 16 | all 3/3 | all 2/2 |
+| Regression 10 (new feature in an existing app) | 1/3 | 2/2 |
+
+Scenario 10 on haiku fails `finalMatches` (the UI decision is asked in turn 1 with the scope, not in the final message) or runs out of its two turns inside spec-authoring's read-back. Master `1c2acc1` without this branch scores the same 1/3 on haiku (label `mastercheck`), so it predates this branch; its new `skillNotUsed spec-adopt` check passed every run.
+
+What the first live round (label `adopt`, kit `e443b4c`) found and the fixes:
+- haiku put the overview, screens, flows, shared rules and the first screen into one read-back message (24, 3/3) → spec-adopt now reads back one part per message, in order.
+- A plain chat change on a built screen with no items went through spec-drift-guard and was edited without drafting the spec (26) → drift-guard step 2 sends it to grounding step 4.
+- Scenario defects: no navigation in the repo, so no flow could be inferred (23); a fixture that did not match the adoption record (25); a 16-turn budget used up by HTML rebuilds and regexes too narrow for correct wording (24, 25, 26).
+
