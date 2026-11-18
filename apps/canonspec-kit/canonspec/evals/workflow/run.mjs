@@ -23,7 +23,7 @@ import { armHashConflicts, CLAUDE_TOKEN_FIELDS, lifecycleHistory, runDirName, ru
 import * as srv from '../lifecycle/server.mjs';
 import { buildWorkflowArms, WORKFLOW_ARMS } from './arms.mjs';
 import { exportSpecMarkdown, FIXTURE_DIR, makePrepareStart } from './start.mjs';
-import { codeSourceFor, ensureExaminerTools, examineRun, EXAMINER_TOOLS_DIR, isWorkflowPath, killLeftProcesses, killProcessesInside, startCommitOf, stripWorkflowFiles } from './examine.mjs';
+import { codeSourceFor, ensureExaminerTools, examineRun, EXAMINER_TOOLS_DIR, harnessProcessFilter, isWorkflowPath, killLeftProcesses, killProcessesInside, startCommitOf, stripWorkflowFiles } from './examine.mjs';
 import { judgeRun } from './judges.mjs';
 import { renderWorkflowResults } from './report.mjs';
 
@@ -233,11 +233,29 @@ export function writeWorkflowArmsFile(kits, cli, file) {
   writeArmsFile({ ...kits, cli }, file);
 }
 
-// The server deps for one run with TMPDIR=<runDir>/tmp in the agent's environment (created on each
-// turn: runLifecycle clears the run directory on a fresh init), so runs share no temp files.
-export function withRunTmpdir(server, runDir) {
-  const tmp = join(runDir, 'tmp');
-  return { ...server, agentEnv: () => { mkdirSync(tmp, { recursive: true }); return { ...server.agentEnv(), TMPDIR: tmp }; } };
+// A run's own temp folder, short and of the same length for every arm and model (<real tmpdir>/wfb-XXXXXX):
+// tools put Unix sockets under TMPDIR (tsx: $TMPDIR/tsx-<uid>/<pid>.pipe), and macOS cuts socket
+// paths at 103 bytes, so a long or arm-dependent TMPDIR would make runs differ. The folder recorded in
+// <runDir>/tmpdir.json (withRunTmpdir) is reused while it exists (a resumed run), else a new one.
+export const RUN_TMP_FILE = 'tmpdir.json';
+export function runTmpdir(runDir, { base = realpathSync(tmpdir()) } = {}) {
+  const kept = readJson(join(runDir, RUN_TMP_FILE))?.path;
+  if (kept && existsSync(kept)) return kept;
+  return mkdtempSync(join(base, 'wfb-'));
+}
+
+// The server deps for one run with TMPDIR=tmp (runTmpdir) in the agent's environment, so runs share no
+// temp files. On each turn the folder is made again if gone and recorded in <runDir>/tmpdir.json
+// (runLifecycle clears the run directory on a fresh init).
+export function withRunTmpdir(server, tmp, runDir) {
+  return {
+    ...server,
+    agentEnv: () => {
+      mkdirSync(tmp, { recursive: true });
+      if (readJson(join(runDir, RUN_TMP_FILE))?.path !== tmp) writeJson(join(runDir, RUN_TMP_FILE), { path: tmp });
+      return { ...server.agentEnv(), TMPDIR: tmp };
+    },
+  };
 }
 
 // A run's directory from runLifecycle's options.
@@ -248,12 +266,16 @@ export const runDirOf = (o) => join(o.root ?? WORKFLOW_ROOT, o.label ?? DEFAULT_
 // without its export (the batch stopped in between) is exported first, while the server still holds
 // its project (it is the server's owner); otherwise it is reported. Stops at the first infrastructure
 // failure (an export failure too), like the lifecycle batch: the same command resumes. Returns false
-// then. After each run, recorded or stopped, whatever the agent left running in its repository or its
-// worktrees (a server on port 3000) is killed (killLeftProcesses), before the next run starts.
+// then. Each run gets its own short temp folder (runTmpdir), passed to runOne as opts.tmpDir and
+// recorded on its row (tmpDir). After each run, recorded or stopped, whatever the agent left running in
+// its repository, its worktrees or its temp folder (a server on port 3000) is killed
+// (killLeftProcesses), before the next run starts; the temp folder of a recorded run is then removed
+// (a stopped run keeps it for its resume).
 // cli: cliRecord(marker); each run row gets cli: { version, tarballSha256 }.
 // deps: runOne(opts) (runLifecycle with its deps), exportSpec(runDir, projectId), getOwner(),
-// stopCompanions(repoDir), killProcesses(dir) (killProcessesInside's contract), log.
-export async function runWorkflowBatch({ scenarios, models, arms, n, label = DEFAULT_LABEL, kits, root = WORKFLOW_ROOT, runsFile = RUNS_FILE(label), cli = null, ...rest }, { runOne, exportSpec, getOwner, stopCompanions: stop = stopCompanions, killProcesses = killProcessesInside, log = console.log }) {
+// stopCompanions(repoDir), killProcesses(dir) (killProcessesInside's contract; the CLI's keeps the
+// harness's own Canonspec server), makeRunTmp(runDir) (runTmpdir), log.
+export async function runWorkflowBatch({ scenarios, models, arms, n, label = DEFAULT_LABEL, kits, root = WORKFLOW_ROOT, runsFile = RUNS_FILE(label), cli = null, ...rest }, { runOne, exportSpec, getOwner, stopCompanions: stop = stopCompanions, killProcesses = killProcessesInside, makeRunTmp = runTmpdir, log = console.log }) {
   const rowExtra = cli ? { cli: { version: cli.version, tarballSha256: cli.tarballSha256 } } : {};
   const recorded = readJsonl(runsFile);
   for (const row of recorded.filter((r) => r.arm === 'kit' && r.dir && !existsSync(join(r.dir, SPEC_EXPORT)))) {
@@ -269,9 +291,16 @@ export async function runWorkflowBatch({ scenarios, models, arms, n, label = DEF
   for (const q of queue) {
     const key = runKey(q);
     const t0 = Date.now();
-    const r = await runOne({ ...rest, project: q.scenario, model: q.model, arm: q.arm, rep: q.rep, label, kit: kits[q.arm], root, runsFile, rowExtra });
+    const tmpDir = makeRunTmp(join(root, label, runDirName({ project: q.scenario, model: q.model, arm: q.arm, rep: q.rep })));
+    const r = await runOne({ ...rest, project: q.scenario, model: q.model, arm: q.arm, rep: q.rep, label, kit: kits[q.arm], root, runsFile, tmpDir, rowExtra: { ...rowExtra, tmpDir } });
     const dir = r.dir ?? join(root, label, runDirName({ project: q.scenario, model: q.model, arm: q.arm, rep: q.rep }));
-    const sweep = () => killLeftProcesses(join(dir, 'repo'), { kill: killProcesses }).catch((e) => { log(`WARNING ${key}: killing what the agent left running: ${e.message}`); });
+    const sweep = async () => {
+      try {
+        await killLeftProcesses(join(dir, 'repo'), { kill: killProcesses });
+        await killProcesses(tmpDir);
+      } catch (e) { log(`WARNING ${key}: killing what the agent left running: ${e.message}`); }
+    };
+    const done = async () => { await sweep(); rmSync(tmpDir, { recursive: true, force: true }); };
     if (r.infra) {
       await sweep();
       log(`infra ${key}: ${r.infra}\nNothing was recorded for it. Stopping the batch so this run can resume where it stopped: run the same command again later.`);
@@ -280,13 +309,13 @@ export async function runWorkflowBatch({ scenarios, models, arms, n, label = DEF
     if (q.arm === 'kit') {
       const projectId = r.row?.projectId ?? readJson(join(dir, 'summary.json'))?.projectId;
       try { await exportSpec(dir, projectId); } catch (e) {
-        await sweep();
+        await done();
         log(`infra ${key}: spec export: ${e.message}\nThe run is recorded; stopping the batch so its export can be retried before the server is reset: run the same command again later.`);
         return false;
       }
     }
     stop(join(dir, 'repo'));
-    await sweep();
+    await done();
     const row = r.row;
     log(`done ${key} ${Math.round((Date.now() - t0) / 60000)} min${row ? `, $${(row.costUsd ?? 0).toFixed(2)} + simulator $${(row.simulatorCostUsd ?? 0).toFixed(2)}, ${row.userTurns} user turns` : ''}`);
   }
@@ -650,13 +679,15 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       shimDir: writeOpenShim(join(root, label, '.shim')),
       turnTimeoutMs: Number(opt('--turn-timeout-min', '120')) * 60_000,
     }, {
-      runOne: (o) => runLifecycle(o, { server: withRunTmpdir(server, runDirOf(o)), prepareStart }),
+      runOne: (o) => runLifecycle(o, { server: withRunTmpdir(server, o.tmpDir, runDirOf(o)), prepareStart }),
+      killProcesses: (d) => killProcessesInside(d, { keep: harnessProcessFilter(home) }),
       exportSpec: (dir, projectId) => exportOnce(home, projectId, join(dir, SPEC_EXPORT)),
       getOwner: server.getOwner,
     });
     if (!ok) process.exitCode = 3;
   } else if (cmd === 'examine') {
-    if (!(await examineBatch({ runsFile, runsDir: join(root, label), scenarios: loadScenarios() }))) process.exitCode = 3;
+    const killProcesses = (d) => killProcessesInside(d, { keep: harnessProcessFilter(srv.DEFAULT_HOME) });
+    if (!(await examineBatch({ runsFile, runsDir: join(root, label), scenarios: loadScenarios() }, { killProcesses }))) process.exitCode = 3;
   } else if (cmd === 'judge') {
     if (!(await judgeBatch({ runsFile, scenarios: loadScenarios(), model: opt('--judge-model', 'sonnet') }))) process.exitCode = 3;
   } else if (cmd === 'report') {

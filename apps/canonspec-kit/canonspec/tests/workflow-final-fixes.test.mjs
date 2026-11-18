@@ -8,8 +8,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runLifecycle } from '../evals/lifecycle/run.mjs';
-import { cliRecord, examineBatch, loadScenarios, runDirOf, runWorkflowBatch, scopeFilesFor, scoreRow, sweepRunDirs, withRunTmpdir, workflowHistory, workflowPrepareStart, writeWorkflowArmsFile } from '../evals/workflow/run.mjs';
-import { codeSourceFor, codeTreeFor, examineRun, examinerPrompt, killLeftProcesses, localIso } from '../evals/workflow/examine.mjs';
+import { cliRecord, examineBatch, loadScenarios, RUN_TMP_FILE, runDirOf, runTmpdir, runWorkflowBatch, scopeFilesFor, scoreRow, sweepRunDirs, withRunTmpdir, workflowHistory, workflowPrepareStart, writeWorkflowArmsFile } from '../evals/workflow/run.mjs';
+import { codeSourceFor, codeTreeFor, examineRun, examinerPrompt, harnessProcessFilter, killLeftProcesses, killProcessesInside, localIso } from '../evals/workflow/examine.mjs';
 import { renderWorkflowResults } from '../evals/workflow/report.mjs';
 import { parseUntilDoneArgs, runUntilDone } from '../evals/workflow/run-until-done.mjs';
 import { FIXTURE_DIR } from '../evals/workflow/start.mjs';
@@ -67,12 +67,12 @@ const fakeAgent = (seen = []) => async ({ kit, env }) => {
   ] };
 };
 const endingSimulator = async () => ({ text: '{"action":"end_phase","message":"","note":"done"}', costUsd: 0.01 });
-const rel = (root, d) => d.slice(root.length + 1);
+const rel = (root, d) => (d.startsWith(root + '/') ? d.slice(root.length + 1) : /\/wfb-[^/]+$/.test(d) ? 'run tmp' : d);
 
 function batchDeps(root, log, server, { seenEnv = [] } = {}) {
   const prepareStart = workflowPrepareStart({ prepare: async () => {}, exportStart: async (_p, outDir) => { mkdirSync(outDir, { recursive: true }); } });
   return {
-    runOne: (o) => runLifecycle(o, { server: withRunTmpdir(server.api, runDirOf(o)), agentTurn: fakeAgent(seenEnv), ask: endingSimulator, mcpEntryFor: () => null, cleanup: async () => {}, prepareStart }),
+    runOne: (o) => runLifecycle(o, { server: withRunTmpdir(server.api, o.tmpDir, runDirOf(o)), agentTurn: fakeAgent(seenEnv), ask: endingSimulator, mcpEntryFor: () => null, cleanup: async () => {}, prepareStart }),
     exportSpec: async (dir) => { mkdirSync(join(dir, 'spec-export'), { recursive: true }); },
     getOwner: () => server.api.getOwner(),
     stopCompanions: () => {},
@@ -91,8 +91,10 @@ test('batch: what a run left running in its repository is killed before the next
   assert.deepEqual(log, [
     'init S3-update-screen|sonnet|bare|1',
     'kill test/S3-update-screen_sonnet_bare_1/repo',
+    'kill run tmp',
     'init S3-update-screen|sonnet|kit|1',
     'kill test/S3-update-screen_sonnet_kit_1/repo',
+    'kill run tmp',
   ]);
 });
 
@@ -100,7 +102,9 @@ test('batch: a run stopped by an infrastructure failure is swept too, before the
   const root = tmp('kill-infra');
   const killed = [];
   const dir = join(root, 'test', 'S3-update-screen_sonnet_bare_1');
+  const runTmp = tmp('runtmp');
   const ok = await runWorkflowBatch(batchOpts(root), {
+    makeRunTmp: () => runTmp,
     runOne: async () => ({ infra: 'turn 3: usage limit reached', dir, key: 'k' }),
     exportSpec: async () => { throw new Error('not expected'); },
     getOwner: () => null,
@@ -109,7 +113,8 @@ test('batch: a run stopped by an infrastructure failure is swept too, before the
     log: () => {},
   });
   assert.equal(ok, false);
-  assert.deepEqual(killed, [join(dir, 'repo')]);
+  assert.deepEqual(killed, [join(dir, 'repo'), runTmp]);
+  assert.ok(existsSync(runTmp), 'a stopped run keeps its temp folder for the resume');
 });
 
 test('killLeftProcesses: the directory, then each existing worktree of the repository outside it', async () => {
@@ -312,16 +317,58 @@ test('cli record: arms.json holds the CLI version, tarball and sha256; each run 
   for (const r of rows) assert.deepEqual(r.cli, { version: '0.2.0', tarballSha256: 'ab12' });
 });
 
-test('per-run TMPDIR: each agent turn gets <runDir>/tmp, created, beside the server\'s own variables', async () => {
+test('per-run TMPDIR: short, the same length for every arm and model, recorded on the row, removed after the run', async () => {
   const root = tmp('tmpdir');
   const log = [];
   const seenEnv = [];
-  assert.equal(await runWorkflowBatch(batchOpts(root), batchDeps(root, log, fakeServer(log), { seenEnv })), true);
-  const dirs = ['bare', 'kit'].map((a) => join(root, 'test', `S3-update-screen_sonnet_${a}_1`, 'tmp'));
-  assert.deepEqual([...new Set(seenEnv.map((e) => e.TMPDIR))], dirs);
+  assert.equal(await runWorkflowBatch(batchOpts(root, { models: ['sonnet', 'opus'] }), batchDeps(root, log, fakeServer(log), { seenEnv })), true);
+  const dirs = [...new Set(seenEnv.map((e) => e.TMPDIR))];
+  assert.equal(dirs.length, 4, 'one per run');
+  for (const d of dirs) {
+    assert.match(d, /\/wfb-[^/]{6}$/);
+    assert.equal(d.length, dirs[0].length, 'same length for every arm and model');
+    assert.ok(d.length < 70, `${d} is ${d.length} characters`);
+    assert.ok(!existsSync(d), 'removed after the run');
+  }
   assert.ok(seenEnv.every((e) => e.CANONSPEC_HOME === '/fake/home'));
-  for (const d of dirs) assert.ok(existsSync(d));
+  const rows = readFileSync(join(root, 'runs.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(rows.map((r) => r.tmpDir).sort(), [...dirs].sort());
+  for (const r of rows) assert.deepEqual(JSON.parse(readFileSync(join(r.dir, RUN_TMP_FILE), 'utf8')), { path: r.tmpDir });
   assert.equal(runDirOf({ root, label: 'test', project: SCEN.S3, model: 'sonnet', arm: 'kit', rep: 1 }), join(root, 'test', 'S3-update-screen_sonnet_kit_1'));
+});
+
+test('runTmpdir: a resumed run reuses its recorded folder while it exists, else gets a new one', () => {
+  const runDir = tmp('resume-tmp');
+  const kept = tmp('kept');
+  writeFileSync(join(runDir, RUN_TMP_FILE), JSON.stringify({ path: kept }));
+  assert.equal(runTmpdir(runDir), kept);
+  rmSync(kept, { recursive: true, force: true });
+  const fresh = runTmpdir(runDir);
+  made.push(fresh);
+  assert.notEqual(fresh, kept);
+  assert.match(fresh, /\/wfb-/);
+  assert.ok(existsSync(fresh));
+});
+
+test('killProcessesInside with the harness filter never signals the harness\'s own Canonspec server', async () => {
+  const home = '/Users/x/.canonspec';
+  const cmds = new Map([
+    [101, `node ${home}/runtime/node_modules/canonspec/dist/server.js`],
+    [102, `/opt/pg/bin/postgres -D ${home}/postgres/data`],
+    [103, `${home}/runtime/bin/launcher start`],
+    [104, 'node server.js'],
+    [105, 'node /Users/x/.canonspec-other/x.js'],
+  ]);
+  const sent = [];
+  const pids = await killProcessesInside('/run/repo', {
+    keep: harnessProcessFilter(home),
+    list: (d) => { assert.equal(d, '/run/repo'); return [...cmds.keys()]; },
+    commands: (ps) => new Map(ps.map((p) => [p, cmds.get(p)])),
+    signal: (p, sig) => { sent.push([p, sig]); if (sig === 0) throw new Error('gone'); },
+    wait: async () => {},
+  });
+  assert.deepEqual(pids, [104, 105]);
+  assert.deepEqual(sent, [[104, 'SIGTERM'], [105, 'SIGTERM'], [104, 0], [105, 0]]);
 });
 
 // ---- 10. fully in sync -------------------------------------------------------------------------------

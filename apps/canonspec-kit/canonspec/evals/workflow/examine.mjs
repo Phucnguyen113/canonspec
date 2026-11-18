@@ -14,7 +14,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkIsolation, claudeArgs } from '../run.mjs';
 import { lastObject } from '../lib/judge.mjs';
@@ -337,7 +337,6 @@ export function spawnClaudeProcess(args, { cwd, env, timeoutMs = EXAMINER_TIMEOU
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 // SIGTERM to the whole group, SIGKILL to what is left after a moment.
 export async function killGroup(pid) {
@@ -368,11 +367,39 @@ export function processesInside(dir) {
   return [...found];
 }
 
-export async function killProcessesInside(dir) {
-  const pids = processesInside(dir);
-  for (const p of pids) { try { process.kill(p, 'SIGTERM'); } catch { /* gone */ } }
-  if (pids.length) await sleep(1500);
-  for (const p of pids) if (alive(p)) { try { process.kill(p, 'SIGKILL'); } catch { /* gone */ } }
+// pid → command line (`ps`), for the pids given.
+export function commandLines(pids) {
+  const out = new Map();
+  if (!pids.length) return out;
+  let text = '';
+  try { text = execFileSync('ps', ['-o', 'pid=,command=', '-p', pids.join(',')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { text = e.stdout ?? ''; }
+  for (const l of String(text).split('\n')) {
+    const m = l.match(/^\s*(\d+)\s+(.*)$/);
+    if (m) out.set(Number(m[1]), m[2]);
+  }
+  return out;
+}
+
+// A keep filter for killProcessesInside: the harness's own Canonspec server (its CLI runtime, the
+// launcher, its postgres), i.e. any command line naming the data home `home`.
+export function harnessProcessFilter(home) {
+  const h = resolve(home);
+  return (cmd) => cmd.includes(h + sep) || cmd.endsWith(h) || cmd.includes(`${h} `);
+}
+
+// Kills every process with its cwd inside dir (processesInside), except those whose command line
+// `keep` accepts. Returns the pids signalled. deps (tests): list(dir), commands(pids), signal(pid, sig),
+// wait(ms).
+export async function killProcessesInside(dir, { keep = null, list = processesInside, commands = commandLines, signal = (p, sig) => process.kill(p, sig), wait = sleep } = {}) {
+  let pids = list(dir);
+  if (keep && pids.length) {
+    const cmds = commands(pids);
+    pids = pids.filter((p) => !keep(cmds.get(p) ?? ''));
+  }
+  const live = (p) => { try { signal(p, 0); return true; } catch { return false; } };
+  for (const p of pids) { try { signal(p, 'SIGTERM'); } catch { /* gone */ } }
+  if (pids.length) await wait(1500);
+  for (const p of pids) if (live(p)) { try { signal(p, 'SIGKILL'); } catch { /* gone */ } }
   return pids;
 }
 
