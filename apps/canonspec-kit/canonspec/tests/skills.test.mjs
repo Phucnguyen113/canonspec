@@ -613,6 +613,39 @@ test('qa-run: ui rows checked against the design and the interaction states', ()
   assert.ok(rows.some((r) => /resize/i.test(r) && /Blocked/.test(r)), 'a red flag about comparing at any width');
 });
 
+test('qa-run: final review of the ui checks (blank viewpoint, safe presses, unreadable designs, keyboard, language)', () => {
+  const text = read('skills/qa-run/SKILL.md');
+  const perRow = text.slice(text.indexOf('## Per row'), text.indexOf('## After the run'));
+  const ui = perRow.slice(perRow.indexOf('**`ui` rows'));
+  const step7 = text.slice(text.indexOf('### 7. Destructive rows'), text.indexOf('## Per row'));
+  // A ui row: Viewpoint ui, or a blank or missing Viewpoint and an AC about the look.
+  assert.match(ui, /^\*\*`ui` rows\*\* \(Viewpoint `ui`, or Viewpoint empty or missing and the AC is about the look/);
+  assert.doesNotMatch(ui, /in a CL with no Viewpoint column/);
+  // Active: the pointer leaves the element before the release, so the press is not a click.
+  assert.match(ui, /move the pointer off[^\n]*before releasing/);
+  // Active and disabled checks on a control with a destructive action are destructive rows.
+  assert.match(step7, /active or disabled row on a control that deletes, pays, orders, sends or changes account data/);
+  // The design image may be scaled down: what you cannot make out is not a match.
+  const match = ui.slice(ui.indexOf('**Design match**'), ui.indexOf('**A state:**'));
+  assert.match(match, /1568 px/);
+  assert.match(match, /cannot make out is not a match/);
+  assert.match(match, /HTML design[^\n]*exact values[^\n]*`get_design_html`/);
+  assert.match(match, /could not compare[^\n]*`Blocked`[^\n]*never `Pass`/);
+  // A design narrower than the viewport: only the region it covers.
+  assert.match(match, /narrower than the viewport[^\n]*only the region it covers/);
+  // Keyboard: Tab never reaches it → Fail; no scripted focus.
+  assert.match(ui, /Tab never reaches it → `Fail`, Note "not reachable with the keyboard"; never focus it with a script/);
+  // Disabled: compared with the enabled look.
+  assert.match(ui, /design's enabled look or the same control in its enabled state/);
+  // The phrases and the baseline marker come in the project's language.
+  assert.match(ui, /baseline marker[^\n]*any language|any language[^\n]*baseline marker/);
+  // Red flag: never Pass because the design is silent; Blocked only when the tool cannot hover.
+  const rows = text.split('\n').filter((l) => l.startsWith('| "'));
+  const flag = rows.find((r) => /no hover state/.test(r));
+  assert.match(flag, /[Nn]ever `Pass` because the design is silent; `Blocked` only when the tool cannot hover/);
+  assert.doesNotMatch(flag, /Never `Pass`, never `Blocked`/);
+});
+
 test('spec-driver: AC and the fixture are writable at any screen status', () => {
   const driver = read('skills/spec-driver/SKILL.md');
   const row = (op) => driver.split('\n').find((l) => l.startsWith(`| \`${op}\` |`));
