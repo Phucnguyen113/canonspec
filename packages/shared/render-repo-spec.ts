@@ -14,7 +14,7 @@ import type { LocMap } from './loc-access';
 import { acCode } from './acceptance-criteria';
 import { flowStepKind } from './flow-narrative';
 import { itemCodeLabel } from './item-code';
-import { canonicalizeAgentSpecInput, resolveLoc, type AgentSpecInput, type AgentSpecItem } from './render-agent-spec';
+import { resolveLoc, type AgentSpecInput, type AgentSpecItem } from './render-agent-spec';
 import { assignScreenSlugs } from './screen-slug';
 import { rewriteRefLinks, type SpecRefKind } from './spec-ref';
 
@@ -52,15 +52,6 @@ type RepoFlow = RepoSpecInput['flows'][number];
 export function repoAnchorId(code: string): string {
   if (code.startsWith('#')) return `item-${code.slice(1)}`;
   return code.toLowerCase().replace(/[^a-z0-9-]/g, '-');
-}
-
-// Plain code-unit order, never localeCompare: the result must not depend on the server's locale.
-function byKey<T>(key: (value: T) => string): (a: T, b: T) => number {
-  return (a, b) => {
-    const ka = key(a);
-    const kb = key(b);
-    return ka < kb ? -1 : ka > kb ? 1 : 0;
-  };
 }
 
 function oneLine(text: string): string {
@@ -155,6 +146,53 @@ function isRule(item: AgentSpecItem): boolean {
 interface SlottedScreen extends RepoScreen {
   canon: AgentSpecInput;
   file: string;
+}
+
+// canonicalizeAgentSpecInput breaks ties on `order`/`badge` with the database id (and
+// localeCompare), which is fine for a fingerprint but not for files in git: two rows tying on
+// badge would swap whenever their ids did. Here every tie falls through to the fields the file
+// shows, compared by code unit (never localeCompare: the result must not depend on the server's
+// locale), so rows that tie on all of them render the same bytes in either order. Business rules
+// go by their BR number (unnumbered last), not by badge, so BR-1 always comes before BR-2.
+function compareBy<T>(...keys: ((value: T) => number | string)[]): (a: T, b: T) => number {
+  return (a, b) => {
+    for (const key of keys) {
+      const ka = key(a);
+      const kb = key(b);
+      if (ka < kb) return -1;
+      if (ka > kb) return 1;
+    }
+    return 0;
+  };
+}
+
+function repoOrder(spec: AgentSpecInput, lang: string, languages: readonly string[]): AgentSpecInput {
+  const loc = (value: LocMap) => resolveLoc(value, lang, '', languages).text;
+  const itemContent: ((i: AgentSpecItem) => string)[] = [
+    (i) => loc(i.name),
+    (i) => i.itemType,
+    (i) => i.status,
+    (i) => i.sharedSpecCode ?? '',
+    (i) => (i.spec ? `${i.spec.required ? 1 : 0}` : ''),
+    (i) => i.spec?.min ?? '',
+    (i) => i.spec?.max ?? '',
+    (i) => i.spec?.default ?? '',
+    (i) => i.spec?.formatPlaceholder ?? '',
+    (i) => (i.spec ? loc(i.spec.logic) : ''),
+  ];
+  return {
+    ...spec,
+    designs: [...spec.designs].sort(compareBy((d) => d.order, (d) => d.label)),
+    sections: [...spec.sections].sort(compareBy((x) => x.order, (x) => x.code, (x) => loc(x.name))),
+    items: [...spec.items].sort(
+      compareBy<AgentSpecItem>(
+        (i) => (isRule(i) ? 1 : 0),
+        (i) => (isRule(i) ? (i.ruleNumber ?? Number.MAX_SAFE_INTEGER) : 0),
+        (i) => i.badge,
+        ...itemContent,
+      ),
+    ),
+  };
 }
 
 /** Sections in order, then items with no (known) section, then business rules (ruling R1). */
@@ -320,7 +358,7 @@ function renderReadme(ctx: Context, input: RepoSpecInput, screens: SlottedScreen
 
 function renderShared(ctx: Context, input: RepoSpecInput): string[] {
   const lines = ['# Shared specs', ''];
-  const shared = [...input.sharedSpecs].sort(byKey((s) => s.code));
+  const shared = [...input.sharedSpecs].sort(compareBy((s) => s.code));
   if (shared.length === 0) lines.push('No shared specs.', '');
   for (const spec of shared) {
     lines.push(anchorTag(spec.code), `## ${spec.code} — ${oneLine(spec.name)}`, '', specText(ctx, text(ctx, spec.logic, '(no logic written yet)')), '');
@@ -334,10 +372,11 @@ function finish(path: string, body: string[]): RepoSpecFile {
 }
 
 export function renderRepoSpecFiles(input: RepoSpecInput): RepoSpecFile[] {
-  const ordered = [...input.screens].sort(byKey((s) => s.spec.screen.screenCode));
+  const ordered = [...input.screens].sort(compareBy((s) => s.spec.screen.screenCode));
   const slugged = assignScreenSlugs(ordered.map((s) => ({ ...s, screenId: s.spec.screen.screenCode })));
-  const screens: SlottedScreen[] = slugged.map((s) => ({ ...s, canon: canonicalizeAgentSpecInput(s.spec), file: `${s.slug}.md` }));
-  const flows = [...input.flows].sort(byKey((f) => f.code));
+  const { primaryLanguage, languages } = input.project;
+  const screens: SlottedScreen[] = slugged.map((s) => ({ ...s, canon: repoOrder(s.spec, primaryLanguage, languages), file: `${s.slug}.md` }));
+  const flows = [...input.flows].sort(compareBy((f) => f.code));
   const ctx = buildContext(input, screens);
 
   const files = [
@@ -345,5 +384,5 @@ export function renderRepoSpecFiles(input: RepoSpecInput): RepoSpecFile[] {
     finish('_shared.md', renderShared(ctx, input)),
     ...screens.map((screen) => finish(screen.file, renderScreenFile(ctx, screen, flows))),
   ];
-  return files.sort(byKey((f) => f.path));
+  return files.sort(compareBy((f) => f.path));
 }

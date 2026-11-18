@@ -185,6 +185,28 @@ describe('renderRepoSpecFiles', () => {
     expect(withExtra).toEqual(fileMap(ordered));
   });
 
+  it('orders rules by BR number and badge ties by content, never by database id', () => {
+    const withTies = (swapIds: boolean) => {
+      const input = makeInput('a-');
+      const [lo, hi] = swapIds ? ['a-zz', 'a-aa'] : ['a-aa', 'a-zz'];
+      const base = { itemType: 'rule', anchorStatus: 'none' as const, status: 'draft', specScope: 'screen' };
+      input.screens[0].spec.items.push(
+        // ids and badges both sort opposite to the BR numbers
+        { ...base, id: `${hi}-rule`, badge: 9, ruleNumber: 2, name: { vi: 'Quy tắc hai' } },
+        { ...base, id: `${lo}-rule`, badge: 5, ruleNumber: 3, name: { vi: 'Quy tắc ba' } },
+        // same badge; ids sort opposite to the names
+        { id: `${hi}-item`, badge: 7, itemType: 'text', name: { vi: 'Alpha' }, anchorStatus: 'none', status: 'draft' },
+        { id: `${lo}-item`, badge: 7, itemType: 'text', name: { vi: 'Beta' }, anchorStatus: 'none', status: 'draft' },
+      );
+      return fileMap(input);
+    };
+    const cart = withTies(false)['CART-01.md'];
+    expect(cart.indexOf('### BR-1 ')).toBeLessThan(cart.indexOf('### BR-2 '));
+    expect(cart.indexOf('### BR-2 ')).toBeLessThan(cart.indexOf('### BR-3 '));
+    expect(cart.indexOf('— Alpha')).toBeLessThan(cart.indexOf('— Beta'));
+    expect(withTies(true)).toEqual(withTies(false));
+  });
+
   it('leaves out urls, spec: links, database ids and agent-only lines', () => {
     const input = makeInput('a-');
     const ids = [
