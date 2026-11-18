@@ -35,10 +35,9 @@ export class McpHttpError extends Error {
   }
 }
 
-const TIMEOUT_MS = 60_000;
-
 // Calls one MCP tool (stateless: no session handshake is needed) and returns its structured result.
-export async function callMcpTool({ endpoint, key }, name, args = {}, fetchImpl = fetch) {
+// `timeoutMs` bounds the whole request; a slow tool (export_spec_files on a large project) raises it.
+export async function callMcpTool({ endpoint, key }, name, args = {}, fetchImpl = fetch, { timeoutMs = 60_000 } = {}) {
   let res;
   try {
     res = await fetchImpl(endpoint, {
@@ -49,9 +48,12 @@ export async function callMcpTool({ endpoint, key }, name, args = {}, fetchImpl 
         Authorization: `Bearer ${key}`,
       },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
+    if (err?.name === 'TimeoutError') {
+      throw new McpHttpError('unreachable', `${endpoint} did not answer within ${timeoutMs / 1000} s`);
+    }
     // Only the error code is reported: a fetch error's own text could echo request details.
     const code = err?.cause?.code ?? err?.code ?? err?.name ?? 'error';
     throw new McpHttpError('unreachable', `could not reach ${endpoint} (${code})`);

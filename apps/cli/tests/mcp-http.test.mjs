@@ -103,6 +103,16 @@ describe('callMcpTool', () => {
     await reject(callMcpTool({ endpoint: `http://127.0.0.1:${port}/api/mcp`, key: KEY }, 't'), 'unreachable');
   });
 
+  it('gives up after timeoutMs with an unreachable error that says so', async () => {
+    let timer;
+    handler = (_req, res) => {
+      timer = setTimeout(() => json(res, 200, ok({ structuredContent: {} })), 2000);
+    };
+    const err = await reject(callMcpTool({ endpoint, key: KEY }, 't', {}, fetch, { timeoutMs: 50 }), 'unreachable');
+    clearTimeout(timer);
+    assert.match(err.message, /did not answer within 0\.05 s/);
+  });
+
   it('does not leak the key when the fetch error mentions it', async () => {
     const failing = async () => {
       throw new TypeError(`fetch failed for Bearer ${KEY}`);
