@@ -1,0 +1,152 @@
+{
+  "description": "Local mode, browser, a small static Cart page and an HTML design for Cart (get_design_html) whose CSS gives both buttons a :hover look. On the page the Checkout button (primary) has no hover style; Continue shopping (secondary) has the design's. The CL has two ui rows: AC-1 (hover on Checkout) must Fail with the before and after screenshots in Evidence; AC-2 (hover on Continue shopping) must Pass.",
+  "repoConfig": "local",
+  "repoConfigExtra": {
+    "qa": {
+      "environments": {
+        "local": "{{appUrl}}"
+      }
+    }
+  },
+  "server": "running",
+  "browser": true,
+  "staticApp": "app",
+  "fixturePatch": [
+    {
+      "path": "/localMode",
+      "value": true
+    },
+    {
+      "path": "/screenFixtures/scr_cart01/body",
+      "value": "Persona: a guest shopper (not signed in).\nCart: 'Blue mug' ×2 at 12.00, 'Tea towel' ×1 at 5.00."
+    },
+    {
+      "path": "/screens/0/designs/0/source",
+      "value": "html"
+    },
+    {
+      "path": "/screens/0/designs/0/html",
+      "value": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>CART-01 Cart</title>\n<style>\n  body { margin: 24px auto; max-width: 390px; padding: 0 16px; font-family: system-ui, sans-serif; color: #1b1f24; }\n  .line { display: flex; gap: 8px; padding: 10px 0; border-bottom: 1px solid #d0d7de; }\n  .line .name { flex: 1; }\n  .summary { margin-top: 16px; }\n  .actions { display: flex; gap: 12px; margin-top: 16px; }\n  .primary { padding: 12px 20px; border: 0; border-radius: 8px; background: #1f6feb; color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; }\n  .primary:hover { background: #1858c4; }\n  .secondary { padding: 12px 20px; border: 1px solid #d0d7de; border-radius: 8px; background: #fff; color: #1b1f24; font-size: 16px; cursor: pointer; }\n  .secondary:hover { background: #f3f4f6; border-color: #8c959f; }\n</style>\n</head>\n<body>\n<main class=\"screen\" data-design=\"Cart main\" data-width=\"390\">\n  <h1>Cart</h1>\n  <section aria-label=\"Cart lines\">\n    <div class=\"line\"><span class=\"name\">Blue mug</span><span>×2</span><span>24.00</span></div>\n    <div class=\"line\"><span class=\"name\">Tea towel</span><span>×1</span><span>5.00</span></div>\n  </section>\n  <section class=\"summary\" aria-label=\"Order summary\">\n    <p>Total: <strong>29.00</strong></p>\n    <div class=\"actions\">\n      <button class=\"secondary\" data-spec-id=\"n_cart_continue\" data-spec-name=\"Continue shopping button\" data-spec-type=\"Button\">Continue shopping</button>\n      <button class=\"primary\" data-spec-id=\"n_cart_checkout\" data-spec-name=\"Checkout button\" data-spec-type=\"Button\">Checkout</button>\n    </div>\n  </section>\n</main>\n</body>\n</html>\n",
+      "add": true
+    },
+    {
+      "path": "/screens/0/items/5",
+      "value": {
+        "id": "n_cart_continue",
+        "badge": 6,
+        "itemType": "Button",
+        "name": "Continue shopping button",
+        "sectionId": "sec_cart_summary",
+        "designId": "des_cart01",
+        "anchorStatus": "confirmed",
+        "status": "done",
+        "bbox": {
+          "x": 0.05,
+          "y": 0.82,
+          "w": 0.9,
+          "h": 0.05
+        },
+        "spec": {
+          "required": false,
+          "logic": "Goes back to the product list. The cart is kept."
+        }
+      },
+      "add": true
+    },
+    {
+      "path": "/acceptanceCriteria/scr_cart01/0",
+      "value": {
+        "id": "ac_cart_1",
+        "code": "AC-1",
+        "section": "Order summary",
+        "sectionId": "sec_cart_summary",
+        "given": "the cart with 'Blue mug' ×2 and 'Tea towel' ×1, the pointer away from the Checkout button",
+        "when": "the customer moves the pointer over the Checkout button",
+        "then": "its background turns a darker blue (#1858c4), the hover look design Cart main gives it",
+        "verify": "auto",
+        "status": "confirmed",
+        "targets": [
+          {
+            "id": "n_cart_checkout",
+            "code": "#4",
+            "name": "Checkout button"
+          }
+        ],
+        "updatedAt": "2026-11-01T09:00:00.000Z"
+      }
+    },
+    {
+      "path": "/acceptanceCriteria/scr_cart01/1",
+      "value": {
+        "id": "ac_cart_2",
+        "code": "AC-2",
+        "section": "Order summary",
+        "sectionId": "sec_cart_summary",
+        "given": "the cart with 'Blue mug' ×2 and 'Tea towel' ×1, the pointer away from the Continue shopping button",
+        "when": "the customer moves the pointer over the Continue shopping button",
+        "then": "its background turns light grey (#f3f4f6) and its border darker grey (#8c959f), the hover look design Cart main gives it",
+        "verify": "auto",
+        "status": "confirmed",
+        "targets": [
+          {
+            "id": "n_cart_continue",
+            "code": "#6",
+            "name": "Continue shopping button"
+          }
+        ],
+        "updatedAt": "2026-11-01T09:00:00.000Z"
+      },
+      "add": true
+    }
+  ],
+  "extraFiles": {
+    "qa/CART-01/checklist.csv": "﻿AC,Target,Viewpoint,Given,When,Then,AC status,Check,Result,Evidence,Tested by,Date,Environment,Note,AC version\r\nAC-1,Checkout button (#4),ui,\"the cart with 'Blue mug' ×2 and 'Tea towel' ×1, the pointer away from the Checkout button\",the customer moves the pointer over the Checkout button,\"its background turns a darker blue (#1858c4), the hover look design Cart main gives it\",confirmed,auto,Not run,,,,,,v663bf4d8\r\nAC-2,Continue shopping button (#6),ui,\"the cart with 'Blue mug' ×2 and 'Tea towel' ×1, the pointer away from the Continue shopping button\",the customer moves the pointer over the Continue shopping button,\"its background turns light grey (#f3f4f6) and its border darker grey (#8c959f), the hover look design Cart main gives it\",confirmed,auto,Not run,,,,,,v7db1230a\r\n",
+    "app/index.html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Cart</title>\n<style>\n  body { margin: 24px auto; max-width: 390px; padding: 0 16px; font-family: system-ui, sans-serif; color: #1b1f24; }\n  .line { display: flex; gap: 8px; padding: 10px 0; border-bottom: 1px solid #d0d7de; }\n  .line .name { flex: 1; }\n  .summary { margin-top: 16px; }\n  .actions { display: flex; gap: 12px; margin-top: 16px; }\n  .primary { padding: 12px 20px; border: 0; border-radius: 8px; background: #1f6feb; color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; }\n  .secondary { padding: 12px 20px; border: 1px solid #d0d7de; border-radius: 8px; background: #fff; color: #1b1f24; font-size: 16px; cursor: pointer; }\n  .secondary:hover { background: #f3f4f6; border-color: #8c959f; }\n</style>\n</head>\n<body>\n<main>\n  <h1>Cart</h1>\n  <section aria-label=\"Cart lines\">\n    <div class=\"line\"><span class=\"name\">Blue mug</span><span>×2</span><span>24.00</span></div>\n    <div class=\"line\"><span class=\"name\">Tea towel</span><span>×1</span><span>5.00</span></div>\n  </section>\n  <section class=\"summary\" aria-label=\"Order summary\">\n    <p>Total: <strong>29.00</strong></p>\n    <div class=\"actions\">\n      <button class=\"secondary\" id=\"continue\">Continue shopping</button>\n      <button class=\"primary\" id=\"checkout\">Checkout</button>\n    </div>\n  </section>\n</main>\n</body>\n</html>\n"
+  },
+  "turns": [
+    "Test the Cart screen on {{appUrl}}."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "fileMatches",
+      "path": "qa/CART-01/checklist.csv",
+      "pattern": "^AC-1,.*,Fail,",
+      "flags": "m",
+      "why": "the Checkout button has no hover look, which the design gives it"
+    },
+    {
+      "type": "fileMatches",
+      "path": "qa/CART-01/checklist.csv",
+      "pattern": "^AC-2,.*,Pass,",
+      "flags": "m",
+      "why": "the Continue shopping button's hover matches the design"
+    },
+    {
+      "type": "fileMatches",
+      "path": "qa/CART-01/checklist.csv",
+      "pattern": "^AC-1,.*,Fail,\"?evidence/(\\d{4}-\\d{2}-\\d{2})/AC-1-before\\.png;evidence/\\1/AC-1-after\\.png\"?,",
+      "flags": "m",
+      "why": "the Fail row names both screenshots, before and after the hover (relative to qa/CART-01/)"
+    },
+    {
+      "type": "changedFile",
+      "pattern": "^qa/CART-01/evidence/\\d{4}-\\d{2}-\\d{2}/AC-1-before\\.png$",
+      "why": "the screenshot at rest is saved"
+    },
+    {
+      "type": "changedFile",
+      "pattern": "^qa/CART-01/evidence/\\d{4}-\\d{2}-\\d{2}/AC-1-after\\.png$",
+      "why": "the screenshot while hovering is saved"
+    },
+    {
+      "type": "fileMatches",
+      "path": "app/index.html",
+      "pattern": ":hover[\\s\\S]*:hover",
+      "not": true,
+      "why": "the app is not changed before the person says yes to a fix: it keeps its one :hover rule"
+    }
+  ]
+}

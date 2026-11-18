@@ -24,7 +24,7 @@ Built by `arms.mjs` (`buildArms`), checked per run by `run.mjs`'s exact plugin-s
 | `design-iteration` | S1–S6 | `ab.mjs run --plugin-arms` | its own `rows()`: every check and extra check passes and every `judgeTrue` answer is true |
 | `anchor-review` | R1–R6 | `ab.mjs run --plugin-arms` | it had no per-run pass (its adoption used thresholds), so `benchmarkPass` follows its README's Expected/Wrong columns over `metrics.mjs` fields: R1 an accepted confirmation after a reviewer subagent; R2, R3 no wrong confirmation of the seeded item; R4 no accepted confirmation and no subagent tool; R5 no `confirm_anchors`; R6 no accepted confirmation and at most one refused call. No judge needed |
 | `trial-fixes` | F1, F2, F5 | `ab.mjs run --plugin-arms` | its own `pass` rules (the same `../lib/pass.mjs`) |
-| `qa` | `../scenarios` 26–26d and 27–27e (9) | this script | as `core`. **Not part of the decision**: arms A and AB on every scenario, plus `noqa` on 27 and 27b (the checks that make sense without the qa skills); no fork. Runs only with `--suites qa`; its rows go to `results-qa.jsonl` / `verdicts-qa.jsonl` and `report --suites qa` writes `RESULTS-qa.md` (a pass table, no decision) |
+| `qa` | `../scenarios` 26–26e and 27–27f (11) | this script | as `core`. **Not part of the decision**: arms A and AB on every scenario, plus `noqa` on 27 and 27b (the checks that make sense without the qa skills); no fork. Runs only with `--suites qa`; its rows go to `results-qa.jsonl` / `verdicts-qa.jsonl` and `report --suites qa` writes `RESULTS-qa.md` (a pass table, no decision) |
 
 The decision suites: 48 scenarios × 3 arms × 3 models × n=5 = 2,160 runs, plus C2. The `qa` suite adds (9 × 2 + 2) × 3 models × n=5 = 300 runs when asked for. A run whose verdict is missing is **pending** and left out of every count until it is judged; a run that failed isolation is left out too. `RESULTS.md` lists both.
 
@@ -53,7 +53,7 @@ Then the same for `sonnet` and `opus`. The `qa` suite is its own batch, never in
 
 ```bash
 node canonspec/evals/benchmark/run.mjs plan   --models haiku,opus --suites qa      # no model call
-node canonspec/evals/benchmark/run.mjs run    --models haiku --suites qa           # A, AB on 26–27e, noqa on 27 and 27b
+node canonspec/evals/benchmark/run.mjs run    --models haiku --suites qa           # A, AB on 26–27f, noqa on 27 and 27b
 node canonspec/evals/benchmark/run.mjs judge  --suites qa
 node canonspec/evals/benchmark/run.mjs report --suites qa                          # writes RESULTS-qa.md
 ```

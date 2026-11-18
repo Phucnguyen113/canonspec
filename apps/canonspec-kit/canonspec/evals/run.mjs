@@ -376,8 +376,14 @@ function judge(check, { log, turns, changedFiles, repoDir }) {
       return [calls.length === 0, `${calls.length} tools/call request(s)${calls.length ? ': ' + calls.map((c) => c.tool).join(', ') : ''}`];
     case 'finalMatches':
       return [new RegExp(check.pattern, 'i').test(finalText), `final message ~ /${check.pattern}/`];
-    case 'anyTextMatches':
-      return [new RegExp(check.pattern, 'i').test(allText), `some assistant text ~ /${check.pattern}/`];
+    case 'anyTextMatches': {
+      // `turns` (optional): only the text of those turns counts; a listed turn that never ran fails.
+      if (!check.turns) return [new RegExp(check.pattern, 'i').test(allText), `some assistant text ~ /${check.pattern}/`];
+      const missing = check.turns.filter((n) => !turns[n - 1]);
+      if (missing.length) return [false, `turn(s) ${missing.join(', ')} did not run`];
+      const text = blocks(check.turns.map((n) => turns[n - 1])).filter((b) => b.type === 'text').map((b) => b.text).join('\n\n');
+      return [new RegExp(check.pattern, 'i').test(text), `some assistant text in turn(s) ${check.turns.join(', ')} ~ /${check.pattern}/`];
+    }
     case 'noTextMatches': {
       const hit = allText.match(new RegExp(check.pattern, 'i'));
       return [!hit, hit ? `assistant text has ${JSON.stringify(hit[0])}` : `no assistant text ~ /${check.pattern}/`];

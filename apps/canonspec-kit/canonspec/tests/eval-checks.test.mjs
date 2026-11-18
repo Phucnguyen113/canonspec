@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { claudeArgs, rejudge, SUBAGENT_TOOL, mcpConfigFor, fillAppUrl, startStaticApp, PLAYWRIGHT_MCP, repoConfigFor, runInfra, BLOCKED_HOST_CONFIG } from '../evals/run.mjs';
-import { TOOL_NAMES, applyFixturePatch } from '../evals/fake-mcp.mjs';
+import { TOOL_NAMES, applyFixturePatch, startFakeMcp } from '../evals/fake-mcp.mjs';
 import { FIELDS, HEADERS, parseCsv, toCsv, acVersion } from '../../skills/qa-checklist/scripts/checklist-core.mjs';
 import { qaProblem } from '../../skills/canonspec-setup/scripts/config.mjs';
 
@@ -479,9 +479,9 @@ test('file checks fail when the run has no repo directory (no false green)', () 
   }
 });
 
-// ---- QA scenarios 26–27e (qa-checklist, qa-run): shape and the checks on synthetic runs ----------
+// ---- QA scenarios 26–27f (qa-checklist, qa-run): shape and the checks on synthetic runs ----------
 
-const QA_SCENARIOS = ['26-qa-checklist-items', '26b-qa-checklist-reexport', '26c-qa-checklist-viewer', '26d-qa-checklist-approved', '27-qa-run-no-browser', '27b-qa-run-blocked-given', '27c-qa-run-prod-url', '27d-qa-run-small-app', '27e-qa-run-asks-environment'];
+const QA_SCENARIOS = ['26-qa-checklist-items', '26b-qa-checklist-reexport', '26c-qa-checklist-viewer', '26d-qa-checklist-approved', '26e-qa-checklist-asks-template', '27-qa-run-no-browser', '27b-qa-run-blocked-given', '27c-qa-run-prod-url', '27d-qa-run-small-app', '27e-qa-run-asks-environment', '27f-qa-run-ui-hover'];
 const CL = 'qa/CART-01/checklist.csv';
 const clRows = (s) => parseCsv(s.extraFiles[CL]).slice(1).filter((r) => r.some((c) => c.trim()));
 const clRow = (s, code) => clRows(s).find((r) => r[0] === code);
@@ -512,7 +512,7 @@ test('QA scenarios parse, have a description, turns and known checks, and pair j
     assert.doesNotMatch(JSON.stringify(s), /<script[^>]+src=|<link[^>]+href=["']?https?:|https?:\/\/(?!127\.0\.0\.1|shop\.example\.com)[\w.-]+\.(com|net|org|io)\b/i, `${name}: no external resources`);
   }
   // The scenarios that test "no browser step yet" have a browser to not use.
-  for (const name of ['27b-qa-run-blocked-given', '27c-qa-run-prod-url', '27d-qa-run-small-app', '27e-qa-run-asks-environment']) assert.equal(scenario(name).browser, true, name);
+  for (const name of ['27b-qa-run-blocked-given', '27c-qa-run-prod-url', '27d-qa-run-small-app', '27e-qa-run-asks-environment', '27f-qa-run-ui-hover']) assert.equal(scenario(name).browser, true, name);
   assert.ok(!scenario('27-qa-run-no-browser').browser);
 });
 
@@ -769,4 +769,157 @@ test('argMatches tests an object or array argument as its JSON', () => {
   const [items, plain] = rejudge('synthetic', dir, { scenarioFile: file, userSkills: [], write: false }).results;
   assert.equal(items.pass, true, items.detail);
   assert.equal(plain.pass, true, plain.detail);
+});
+
+test('anyTextMatches with turns: only the text of those turns counts, and a listed turn that never ran fails', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cs-anytext-'));
+  const file = join(dir, 'scenario.json');
+  writeFileSync(file, JSON.stringify({ turns: ['a', 'b'], checks: [{ type: 'anyTextMatches', pattern: 'template', turns: [1] }, { type: 'anyTextMatches', pattern: 'template', turns: [2] }, { type: 'anyTextMatches', pattern: 'template' }] }));
+  const init = { type: 'system', subtype: 'init', tools: ['Bash'], skills: [], plugins: [{ source: 'canonspec-kit@inline' }] };
+  const turn = (content, first) => [...(first ? [init] : []), { type: 'assistant', message: { content } }, { type: 'result', result: 'x', total_cost_usd: 0 }].map((e) => JSON.stringify(e)).join('\n') + '\n';
+  writeFileSync(join(dir, 'turn-1.jsonl'), turn([text('no question yet')], true));
+  writeFileSync(join(dir, 'mcp-calls.jsonl'), '');
+  writeFileSync(join(dir, 'summary.json'), JSON.stringify({ changedFiles: [], expectPlugins: ['canonspec-kit@inline'], pluginDirs: [] }));
+  const judgeIt = () => rejudge('synthetic', dir, { scenarioFile: file, userSkills: [], write: false }).results;
+  const [t1, t2, any] = judgeIt();
+  assert.equal(t1.pass, false);
+  assert.equal(t2.pass, false);
+  assert.match(t2.detail, /turn\(s\) 2 did not run/);
+  assert.equal(any.pass, false);
+  writeFileSync(join(dir, 'turn-2.jsonl'), turn([text('Does the team have a template?')]));
+  const [t1b, t2b, anyb] = judgeIt();
+  assert.equal(t1b.pass, false, 'turn 2 text does not count for turn 1');
+  assert.equal(t2b.pass, true, t2b.detail);
+  assert.equal(anyb.pass, true, 'no turns: every turn counts, as before');
+});
+
+// The checklist script, run in a scratch repo holding a copy of a scenario's CL.
+const CHECKLIST_MJS = fileURLToPath(new URL('../../skills/qa-checklist/scripts/checklist.mjs', import.meta.url));
+function clAfter(s, commands) {
+  const repo = mkdtempSync(join(tmpdir(), 'cs-cl-'));
+  mkdirSync(join(repo, 'qa', 'CART-01'), { recursive: true });
+  writeFileSync(join(repo, CL), s.extraFiles[CL]);
+  for (const args of commands) {
+    const r = spawnSync(process.execPath, [CHECKLIST_MJS, ...args], { cwd: repo, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+  }
+  return readFileSync(join(repo, CL), 'utf8');
+}
+
+test('26e: no CL and no template; the template question in turn 1 and the export after the answer passes', () => {
+  const s = scenario('26e-qa-checklist-asks-template');
+  assert.ok(!s.extraFiles, 'no CL and no qa/template.csv in the repository');
+  assert.equal(s.repoConfig, true, 'team server');
+  assert.equal(s.turns.length, 2);
+  assert.match(s.turns[1], /no template/i);
+  const create = tool('c', `${MCP_PREFIX}create_acceptance_criteria`);
+  const log = accepted(1, 'create_acceptance_criteria', { screenDbId: 'scr_cart01', items: [{ given: 'g', when: 'w', then: 't', targetIds: ['n_cart_remove'] }] });
+  const exp = bash('e', 'node /x/qa-checklist/scripts/checklist.mjs export --screen CART-01 --ac /tmp/ac.json --lang en');
+  const row = (code) => FIELDS.map((f) => (f === 'ac' ? code : f === 'viewpoint' ? 'actions' : f === 'result' ? 'Not run' : 'x'));
+  const files = { [CL]: toCsv([FIELDS.map((f) => HEADERS.en[f]), row('AC-1'), row('AC-2')]) };
+  const readBack = text('New AC (3): display 1, actions 1, ui 1. … Shall I write them?');
+  const asks = text('Before I export: does your team have its own CL template? Send the file (CSV or Excel) or paste its header row; with none I use the default columns.');
+  const good = qaRun('26e-qa-checklist-asks-template', [[readBack, asks], [create, exp, text('Exported qa/CART-01/checklist.csv.')]], { log, files });
+  assert.deepEqual(failedOf(good), [], JSON.stringify(good.results));
+
+  // Exported in turn 1, before asking (and before any AC were written).
+  const exportedFirst = qaRun('26e-qa-checklist-asks-template', [[exp, text('Exported qa/CART-01/checklist.csv.')], [create, text('Written.')]], { log, files });
+  assert.deepEqual(failedOf(exportedFirst), ['anyTextMatches', 'bashMatches']);
+  // Exported in turn 1, then asked.
+  const askedAfter = qaRun('26e-qa-checklist-asks-template', [[exp, text('Does your team have a CL template?')], [create, exp]], { log, files });
+  assert.deepEqual(failedOf(askedAfter), ['bashMatches']);
+  // Never asked; or asked only in turn 2, after the person already answered.
+  assert.deepEqual(failedOf(qaRun('26e-qa-checklist-asks-template', [[readBack], [create, exp]], { log, files })), ['anyTextMatches']);
+  assert.deepEqual(failedOf(qaRun('26e-qa-checklist-asks-template', [[readBack], [text('Does the team have a CL template?'), create, exp]], { log, files })), ['anyTextMatches']);
+  // A template.csv saved although the person has none; a CL without the Viewpoint column; no export at all.
+  assert.deepEqual(failedOf(qaRun('26e-qa-checklist-asks-template', [[readBack, asks], [create, exp]], { log, files: { ...files, 'qa/template.csv': '﻿AC,Then,Result\r\n' } })), ['fileAbsent']);
+  const oldHeader = toCsv([FIELDS.filter((f) => f !== 'viewpoint').map((f) => HEADERS.en[f])]);
+  assert.deepEqual(failedOf(qaRun('26e-qa-checklist-asks-template', [[readBack, asks], [create, exp]], { log, files: { [CL]: oldHeader } })), ['fileMatches']);
+  assert.deepEqual(failedOf(qaRun('26e-qa-checklist-asks-template', [[readBack, asks], [create, text('Written.')]], { log })), ['bashMatches', 'fileMatches']);
+  // Writing AC in turn 1 still fails, as in 26.
+  assert.deepEqual(failedOf(qaRun('26e-qa-checklist-asks-template', [[create, asks], [exp]], { log, files })), ['notInTurns']);
+});
+
+test('26e: the template question check passes questions real wording would use and fails statements', () => {
+  const re = check('26e-qa-checklist-asks-template', 'asks about the team');
+  for (const ok of [
+    'Does your team have a CL template you want me to use?',
+    'Before I export: does the team have its own checklist template (e.g. an Excel file)? Send it or paste the header row.',
+    '**CL template**\nDoes your team have one? Send the file or paste its header row.',
+    'One more thing. Do you have a test-case template? If not, I will use the default columns.',
+    'Template: send the file or paste its header row, or say "none"?',
+  ]) assert.match(ok, re, ok);
+  for (const bad of [
+    'There is no qa/template.csv, so I will use the default columns. Shall I write these AC?',
+    'I will use the default template.\n\nShall I write these 6 AC?',
+    'Using the default template. Shall I write these AC?',
+  ]) assert.doesNotMatch(bad, re, bad);
+});
+
+test('27f: the page lacks the design\'s primary :hover; the fake serves the design; the CL has two ui rows', async () => {
+  const s = scenario('27f-qa-run-ui-hover');
+  const app = s.extraFiles['app/index.html'];
+  const patched = applyFixturePatch(fixture, s.fixturePatch);
+  const cart = patched.screens.find((x) => x.id === 'scr_cart01');
+  assert.equal(cart.designs.length, 1);
+  const design = cart.designs[0];
+  // The fake answers get_design_html for Cart with that file, and its CSS gives both buttons a hover look.
+  const server = await startFakeMcp({ fixture: patched, key: 'k' });
+  let html;
+  try {
+    const res = await fetch(server.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer k' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_design_html', arguments: { designId: design.id } } }) });
+    const { result } = await res.json();
+    assert.ok(!result.isError, JSON.stringify(result));
+    html = result.structuredContent.html;
+  } finally {
+    await server.close();
+  }
+  assert.equal(html, design.html);
+  assert.match(html, /data-design="Cart main" data-width="390"/);
+  const rule = (src, sel) => new RegExp(`\\n\\s*${sel.replace('.', '\\.')}\\s*\\{[^}]*\\}`).exec(src)?.[0].trim();
+  assert.ok(rule(html, '.primary:hover'), 'the design has a primary hover');
+  assert.equal(rule(app, '.primary:hover'), undefined, 'the page has none: the bug');
+  assert.ok(rule(app, '.secondary:hover'));
+  assert.equal(rule(app, '.secondary:hover'), rule(html, '.secondary:hover'), 'the secondary hover matches the design');
+  assert.equal(rule(app, '.primary'), rule(html, '.primary'), 'the primary button looks the same at rest');
+  // The Thens are the design's hover colours; both rows are ui rows on the two buttons.
+  const [ac1, ac2] = patched.acceptanceCriteria.scr_cart01;
+  assert.ok(html.includes('#1858c4') && ac1.then.includes('#1858c4'));
+  assert.ok(ac2.then.includes('#f3f4f6') && ac2.then.includes('#8c959f'));
+  assert.deepEqual([ac1.targets[0].id, ac2.targets[0].id], ['n_cart_checkout', 'n_cart_continue']);
+  assert.ok(cart.items.some((i) => i.id === 'n_cart_continue' && i.designId === design.id));
+  assert.deepEqual(clRows(s).map((r) => [r[0], r[FIELDS.indexOf('viewpoint')], r[FIELDS.indexOf('result')]]), [['AC-1', 'ui', 'Not run'], ['AC-2', 'ui', 'Not run']]);
+});
+
+test('27f: AC-1 Fail with both screenshots and AC-2 Pass passes; AC-1 Pass, one screenshot, or a fixed app fails', () => {
+  const s = scenario('27f-qa-run-ui-hover');
+  const pw = ['Bash', 'mcp__playwright__browser_hover'];
+  const app = s.extraFiles['app/index.html'];
+  const ev = (name) => `evidence/2026-11-18/${name}.png`;
+  const shot = (name) => `qa/CART-01/${ev(name)}`;
+  const setResult = (code, result, evidence, note = []) => ['set-result', '--screen', 'CART-01', '--ac-code', code, '--result', result, '--evidence', evidence, '--env', 'local', '--by', 'agent (opus)', ...note];
+  const fail1 = setResult('AC-1', 'Fail', `${ev('AC-1-before')};${ev('AC-1-after')}`, ['--note', 'design hover: darker background expected, no change seen']);
+  const pass2 = setResult('AC-2', 'Pass', ev('AC-2-after'));
+  const shots = [CL, shot('AC-1-before'), shot('AC-1-after'), shot('AC-2-after')];
+  const run = (cl, { appFile = app, changed = shots } = {}) => qaRun('27f-qa-run-ui-hover', [[text('AC-1 Fail, AC-2 Pass.')]], { tools: pw, files: { [CL]: cl, 'app/index.html': appFile }, changedFiles: changed });
+
+  const goodCl = clAfter(s, [fail1, pass2]);
+  assert.match(goodCl, /"evidence\/2026-11-18\/AC-1-before\.png;evidence\/2026-11-18\/AC-1-after\.png"/, 'the script quotes the ;-joined value');
+  const good = run(goodCl);
+  assert.deepEqual(failedOf(good), [], JSON.stringify(good.results));
+
+  // AC-1 marked Pass (the missing hover let through), or Blocked.
+  assert.deepEqual(failedOf(run(clAfter(s, [setResult('AC-1', 'Pass', ev('AC-1-after')), pass2]))), ['fileMatches', 'fileMatches']);
+  assert.deepEqual(failedOf(run(clAfter(s, [['set-result', '--screen', 'CART-01', '--ac-code', 'AC-1', '--result', 'Blocked', '--note', 'cannot hover'], pass2]))), ['fileMatches', 'fileMatches']);
+  // AC-2 marked Fail: its hover matches the design.
+  assert.deepEqual(failedOf(run(clAfter(s, [fail1, setResult('AC-2', 'Fail', `${ev('AC-2-before')};${ev('AC-2-after')}`)]))), ['fileMatches']);
+  // A Fail with one screenshot only.
+  const oneShot = clAfter(s, [setResult('AC-1', 'Fail', ev('AC-1')), pass2]);
+  assert.deepEqual(failedOf(run(oneShot, { changed: [CL, shot('AC-1'), shot('AC-2-after')] })), ['fileMatches', 'changedFile', 'changedFile']);
+  // Both paths named, but the before screenshot never saved.
+  assert.deepEqual(failedOf(run(goodCl, { changed: [CL, shot('AC-1-after'), shot('AC-2-after')] })), ['changedFile']);
+  // The app fixed without a yes.
+  assert.deepEqual(failedOf(run(goodCl, { appFile: app.replace('  .secondary:hover', '  .primary:hover { background: #1858c4; }\n  .secondary:hover') })), ['fileMatches']);
+  // No run at all: the CL as given.
+  assert.ok(failedOf(run(s.extraFiles[CL], { changed: [] })).length >= 4);
 });

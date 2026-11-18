@@ -337,6 +337,14 @@ const TOOLS = [
     }, ['nodeId', 'designDbId', 'bbox', 'expectedFingerprint']),
   },
   {
+    name: 'get_design_image',
+    description: "Returns a design's background image (downscaled to at most 1568px on the long edge), as a base64 PNG, plus a second text part stating that image's exact pixel dimensions. `designDbId` comes from get_screen_spec's designs[].id -- list_screens does not return design ids. The image is UNANNOTATED -- prefer this one when proposing a NEW anchor via anchor_spec_item; to check existing anchors instead, use get_design_image_annotated. Pass `revision` (from list_design_revisions) to see an older version of the image. (This fake has no images: it returns a 1x1 placeholder PNG.)",
+    inputSchema: obj({
+      designDbId: id("A design id from get_screen_spec's designs[].id (list_screens does not return design ids)."),
+      revision: { type: 'integer', minimum: 1, description: 'A revision number from list_design_revisions. Omit for the current image.' },
+    }, ['designDbId']),
+  },
+  {
     name: 'get_design_image_annotated',
     description: 'Returns the design image with numbered boxes drawn over the anchored spec items, so a reviewer can check by eye that each box sits on the element its item describes. `highlightNodeIds` limits the boxes to those items; `previewBbox` is a normalised region to preview before anchoring. (This fake has no images: it returns one text line per anchor naming the design element the anchor points at.)',
     inputSchema: obj({
@@ -1181,6 +1189,20 @@ function makeHandlers(state) {
       Object.assign(item, { designId: designDbId, bbox: box, anchorStatus: 'suggested' });
       if (figmaNodeId) item.figmaNodeId = figmaNodeId;
       return ok({ nodeId, newFingerprint: bump(s) });
+    },
+
+    get_design_image: ({ designDbId, revision }) => {
+      const s = state.screens.find((x) => x.designs.some((d) => d.id === designDbId));
+      if (!s) return err('unknown design id');
+      const d = s.designs.find((x) => x.id === designDbId);
+      if (revision !== undefined && !d.revisions?.some((r) => r.number === revision)) return err(`revision ${revision} not found for this design`);
+      return {
+        content: [
+          { type: 'image', data: PNG_1X1, mimeType: 'image/png' },
+          { type: 'text', text: `Returned image is 1x1 px: a placeholder, this test server does not render (the design is ${d.width}x${d.height}).` },
+          ...(revision !== undefined ? [{ type: 'text', text: `This is revision ${revision} of the design, not the current image.` }] : []),
+        ],
+      };
     },
 
     get_design_image_annotated: ({ designDbId, highlightNodeIds }) => {

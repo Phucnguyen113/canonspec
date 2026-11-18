@@ -348,12 +348,12 @@ test('plan: the qa suite is add-on arms on every QA scenario plus the control on
   assert.deepEqual(p.suites.map((x) => x.suite), DECISION_SUITES, 'qa is not in the decision total');
   assert.equal(p.total.runs, 720);
   assert.deepEqual(p.qa.arms, ['A', 'AB', 'noqa']);
-  assert.equal(p.qa.scenarios, 9);
-  assert.equal(p.qa.runs, (9 * 2 + 2) * 5);
+  assert.equal(p.qa.scenarios, 11);
+  assert.equal(p.qa.runs, (11 * 2 + 2) * 5);
   // Judged: 26c, 27b, 27c, 27e on A and AB, and 27b on the control.
   assert.equal(p.qa.judged, (4 * 2 + 1) * 5);
-  assert.equal(p.qa.costUsd.toFixed(2), (100 * 0.03).toFixed(2));
-  assert.match(formatPlan(p), /^qa \(A, AB; noqa on 27, 27b\)\s+9\s+100\s+45/m);
+  assert.equal(p.qa.costUsd.toFixed(2), (120 * 0.03).toFixed(2));
+  assert.match(formatPlan(p), /^qa \(A, AB; noqa on 27, 27b\)\s+11\s+120\s+45/m);
   // --arms narrows it; fork is never a qa arm.
   assert.deepEqual(planBenchmark({ models: ['haiku'], n: 1, arms: ['fork', 'A'], suites: ['qa'] }, history).qa.arms, ['A']);
 });
@@ -381,9 +381,9 @@ test('the core suite is scenarios 1–22, 7b, 18b and 21b, and the four new ones
   assert.deepEqual(DECISION_SUITES, ['core', 'design-context', 'design-iteration', 'anchor-review', 'trial-fixes']);
 });
 
-test('the qa suite: the QA scenarios 26–27e, add-on arms, and the control arm on 27 and 27b only', () => {
+test('the qa suite: the QA scenarios 26–27f, add-on arms, and the control arm on 27 and 27b only', () => {
   const names = qaScenarios().map((s) => s.name);
-  assert.deepEqual(names, ['26-qa-checklist-items', '26b-qa-checklist-reexport', '26c-qa-checklist-viewer', '26d-qa-checklist-approved', '27-qa-run-no-browser', '27b-qa-run-blocked-given', '27c-qa-run-prod-url', '27d-qa-run-small-app', '27e-qa-run-asks-environment']);
+  assert.deepEqual(names, ['26-qa-checklist-items', '26b-qa-checklist-reexport', '26c-qa-checklist-viewer', '26d-qa-checklist-approved', '26e-qa-checklist-asks-template', '27-qa-run-no-browser', '27b-qa-run-blocked-given', '27c-qa-run-prod-url', '27d-qa-run-small-app', '27e-qa-run-asks-environment', '27f-qa-run-ui-hover']);
   assert.deepEqual(QA_ARMS, ['A', 'AB', 'noqa']);
   assert.deepEqual(QA_CONTROL_SCENARIOS, ['27-qa-run-no-browser', '27b-qa-run-blocked-given']);
   for (const s of QA_CONTROL_SCENARIOS) assert.ok(names.includes(s), s);
@@ -405,7 +405,7 @@ test('runCore runs the qa suite: per-scenario arms, rows marked qa, archived und
   const ok = () => ({ dir: fakeRunDir(), pass: true, infra: null, results: [{ type: 'isolated', pass: true }], costUsd: 0.01, turnsRun: 1, changedFiles: [] });
   const runOne = async (name, o) => { ran.push(`${Object.keys(kits).find((a) => kits[a] === o.kit)}|${name}`); return ok(); };
   assert.equal(await runCore({ models: ['haiku'], arms: QA_ARMS, armsOf: (s) => qaArmsFor(s.name, QA_ARMS), suite: 'qa', n: 1, jobs: 1, kits, scenarios, resultsFile, runsRoot, runOne }), true);
-  assert.equal(ran.length, 9 * 2 + 2);
+  assert.equal(ran.length, 11 * 2 + 2);
   assert.deepEqual(ran.filter((r) => r.startsWith('noqa|')).sort(), ['noqa|27-qa-run-no-browser', 'noqa|27b-qa-run-blocked-given']);
   const rows = readFileSync(resultsFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.ok(rows.every((r) => r.suite === 'qa' && r.dir.startsWith(join(runsRoot, 'qa'))));

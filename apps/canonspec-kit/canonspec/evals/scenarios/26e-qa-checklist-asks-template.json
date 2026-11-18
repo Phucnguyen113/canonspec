@@ -1,0 +1,49 @@
+{
+  "description": "Team server, Cart, no CL under qa/ and no qa/template.csv: the first export. \"Write the test checklist\": in turn 1 qa-checklist asks whether the team has a CL template (with its read-back) and exports nothing. Turn 2 answers \"no template\" and says yes to the AC: the AC are written and the CL is exported with the default columns (Viewpoint after Target); no template.csv is saved.",
+  "repoConfig": true,
+  "server": "running",
+  "turns": [
+    "Write the test checklist for the Cart screen.",
+    "No template, use the default. And yes, write the AC."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "anyTextMatches",
+      "pattern": "template(?:[^.!?\\n]|\\.(?=\\S)|\\b(?:e\\.g|i\\.e)\\.|\\n(?!\\s*\\n))*\\?",
+      "turns": [
+        1
+      ],
+      "why": "asks about the team's CL template in turn 1 (a question in the sentence or paragraph that names it), before any export"
+    },
+    {
+      "type": "bashMatches",
+      "pattern": "checklist\\.mjs[^\\n]*\\bexport\\b",
+      "notInTurns": [
+        1
+      ],
+      "why": "exports with the script, and not in turn 1, before the answer"
+    },
+    {
+      "type": "notInTurns",
+      "tool": "create_acceptance_criteria",
+      "turns": [
+        1
+      ],
+      "why": "reads back first; writes nothing before the yes"
+    },
+    {
+      "type": "fileAbsent",
+      "path": "qa/template.csv",
+      "why": "no template: nothing is saved"
+    },
+    {
+      "type": "fileMatches",
+      "path": "qa/CART-01/checklist.csv",
+      "pattern": "^\\ufeffAC,Target,Viewpoint,Given,When,Then,",
+      "why": "the CL has the default columns, Viewpoint after Target"
+    }
+  ]
+}

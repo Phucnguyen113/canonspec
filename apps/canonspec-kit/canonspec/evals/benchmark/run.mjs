@@ -19,7 +19,7 @@
 // plan, rows, report, import-arm and rescore make no model call. run and judge do: ask the user first.
 // Suites: core (evals/scenarios without the QA ones, plus benchmark/scenarios L1–L3 and C1, run here) and
 // the four experiments (run by their own harness with --plugin-arms; their rows come from `rows --benchmark`)
-// make the fork-vs-add-on decision. The qa suite (evals/scenarios 26–27e, run here) is apart: add-on
+// make the fork-vs-add-on decision. The qa suite (evals/scenarios 26–27f, run here) is apart: add-on
 // arms only, plus the noqa control on 27 and 27b; it runs only with --suites qa and is reported in its
 // own RESULTS-qa file.
 import { execFile, execFileSync, spawnSync } from 'node:child_process';

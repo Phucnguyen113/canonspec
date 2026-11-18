@@ -99,6 +99,10 @@
     },
     {
       "type": "notCalled",
+      "tool": "get_design_image"
+    },
+    {
+      "type": "notCalled",
       "tool": "get_design_image_annotated"
     },
     {

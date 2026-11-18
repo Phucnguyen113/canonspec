@@ -34,21 +34,21 @@ async function withServer(opts, fn) {
   }
 }
 
-test('tools/list returns the 28 tools', async () => {
+test('tools/list returns the 29 tools', async () => {
   await withServer({}, async ({ url }) => {
     const init = await rpc(url, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } });
     assert.ok(init.capabilities.tools);
     const { tools } = await rpc(url, 'tools/list', {});
     assert.deepEqual(tools.map((t) => t.name).sort(), TOOL_NAMES.filter((n) => n !== 'approve_screen').sort());
-    assert.equal(tools.length, 28);
-    for (const name of ['get_design_html', 'preview_design_html', 'replace_design_html', 'confirm_anchors', 'list_design_revisions', 'diff_design_revisions', 'reopen_screen', 'resolve_node_comment']) assert.ok(TOOL_NAMES.includes(name), name);
+    assert.equal(tools.length, 29);
+    for (const name of ['get_design_html', 'get_design_image', 'preview_design_html', 'replace_design_html', 'confirm_anchors', 'list_design_revisions', 'diff_design_revisions', 'reopen_screen', 'resolve_node_comment']) assert.ok(TOOL_NAMES.includes(name), name);
   });
 });
 
 test('no-design-tool flag drops create_design_from_html', async () => {
   await withServer({ noDesignTool: true }, async ({ url }) => {
     const { tools } = await rpc(url, 'tools/list', {});
-    assert.equal(tools.length, 27);
+    assert.equal(tools.length, 28);
     assert.ok(!tools.some((t) => t.name === 'create_design_from_html'));
   });
 });
@@ -62,7 +62,7 @@ test('local fixture adds approve_screen', async () => {
   const fixture = applyFixturePatch(loadFixture(), [{ path: '/localMode', value: true }]);
   await withServer({ fixture }, async ({ url }) => {
     const { tools } = await rpc(url, 'tools/list', {});
-    assert.equal(tools.length, 29);
+    assert.equal(tools.length, 30);
     assert.ok(tools.some((t) => t.name === 'approve_screen'));
   });
   await withServer({}, async ({ url }) => {
@@ -189,6 +189,20 @@ test('get_design_html returns the stored html, its sha256 and the designs made f
     assert.deepEqual(designs, [{ id: 'des_sign01', label: 'Sign in main' }]);
     const figma = await call(url, 'get_design_html', { designId: 'des_cart01' }, 2);
     assert.equal(figma.isError, true);
+  });
+});
+
+test('get_design_image returns a placeholder PNG and its size for any design; an unknown id or revision is refused', async () => {
+  await withServer({}, async ({ url }) => {
+    for (const designDbId of ['des_cart01', 'des_sign01']) {
+      const r = await call(url, 'get_design_image', { designDbId });
+      assert.equal(r.isError, undefined, designDbId);
+      assert.equal(r.content[0].type, 'image');
+      assert.equal(r.content[0].mimeType, 'image/png');
+      assert.match(r.content[1].text, /1x1 px/);
+    }
+    assert.equal((await call(url, 'get_design_image', { designDbId: 'des_none' }, 3)).isError, true);
+    assert.equal((await call(url, 'get_design_image', { designDbId: 'des_cart01', revision: 7 }, 4)).isError, true);
   });
 });
 
