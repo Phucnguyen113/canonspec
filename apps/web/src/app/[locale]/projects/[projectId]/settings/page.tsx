@@ -3,6 +3,8 @@ import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { Link, redirect } from '@/i18n/navigation';
 import { requireProjectPage } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';
+import { effectiveAllowAgentReopen } from '@/lib/agent-reopen';
+import { localModeEnabled } from '@/lib/local-mode-core';
 import { normalizeGrantRoles, normalizeTeamGrantRoles } from '@canonspec/shared';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
 import { ProjectMembers } from '@/components/project-members';
@@ -53,7 +55,7 @@ export default async function ProjectSettingsPage({ params, searchParams }: Prop
 
   const project = await prisma.project.findUnique({
     where: { id: projectId },
-    select: { id: true, name: true, languages: true, primaryLanguage: true, allowAgentAnchorConfirm: true },
+    select: { id: true, name: true, languages: true, primaryLanguage: true, allowAgentAnchorConfirm: true, allowAgentReopen: true },
   });
   if (!project) {
     notFound();
@@ -139,7 +141,11 @@ export default async function ProjectSettingsPage({ params, searchParams }: Prop
               <ProjectLanguageSettings projectId={project.id} initial={{ languages: project.languages, primaryLanguage: project.primaryLanguage }} />
             </>
           ) : (
-            <ProjectAgentSettings projectId={project.id} initial={project.allowAgentAnchorConfirm} />
+            <ProjectAgentSettings
+              projectId={project.id}
+              initial={project.allowAgentAnchorConfirm}
+              reopen={{ initial: effectiveAllowAgentReopen(project), local: localModeEnabled() }}
+            />
           )}
         </div>
       </div>

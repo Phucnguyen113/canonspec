@@ -1,0 +1,1 @@
+ALTER TABLE "Project" ADD COLUMN "allowAgentReopen" BOOLEAN NOT NULL DEFAULT false;

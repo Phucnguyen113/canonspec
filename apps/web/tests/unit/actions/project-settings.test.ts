@@ -21,7 +21,7 @@ vi.mock('@/lib/auth-guard', async (importOriginal) => ({
 }));
 
 const { prisma } = await import('@/lib/prisma');
-const { previewPrimaryLanguageChange, updateAgentAnchorConfirm, updateProjectLanguages } = await import('@/lib/actions/project-settings');
+const { previewPrimaryLanguageChange, updateAgentAnchorConfirm, updateAgentReopen, updateProjectLanguages } = await import('@/lib/actions/project-settings');
 const { actorFor, createTestNode, grantProject, createTestProject, createTestScreen, createTestUser } = await import('../support/fixtures');
 const { resetUnitTestDb } = await import('../support/reset-db');
 
@@ -203,5 +203,50 @@ describe('agent anchor confirmation switch', () => {
 
     expect(result.success).toBe(false);
     expect((await prisma.project.findUniqueOrThrow({ where: { id: project.id } })).allowAgentAnchorConfirm).toBe(true);
+  });
+});
+
+describe('agent reopen switch', () => {
+  beforeEach(async () => {
+    await resetUnitTestDb();
+  });
+
+  const reopenOf = async (id: string) => (await prisma.project.findUniqueOrThrow({ where: { id } })).allowAgentReopen;
+
+  it('is off by default and a maintainer can turn it on and off', async () => {
+    actorRef.current = actorFor(await createTestUser({ role: 'admin' }));
+    const project = await createTestProject();
+    expect(project.allowAgentReopen).toBe(false);
+
+    expect(await updateAgentReopen(project.id, true)).toEqual({ success: true, data: { allowAgentReopen: true } });
+    expect(await reopenOf(project.id)).toBe(true);
+    expect(await updateAgentReopen(project.id, false)).toEqual({ success: true, data: { allowAgentReopen: false } });
+    expect(await reopenOf(project.id)).toBe(false);
+  });
+
+  it('editor cannot change it', async () => {
+    const editor = await createTestUser({ role: 'editor' });
+    actorRef.current = actorFor(editor);
+    const project = await createTestProject();
+    await grantProject(editor.id, project.id, ['editor']);
+
+    const result = await updateAgentReopen(project.id, true);
+
+    expect(result.success).toBe(false);
+    expect(await reopenOf(project.id)).toBe(false);
+  });
+
+  it('refuses in local mode', async () => {
+    actorRef.current = actorFor(await createTestUser({ role: 'admin' }));
+    const project = await createTestProject();
+    vi.stubEnv('CANONSPEC_LOCAL', '1');
+    vi.stubEnv('NEXTAUTH_URL', 'http://127.0.0.1:3000');
+    try {
+      const result = await updateAgentReopen(project.id, true);
+      expect(result.success).toBe(false);
+      expect(await reopenOf(project.id)).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

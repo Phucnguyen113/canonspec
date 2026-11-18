@@ -230,7 +230,11 @@
     "agentConfirmSaved": "Agent anchor confirmation setting saved.",
     "agentConfirmTitle": "Agent settings",
     "agentConfirmLabel": "Let agents confirm anchors after a review",
-    "agentConfirmHint": "Agents are asked to confirm only after a fresh-context reviewer has read the design and the spec; the server records the reviewer's note but cannot verify the review happened. Those items carry an \"Agent-confirmed\" label for people to check. Off: only people confirm anchors."
+    "agentConfirmHint": "Agents are asked to confirm only after a fresh-context reviewer has read the design and the spec; the server records the reviewer's note but cannot verify the review happened. Those items carry an \"Agent-confirmed\" label for people to check. Off: only people confirm anchors.",
+    "agentReopenLabel": "Let agents reopen approved screens",
+    "agentReopenHint": "An agent reopens only after the person confirms in the conversation; anyone who writes a comment can also ask the agent to do this.",
+    "agentReopenLocalHint": "Always on when you use Canonspec alone on this machine.",
+    "agentReopenSaved": "Agent reopen setting saved."
   },
   "ScreenForm": {
     "title": "New screen",
