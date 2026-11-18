@@ -61,6 +61,7 @@ export const MCP_TOOL_NAMES = [
   'preview_design_html',
   'list_design_revisions',
   'diff_design_revisions',
+  'export_spec_files',
 ] as const;
 
 export const MCP_PROMPT_NAMES = [

@@ -39,6 +39,7 @@ import { localModeEnabled } from '@/lib/local-mode';
 import { registerWriteTools } from '@/lib/mcp/write-tools';
 import { registerDiffTools } from '@/lib/mcp/diff-tools';
 import { registerAcTools } from '@/lib/mcp/ac-tools';
+import { registerSyncTools } from '@/lib/mcp/sync-tools';
 import { registerDesignTools } from '@/lib/mcp/design-tools';
 import { acSummaryForScreen } from '@/lib/ac/ac-read-core';
 import {
@@ -1343,6 +1344,7 @@ export function registerMcpTools(server: McpServer, actor: SessionUser): void {
   registerNarrativeReadTools(server, guard, actor);
   registerWriteTools(server, actor);
   registerAcTools(server, actor);
+  registerSyncTools(server, actor);
   registerDesignTools(server, actor);
   registerNarrativeWriteTools(server, makeToolGuard(actor, 'write'), actor);
 }
