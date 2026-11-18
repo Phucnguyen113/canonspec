@@ -99,6 +99,8 @@ Run this once per screen, after step 6, on the `suggested` anchors this push pro
    - spec-driver's feature detection found no `confirmAnchors` (no `confirm_anchors` tool);
    - you have no subagent tool that can start a reviewer in a fresh context (in Claude Code: the Task/Agent tool with a new agent, not `fork`), or the subagent cannot reach the Canonspec tools;
    - `screenState` is not `draft`.
+
+   The developer confirms them on the board: step 8 opens it for them.
 1. **Dispatch a reviewer**: one new subagent that starts with no conversation history: not a fork, not a resumed or continued agent, not a teammate already in the session. Its brief holds only:
    - the screen (code and id), the designs to review (label and `designDbId`), and the names of the items in scope when that is not every boxed item;
    - how to read them, read-only: `readScreenSpec` (`get_screen_spec`) for the items, and `get_design_image_annotated({ designDbId })` for the image, where each anchored item is boxed and labelled `#badge`;
@@ -120,13 +122,13 @@ Run this once per screen, after step 6, on the `suggested` anchors this push pro
 
 ## 8. Hand off
 
-Tell the developer:
+First open the page to review (spec-driver's "Opening a Canonspec page for the developer"): the design's `url`, which is the compare page (old version against the new one) after a replace and the screen's board after a create. Then tell the developer:
 
-- which designs were created or replaced on which screen (labels, with a pointer to the screen),
+- which designs were created or replaced on which screen (labels, with the link you opened),
 - how many items were anchored, and which stayed unanchored and why,
 - after a replace: how many anchors were kept, each demoted item by name with its old text → new text (from `reconcile`), each upgraded item that is now `suggested` by name, with its old text → new text when `reconcile` gives one, and each stale item by name. Never leave these out because the server or the review handled the rest,
 - how many anchors you confirmed after review, with a short summary of the review note; they show as "Agent-confirmed" on the curate page, where a person can mark them "Checked",
-- which anchors stayed `suggested` and why (gate, reviewer finding, round limit, refusal), and that a person confirms them on the Canonspec web app,
+- which anchors stayed `suggested` and why (gate, reviewer finding, round limit, refusal), and that a person confirms them on the screen's board (the page you opened, or its `screenUrl`),
 - the questions the review left for them,
 - the path of the HTML file, suggesting they commit it.
 
@@ -138,6 +140,7 @@ Keep the approved HTML for the rest of the session: the UI tasks build to it (wi
 |---|---|
 | "They liked the first draft, I'll push it" | Push only after the dev says yes to this exact version. |
 | "They approved the last version, I'll replace with this one" | Approval covers the version they saw. Show the new one and ask again. |
+| "I'll just tell them to check it on Canonspec" | Open the page the push returned, and say what to look at there. |
 | "I'll write the HTML to /tmp" | It lives in the repository, `design/screens/<screen code>.html` or `designDir`. |
 | "Quicker to redraw it" / "delete and create it again" | Edit the existing file and replace in place; a new design loses every anchor. |
 | "The repository file and the server differ, I'll take the newer one" | Tell the developer and let them choose. |

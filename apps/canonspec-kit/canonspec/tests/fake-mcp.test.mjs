@@ -201,6 +201,7 @@ test('replace keeps a confirmed anchor whose element is unchanged and demotes a 
     assert.equal(r.isError, undefined, r.content?.[0]?.text);
     const out = r.structuredContent;
     assert.deepEqual(out.designs.map((d) => [d.id, d.label, d.action]), [['des_sign01', 'Sign in main', 'replaced']]);
+    assert.match(out.designs[0].url, /\/en\/projects\/[^/]+\/screens\/scr_sign01\/designs\/des_sign01\/compare$/);
     assert.deepEqual(out.untouched, []);
     const [rec] = out.reconcile;
     assert.equal(rec.designId, 'des_sign01');
@@ -255,6 +256,7 @@ test('create anchors data-spec-id items itself and reports the ones it skipped',
     assert.equal(r.isError, undefined, r.content?.[0]?.text);
     const { designs, anchoring, newFingerprint } = r.structuredContent;
     assert.equal(designs.length, 1);
+    assert.match(designs[0].url, new RegExp(`/screens/scr_chk01/curate\\?design=${designs[0].id}$`));
     assert.deepEqual(anchoring.anchored, [{ nodeId: 'n_chk_name', designId: designs[0].id }, { nodeId: 'n_chk_place', designId: designs[0].id }]);
     assert.deepEqual(anchoring.skipped, [{ nodeId: 'n_chk_total', reason: 'screen_scope' }, { nodeId: 'n_nope', reason: 'not_on_screen' }]);
     assert.notEqual(newFingerprint, spec.contentFingerprint);
@@ -512,4 +514,13 @@ test('applyFixturePatch refuses a final key that does not exist unless add is se
   assert.throws(() => applyFixturePatch(base, [{ path: '/screens/5/items/0/figmaNodeID', value: 'html:0.5' }]), /figmaNodeID.*does not exist/);
   assert.throws(() => applyFixturePatch(base, [{ path: '/screens/5/items/9', value: {} }]), /does not exist/);
   assert.equal(applyFixturePatch(base, [{ path: '/screens/5/items/0/extra', value: 1, add: true }]).screens[5].items[0].extra, 1);
+});
+
+test('get_screen_spec carries screenUrl, the screen board, in json and markdown', async () => {
+  await withServer({}, async ({ url }) => {
+    const json = (await call(url, 'get_screen_spec', { screenDbId: 'scr_sign01', format: 'json' })).structuredContent;
+    assert.match(json.screenUrl, /\/en\/projects\/[^/]+\/screens\/scr_sign01\/curate$/);
+    const md = await call(url, 'get_screen_spec', { screenDbId: 'scr_sign01' }, 2);
+    assert.ok(md.content[0].text.includes(`Link: ${json.screenUrl}`));
+  });
 });

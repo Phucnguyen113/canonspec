@@ -96,6 +96,15 @@ Read the server's tool list once. A missing tool disables only the operation tha
 
 Designs have source `figma`, `html` or `image`; do not assume Figma. Read every design's image the same way. The `verify_anchors` prompt checks drift against Figma only — skip it for `html` and `image` designs.
 
+## Opening a Canonspec page for the developer
+
+When a hand-off asks the developer to look at something on Canonspec (a design you pushed, items you wrote, anchors left for a person to confirm), open that page for them instead of telling them to find it.
+
+- **Which link.** Only a link a result gave you: a design's `url` from `createDesign` / `replaceDesign` (the compare page after a replace, the screen's board after a create), or `screenUrl` from `readScreenSpec` (the screen's board). Never build a link yourself. Several designs in one push → open `screenUrl` and list the other links in your message.
+- **When.** At the hand-off, after the write. Never before the developer approved a push (the preview is the repository file), never for read-only questions or work that touches no screen, and at most one page per hand-off.
+- **How.** Local mode (`"mode": "local"`) → `canonspec ui --open --to "<link>"` (full path `~/.canonspec/runtime/node_modules/.bin/canonspec` when `canonspec` is not on PATH); it opens the page signed in. Team server → `open "<link>"` on macOS, `xdg-open "<link>"` on Linux, `explorer.exe "<link>"` on Windows.
+- Always write the link in your message too, and say what to look at there. The command failed, or the result has no link (an older server) → give the link, or the screen's name and code, in the message only.
+
 ## Snapshots
 
 Do not save the spec to `suggestedSnapshotPath` unless the user asks for it.

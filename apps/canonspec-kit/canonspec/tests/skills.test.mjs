@@ -637,3 +637,15 @@ test('reopen review fixes: a new drift goes back to the drift block; shared-spec
   assert.match(approve, /`expectedFingerprint`/);
   assert.match(approve, /`reviewer` and `editor`/);
 });
+
+test('review pages: spec-driver says how to open one, spec-design and spec-authoring use it', () => {
+  const driver = read('skills/spec-driver/SKILL.md');
+  for (const needle of ['Opening a Canonspec page for the developer', 'canonspec ui --open --to', 'xdg-open', 'explorer.exe', 'screenUrl']) {
+    assert.ok(driver.includes(needle), `spec-driver must mention ${needle}`);
+  }
+  assert.match(driver, /never build a link/i);
+  const design = read('skills/spec-design/SKILL.md');
+  assert.ok(design.includes('Opening a Canonspec page for the developer'));
+  assert.match(design, /compare/);
+  assert.ok(read('skills/spec-authoring/SKILL.md').includes('Opening a Canonspec page for the developer'));
+});
