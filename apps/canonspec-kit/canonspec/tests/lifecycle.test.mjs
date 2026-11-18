@@ -527,6 +527,28 @@ test('a fake whose results carry no usage or duration writes no token or time fi
   assert.ok(summary.turns.every((t) => !('tokens' in t) && !('durationMs' in t)));
 });
 
+test('wallMs: the harness clock around each turn, also for a turn stopped at the time limit', async () => {
+  const root = tmp('wall');
+  let clock = 0;
+  const base = fakeAgent('AB');
+  let calls = 0;
+  // Turn n takes n minutes on the fake clock; turn 2 is stopped at the time limit (no result event).
+  const agent = async (a) => {
+    calls += 1;
+    clock += calls * 60_000;
+    const t = await base(a);
+    if (calls === 2) { t.events = t.events.filter((e) => e.type !== 'result'); Object.assign(t, { code: null, signal: 'SIGTERM', timedOut: true }); }
+    return t;
+  };
+  const out = await runLifecycle(runOpts(root, 'AB'), fakeDeps({ agentTurn: agent, ask: fakeSimulator(), now: () => clock }));
+  assert.equal(out.infra, null);
+  assert.equal(out.row.wallMs, (1 + 2 + 3 + 4) * 60_000);
+  assert.deepEqual(out.row.phases.map((p) => p.wallMs), [1, 2, 3, 4].map((n) => n * 60_000));
+  const summary = JSON.parse(readFileSync(join(out.dir, 'summary.json'), 'utf8'));
+  assert.deepEqual(summary.turns.map((t) => t.wallMs), [1, 2, 3, 4].map((n) => n * 60_000));
+  assert.ok(!('durationMs' in out.row), 'durationMs still comes from the result events only');
+});
+
 // ---- rows and flags --------------------------------------------------------------------------------
 
 test('lifecycleRows: one row per expectation with the documented fields', async () => {

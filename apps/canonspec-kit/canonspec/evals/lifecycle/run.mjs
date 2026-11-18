@@ -261,7 +261,7 @@ export function serverDeps(home, { tarball, env = process.env } = {}) {
 // Returns { infra, dir, key }: infra is null for a recorded run.
 export async function runLifecycle(opts, deps = {}) {
   const { project, arm, model, rep, label = DEFAULT_LABEL, simulatorModel = 'sonnet', maxUserTurns = 60, kit, root = LIFECYCLE_ROOT, runsFile = RUNS_FILE(label), userSkills = userSkillNames(), shimDir = null, turnTimeoutMs = TURN_TIMEOUT_MS, harness = 'claude' } = opts;
-  const d = { agentTurn, ask: askModel, mcpEntryFor: localMcpEntry, cleanup: removeLocalMcpEntry, ...deps };
+  const d = { agentTurn, ask: askModel, mcpEntryFor: localMcpEntry, cleanup: removeLocalMcpEntry, now: Date.now, ...deps };
   const server = d.server;
   if (!server) throw new Error('runLifecycle needs deps.server (serverDeps)');
   if (!kit?.pluginDirs || !kit?.expectPlugins) throw new Error(`no arm ${arm} (kit with pluginDirs and expectPlugins)`);
@@ -351,7 +351,11 @@ export async function runLifecycle(opts, deps = {}) {
       // add-on's addendum likewise arrives only with a new session (SessionStart startup|clear|compact).
       const specTool = newSession ? existsSync(join(repoDir, '.canonspec.json')) : Boolean(st.sessions?.[sessionId]?.specTool);
       const mcpConfig = specTool ? { mcpServers: { 'spec-tool': server.mcpServerEntry() } } : { mcpServers: {} };
+      // Wall-clock time of the turn as the harness saw it (the result event's duration_ms is missing
+      // for a turn stopped at the time limit).
+      const began = d.now();
       const turn = await d.agentTurn({ prompt: message, model, kit, sessionId, resume: !newSession, cwd: repoDir, mcpConfig, transcriptFile, env: server.agentEnv(), shimDir, timeoutMs: turnTimeoutMs, ...(st.harnessState ? { harnessState: st.harnessState, marker: ADDENDUM_MARKER } : {}) });
+      const wallMs = d.now() - began;
       if (!existsSync(transcriptFile)) writeFileSync(transcriptFile, (turn.events ?? []).map((e) => JSON.stringify(e)).join('\n') + '\n');
       const init = (turn.events ?? []).find((e) => e.type === 'system' && e.subtype === 'init');
       // A turn the harness stopped at the timeout is the agent's behaviour, recorded like any turn (the
@@ -367,7 +371,7 @@ export async function runLifecycle(opts, deps = {}) {
       // Claude Code only (Codex keeps its own token count, usage → sessionTokens at finish).
       const counted = harness === 'claude' ? turnTokens(result, st.turns.findLast((t) => t.sessionId === sid && t.tokensInSession)?.tokensInSession ?? null) : null;
       const timing = harness === 'claude' && typeof result?.duration_ms === 'number' ? { durationMs: result.duration_ms } : {};
-      st.turns.push({ n, phase: ph.phase, sessionId: sid, newSession, specTool, user: message, total: result?.total_cost_usd ?? null, exit: turn.code, ...(turn.timedOut ? { timedOut: true } : {}), ...(turn.usage !== undefined ? { usage: turn.usage } : {}), ...(turn.notes?.length ? { notes: turn.notes } : {}), ...timing, ...(counted ? { tokens: counted.tokens, ...(counted.sessionTotal ? { tokensInSession: counted.sessionTotal } : {}) } : {}) });
+      st.turns.push({ n, phase: ph.phase, sessionId: sid, newSession, specTool, user: message, total: result?.total_cost_usd ?? null, exit: turn.code, ...(turn.timedOut ? { timedOut: true } : {}), ...(turn.usage !== undefined ? { usage: turn.usage } : {}), ...(turn.notes?.length ? { notes: turn.notes } : {}), ...timing, wallMs, ...(counted ? { tokens: counted.tokens, ...(counted.sessionTotal ? { tokensInSession: counted.sessionTotal } : {}) } : {}) });
       st.sessions = { ...st.sessions, ...(newSession ? { [sid]: { specTool } } : {}) };
       st.sessionId = sid;
       st.history.push({ role: 'user', text: message });
@@ -408,9 +412,11 @@ export async function runLifecycle(opts, deps = {}) {
       // Codex reports tokens, not dollars: its rows carry tokens and a null agent cost.
       const tok = harness === 'claude' ? null : sessionTokens(st.turns.map((t) => ({ sessionId: t.sessionId, usage: t.usage ?? null })));
       // Claude Code: tokens and time per phase and run, summed over the turns (when the results gave them).
+      // wallMs: the harness's own clock per turn (turns recorded before it existed have none).
       const hasTokens = st.turns.some((t) => t.tokens);
       const hasTime = st.turns.some((t) => typeof t.durationMs === 'number');
-      const measured = (turns) => ({ ...(hasTokens ? { tokens: sumTokens(turns.map((t) => t.tokens)) } : {}), ...(hasTime ? { durationMs: turns.reduce((s, t) => s + (t.durationMs ?? 0), 0) } : {}) });
+      const hasWall = st.turns.some((t) => typeof t.wallMs === 'number');
+      const measured = (turns) => ({ ...(hasTokens ? { tokens: sumTokens(turns.map((t) => t.tokens)) } : {}), ...(hasTime ? { durationMs: turns.reduce((s, t) => s + (t.durationMs ?? 0), 0) } : {}), ...(hasWall ? { wallMs: turns.reduce((s, t) => s + (t.wallMs ?? 0), 0) } : {}) });
       const phaseRows = st.phases.map((p) => (tok
         ? { ...p, costUsd: null, tokens: tok.sum(tok.perTurn.slice(p.firstTurn - 1, p.lastTurn)), simulatorCostUsd: round(p.simulatorCostUsd) }
         : { ...p, costUsd: round(perTurn.slice(p.firstTurn - 1, p.lastTurn).reduce((a, b) => a + b, 0)), simulatorCostUsd: round(p.simulatorCostUsd), ...measured(st.turns.slice(p.firstTurn - 1, p.lastTurn)) }));
