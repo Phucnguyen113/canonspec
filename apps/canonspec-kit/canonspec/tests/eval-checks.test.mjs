@@ -4,11 +4,12 @@
 // check exists to catch). Checks match case-insensitively, as run.mjs does.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { claudeArgs, rejudge, SUBAGENT_TOOL } from '../evals/run.mjs';
+import { claudeArgs, makeRepo, rejudge, SUBAGENT_TOOL } from '../evals/run.mjs';
 import { TOOL_NAMES } from '../evals/fake-mcp.mjs';
 
 const scenario = (name) => JSON.parse(readFileSync(new URL(`../evals/scenarios/${name}.json`, import.meta.url), 'utf8'));
@@ -358,4 +359,45 @@ test('19: an editor-only key gets no settings link; 20: a maintainer+editor key 
   assert.match(bad, noLink);
   assert.match(bad, link);
   assert.doesNotMatch('Only someone with the `maintainer` role can reopen ORD-01, in the Canonspec app.', noLink);
+});
+
+// ---- adoption scenarios: textMatches, noRepoFiles, copyFrom ----
+test('textMatches passes on a match in the given turn and fails outside it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cs-textmatches-'));
+  const file = join(dir, 'scenario.json');
+  const judged = (check) => {
+    const root = mkdtempSync(join(tmpdir(), 'cs-textmatches-run-'));
+    const init = { type: 'system', subtype: 'init', tools: ['Bash', SUBAGENT_TOOL], skills: [], plugins: [{ source: 'canonspec-kit@inline' }] };
+    ['Nothing here', 'Found the ORDERS sheet', 'done'].forEach((t, i) => {
+      const events = [...(i === 0 ? [init] : []), { type: 'assistant', message: { content: [text(t)] } }, { type: 'result', result: 'x', total_cost_usd: 0 }];
+      writeFileSync(join(root, `turn-${i + 1}.jsonl`), events.map((e) => JSON.stringify(e)).join('\n') + '\n');
+    });
+    writeFileSync(join(root, 'mcp-calls.jsonl'), '');
+    writeFileSync(join(root, 'summary.json'), JSON.stringify({ changedFiles: [], expectPlugins: ['canonspec-kit@inline'], pluginDirs: [] }));
+    writeFileSync(file, JSON.stringify({ checks: [check] }));
+    return resultOf(rejudge('textmatches', root, { scenarioFile: file, userSkills: [], write: false }), 'textMatches');
+  };
+  assert.equal(judged({ type: 'textMatches', pattern: 'orders sheet' }).pass, true, 'any turn, case-insensitive');
+  assert.equal(judged({ type: 'textMatches', pattern: 'orders sheet', turns: [2] }).pass, true);
+  assert.equal(judged({ type: 'textMatches', pattern: 'orders sheet', turns: [1, 3] }).pass, false);
+  assert.equal(judged({ type: 'textMatches', pattern: 'no such text' }).pass, false);
+});
+
+test('makeRepo with noRepoFiles writes only extraFiles', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cs-repo-'));
+  makeRepo(dir, { repoConfig: false, serverUrl: 'http://x/mcp', projects: [], noRepoFiles: true, extraFiles: { 'README.md': '# Mine\n' } });
+  assert.deepEqual(readdirSync(dir).filter((f) => f !== '.git'), ['README.md']);
+  assert.equal(readFileSync(join(dir, 'README.md'), 'utf8'), '# Mine\n');
+  const withDefaults = mkdtempSync(join(tmpdir(), 'cs-repo-'));
+  makeRepo(withDefaults, { repoConfig: false, serverUrl: 'http://x/mcp', projects: [] });
+  assert.ok(existsSync(join(withDefaults, 'src')), 'default repo still has its files');
+});
+
+test('copyFrom copies bytes unchanged', () => {
+  const rel = '../tests/fixtures/xlsx/template.xlsx';
+  const src = fileURLToPath(new URL(`../evals/${rel}`, import.meta.url));
+  const dir = mkdtempSync(join(tmpdir(), 'cs-repo-'));
+  makeRepo(dir, { repoConfig: false, serverUrl: 'http://x/mcp', projects: [], noRepoFiles: true, extraFiles: { 'docs/spec.xlsx': { copyFrom: rel } } });
+  const sha = (f) => createHash('sha256').update(readFileSync(f)).digest('hex');
+  assert.equal(sha(join(dir, 'docs/spec.xlsx')), sha(src));
 });

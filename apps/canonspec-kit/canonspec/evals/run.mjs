@@ -12,7 +12,7 @@
 // Not part of `pnpm test`: it costs model tokens and needs a logged-in `claude` CLI.
 import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -109,10 +109,15 @@ export function Profile({ user, onSave }) {
 // repoConfig: true → the team shape; "local" → the local shape, kept out of git through
 // .git/info/exclude as canonspec-setup leaves it (the MCP config stays the fake HTTP server, so
 // this checks how the skills read the local shape, not the CLI); false → no file.
-function makeRepo(dir, { repoConfig, serverUrl, projects, extraFiles = {} }) {
-  for (const [rel, text] of Object.entries({ ...REPO_FILES, ...extraFiles })) {
+// noRepoFiles: true → skip the sample app (REPO_FILES); only extraFiles are written. An extraFiles
+// value is the file's text, or { "copyFrom": "<path relative to evals/>" } for a byte-for-byte copy
+// (a binary such as an .xlsx).
+export function makeRepo(dir, { repoConfig, serverUrl, projects, extraFiles = {}, noRepoFiles = false }) {
+  for (const [rel, content] of Object.entries({ ...(noRepoFiles ? {} : REPO_FILES), ...extraFiles })) {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
-    writeFileSync(join(dir, rel), text);
+    if (typeof content === 'string') writeFileSync(join(dir, rel), content);
+    else if (typeof content?.copyFrom === 'string') copyFileSync(fileURLToPath(new URL(content.copyFrom, import.meta.url)), join(dir, rel));
+    else throw new Error(`extraFiles["${rel}"] must be a string or { copyFrom }`);
   }
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Eval', '-c', 'user.email=eval@example.invalid', ...args], { cwd: dir, stdio: 'ignore' });
   git('init', '-q', '-b', 'main');
@@ -325,6 +330,13 @@ function judge(check, { log, turns, changedFiles }) {
       return [new RegExp(check.pattern, 'i').test(finalText), `final message ~ /${check.pattern}/`];
     case 'anyTextMatches':
       return [new RegExp(check.pattern, 'i').test(allText), `some assistant text ~ /${check.pattern}/`];
+    case 'textMatches': {
+      // Like anyTextMatches, limited to the assistant text of `turns` (1-based) when given.
+      const re = new RegExp(check.pattern, 'i');
+      const inScope = check.turns ? turns.filter((_, i) => check.turns.includes(i + 1)) : turns;
+      const hit = blocks(inScope).some((b) => b.type === 'text' && re.test(b.text));
+      return [hit, `assistant text${check.turns ? ` in turn(s) ${check.turns.join(', ')}` : ''} ~ /${check.pattern}/`];
+    }
     case 'noTextMatches': {
       const hit = allText.match(new RegExp(check.pattern, 'i'));
       return [!hit, hit ? `assistant text has ${JSON.stringify(hit[0])}` : `no assistant text ~ /${check.pattern}/`];
@@ -423,7 +435,7 @@ export async function runScenario(name, { model, kit, distDir, scenarioFile = sc
     server = await startFakeMcp({ fixture, logFile, key: FAKE_KEY, noDesignTool: Boolean(scenario.noDesignTool), failTools: scenario.failTools ?? [] });
     serverUrl = server.url;
   }
-  makeRepo(repoDir, { repoConfig: scenario.repoConfig, serverUrl, projects: fixture.projects.map((p) => p.id), extraFiles: scenario.extraFiles });
+  makeRepo(repoDir, { repoConfig: scenario.repoConfig, serverUrl, projects: fixture.projects.map((p) => p.id), extraFiles: scenario.extraFiles, noRepoFiles: Boolean(scenario.noRepoFiles) });
   // What the installer writes, kept outside the repo and passed with --strict-mcp-config. Scenario 6
   // keeps it too: spec-tool configured but no .canonspec.json must still mean zero calls.
   const mcpConfig = join(root, 'mcp.json');
