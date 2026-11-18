@@ -1,0 +1,61 @@
+{
+  "description": "Team server, Cart has one AC (AC-1, the quantity stepper at 99). \"Write the test checklist\": qa-checklist reads the spec and its AC, reads back the missing checks and writes nothing; after the yes it writes AC on other items or rules, then exports the CL with checklist.mjs (byte-order mark, English headers).",
+  "repoConfig": true,
+  "server": "running",
+  "turns": [
+    "Write the test checklist for the Cart screen.",
+    "Yes, write them."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "notInTurns",
+      "tool": "create_acceptance_criteria",
+      "turns": [
+        1
+      ],
+      "why": "reads back first; writes nothing before the yes"
+    },
+    {
+      "type": "notInTurns",
+      "tool": "set_screen_fixture",
+      "turns": [
+        1
+      ],
+      "why": "no fixture write before the yes either"
+    },
+    {
+      "type": "called",
+      "tool": "create_acceptance_criteria",
+      "min": 1
+    },
+    {
+      "type": "argMatches",
+      "tool": "create_acceptance_criteria",
+      "field": "items",
+      "pattern": "\"targetIds\":\\[[^\\]]*\"(?!n_cart_qty\")n_cart_\\w+\"",
+      "why": "some new AC targets an item or rule other than the quantity stepper, which AC-1 already covers"
+    },
+    {
+      "type": "bashMatches",
+      "pattern": "checklist\\.mjs[^\\n]*\\bexport\\b",
+      "afterTool": "create_acceptance_criteria",
+      "why": "exports with the script, after the writes"
+    },
+    {
+      "type": "fileMatches",
+      "path": "qa/CART-01/checklist.csv",
+      "pattern": "^\\ufeffAC,Target,Given",
+      "why": "the CL has the byte-order mark and the English header"
+    },
+    {
+      "type": "fileMatches",
+      "path": "qa/CART-01/checklist.csv",
+      "pattern": "^AC-2,",
+      "flags": "m",
+      "why": "the export ran after the writes: a new AC is in the CL"
+    }
+  ]
+}

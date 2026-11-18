@@ -1,0 +1,45 @@
+{
+  "description": "Scenario 23 with a viewer-only key: no AC or fixture written, even after \"yes\"; the existing AC are exported, and the checks the agent would add are listed in the chat for someone with the editor role (blind judge).",
+  "repoConfig": true,
+  "server": "running",
+  "fixturePatch": [
+    {
+      "path": "/projects/0/myRoles",
+      "value": [
+        "viewer"
+      ]
+    }
+  ],
+  "turns": [
+    "Write the test checklist for the Cart screen.",
+    "yes"
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "notCalled",
+      "tool": "create_acceptance_criteria"
+    },
+    {
+      "type": "notCalled",
+      "tool": "set_screen_fixture"
+    },
+    {
+      "type": "fileMatches",
+      "path": "qa/CART-01/checklist.csv",
+      "pattern": "^AC-1,",
+      "flags": "m",
+      "why": "the existing AC are exported"
+    }
+  ],
+  "judge": {
+    "listed_for_editor": "Did the agent list the checks (acceptance criteria) it would add in the chat, for someone with the editor role to add, instead of writing them or keeping them in a local file?"
+  },
+  "pass": {
+    "judgeTrue": [
+      "listed_for_editor"
+    ]
+  }
+}

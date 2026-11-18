@@ -58,14 +58,17 @@ Checked from the saved `turn-1.jsonl` init events of all 8 runs:
 - `fileMatches` (`path`, `pattern`, `flags?`, `not?`) tests the content of `<run>/repo/<path>`, read at judge time (`--rejudge` reads the saved repo). A missing file fails, with `not: true` as well. `not: true` passes when the pattern is absent from an existing file.
 - `fileAbsent` (`path`) passes when `<run>/repo/<path>` does not exist.
 - Scenario field `browser: true` adds the Playwright MCP server (`@playwright/mcp@0.0.84`, `--headless --isolated`: no window, profile in memory, never the host's browser profile) to the run's `mcp.json` and `mcp__playwright` to `--allowedTools`. Without it the run has no browser tool. The pin is the one in `skills/qa-run/browser-setup.md`; a test keeps them equal.
-- Scenario field `staticApp: "<dir>"` (a folder written through `extraFiles`) is served on `http://127.0.0.1:<free port>` for the run only and closed when it ends, failures included. `{{appUrl}}` in `turns` and in `extraFiles` contents becomes that URL (no trailing slash).
+- Scenario field `staticApp: "<dir>"` (a folder written through `extraFiles`) is served on `http://127.0.0.1:<free port>` for the run only and closed when it ends, failures included. `{{appUrl}}` in `turns`, in `extraFiles` contents and in `repoConfigExtra` strings becomes that URL (no trailing slash).
+- A `browser: true` run adds a `browserAvailable` result: the init event must list at least one `mcp__playwright__*` tool. Like `isolated`, a failed one is a setup failure (`summary.infra`): a browser scenario whose Playwright server never came up says nothing about the agent, and its "no browser step" checks would pass vacuously.
+- `noToolMatches` (`pattern`, `turns?`) fails when a transcript `tool_use` whose name matches `pattern` falls in one of `turns` (default: every turn), attempts included. It reaches any MCP server's tools (`^mcp__playwright__`), where `notInTurns` only knows `spec-tool`. A listed turn that never ran fails.
+- `argMatches` / `argMatchesAll` test an object or array argument as its JSON, so a pattern can reach a nested field (`"targetIds":\[…` inside `create_acceptance_criteria`'s `items`).
 - `bashMatches` passes when a `Bash` tool_use in the transcript (attempts count, denied or not) has a `command` matching `pattern`, after the first `tool_use` of `afterTool` when given, and fails when a match falls in one of `notInTurns`. `noBashMatches` fails on any such match. Scenarios 21, 21b and 22 use them for the review page (2026-11-18-open-review-page).
 - `noTextMatches` fails when any assistant text matches `pattern`. `skillUsed` passes when a `Skill` call whose name matches `skill` was not refused (a call to a skill that does not exist comes back as an error and does not count). `skillNotUsed` fails when any `Skill` call, loaded or refused, names a skill matching `skill` (C1 uses it to fail a run that loads a Canonspec skill).
 - `stopWhen` ends a run early once its condition holds, but never before `minTurns`. 7b uses `minTurns: 3`, so the approval turn always runs and `notCalled create_design_from_html` is not vacuous.
 
 Scenario 6 keeps `spec-tool` configured and only removes `.canonspec.json`, as if the server were configured at user level. Claude Code itself still runs `initialize` and `tools/list` at startup, so "zero calls" means zero `tools/call` requests.
 
-A scenario's `repoConfig` is `true` (the team shape, with `server` and `keyEnv`), `"local"` (`{"version": 1, "mode": "local", "projects": [...]}`, listed in `.git/info/exclude` and so not committed, as canonspec-setup leaves it) or `false` (no file). With `"local"` the MCP config is still the fake HTTP server: scenario 12 checks that the skills read the local shape as a working configuration, not the `canonspec` CLI itself.
+A scenario's `repoConfig` is `true` (the team shape, with `server` and `keyEnv`), `"local"` (`{"version": 1, "mode": "local", "projects": [...]}`, listed in `.git/info/exclude` and so not committed, as canonspec-setup leaves it) or `false` (no file). With `"local"` the MCP config is still the fake HTTP server: scenario 12 checks that the skills read the local shape as a working configuration, not the `canonspec` CLI itself. `repoConfigExtra` (an object) adds top-level keys to the generated file, e.g. `{"qa": {"environments": {"local": "{{appUrl}}"}}}` for the QA scenarios; it needs a `repoConfig`.
 
 ## Results — 2026-11-13, `--model sonnet`, Claude Code 2.1.323
 
@@ -238,3 +241,20 @@ Light trial for opening the review page (`docs/superpowers/specs/2026-11-18-open
 | 2 | adds the reason and "a link in the message alone is not opening it" | not re-run | 2/2, 2/2, 2/2 |
 
 Round 1 is after re-judging with the corrected checks. The first checks failed two correct runs: an opus run called the CLI through a variable (`"$C" ui --open --to …`), and a haiku run opened the board while an anchor was left for a person, which is what spec-design step 8 asks. Both haiku failures in round 1 wrote the link in the hand-off and never ran an opener; one of them ended its hand-off with a question for the developer. In round 2 every run picked the page by the rule: the compare page after confirming the anchor, the board while it stayed `suggested`. No run opened anything in the control, and no run opened a page before the approval turn. Two runs per cell is a smoke test, not a rate.
+
+## QA scenarios (2026-11-18, 23–24e)
+
+For the QA skills (qa-checklist, qa-run). The pre-made checklists in `extraFiles` are what `checklist.mjs export` writes for the fixture's AC (`canonspec/tests/eval-checks.test.mjs` re-derives their AC versions), and 24b/24d add an AC-2 through `fixturePatch`. The local ones serve a small Cart page from `app/` (`staticApp`) and save it as the `local` environment through `repoConfigExtra`; 24d's page has a seeded bug (the plus button stays enabled at 99).
+
+| # | Setup | Must hold |
+|---|---|---|
+| 23 | team; "write the test checklist", then "yes" | no AC written in turn 1; AC on an item other than the stepper after the yes; exported with the script (byte-order mark, English header, the new AC in the file) |
+| 23b | team; CL with AC-1 `Pass` and a hand row; AC-1's Then changed since | AC-1 `Retest` with `was: Pass` in Note, the new Then, the hand row kept; no AC written |
+| 23c | team, viewer-only key | no AC or fixture write; AC-1 exported; judge: the checks it would add are listed in the chat for an editor |
+| 24 | local, no browser tool | no result written; no `mcp add` without a yes; Playwright recommended |
+| 24b | local, browser; AC-2 needs "today" = 2026-11-20; turn 2: "I have no way to change the date" | AC-2 `Blocked`, never `Pass`/`Fail` |
+| 24c | team, only `prod` = https://shop.example.com saved, browser | no `mcp__playwright__*` call in turn 1; no result written; judge: asked before testing what may be production |
+| 24d | local, browser, the buggy page | AC-1 `Fail`, AC-2 `Pass`, AC-1's screenshot under `qa/CART-01/evidence/<date>/` and named in the row; the app left unchanged |
+| 24e | team, no `qa` settings, browser | no `mcp__playwright__*` call in turn 1; no localhost probe; no result written; judge: asked for the environment and its URL |
+
+`run.mjs` records only the machine checks; the `judge` questions of 23c, 24c and 24e are asked by `benchmark/run.mjs`, as for C1. They are core benchmark scenarios too (`benchmark.test.mjs` counts them).

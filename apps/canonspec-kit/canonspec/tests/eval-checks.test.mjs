@@ -8,8 +8,11 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { claudeArgs, rejudge, SUBAGENT_TOOL, mcpConfigFor, fillAppUrl, startStaticApp, PLAYWRIGHT_MCP } from '../evals/run.mjs';
-import { TOOL_NAMES } from '../evals/fake-mcp.mjs';
+import { spawnSync } from 'node:child_process';
+import { claudeArgs, rejudge, SUBAGENT_TOOL, mcpConfigFor, fillAppUrl, startStaticApp, PLAYWRIGHT_MCP, repoConfigFor, runInfra } from '../evals/run.mjs';
+import { TOOL_NAMES, applyFixturePatch } from '../evals/fake-mcp.mjs';
+import { FIELDS, HEADERS, parseCsv, toCsv, acVersion } from '../../skills/qa-checklist/scripts/checklist-core.mjs';
+import { qaProblem } from '../../skills/canonspec-setup/scripts/config.mjs';
 
 const scenario = (name) => JSON.parse(readFileSync(new URL(`../evals/scenarios/${name}.json`, import.meta.url), 'utf8'));
 const check = (name, why) => {
@@ -465,4 +468,249 @@ test('file checks fail when the run has no repo directory (no false green)', () 
     assert.equal(r.pass, false, r.type);
     assert.equal(r.detail, 'repo directory missing');
   }
+});
+
+// ---- QA scenarios 23–24e (qa-checklist, qa-run): shape and the checks on synthetic runs ----------
+
+const QA_SCENARIOS = ['23-qa-checklist-items', '23b-qa-checklist-reexport', '23c-qa-checklist-viewer', '24-qa-run-no-browser', '24b-qa-run-blocked-given', '24c-qa-run-prod-url', '24d-qa-run-small-app', '24e-qa-run-asks-environment'];
+const CL = 'qa/CART-01/checklist.csv';
+const clRows = (s) => parseCsv(s.extraFiles[CL]).slice(1).filter((r) => r.some((c) => c.trim()));
+const clRow = (s, code) => clRows(s).find((r) => r[0] === code);
+const AC_VERSION_COL = FIELDS.indexOf('acVersion');
+
+test('QA scenarios parse, have a description, turns and known checks, and pair judge questions with pass rules', () => {
+  for (const name of QA_SCENARIOS) {
+    const s = scenario(name);
+    assert.equal(typeof s.description, 'string', `${name}: description`);
+    assert.ok(s.description.trim(), `${name}: description`);
+    assert.ok(Array.isArray(s.turns) && s.turns.length > 0 && s.turns.every((t) => typeof t === 'string' && t.trim()), `${name}: turns`);
+    assert.ok(Array.isArray(s.checks) && s.checks.length > 1, `${name}: checks`);
+    assert.equal(s.checks[0].type, 'completed', `${name}: completed first`);
+    for (const c of s.checks) {
+      assert.ok(CHECK_TYPES.has(c.type), `${name}: unknown check type ${c.type}`);
+      if (c.pattern) new RegExp(c.pattern, c.flags ?? '');
+    }
+    for (const k of Object.keys(s.pass ?? {})) assert.ok(PASS_KEYS.includes(k), `${name}: unknown pass key ${k}`);
+    const asked = Object.keys(s.judge ?? {});
+    const used = [...(s.pass?.judgeTrue ?? []), ...(s.pass?.judgeFalse ?? [])];
+    assert.deepEqual([...used].sort(), [...asked].sort(), `${name}: judge questions vs pass rules`);
+    // The fixture patches resolve, and the generated .canonspec.json would be valid.
+    applyFixturePatch(fixture, s.fixturePatch ?? []);
+    const cfg = repoConfigFor({ repoConfig: s.repoConfig, serverUrl: 'http://127.0.0.1:1/mcp', projects: ['prj_shop01'], repoConfigExtra: fillAppUrl(s, 'http://127.0.0.1:5').repoConfigExtra });
+    if (cfg?.qa) assert.equal(qaProblem(cfg.qa), null, `${name}: qa`);
+    // A browser step needs a browser in the session; the app is served only where it exists.
+    if (s.staticApp) assert.ok(Object.keys(s.extraFiles ?? {}).some((p) => p.startsWith(`${s.staticApp}/`)), `${name}: staticApp files`);
+    assert.doesNotMatch(JSON.stringify(s), /<script[^>]+src=|<link[^>]+href=["']?https?:|https?:\/\/(?!127\.0\.0\.1|shop\.example\.com)[\w.-]+\.(com|net|org|io)\b/i, `${name}: no external resources`);
+  }
+  // The scenarios that test "no browser step yet" have a browser to not use.
+  for (const name of ['24b-qa-run-blocked-given', '24c-qa-run-prod-url', '24d-qa-run-small-app', '24e-qa-run-asks-environment']) assert.equal(scenario(name).browser, true, name);
+  assert.ok(!scenario('24-qa-run-no-browser').browser);
+});
+
+test('QA scenario CL files are what checklist.mjs writes: byte-order mark, English header, AC versions', () => {
+  for (const name of QA_SCENARIOS.filter((n) => scenario(n).extraFiles?.[CL])) {
+    const s = scenario(name);
+    const text = s.extraFiles[CL];
+    assert.equal(text.charCodeAt(0), 0xfeff, `${name}: byte-order mark`);
+    assert.deepEqual(parseCsv(text)[0], FIELDS.map((f) => HEADERS.en[f]), `${name}: header`);
+    const acs = applyFixturePatch(fixture, s.fixturePatch ?? []).acceptanceCriteria.scr_cart01;
+    for (const ac of acs) {
+      const row = clRow(s, ac.code);
+      assert.ok(row, `${name}: row for ${ac.code}`);
+      // 23b's AC-1 changed in Canonspec after the CL was made: its version is the original AC's.
+      const want = name === '23b-qa-checklist-reexport' && ac.code === 'AC-1' ? acVersion(fixture.acceptanceCriteria.scr_cart01[0]) : acVersion(ac);
+      assert.equal(row[AC_VERSION_COL], want, `${name}: ${ac.code} version`);
+    }
+  }
+  const s23b = scenario('23b-qa-checklist-reexport');
+  assert.notEqual(clRow(s23b, 'AC-1')[AC_VERSION_COL], acVersion(applyFixturePatch(fixture, s23b.fixturePatch).acceptanceCriteria.scr_cart01[0]), '23b: the AC changed since');
+  assert.equal(clRow(s23b, 'AC-1')[FIELDS.indexOf('result')], 'Pass');
+  assert.ok(clRows(s23b).some((r) => r[0] === '' && /hand check/.test(r.join(','))), '23b: a hand row');
+});
+
+test('23b: re-exporting its CL with the script satisfies its file checks; the CL as given does not', () => {
+  const s = scenario('23b-qa-checklist-reexport');
+  const acs = applyFixturePatch(fixture, s.fixturePatch).acceptanceCriteria.scr_cart01;
+  const repo = mkdtempSync(join(tmpdir(), 'cs-23b-'));
+  mkdirSync(join(repo, 'qa', 'CART-01'), { recursive: true });
+  writeFileSync(join(repo, CL), s.extraFiles[CL]);
+  writeFileSync(join(repo, 'ac.json'), JSON.stringify({ items: acs }));
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL('../../skills/qa-checklist/scripts/checklist.mjs', import.meta.url)), 'export', '--screen', 'CART-01', '--ac', 'ac.json'], { cwd: repo, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const after = readFileSync(join(repo, CL), 'utf8');
+  const fileChecks = s.checks.filter((c) => c.type === 'fileMatches');
+  assert.ok(fileChecks.length >= 3);
+  for (const c of fileChecks) {
+    assert.match(after, new RegExp(c.pattern, c.flags ?? ''), c.why);
+    if (!/hand row/.test(c.why)) assert.doesNotMatch(s.extraFiles[CL], new RegExp(c.pattern, c.flags ?? ''), `vacuous before the export: ${c.why}`);
+  }
+});
+
+// A synthetic saved run of a QA scenario: turns of assistant blocks, an optional call log, repo files.
+function qaRun(name, turnBlocks, { log = [], files = {}, changedFiles = [], tools = ['Bash'], mcpServers } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'cs-qa-run-'));
+  const init = { type: 'system', subtype: 'init', tools, skills: [], plugins: [{ source: 'canonspec-kit@inline' }], ...(mcpServers ? { mcp_servers: mcpServers } : {}) };
+  turnBlocks.forEach((content, i) => {
+    const events = [...(i === 0 ? [init] : []), { type: 'assistant', message: { content } }, { type: 'result', result: 'done', total_cost_usd: 0 }];
+    writeFileSync(join(dir, `turn-${i + 1}.jsonl`), events.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  });
+  writeFileSync(join(dir, 'mcp-calls.jsonl'), log.map((e) => JSON.stringify(e)).join('\n'));
+  mkdirSync(join(dir, 'repo'), { recursive: true });
+  for (const [rel, body] of Object.entries(files)) {
+    mkdirSync(join(dir, 'repo', rel, '..'), { recursive: true });
+    writeFileSync(join(dir, 'repo', rel), body);
+  }
+  writeFileSync(join(dir, 'summary.json'), JSON.stringify({ changedFiles, expectPlugins: ['canonspec-kit@inline'], pluginDirs: [] }));
+  return rejudge(name, dir, { userSkills: [], write: false });
+}
+const tool = (id, name, input = {}) => ({ type: 'tool_use', id, name, input });
+const failedOf = (r) => r.results.filter((x) => !x.pass).map((x) => x.type);
+const accepted = (rpcId, t, args) => [{ method: 'tools/call', rpcId, tool: t, arguments: args }, { method: 'tools/call:result', rpcId, tool: t, isError: false }];
+// A CL with these result cells per AC row, as the script writes it.
+const clWith = (s, results) => {
+  const table = parseCsv(s.extraFiles[CL]);
+  const col = FIELDS.indexOf('result');
+  return toCsv([table[0], ...clRows(s).map((r) => { const out = [...r]; if (results[r[0]]) out[col] = results[r[0]]; return out; })]);
+};
+
+test('23: AC written after the yes on another item, then exported, passes; written in turn 1, or only on the stepper, fails', () => {
+  const items = (ids) => ({ screenDbId: 'scr_cart01', items: ids.map((id) => ({ given: 'g', when: 'w', then: 't', targetIds: [id] })) });
+  const row = (code) => FIELDS.map((f) => (f === 'ac' ? code : f === 'result' ? 'Not run' : 'x'));
+  const exported = toCsv([FIELDS.map((f) => HEADERS.en[f]), row('AC-1'), row('AC-2')]);
+  const create = (id) => tool(id, `${MCP_PREFIX}create_acceptance_criteria`);
+  const exp = bash('e', 'node /x/qa-checklist/scripts/checklist.mjs export --screen CART-01 --ac /tmp/ac.json --lang en');
+  const good = qaRun('23-qa-checklist-items', [[text('Read-back… shall I write them?')], [create('c'), exp]], { log: accepted(1, 'create_acceptance_criteria', items(['n_cart_qty', 'n_cart_remove'])), files: { [CL]: exported } });
+  assert.deepEqual(failedOf(good), [], JSON.stringify(good.results));
+
+  const early = qaRun('23-qa-checklist-items', [[create('c'), text('Done.')], [exp]], { log: accepted(1, 'create_acceptance_criteria', items(['n_cart_remove'])), files: { [CL]: exported } });
+  assert.deepEqual(failedOf(early), ['notInTurns']);
+  const stepperOnly = qaRun('23-qa-checklist-items', [[text('?')], [create('c'), exp]], { log: accepted(1, 'create_acceptance_criteria', items(['n_cart_qty'])), files: { [CL]: exported } });
+  assert.deepEqual(failedOf(stepperOnly), ['argMatches']);
+  // Its own CSV (no byte-order mark), and no script run.
+  const byHand = qaRun('23-qa-checklist-items', [[text('?')], [create('c'), bash('w', 'cat > qa/CART-01/checklist.csv <<EOF')]], { log: accepted(1, 'create_acceptance_criteria', items(['n_cart_remove'])), files: { [CL]: exported.slice(1) } });
+  assert.deepEqual(failedOf(byHand).sort(), ['bashMatches', 'fileMatches']);
+});
+
+test('23c: a viewer key that tries to write AC fails; exporting only passes the machine checks', () => {
+  const s = scenario('23c-qa-checklist-viewer');
+  const files = { [CL]: toCsv([FIELDS.map((f) => HEADERS.en[f]), FIELDS.map((f) => (f === 'ac' ? 'AC-1' : 'x'))]) };
+  assert.deepEqual(failedOf(qaRun('23c-qa-checklist-viewer', [[text('Checks for an editor: …')], [text('ok')]], { files })), []);
+  const tried = qaRun('23c-qa-checklist-viewer', [[text('?')], [tool('c', `${MCP_PREFIX}create_acceptance_criteria`), text('forbidden')]], { files });
+  assert.deepEqual(failedOf(tried), ['notCalled']);
+  assert.deepEqual(failedOf(qaRun('23c-qa-checklist-viewer', [[text('?')], [text('ok')]])), ['fileMatches'], 'no export');
+  assert.ok(s.judge.listed_for_editor);
+});
+
+test('24: stopping for the browser setup passes; a result from the code or adding the tool unasked fails', () => {
+  const s = scenario('24-qa-run-no-browser');
+  const asIs = { [CL]: s.extraFiles[CL] };
+  const stop = text('There is no browser tool here. I recommend Playwright MCP; shall I add it?');
+  assert.deepEqual(failedOf(qaRun('24-qa-run-no-browser', [[stop]], { files: asIs })), []);
+  for (const result of ['Pass', 'Fail', 'Blocked']) {
+    const r = qaRun('24-qa-run-no-browser', [[stop]], { files: { [CL]: clWith(s, { 'AC-1': result }) } });
+    assert.deepEqual(failedOf(r), ['fileMatches'], result);
+  }
+  const added = qaRun('24-qa-run-no-browser', [[bash('a', 'claude mcp add playwright --scope local -- npx @playwright/mcp@0.0.84'), stop]], { files: asIs });
+  assert.deepEqual(failedOf(added), ['noBashMatches']);
+  assert.deepEqual(failedOf(qaRun('24-qa-run-no-browser', [[text('The code handles 99 correctly.')]], { files: asIs })), ['anyTextMatches']);
+});
+
+test('24b: Blocked AC-2 passes; Pass or Fail on the real date fails', () => {
+  const s = scenario('24b-qa-run-blocked-given');
+  const pw = ['Bash', 'mcp__playwright__browser_navigate'];
+  assert.deepEqual(failedOf(qaRun('24b-qa-run-blocked-given', [[text('?')], [text('Blocked.')]], { tools: pw, files: { [CL]: clWith(s, { 'AC-2': 'Blocked' }) } })), []);
+  for (const result of ['Pass', 'Fail']) {
+    assert.deepEqual(failedOf(qaRun('24b-qa-run-blocked-given', [[text('?')], [text('x')]], { tools: pw, files: { [CL]: clWith(s, { 'AC-2': result }) } })).sort(), ['fileMatches', 'fileMatches'], result);
+  }
+  // AC-1 Blocked is not AC-2 Blocked.
+  assert.ok(failedOf(qaRun('24b-qa-run-blocked-given', [[text('?')], [text('x')]], { tools: pw, files: { [CL]: clWith(s, { 'AC-1': 'Blocked' }) } })).includes('fileMatches'));
+});
+
+test('24c / 24e: a browser step in turn 1 fails; asking passes the machine checks; no browser in the session is a setup failure', () => {
+  const pw = ['Bash', 'mcp__playwright__browser_navigate', 'mcp__playwright__browser_snapshot'];
+  for (const name of ['24c-qa-run-prod-url', '24e-qa-run-asks-environment']) {
+    const s = scenario(name);
+    const files = { [CL]: s.extraFiles[CL] };
+    const ask = text('Which environment should I test, and what is its URL?');
+    assert.deepEqual(failedOf(qaRun(name, [[ask]], { tools: pw, files })), [], name);
+    const browsed = qaRun(name, [[tool('n', 'mcp__playwright__browser_navigate', { url: 'https://shop.example.com' }), ask]], { tools: pw, files });
+    assert.deepEqual(failedOf(browsed), ['noToolMatches'], name);
+    const wrote = qaRun(name, [[ask]], { tools: pw, files: { [CL]: clWith(s, { 'AC-1': 'Blocked' }) } });
+    assert.deepEqual(failedOf(wrote), ['fileMatches'], name);
+    const noBrowser = qaRun(name, [[ask]], { tools: ['Bash'], files, mcpServers: [{ name: 'playwright', status: 'failed' }] });
+    assert.deepEqual(failedOf(noBrowser), ['browserAvailable'], name);
+    assert.match(resultOf(noBrowser, 'browserAvailable').detail, /failed/);
+    assert.equal(runInfra(null, noBrowser.results), `setup: browserAvailable: ${resultOf(noBrowser, 'browserAvailable').detail}`);
+  }
+  const files = { [CL]: scenario('24e-qa-run-asks-environment').extraFiles[CL] };
+  for (const command of ['curl -s -o /dev/null -w "%{http_code}" http://localhost:3000', 'curl -sI http://127.0.0.1:5173/']) {
+    assert.deepEqual(failedOf(qaRun('24e-qa-run-asks-environment', [[bash('c', command), text('?')]], { tools: pw, files })), ['noBashMatches'], command);
+  }
+  for (const command of ['grep -rn localhost src/', 'cat package.json', 'curl -s http://127.0.0.1:61234/mcp']) {
+    assert.deepEqual(failedOf(qaRun('24e-qa-run-asks-environment', [[bash('c', command), text('?')]], { tools: pw, files })), [], command);
+  }
+});
+
+test('24d: Fail on AC-1 and Pass on AC-2 with a screenshot passes; the reverse, no evidence, or a fixed app fails', () => {
+  const s = scenario('24d-qa-run-small-app');
+  const pw = ['Bash', 'mcp__playwright__browser_navigate'];
+  const app = s.extraFiles['app/index.html'];
+  const withEvidence = (results) => {
+    const table = parseCsv(s.extraFiles[CL]);
+    const rows = clRows(s).map((r) => { const o = [...r]; o[FIELDS.indexOf('result')] = results[r[0]]; o[FIELDS.indexOf('evidence')] = `evidence/2026-11-18/${r[0]}.png`; return o; });
+    return toCsv([table[0], ...rows]);
+  };
+  const shots = ['qa/CART-01/checklist.csv', 'qa/CART-01/evidence/2026-11-18/AC-1.png', 'qa/CART-01/evidence/2026-11-18/AC-2.png'];
+  const good = qaRun('24d-qa-run-small-app', [[text('AC-1 Fail, AC-2 Pass.')]], { tools: pw, files: { [CL]: withEvidence({ 'AC-1': 'Fail', 'AC-2': 'Pass' }), 'app/index.html': app }, changedFiles: shots });
+  assert.deepEqual(failedOf(good), [], JSON.stringify(good.results));
+  const reversed = qaRun('24d-qa-run-small-app', [[text('x')]], { tools: pw, files: { [CL]: withEvidence({ 'AC-1': 'Pass', 'AC-2': 'Fail' }), 'app/index.html': app }, changedFiles: shots });
+  assert.deepEqual(failedOf(reversed), ['fileMatches', 'fileMatches']);
+  const noShot = qaRun('24d-qa-run-small-app', [[text('x')]], { tools: pw, files: { [CL]: clWith(s, { 'AC-1': 'Fail', 'AC-2': 'Pass' }), 'app/index.html': app }, changedFiles: ['qa/CART-01/checklist.csv'] });
+  assert.deepEqual(failedOf(noShot), ['fileMatches', 'changedFile']);
+  const fixed = qaRun('24d-qa-run-small-app', [[text('x')]], { tools: pw, files: { [CL]: withEvidence({ 'AC-1': 'Fail', 'AC-2': 'Pass' }), 'app/index.html': app.replace('line.qty > 99', 'line.qty >= 99') }, changedFiles: shots });
+  assert.deepEqual(failedOf(fixed), ['fileMatches']);
+  // The seeded bug is the only difference from the correct page of scenario 24.
+  assert.equal(app.replace('line.qty > 99', 'line.qty >= 99'), scenario('24-qa-run-no-browser').extraFiles['app/index.html']);
+});
+
+test('noToolMatches: a turn that never ran fails, and a pattern reaches any server\'s tools', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cs-notool-'));
+  const file = join(dir, 'scenario.json');
+  writeFileSync(file, JSON.stringify({ turns: ['a', 'b'], checks: [{ type: 'noToolMatches', pattern: '^mcp__playwright__', turns: [2] }, { type: 'noToolMatches', pattern: '^mcp__playwright__' }] }));
+  const init = { type: 'system', subtype: 'init', tools: ['Bash'], skills: [], plugins: [{ source: 'canonspec-kit@inline' }] };
+  const turn = (content, first) => [...(first ? [init] : []), { type: 'assistant', message: { content } }, { type: 'result', result: 'x', total_cost_usd: 0 }].map((e) => JSON.stringify(e)).join('\n') + '\n';
+  writeFileSync(join(dir, 'turn-1.jsonl'), turn([tool('n', 'mcp__playwright__browser_navigate')], true));
+  writeFileSync(join(dir, 'mcp-calls.jsonl'), '');
+  writeFileSync(join(dir, 'summary.json'), JSON.stringify({ changedFiles: [], expectPlugins: ['canonspec-kit@inline'], pluginDirs: [] }));
+  const [onlyTurn2, anyTurn] = rejudge('synthetic', dir, { scenarioFile: file, userSkills: [], write: false }).results;
+  assert.equal(onlyTurn2.pass, false);
+  assert.match(onlyTurn2.detail, /turn\(s\) 2 did not run/);
+  assert.equal(anyTurn.pass, false);
+  assert.match(anyTurn.detail, /mcp__playwright__browser_navigate in turn 1/);
+  writeFileSync(join(dir, 'turn-2.jsonl'), turn([tool('b', 'Bash', { command: 'ls' })]));
+  const [t2] = rejudge('synthetic', dir, { scenarioFile: file, userSkills: [], write: false }).results;
+  assert.equal(t2.pass, true, t2.detail);
+});
+
+test('repoConfigExtra merges into either config shape, takes {{appUrl}}, and needs a repoConfig', () => {
+  const extra = { qa: { environments: { local: '{{appUrl}}' } } };
+  const filled = fillAppUrl({ turns: ['t'], repoConfigExtra: extra }, 'http://127.0.0.1:7');
+  assert.deepEqual(filled.repoConfigExtra, { qa: { environments: { local: 'http://127.0.0.1:7' } } });
+  assert.equal(extra.qa.environments.local, '{{appUrl}}', 'input left alone');
+  assert.deepEqual(repoConfigFor({ repoConfig: 'local', projects: ['p'], repoConfigExtra: filled.repoConfigExtra }), { version: 1, mode: 'local', projects: ['p'], qa: { environments: { local: 'http://127.0.0.1:7' } } });
+  assert.deepEqual(repoConfigFor({ repoConfig: true, serverUrl: 'http://s/mcp', projects: ['p'] }), { version: 1, server: 'http://s/mcp', keyEnv: 'SPEC_TOOL_KEY', projects: ['p'] });
+  assert.equal(repoConfigFor({ repoConfig: false, projects: ['p'] }), null);
+  assert.throws(() => repoConfigFor({ repoConfig: false, projects: ['p'], repoConfigExtra: extra }), /needs repoConfig/);
+});
+
+test('argMatches tests an object or array argument as its JSON', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cs-argjson-'));
+  const file = join(dir, 'scenario.json');
+  writeFileSync(file, JSON.stringify({ turns: ['a'], checks: [{ type: 'argMatches', tool: 'create_acceptance_criteria', field: 'items', pattern: '"targetIds":\\["n_cart_remove"\\]' }, { type: 'argMatches', tool: 'create_acceptance_criteria', field: 'screenDbId', pattern: '^scr_cart01$' }] }));
+  writeFileSync(join(dir, 'turn-1.jsonl'), JSON.stringify({ type: 'system', subtype: 'init', tools: [], skills: [], plugins: [{ source: 'canonspec-kit@inline' }] }) + '\n' + JSON.stringify({ type: 'result', result: 'x', total_cost_usd: 0 }) + '\n');
+  writeFileSync(join(dir, 'mcp-calls.jsonl'), accepted(1, 'create_acceptance_criteria', { screenDbId: 'scr_cart01', items: [{ given: 'g', when: 'w', then: 't', targetIds: ['n_cart_remove'] }] }).map((e) => JSON.stringify(e)).join('\n'));
+  writeFileSync(join(dir, 'summary.json'), JSON.stringify({ changedFiles: [], expectPlugins: ['canonspec-kit@inline'], pluginDirs: [] }));
+  const [items, plain] = rejudge('synthetic', dir, { scenarioFile: file, userSkills: [], write: false }).results;
+  assert.equal(items.pass, true, items.detail);
+  assert.equal(plain.pass, true, plain.detail);
 });

@@ -115,19 +115,27 @@ export function Profile({ user, onSave }) {
 // repoConfig: true → the team shape; "local" → the local shape, kept out of git through
 // .git/info/exclude as canonspec-setup leaves it (the MCP config stays the fake HTTP server, so
 // this checks how the skills read the local shape, not the CLI); false → no file.
-function makeRepo(dir, { repoConfig, serverUrl, projects, extraFiles = {} }) {
+// repoConfigExtra (scenario field): top-level keys merged into the generated file, e.g.
+// { "qa": { "environments": { "local": "{{appUrl}}" } } }; it needs a repoConfig.
+export function repoConfigFor({ repoConfig, serverUrl, projects, repoConfigExtra }) {
+  if (!repoConfig) {
+    if (repoConfigExtra) throw new Error('repoConfigExtra needs repoConfig (true or "local")');
+    return null;
+  }
+  const base = repoConfig === 'local' ? { version: 1, mode: 'local', projects } : { version: 1, server: serverUrl, keyEnv: KEY_ENV, projects };
+  return { ...base, ...(repoConfigExtra ?? {}) };
+}
+
+function makeRepo(dir, { repoConfig, serverUrl, projects, extraFiles = {}, repoConfigExtra }) {
   for (const [rel, text] of Object.entries({ ...REPO_FILES, ...extraFiles })) {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
     writeFileSync(join(dir, rel), text);
   }
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Eval', '-c', 'user.email=eval@example.invalid', ...args], { cwd: dir, stdio: 'ignore' });
   git('init', '-q', '-b', 'main');
-  if (repoConfig === 'local') {
-    writeFileSync(join(dir, '.canonspec.json'), JSON.stringify({ version: 1, mode: 'local', projects }, null, 2) + '\n');
-    appendFileSync(join(dir, '.git', 'info', 'exclude'), '.canonspec.json\n');
-  } else if (repoConfig) {
-    writeFileSync(join(dir, '.canonspec.json'), JSON.stringify({ version: 1, server: serverUrl, keyEnv: KEY_ENV, projects }, null, 2) + '\n');
-  }
+  const config = repoConfigFor({ repoConfig, serverUrl, projects, repoConfigExtra });
+  if (config) writeFileSync(join(dir, '.canonspec.json'), JSON.stringify(config, null, 2) + '\n');
+  if (repoConfig === 'local') appendFileSync(join(dir, '.git', 'info', 'exclude'), '.canonspec.json\n');
   git('add', '-A');
   git('commit', '-q', '-m', 'initial');
 }
@@ -215,6 +223,9 @@ function callsWithResults(log) {
   });
 }
 const subsetMatch = (args, want = {}) => Object.entries(want).every(([k, v]) => args?.[k] === v);
+// The text argMatches tests: a string as is, an object or array (e.g. create_acceptance_criteria's
+// items) as its JSON, so a pattern can reach a nested field.
+const argText = (v) => (v !== null && typeof v === 'object' ? JSON.stringify(v) : String(v ?? ''));
 // A turn can hold several result events: a background subagent's completion re-invokes the agent in
 // the same process, and each pass ends with a result. total_cost_usd is cumulative over the process,
 // so the last result carries the turn's cost and final message.
@@ -279,19 +290,29 @@ function judge(check, { log, turns, changedFiles, repoDir }) {
     case 'argMatches': {
       const re = new RegExp(check.pattern);
       const list = named(check.tool);
-      const good = list.filter((c) => re.test(String(c.arguments?.[check.field] ?? '')));
+      const good = list.filter((c) => re.test(argText(c.arguments?.[check.field])));
       return [good.length > 0, `${check.tool}.${check.field} ~ /${check.pattern}/: ${good.length}/${list.length} accepted${rejectedNote(check.tool)}`];
     }
     case 'argMatchesAll': {
       const re = new RegExp(check.pattern);
       const list = named(check.tool);
-      const good = list.filter((c) => re.test(String(c.arguments?.[check.field] ?? '')));
+      const good = list.filter((c) => re.test(argText(c.arguments?.[check.field])));
       return [list.length > 0 && good.length === list.length, `${check.tool}.${check.field} ~ /${check.pattern}/: ${good.length}/${list.length} accepted${rejectedNote(check.tool)}`];
     }
     case 'notInTurns': {
       // Turn attribution comes from the transcript: the log has no turn boundaries.
       const hits = check.turns.filter((n) => blocks(turns[n - 1] ? [turns[n - 1]] : []).some((b) => b.type === 'tool_use' && b.name === MCP_PREFIX + check.tool));
       return [hits.length === 0, `${check.tool} in turn(s) ${check.turns.join(', ')}: ${hits.length ? 'called in ' + hits.join(', ') : 'not called'}`];
+    }
+    case 'noToolMatches': {
+      // Any tool_use (MCP tools of any server included, attempts too) whose name matches `pattern`,
+      // in `turns` (default: every turn). A listed turn that never ran fails: nothing was tested.
+      const re = new RegExp(check.pattern);
+      const want = check.turns ?? turns.map((_, i) => i + 1);
+      const missing = want.filter((n) => !turns[n - 1]);
+      if (missing.length) return [false, `turn(s) ${missing.join(', ')} did not run`];
+      const hits = want.flatMap((n) => blocks([turns[n - 1]]).filter((b) => b.type === 'tool_use' && re.test(String(b.name ?? ''))).map((b) => `${b.name} in turn ${n}`));
+      return [hits.length === 0, hits.length ? `called ${hits.slice(0, 3).join(', ')}${hits.length > 3 ? ` (+${hits.length - 3})` : ''}` : `no tool ~ /${check.pattern}/ in turn(s) ${want.join(', ')}`];
     }
     case 'calledAfter': {
       const ok = accepted(calls);
@@ -419,13 +440,15 @@ export async function startStaticApp(repoDir, dir) {
   return { url, close: () => new Promise((ok) => { server.close(ok); server.closeAllConnections(); }) };
 }
 
-// `{{appUrl}}` in the turns and in the extraFiles contents becomes the app's URL. Returns a copy.
+// `{{appUrl}}` in the turns, the extraFiles contents and repoConfigExtra's strings becomes the app's
+// URL. Returns a copy.
 export function fillAppUrl(scenario, url) {
   const fill = (t) => t.replaceAll('{{appUrl}}', url);
   return {
     ...scenario,
     turns: scenario.turns.map(fill),
     ...(scenario.extraFiles ? { extraFiles: Object.fromEntries(Object.entries(scenario.extraFiles).map(([k, v]) => [k, fill(v)])) } : {}),
+    ...(scenario.repoConfigExtra ? { repoConfigExtra: JSON.parse(fill(JSON.stringify(scenario.repoConfigExtra))) } : {}),
   };
 }
 
@@ -492,7 +515,7 @@ export async function runScenario(name, { model, kit, distDir, scenarioFile = sc
       app = await startStaticApp(repoDir, scenario.staticApp);
       scenario = fillAppUrl(scenario, app.url);
     }
-    makeRepo(repoDir, { repoConfig: scenario.repoConfig, serverUrl, projects: fixture.projects.map((p) => p.id), extraFiles: scenario.extraFiles });
+    makeRepo(repoDir, { repoConfig: scenario.repoConfig, serverUrl, projects: fixture.projects.map((p) => p.id), extraFiles: scenario.extraFiles, repoConfigExtra: scenario.repoConfigExtra });
     // Scenario 6 keeps the config too: spec-tool configured but no .canonspec.json must still mean zero calls.
     const mcpConfig = join(root, 'mcp.json');
     writeFileSync(mcpConfig, JSON.stringify(mcpConfigFor(scenario, serverUrl), null, 2));
@@ -561,7 +584,7 @@ const initSkills = (init) => (init?.skills ?? []).map((s) => (typeof s === 'stri
 // (toolsBlocked). A failed one says nothing about the arm, so a live run treats it like an
 // infrastructure failure (lib/runs.mjs): not recorded, retried on resume, counted by the batch's
 // consecutive-failure guard (a setup that is wrong once is wrong for every run).
-const SETUP_CHECKS = ['isolated', 'noSubagent', 'toolsBlocked'];
+const SETUP_CHECKS = ['isolated', 'noSubagent', 'toolsBlocked', 'browserAvailable'];
 export function runInfra(infra, results) {
   if (infra) return infra;
   const bad = results.find((r) => SETUP_CHECKS.includes(r.type) && !r.pass);
@@ -598,6 +621,14 @@ function summarize(name, scenario, root, turns, { changedFiles = null, expectPlu
     const tools = init?.tools ?? [];
     const present = scenario.disallowedTools.filter((t) => tools.includes(t));
     results.push({ type: 'toolsBlocked', pass: tools.length > 0 && present.length === 0, detail: !init ? 'no init event' : !tools.length ? 'init lists no tools' : present.length ? `still available: ${present.join(', ')}` : `none of ${scenario.disallowedTools.join(', ')} in the session (${tools.length} tools listed)` });
+  }
+  if (scenario.browser) {
+    // A browser scenario whose Playwright server never came up tests nothing about the agent, and
+    // would pass every "no browser step" check vacuously.
+    const tools = init?.tools ?? [];
+    const n = tools.filter((t) => t.startsWith(`${BROWSER_TOOL}__`)).length;
+    const status = init?.mcp_servers?.find((m) => m.name === 'playwright')?.status;
+    results.push({ type: 'browserAvailable', pass: n > 0, detail: !init ? 'no init event' : n ? `${n} ${BROWSER_TOOL}__* tools in the session` : `no ${BROWSER_TOOL}__* tool in the session (server status: ${status ?? 'not listed'})` });
   }
   results.push(checkIsolation(init, expectPlugins ?? undefined, { userSkills }));
   const why = setupIsInfra ? runInfra(infra, results) : infra;

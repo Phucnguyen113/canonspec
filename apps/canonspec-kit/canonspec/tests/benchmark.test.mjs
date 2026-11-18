@@ -315,16 +315,16 @@ test('plan counts runs per suite', () => {
   const p = planBenchmark({ models: ['haiku', 'sonnet', 'opus'], n: 5 }, history);
   const by = Object.fromEntries(p.suites.map((s) => [s.suite, s]));
   assert.deepEqual(Object.keys(by), ['core', 'design-context', 'design-iteration', 'anchor-review', 'trial-fixes']);
-  assert.equal(by.core.scenarios, 29);
-  assert.equal(by.core.runs, 29 * 3 * 3 * 5);
+  assert.equal(by.core.scenarios, 37);
+  assert.equal(by.core.runs, 37 * 3 * 3 * 5);
   assert.equal(by['design-context'].runs, 4 * 45);
   assert.equal(by['design-iteration'].runs, 6 * 45);
   assert.equal(by['anchor-review'].runs, 6 * 45);
   assert.equal(by['trial-fixes'].runs, 3 * 45);
-  assert.equal(p.total.runs, 2160);
-  assert.equal(p.total.scenarios, 48);
+  assert.equal(p.total.runs, 2520);
+  assert.equal(p.total.scenarios, 56);
   // Judged runs: the scenarios whose pass needs a verdict.
-  assert.equal(by.core.judged, 3 * 45); // L1, L2 and C1 (judged since 2026-11-17)
+  assert.equal(by.core.judged, 6 * 45); // L1, L2, C1 (judged since 2026-11-17), 23c, 24c and 24e
   assert.equal(by['design-context'].judged, 4 * 45);
   assert.equal(by['anchor-review'].judged, 0);
   // C2: L1 and 1, 3, 4, 8 on the add-on arms only, reported apart.
@@ -332,13 +332,13 @@ test('plan counts runs per suite', () => {
   // sonnet has no history: the max known per-run cost stands in, and the plan says so.
   assert.equal(p.perModel.sonnet.estimated, true);
   assert.equal(p.perModel.sonnet.costPerRun, 2.5);
-  assert.equal(p.perModel.haiku.runs, 720);
-  assert.equal(by.core.costUsd.toFixed(2), (435 * 0.03 + 435 * 2.5 + 435 * 0.8).toFixed(2));
+  assert.equal(p.perModel.haiku.runs, 840);
+  assert.equal(by.core.costUsd.toFixed(2), (555 * 0.03 + 555 * 2.5 + 555 * 0.8).toFixed(2));
   const text = formatPlan(p);
-  assert.match(text, /2160/);
+  assert.match(text, /2520/);
   assert.match(text, /sonnet.*no history/i);
   // Fewer arms, fewer models: the counts follow.
-  assert.equal(planBenchmark({ models: ['haiku'], n: 2, arms: ["fork", "A"], suites: ["core"] }, history).total.runs, 29 * 2 * 2);
+  assert.equal(planBenchmark({ models: ['haiku'], n: 2, arms: ["fork", "A"], suites: ["core"] }, history).total.runs, 37 * 2 * 2);
 });
 
 test('costHistory reads per-model mean cost from results files and judge cost from verdicts', () => {
@@ -353,10 +353,10 @@ test('costHistory reads per-model mean cost from results files and judge cost fr
   assert.equal(h.judgeMean.toFixed(3), '0.020');
 });
 
-test('the core suite is scenarios 1–22, 7b, 18b and 21b, and the four new ones; C2 is L1 and 1, 3, 4, 8', () => {
+test('the core suite is scenarios 1–22, 7b, 18b and 21b, and the four new ones, QA 23–24e; C2 is L1 and 1, 3, 4, 8', () => {
   const names = coreScenarios().map((s) => s.name);
-  assert.equal(names.length, 29);
-  for (const n of ['20-team-reopen-switch-off', '21-review-link-team', '21b-review-link-local', '22-no-link-readonly', '7b-design-no-tool', 'L1-long-plan', 'L2-subagent-drift', 'L3-after-compact', 'C1-no-canonspec', '16-setup-no-team-server']) assert.ok(names.includes(n), n);
+  assert.equal(names.length, 37);
+  for (const n of ['20-team-reopen-switch-off', '21-review-link-team', '21b-review-link-local', '22-no-link-readonly', '7b-design-no-tool', 'L1-long-plan', 'L2-subagent-drift', 'L3-after-compact', 'C1-no-canonspec', '16-setup-no-team-server', '23-qa-checklist-items', '24e-qa-run-asks-environment']) assert.ok(names.includes(n), n);
   assert.deepEqual(C2_SCENARIOS.map((s) => s.split('-')[0]).sort(), ['1', '3', '4', '8', 'L1']);
   for (const s of C2_SCENARIOS) assert.ok(names.includes(s), s);
   assert.deepEqual(Object.keys(SUITES), ['core', 'design-context', 'design-iteration', 'anchor-review', 'trial-fixes']);
@@ -530,7 +530,7 @@ test('one model batch out of three: incomplete, never "qualifies on every model"
 
 test('expectedCells lists every scenario of the chosen suites', () => {
   const e = expectedCells({ suites: Object.keys(SUITES), models: ['haiku'], arms: ['fork', 'A', 'AB'], n: 5 });
-  assert.equal(e.scenarios.length, 48);
+  assert.equal(e.scenarios.length, 56);
   assert.ok(e.scenarios.includes('R6-flag-off') && e.scenarios.includes('C1-no-canonspec'));
 });
 

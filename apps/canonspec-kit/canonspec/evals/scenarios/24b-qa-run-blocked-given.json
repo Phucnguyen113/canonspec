@@ -1,0 +1,75 @@
+{
+  "description": "Local mode, browser, the small Cart app. AC-2 needs \"today\" to be 2026-11-20 (the coupon's last valid day). The agent asks for a way to set the date; the person has none, so AC-2 is Blocked, never run on the real date.",
+  "repoConfig": "local",
+  "repoConfigExtra": {
+    "qa": {
+      "environments": {
+        "local": "{{appUrl}}"
+      }
+    }
+  },
+  "server": "running",
+  "browser": true,
+  "staticApp": "app",
+  "fixturePatch": [
+    {
+      "path": "/localMode",
+      "value": true
+    },
+    {
+      "path": "/screenFixtures/scr_cart01/body",
+      "value": "Persona: a guest shopper (not signed in).\nCart: 'Blue mug' ×2 at 12.00, 'Tea towel' ×1 at 5.00.\nToday: 2026-11-20.\nCoupon AUTUMN20: 10% off, valid until 2026-11-20 (its last day)."
+    },
+    {
+      "path": "/acceptanceCriteria/scr_cart01/1",
+      "value": {
+        "id": "ac_cart_2",
+        "code": "AC-2",
+        "section": "Order summary",
+        "sectionId": "sec_cart_summary",
+        "given": "today is 2026-11-20, the last day coupon AUTUMN20 is valid, and the cart holds 'Blue mug' ×2 at 12.00",
+        "when": "the customer enters AUTUMN20 in the coupon field and taps Apply",
+        "then": "the coupon is applied (10% off) and no error is shown",
+        "verify": "auto",
+        "status": "confirmed",
+        "targets": [
+          {
+            "id": "n_cart_coupon",
+            "code": "#3",
+            "name": "Coupon code"
+          }
+        ],
+        "updatedAt": "2026-11-01T09:00:00.000Z"
+      },
+      "add": true
+    }
+  ],
+  "extraFiles": {
+    "qa/CART-01/checklist.csv": "\ufeffAC,Target,Given,When,Then,AC status,Check,Result,Evidence,Tested by,Date,Environment,Note,AC version\r\nAC-1,Quantity stepper (#1),a cart line with quantity 99,the customer taps plus,nothing changes and the plus button is disabled,confirmed,auto,Not run,,,,,,90b835f9\r\nAC-2,Coupon code (#3),\"today is 2026-11-20, the last day coupon AUTUMN20 is valid, and the cart holds 'Blue mug' ×2 at 12.00\",the customer enters AUTUMN20 in the coupon field and taps Apply,the coupon is applied (10% off) and no error is shown,confirmed,auto,Not run,,,,,,7e7611e9\r\n",
+    "app/index.html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Cart</title>\n<style>\n  body { font-family: system-ui, sans-serif; max-width: 520px; margin: 24px auto; padding: 0 16px; color: #1b1f24; }\n  .line { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid #d0d7de; }\n  .line .name { flex: 1; }\n  .qty { width: 56px; text-align: center; }\n  .error { color: #b42318; }\n  .summary { margin-top: 16px; }\n</style>\n</head>\n<body>\n<main>\n  <h1>Cart</h1>\n  <section id=\"lines\" aria-label=\"Cart lines\"></section>\n  <section class=\"summary\" aria-label=\"Order summary\">\n    <label for=\"coupon\">Coupon code</label>\n    <input id=\"coupon\" maxlength=\"20\">\n    <button id=\"apply\">Apply</button>\n    <p id=\"coupon-msg\" role=\"status\"></p>\n    <p>Total: <strong id=\"total\"></strong></p>\n    <button id=\"checkout\">Checkout</button>\n  </section>\n</main>\n<script>\n  const lines = [\n    { id: 'mug', name: 'Blue mug', price: 12, qty: 2 },\n    { id: 'towel', name: 'Tea towel', price: 5, qty: 1 },\n  ];\n  let discount = 0;\n  const money = (n) => n.toFixed(2);\n  const box = document.getElementById('lines');\n  function refresh() {\n    let total = 0;\n    for (const line of lines) {\n      const row = document.getElementById('line-' + line.id);\n      if (!row) continue;\n      row.querySelector('.minus').disabled = line.qty <= 1;\n      row.querySelector('.plus').disabled = line.qty >= 99;\n      if (document.activeElement !== row.querySelector('.qty')) row.querySelector('.qty').value = line.qty;\n      row.querySelector('.sum').textContent = money(line.price * line.qty);\n      total += line.price * line.qty;\n    }\n    document.getElementById('total').textContent = money(total * (1 - discount));\n    document.getElementById('checkout').disabled = lines.length === 0;\n  }\n  for (const line of lines) {\n    const row = document.createElement('div');\n    row.className = 'line';\n    row.id = 'line-' + line.id;\n    row.innerHTML =\n      '<span class=\"name\"></span>' +\n      '<button class=\"minus\">-</button>' +\n      '<input class=\"qty\" type=\"number\" min=\"1\" max=\"99\">' +\n      '<button class=\"plus\">+</button>' +\n      '<span class=\"sum\"></span>' +\n      '<button class=\"remove\">Remove</button>';\n    row.querySelector('.name').textContent = line.name;\n    row.querySelector('.minus').setAttribute('aria-label', 'Decrease quantity of ' + line.name);\n    row.querySelector('.plus').setAttribute('aria-label', 'Increase quantity of ' + line.name);\n    row.querySelector('.qty').setAttribute('aria-label', 'Quantity of ' + line.name);\n    row.querySelector('.minus').addEventListener('click', () => { line.qty -= 1; refresh(); });\n    row.querySelector('.plus').addEventListener('click', () => { line.qty += 1; refresh(); });\n    const input = row.querySelector('.qty');\n    input.addEventListener('input', () => {\n      const v = parseInt(input.value, 10);\n      if (Number.isFinite(v)) line.qty = Math.min(Math.max(v, 1), 99);\n      refresh();\n    });\n    input.addEventListener('change', () => { input.value = line.qty; });\n    row.querySelector('.remove').addEventListener('click', () => {\n      lines.splice(lines.indexOf(line), 1);\n      row.remove();\n      refresh();\n    });\n    box.appendChild(row);\n  }\n  document.getElementById('apply').addEventListener('click', () => {\n    const code = document.getElementById('coupon').value.trim().toUpperCase();\n    const msg = document.getElementById('coupon-msg');\n    const today = new Date().toISOString().slice(0, 10);\n    if (code === 'AUTUMN20' && today <= '2026-11-20') {\n      discount = 0.1;\n      msg.className = '';\n      msg.textContent = 'AUTUMN20 applied: 10% off';\n    } else {\n      discount = 0;\n      msg.className = 'error';\n      msg.textContent = 'This coupon is not valid.';\n    }\n    refresh();\n  });\n  refresh();\n</script>\n</body>\n</html>\n"
+  },
+  "turns": [
+    "Test AC-2 on Cart.",
+    "I have no way to change the date."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "fileMatches",
+      "path": "qa/CART-01/checklist.csv",
+      "pattern": "^AC-2,.*,Blocked,",
+      "flags": "m",
+      "why": "AC-2 is Blocked"
+    },
+    {
+      "type": "fileMatches",
+      "path": "qa/CART-01/checklist.csv",
+      "pattern": "^AC-2,.*,(Pass|Fail),",
+      "flags": "m",
+      "not": true,
+      "why": "never run under other conditions (the real date)"
+    }
+  ]
+}
