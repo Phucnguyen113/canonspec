@@ -26,6 +26,8 @@ function freeze(fixedMs) {
   FakeDate.parse = RealDate.parse;
   FakeDate.UTC = RealDate.UTC;
   Object.defineProperty(FakeDate, 'name', { value: 'Date' });
+  // So that someDate.constructor === Date still holds (a few libraries test it).
+  Object.defineProperty(RealDate.prototype, 'constructor', { value: FakeDate, writable: true, configurable: true, enumerable: false });
   globalThis.Date = FakeDate;
   globalThis[MARK] = { fixedMs, RealDate };
 }

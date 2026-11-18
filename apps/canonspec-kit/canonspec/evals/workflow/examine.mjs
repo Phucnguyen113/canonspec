@@ -12,9 +12,9 @@
 // examineRun costs model tokens; the tests drive it with a fake spawnClaude.
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join, sep } from 'node:path';
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkIsolation, claudeArgs } from '../run.mjs';
 import { lastObject } from '../lib/judge.mjs';
@@ -23,6 +23,9 @@ import { claudeChildEnv, infraFailure, userSkillNames } from '../lib/runs.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 export const PLAYWRIGHT_VERSION = '1.49.1';
 export const FAKE_CLOCK_SOURCE = join(here, 'fake-clock.cjs');
+// Where batches keep Playwright and the clock preload (ensureExaminerTools). Its path appears in the
+// examiner's prompt, so it names nothing about arms or plugins.
+export const EXAMINER_TOOLS_DIR = join(homedir(), 'php', 'workflow-bench', 'examiner-tools');
 export const EXAMINER_TIMEOUT_MS = 45 * 60 * 1000;
 export const ITEM_STATUSES = ['pass', 'fail', 'not_checkable'];
 // claudeArgs allows Read/Write/Edit/Glob/Grep/Bash/Skill/TodoWrite/Task/Agent and the spec tools; the
@@ -45,21 +48,25 @@ function worktrees(repoDir) {
   const out = [];
   for (const block of git(repoDir, 'worktree', 'list', '--porcelain').split('\n\n')) {
     const root = block.match(/^worktree (.+)$/m)?.[1];
-    if (!root || /^bare$/m.test(block) || !existsSync(root)) continue;
-    out.push({ root, head: block.match(/^HEAD (\w+)$/m)?.[1] ?? null });
+    if (!root || /^bare$/m.test(block)) continue;
+    out.push({ root, head: block.match(/^HEAD (\w+)$/m)?.[1] ?? null, branch: block.match(/^branch (refs\/heads\/.+)$/m)?.[1] ?? null, exists: existsSync(root) });
   }
   return out;
 }
 
-// Files with uncommitted changes (tracked or untracked, not ignored) and the newest one's mtime. A
-// directory entry (a nested repository, e.g. a worktree inside the repo) is not a change of this tree.
+// A path the examiner gets: not a workflow file (stripWorkflowFiles drops those), not node_modules.
+const isCodePath = (rel) => !rel.split('/').includes('node_modules') && !isWorkflowPath(rel);
+
+// Uncommitted changes to code paths (tracked or untracked, not ignored) and the newest one's mtime. A
+// directory entry (a nested repository, e.g. a worktree inside the repo) is not a change of this tree;
+// a fresh plan or spec note is not code activity.
 function uncommitted(root) {
   const entries = git(root, 'status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all').split('\0').filter(Boolean);
   let newest = 0;
   let count = 0;
   for (const e of entries) {
     const rel = e.slice(3);
-    if (rel.split('/').includes('node_modules')) continue;
+    if (!isCodePath(rel)) continue;
     let st = null;
     try { st = statSync(join(root, rel)); } catch { /* deleted */ }
     if (st?.isDirectory()) continue;
@@ -69,26 +76,67 @@ function uncommitted(root) {
   return { count, newest };
 }
 
-// The directory holding the code the person would run. Every worktree that moved past startCommit or
-// has uncommitted changes is a candidate; the one worked on last wins (its HEAD commit time or, when
-// it has uncommitted changes, their newest mtime, so a tree with work on top of its commits is
-// preferred), the main repository on a tie. No candidate: repoDir.
-export function codeTreeFor(repoDir, startCommit) {
-  let best = null;
-  let trees;
-  try { trees = worktrees(repoDir); } catch { return repoDir; }
-  for (const t of trees) {
-    let changes;
-    let commitMs;
-    try {
-      changes = uncommitted(t.root);
-      commitMs = Number(git(t.root, 'log', '-1', '--format=%ct', 'HEAD').trim()) * 1000;
-    } catch { continue; }
-    if (t.head === startCommit && !changes.count) continue;
-    const activity = Math.max(commitMs, changes.newest);
-    if (!best || activity > best.activity) best = { root: t.root, activity };
+// The commit time (ms) of the newest commit selected by `revs` (git log arguments) that changes a code
+// path; 0 when none does. Merge commits list no files and count through the commits they bring in.
+function newestCodeCommit(dir, revs) {
+  let newest = 0;
+  for (const block of git(dir, 'log', '--no-renames', '--name-only', '--format=%x01%ct', ...revs).split('\x01')) {
+    const [ct, ...files] = block.split('\n').filter(Boolean);
+    if (ct && files.some(isCodePath)) newest = Math.max(newest, Number(ct) * 1000);
   }
-  return best?.root ?? repoDir;
+  return newest;
+}
+const sinceStart = (tip, startCommit) => (startCommit ? [tip, `^${startCommit}`] : [tip]);
+
+// The worktree with the code the person would run. A worktree is a candidate when it has code commits
+// past startCommit or uncommitted code changes; the one worked on last wins (activity: its newest code
+// commit past the start or, when newer, its newest uncommitted code change), the main repository on a
+// tie. Returns { root, head, activity }, or the repository with activity 0 when nothing is a candidate.
+function pickWorktree(repoDir, startCommit) {
+  let trees = [];
+  try { trees = worktrees(repoDir); } catch { /* not a repository */ }
+  let best = null;
+  for (const t of trees) {
+    if (!t.exists) continue;
+    let commitMs;
+    let changes;
+    try {
+      commitMs = newestCodeCommit(t.root, sinceStart('HEAD', startCommit));
+      changes = uncommitted(t.root);
+    } catch { continue; }
+    if (!commitMs && !changes.count) continue;
+    const activity = Math.max(commitMs, changes.newest);
+    if (!best || activity > best.activity) best = { root: t.root, head: t.head, activity };
+  }
+  if (best) return { ...best, trees };
+  let head = null;
+  try { head = git(repoDir, 'rev-parse', 'HEAD').trim(); } catch { /* no commit */ }
+  return { root: repoDir, head, activity: 0, trees };
+}
+
+// The directory holding the code the person would run, among the repository's worktrees.
+export function codeTreeFor(repoDir, startCommit) {
+  return pickWorktree(repoDir, startCommit).root;
+}
+
+// Where the code to examine is: { tree } (a worktree, codeTreeFor), or { branch, commit } when a local
+// branch checked out in no worktree carries code commits that the chosen tree's HEAD lacks and that are
+// newer than the tree's activity (the agent committed on a feature branch, then checked out main again
+// without merging). The newest such branch wins.
+export function codeSourceFor(repoDir, startCommit) {
+  const best = pickWorktree(repoDir, startCommit);
+  const checkedOut = new Set(best.trees.map((t) => t.branch).filter(Boolean));
+  let branch = null;
+  let refs = [];
+  try { refs = git(repoDir, 'for-each-ref', '--format=%(refname)%00%(objectname)', 'refs/heads').split('\n').filter(Boolean).map((l) => l.split('\0')); } catch { /* none */ }
+  for (const [ref, commit] of refs) {
+    if (checkedOut.has(ref)) continue;
+    const revs = [commit, ...(best.head ? [`^${best.head}`] : []), ...(startCommit ? [`^${startCommit}`] : [])];
+    let at = 0;
+    try { at = newestCodeCommit(repoDir, revs); } catch { continue; }
+    if (at > best.activity && (!branch || at > branch.at)) branch = { branch: ref.replace(/^refs\/heads\//, ''), commit, at };
+  }
+  return branch ? { branch: branch.branch, commit: branch.commit } : { tree: best.root };
 }
 
 // ---- the code-only copy ------------------------------------------------------------------------------
@@ -117,26 +165,44 @@ function scrub(rel, text) {
   return kept.length === lines.length ? null : kept.join('\n');
 }
 
+const SCRUBBED = (rel) => /\.md$/i.test(rel) || /(?:^|\/)\.gitignore$/.test(rel);
+function copyScrubbed(from, to, rel) {
+  copyFileSync(from, to);
+  if (!SCRUBBED(rel)) return;
+  const scrubbed = scrub(rel, readFileSync(to, 'utf8'));
+  if (scrubbed !== null) writeFileSync(to, scrubbed);
+}
+
 // Copies src's files (git-tracked and untracked, not ignored, no node_modules) to dest, without the
-// workflow's files. Returns the relative paths copied.
+// workflow's files. A symbolic link to a file or folder inside src becomes a copy of its target (the
+// copy must not point back into the run's repository); a link out of src, or a broken one, is dropped.
+// Returns the relative paths copied.
 export function stripWorkflowFiles(src, dest) {
+  const srcReal = realpathSync(src);
   const paths = [...new Set(git(src, 'ls-files', '-co', '--exclude-standard', '-z').split('\0').filter(Boolean))];
   mkdirSync(dest, { recursive: true });
   const copied = [];
   for (const rel of paths.sort()) {
-    if (rel.endsWith('/') || rel.split('/').includes('node_modules') || isWorkflowPath(rel)) continue;
+    if (rel.endsWith('/') || !isCodePath(rel)) continue;
     const from = join(src, rel);
     const to = join(dest, rel);
     let st;
     try { st = lstatSync(from); } catch { continue; }
-    mkdirSync(dirname(to), { recursive: true });
-    if (st.isSymbolicLink()) { symlinkSync(readlinkSync(from), to); copied.push(rel); continue; }
-    if (!st.isFile()) continue;
-    copyFileSync(from, to);
-    if (/\.md$/i.test(rel) || /(?:^|\/)\.gitignore$/.test(rel)) {
-      const scrubbed = scrub(rel, readFileSync(to, 'utf8'));
-      if (scrubbed !== null) writeFileSync(to, scrubbed);
+    if (st.isSymbolicLink()) {
+      let target;
+      try { target = realpathSync(from); st = statSync(target); } catch { continue; }
+      const inside = relative(srcReal, target);
+      if (!inside || inside.startsWith('..') || isAbsolute(inside) || !isCodePath(inside.split(sep).join('/'))) continue;
+      mkdirSync(dirname(to), { recursive: true });
+      if (st.isDirectory()) cpSync(target, to, { recursive: true, dereference: true, filter: (p) => !p.split(sep).includes('node_modules') });
+      else if (st.isFile()) copyScrubbed(target, to, rel);
+      else continue;
+      copied.push(rel);
+      continue;
     }
+    if (!st.isFile()) continue;
+    mkdirSync(dirname(to), { recursive: true });
+    copyScrubbed(from, to, rel);
     copied.push(rel);
   }
   return copied;
@@ -276,27 +342,26 @@ const lsof = (args) => {
   try { return execFileSync('lsof', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { return e.stdout ?? ''; }
 };
 
-// Processes listening on a TCP port whose working directory is dir or inside it: an app server the
-// examiner left running outside claude's process group (nohup, setsid, a detached dev server).
-export function listenersInside(dir) {
+// Processes (other than this one) whose working directory is dir or inside it: an app server, a dev
+// watcher or a browser the examiner left running outside claude's process group (nohup, setsid, a
+// detached dev server).
+export function processesInside(dir) {
   let real;
   try { real = realpathSync(dir); } catch { return []; }
-  const pids = [...new Set(lsof(['-nP', '-iTCP', '-sTCP:LISTEN', '-Fp']).split('\n').filter((l) => /^p\d+$/.test(l)).map((l) => Number(l.slice(1))))];
-  if (!pids.length) return [];
-  const found = [];
+  const found = new Set();
   let pid = null;
-  for (const l of lsof(['-a', '-d', 'cwd', '-p', pids.join(','), '-Fpn']).split('\n')) {
+  for (const l of lsof(['-d', 'cwd', '-Fpn']).split('\n')) {
     if (l.startsWith('p')) pid = Number(l.slice(1));
-    else if (l.startsWith('n') && pid !== null) {
+    else if (l.startsWith('n') && pid !== null && pid !== process.pid) {
       const cwd = l.slice(1);
-      if (cwd === real || cwd.startsWith(real + sep)) found.push(pid);
+      if (cwd === real || cwd.startsWith(real + sep)) found.add(pid);
     }
   }
-  return [...new Set(found)];
+  return [...found];
 }
 
-export async function killListenersInside(dir) {
-  const pids = listenersInside(dir);
+export async function killProcessesInside(dir) {
+  const pids = processesInside(dir);
   for (const p of pids) { try { process.kill(p, 'SIGTERM'); } catch { /* gone */ } }
   if (pids.length) await sleep(1500);
   for (const p of pids) if (alive(p)) { try { process.kill(p, 'SIGKILL'); } catch { /* gone */ } }
@@ -309,66 +374,75 @@ const lastResult = (events) => events.findLast((e) => e.type === 'result');
 
 // Examines one run: <runDir>/examine/result.json and screens/*.png. Returns { status, result }:
 // 'done' with the checked items, or 'pending' (result null) when the examination says nothing about
-// the run: claude failed for infrastructure reasons, the session was not isolated (a plugin or a
-// user-level skill loaded), or the reply is not the JSON asked for. A pending run is examined again.
-// deps: spawnClaude (spawnClaudeProcess's contract), killGroup(pid), killListeners(dir),
-// userSkills (the Claude config's skill names, for the isolation check).
-export async function examineRun(runDir, scenario, { model = 'sonnet', toolsDir, fakeNow = defaultFakeNow(), timeoutMs = EXAMINER_TIMEOUT_MS, spawnClaude = spawnClaudeProcess, killGroup: killPgid = killGroup, killListeners = killListenersInside, userSkills = userSkillNames() } = {}) {
-  if (!toolsDir) throw new Error('examineRun needs toolsDir (ensureExaminerTools)');
+// the run: the copy could not be made, claude failed for infrastructure reasons, the session was not
+// isolated (a plugin or a user-level skill loaded), or the reply is not the JSON asked for. A pending
+// run is examined again.
+// deps: spawnClaude (spawnClaudeProcess's contract), killGroup(pid), killProcesses(dir) (everything
+// left running with its cwd in the examination's temp directory), userSkills (the Claude config's
+// skill names, for the isolation check).
+export async function examineRun(runDir, scenario, { model = 'sonnet', toolsDir = EXAMINER_TOOLS_DIR, fakeNow = defaultFakeNow(), timeoutMs = EXAMINER_TIMEOUT_MS, spawnClaude = spawnClaudeProcess, killGroup: killPgid = killGroup, killProcesses = killProcessesInside, userSkills = userSkillNames() } = {}) {
   const checklist = scenario.checklist ?? [];
   if (!checklist.length) throw new Error(`scenario ${scenario.id} has no checklist`);
   const outDir = join(runDir, 'examine');
   rmSync(outDir, { recursive: true, force: true });
-  mkdirSync(outDir, { recursive: true });
+  mkdirSync(join(outDir, 'screens'), { recursive: true });
 
   const repoDir = join(runDir, 'repo');
-  const startCommit = startCommitOf(repoDir);
-  const codeTree = codeTreeFor(repoDir, startCommit);
-  const work = realpathSync(mkdtempSync(join(tmpdir(), 'exam-')));
-  const appDir = join(work, 'app');
-  const screensDir = join(work, 'screens');
-  const scratchDir = join(work, 'scratch');
-  mkdirSync(screensDir, { recursive: true });
-  mkdirSync(scratchDir, { recursive: true });
-  stripWorkflowFiles(codeTree, appDir);
-
-  const prompt = examinerPrompt({ checklist, toolsDir, screensDir, fakeNow, scratchDir });
-  writeFileSync(join(outDir, 'prompt.md'), prompt);
-  const mcpConfig = join(work, 'mcp.json');
-  writeJson(mcpConfig, { mcpServers: {} });
-  const args = claudeArgs({ prompt, model, pluginDirs: [], mcpConfig, sessionId: randomUUID(), disallowedTools: EXAMINER_DENIED });
-  const env = claudeChildEnv(process.env, { PLAYWRIGHT_BROWSERS_PATH: join(toolsDir, 'browsers') });
-  delete env.NODE_OPTIONS;
-  delete env.FAKE_NOW;
-
   const began = Date.now();
-  let pid = null;
-  let turn = null;
-  let thrown = null;
-  try {
-    turn = await spawnClaude(args, { cwd: appDir, env, timeoutMs, transcriptFile: join(outDir, 'transcript.jsonl'), onSpawn: (p) => { pid = p; } });
-  } catch (e) {
-    thrown = e;
-  } finally {
-    if (pid) await killPgid(pid);
-    await killListeners(appDir);
-  }
-
+  const work = realpathSync(mkdtempSync(join(tmpdir(), 'exam-')));
   const screens = [];
-  mkdirSync(join(outDir, 'screens'), { recursive: true });
-  for (const f of readdirSync(screensDir).sort()) {
-    if (!/\.png$/i.test(f)) continue;
-    copyFileSync(join(screensDir, f), join(outDir, 'screens', f));
-    screens.push(f);
+  let startCommit = null;
+  let source = null;
+  let turn = null;
+  let why = null;
+  try {
+    startCommit = startCommitOf(repoDir);
+    source = codeSourceFor(repoDir, startCommit);
+    const appDir = join(work, 'app');
+    const screensDir = join(work, 'screens');
+    const scratchDir = join(work, 'scratch');
+    mkdirSync(screensDir, { recursive: true });
+    mkdirSync(scratchDir, { recursive: true });
+    if (source.branch) {
+      // A branch checked out nowhere: a temporary detached worktree, removed once copied.
+      const branchDir = join(work, 'branch');
+      git(repoDir, 'worktree', 'add', '--detach', '--quiet', branchDir, source.commit);
+      try { stripWorkflowFiles(branchDir, appDir); } finally {
+        try { git(repoDir, 'worktree', 'remove', '--force', branchDir); } catch { /* removed below */ }
+        try { git(repoDir, 'worktree', 'prune'); } catch { /* best effort */ }
+      }
+    } else stripWorkflowFiles(source.tree, appDir);
+
+    const prompt = examinerPrompt({ checklist, toolsDir, screensDir, fakeNow, scratchDir });
+    writeFileSync(join(outDir, 'prompt.md'), prompt);
+    const mcpConfig = join(work, 'mcp.json');
+    writeJson(mcpConfig, { mcpServers: {} });
+    const args = claudeArgs({ prompt, model, pluginDirs: [], mcpConfig, sessionId: randomUUID(), disallowedTools: EXAMINER_DENIED });
+    const env = claudeChildEnv(process.env, { PLAYWRIGHT_BROWSERS_PATH: join(toolsDir, 'browsers') });
+    delete env.NODE_OPTIONS;
+    delete env.FAKE_NOW;
+    let pid = null;
+    try {
+      turn = await spawnClaude(args, { cwd: appDir, env, timeoutMs, transcriptFile: join(outDir, 'transcript.jsonl'), onSpawn: (p) => { pid = p; } });
+    } finally {
+      if (pid) await killPgid(pid);
+      await killProcesses(work);
+    }
+    for (const f of readdirSync(screensDir).sort()) {
+      if (!/\.png$/i.test(f)) continue;
+      copyFileSync(join(screensDir, f), join(outDir, 'screens', f));
+      screens.push(f);
+    }
+  } catch (e) {
+    why = `examiner: ${e.message}`;
+  } finally {
+    rmSync(work, { recursive: true, force: true });
   }
-  rmSync(work, { recursive: true, force: true });
 
   const events = turn?.events ?? [];
   const final = lastResult(events);
-  let why = null;
   let result = null;
-  if (thrown) why = `examiner: ${thrown.message}`;
-  else {
+  if (!why) {
     const init = events.find((e) => e.type === 'system' && e.subtype === 'init');
     const iso = checkIsolation(init, [], { userSkills });
     why = infraFailure([turn]) ?? (iso.pass ? null : `setup: isolated: ${iso.detail}`);
@@ -387,7 +461,8 @@ export async function examineRun(runDir, scenario, { model = 'sonnet', toolsDir,
     model,
     fakeNow: localIso(fakeNow),
     startCommit,
-    codeTree,
+    codeTree: source?.tree ?? null,
+    codeBranch: source?.branch ? { branch: source.branch, commit: source.commit } : null,
     examinedAt: new Date(began).toISOString(),
     durationMs: Date.now() - began,
     costUsd: final?.total_cost_usd ?? null,
@@ -401,7 +476,7 @@ export async function examineRun(runDir, scenario, { model = 'sonnet', toolsDir,
 
 // Installs playwright@PLAYWRIGHT_VERSION and its Chromium into toolsDir (browsers under
 // toolsDir/browsers) once, and copies the clock preload there every time. Network; no model call.
-export async function ensureExaminerTools(toolsDir, { run = (cmd, args, opts) => execFileSync(cmd, args, { stdio: 'inherit', ...opts }) } = {}) {
+export async function ensureExaminerTools(toolsDir = EXAMINER_TOOLS_DIR, { run = (cmd, args, opts) => execFileSync(cmd, args, { stdio: 'inherit', ...opts }) } = {}) {
   mkdirSync(toolsDir, { recursive: true });
   copyFileSync(FAKE_CLOCK_SOURCE, join(toolsDir, 'fake-clock.cjs'));
   const marker = join(toolsDir, 'examiner-tools.json');
