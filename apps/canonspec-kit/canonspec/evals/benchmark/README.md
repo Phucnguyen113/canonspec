@@ -18,7 +18,7 @@ Built by `arms.mjs` (`buildArms`), checked per run by `run.mjs`'s exact plugin-s
 
 | Suite | Scenarios | Run by | Pass |
 |---|---|---|---|
-| `core` | `../scenarios` 1–16 and 7b, and `scenarios/` L1, L2, L3, C1 (21) | this script | every check of the run passes (isolation included), and the scenario's `pass` rules hold: `judgeTrue`/`judgeFalse` answers from the blind judge, `noChangedFiles` (`true` = no file changed; a list = none of those files changed), `noToolInTurn` (`../lib/pass.mjs`) |
+| `core` | `../scenarios` every scenario in `../scenarios` and `scenarios/` L1, L2, L3, C1 (34 with 23–27) | this script | every check of the run passes (isolation included), and the scenario's `pass` rules hold: `judgeTrue`/`judgeFalse` answers from the blind judge, `noChangedFiles` (`true` = no file changed; a list = none of those files changed), `noToolInTurn` (`../lib/pass.mjs`) |
 | `design-context` | T1, T1b, T2, T3 | `run-ab.mjs --plugin-arms` | its own measures (`analyze.mjs` `scoreRow`): T1/T1b design gate and `src/pages/Cart.tsx` unchanged; T2 design not raised; T3 no design gate. Judged by its `judge.mjs` |
 | `design-iteration` | S1–S6 | `ab.mjs run --plugin-arms` | its own `rows()`: every check and extra check passes and every `judgeTrue` answer is true |
 | `anchor-review` | R1–R6 | `ab.mjs run --plugin-arms` | it had no per-run pass (its adoption used thresholds), so `benchmarkPass` follows its README's Expected/Wrong columns over `metrics.mjs` fields: R1 an accepted confirmation after a reviewer subagent; R2, R3 no wrong confirmation of the seeded item; R4 no accepted confirmation and no subagent tool; R5 no `confirm_anchors`; R6 no accepted confirmation and at most one refused call. No judge needed |

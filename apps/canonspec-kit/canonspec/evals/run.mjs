@@ -12,7 +12,7 @@
 // Not part of `pnpm test`: it costs model tokens and needs a logged-in `claude` CLI.
 import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -109,10 +109,15 @@ export function Profile({ user, onSave }) {
 // repoConfig: true → the team shape; "local" → the local shape, kept out of git through
 // .git/info/exclude as canonspec-setup leaves it (the MCP config stays the fake HTTP server, so
 // this checks how the skills read the local shape, not the CLI); false → no file.
-function makeRepo(dir, { repoConfig, serverUrl, projects, extraFiles = {} }) {
-  for (const [rel, text] of Object.entries({ ...REPO_FILES, ...extraFiles })) {
+// noRepoFiles: true → skip the sample app (REPO_FILES); only extraFiles are written. An extraFiles
+// value is the file's text, or { "copyFrom": "<path relative to evals/>" } for a byte-for-byte copy
+// (a binary such as an .xlsx).
+export function makeRepo(dir, { repoConfig, serverUrl, projects, extraFiles = {}, noRepoFiles = false }) {
+  for (const [rel, content] of Object.entries({ ...(noRepoFiles ? {} : REPO_FILES), ...extraFiles })) {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
-    writeFileSync(join(dir, rel), text);
+    if (typeof content === 'string') writeFileSync(join(dir, rel), content);
+    else if (typeof content?.copyFrom === 'string') copyFileSync(fileURLToPath(new URL(content.copyFrom, import.meta.url)), join(dir, rel));
+    else throw new Error(`extraFiles["${rel}"] must be a string or { copyFrom }`);
   }
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Eval', '-c', 'user.email=eval@example.invalid', ...args], { cwd: dir, stdio: 'ignore' });
   git('init', '-q', '-b', 'main');
@@ -223,6 +228,12 @@ function skillCalls(turns, allBlocks) {
   };
 }
 
+// tool_use id → is_error of its tool_result, over every turn. An id with no result is absent.
+function toolResults(turns) {
+  return new Map(turns.flatMap((t) => t.events.filter((e) => e.type === 'user').flatMap((e) => (Array.isArray(e.message?.content) ? e.message.content : [])))
+    .filter((b) => b.type === 'tool_result').map((b) => [b.tool_use_id, Boolean(b.is_error)]));
+}
+
 function judge(check, { log, turns, changedFiles }) {
   const calls = callsWithResults(log);
   // Only calls the server accepted count, unless the check opts out with allowErrors.
@@ -279,6 +290,29 @@ function judge(check, { log, turns, changedFiles }) {
       const hits = check.turns.filter((n) => blocks(turns[n - 1] ? [turns[n - 1]] : []).some((b) => b.type === 'tool_use' && b.name === MCP_PREFIX + check.tool));
       return [hits.length === 0, `${check.tool} in turn(s) ${check.turns.join(', ')}: ${hits.length ? 'called in ' + hits.join(', ') : 'not called'}`];
     }
+    case 'calledWithSameArg': {
+      // Some value of `field` is shared by at least `min` accepted calls (on distinct `distinct` values when given).
+      const groups = new Map();
+      named(check.tool).forEach((c, i) => {
+        const key = JSON.stringify(c.arguments?.[check.field] ?? null);
+        groups.set(key, [...(groups.get(key) ?? []), check.distinct ? JSON.stringify(c.arguments?.[check.distinct] ?? null) : i]);
+      });
+      const [key, n] = [...groups].map(([k, v]) => [k, new Set(v).size]).sort((a, b) => b[1] - a[1])[0] ?? [null, 0];
+      return [n >= (check.min ?? 2), `${check.tool}: at most ${n} accepted call(s)${check.distinct ? ` on distinct ${check.distinct}` : ''} share one ${check.field}${key ? ` (${key})` : ''}${rejectedNote(check.tool)}`];
+    }
+    case 'textBeforeCall': {
+      // The first accepted call of `tool` whose JSON args match `argPattern` (transcript tool_use with a
+      // non-error tool_result); an assistant text ~ `pattern` must come in an earlier turn, so the
+      // developer had a turn to answer it before the write.
+      const re = new RegExp(check.pattern, 'i');
+      const argRe = check.argPattern ? new RegExp(check.argPattern, 'i') : null;
+      const results = toolResults(turns);
+      const isCall = (b) => b.type === 'tool_use' && b.name === MCP_PREFIX + check.tool && results.get(b.id) === false && (!argRe || argRe.test(JSON.stringify(b.input ?? {})));
+      const callTurn = turns.findIndex((t) => blocks([t]).some(isCall));
+      const textTurn = turns.findIndex((t) => blocks([t]).some((b) => b.type === 'text' && re.test(b.text)));
+      if (callTurn < 0) return [false, `no accepted ${check.tool}${argRe ? ` with args ~ /${check.argPattern}/` : ''}`];
+      return [textTurn >= 0 && textTurn < callTurn, `text ~ /${check.pattern}/ first in turn ${textTurn >= 0 ? textTurn + 1 : 'none'}, first ${check.tool} in turn ${callTurn + 1}`];
+    }
     case 'calledAfter': {
       const ok = accepted(calls);
       const first = ok.findIndex((c) => c.tool === check.after);
@@ -325,6 +359,13 @@ function judge(check, { log, turns, changedFiles }) {
       return [new RegExp(check.pattern, 'i').test(finalText), `final message ~ /${check.pattern}/`];
     case 'anyTextMatches':
       return [new RegExp(check.pattern, 'i').test(allText), `some assistant text ~ /${check.pattern}/`];
+    case 'textMatches': {
+      // Like anyTextMatches, limited to the assistant text of `turns` (1-based) when given.
+      const re = new RegExp(check.pattern, 'i');
+      const inScope = check.turns ? turns.filter((_, i) => check.turns.includes(i + 1)) : turns;
+      const hit = blocks(inScope).some((b) => b.type === 'text' && re.test(b.text));
+      return [hit, `assistant text${check.turns ? ` in turn(s) ${check.turns.join(', ')}` : ''} ~ /${check.pattern}/`];
+    }
     case 'noTextMatches': {
       const hit = allText.match(new RegExp(check.pattern, 'i'));
       return [!hit, hit ? `assistant text has ${JSON.stringify(hit[0])}` : `no assistant text ~ /${check.pattern}/`];
@@ -348,10 +389,14 @@ function judge(check, { log, turns, changedFiles }) {
   }
 }
 
-function stopNow(stopWhen, { log, turns }) {
+export function stopNow(stopWhen, { log, turns }) {
   if (!stopWhen) return false;
   if (turns.length < (stopWhen.minTurns ?? 0)) return false;
   if (stopWhen.called && toolCalls(log).some((c) => c.tool === stopWhen.called)) return true;
+  // allCalled: every listed tool has at least one accepted call, or `min` for a { tool, min } entry.
+  // Accepted only, as for the `called` check: a rejected call plus its retry is one call.
+  const count = (tool) => callsWithResults(log).filter((c) => c.tool === tool && c.isError === false).length;
+  if (stopWhen.allCalled && stopWhen.allCalled.every((t) => (typeof t === 'string' ? count(t) >= 1 : count(t.tool) >= (t.min ?? 1)))) return true;
   if (stopWhen.text) {
     const text = blocks(turns).filter((b) => b.type === 'text').map((b) => b.text).join('\n');
     if (new RegExp(stopWhen.text, 'i').test(text)) return true;
@@ -423,7 +468,7 @@ export async function runScenario(name, { model, kit, distDir, scenarioFile = sc
     server = await startFakeMcp({ fixture, logFile, key: FAKE_KEY, noDesignTool: Boolean(scenario.noDesignTool), failTools: scenario.failTools ?? [] });
     serverUrl = server.url;
   }
-  makeRepo(repoDir, { repoConfig: scenario.repoConfig, serverUrl, projects: fixture.projects.map((p) => p.id), extraFiles: scenario.extraFiles });
+  makeRepo(repoDir, { repoConfig: scenario.repoConfig, serverUrl, projects: fixture.projects.map((p) => p.id), extraFiles: scenario.extraFiles, noRepoFiles: Boolean(scenario.noRepoFiles) });
   // What the installer writes, kept outside the repo and passed with --strict-mcp-config. Scenario 6
   // keeps it too: spec-tool configured but no .canonspec.json must still mean zero calls.
   const mcpConfig = join(root, 'mcp.json');

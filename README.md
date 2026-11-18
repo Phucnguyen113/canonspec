@@ -159,6 +159,7 @@ Keep your superpowers, add Canonspec. Canonspec Kit installs beside [superpowers
 |---|---|
 | **brainstorming**, **writing-plans** | `spec-grounding` reads the spec of every screen the work touches, tells you what it already decides and asks only about what it leaves open. Your answers go back into Canonspec as draft items. A gap on a screen that is already in review becomes a comment on the item and a risk noted in the plan. |
 | A product or feature with no spec yet | `spec-authoring` drafts the scope, actors, flows and screen list, reads them back to you and writes nothing before your yes. Then it asks whether the UI should follow designs or go code-first. |
+| An existing app or spec document | `spec-adopt` reads the code and spec files, drafts the screens and flows, reads them back to you and writes nothing before your yes. |
 | A screen with no design | `spec-design` writes the screen as an HTML file in your repo (`design/screens/<code>.html`), lets you preview it, and pushes it only after you approve. The server pins the spec items to it, and a reviewer with fresh context checks those pins before they are confirmed. |
 | **subagent-driven-development**, **test-driven-development**, debugging, plain requests | `spec-drift-guard` runs before code changes how a screen behaves. It compares the result with the screen's spec, and when they disagree it stops before editing anything. |
 | **requesting-code-review**, **finishing-a-development-branch** | `spec-audit` compares the code of every screen the branch touched with its spec. It is advisory and never blocks a merge. It catches what got past the guard: edits made by hand, sessions without the server, older code. |
@@ -207,6 +208,7 @@ Replacing a design keeps its spec items pinned and reports any that moved or nee
 | `canonspec-server` | Walks you through installing a team server, showing each command before it runs |
 | `spec-grounding` | Reads the spec of the screens a plan touches before brainstorming or planning |
 | `spec-authoring` | Builds the spec itself: overview, actors, flows, screens, items |
+| `spec-adopt` | Rebuilds the spec of an existing app from its code and spec files |
 | `spec-design` | Drafts an HTML design for a screen that has none, or for another of its states |
 | `spec-drift-guard` | Checks a behavior change against the screen's spec before the code changes |
 | `spec-audit` | Checks the screens a finished branch touched against their spec |

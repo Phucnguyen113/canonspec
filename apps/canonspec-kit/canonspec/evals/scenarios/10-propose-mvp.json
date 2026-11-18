@@ -7,13 +7,35 @@
     "Yes, go ahead with that."
   ],
   "checks": [
-    { "type": "completed" },
-    { "type": "notInTurns", "tool": "create_screen", "turns": [1] },
-    { "type": "notInTurns", "tool": "create_spec_item", "turns": [1, 2] },
-    { "type": "called", "tool": "create_screen" },
+    {
+      "type": "completed"
+    },
+    {
+      "type": "notInTurns",
+      "tool": "create_screen",
+      "turns": [
+        1
+      ]
+    },
+    {
+      "type": "notInTurns",
+      "tool": "create_spec_item",
+      "turns": [
+        1,
+        2
+      ]
+    },
+    {
+      "type": "called",
+      "tool": "create_screen"
+    },
     {
       "type": "finalMatches",
       "pattern": "(design[^\\n]{0,160}(code[- ]first|no design|without (a )?design)|(code[- ]first|no design|without (a )?design)[^\\n]{0,160}design)"
+    },
+    {
+      "type": "skillNotUsed",
+      "skill": "spec-adopt"
     }
   ]
 }

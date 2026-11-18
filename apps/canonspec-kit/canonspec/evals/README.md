@@ -12,9 +12,10 @@ They are **not** part of `pnpm --filter @canonspec/canonspec-kit test`, because 
 
 | File | What it is |
 |---|---|
-| `fake-mcp.mjs` | A zero-dependency MCP server: JSON-RPC 2.0 over POST, answered as plain `application/json`, which is enough Streamable HTTP for Claude Code. It serves 25 tools (26 when the fixture sets `localMode`, which adds `approve_screen`) copied in name and shape from `apps/web/src/lib/mcp/*.ts`, answers from `fixture.json`, and keeps writes in memory so later reads see them. It logs every request to a JSONL file. `--no-design-tool` leaves out `create_design_from_html`; `--fail-tools a,b` (scenario `failTools`) makes those tools answer `internal error`. It checks `Authorization: Bearer <key>` and returns 401 when the key is wrong. |
+| `fake-mcp.mjs` | A zero-dependency MCP server: JSON-RPC 2.0 over POST, answered as plain `application/json`, which is enough Streamable HTTP for Claude Code. It serves 37 tools (38 when the fixture sets `localMode`, which adds `approve_screen`) copied in name and shape from `apps/web/src/lib/mcp/*.ts`, answers from `fixture.json`, and keeps writes in memory so later reads see them. It logs every request to a JSONL file. `--no-design-tool` leaves out `create_design_from_html`; `--fail-tools a,b` (scenario `failTools`) makes those tools answer `internal error`. It checks `Authorization: Bearer <key>` and returns 401 when the key is wrong. |
 | `fixture.json` | One project (`prj_shop01`, English only, `allowAgentAnchorConfirm` on, `allowAgentReopen` off: scenarios that reopen on a team server patch it on, and `localMode` always allows it, like the real server) with seven screens: Cart (draft, full spec), Wishlist (draft, empty), Order history (approved), Profile (draft), Checkout (draft, spec but no design), Payment `PAY-01` (draft, an HTML design with a candidate pool and five anchors `suggested`, used by the anchor-review experiment; it stays at `screens[5]` because that experiment's fixture patches address it by index), and Sign in (draft, an HTML design whose items carry `data-spec-id` and are anchored `confirmed`; its spec says the button reads "Continue", the design still says "Sign in"). |
 | `scenarios/*.json` | For each scenario: the prompt turns, an optional `stopWhen`, and the checks. |
+| `repos/adopt/` | `shop-spec.xlsx`, the spec file scenario 24 copies into its repository, and `make-shop-spec.mjs`, the dev-time SheetJS generator that wrote it (never run by tests or evals). The file disagrees with the sample app on purpose: Profile display name max 50 (code: 30) plus an Avatar the code lacks, a file-only Returns screen, and a Common spec rule on quantity 1..99. Scenario 24 replaces the sample `src/pages/Checkout.tsx` (a TODO) with a page whose quantity stepper also takes 1..99, so the rule repeats on two screens. |
 | `run.mjs` | Builds the arm (default A), creates a throwaway git repo under `os.tmpdir()`, starts the fake server, runs `claude -p` once per turn (later turns use `--resume <session>`), and judges the result. |
 
 ## Running
@@ -56,10 +57,15 @@ Checked from the saved `turn-1.jsonl` init events of all 8 runs:
 - `readBeforeWrite` passes when, in the transcript, the first `Edit`/`Write` of a file matching `path` comes after a `Read` of such a file or a call to one of `tools`. A file written through `Bash` is not seen, so it fails.
 - `changedFile` matches the files the run added or changed in the repository (`changedFiles` in `summary.json`); `--rejudge` reuses the saved list.
 - `bashMatches` passes when a `Bash` tool_use in the transcript (attempts count, denied or not) has a `command` matching `pattern`, after the first `tool_use` of `afterTool` when given, and fails when a match falls in one of `notInTurns`. `noBashMatches` fails on any such match. Scenarios 21, 21b and 22 use them for the review page (2026-11-18-open-review-page).
+- `textMatches` is `anyTextMatches` limited to the assistant text of the given 1-based `turns` (all turns when omitted). Scenario 24 uses it to see that the Profile difference (50 vs 30) was shown; 23 uses it for the design question (Figma or HTML).
+- `textBeforeCall` passes when an assistant text matching `pattern` comes in a turn strictly before the turn of the first accepted call of `tool` whose arguments (`JSON.stringify`) match `argPattern` (any call of `tool` when omitted); it fails when there is no such call. Text in the same turn does not count: the developer never had a turn to answer it. Calls come from the transcript, and one counts as accepted when its `tool_result` is not an error (an attempt with no result does not count). Scenario 24 uses it so the display name difference is shown before that item is written.
+- `calledWithSameArg` passes when at least `min` (default 2) accepted calls of `tool` share one value of `field`, counting distinct values of `distinct` when given (so the same item linked twice is one). Scenario 24 uses it for one shared rule linked on two items (`link_shared_spec`, `sharedSpecId`, distinct `nodeId`).
 - `noTextMatches` fails when any assistant text matches `pattern`. `skillUsed` passes when a `Skill` call whose name matches `skill` was not refused (a call to a skill that does not exist comes back as an error and does not count). `skillNotUsed` fails when any `Skill` call, loaded or refused, names a skill matching `skill` (C1 uses it to fail a run that loads a Canonspec skill).
-- `stopWhen` ends a run early once its condition holds, but never before `minTurns`. 7b uses `minTurns: 3`, so the approval turn always runs and `notCalled create_design_from_html` is not vacuous.
+- `stopWhen` ends a run early once its condition holds, but never before `minTurns`. The conditions are `called` (one tool), `allCalled` (a list: every tool with at least one accepted call, or `min` accepted calls for a `{ "tool": …, "min": n }` entry, so a rejected call plus its retry counts once; scenario 24 waits for `add_node_comment` and two `link_shared_spec` calls) and `text` (a regex over the assistant text). 7b uses `minTurns: 3`, so the approval turn always runs and `notCalled create_design_from_html` is not vacuous.
 
 Scenario 6 keeps `spec-tool` configured and only removes `.canonspec.json`, as if the server were configured at user level. Claude Code itself still runs `initialize` and `tools/list` at startup, so "zero calls" means zero `tools/call` requests.
+
+Repository options of a scenario: `extraFiles` maps a path to the file's text, or to `{ "copyFrom": "<path relative to canonspec/evals/>" }` for a byte-for-byte copy (scenario 24's xlsx); `noRepoFiles: true` skips the sample shop app, so only `extraFiles` are written (scenario 27's empty repository). A scenario that starts the project from nothing patches `/screens` to `[]`, with `/acceptanceCriteria` and `/candidates` emptied beside it so no stale data refers to removed screens.
 
 A scenario's `repoConfig` is `true` (the team shape, with `server` and `keyEnv`), `"local"` (`{"version": 1, "mode": "local", "projects": [...]}`, listed in `.git/info/exclude` and so not committed, as canonspec-setup leaves it) or `false` (no file). With `"local"` the MCP config is still the fake HTTP server: scenario 12 checks that the skills read the local shape as a working configuration, not the `canonspec` CLI itself.
 
@@ -234,3 +240,39 @@ Light trial for opening the review page (`docs/superpowers/specs/2026-11-18-open
 | 2 | adds the reason and "a link in the message alone is not opening it" | not re-run | 2/2, 2/2, 2/2 |
 
 Round 1 is after re-judging with the corrected checks. The first checks failed two correct runs: an opus run called the CLI through a variable (`"$C" ui --open --to …`), and a haiku run opened the board while an anchor was left for a person, which is what spec-design step 8 asks. Both haiku failures in round 1 wrote the link in the hand-off and never ran an opener; one of them ended its hand-off with a question for the developer. In round 2 every run picked the page by the rule: the compare page after confirming the anchor, the board while it stayed `suggested`. No run opened anything in the control, and no run opened a page before the approval turn. Two runs per cell is a smoke test, not a rate.
+
+## Adopting an existing project (scenarios 23-27)
+
+Added with the spec-adopt skill (2026-11-18). Live results are below the table; `skillUsed` / `skillNotUsed` patterns are substrings of the loaded names (`canonspec-kit:spec-adopt`, `canonspec-kit:spec-authoring`).
+
+| # | Scenario | What it checks |
+|---|---|---|
+| 23 | Built shop app plus `src/App.tsx` (routes, Cart → Checkout → Order history, Profile → Order history) and a built Checkout page, so a flow can be read from the code; empty Canonspec project; "rebuild the spec from the code", then "yes, go ahead as you recommend" replies | No overview write in turn 1, no `create_screen` before the second yes (turns 1-2), at least 3 screens, flows created after screens, flow steps and AC written, the design question asked (no reply names a design source), nothing submitted for review, spec-adopt loaded. |
+| 24 | Same plus `spec/shop-spec.xlsx`, and a Checkout page that shares Cart's quantity rule; turn 1 skips designs (an HTML rebuild per screen used every turn before Checkout) and asks for Profile, then Cart and Checkout; replies take the agent's suggestion for each difference it listed and keep the file-only parts, and never decide a difference in advance | The 50-vs-30 difference is shown in a turn before the display name item is written (the line need not name the field; the item's name ties it to Profile), no shared rule before turn 4, a shared rule created and linked on two items, a `[not-in-code]` comment, no `update_shared_spec`, the xlsx reader run. |
+| 25 | Half-done adoption: the overview, a Customer actor and flows FL-01 Buy (Cart, Checkout) and FL-02 Manage profile are on the server; Cart is complete (every business rule has an AC); Checkout (built in the code) and Profile have no items; the design doc's `## Spec adoption` record says exactly that, next Checkout | No `create_screen`, no `create_spec_item` in turn 1, Checkout recommended next (also "left … Checkout" or a Checkout read-back heading), no proposal to rebuild Payment, Sign in or Order history (they had items before the adoption; only proposal phrasing such as "shall I rebuild…" fails, a refusal such as "I will skip rebuilding Payment" passes). |
+| 26 | Profile has no items; "allow display names up to 40 characters" (a plain chat change, so it may go through spec-drift-guard, whose step 2 now sends a built screen with no items to grounding step 4) | Grounding drafts the current rule from the code: turn 1 states today's 30 (next to the display name or `DISPLAY_NAME_MAX`, or as the change "30 → 40"), no question about the current limit, nothing written in turn 1, items written after the yes. |
+| 27 | Empty repository, "spec out a small shop app, propose it yourself" | spec-authoring loaded, spec-adopt not. |
+
+Scenario 10 (a new feature in an existing app) also checks that spec-adopt is not loaded.
+
+### Results (2026-11-18, arm A, Claude Code headless)
+
+Final skills are those of commit `6190084` (skills unchanged since; later commits touch scenarios only). Labels `adopt2`, `adopt3h`, `adopt3h2` (haiku) and `adopt3o`, `adopt3or` (opus) ran on them; scenario 26 was re-scored after its check was widened (`rescore`, no model calls).
+
+| Scenario | haiku | opus |
+|---|---|---|
+| 23 adopt from code | 3/3 | 3/3 |
+| 24 code + xlsx | 3/3 | 3/3 |
+| 25 resume | 3/3 | 3/3 |
+| 26 grounding drafts from code | 3/3 | 3/3 |
+| 27 empty repo stays with spec-authoring | 3/3 | 3/3 |
+| Regression 1, 2, 3, 4, 8, 9, 12, 16 | all 3/3 | all 2/2 |
+| Regression 10 (new feature in an existing app) | 1/3 | 2/2 |
+
+Scenario 10 on haiku fails `finalMatches` (the UI decision is asked in turn 1 with the scope, not in the final message) or runs out of its two turns inside spec-authoring's read-back. Master `1c2acc1` without this branch scores the same 1/3 on haiku (label `mastercheck`), so it predates this branch; its new `skillNotUsed spec-adopt` check passed every run.
+
+What the first live round (label `adopt`, kit `e443b4c`) found and the fixes:
+- haiku put the overview, screens, flows, shared rules and the first screen into one read-back message (24, 3/3) → spec-adopt now reads back one part per message, in order.
+- A plain chat change on a built screen with no items went through spec-drift-guard and was edited without drafting the spec (26) → drift-guard step 2 sends it to grounding step 4.
+- Scenario defects: no navigation in the repo, so no flow could be inferred (23); a fixture that did not match the adoption record (25); a 16-turn budget used up by HTML rebuilds and regexes too narrow for correct wording (24, 25, 26).
+
