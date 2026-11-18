@@ -27,7 +27,7 @@ import { createCommentCore, resolveCommentCore } from '@/lib/spec-write/comments
 import { transitionScreenStatusCore } from '@/lib/spec-write/review-core';
 import { APPROVE_AFTER_SUBMIT_FAILED, approveScreenByAgentCore } from '@/lib/spec-write/agent-approve-core';
 import { localModeEnabled } from '@/lib/local-mode-core';
-import { effectiveAllowAgentReopen } from '@/lib/agent-reopen';
+import { AGENT_REOPEN_REFUSED_MESSAGE, effectiveAllowAgentReopen } from '@/lib/agent-reopen';
 import { SCREEN_LOCKED_MCP_MESSAGE, SCREEN_LOCKED_MESSAGE } from '@/lib/screen-editable';
 import { createSharedSpecCore, linkSpecToSharedCore, updateSharedSpecCore } from '@/lib/spec-write/shared-spec-core';
 import { itemCodeLabel, locTextOrAny, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, refKey } from '@canonspec/shared';
@@ -1038,9 +1038,7 @@ function registerReopenScreen(server: McpServer, actor: SessionUser, guard: Tool
         // The project switch comes before the status messages: while it is off, nothing about
         // this screen's state is worth explaining to an agent that may not reopen anything here.
         if (!effectiveAllowAgentReopen(screen.project)) {
-          return businessError(
-            'This project does not let agents reopen approved screens. A maintainer can turn it on in the project settings, or reopen the screen in the app.',
-          );
+          return businessError(AGENT_REOPEN_REFUSED_MESSAGE);
         }
         if (screen.status === 'review') {
           return businessError('This screen is in review, not approved. Only a reviewer can send it back to draft (reject, in the app).');
@@ -1050,6 +1048,7 @@ function registerReopenScreen(server: McpServer, actor: SessionUser, guard: Tool
         const result = await transitionScreenStatusCore(actor, input.screenDbId, 'reopen', input.note, {
           expectedFingerprint: input.expectedFingerprint,
           via: 'agent',
+          requireAgentReopenAllowed: true,
         });
         if (!result.success) return mapCoreError(result.error);
         if (!result.data.newFingerprint) return businessError('internal error');

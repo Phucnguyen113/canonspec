@@ -113,8 +113,8 @@ test('list_projects: allowAgentReopen follows the project switch and settingsUrl
   };
   const before = await read();
   expect(before.allowAgentReopen).toBe(false);
-  expect(before.settingsUrl.startsWith(TEST_BASE_URL)).toBe(true);
-  expect(before.settingsUrl.endsWith(`/projects/${projectId}/settings#agent-reopen`)).toBe(true);
+  // 'en' is routing.defaultLocale (src/i18n/routing.ts).
+  expect(before.settingsUrl).toBe(`${TEST_BASE_URL}/en/projects/${projectId}/settings#agent-reopen`);
   const db = await createTestDbClient();
   try {
     await db.query(`UPDATE "Project" SET "allowAgentReopen" = true WHERE id = $1`, [projectId]);
