@@ -98,7 +98,7 @@ Designs have source `figma`, `html` or `image`; do not assume Figma. Read every 
 
 ## Opening a Canonspec page for the developer
 
-When a hand-off asks the developer to look at something on Canonspec (a design you pushed, items you wrote, anchors left for a person to confirm), open that page for them instead of telling them to find it.
+When a hand-off asks the developer to look at something on Canonspec (a design you pushed, items you wrote, anchors left for a person to confirm), open that page for them instead of telling them to find it. Why: the developer approved the design in a browser tab they did not have to find; after a later change, a link at the end of a long hand-off gets lost, and they end up searching the app for the screen. So run the command: a link in the message alone is not opening it.
 
 - **Which link.** Only a link a result gave you. `createDesign` / `replaceDesign` return a `url` per design (the compare page, old version against new, for a replaced design; the screen's board on the design for a created one) and `screenUrl` (the screen's board, where a person confirms anchors). `readScreenSpec` returns `screenUrl` too; in its markdown it is the `Screen link:` line under the screen header. Never build a link yourself. Several designs in one push → open `screenUrl` and list the other links in your message.
 - **When.** At the hand-off, after the write. Never before the developer approved a push (the preview is the repository file), never for read-only questions or work that touches no screen, and at most one page per hand-off.

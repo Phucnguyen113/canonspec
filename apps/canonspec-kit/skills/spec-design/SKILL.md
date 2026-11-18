@@ -122,7 +122,7 @@ Run this once per screen, after step 6, on the `suggested` anchors this push pro
 
 ## 8. Hand off
 
-First open one page to review (spec-driver's "Opening a Canonspec page for the developer"). Anchors left `suggested` for a person to confirm, or several designs pushed → the push result's `screenUrl` (the screen's board), and give each design's `url` in your message. Otherwise → the design's `url`: the compare page (old version against the new one) after a replace, the board on the design after a create. Then tell the developer:
+First open one page to review (spec-driver's "Opening a Canonspec page for the developer"): run the open command before you write the hand-off, also when the hand-off ends with a question for the developer. Anchors left `suggested` for a person to confirm, or several designs pushed → the push result's `screenUrl` (the screen's board), and give each design's `url` in your message. Otherwise → the design's `url`: the compare page (old version against the new one) after a replace, the board on the design after a create. Then tell the developer:
 
 - which designs were created or replaced on which screen (labels, with the link you opened),
 - how many items were anchored, and which stayed unanchored and why,

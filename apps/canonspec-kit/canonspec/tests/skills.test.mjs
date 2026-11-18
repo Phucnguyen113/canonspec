@@ -662,3 +662,12 @@ test('review pages: anchors left for a person open the board; every source of th
   const authoring = read('skills/spec-authoring/SKILL.md');
   assert.match(authoring, /Items \(step 1\) or AC \(step 3\) were written/);
 });
+
+// Trial 2026-11-18: haiku wrote the link in the hand-off without running the opener (2 of 4 runs).
+test('review pages: the link in the message alone does not count as opening it, with the reason', () => {
+  const driver = read('skills/spec-driver/SKILL.md');
+  assert.match(driver, /a link in the message alone is not opening it/i);
+  assert.match(driver, /gets lost/i, 'spec-driver says why the page is opened, not only that it is');
+  const design = read('skills/spec-design/SKILL.md');
+  assert.match(design, /run the open command before you write the hand-off/i);
+});
