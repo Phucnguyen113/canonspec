@@ -203,6 +203,15 @@ test('get_screen_spec items carry the same url, in json and markdown', async () 
   expect(textOf(markdown)).toContain(`- Link: ${expected}`);
 });
 
+test('get_screen_spec carries the screen board as screenUrl, in json and markdown', async () => {
+  const expected = `${TEST_BASE_URL}/vi/projects/${S.projectId}/screens/${S.approvedScreenId}/curate`;
+  const json = await client.callTool({ name: 'get_screen_spec', arguments: { screenDbId: S.approvedScreenId, format: 'json' } });
+  expect((json.structuredContent as { screenUrl?: string }).screenUrl).toBe(expected);
+
+  const markdown = await client.callTool({ name: 'get_screen_spec', arguments: { screenDbId: S.approvedScreenId } });
+  expect(textOf(markdown)).toContain(`Link: ${expected}\n`);
+});
+
 test('get_screen_spec shows a seeded rule by its BR code, never BR-?', async () => {
   const json = await client.callTool({ name: 'get_screen_spec', arguments: { screenDbId: S.approvedScreenId, format: 'json' } });
   const items = (json.structuredContent as { items: Array<{ id: string; ruleCode?: string }> }).items;

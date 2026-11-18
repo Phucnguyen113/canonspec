@@ -13,12 +13,18 @@ const { resetUnitTestDb } = await import('../unit/support/reset-db');
 
 let uploads: string;
 
+const APP = 'http://app.test';
+const savedNextAuthUrl = process.env.NEXTAUTH_URL;
+
 beforeAll(async () => {
   uploads = await mkdtemp(path.join(os.tmpdir(), 'xfs-render-mcp-'));
   process.env.UPLOADS_DIR = uploads;
+  process.env.NEXTAUTH_URL = APP;
 });
 afterAll(async () => {
   delete process.env.UPLOADS_DIR;
+  if (savedNextAuthUrl === undefined) delete process.env.NEXTAUTH_URL;
+  else process.env.NEXTAUTH_URL = savedNextAuthUrl;
   await rm(uploads, { recursive: true, force: true });
 });
 beforeEach(async () => {
@@ -43,6 +49,25 @@ describe('createDesignFromHtmlTool (real renderer)', () => {
     const stored = await prisma.design.findMany({ where: { screenId: screen.id } });
     expect(stored.map((d) => d.id)).toEqual([out.designs[0].id]);
     expect(stored[0].source).toBe('html');
+    // Where a person reviews it: the screen's board on this design (2026-11-18-open-review-page).
+    const url = (out.designs[0] as { url?: string }).url;
+    expect(url).toBe(`${APP}/vi/projects/${project.id}/screens/${screen.id}/curate?design=${out.designs[0].id}`);
+  });
+
+  it('a push without NEXTAUTH_URL still succeeds, only without a link', async () => {
+    const project = await createTestProject();
+    const user = await createTestUser();
+    const screen = await createTestScreen(project.id);
+    delete process.env.NEXTAUTH_URL;
+    try {
+      const res = await createDesignFromHtmlTool(actorFor(user), { screenId: screen.id, html: page('none', 20) });
+      expect(res.isError).toBeFalsy();
+      const out = res.structuredContent as { designs: { id: string; url?: string }[] };
+      expect(out.designs).toHaveLength(1);
+      expect(out.designs[0].url).toBeUndefined();
+    } finally {
+      process.env.NEXTAUTH_URL = APP;
+    }
   });
 });
 
@@ -83,6 +108,26 @@ describe('replace_design_html and preview_design_html (real renderer)', () => {
     expect(after.anchorStatus).toBe('confirmed');
     expect(after.designId).toBe(anchored.designId);
     expect((after.bbox as { x: number }).x).toBeGreaterThan(before.x);
+    const replacedId = out.designs[0].id;
+    expect((out.designs[0] as { url?: string }).url).toBe(`${APP}/vi/projects/${screen.projectId}/screens/${screen.id}/designs/${replacedId}/compare`);
+  });
+
+  it('a replace that adds a section links the replaced design to compare and the new one to the board', async () => {
+    const { actor, screen, node } = await setup();
+    await createDesignFromHtmlTool(actor, { screenId: screen.id, html: page(node.id, 20) });
+    const html = page(node.id, 200).replace('</body>', '<section data-design="Second" class="s"><p style="left:5px;top:5px">hi</p></section></body>');
+
+    const res = await replaceDesignHtmlTool(actor, { screenId: screen.id, html });
+
+    expect(res.isError).toBeFalsy();
+    const out = res.structuredContent as { designs: { id: string; label: string; action: string; url?: string }[] };
+    const home = out.designs.find((d) => d.label === 'Home')!;
+    const second = out.designs.find((d) => d.label === 'Second')!;
+    expect(home.action).toBe('replaced');
+    expect(second.action).toBe('created');
+    const prefix = `${APP}/vi/projects/${screen.projectId}/screens/${screen.id}`;
+    expect(home.url).toBe(`${prefix}/designs/${home.id}/compare`);
+    expect(second.url).toBe(`${prefix}/curate?design=${second.id}`);
   });
 
   it('replace with nothing matching lists the screen html designs', async () => {

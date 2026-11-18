@@ -8,7 +8,9 @@
 import 'server-only';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { ITEM_TYPES } from '@canonspec/shared';
+import { ITEM_TYPES, buildAppUrl, designComparePath, pickUrlLocale, screenBoardPath } from '@canonspec/shared';
+import { appUrlBase } from '@/lib/app-url';
+import { routing } from '@/i18n/routing';
 import type { SessionUser } from '@/lib/auth-guard';
 import { IngestError } from '@/lib/design-ingest/errors';
 import { logHtmlRejection } from '@/lib/design-ingest/html/audit';
@@ -144,6 +146,32 @@ async function refusalOf(error: unknown, screenId: string, refuse: Refuse): Prom
   throw error;
 }
 
+/** Where a person reviews each pushed design (2026-11-18-open-review-page): the compare page for a
+ * replaced design, the screen's board on the design otherwise. Called after the write committed, so
+ * it never throws: without NEXTAUTH_URL (or the screen) the designs just carry no link, because an
+ * error here would make the agent retry a push that already happened. */
+async function designLinks(screenId: string, designs: { id?: string; action?: 'replaced' | 'created' }[]): Promise<(string | undefined)[]> {
+  try {
+    const base = appUrlBase();
+    const screen = await prisma.screen.findUnique({ where: { id: screenId }, select: { projectId: true, project: { select: { primaryLanguage: true } } } });
+    if (!screen) return designs.map(() => undefined);
+    const link = { projectId: screen.projectId, screenId, locale: pickUrlLocale(screen.project.primaryLanguage, routing.defaultLocale) };
+    return designs.map((d) => {
+      if (!d.id) return undefined;
+      const path = d.action === 'replaced' ? designComparePath({ ...link, designId: d.id }) : screenBoardPath({ ...link, designId: d.id });
+      return buildAppUrl(base, path);
+    });
+  } catch (error) {
+    console.error('[design-tools] no app links:', (error as Error).message);
+    return designs.map(() => undefined);
+  }
+}
+
+async function withLinks<T extends { id?: string; action?: 'replaced' | 'created' }>(screenId: string, designs: T[]): Promise<(T & { url?: string })[]> {
+  const urls = await designLinks(screenId, designs);
+  return designs.map((d, i) => (urls[i] ? { ...d, url: urls[i] } : d));
+}
+
 /** The tool's body, separate from registration so a test can call it against the real renderer. */
 export async function createDesignFromHtmlTool(actor: SessionUser, input: CreateDesignFromHtmlInput): Promise<CallToolResult> {
   const gated = await gateHtmlInput(actor, input);
@@ -162,7 +190,7 @@ export async function createDesignFromHtmlTool(actor: SessionUser, input: Create
       width,
       sectionIndexes,
     });
-    const out = { designs: result.designs, warnings: result.warnings, anchoring: result.anchoring, newFingerprint: result.newFingerprint };
+    const out = { designs: await withLinks(input.screenId, result.designs), warnings: result.warnings, anchoring: result.anchoring, newFingerprint: result.newFingerprint };
     return { content: [{ type: 'text', text: JSON.stringify(out) }], structuredContent: out };
   } catch (error) {
     return refusalOf(error, input.screenId, refuse);
@@ -213,7 +241,8 @@ export async function replaceDesignHtmlTool(actor: SessionUser, input: ReplaceDe
       note: input.note,
       beforeRender: chargeRender(actor),
     });
-    const out = publicReplaceOutput(result, false);
+    const replaced = publicReplaceOutput(result, false);
+    const out = { ...replaced, designs: await withLinks(input.screenId, replaced.designs) };
     return { content: [{ type: 'text', text: JSON.stringify(out) }], structuredContent: out };
   } catch (error) {
     return refusalOf(error, input.screenId, refuse);
@@ -284,7 +313,7 @@ export async function previewDesignHtmlTool(actor: SessionUser, input: PreviewDe
   return { content: [{ type: 'text', text: JSON.stringify(out) }, ...images], structuredContent: out };
 }
 
-const designOutput = z.object({ id: z.string(), label: z.string(), width: z.number(), height: z.number(), candidateCount: z.number() });
+const designOutput = z.object({ id: z.string(), label: z.string(), width: z.number(), height: z.number(), candidateCount: z.number(), url: z.string().optional() });
 const skippedOutput = z.object({ nodeId: z.string(), reason: z.string() });
 const anchoredOutput = z.object({ nodeId: z.string(), designId: z.string().optional(), designLabel: z.string().optional() });
 const anchoringOutput = z.object({ anchored: z.array(anchoredOutput), skipped: z.array(skippedOutput) });
@@ -297,7 +326,7 @@ const reconcileOutput = z.object({
   rematched: z.array(z.string()),
   upgraded: z.array(z.object({ nodeId: z.string(), anchorStatus: z.enum(['confirmed', 'suggested']), before: itemFacts.optional(), after: itemFacts.optional() })),
 });
-const sectionResult = z.object({ id: z.string().optional(), label: z.string(), action: z.enum(['replaced', 'created']), width: z.number(), height: z.number(), candidateCount: z.number() });
+const sectionResult = z.object({ id: z.string().optional(), label: z.string(), action: z.enum(['replaced', 'created']), width: z.number(), height: z.number(), candidateCount: z.number(), url: z.string().optional() });
 const untouchedOutput = z.array(z.object({ id: z.string(), label: z.string() }));
 
 function describeTool(): string {
@@ -314,7 +343,7 @@ function describeTool(): string {
     'All or nothing: a rejected file creates nothing, and the error lists each problem with its line so you can fix the HTML. ' +
     'Refused on an approved screen. Needs the editor role. Renders are rate limited. ' +
     'If the transport fails after this call, the designs may already exist -- re-read with get_screen_spec before retrying, never retry blindly. ' +
-    'Returns the new designs (id, label, width, height, candidateCount), `anchoring` (which items were anchored from data-spec-id, which were skipped and why), `newFingerprint` for your next write, and warnings.'
+    'Returns the new designs (id, label, width, height, candidateCount, and `url`: the page where a person reviews the design in the app), `anchoring` (which items were anchored from data-spec-id, which were skipped and why), `newFingerprint` for your next write, and warnings.'
   );
 }
 
@@ -421,7 +450,7 @@ function registerReplaceDesignHtml(server: McpServer, actor: SessionUser, guard:
         'Each replace saves the previous version as a revision (see list_design_revisions); pass `note` with a one-line summary of the change. ' +
         'Refused on an approved screen. Needs the editor role. Renders are rate limited. ' +
         'If the transport fails after this call, the designs may already be replaced -- read the screen again with get_screen_spec and get_design_html before calling again, never retry blindly. ' +
-        'Returns `designs` (id, label, action replaced|created, width, height, candidateCount), `untouched`, `reconcile` per replaced design (kept, stale and rematched as node ids; demoted as { nodeId, before, after }; upgraded as { nodeId, anchorStatus } plus before/after when it became suggested because its text or type changed), `anchoring`, `newFingerprint` for your next write, and warnings.',
+        'Returns `designs` (id, label, action replaced|created, width, height, candidateCount, and `url`: where a person reviews it in the app -- the compare page for a replaced design, the screen board for a created one), `untouched`, `reconcile` per replaced design (kept, stale and rematched as node ids; demoted as { nodeId, before, after }; upgraded as { nodeId, anchorStatus } plus before/after when it became suggested because its text or type changed), `anchoring`, `newFingerprint` for your next write, and warnings.',
       inputSchema: z.object({
         ...REPLACE_INPUT,
         note: z.string().max(5000).optional().describe('One line saying what changed, stored on the new revision of each replaced design and shown in list_design_revisions and the web history (at most 500 characters; longer is refused before rendering).'),

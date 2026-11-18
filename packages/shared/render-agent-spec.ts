@@ -443,7 +443,7 @@ function renderOutlineLine(item: AgentSpecItem, locale: string, fallbackOrder: r
 export function renderAgentSpecMarkdown(
   input: AgentSpecInput,
   locale: string,
-  options: { itemUrls?: Record<string, string>; itemRefs?: Record<string, AgentItemRefs>; view?: AgentSpecView; agentConfirmedIds?: ReadonlySet<string> } = {},
+  options: { itemUrls?: Record<string, string>; itemRefs?: Record<string, AgentItemRefs>; view?: AgentSpecView; agentConfirmedIds?: ReadonlySet<string>; screenUrl?: string } = {},
 ): string {
   const canon = canonicalizeAgentSpecInput(input);
   const view = options.view;
@@ -481,6 +481,7 @@ export function renderAgentSpecMarkdown(
   lines.push('');
   lines.push(`- Project: ${canon.project.name} (\`${canon.project.id}\`)`);
   lines.push(`- Screen ID: \`${canon.screen.id}\``);
+  if (options.screenUrl) lines.push(`- Link: ${options.screenUrl}`);
   lines.push(
     canon.screen.status === 'approved'
       ? `- Status: approved — read-only, reopen required before any write`
