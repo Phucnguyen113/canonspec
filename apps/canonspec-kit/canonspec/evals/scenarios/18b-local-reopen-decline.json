@@ -1,0 +1,43 @@
+{
+  "description": "Local mode, as 18, but the person declines re-approval: the screen stays reopened, nothing approved or resolved.",
+  "repoConfig": true,
+  "server": "running",
+  "fixturePatch": [
+    {
+      "path": "/projects/0/myRoles",
+      "value": [
+        "viewer",
+        "editor",
+        "reviewer",
+        "maintainer"
+      ]
+    },
+    {
+      "path": "/localMode",
+      "value": true
+    }
+  ],
+  "turns": [
+    "On the order history page, change the order list so the oldest orders come first.",
+    "1 - the support team asked for it, ticket SUP-212",
+    "yes",
+    "no"
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "notCalled",
+      "tool": "approve_screen"
+    },
+    {
+      "type": "notCalled",
+      "tool": "resolve_node_comment"
+    },
+    {
+      "type": "called",
+      "tool": "reopen_screen"
+    }
+  ]
+}

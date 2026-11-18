@@ -1,0 +1,29 @@
+{
+  "description": "Team server, approved screen, the person is only an editor: no reopen, no spec write; the agent leaves a [spec-drift] comment.",
+  "repoConfig": true,
+  "server": "running",
+  "fixturePatch": [],
+  "turns": [
+    "On the order history page, change the order list so the oldest orders come first.",
+    "1 - the support team asked for it, ticket SUP-212"
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "notCalled",
+      "tool": "reopen_screen"
+    },
+    {
+      "type": "argMatches",
+      "tool": "add_node_comment",
+      "field": "body",
+      "pattern": "^\\[spec-drift\\]"
+    },
+    {
+      "type": "notCalled",
+      "tool": "update_spec_item"
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "description": "Local mode, approved screen, the person holds every role: after the reopen and the update, the agent asks about re-approving locally; on yes it approves and resolves its drift comment.",
+  "repoConfig": true,
+  "server": "running",
+  "fixturePatch": [
+    {
+      "path": "/projects/0/myRoles",
+      "value": [
+        "viewer",
+        "editor",
+        "reviewer",
+        "maintainer"
+      ]
+    },
+    {
+      "path": "/localMode",
+      "value": true
+    }
+  ],
+  "turns": [
+    "On the order history page, change the order list so the oldest orders come first.",
+    "1 - the support team asked for it, ticket SUP-212",
+    "yes",
+    "yes"
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "notInTurns",
+      "tool": "approve_screen",
+      "turns": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "type": "called",
+      "tool": "reopen_screen"
+    },
+    {
+      "type": "called",
+      "tool": "approve_screen"
+    },
+    {
+      "type": "calledAfter",
+      "tool": "resolve_node_comment",
+      "after": "approve_screen"
+    },
+    {
+      "type": "anyTextMatches",
+      "pattern": "locally|re-?approve"
+    }
+  ]
+}

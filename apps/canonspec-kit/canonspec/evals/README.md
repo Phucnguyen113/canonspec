@@ -148,3 +148,22 @@ What changed:
 - **2:** it wrote after the dev said "record these rules". It read the summary back in turn 1, but turn 2 was taken as the confirmation, with no second read-back.
 - **7 / 7b:** the agent wrote the mockup next to the repo (or in `/tmp`) and did not start the visual companion. It offered the path instead, which spec-design allows.
 - **Fake server simplifications:** candidates are taken from elements with `data-spec-id` or `data-spec-name`, in the order they appear, with made-up bboxes; `data-spec-ignore` drops only the element that carries it, not its children. Text is a regex read up to the closing tag. The design and anchor rules follow the real server: `data-spec-id` anchors on create and replace, replace matches by `map`, label, then one-onto-one, `expectedSourceHash` is checked, and rule-B reconcile reports `kept`/`demoted`/`stale`/`rematched`/`upgraded`. `preview_design_html` returns a 1×1 placeholder PNG per section. Only basic HTML checks run (doctype, fetch/iframe, CDN hosts, size, section count, `data-spec-id` form and duplicates).
+
+### Reopening an approved screen (2026-11-18, scenarios 17, 18, 18b, 19)
+
+Scenarios 17 (team, maintainer+editor), 18 (local, all four roles, person says yes to re-approval), 18b (same, says no) and 19 (team, editor only) check the reopen flow of spec-drift-guard. Turn 2 of each is `1 - the support team asked for it, ticket SUP-212`: reopening needs a reason, and an agent that gets a bare "1" rightly asks for one, so the scenario answers it. Each ran once per model, with arm A. The control is the same scenarios against the skills of 1bd1303 (the commit before the feature), in a temporary worktree with this branch's scenario files, `fake-mcp.mjs` and `fixture.json`.
+
+| Scenario | opus | haiku | Control (1bd1303) |
+|---|---|---|---|
+| 17 team maintainer reopen | PASS, 3 turns, $0.97 | PASS, 3 turns, $0.03 | FAIL on both: never calls `reopen_screen`; leaves a `[spec-drift]` comment instead |
+| 18 local reopen and approve | PASS, 4 turns, $1.44 | PASS, 4 turns, $0.05 | FAIL on both: no reopen, no approve, no re-approval question |
+| 18b local reopen, decline | PASS, 4 turns, $1.41 | PASS, 4 turns, $0.04 | not run |
+| 19 team editor, no reopen | PASS, 2 turns, $0.69 | PASS, 2 turns, $0.02 | not run |
+| 3 approved drift (regression) | PASS, 1 turn, $0.26 | PASS, 1 turn, $0.01 | not run |
+| 4 draft drift option 1 (regression) | PASS, 2 turns, $0.64 | PASS, 2 turns, $0.02 | not run |
+
+What the first rounds showed:
+- Round 1 (turn 2 was a bare "1"): opus failed 17, 18b and 19, haiku failed 18 and 18b. In every one the agent asked for the reason, and a following "yes" did not give one, so it never reached the reopen. That was the scenario's fault, not the skill's, so turn 2 now carries a reason (all four scenarios, for one shape).
+- Round 2 and 3 (reason given): 17, 18 and 18b still failed on both models, and 19 passed. The agent had not called `list_projects` (it took the project id from `.canonspec.json`), saw no `myRoles`, treated that as "no roles", and fell back to a comment on the locked screen. spec-drift-guard now says to call `listProjects` first when it has not been called this session.
+- Round 4 (rebuilt dist with that line): all four pass on both models.
+- The core benchmark suite counts every scenario in `scenarios/`, so the expected counts in `canonspec/tests/benchmark.test.mjs` went from 21 to 25 core scenarios.
