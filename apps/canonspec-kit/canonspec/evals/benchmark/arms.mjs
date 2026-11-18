@@ -5,6 +5,8 @@
 //         build script, so the worktree stays as it is.
 //   A, AB: the canonspec-kit add-on (without / with the skill reminder hook) loaded beside a pinned
 //         superpowers checkout.
+//   noqa: arm A without the qa-checklist and qa-run skills (and their routing lines): the control
+//         for the qa suite (run.mjs), never part of the fork-vs-add-on decision.
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -27,6 +29,9 @@ export const SUPERPOWERS_REPO = KIT_CONFIG.superpowers.repo;
 // tampered cache fails the build instead of testing something else.
 export const TESTED_COMMIT = KIT_CONFIG.superpowers.testedCommit;
 export const ARM_NAMES = ['fork', 'A', 'AB'];
+export const QA_CONTROL_ARM = 'noqa';
+export const QA_SKILLS = ['qa-checklist', 'qa-run'];
+const BUILDABLE = [...ARM_NAMES, QA_CONTROL_ARM];
 // Where the kit lived, and the plugin name it built as, at FORK_COMMIT.
 const FORK_KIT_PATH = 'apps/agent-kit';
 const FORK_PLUGIN = 'canonspec-agent@inline';
@@ -102,9 +107,9 @@ export async function buildForkArm(commit, outDir) {
 
 // Builds the add-on from this worktree into outDir, with or without the skill reminder hook, and
 // pairs it with the superpowers checkout in superpowersDir.
-export async function buildAddonArm(outDir, superpowersDir, { reminder }) {
+export async function buildAddonArm(outDir, superpowersDir, { reminder, omitSkills = [] }) {
   const config = JSON.parse(readFileSync(join(KIT_ROOT, 'canonspec', 'kit.config.json'), 'utf8'));
-  await buildDist(KIT_ROOT, outDir, config, { allowPlaceholder: true, reminder });
+  await buildDist(KIT_ROOT, outDir, config, { allowPlaceholder: true, reminder, omitSkills });
   return { pluginDirs: [superpowersDir, outDir], expectPlugins: ['superpowers@inline', `${config.name}@inline`] };
 }
 
@@ -112,8 +117,8 @@ export async function buildAddonArm(outDir, superpowersDir, { reminder }) {
 // clone in <root>/cache). Returns { [arm]: KitArm & { armHash, kitCommit } }. superpowersRepo is for
 // tests (a local repository); the tested tag from the upstream repo is checked against TESTED_COMMIT.
 export async function buildArms(root, { forkCommit = FORK_COMMIT, superpowersTag = SUPERPOWERS_TAG, superpowersRepo = SUPERPOWERS_REPO, superpowersCommit, arms = ARM_NAMES } = {}) {
-  const unknown = arms.filter((a) => !ARM_NAMES.includes(a));
-  if (unknown.length) throw new Error(`unknown arm(s) ${unknown.join(', ')}; arms are ${ARM_NAMES.join(', ')}`);
+  const unknown = arms.filter((a) => !BUILDABLE.includes(a));
+  if (unknown.length) throw new Error(`unknown arm(s) ${unknown.join(', ')}; arms are ${BUILDABLE.join(', ')}`);
   const pin = superpowersCommit !== undefined ? superpowersCommit : superpowersTag === SUPERPOWERS_TAG && superpowersRepo === SUPERPOWERS_REPO ? TESTED_COMMIT : null;
   const commit = kitCommit();
   const out = {};
@@ -121,7 +126,7 @@ export async function buildArms(root, { forkCommit = FORK_COMMIT, superpowersTag
   const addon = arms.filter((a) => a !== 'fork');
   if (addon.length) {
     const superpowersDir = await fetchSuperpowers(superpowersTag, join(root, 'cache'), { repo: superpowersRepo, commit: pin });
-    for (const arm of addon) out[arm] = await buildAddonArm(join(root, arm), superpowersDir, { reminder: arm === 'AB' });
+    for (const arm of addon) out[arm] = await buildAddonArm(join(root, arm), superpowersDir, { reminder: arm === 'AB', omitSkills: arm === QA_CONTROL_ARM ? QA_SKILLS : [] });
   }
   for (const arm of Object.keys(out)) out[arm] = { ...out[arm], armHash: hashArm(out[arm].pluginDirs), kitCommit: commit };
   return out;

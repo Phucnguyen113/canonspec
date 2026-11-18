@@ -212,7 +212,11 @@ Replacing a design keeps its spec items pinned and reports any that moved or nee
 | `spec-design` | Drafts an HTML design for a screen that has none, or for another of its states |
 | `spec-drift-guard` | Checks a behavior change against the screen's spec before the code changes |
 | `spec-audit` | Checks the screens a finished branch touched against their spec |
+| `qa-checklist` | Writes acceptance criteria for what QA should test on a screen and exports the checklist file |
+| `qa-run` | Runs a screen's checklist in a real browser, records each result with a screenshot, and reports what failed |
 | `spec-driver` | Calls the MCP tools for the other skills |
+
+Testing in the browser needs one browser tool in the harness, set up once; `qa-run` offers to add Playwright MCP the first time it needs one.
 
 The kit never uninstalls, disables or changes superpowers. Installer options: [`apps/canonspec-kit/canonspec/README.md`](apps/canonspec-kit/canonspec/README.md).
 

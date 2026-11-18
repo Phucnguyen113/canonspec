@@ -16,6 +16,8 @@ const ADDENDUM = renderAddendumParts(loadAddendum(join(srcDir, 'addendum'))).joi
 const CANONSPEC_SKILLS = [
   'canonspec-server',
   'canonspec-setup',
+  'qa-checklist',
+  'qa-run',
   'spec-adopt',
   'spec-audit',
   'spec-authoring',

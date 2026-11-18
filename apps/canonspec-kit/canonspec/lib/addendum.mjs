@@ -84,6 +84,18 @@ export const ADDON_CHANGES = [
     ],
   },
   {
+    name: 'qa-routing',
+    skill: 'using-superpowers',
+    reason:
+      'QA skills, 2026-11-18: qa-checklist and qa-run were added after the fork, so the routing block gains their two bullets (design 2026-11-18-qa-checklist-and-run).',
+    edits: [
+      [
+        '- Before declaring work done → canonspec-kit:spec-audit.',
+        '- Before declaring work done → canonspec-kit:spec-audit.\n- A test checklist or test cases for screens → canonspec-kit:qa-checklist.\n- Testing screens in the browser, or recording test results → canonspec-kit:qa-run.',
+      ],
+    ],
+  },
+  {
     name: 'route-existing-to-spec-adopt',
     skill: 'using-superpowers',
     reason:

@@ -34,21 +34,21 @@ async function withServer(opts, fn) {
   }
 }
 
-test('tools/list returns the 37 tools', async () => {
+test('tools/list returns the 40 tools', async () => {
   await withServer({}, async ({ url }) => {
     const init = await rpc(url, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } });
     assert.ok(init.capabilities.tools);
     const { tools } = await rpc(url, 'tools/list', {});
     assert.deepEqual(tools.map((t) => t.name).sort(), TOOL_NAMES.filter((n) => n !== 'approve_screen').sort());
-    assert.equal(tools.length, 37);
-    for (const name of ['get_design_html', 'preview_design_html', 'replace_design_html', 'confirm_anchors', 'list_design_revisions', 'diff_design_revisions', 'reopen_screen', 'resolve_node_comment']) assert.ok(TOOL_NAMES.includes(name), name);
+    assert.equal(tools.length, 40);
+    for (const name of ['get_design_html', 'get_design_image', 'preview_design_html', 'replace_design_html', 'confirm_anchors', 'list_design_revisions', 'diff_design_revisions', 'reopen_screen', 'resolve_node_comment', 'set_screen_fixture', 'update_acceptance_criterion', 'create_shared_spec', 'set_flow_steps']) assert.ok(TOOL_NAMES.includes(name), name);
   });
 });
 
 test('no-design-tool flag drops create_design_from_html', async () => {
   await withServer({ noDesignTool: true }, async ({ url }) => {
     const { tools } = await rpc(url, 'tools/list', {});
-    assert.equal(tools.length, 36);
+    assert.equal(tools.length, 39);
     assert.ok(!tools.some((t) => t.name === 'create_design_from_html'));
   });
 });
@@ -62,7 +62,7 @@ test('local fixture adds approve_screen', async () => {
   const fixture = applyFixturePatch(loadFixture(), [{ path: '/localMode', value: true }]);
   await withServer({ fixture }, async ({ url }) => {
     const { tools } = await rpc(url, 'tools/list', {});
-    assert.equal(tools.length, 38);
+    assert.equal(tools.length, 41);
     assert.ok(tools.some((t) => t.name === 'approve_screen'));
   });
   await withServer({}, async ({ url }) => {
@@ -189,6 +189,29 @@ test('get_design_html returns the stored html, its sha256 and the designs made f
     assert.deepEqual(designs, [{ id: 'des_sign01', label: 'Sign in main' }]);
     const figma = await call(url, 'get_design_html', { designId: 'des_cart01' }, 2);
     assert.equal(figma.isError, true);
+    // The real server's refusal (apps/web read-source.ts) names the source; qa-checklist reads W from it.
+    assert.equal(figma.content[0].text, 'This design was not made from HTML (source: figma); there is no HTML to read.');
+  });
+  const fixture = loadFixture();
+  fixture.screens[0].designs[0].source = 'image';
+  await withServer({ fixture }, async ({ url }) => {
+    const image = await call(url, 'get_design_html', { designId: 'des_cart01' });
+    assert.equal(image.content[0].text, 'This design was not made from HTML (source: image); there is no HTML to read.');
+  });
+});
+
+test('get_design_image returns a placeholder PNG and its size for any design; an unknown id or revision is refused', async () => {
+  await withServer({}, async ({ url }) => {
+    for (const designDbId of ['des_cart01', 'des_sign01']) {
+      const r = await call(url, 'get_design_image', { designDbId });
+      assert.equal(r.isError, undefined, designDbId);
+      assert.equal(r.content[0].type, 'image');
+      assert.equal(r.content[0].mimeType, 'image/png');
+      assert.match(r.content[1].text, /1x1 px/);
+      assert.doesNotMatch(r.content[1].text, /test server|fake|placeholder/i);
+    }
+    assert.equal((await call(url, 'get_design_image', { designDbId: 'des_none' }, 3)).isError, true);
+    assert.equal((await call(url, 'get_design_image', { designDbId: 'des_cart01', revision: 7 }, 4)).isError, true);
   });
 });
 
@@ -568,6 +591,68 @@ test('local mode allows reopen with the switch off and reports it true', async (
   });
 });
 
+const cartScreen = () => loadFixture().screens.find((s) => s.name === 'Cart').id;
+const acItem = (extra = {}) => ({ given: 'g', when: 'w', then: 't', targetIds: ['n_cart_qty'], ...extra });
+
+test('create_acceptance_criteria writes suggested AC with the next code', async () => {
+  await withServer({}, async ({ url }) => {
+    const screenDbId = cartScreen();
+    const r = await call(url, 'create_acceptance_criteria', { screenDbId, items: [acItem(), acItem()] });
+    assert.ok(!r.isError, JSON.stringify(r));
+    assert.deepEqual(r.structuredContent.created.map((c) => c.code), ['AC-2', 'AC-3']);
+    const list = (await call(url, 'list_acceptance_criteria', { screenDbId })).structuredContent;
+    const made = list.items.find((i) => i.code === 'AC-2');
+    assert.equal(made.status, 'suggested');
+    assert.equal(made.targets[0].id, 'n_cart_qty');
+  });
+});
+
+test('create_acceptance_criteria needs editor', async () => {
+  const fixture = applyFixturePatch(loadFixture(), [{ path: '/projects/0/myRoles', value: ['viewer'], add: true }]);
+  await withServer({ fixture }, async ({ url }) => {
+    const r = await call(url, 'create_acceptance_criteria', { screenDbId: cartScreen(), items: [acItem()] });
+    assert.ok(r.isError);
+    assert.match(r.content[0].text, /^forbidden:/);
+  });
+});
+
+test('create_acceptance_criteria refuses targets from another screen', async () => {
+  await withServer({}, async ({ url }) => {
+    const screenDbId = cartScreen();
+    const r = await call(url, 'create_acceptance_criteria', { screenDbId, items: [acItem(), acItem({ targetIds: ['n_pay_rule'] })] });
+    assert.ok(r.isError);
+    assert.match(r.content[0].text, /^A target is not on this screen\./);
+    const list = (await call(url, 'list_acceptance_criteria', { screenDbId })).structuredContent;
+    assert.equal(list.items.length, 1);
+  });
+});
+
+test('update_acceptance_criterion conflicts on a stale updatedAt', async () => {
+  await withServer({}, async ({ url }) => {
+    const stale = await call(url, 'update_acceptance_criterion', { id: 'ac_cart_1', patch: { then: 'x' }, expectedUpdatedAt: '2020-01-01T00:00:00.000Z' });
+    assert.ok(stale.isError);
+    assert.match(stale.content[0].text, /^Conflict:/);
+    const good = await call(url, 'update_acceptance_criterion', { id: 'ac_cart_1', patch: { then: 'x' }, expectedUpdatedAt: '2026-11-01T09:00:00.000Z' });
+    assert.ok(!good.isError, JSON.stringify(good));
+    assert.equal(good.structuredContent.status, 'suggested');
+    assert.equal(good.structuredContent.code, 'AC-1');
+  });
+});
+
+test('list_acceptance_criteria returns the Cart fixture; set_screen_fixture replaces it', async () => {
+  await withServer({}, async ({ url }) => {
+    const screenDbId = cartScreen();
+    const f = (await call(url, 'list_acceptance_criteria', { screenDbId })).structuredContent.fixture;
+    assert.match(f.body, /^Persona: Mai/);
+    const bad = await call(url, 'set_screen_fixture', { screenDbId, body: 'new', expectedUpdatedAt: null });
+    assert.match(bad.content[0].text, /^Conflict:/);
+    const r = await call(url, 'set_screen_fixture', { screenDbId, body: 'new', expectedUpdatedAt: f.updatedAt });
+    assert.ok(r.structuredContent.updatedAt);
+    const after = (await call(url, 'list_acceptance_criteria', { screenDbId })).structuredContent.fixture;
+    assert.equal(after.body, 'new');
+  });
+});
+
 // ---- adoption tools (2026-11-18-existing-project-adoption): overview, flows, AC, shared specs ----
 const PRJ = 'prj_shop01';
 const cartId = () => loadFixture().screens.find((s) => s.screenCode === 'CART-01').id;
@@ -659,7 +744,7 @@ test('create_acceptance_criteria lands suggested and shows in list_acceptance_cr
     assert.equal(r.isError, undefined, r.content[0]?.text);
     assert.equal(r.structuredContent.created.length, 2);
     const listed = (await call(url, 'list_acceptance_criteria', { screenDbId: sid, status: 'suggested' })).structuredContent;
-    assert.deepEqual(listed.items.map((a) => [a.code, a.status, a.verify]), [['AC-02', 'suggested', 'auto'], ['AC-03', 'suggested', 'manual']]);
+    assert.deepEqual(listed.items.map((a) => [a.code, a.status, a.verify]), [['AC-2', 'suggested', 'auto'], ['AC-3', 'suggested', 'manual']]);
     assert.equal(listed.items[0].targets[0].id, 'n_cart_prices');
     assert.equal(listed.uncoveredRules.length, 0);
     assert.equal((await call(url, 'get_screen_spec', { screenDbId: sid, format: 'json' })).structuredContent.acceptanceCriteria.suggested, 2);

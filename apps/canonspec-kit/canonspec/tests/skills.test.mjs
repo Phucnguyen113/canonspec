@@ -22,7 +22,7 @@ function registryNames() {
 function ourSkillFiles() {
   const skillsDir = new URL('skills/', kitRoot);
   const dirs = readdirSync(skillsDir).filter(
-    (d) => d.startsWith('spec-') || d === 'canonspec-setup' || d === 'canonspec-server',
+    (d) => d.startsWith('spec-') || d.startsWith('qa-') || d === 'canonspec-setup' || d === 'canonspec-server',
   );
   return dirs
     .map((d) => `skills/${d}/SKILL.md`)
@@ -279,6 +279,7 @@ test('each addendum section names the right canonspec-kit skill', () => {
     'verification-before-completion': ['canonspec-kit:spec-audit'],
     'requesting-code-review': ['canonspec-kit:spec-audit'],
     'finishing-a-development-branch': ['canonspec-kit:spec-audit'],
+    routing: ['canonspec-kit:qa-checklist', 'canonspec-kit:qa-run'],
   };
   for (const [skill, names] of Object.entries(expected)) {
     const text = read(`addendum/${skill}.md`);
@@ -383,6 +384,327 @@ test('spec-authoring: ordered steps, read-back before writes, UI decision alone,
   assert.match(read('addendum/brainstorming.md'), /hand off to canonspec-kit:spec-authoring before writing anything to Canonspec/);
   assert.match(read('addendum/brainstorming.md'), /never fold it into a list of next steps/);
   assert.match(read('addendum/routing.md'), /canonspec-kit:spec-authoring/);
+});
+
+test('qa-checklist: read-back before writeAC, script export, editor fallback, open questions', () => {
+  const file = 'skills/qa-checklist/SKILL.md';
+  assert.ok(existsSync(new URL(file, kitRoot)), 'qa-checklist skill missing');
+  const text = read(file);
+  assert.match(text, /^---\nname: qa-checklist\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill or bring up Canonspec yourself\. Use when writing, updating or exporting a test checklist \(CL\) or test cases for one or more screens, or when asked what QA should test on a screen/);
+  const readBack = text.indexOf('### 5. Read back');
+  assert.ok(readBack > 0, 'qa-checklist has a step-5 read-back heading');
+  assert.doesNotMatch(text.slice(0, readBack), /`writeAC`/, 'writeAC is not called before the read-back');
+  const write = text.indexOf('`writeAC`', readBack);
+  assert.ok(write > readBack, 'writeAC comes after the read-back');
+  // Step 6: the fixture is written first, then the AC.
+  const step6 = text.slice(text.indexOf('### 6. Write'), text.indexOf('### 7.'));
+  assert.ok(step6.indexOf('`set_screen_fixture`') >= 0 && step6.indexOf('`set_screen_fixture`') < step6.indexOf('`writeAC`'), `step 6 writes the fixture before the AC: ${step6}`);
+  // Step 4: new AC go in the section of what they check.
+  assert.match(text.slice(text.indexOf('### 4.'), readBack), /`sectionId`/);
+  // Step 7: a template sends the agent to the template section before export.
+  const step7 = text.slice(text.indexOf('### 7.'), text.indexOf('### 8.'));
+  assert.match(step7, /template\.csv[^\n]*QA's own column template/);
+  // Hand-off: screenUrl only after a write; the next step is qa-run or testing by hand.
+  const handoff = text.slice(text.indexOf('### 8.'), text.indexOf('## QA\'s own column template'));
+  assert.match(handoff, /screenUrl[^\n]*only when[^\n]*(wrote|written)/);
+  assert.match(handoff, /canonspec-kit:qa-run/);
+  assert.match(handoff, /by hand/);
+  assert.match(text, /rows a person added by hand/);
+  for (const phrase of [
+    'scripts/checklist.mjs export',
+    '`set_screen_fixture`',
+    'template-columns',
+    'editor',
+    'screenUrl',
+    'canonspec-kit:spec-driver',
+    'canonspec-kit:spec-grounding',
+    'CSV UTF-8',
+  ]) {
+    assert.ok(text.includes(phrase), `qa-checklist is missing "${phrase}"`);
+  }
+  assert.match(text, /open (spec )?questions/i);
+  assert.match(text, /\| Thought \| Reality \|/);
+  assert.match(text, /always keeps the `ac`, `acStatus`, `result`, `evidence`, `testedBy`, `environment` and `acVersion` columns/);
+  assert.match(text, /refuses a map that is not valid JSON/);
+  for (const readme of ['canonspec/README.md', '../../README.md', '../../README.vi.md']) {
+    assert.match(read(readme), /\| `qa-checklist` \|/, `${readme} lists qa-checklist`);
+  }
+});
+
+test('qa-checklist: template question before the first export, viewpoint per AC, UI checks with a baseline', () => {
+  const text = read('skills/qa-checklist/SKILL.md');
+  const step4 = text.slice(text.indexOf('### 4.'), text.indexOf('### 5.'));
+  const step5 = text.slice(text.indexOf('### 5.'), text.indexOf('### 6.'));
+  const step7 = text.slice(text.indexOf('### 7.'), text.indexOf('### 8.'));
+  // Template question: in step 7, before the export command, only when no template and no CL exist.
+  const ask = step7.search(/No `<qaDir>\/template\.csv` and no CL[^\n]*ask/);
+  assert.ok(ask >= 0, `step 7 sends the agent to the template question: ${step7}`);
+  assert.ok(ask < step7.indexOf('scripts/checklist.mjs export'), 'the template question comes before the export');
+  const tpl = text.slice(text.indexOf('## QA\'s own column template'), text.indexOf('## Without the editor role'));
+  assert.match(tpl, /once/);
+  assert.match(tpl, /message of its own/);
+  assert.match(tpl, /CSV or Excel/);
+  assert.match(tpl, /paste[^\n]*header row/);
+  assert.match(tpl, /no template[^\n]*default columns/i);
+  assert.match(tpl, /CL already exists[^\n]*never ask/);
+  assert.match(tpl, /title block/);
+  assert.match(tpl, /cannot read[^\n]*\.xlsx[^\n]*paste/);
+  assert.match(tpl, /header row only/);
+  assert.match(tpl, /byte-order mark/);
+  assert.match(tpl, /観点[^\n]*`viewpoint`/);
+  // The header row is shown and confirmed before template.csv is saved.
+  const confirm = tpl.search(/wait for (their )?yes/i);
+  const save = tpl.search(/save it as `<qaDir>\/template\.csv`/);
+  assert.ok(confirm >= 0 && save > confirm, 'template.csv is saved after the person confirms the header row');
+  // Viewpoint: all six values in step 4, counted in the read-back, passed per AC at export.
+  for (const v of ['display', 'input', 'actions', 'permissions', 'rules', 'ui']) {
+    assert.ok(step4.includes(`**${v}:**`), `step 4 names the viewpoint ${v}`);
+  }
+  assert.match(step4, /exactly one/);
+  assert.match(step5, /per viewpoint/);
+  assert.match(step7, /"viewpoint"/);
+  assert.match(step7, /leave it out[^\n]*kept|kept[^\n]*leave it out/);
+  // UI checks: design match per design, per-state checks per interactive item, baseline when undefined.
+  const ui = step4.slice(step4.indexOf('**UI checks'));
+  assert.ok(ui.length > 0 && step4.includes('**UI checks'), 'step 4 has a UI checks part');
+  for (const word of ['`get_design_html`', 'hover', 'focus', 'Tab', 'active', 'disabled', 'cursor', 'baseline', 'matches design', ':hover']) {
+    assert.ok(ui.includes(word), `UI checks mention ${word}`);
+  }
+  assert.ok(ui.includes('(baseline: design does not define this state)'), 'baseline Thens are marked');
+  assert.match(ui, /not an open question/);
+  // How a design is classified: get_design_html answers → HTML (data-width, else width/2); refused → ask in the read-back.
+  assert.match(ui, /Call `get_design_html` on each design/);
+  assert.match(ui, /`data-width`/);
+  assert.match(ui, /refused[^\n]*Figma[^\n]*uploaded image[^\n]*read-back/);
+  // A text field shows the text cursor: no pointer check there.
+  assert.match(ui, /text field[^\n]*text cursor[^\n]*no pointer/);
+  assert.match(step5, /state[^\n]*reason|reason[^\n]*state/);
+  // Red flags.
+  const rows = text.split('\n').filter((l) => l.startsWith('| "'));
+  assert.ok(rows.some((r) => /no hover/i.test(r) && /baseline/.test(r)), 'a red flag about a design with no hover');
+  assert.ok(rows.some((r) => /cosmetic/i.test(r) && /bug/.test(r)), 'a red flag about skipping UI checks');
+});
+
+test('qa-run: environment before the first row, never a pass without the browser', () => {
+  const file = 'skills/qa-run/SKILL.md';
+  assert.ok(existsSync(new URL(file, kitRoot)), 'qa-run skill missing');
+  const text = read(file);
+  assert.match(text, /^---\nname: qa-run\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill or bring up Canonspec yourself\. Use when testing screens in a browser, running or re-running a test checklist \(CL\), or recording test results someone reports/);
+  for (const phrase of [
+    'qa.environments',
+    'set-qa-env',
+    'set-qa-account',
+    'browser-setup.md',
+    'Playwright MCP',
+    'qa-checklist/scripts/checklist.mjs export',
+    'set-result',
+    'summary',
+    'unconfirmedFails',
+    'canonspec-kit:qa-checklist',
+    'canonspec-kit:spec-drift-guard',
+    'systematic-debugging',
+    'passwordEnv',
+    '--env',
+    'agent (<model>)',
+    'evidence/<YYYY-MM-DD>/AC-',
+  ]) {
+    assert.ok(text.includes(phrase), `qa-run is missing "${phrase}"`);
+  }
+  assert.match(text, /production/i);
+  assert.match(text, /never assume.{0,20}localhost/i);
+  assert.match(text, /Blocked/);
+  assert.match(text, /spec-drift-guard/);
+  // The environment is settled before the browser tool is used and before the first row.
+  const env = text.indexOf('qa.environments');
+  assert.ok(env < text.indexOf('Per row'), 'environment comes before the rows');
+  // Production-looking hosts: the brief's list.
+  for (const host of ['localhost', '127.0.0.1', 'dev', 'stg', 'staging', 'test', 'preview', 'qa']) {
+    assert.ok(text.includes(`\`${host}\``), `production check lists ${host}`);
+  }
+  // Production check works on whole hostname labels (split on . and -), never the TLD, plus the env name.
+  const prod = text.slice(text.indexOf('**Production check**'), text.indexOf('**Not answering.**'));
+  assert.match(prod, /`\[::1\]`/);
+  assert.match(prod, /hostname labels?/i);
+  assert.match(prod, /split (the host )?on `\.` and `-`/);
+  assert.match(prod, /last label[^\n]*TLD|TLD[^\n]*last label/i);
+  assert.match(prod, /exactly/i);
+  for (const name of ['prod', 'production', 'live']) assert.ok(prod.includes(`\`${name}\``), `production check names the env ${name}`);
+  assert.doesNotMatch(prod, /contains none of/, 'no substring match');
+  // Solo vs team after a Fail: team QA = tests, does not build; unknown role on a team server has a default.
+  const after = text.slice(text.indexOf('**Then, for the Fails:**'));
+  assert.match(after, /Team QA \(tests, does not build\)/);
+  assert.match(after, /unknown/i);
+  // Never print a password.
+  assert.match(text, /never[^\n]*`echo`/i);
+  // Red flags: a Pass from reading code is called out in one row.
+  assert.match(text, /\| Thought \| Reality \|/);
+  const rows = text.split('\n').filter((l) => l.startsWith('| "'));
+  assert.ok(rows.some((r) => /Pass/.test(r) && /code/i.test(r)), 'a red flag about passing from the code');
+  assert.ok(rows.some((r) => /no browser/i.test(r)), 'a red flag about no browser tool');
+  assert.ok(rows.some((r) => /AC is wrong/i.test(r)), 'a red flag about editing the AC');
+  assert.ok(rows.some((r) => /date/i.test(r) && /Blocked/.test(r)), 'a red flag about faking the date');
+  assert.ok(rows.some((r) => /destructive/i.test(r)), 'a red flag about destructive rows');
+  assert.ok(rows.some((r) => /password/i.test(r) && /\.canonspec\.json/.test(r)), 'a red flag about passwords in the config');
+  assert.ok(rows.some((r) => /Team QA \(tests, does not build\)/.test(r)), 'the team red flag is conditioned on testing, not building');
+  assert.ok(!rows.some((r) => /On a team server the bug list is the hand-off/.test(r)), 'no unconditional team-server rule');
+  assert.ok(rows.some((r) => /production/i.test(r) && /label/i.test(r)), 'the production red flag names hostname labels');
+  for (const readme of ['canonspec/README.md', '../../README.md', '../../README.vi.md']) {
+    assert.match(read(readme), /\| `qa-run` \|/, `${readme} lists qa-run`);
+    assert.match(read(readme), /Playwright MCP/, `${readme} says browser testing needs a browser tool`);
+  }
+});
+
+test('qa-run: final review fixes (order, environment scope, unknown results, reachability, accounts)', () => {
+  const text = read('skills/qa-run/SKILL.md');
+  // The browser tool is checked first, before the CL, the environment and the account questions.
+  const heads = ['### 1. Browser tool', '### 2. The CL', '### 3. Re-export', '### 4. Test environment', '### 5. Accounts', '### 6. Scope', '### 7. Destructive rows'].map((h) => text.indexOf(h));
+  assert.ok(heads.every((i) => i > 0), `headings: ${heads}`);
+  assert.deepEqual([...heads].sort((a, b) => a - b), heads, 'steps in order');
+  const browser = text.slice(heads[0], heads[1]);
+  assert.match(browser, /before (you ask )?anything else/i);
+  // Close the CL in a spreadsheet app before the run (macOS rename + a later Excel save).
+  assert.match(text.slice(heads[1], heads[2]), /close the CL in Excel or any other spreadsheet app/);
+  assert.match(text.slice(heads[1], heads[2]), /macOS/);
+  // Reachability: a time limit, and 000 or a curl error means not answering.
+  assert.match(text, /curl -s -o \/dev\/null -w "%\{http_code\}" --max-time 10 <url>/);
+  assert.match(text, /`000`[^\n]*curl error[^\n]*does not/);
+  // Accounts: the login alone by default; a variable name only when the tool can type from one.
+  const accounts = text.slice(heads[4], heads[5]);
+  assert.match(accounts, /set-qa-account --persona <role> --user <login>`/);
+  assert.match(accounts, /none of the tools in `browser-setup\.md` can today[^\n]*only then ask which variable/);
+  assert.match(accounts, /type the password[^\n]*press Sign in themselves/);
+  // Scope: another environment's Pass is not yet run here.
+  assert.match(text.slice(heads[5], heads[6]), /`Environment` differs from the one chosen/);
+  // Team server: set-qa-* change the committed file.
+  assert.match(text, /team server `\.canonspec\.json` is committed, so `set-qa-env` and `set-qa-account` change it/);
+  // Results in any case; unknown values asked about before the report; removed Fails in one line.
+  assert.match(text, /matched trimmed and in any case/);
+  assert.match(text, /`unknownResults`[^\n]*ask the person what each value means/);
+  assert.match(text, /`removedFails` not empty → one line: "<n> Fails on removed AC \(see the CL file\)"/);
+  // The report puts the environment next to codes from an earlier run.
+  assert.match(text, /earlier run, with their `Date` and `Environment` next to each code/);
+});
+
+test('qa-run: ui rows checked against the design and the interaction states', () => {
+  const text = read('skills/qa-run/SKILL.md');
+  const browser = text.slice(text.indexOf('### 1. Browser tool'), text.indexOf('### 2. The CL'));
+  // The tool must resize and hover; if not, only the ui rows that need it are Blocked.
+  assert.match(browser, /viewport/);
+  assert.match(browser, /hover/);
+  assert.match(browser, /`ui` rows? that need[^\n]*`Blocked`[^\n]*other rows/);
+  const perRow = text.slice(text.indexOf('## Per row'), text.indexOf('## After the run'));
+  const ui = perRow.slice(perRow.indexOf('**`ui` rows'));
+  assert.ok(perRow.includes('**`ui` rows'), 'Per row has a ui rows part');
+  for (const word of ['Viewpoint', '`get_design_image`', 'viewport', 'hover', 'Tab', 'baseline', 'pixel by pixel', 'cursor']) {
+    assert.ok(ui.includes(word), `ui rows mention ${word}`);
+  }
+  // Design match: viewport at W, list each visible difference, none → Pass, any → Fail.
+  assert.match(ui, /every visible difference/);
+  assert.match(ui, /none → `Pass`[^\n]*any → `Fail`/);
+  // Resize impossible → design-match rows Blocked.
+  assert.match(ui, /cannot (resize|set the viewport)[^\n]*`Blocked`/);
+  // State: before and after screenshots; the Fail Note says design or baseline.
+  assert.match(ui, /before[^\n]*after/);
+  assert.match(ui, /design does not define hover; baseline not met/);
+  // A Fail carries both screenshots, ;-joined and quoted (an unquoted ; ends the shell command).
+  assert.match(ui, /`Fail`[^\n]*both screenshots/);
+  assert.match(ui, /--evidence "evidence\/<YYYY-MM-DD>\/AC-n-before\.png;evidence\/<YYYY-MM-DD>\/AC-n-after\.png"/);
+  assert.match(ui, /quote/);
+  assert.match(ui, /a person would notice/);
+  // Design match: full-page capture; data from the Given is not a difference.
+  assert.match(ui, /full-page screenshot \(or scroll and capture each part\)/);
+  assert.match(ui, /data values[^\n]*Given[^\n]*not differences/);
+  assert.match(ui, /labels, fields, order, layout and styling are/);
+  // Cursor: the Note records the computed value; no way to read it → Blocked.
+  const cursor = ui.slice(ui.indexOf('**Cursor:**'), ui.indexOf('**Evidence:**'));
+  assert.match(cursor, /Note[^\n]*computed value[^\n]*cursor: default/);
+  assert.match(cursor, /cannot read[^\n]*`Blocked`/);
+  // Bug list: UI Fails like any other, title says UI:, Evidence lists its screenshots (one for a design match).
+  const after = text.slice(text.indexOf('## After the run'));
+  assert.match(after, /`ui` row[^\n]*"UI:"|UI: /);
+  assert.match(after, /Evidence lists its screenshots/);
+  assert.doesNotMatch(after, /Evidence lists both screenshots/);
+  // Red flags.
+  const rows = text.split('\n').filter((l) => l.startsWith('| "'));
+  assert.ok(rows.some((r) => /cosmetic/i.test(r) && /Fail/.test(r)), 'a red flag about cosmetic hover');
+  assert.ok(rows.some((r) => /no hover/i.test(r) && /Pass/.test(r) && /baseline/.test(r)), 'a red flag about passing a design with no hover');
+  assert.ok(rows.some((r) => /resize/i.test(r) && /Blocked/.test(r)), 'a red flag about comparing at any width');
+});
+
+test('qa-run: final review of the ui checks (blank viewpoint, safe presses, unreadable designs, keyboard, language)', () => {
+  const text = read('skills/qa-run/SKILL.md');
+  const perRow = text.slice(text.indexOf('## Per row'), text.indexOf('## After the run'));
+  const ui = perRow.slice(perRow.indexOf('**`ui` rows'));
+  const step7 = text.slice(text.indexOf('### 7. Destructive rows'), text.indexOf('## Per row'));
+  // A ui row: Viewpoint ui, or a blank or missing Viewpoint and an AC about the look.
+  assert.match(ui, /^\*\*`ui` rows\*\* \(Viewpoint `ui`, or Viewpoint empty or missing and the AC is about the look/);
+  assert.doesNotMatch(ui, /in a CL with no Viewpoint column/);
+  // Active: the pointer leaves the element before the release, so the press is not a click.
+  assert.match(ui, /move the pointer off[^\n]*before releasing/);
+  // Active and disabled checks on a control with a destructive action are destructive rows.
+  assert.match(step7, /active or disabled row on a control that deletes, pays, orders, sends or changes account data/);
+  // The design image may be scaled down: what you cannot make out is not a match.
+  const match = ui.slice(ui.indexOf('**Design match**'), ui.indexOf('**A state:**'));
+  assert.match(match, /1568 px/);
+  assert.match(match, /cannot make out is not a match/);
+  assert.match(match, /HTML design[^\n]*exact values[^\n]*`get_design_html`/);
+  assert.match(match, /could not compare[^\n]*`Blocked`[^\n]*never `Pass`/);
+  // A design narrower than the viewport: only the region it covers.
+  assert.match(match, /narrower than the viewport[^\n]*only the region it covers/);
+  // Keyboard: Tab never reaches it → Fail; no scripted focus.
+  assert.match(ui, /Tab never reaches it → `Fail`, Note "not reachable with the keyboard"; never focus it with a script/);
+  // Disabled: compared with the enabled look.
+  assert.match(ui, /design's enabled look or the same control in its enabled state/);
+  // The phrases and the baseline marker come in the project's language.
+  assert.match(ui, /baseline marker[^\n]*any language|any language[^\n]*baseline marker/);
+  // Red flag: never Pass because the design is silent; Blocked only when the tool cannot hover.
+  const rows = text.split('\n').filter((l) => l.startsWith('| "'));
+  const flag = rows.find((r) => /no hover state/.test(r));
+  assert.match(flag, /[Nn]ever `Pass` because the design is silent; `Blocked` only when the tool cannot hover/);
+  assert.doesNotMatch(flag, /Never `Pass`, never `Blocked`/);
+});
+
+test('qa-checklist: final review of the ui checks (viewpoint for blank cells, design source, coverage, language, narrow designs)', () => {
+  const text = read('skills/qa-checklist/SKILL.md');
+  const step2 = text.slice(text.indexOf('### 2.'), text.indexOf('### 3.'));
+  const step4 = text.slice(text.indexOf('### 4.'), text.indexOf('### 5.'));
+  const step7 = text.slice(text.indexOf('### 7.'), text.indexOf('### 8.'));
+  const ui = step4.slice(step4.indexOf('**UI checks'));
+  // Viewpoints for existing AC with an empty cell, and for every AC on a first export.
+  assert.match(step7, /existing AC whose Viewpoint cell in the CL is empty/);
+  assert.match(step7, /every AC when there is no CL yet/);
+  // The refusal names the source: figma → half the width, no question; image → ask the width.
+  assert.match(ui, /refusal names the source[^\n]*`source: figma`[^\n]*half its `width`[^\n]*no question/);
+  assert.match(ui, /`source: image`[^\n]*ask[^\n]*width/);
+  assert.doesNotMatch(ui, /ask whether the design came from Figma/);
+  // A narrow design (modal, toast) takes W from the page.
+  assert.match(ui, /narrower than the page[^\n]*W[^\n]*page/);
+  // The phrases and the marker are written in the AC's language; qa-run reads them in any language.
+  assert.match(ui, /AC's language[^\n]*qa-run[^\n]*any language/);
+  // Coverage counts only AC that are not ui checks.
+  assert.match(step2, /only AC that are not `ui`/);
+});
+
+test('spec-driver: AC and the fixture are writable at any screen status', () => {
+  const driver = read('skills/spec-driver/SKILL.md');
+  const row = (op) => driver.split('\n').find((l) => l.startsWith(`| \`${op}\` |`));
+  assert.match(row('screenState'), /comment-only for spec items/);
+  assert.match(row('screenState'), /AC and the screen's fixture \(`writeAC`\) can be written at any status/);
+  assert.match(row('writeAC'), /any screen status, `approved` included/);
+});
+
+test('browser-setup.md mentions every harness and pins a version', () => {
+  const file = 'skills/qa-run/browser-setup.md';
+  assert.ok(existsSync(new URL(file, kitRoot)), 'browser-setup.md missing');
+  const text = read(file);
+  for (const phrase of ['claude mcp add', 'codex mcp add', 'opencode.json', 'Chrome DevTools MCP', 'Claude in Chrome']) {
+    assert.ok(text.includes(phrase), `browser-setup.md is missing "${phrase}"`);
+  }
+  const versions = [...text.matchAll(/@playwright\/mcp@(\d+\.\d+\.\d+)/g)].map((m) => m[1]);
+  assert.ok(versions.length >= 3, 'every harness command pins the version');
+  assert.deepEqual([...new Set(versions)], ['0.0.84'], 'one pinned version everywhere');
+  assert.doesNotMatch(text, /@playwright\/mcp(@latest)?["'\s\]]/, 'no unpinned @playwright/mcp');
+  assert.doesNotMatch(text, /`\/mcp`/, 'a restart, not /mcp, loads a new MCP server');
 });
 
 test('working context and design-gap rule (validated by experiments/design-context)', () => {
@@ -549,7 +871,7 @@ test('canonspec-setup says restart also loads the superpowers extensions', () =>
 // reachable by an explicit request in a repository that has no .canonspec.json yet.
 test('Canonspec workflow skill descriptions are gated on .canonspec.json; setup and server are not', () => {
   const description = (skill) => read(`skills/${skill}/SKILL.md`).match(/^---\nname: [\w-]+\ndescription: (.*)\n/)[1];
-  const gated = ['spec-adopt', 'spec-audit', 'spec-authoring', 'spec-design', 'spec-drift-guard', 'spec-driver', 'spec-grounding'];
+  const gated = ['qa-checklist', 'qa-run', 'spec-adopt', 'spec-audit', 'spec-authoring', 'spec-design', 'spec-drift-guard', 'spec-driver', 'spec-grounding'];
   for (const skill of gated) {
     const d = description(skill);
     assert.ok(d.startsWith('Only in a repository whose root has a .canonspec.json file'), `${skill} opens with the gate: ${d}`);
@@ -757,6 +1079,15 @@ test('team setup asks a maintainer about agent reopen after verify and hands ove
   assert.doesNotMatch(verify, /tell the developer setup is done/);
   assert.match(verify, /All ids present → step 9\./);
   assert.match(setup, /\| "They said yes, I'll turn it on for them" \| No tool turns it on/);
+});
+
+test('the existing skills point at the QA skills', () => {
+  const driver = read('skills/spec-driver/SKILL.md');
+  for (const t of ['`qaDir`', '`set_screen_fixture`', '`passwordEnv`', 'set-qa-env', 'set-qa-account']) assert.ok(driver.includes(t), `spec-driver is missing ${t}`);
+  assert.match(driver, /\| `writeAC` \|[^\n]*`set_screen_fixture`/);
+  assert.match(read('skills/spec-authoring/SKILL.md'), /canonspec-kit:qa-checklist/);
+  const audit = read('skills/spec-audit/SKILL.md');
+  assert.match(audit.slice(audit.indexOf('## 5. Report'), audit.indexOf('## 6.')), /canonspec-kit:qa-run/);
 });
 
 test('spec-adopt rebuilds in order, reads back before writing, lists differences, marks file-only items', () => {

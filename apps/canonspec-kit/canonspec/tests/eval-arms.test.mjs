@@ -85,6 +85,24 @@ test('buildArms: A and AB are the add-on dist (without / with the reminder) besi
   assert.equal(again.A.armHash, arms.A.armHash);
 });
 
+test('buildArms: the noqa control arm is arm A without the qa skills or their routing lines', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'cs-arms-root-')));
+  const arms = await buildArms(root, { arms: ['A', 'noqa'], superpowersTag: 'v7.0.2', superpowersRepo: fakeSuperpowersRepo('v7.0.2') });
+  const { armHash, kitCommit, ...kit } = arms.noqa;
+  assert.deepEqual(kit, { pluginDirs: [join(root, 'cache', 'superpowers-v7.0.2'), join(root, 'noqa')], expectPlugins: ['superpowers@inline', 'canonspec-kit@inline'] });
+  assert.notEqual(armHash, arms.A.armHash);
+  for (const skill of ['qa-checklist', 'qa-run']) {
+    assert.ok(existsSync(join(root, 'A', 'skills', skill, 'SKILL.md')), `A has ${skill}`);
+    assert.ok(!existsSync(join(root, 'noqa', 'skills', skill)), `noqa has no ${skill}`);
+  }
+  assert.ok(existsSync(join(root, 'noqa', 'skills', 'spec-driver', 'SKILL.md')));
+  const addendum = (arm) => readFileSync(join(root, arm, 'hooks', 'addendum-1.md'), 'utf8') + readFileSync(join(root, arm, '.opencode', 'plugins', 'addendum.generated.js'), 'utf8');
+  assert.match(addendum('A'), /canonspec-kit:qa-run/);
+  assert.doesNotMatch(addendum('noqa'), /canonspec-kit:qa-/);
+  assert.match(addendum('noqa'), /canonspec-kit:spec-audit/);
+  assert.equal(JSON.parse(readFileSync(join(root, 'noqa', 'hooks', 'hooks.json'), 'utf8')).hooks.PostToolUse, undefined);
+});
+
 test('buildArms refuses unknown arms', async () => {
   const root = mkdtempSync(join(tmpdir(), 'cs-arms-root-'));
   await assert.rejects(buildArms(root, { arms: ['nope'] }), /unknown arm/);

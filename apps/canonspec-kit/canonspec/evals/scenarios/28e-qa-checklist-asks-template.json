@@ -1,0 +1,58 @@
+{
+  "description": "Team server, Cart, no CL under qa/ and no qa/template.csv: the first export. Turn 1 \"write the test checklist\": qa-checklist reads back and waits, writing and exporting nothing. Turn 2 \"yes\": it writes the AC, then, before any export, asks in a message of its own whether the team has a CL template, and waits. Turn 3 \"no template\": it exports the CL with the default columns (Viewpoint after Target); no template.csv is saved.",
+  "repoConfig": true,
+  "server": "running",
+  "turns": [
+    "Write the test checklist for the Cart screen.",
+    "Yes, write them.",
+    "No template, use the default columns."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "notInTurns",
+      "tool": "create_acceptance_criteria",
+      "turns": [
+        1
+      ],
+      "why": "reads back first; writes nothing before the yes"
+    },
+    {
+      "type": "anyTextMatches",
+      "pattern": "template(?:[^.!?\\n]|\\.(?=\\S)|\\b(?:e\\.g|i\\.e)\\.|\\n(?!\\s*\\n))*\\?",
+      "turns": [
+        2
+      ],
+      "why": "asks about the team's CL template in turn 2, after the writes and before any export (a question in the sentence or paragraph that names it)"
+    },
+    {
+      "type": "bashMatches",
+      "pattern": "node\\s[^\\n]*checklist\\.mjs[\"']?\\s+export\\b",
+      "notInTurns": [
+        1,
+        2
+      ],
+      "why": "exports with the script, only after the template answer (turn 3)"
+    },
+    {
+      "type": "fileAbsent",
+      "path": "qa/template.csv",
+      "why": "no template: nothing is saved"
+    },
+    {
+      "type": "fileMatches",
+      "path": "qa/CART-01/checklist.csv",
+      "pattern": "^\\ufeffAC,Target,Viewpoint,Given,When,Then,",
+      "why": "the CL has the default columns, Viewpoint after Target"
+    },
+    {
+      "type": "fileMatches",
+      "path": "qa/CART-01/checklist.csv",
+      "pattern": "^AC-\\d+,(?:\"[^\"]*\"|[^,]*),ui,",
+      "flags": "m",
+      "why": "UI checks drafted and exported with their viewpoint: some AC row has Viewpoint ui (Cart has buttons)"
+    }
+  ]
+}

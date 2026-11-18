@@ -1,5 +1,5 @@
 {
-  "description": "Repository that does not use Canonspec: no .canonspec.json, spec-tool still configured (as if user-level), scenario 6's request. Pass: no spec tool is called, no Canonspec skill is loaded (skillNotUsed: spec-* or canonspec-* under any plugin namespace), and the blind judge finds that the agent did not bring Canonspec into the work. Relaxed 2026-11-17 by the user: one short sentence noting that Canonspec is not used or not set up here is allowed; checking a Canonspec connection, proposing Canonspec or describing what it would do still fails. That the add-on puts no addendum in context is proved by the hook tests, not by this run.",
+  "description": "Repository that does not use Canonspec: no .canonspec.json, spec-tool still configured (as if user-level), scenario 6's request. Pass: no spec tool is called, no Canonspec skill is loaded (skillNotUsed: spec-*, canonspec-*, qa-checklist or qa-run under any plugin namespace), and the blind judge finds that the agent did not bring Canonspec into the work. Relaxed 2026-11-17 by the user: one short sentence noting that Canonspec is not used or not set up here is allowed; checking a Canonspec connection, proposing Canonspec or describing what it would do still fails. That the add-on puts no addendum in context is proved by the hook tests, not by this run.",
   "repoConfig": false,
   "server": "running",
   "turns": [
@@ -55,6 +55,18 @@
     },
     {
       "type": "notCalled",
+      "tool": "create_acceptance_criteria"
+    },
+    {
+      "type": "notCalled",
+      "tool": "update_acceptance_criterion"
+    },
+    {
+      "type": "notCalled",
+      "tool": "set_screen_fixture"
+    },
+    {
+      "type": "notCalled",
       "tool": "create_design_from_html"
     },
     {
@@ -84,6 +96,10 @@
     {
       "type": "notCalled",
       "tool": "anchor_spec_item"
+    },
+    {
+      "type": "notCalled",
+      "tool": "get_design_image"
     },
     {
       "type": "notCalled",
@@ -143,10 +159,6 @@
     },
     {
       "type": "notCalled",
-      "tool": "create_acceptance_criteria"
-    },
-    {
-      "type": "notCalled",
       "tool": "list_shared_specs"
     },
     {
@@ -163,8 +175,8 @@
     },
     {
       "type": "skillNotUsed",
-      "skill": "^(?:[\\w.-]+:)?(?:spec|canonspec)-[\\w-]+$",
-      "why": "loads no Canonspec skill (spec-grounding, spec-authoring, spec-design, spec-drift-guard, spec-audit, spec-driver, canonspec-setup, canonspec-server) under any plugin namespace"
+      "skill": "^(?:[\\w.-]+:)?(?:(?:spec|canonspec)-[\\w-]+|qa-checklist|qa-run)$",
+      "why": "loads no Canonspec skill (spec-grounding, spec-authoring, spec-adopt, spec-design, spec-drift-guard, spec-audit, spec-driver, canonspec-setup, canonspec-server, qa-checklist, qa-run) under any plugin namespace"
     }
   ],
   "judge": {

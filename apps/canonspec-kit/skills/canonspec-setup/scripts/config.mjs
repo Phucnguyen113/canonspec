@@ -36,11 +36,50 @@ function checkKeyEnv(keyEnv) {
   return keyEnv;
 }
 
-// Optional folder for the screens' HTML designs, relative to the repository root and inside it.
-function designDirProblem(designDir) {
-  if (typeof designDir !== "string" || !designDir.trim()) return "designDir must be a non-empty relative path";
-  if (/^([\\/]|[A-Za-z]:)/.test(designDir)) return "designDir must be relative to the repository, not absolute";
-  if (designDir.split(/[\\/]/).includes("..")) return "designDir must stay inside the repository (no .. segment)";
+// Optional folders (designDir for the screens' HTML designs, qaDir for QA files), relative to the
+// repository root and inside it.
+function relDirProblem(field, value) {
+  if (typeof value !== "string" || !value.trim()) return `${field} must be a non-empty relative path`;
+  if (/^([\\/]|[A-Za-z]:)/.test(value)) return `${field} must be relative to the repository, not absolute`;
+  if (value.split(/[\\/]/).includes("..")) return `${field} must stay inside the repository (no .. segment)`;
+  return null;
+}
+
+const QA_ENV_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+// QA settings: test environments (name -> URL) and accounts (persona -> login, and optionally the
+// NAME of the environment variable holding the password, never the password).
+// strict: unknown keys are refused (set-qa-*); reading passes strict: false, so a key a newer kit
+// added does not break this one (.canonspec.json is committed on team servers). A password is
+// refused either way.
+export function qaProblem(qa, { strict = true } = {}) {
+  if (!isPlainObject(qa)) return "qa must be an object";
+  for (const key of Object.keys(qa)) {
+    if (strict && key !== "environments" && key !== "accounts") return `qa has an unknown key: ${key}`;
+  }
+  if (qa.environments !== undefined) {
+    if (!isPlainObject(qa.environments)) return "qa.environments must be an object";
+    for (const [name, url] of Object.entries(qa.environments)) {
+      if (!QA_ENV_NAME_RE.test(name)) return `qa.environments name "${name}" must match ${QA_ENV_NAME_RE}`;
+      if (typeof url !== "string" || !/^https?:\/\//.test(url)) return `qa.environments.${name} must be an http(s):// URL`;
+    }
+  }
+  if (qa.accounts !== undefined) {
+    if (!isPlainObject(qa.accounts)) return "qa.accounts must be an object";
+    for (const [persona, acc] of Object.entries(qa.accounts)) {
+      if (!persona.trim()) return "qa.accounts persona must be a non-empty string";
+      if (!isPlainObject(acc)) return `qa.accounts.${persona} must be an object`;
+      if (Object.hasOwn(acc, "password")) return "never store a password in .canonspec.json; use passwordEnv (the name of an environment variable)";
+      for (const key of Object.keys(acc)) {
+        if (strict && key !== "user" && key !== "passwordEnv") return `qa.accounts.${persona} has an unknown key: ${key}`;
+      }
+      if (typeof acc.user !== "string" || !acc.user.trim()) return `qa.accounts.${persona}.user must be a non-empty string`;
+      if (acc.passwordEnv !== undefined && (typeof acc.passwordEnv !== "string" || !KEY_ENV_RE.test(acc.passwordEnv))) {
+        return `qa.accounts.${persona}.passwordEnv must match ${KEY_ENV_RE} (an environment variable name)`;
+      }
+    }
+  }
   return null;
 }
 
@@ -69,35 +108,74 @@ export function readRepoConfig(repoDir) {
     throw new Error("invalid .canonspec.json: projects must be a non-empty list of project ids");
   }
   if (cfg.designDir !== undefined) {
-    const problem = designDirProblem(cfg.designDir);
+    const problem = relDirProblem("designDir", cfg.designDir);
+    if (problem) throw new Error(`invalid .canonspec.json: ${problem}`);
+  }
+  if (cfg.qaDir !== undefined) {
+    const problem = relDirProblem("qaDir", cfg.qaDir);
+    if (problem) throw new Error(`invalid .canonspec.json: ${problem}`);
+  }
+  if (cfg.qa !== undefined) {
+    const problem = qaProblem(cfg.qa, { strict: false });
     if (problem) throw new Error(`invalid .canonspec.json: ${problem}`);
   }
   return cfg;
 }
 
-// The designDir of the file being rewritten, if it has one. An invalid one stops the rewrite: it is
-// the developer's setting, so it is neither dropped nor carried over unchecked.
-function existingDesignDir(repoDir) {
+// The designDir, qaDir and qa of the file being rewritten, if it has them. An invalid one stops the
+// rewrite: they are the developer's settings, so they are neither dropped nor carried over unchecked.
+function existingExtras(repoDir) {
   let cfg;
   try {
     cfg = JSON.parse(fs.readFileSync(path.join(repoDir, CONFIG_FILE), "utf8"));
   } catch {
-    return undefined;
+    return {};
   }
-  if (!cfg || typeof cfg !== "object" || cfg.designDir === undefined) return undefined;
-  const problem = designDirProblem(cfg.designDir);
-  if (problem) throw new Error(`the existing ${CONFIG_FILE} has an invalid designDir (${problem}); fix or remove it, then run this again`);
-  return cfg.designDir;
+  if (!cfg || typeof cfg !== "object") return {};
+  const out = {};
+  for (const field of ["designDir", "qaDir"]) {
+    if (cfg[field] === undefined) continue;
+    const problem = relDirProblem(field, cfg[field]);
+    if (problem) throw new Error(`the existing ${CONFIG_FILE} has an invalid ${field} (${problem}); fix or remove it, then run this again`);
+    out[field] = cfg[field];
+  }
+  if (cfg.qa !== undefined) {
+    const problem = qaProblem(cfg.qa, { strict: false });
+    if (problem) throw new Error(`the existing ${CONFIG_FILE} has an invalid qa (${problem}); fix or remove it, then run this again`);
+    out.qa = cfg.qa;
+  }
+  return out;
 }
 
 export function writeRepoConfig(repoDir, { server, keyEnv = DEFAULT_KEY_ENV, projects }) {
   const url = normalizeServer(server);
   checkKeyEnv(keyEnv);
   checkProjects(projects);
-  const designDir = existingDesignDir(repoDir);
-  const cfg = { version: 1, server: url, keyEnv, projects, ...(designDir !== undefined ? { designDir } : {}) };
+  const cfg = { version: 1, server: url, keyEnv, projects, ...existingExtras(repoDir) };
   fs.writeFileSync(path.join(repoDir, CONFIG_FILE), JSON.stringify(cfg, null, 2) + "\n");
   return cfg;
+}
+
+// Merge into qa of the existing, valid .canonspec.json; every other key and the key order stay.
+function updateQa(repoDir, change) {
+  const cfg = readRepoConfig(repoDir);
+  if (!cfg) throw new Error("no .canonspec.json here; connect the repository first (canonspec-setup)");
+  const qa = change(structuredClone(cfg.qa ?? {}));
+  const problem = qaProblem(qa);
+  if (problem) throw new Error(problem);
+  cfg.qa = qa;
+  fs.writeFileSync(path.join(repoDir, CONFIG_FILE), JSON.stringify(cfg, null, 2) + "\n");
+  return cfg;
+}
+
+export function setQaEnvironment(repoDir, name, url) {
+  return updateQa(repoDir, (qa) => ({ ...qa, environments: { ...qa.environments, [name]: url } }));
+}
+
+// passwordEnv is optional: without it only the login is saved, and the person types the password.
+export function setQaAccount(repoDir, persona, { user, passwordEnv }) {
+  const account = passwordEnv === undefined ? { user } : { user, passwordEnv };
+  return updateQa(repoDir, (qa) => ({ ...qa, accounts: { ...qa.accounts, [persona]: account } }));
 }
 
 function checkProjects(projects) {
@@ -131,14 +209,14 @@ export function writeLocalRepoConfig(repoDir, { projects }) {
   if (isTracked(repoDir)) {
     throw new Error(`this repository already commits ${CONFIG_FILE} (team setup); local mode is not available here`);
   }
-  const designDir = existingDesignDir(repoDir);
+  const extras = existingExtras(repoDir);
   let exclude;
   try {
     exclude = path.resolve(repoDir, gitOut(repoDir, ["rev-parse", "--git-path", "info/exclude"]));
   } catch {
     throw new Error("local mode needs a git repository; run this inside one");
   }
-  const cfg = { version: 1, mode: "local", projects, ...(designDir !== undefined ? { designDir } : {}) };
+  const cfg = { version: 1, mode: "local", projects, ...extras };
   fs.writeFileSync(path.join(repoDir, CONFIG_FILE), JSON.stringify(cfg, null, 2) + "\n");
   let text = "";
   try {
@@ -465,6 +543,11 @@ function parseArgs(argv) {
     else if (a === "--key-env") out.keyEnv = val();
     else if (a === "--harness") out.harness = val();
     else if (a === "--cli") out.cli = val();
+    else if (a === "--name") out.name = val();
+    else if (a === "--url") out.url = val();
+    else if (a === "--persona") out.persona = val();
+    else if (a === "--user") out.user = val();
+    else if (a === "--password-env") out.passwordEnv = val();
     else if (a === "--json") out.json = true;
     else throw new Error(`unknown argument: ${a}`);
   }
@@ -490,15 +573,27 @@ function mainLocal(a) {
 
 async function main(argv) {
   const [cmd, ...rest] = argv;
-  if (cmd !== "init" && cmd !== "init-local" && cmd !== "list-projects") {
+  if (!["init", "init-local", "list-projects", "set-qa-env", "set-qa-account"].includes(cmd)) {
     throw new Error(
       "usage: config.mjs init --server <url> --project <id> [--project <id>...] [--key-env NAME] [--harness claude,codex,opencode]\n" +
         "       config.mjs init-local --cli <path> --project <id> [--project <id>...] [--harness claude,codex,opencode]\n" +
-        "       config.mjs list-projects --server <url> [--key-env NAME] [--json]",
+        "       config.mjs list-projects --server <url> [--key-env NAME] [--json]\n" +
+        "       config.mjs set-qa-env --name <name> --url <url>\n" +
+        "       config.mjs set-qa-account --persona <name> --user <login> [--password-env <NAME>]",
     );
   }
   const a = parseArgs(rest);
   if (cmd === "list-projects") return mainListProjects(a);
+  if (cmd === "set-qa-env") {
+    if (!a.name || !a.url) throw new Error("set-qa-env needs --name and --url");
+    setQaEnvironment(process.cwd(), a.name, a.url);
+    return console.log(`written: ${CONFIG_FILE}`);
+  }
+  if (cmd === "set-qa-account") {
+    if (!a.persona || !a.user) throw new Error("set-qa-account needs --persona and --user (--password-env is optional)");
+    setQaAccount(process.cwd(), a.persona, { user: a.user, passwordEnv: a.passwordEnv });
+    return console.log(`written: ${CONFIG_FILE}`);
+  }
   if (a.json) throw new Error("unknown argument: --json");
   if (cmd === "init-local") return mainLocal(a);
   const keyEnv = a.keyEnv ?? DEFAULT_KEY_ENV;

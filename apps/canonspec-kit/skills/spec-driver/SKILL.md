@@ -7,7 +7,7 @@ description: Only in a repository whose root has a .canonspec.json file, or duri
 
 ## Overview
 
-Canonspec skills (spec-grounding, spec-authoring, spec-drift-guard, spec-audit, spec-design, spec-adopt, canonspec-setup) talk about **operations**, never raw tools. This skill is the one place that maps each operation to the backend. v1 has one driver: the Canonspec MCP server (entry `spec-tool`), configured by `.canonspec.json` at the repository root:
+Canonspec skills (spec-grounding, spec-authoring, spec-drift-guard, spec-audit, spec-design, spec-adopt, qa-checklist, qa-run, canonspec-setup) talk about **operations**, never raw tools. This skill is the one place that maps each operation to the backend. v1 has one driver: the Canonspec MCP server (entry `spec-tool`), configured by `.canonspec.json` at the repository root:
 
 ```json
 { "version": 1, "server": "<url>", "keyEnv": "SPEC_TOOL_KEY", "projects": ["<id>", "..."] }
@@ -22,6 +22,8 @@ On a developer's own machine (local mode) the file reads:
 `"mode": "local"` means `spec-tool` is the `canonspec` command on this machine (`canonspec mcp`, over stdio), which starts the local Canonspec server on demand. There is no server URL, no key and no key env var. The file is not committed; it is listed in `.git/info/exclude`.
 
 An optional `designDir` (a path relative to the repository root) is where spec-design keeps the screens' HTML designs; without it, `design/screens`.
+
+Optional `qaDir` (a path relative to the repository root): where qa-checklist keeps the CL files (`<qaDir>/<screen code>/checklist.csv`); without it, `qa`. Optional `qa`: `environments` and `accounts` for qa-run, where an account holds the login and, optionally, `passwordEnv`, the name of an environment variable, never the password itself. `config.mjs set-qa-env` and `set-qa-account` write it.
 
 No `.canonspec.json` → no automatic spec steps: no grounding, drift gate or audit; work exactly as plain superpowers. If the user asks directly to use the spec tools anyway (and `spec-tool` is connected), do what they ask under the write rules below.
 
@@ -62,11 +64,11 @@ Read the server's tool list once. A missing tool disables only the operation tha
 | `readOverview` | `get_project_overview` | What the product is for, its actors and its flows. Read before writing a project's spec. |
 | `writeOverview` | `update_project_overview`, `upsert_actor` | The overview text and the actors (the product's user types, not project members). Fill every configured language. |
 | `writeFlow` | `create_flow`, `update_flow`, `set_flow_steps` | Flows and their ordered steps. Never call `submit_flow_for_review`. |
-| `writeAC` | `create_acceptance_criteria`, `update_acceptance_criterion` | Acceptance criteria for a screen's rules. They land suggested; a person confirms them. |
+| `writeAC` | `create_acceptance_criteria`, `update_acceptance_criterion`, `set_screen_fixture` | Acceptance criteria for a screen's rules and items, and the screen's test fixture. They land suggested; a person confirms them. Writable at any screen status, `approved` included: the review lock covers spec items, not AC or the fixture. |
 | `readFlows` | `get_flow`, `list_flows` | The flows a screen belongs to: `flows[].flowId` on `get_screen_spec`, then `get_flow({ flowId })` for the steps around it. `list_flows({ projectId })` lists a project's flows. |
 | `readSharedSpec` | `list_shared_specs`, `get_shared_spec` | `get_shared_spec({ sharedSpecId })` for an item's `sharedSpecId`; `list_shared_specs({ projectId })` lists a project's shared specs. Shared specs are never edited (write rules). |
 | `writeSharedSpec` | `create_shared_spec`, `link_shared_spec` | `create_shared_spec({ projectId, name, logic })` returns `sharedSpecId` and `code`; `link_shared_spec({ nodeId, sharedSpecId })` copies the rule's text onto the item. Call `readSharedSpec` (`list_shared_specs`) first and reuse a matching rule. `link_shared_spec` makes the screen's fingerprint stale without returning a new one: re-read with `readScreenSpec` before the next write on that screen. Never `update_shared_spec`: it changes every screen using the rule. |
-| `screenState` | `get_screen_spec` (`screen.status`) | `draft` = writable. `review` or `approved` = comment-only, except an `approved` screen spec-drift-guard reopens, which needs both `maintainer` and `editor` in `myRoles` and the project's `allowAgentReopen` true. |
+| `screenState` | `get_screen_spec` (`screen.status`) | `draft` = writable. `review` or `approved` = comment-only for spec items, except an `approved` screen spec-drift-guard reopens, which needs both `maintainer` and `editor` in `myRoles` and the project's `allowAgentReopen` true. AC and the screen's fixture (`writeAC`) can be written at any status. |
 | `writeSpecItem` | `create_section`, `create_spec_item`, `update_spec_item`, `create_screen` | Rules below. Chain `expectedFingerprint` → `newFingerprint`. |
 | `noteDrift` | `add_node_comment` | Body starts with `[spec-drift]`, or `[not-in-code]` for an item written from a spec file that the code does not implement yet (spec-adopt writes it; spec-audit counts it instead of reporting drift). Comments attach to an item, not a screen: pick the item the drift is about. No such item (e.g. a new rule on a locked screen) → comment on the closest related item and state the new behavior in the comment. The screen has no item at all → no comment is possible: tell the developer what drifted and record it as a risk in the plan or handoff. |
 | `listDriftNotes` | `list_node_comments` | Keep comments that are unresolved (`resolvedAt` null) and whose body starts with `[spec-drift]` or `[not-in-code]`. |

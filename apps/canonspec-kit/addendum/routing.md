@@ -7,4 +7,6 @@ Specs live in Canonspec:
 - Before changing how a screen behaves → canonspec-kit:spec-drift-guard.
 - New or changed screens with no design → ask the UI decision (brainstorming), then canonspec-kit:spec-design before UI code.
 - Before declaring work done → canonspec-kit:spec-audit.
+- A test checklist or test cases for screens → canonspec-kit:qa-checklist.
+- Testing screens in the browser, or recording test results → canonspec-kit:qa-run.
 - Screen decisions go to Canonspec, not to design docs.
