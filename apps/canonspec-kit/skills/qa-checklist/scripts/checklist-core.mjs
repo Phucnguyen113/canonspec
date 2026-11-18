@@ -12,12 +12,21 @@ export const HEADERS = {
 
 export const RESULTS = ['Not run', 'Pass', 'Fail', 'Blocked', 'Retest'];
 
+// A result as people type it ("fail", " PASS ") → the canonical word; a blank cell is Not run;
+// any other value → null (an unknown result).
+export function canonicalResult(value) {
+  const v = String(value ?? '').trim().toLowerCase();
+  if (v === '') return 'Not run';
+  return RESULTS.find((r) => r.toLowerCase() === v) ?? null;
+}
+
 const AC_OWNED = ['target', 'given', 'when', 'then', 'acStatus', 'check'];
 const SUGGESTED = 'suggested (unconfirmed)';
 
-export function parseCsv(text) {
-  let s = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-  // Pick the separator from the first line, ignoring quoted text.
+// The separator of a CSV text, from its first line, ignoring quoted text: ';' (Excel in many
+// locales) or ','.
+export function csvSeparator(text) {
+  const s = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   let inQ = false, commas = 0, semis = 0;
   for (const ch of s) {
     if (ch === '"') inQ = !inQ;
@@ -25,7 +34,12 @@ export function parseCsv(text) {
     else if (!inQ && ch === ',') commas++;
     else if (!inQ && ch === ';') semis++;
   }
-  const sep = semis > commas ? ';' : ',';
+  return semis > commas ? ';' : ',';
+}
+
+export function parseCsv(text) {
+  const s = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  const sep = csvSeparator(s);
   const rows = [];
   let row = [], cell = '', q = false, any = false;
   for (let i = 0; i < s.length; i++) {
@@ -46,17 +60,26 @@ export function parseCsv(text) {
 }
 
 const quote = (c) => (/[,;"\r\n]/.test(c) || c !== c.trim() ? `"${c.replace(/"/g, '""')}"` : c);
-export function toCsv(rows) {
-  return '﻿' + rows.map((r) => r.map((c) => quote(String(c ?? ''))).join(',')).join('\r\n') + '\r\n';
+export function toCsv(rows, sep = ',') {
+  return '﻿' + rows.map((r) => r.map((c) => quote(String(c ?? ''))).join(sep)).join('\r\n') + '\r\n';
 }
 
 export function stripRefs(text) {
   return String(text ?? '').replace(/\[@([^\]]*)\]\(spec:[^)]*\)/g, '$1').replace(/[\r\n\t]+/g, ' ').trim();
 }
 
+// "v" + 8 hex: the letter keeps Excel from reading a value like 12345e67 as a number.
 export function acVersion(ac) {
   const payload = JSON.stringify([ac.given.trim(), ac.when.trim(), ac.then.trim(), ac.targets.map((t) => t.id).sort()]);
-  return createHash('sha256').update(payload).digest('hex').slice(0, 8);
+  return 'v' + createHash('sha256').update(payload).digest('hex').slice(0, 8);
+}
+
+// An AC version from the file against the current one. A value without the "v" (written before the
+// prefix existed) compares by its hex part.
+export function sameVersion(stored, current) {
+  const s = String(stored ?? '').trim().toLowerCase();
+  const c = current.toLowerCase();
+  return s === c || (!s.startsWith('v') && s === c.slice(1));
 }
 
 export function rowFromAc(ac) {
@@ -135,7 +158,7 @@ export function mergeChecklist(existing, acItems) {
     }
     const oldVersion = fieldOf(old, 'acVersion');
     const base = { ...blankFields(), ...old.fields };
-    if (oldVersion === '' || oldVersion === version) {
+    if (oldVersion.trim() === '' || sameVersion(oldVersion, version)) {
       counts.kept++;
       const f = { ...base, ac: a.code, acVersion: version };
       for (const k of AC_OWNED) f[k] = fresh[k];
@@ -145,7 +168,7 @@ export function mergeChecklist(existing, acItems) {
     for (const k of ['evidence', 'testedBy', 'date', 'environment']) f[k] = base[k];
     f.result = base.result; f.note = base.note;
     const oldResult = base.result.trim();
-    if (oldResult !== '' && oldResult !== 'Not run') {
+    if (canonicalResult(oldResult) !== 'Not run') {
       f.result = 'Retest';
       const was = ['was: ' + oldResult + ' ' + base.date].join('').trim();
       f.note = base.note ? `${was} | ${base.note}` : was;
@@ -159,29 +182,38 @@ export function mergeChecklist(existing, acItems) {
 }
 
 const SETTABLE = ['Not run', 'Pass', 'Fail', 'Blocked'];
+// A new result replaces the row's Note and Evidence: the old ones described the old result.
 export function setResult(rows, acCode, patch) {
-  if (!SETTABLE.includes(patch.result)) throw new Error(`Result must be one of ${SETTABLE.join(', ')} (got "${patch.result}")`);
+  const result = String(patch.result ?? '').trim() === '' ? null : canonicalResult(patch.result);
+  if (!SETTABLE.includes(result)) throw new Error(`Result must be one of ${SETTABLE.join(', ')} (got "${patch.result}")`);
   if (!rows.some((r) => fieldOf(r, 'ac') === acCode)) throw new Error(`No row for ${acCode} in the checklist`);
+  const next = { ...patch, result, note: patch.note ?? '', evidence: patch.evidence ?? '' };
   let done = false;
   return rows.map((r) => {
     if (done || fieldOf(r, 'ac') !== acCode) return r;
     done = true;
     const fields = { ...r.fields };
-    for (const k of ['result', 'note', 'evidence', 'testedBy', 'date', 'environment']) if (patch[k] !== undefined) fields[k] = patch[k];
+    for (const k of ['result', 'note', 'evidence', 'testedBy', 'date', 'environment']) if (next[k] !== undefined) fields[k] = next[k];
     return { ...r, fields };
   });
 }
 
+// Results are matched trimmed and in any case. A value that is none of RESULTS is counted as typed
+// and listed in unknownResults, for the agent to ask about.
 export function summarize(rows) {
-  const out = { total: rows.length, byResult: {}, fails: [], unconfirmedFails: [], blocked: [] };
+  const out = { total: rows.length, byResult: {}, fails: [], unconfirmedFails: [], removedFails: [], blocked: [], unknownResults: [] };
   for (const r of rows) {
-    const res = fieldOf(r, 'result');
-    const code = fieldOf(r, 'ac');
-    out.byResult[res] = (out.byResult[res] ?? 0) + 1;
+    const typed = fieldOf(r, 'result').trim();
+    const res = canonicalResult(typed);
+    const code = fieldOf(r, 'ac').trim();
+    const key = res ?? typed;
+    out.byResult[key] = (out.byResult[key] ?? 0) + 1;
+    if (res === null) out.unknownResults.push({ ac: code, value: typed });
     if (res === 'Fail') {
-      const st = fieldOf(r, 'acStatus');
+      const st = fieldOf(r, 'acStatus').trim().toLowerCase();
       if (st === SUGGESTED) out.unconfirmedFails.push(code);
-      else if (st !== 'removed' && code !== '' && !out.fails.includes(code)) out.fails.push(code);
+      else if (st === 'removed') out.removedFails.push(code);
+      else if (code !== '' && !out.fails.includes(code)) out.fails.push(code);
     }
     if (res === 'Blocked') out.blocked.push(code);
   }

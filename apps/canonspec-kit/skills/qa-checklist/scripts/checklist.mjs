@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readRepoConfig } from '../../canonspec-setup/scripts/config.mjs';
 import {
-  FIELDS, HEADERS, parseCsv, toCsv, columnsFromHeader, mergeChecklist, setResult, summarize,
+  FIELDS, HEADERS, parseCsv, csvSeparator, toCsv, columnsFromHeader, mergeChecklist, setResult, summarize,
 } from './checklist-core.mjs';
 
 const SCREEN_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -22,8 +22,10 @@ function checkScreen(code) {
   }
 }
 
+// sep: the separator the file was read with, so a write keeps it.
 export function readChecklist(file, { map } = {}) {
-  const table = parseCsv(fsReal.readFileSync(file, 'utf8'));
+  const text = fsReal.readFileSync(file, 'utf8');
+  const table = parseCsv(text);
   const header = table[0] ?? [];
   // Use the map only when this CL was made from the template (its header holds a mapped column).
   const useMap = map && header.some((h) => Object.hasOwn(map, h));
@@ -40,10 +42,10 @@ export function readChecklist(file, { map } = {}) {
     });
     rows.push({ fields, extra });
   }
-  return { columns, rows };
+  return { columns, rows, sep: csvSeparator(text) };
 }
 
-export function writeChecklist(file, rows, { columns, fs = fsReal }) {
+export function writeChecklist(file, rows, { columns, sep = ',', fs = fsReal }) {
   const table = [columns.map((c) => c.header)];
   for (const r of rows) {
     table.push(columns.map((c, i) => (c.field ? (r.fields[c.field] ?? '') : (r.extra?.[i] ?? ''))));
@@ -51,7 +53,7 @@ export function writeChecklist(file, rows, { columns, fs = fsReal }) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp`;
   try {
-    fs.writeFileSync(tmp, toCsv(table));
+    fs.writeFileSync(tmp, toCsv(table, sep));
     fs.renameSync(tmp, file);
   } catch (e) {
     try { fs.rmSync(tmp, { force: true }); } catch { /* nothing to clean */ }
@@ -60,23 +62,39 @@ export function writeChecklist(file, rows, { columns, fs = fsReal }) {
   }
 }
 
-function readJsonIfExists(file) {
-  try { return JSON.parse(fsReal.readFileSync(file, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+// <qaDir>/template-map.json: template header -> field. null when there is none; a broken one stops
+// the script with a message naming the file.
+export function readTemplateMap(qaDir) {
+  const file = path.join(qaDir, 'template-map.json');
+  let text;
+  try { text = fsReal.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+  let map;
+  try { map = JSON.parse(text); } catch (e) { throw new Error(`${file} is not valid JSON (${e.message}); fix it or delete it and map the template again`); }
+  if (map === null || typeof map !== 'object' || Array.isArray(map)) throw new Error(`${file} must be one JSON object, template header -> field name`);
+  for (const [header, field] of Object.entries(map)) {
+    if (!FIELDS.includes(field)) throw new Error(`${file}: "${header}" maps to "${field}", which is not one of the fields (${FIELDS.join(', ')})`);
+  }
+  return map;
 }
 
 function templateInfo(qaDir) {
   const tFile = path.join(qaDir, 'template.csv');
-  const map = readJsonIfExists(path.join(qaDir, 'template-map.json'));
+  const map = readTemplateMap(qaDir);
   let header = null;
   try { header = parseCsv(fsReal.readFileSync(tFile, 'utf8'))[0] ?? null; } catch (e) { if (e.code !== 'ENOENT') throw e; }
   return { header, map };
 }
 
-const withVersionCols = (columns) => {
+// Re-export needs ac and acVersion; set-result and summary need acStatus, result and environment.
+// Any of them missing (a template, a renamed header) is added at the end.
+const REQUIRED = ['ac', 'acStatus', 'result', 'environment', 'acVersion'];
+const withRequiredCols = (columns, lang) => {
   const out = [...columns];
-  for (const f of ['ac', 'acVersion']) if (!out.some((c) => c.field === f)) out.push({ header: HEADERS.en[f], field: f });
+  for (const f of REQUIRED) if (!out.some((c) => c.field === f)) out.push({ header: HEADERS[lang][f], field: f });
   return out;
 };
+
+const PATCH_OPTIONS = { result: '--result', note: '--note', evidence: '--evidence', testedBy: '--by', environment: '--env', date: '--date' };
 
 function parseArgs(argv) {
   const a = {};
@@ -113,7 +131,7 @@ export async function main(argv) {
   checkScreen(a.screen);
   const file = checklistPath(repo, a.screen, qaRel);
   const exists = fsReal.existsSync(file);
-  const map = readJsonIfExists(path.join(qaDir, 'template-map.json'));
+  const map = readTemplateMap(qaDir);
 
   if (cmd === 'summary') {
     if (!exists) throw new Error(`no checklist for ${a.screen} yet (${file})`);
@@ -122,14 +140,23 @@ export async function main(argv) {
   if (cmd === 'set-result') {
     if (!a['ac-code'] || !a.result) throw new Error('set-result needs --ac-code and --result');
     if (!exists) throw new Error(`no checklist for ${a.screen} yet (${file})`);
-    const { columns, rows } = readChecklist(file, { map });
+    const { columns, rows, sep } = readChecklist(file, { map });
     const patch = { result: a.result, date: a.date ?? today() };
     if (a.note !== undefined) patch.note = a.note;
     if (a.evidence !== undefined) patch.evidence = a.evidence;
     if (a.by !== undefined) patch.testedBy = a.by;
     if (a.env !== undefined) patch.environment = a.env;
-    writeChecklist(file, setResult(rows, a['ac-code'], patch), { columns });
-    return out({ file, ac: a['ac-code'], result: a.result });
+    // A value asked for with no column to hold it would be lost: refuse instead of a false success.
+    // The default date is the one exception: no Date column, no date.
+    for (const [field, opt] of Object.entries(PATCH_OPTIONS)) {
+      if (field === 'date' && a.date === undefined) continue;
+      if (patch[field] !== undefined && !columns.some((c) => c.field === field)) {
+        throw new Error(`${file} has no column for ${HEADERS.en[field]}, so ${opt} would be lost; nothing was written. Re-export the CL (it adds Result, AC status and Environment), or add or map a ${HEADERS.en[field]} column, or leave ${opt} out`);
+      }
+    }
+    const next = setResult(rows, a['ac-code'], patch);
+    writeChecklist(file, next, { columns, sep });
+    return out({ file, ac: a['ac-code'], result: next.find((r) => r.fields.ac === a['ac-code']).fields.result });
   }
 
   // export
@@ -143,10 +170,12 @@ export async function main(argv) {
 
   let columns;
   let existing = [];
+  let sep = ',';
   if (exists) {
     const r = readChecklist(file, { map });
     columns = r.columns;
     existing = r.rows;
+    sep = r.sep;
   } else {
     const { header, map: tMap } = templateInfo(qaDir);
     if (header) {
@@ -154,9 +183,9 @@ export async function main(argv) {
       columns = columnsFromHeader(header, tMap);
     } else columns = FIELDS.map((f) => ({ header: HEADERS[lang][f], field: f }));
   }
-  columns = withVersionCols(columns);
+  columns = withRequiredCols(columns, lang);
   const { rows, counts, warnings } = mergeChecklist(existing, items);
-  writeChecklist(file, rows, { columns });
+  writeChecklist(file, rows, { columns, sep });
   return out({ file, counts, warnings });
 }
 

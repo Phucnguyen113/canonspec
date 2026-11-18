@@ -43,7 +43,7 @@ test('acVersion is stable and changes with content or targets', () => {
   const a = ac('AC-1', { targets: [{ id: 'b' }, { id: 'a' }] });
   const b = ac('AC-1', { targets: [{ id: 'a' }, { id: 'b' }] });
   assert.equal(acVersion(a), acVersion(b));
-  assert.equal(acVersion(a).length, 8);
+  assert.equal(acVersion(a).length, 9);
   assert.notEqual(acVersion(a), acVersion({ ...a, then: 'other' }));
   assert.notEqual(acVersion(a), acVersion({ ...a, targets: [{ id: 'a' }] }));
 });
@@ -227,7 +227,7 @@ test('export honours qaDir and --lang vi', () => {
   assert.ok(parseCsv(readFileSync(join(d, 'tests/qa/CART-01/checklist.csv'), 'utf8'))[0].includes('Điều kiện'));
 });
 
-test('export keeps a hand-edited ;-separated CL and writes it back with commas', () => {
+test('export keeps a hand-edited ;-separated CL and writes it back with semicolons', () => {
   const d = repo();
   mkdirSync(join(d, 'qa/CART-01'), { recursive: true });
   const f = join(d, 'qa/CART-01/checklist.csv');
@@ -235,7 +235,7 @@ test('export keeps a hand-edited ;-separated CL and writes it back with commas',
   const r = exportCart(d);
   assert.equal(r.status, 0, r.stderr);
   const text = readFileSync(f, 'utf8');
-  assert.ok(text.startsWith('\ufeff'));
+  assert.ok(text.startsWith('\ufeffAC;Result;Date;'), text.slice(0, 40));
   const t = parseCsv(text);
   assert.ok(t[0].slice(0, 3).join() === 'AC,Result,Date');
   assert.deepEqual(t[1].slice(0, 3), [cartAc1.code, 'Pass', '2026-11-18']);
@@ -248,7 +248,7 @@ test('export uses template.csv with its map', () => {
   writeFileSync(join(d, 'qa/template-map.json'), JSON.stringify({ No: 'ac', 'Test case': 'when', Expected: 'then', Status: 'result', Remarks: 'note' }));
   const r = exportCart(d);
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(parseCsv(readFileSync(join(d, 'qa/CART-01/checklist.csv'), 'utf8'))[0].join(), 'No,Test case,Expected,Status,Remarks,AC version');
+  assert.equal(parseCsv(readFileSync(join(d, 'qa/CART-01/checklist.csv'), 'utf8'))[0].join(), 'No,Test case,Expected,Status,Remarks,AC status,Environment,AC version');
 });
 
 test('export refuses a template without a map', () => {
@@ -321,11 +321,11 @@ test('re-exporting a template CL keeps one AC version column and turns a changed
   exportCart(d);
   run(d, ['set-result', '--screen', 'CART-01', '--ac-code', cartAc1.code, '--result', 'Pass']);
   exportCart(d);
-  assert.equal(parseCsv(readFileSync(clFile(d), 'utf8'))[0].join(), 'No,Test case,Expected,Status,Remarks,AC version');
+  assert.equal(parseCsv(readFileSync(clFile(d), 'utf8'))[0].join(), 'No,Test case,Expected,Status,Remarks,AC status,Environment,AC version');
   const changed = JSON.stringify({ items: [{ ...cartAc1, then: 'something else entirely' }] });
   const r = run(d, ['export', '--screen', 'CART-01', '--ac', '-'], changed);
   assert.equal(JSON.parse(r.stdout).counts.retest, 1);
-  assert.equal(parseCsv(readFileSync(clFile(d), 'utf8'))[0].length, 6);
+  assert.equal(parseCsv(readFileSync(clFile(d), 'utf8'))[0].length, 8);
   assert.equal(parseCsv(readFileSync(clFile(d), 'utf8'))[1][3], 'Retest');
 });
 
@@ -348,5 +348,129 @@ test('a map without ac does not duplicate rows on re-export', () => {
   exportCart(d);
   const t = parseCsv(readFileSync(clFile(d), 'utf8'));
   assert.equal(t.length, 2);
-  assert.equal(t[0].join(), 'Test case,Expected,Status,AC,AC version');
+  assert.equal(t[0].join(), 'Test case,Expected,Status,AC,AC status,Environment,AC version');
+});
+
+// ---- final review fixes ----
+const csvOf = (d) => parseCsv(readFileSync(clFile(d), 'utf8'));
+
+test('export appends AC status, Result and Environment to a template that lacks them', () => {
+  const d = repo();
+  mapTemplate(d, 'No,Expected result,Tester', { No: 'ac', 'Expected result': 'then', Tester: 'testedBy' });
+  const r = exportCart(d);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(csvOf(d)[0].join(), 'No,Expected result,Tester,AC status,Result,Environment,AC version');
+  const s = run(d, ['set-result', '--screen', 'CART-01', '--ac-code', cartAc1.code, '--result', 'Fail', '--env', 'staging']);
+  assert.equal(s.status, 0, s.stderr);
+  const sum = JSON.parse(run(d, ['summary', '--screen', 'CART-01']).stdout);
+  assert.deepEqual(sum.byResult, { Fail: 1 });
+  assert.deepEqual(sum.fails, [cartAc1.code]);
+});
+
+test('set-result refuses a field the checklist has no column for, and writes nothing', () => {
+  const d = repo();
+  mkdirSync(join(d, 'qa/CART-01'), { recursive: true });
+  const before = `AC,Result\r\n${cartAc1.code},Not run\r\n`;
+  writeFileSync(clFile(d), before);
+  const r = run(d, ['set-result', '--screen', 'CART-01', '--ac-code', cartAc1.code, '--result', 'Fail', '--note', 'broken']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /no column for Note/);
+  assert.equal(readFileSync(clFile(d), 'utf8'), before);
+  // No Result column at all: refused too, never a silent success.
+  writeFileSync(clFile(d), `AC,Expected\r\n${cartAc1.code},x\r\n`);
+  const r2 = run(d, ['set-result', '--screen', 'CART-01', '--ac-code', cartAc1.code, '--result', 'Pass']);
+  assert.equal(r2.status, 1);
+  assert.match(r2.stderr, /no column for Result/);
+  // The default date is written only where there is a Date column: no error without one.
+  writeFileSync(clFile(d), before);
+  const r3 = run(d, ['set-result', '--screen', 'CART-01', '--ac-code', cartAc1.code, '--result', 'Pass']);
+  assert.equal(r3.status, 0, r3.stderr);
+});
+
+test('a template-map.json that is not JSON, or maps to an unknown field, is refused by name', () => {
+  const d = repo();
+  mkdirSync(join(d, 'qa'), { recursive: true });
+  writeFileSync(join(d, 'qa/template.csv'), 'No,Expected\r\n');
+  writeFileSync(join(d, 'qa/template-map.json'), '{ "No": "ac", ');
+  const r = exportCart(d);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /template-map\.json is not valid JSON/);
+  writeFileSync(join(d, 'qa/template-map.json'), JSON.stringify({ No: 'ac', Expected: 'expected' }));
+  const r2 = exportCart(d);
+  assert.equal(r2.status, 1);
+  assert.match(r2.stderr, /template-map\.json: "Expected" maps to "expected", which is not one of the fields/);
+  writeFileSync(join(d, 'qa/template-map.json'), '["ac"]');
+  const r3 = run(d, ['template-columns']);
+  assert.equal(r3.status, 1);
+  assert.match(r3.stderr, /template-map\.json must be one JSON object/);
+});
+
+test('setResult clears the old Note and Evidence on a new result unless given', () => {
+  const rows = [rowFor(ac('AC-1'), { result: 'Fail', note: 'plus stays enabled', evidence: 'evidence/2026-11-17/AC-1.png' })];
+  const out = setResult(rows, 'AC-1', { result: 'Pass', date: '2026-11-18' });
+  assert.equal(out[0].fields.note, '');
+  assert.equal(out[0].fields.evidence, '');
+  const kept = setResult(rows, 'AC-1', { result: 'Fail', note: 'n', evidence: 'e.png' });
+  assert.equal(kept[0].fields.note, 'n');
+  assert.equal(kept[0].fields.evidence, 'e.png');
+});
+
+test('setResult takes a result in any case and writes the canonical word', () => {
+  const out = setResult([rowFor(ac('AC-1'))], 'AC-1', { result: ' fail ' });
+  assert.equal(out[0].fields.result, 'Fail');
+});
+
+test('acVersion is v + 8 hex, so Excel keeps it as text', () => {
+  for (const t of ['a', 'b', 'c', 'd', 'e']) assert.match(acVersion(ac('AC-1', { then: t })), /^v[0-9a-f]{8}$/);
+});
+
+test('merge: an AC version without the v prefix still matches by its hex part', () => {
+  const a = ac('AC-1');
+  const old = rowFor(a, { result: 'Pass' });
+  old.fields.acVersion = acVersion(a).slice(1);
+  const { rows, counts } = mergeChecklist([old], [a]);
+  assert.equal(counts.kept, 1);
+  assert.equal(counts.retest, 0);
+  assert.equal(rows[0].fields.result, 'Pass');
+  assert.equal(rows[0].fields.acVersion, acVersion(a));
+});
+
+test('merge: a hand-typed "not run" in any case is not turned into a Retest', () => {
+  const old = rowFor(ac('AC-1'), { result: 'not run' });
+  const { rows, counts } = mergeChecklist([old], [ac('AC-1', { then: 'new' })]);
+  assert.equal(rows[0].fields.result, 'Not run');
+  assert.equal(counts.retest, 0);
+});
+
+test('summarize matches results case-insensitively and lists unknown values', () => {
+  const rows = [
+    rowFor(ac('AC-1'), { result: 'fail' }),
+    rowFor(ac('AC-2'), { result: ' PASS ' }),
+    rowFor(ac('AC-3'), { result: 'OK' }),
+    rowFor(ac('AC-4'), { result: 'blocked' }),
+    rowFor(ac('AC-5'), { result: '' }),
+  ];
+  const s = summarize(rows);
+  assert.deepEqual(s.fails, ['AC-1']);
+  assert.deepEqual(s.blocked, ['AC-4']);
+  assert.deepEqual(s.byResult, { Fail: 1, Pass: 1, OK: 1, Blocked: 1, 'Not run': 1 });
+  assert.deepEqual(s.unknownResults, [{ ac: 'AC-3', value: 'OK' }]);
+});
+
+test('summarize lists Fails on removed AC apart', () => {
+  const removed = { fields: { ...rowFor(ac('AC-5'), { result: 'Fail' }).fields, acStatus: 'removed' }, extra: {} };
+  const s = summarize([removed, rowFor(ac('AC-1'), { result: 'Fail' })]);
+  assert.deepEqual(s.fails, ['AC-1']);
+  assert.deepEqual(s.removedFails, ['AC-5']);
+});
+
+test('set-result keeps a ;-separated CL ;-separated', () => {
+  const d = repo();
+  mkdirSync(join(d, 'qa/CART-01'), { recursive: true });
+  writeFileSync(clFile(d), `AC;Result;Note;Date\r\n${cartAc1.code};Not run;;\r\n`);
+  const r = run(d, ['set-result', '--screen', 'CART-01', '--ac-code', cartAc1.code, '--result', 'Pass']);
+  assert.equal(r.status, 0, r.stderr);
+  const text = readFileSync(clFile(d), 'utf8');
+  assert.ok(text.startsWith('﻿AC;Result;Note;Date\r\n'), text);
+  assert.match(text, new RegExp(`^${cartAc1.code};Pass;;\\d{4}-\\d{2}-\\d{2}\\r$`, 'm'));
 });
