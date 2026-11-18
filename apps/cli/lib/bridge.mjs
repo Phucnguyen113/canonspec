@@ -6,6 +6,7 @@ import { closeSync, mkdirSync, openSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { sseMessages } from './mcp-http.mjs';
 import { serverStatus, stopServer } from './server-control.mjs';
 import { compareVersions, liveLockHolder, processIdentity, readState } from './state.mjs';
 
@@ -96,28 +97,7 @@ export async function ensureServer(
   }
 }
 
-// Yields each JSON-RPC message in an SSE body: the data: lines of an event, joined, re-serialized
-// so it fits on one line.
-export async function* sseMessages(body) {
-  let buffer = '';
-  let data = [];
-  const decoder = new TextDecoder();
-  const dispatch = function* () {
-    if (data.length) yield JSON.parse(data.join('\n'));
-    data = [];
-  };
-  for await (const chunk of body) {
-    buffer += decoder.decode(chunk, { stream: true });
-    let newline;
-    while ((newline = buffer.search(/\r?\n/)) !== -1) {
-      const line = buffer.slice(0, newline);
-      buffer = buffer.slice(newline + (buffer[newline] === '\r' ? 2 : 1));
-      if (line === '') yield* dispatch();
-      else if (line.startsWith('data:')) data.push(line.slice(line[5] === ' ' ? 6 : 5));
-    }
-  }
-  yield* dispatch();
-}
+export { sseMessages };
 
 // The server failed a request: no answer, or a non-2xx one. `delivered` is false only when the
 // connection was refused, so the request cannot have run.

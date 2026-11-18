@@ -9,7 +9,8 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ensureServer, runBridge, sseMessages } from './bridge.mjs';
+import { ensureServer, runBridge } from './bridge.mjs';
+import { callMcpTool } from './mcp-http.mjs';
 import { homePaths, canonspecHome } from './paths.mjs';
 import { npmCommand } from './npm.mjs';
 import { selfInstallForInit } from './self-install.mjs';
@@ -58,28 +59,8 @@ function printResult(flags, object, text) {
 }
 
 // Calls one MCP tool on the local server (stateless: no session handshake is needed).
-async function callTool({ port, key }, name, args = {}) {
-  const res = await fetch(`http://${LOOPBACK}:${port}/api/mcp`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json, text/event-stream',
-      Authorization: `Bearer ${key}`,
-    },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
-  });
-  if (!res.ok) throw new Error(`the server answered ${res.status}: ${(await res.text()).trim()}`);
-  let reply;
-  if ((res.headers.get('content-type') ?? '').startsWith('text/event-stream')) {
-    for await (const message of sseMessages(res.body)) if (message.id === 1) reply = message;
-  } else {
-    reply = await res.json();
-  }
-  if (!reply) throw new Error('the server ended the response without answering');
-  if (reply.error) throw new Error(reply.error.message);
-  const { result } = reply;
-  if (result.isError) throw new Error(result.content?.map((c) => c.text).join(' ') || `${name} failed`);
-  return result.structuredContent ?? JSON.parse(result.content[0].text);
+function callTool({ port, key }, name, args = {}) {
+  return callMcpTool({ endpoint: `http://${LOOPBACK}:${port}/api/mcp`, key }, name, args);
 }
 
 function tail(file) {
