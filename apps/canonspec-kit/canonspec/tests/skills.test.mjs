@@ -413,6 +413,54 @@ test('qa-checklist: read-back before writeAC, script export, editor fallback, op
   }
 });
 
+test('qa-checklist: template question before the first export, viewpoint per AC, UI checks with a baseline', () => {
+  const text = read('skills/qa-checklist/SKILL.md');
+  const step4 = text.slice(text.indexOf('### 4.'), text.indexOf('### 5.'));
+  const step5 = text.slice(text.indexOf('### 5.'), text.indexOf('### 6.'));
+  const step7 = text.slice(text.indexOf('### 7.'), text.indexOf('### 8.'));
+  // Template question: in step 7, before the export command, only when no template and no CL exist.
+  const ask = step7.search(/No `<qaDir>\/template\.csv` and no CL[^\n]*ask/);
+  assert.ok(ask >= 0, `step 7 sends the agent to the template question: ${step7}`);
+  assert.ok(ask < step7.indexOf('scripts/checklist.mjs export'), 'the template question comes before the export');
+  const tpl = text.slice(text.indexOf('## QA\'s own column template'), text.indexOf('## Without the editor role'));
+  assert.match(tpl, /once/);
+  assert.match(tpl, /message of its own/);
+  assert.match(tpl, /CSV or Excel/);
+  assert.match(tpl, /paste[^\n]*header row/);
+  assert.match(tpl, /no template[^\n]*default columns/i);
+  assert.match(tpl, /CL already exists[^\n]*never ask/);
+  assert.match(tpl, /title block/);
+  assert.match(tpl, /cannot read[^\n]*\.xlsx[^\n]*paste/);
+  assert.match(tpl, /header row only/);
+  assert.match(tpl, /byte-order mark/);
+  assert.match(tpl, /観点[^\n]*`viewpoint`/);
+  // The header row is shown and confirmed before template.csv is saved.
+  const confirm = tpl.search(/wait for (their )?yes/i);
+  const save = tpl.search(/save it as `<qaDir>\/template\.csv`/);
+  assert.ok(confirm >= 0 && save > confirm, 'template.csv is saved after the person confirms the header row');
+  // Viewpoint: all six values in step 4, counted in the read-back, passed per AC at export.
+  for (const v of ['display', 'input', 'actions', 'permissions', 'rules', 'ui']) {
+    assert.ok(step4.includes(`**${v}:**`), `step 4 names the viewpoint ${v}`);
+  }
+  assert.match(step4, /exactly one/);
+  assert.match(step5, /per viewpoint/);
+  assert.match(step7, /"viewpoint"/);
+  assert.match(step7, /leave it out[^\n]*kept|kept[^\n]*leave it out/);
+  // UI checks: design match per design, per-state checks per interactive item, baseline when undefined.
+  const ui = step4.slice(step4.indexOf('**UI checks'));
+  assert.ok(ui.length > 0 && step4.includes('**UI checks'), 'step 4 has a UI checks part');
+  for (const word of ['`get_design_html`', 'hover', 'focus', 'Tab', 'active', 'disabled', 'cursor', 'baseline', 'matches design', ':hover']) {
+    assert.ok(ui.includes(word), `UI checks mention ${word}`);
+  }
+  assert.ok(ui.includes('(baseline: design does not define this state)'), 'baseline Thens are marked');
+  assert.match(ui, /not an open question/);
+  assert.match(step5, /state[^\n]*reason|reason[^\n]*state/);
+  // Red flags.
+  const rows = text.split('\n').filter((l) => l.startsWith('| "'));
+  assert.ok(rows.some((r) => /no hover/i.test(r) && /baseline/.test(r)), 'a red flag about a design with no hover');
+  assert.ok(rows.some((r) => /cosmetic/i.test(r) && /bug/.test(r)), 'a red flag about skipping UI checks');
+});
+
 test('qa-run: environment before the first row, never a pass without the browser', () => {
   const file = 'skills/qa-run/SKILL.md';
   assert.ok(existsSync(new URL(file, kitRoot)), 'qa-run skill missing');

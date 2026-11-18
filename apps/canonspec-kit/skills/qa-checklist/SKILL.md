@@ -17,7 +17,7 @@ Several screens → one screen at a time, in the order the person gave, unless t
 
 ### 1. Resolve and read
 
-Resolve the screen (spec-grounding step 2), then `readScreenSpec`. Keep: the screen's `code` and id, its items and rules, `screenUrl`, and from `list_acceptance_criteria` the AC list (each with `targets`), the fixture and `uncoveredRules`. From `listProjects`, keep the project's `primaryLanguage` and `myRoles`.
+Resolve the screen (spec-grounding step 2), then `readScreenSpec`. Keep: the screen's `code` and id, its items and rules, its designs (id, label, width; an anchored item carries its `designId`), `screenUrl`, and from `list_acceptance_criteria` the AC list (each with `targets`), the fixture and `uncoveredRules`. From `listProjects`, keep the project's `primaryLanguage` and `myRoles`.
 
 ### 2. Coverage
 
@@ -33,13 +33,25 @@ Accounts are named by role ("a signed-in buyer"). Never put a password, key or t
 
 ### 4. Draft the missing AC
 
-Only where the spec states something to check. Go through the screen by test viewpoint:
+Only where the spec or its designs state something to check. Go through the screen by test viewpoint. Each AC you draft gets exactly one of these six words as its viewpoint; the AC has no field for it, so keep it with the AC and pass it at export (step 7):
 
 - **display:** what is shown, default values, and the empty, loading and error states the spec names;
 - **input:** required fields, limits, formats, and the messages the spec gives;
 - **actions:** what each button or link does, where it navigates, confirm dialogs;
 - **permissions:** what each actor can and cannot do, when the spec says so;
-- **rules:** boundaries, just before, at and just after the limit, as the server's `draft_acceptance_criteria` prompt does.
+- **rules:** boundaries, just before, at and just after the limit, as the server's `draft_acceptance_criteria` prompt does;
+- **ui:** what the screen looks like, against its designs (below).
+
+**UI checks (viewpoint `ui`).** A wrong UI is a bug, even a small one such as a button with no hover state.
+
+- Per design of the screen (each design is one state of it): one AC "at width W px, the screen matches design <label>": fields, labels, order, layout, colours, type, spacing, icons. W is the CSS width the design was made for: designs made from HTML or Figma are stored at 2x, so W is half the design's `width`; for an uploaded image whose scale you cannot tell, ask in the read-back. Targets: the items anchored on that design; no `sectionId`.
+- Per interactive item (button, link, input, select, checkbox, tab…): one AC per state that applies: hover, focus (reached with the keyboard Tab key), active (pressed) and disabled, plus one for the pointer cursor on anything clickable. Target: that item.
+- The Then is the look the design gives that state: another design of the screen that shows it, or, for an `html` design, its CSS from `get_design_html` (`:hover`, `:focus`, `:focus-visible`, `:active`, `:disabled`). When the design does not define the state, the Then is the baseline, worded as the expected result and ending "(baseline: design does not define this state)":
+  - hover: something visible changes (colour, underline, shadow);
+  - focus: a visible outline appears;
+  - disabled: it looks different from the enabled control and does not react to clicks or typing;
+  - cursor: the pointer cursor over anything clickable.
+- A state the design leaves out is not an open question: the baseline is the check. Active has no baseline, so it gets an AC only when the design defines it. Disabled applies only when the spec or a design shows the item disabled.
 
 Each AC checks one behaviour. The Given uses the fixture's concrete data. Set `targetIds` to the ids of the items and rules the AC checks, and `sectionId` to the section of the item or rule it checks (none when that item or rule has no section), and refer to an item in the text by its id (`[@Name](spec:node/<id>)`), never by a guessed name. Check the existing AC first: never draft one that repeats a check already there.
 
@@ -49,10 +61,10 @@ Where the spec leaves something out that a check needs (a limit, a message, who 
 
 One message, before anything is written:
 
-- the count of new AC per viewpoint;
+- the count of new AC per viewpoint (display, input, actions, permissions, rules, ui);
 - the list grouped by item or rule, one line each: the code it will likely get, its target, and the Then;
 - the fixture, if you propose one or add to it;
-- what you skipped and why;
+- what you skipped and why, including each UI state you left out for an interactive item, with its reason ("static label, not interactive", "never disabled on this screen", "design defines no active look");
 - the open questions: checks you could not write because the spec does not say.
 
 Then wait. Write nothing before their yes. A yes with changes → work the changes in and read back what changed, as spec-authoring does.
@@ -65,10 +77,10 @@ After the yes, write the fixture first, if you proposed one or added to it: `set
 
 Always with the script, never by writing the CSV yourself: the script adds the byte-order mark Excel needs for Vietnamese and Japanese, keeps the results already in the file, and versions each row.
 
-`<qaDir>/template.csv` exists → follow "QA's own column template" below before you run `export`.
+No `<qaDir>/template.csv` and no CL under `<qaDir>` yet (no `<qaDir>/*/checklist.csv`; `qaDir` comes from `.canonspec.json`, default `qa`) → ask about the team's template first, as "Asking for the template" below says, and wait for the answer. `<qaDir>/template.csv` exists → follow "QA's own column template" below before you run `export`.
 
 1. Call `list_acceptance_criteria` again, after the writes, so the export has the new codes.
-2. Save its result object as JSON to a temporary file outside the repository (or pipe it in with `--ac -`).
+2. Save its result object as JSON to a temporary file outside the repository (or pipe it in with `--ac -`). On each AC you drafted in this run, add its viewpoint as a `"viewpoint"` key (`"viewpoint": "ui"`). For any other AC, leave it out: the Viewpoint cell already in the CL is kept. A value outside the six is refused and nothing is written.
 3. From the repository root, run:
 
    ```
@@ -96,13 +108,24 @@ In a few lines:
 
 ## QA's own column template
 
+### Asking for the template
+
+Ask once, in a message of its own, before the first export, when there is no `<qaDir>/template.csv` and no CL yet: does the team have a CL template? They can send the file (CSV or Excel) or paste its header row; no template → the default columns, and you save nothing. When a CL already exists under `<qaDir>`, never ask: that is how "no template" is remembered.
+
+- A pasted header row → that is the header.
+- A file → find the header row yourself: the first row that reads like column names, below any title block (company, project, date). Read the file with whatever tool you have; if you cannot read an `.xlsx`, ask them to paste the header row as text.
+
+Show the header row, columns in order, and wait for their yes. Then save it as `<qaDir>/template.csv`: the header row only, UTF-8 with a byte-order mark. Never keep the rest of the file's layout (title block, merged cells, other sheets). Then map it as below.
+
+### Mapping it
+
 If `<qaDir>/template.csv` exists, its header row sets the CL's columns and their order. Before the first export, run:
 
 ```
 node <this skill's directory>/scripts/checklist.mjs template-columns
 ```
 
-It prints `template` (the template's headers), `fields` (the fields the script fills) and `map` (the saved mapping, or null). `map` is null → match each template column to a field by meaning ("Expected result" → `then`, "Tester" → `testedBy`) and show the whole mapping in one message. Columns that match no field are left for people to fill. After their yes, write `<qaDir>/template-map.json` as one JSON object, template header → field name (one of `fields`), for the matched columns only. The script refuses a map that is not valid JSON or names a field that does not exist, and says which file: fix the map and run again. The script always keeps the `ac`, `acStatus`, `result`, `environment` and `acVersion` columns, adding any the template lacks at the end: re-export needs the AC code and version, and recording and summing up results needs the other three.
+It prints `template` (the template's headers), `fields` (the fields the script fills) and `map` (the saved mapping, or null). `map` is null → match each template column to a field by meaning ("Expected result" → `then`, "Tester" → `testedBy`, "観点" or "Góc kiểm tra" → `viewpoint`) and show the whole mapping in one message. Columns that match no field are left for people to fill. After their yes, write `<qaDir>/template-map.json` as one JSON object, template header → field name (one of `fields`), for the matched columns only. The script refuses a map that is not valid JSON or names a field that does not exist, and says which file: fix the map and run again. The script always keeps the `ac`, `acStatus`, `result`, `environment` and `acVersion` columns, adding any the template lacks at the end: re-export needs the AC code and version, and recording and summing up results needs the other three.
 
 ## Without the editor role
 
@@ -128,3 +151,6 @@ Every item and rule worth testing already has AC → step 7 only, then the hand-
 | "The spec doesn't say the limit, I'll assume 255" | It goes on the open questions list, not into an AC. |
 | "The user is a viewer, I'll keep the AC in a file for later" | List them in the chat for someone with `editor`. |
 | "The export failed because the file is locked, I'll retry" | Tell the person to close it, then run again. |
+| "The design has no hover, so there's nothing to check" | The baseline applies: hover must change something visible. Draft the check with the baseline as its Then. |
+| "UI checks are cosmetic, I'll skip them" | A wrong UI is a bug. Draft them like any other viewpoint. |
+| "The template is an Excel file, I'll keep its layout" | Save its header row only, as `template.csv`. |
