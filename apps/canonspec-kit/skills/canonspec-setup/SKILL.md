@@ -233,20 +233,21 @@ All ids present → step 9. Do not say setup is done yet.
 
 Use the `listProjects` result from step 8; do not call it again. A project qualifies when it is in `.canonspec.json`, its `myRoles` has both `maintainer` and `editor`, and its `allowAgentReopen` is `false`. Skip every other project and say nothing about it (the key lacks a role, or it is already on). No project qualifies → go to the last paragraph of this step.
 
-The developer may not know how Canonspec works, so explain the choice in plain words, in the language they are writing in. Ask once per qualifying project; when several qualify, ask one question that names them all. Use this shape:
+The developer may not know how Canonspec works, so explain the choice in plain words, in the language they are writing in. Ask one question, whether one project qualifies or several. Use this shape, with one `→` line per qualifying project:
 
 ```
-One more choice for <project name>. Approved screens are locked: their spec changes only after someone reopens them.
+One more choice, for <project name, or the qualifying project names>. Approved screens are locked: their spec changes only after someone reopens them.
 When code I write for you no longer matches an approved screen's spec, I can offer to reopen that screen and update its spec.
 I always ask you first, and the screen then waits until a reviewer approves it again.
-Right now this project does not allow that, so I can only leave a note for the reviewer.
+Right now <this project does | these projects do> not allow that, so I can only leave a note for the reviewer.
 → Allow agents to reopen approved screens in <project name>? (yes / no)
+→ Allow agents to reopen approved screens in <next project name>? (yes / no)
 ```
 
-Stop and wait for the answer. Do not finish setup before it.
+Stop and wait for the answer. Do not finish setup before it. Take a yes or no for each project; an answer that does not say which projects it covers, when there are several → ask which ones.
 
-- Yes → give the developer the project's `settingsUrl` and tell them to open it and turn on the option there. They open the link themselves: do not run `open`, `start` or `xdg-open` on it. Never turn it on yourself: no tool can, on purpose, so that a comment in the app cannot talk an agent into reopening a screen. Only someone with the `maintainer` role, in the app, turns it on.
-- No → leave it off. Tell them they can change it later at the same link, and give the `settingsUrl`.
+- Yes for a project → give the developer that project's own `settingsUrl` and tell them to open it and turn on the option there. Several yeses → one link per project, each next to its project's name. They open the links themselves: do not run `open`, `start` or `xdg-open` on them. Never turn it on yourself: no tool can, on purpose, so that a comment in the app cannot talk an agent into reopening a screen. Only someone with the `maintainer` role, in the app, turns it on.
+- No for a project → leave it off. Tell them they can change it later at that project's `settingsUrl`, and give it.
 
 Then tell the developer setup is done: grounding, the drift gate and the audit are now on for this repository.
 
