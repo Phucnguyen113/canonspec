@@ -627,3 +627,15 @@ test('isWorkspaceForced: only an installed-by-default plugin from a remote marke
   assert.equal(isWorkspaceForced({ pluginId: 'x@local-market', marketplaceName: 'local-market', installPolicy: 'INSTALLED_BY_DEFAULT' }), false);
   assert.equal(isWorkspaceForced({ pluginId: 'y@openai-curated-remote', marketplaceName: 'openai-curated-remote', installPolicy: 'AVAILABLE' }), false);
 });
+
+test('a Codex turn that fails because the workspace is out of credits is infrastructure, not a result', async () => {
+  const { normalizeCodexTurn } = await import('../evals/lifecycle/codex.mjs');
+  const { infraFailure } = await import('../evals/lib/runs.mjs');
+  const msg = 'Your workspace is out of credits. Ask your workspace owner to refill in order to continue.';
+  const events = normalizeCodexTurn({ events: [
+    { type: 'thread.started', thread_id: 't1' }, { type: 'turn.started' },
+    { type: 'error', message: msg }, { type: 'turn.failed', error: { message: msg } },
+  ] });
+  const infra = infraFailure([{ code: 1, stderr: '', events }]);
+  assert.ok(infra && /out of credits/.test(infra), `expected an infrastructure failure, got ${infra}`);
+});

@@ -11,7 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 export const BENCHMARK_RUNS = join(here, '..', 'benchmark', 'runs');
 
 // Messages of a failed turn that say nothing about the agent: limits, API and network errors.
-const INFRA_RE = /usage limit|limit reached|rate[ -]?limit|overloaded|api error|credit balance|quota|\b(?:429|500|502|503|504|529)\b|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|network error|request timed out|socket hang up/i;
+const INFRA_RE = /usage limit|limit reached|rate[ -]?limit|overloaded|api error|credit balance|out of credits|insufficient credits|quota|\b(?:429|500|502|503|504|529)\b|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|network error|request timed out|socket hang up/i;
 
 const lastResult = (events) => events.findLast((e) => e.type === 'result');
 
