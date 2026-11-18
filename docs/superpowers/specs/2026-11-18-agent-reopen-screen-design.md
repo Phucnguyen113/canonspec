@@ -1,6 +1,6 @@
 # Agent mở lại màn đã duyệt để sửa spec
 
-Ngày: 2026-11-18 · Trạng thái: chờ duyệt (đã qua builder check) · Cỡ: project
+Ngày: 2026-11-18 · Trạng thái: đã duyệt · Cỡ: project
 
 ## 1. Ý định và lý do
 
@@ -20,8 +20,8 @@ quyền vẫn do server kiểm.
 
 - **Team:** key có cả `maintainer` và `editor` trên project (admin có mọi quyền) → agent đề xuất mở lại, người dùng xác
   nhận, agent mở lại và sửa. Màn ở lại `draft`; người duyệt submit/duyệt lại trên UI như bình thường.
-- **Local:** user local luôn là admin → luồng như trên, và cùng lần xác nhận đó agent duyệt lại màn khi sửa xong
-  (submit + approve), để màn khoá lại như trước.
+- **Local:** user local luôn là admin → luồng như trên. Sửa xong, agent hỏi thêm một câu riêng: có duyệt lại màn và
+  resolve comment luôn không. Đồng ý → agent duyệt lại (submit + approve), màn khoá lại như trước.
 - Agent biết trước key có quyền gì, nên chỉ đề xuất mở lại khi làm được.
 - Lịch sử review cho thấy bước nào do agent làm.
 
@@ -37,8 +37,8 @@ quyền vẫn do server kiểm.
 
 - Agent mở lại màn khi chưa có câu trả lời của người dùng cho đúng khối xác nhận đó.
 - Agent mở lại rồi sửa thêm thứ không nằm trong khối đã xác nhận.
-- Local: agent duyệt lại một màn còn dở (item chưa hoàn chỉnh, thiết kế còn hành vi cũ) mà khối xác nhận không
-  nói trước điều đó.
+- Local: agent duyệt lại màn mà chưa hỏi câu duyệt lại riêng, hoặc duyệt một màn còn dở (item chưa hoàn chỉnh,
+  thiết kế còn hành vi cũ) mà câu hỏi đó không nói trước.
 - Mở lại / duyệt bởi agent trông giống hệt thao tác của người trong lịch sử review.
 
 ## 5. Ràng buộc từ code hiện tại
@@ -85,7 +85,7 @@ quyền vẫn do server kiểm.
 **`approve_screen({ screenDbId, expectedFingerprint, note? })`** — chỉ đăng ký khi `localModeEnabled()`.
 - Chạy `submit` (có fingerprint) rồi `approve`, cả hai `via: 'agent'`.
 - Nhận `acknowledgeIncomplete?: boolean`, truyền cho `submit` như UI cho người dùng bấm "vẫn gửi". Agent chỉ đặt
-  `true` khi khối xác nhận đã nói trước những chỗ còn dở (§7.2). Không có ack mà màn chưa hoàn chỉnh → lỗi nghiệp
+  `true` khi câu hỏi duyệt lại đã nói trước những chỗ còn dở (§7.2). Không có ack mà màn chưa hoàn chỉnh → lỗi nghiệp
   vụ liệt kê còn thiếu gì; màn ở lại `draft`.
 - `SUBMIT_BLOCKED` (chưa có gì viết bằng ngôn ngữ chính) vẫn chặn cứng, ack không vượt qua.
 - Submit xong mà approve hỏng → báo thật: màn đang ở `review`, người dùng duyệt trên UI.
@@ -107,15 +107,13 @@ Câu tương tự trong `prompts.ts` ("a human must reopen") sửa cho khớp.
 | Operation | MCP tools | Notes |
 |---|---|---|
 | `reopenScreen` | `reopen_screen` | Chỉ sau khi người dùng xác nhận khối mở lại (spec-drift-guard). Cần `maintainer` và `editor` trong `myRoles`. |
-| `approveScreen` | `approve_screen` | Chỉ local, chỉ sau khi đã mở lại bằng `reopenScreen` trong cùng việc và người dùng đã xác nhận. `acknowledgeIncomplete: true` chỉ khi khối đã liệt kê chỗ còn dở. |
+| `approveScreen` | `approve_screen` | Chỉ local, chỉ sau khi đã mở lại bằng `reopenScreen` trong cùng việc và người dùng đã đồng ý câu hỏi duyệt lại. `acknowledgeIncomplete: true` chỉ khi câu hỏi đó đã liệt kê chỗ còn dở. |
 
 Write rule "Never call `submit_screen_for_review`" giữ nguyên; thêm ngoại lệ đúng một trường hợp trên cho
 `approveScreen`. Thêm: quyền đọc từ `listProjects` (`myRoles`, `localMode`), một lần mỗi phiên.
 
 **spec-drift-guard** bước 5, option (1), trên màn `approved`, item không phải spec dùng chung:
-- Key có `maintainer` và `editor` → không chỉ `noteDrift`, mà hiện **khối xác nhận mở lại** rồi chờ. Trước khi
-  viết khối, ở local, đọc độ hoàn chỉnh của màn (`list_screens`: `percentComplete`, `itemCounts`) và các thiết kế
-  sẽ còn hiện hành vi cũ, để dòng "Còn dở" đúng:
+- Key có `maintainer` và `editor` → không chỉ `noteDrift`, mà hiện **khối xác nhận mở lại** rồi chờ:
 
 ```
 Để làm theo yêu cầu, cần mở lại màn <SCREEN_CODE> (<tên màn>) đang được duyệt và sửa spec:
@@ -123,23 +121,35 @@ Write rule "Never call `submit_screen_for_review`" giữ nguyên; thêm ngoại 
   Thêm [<BR mới>]   : <nội dung>
   AC  [<AC ref>]    : <thay đổi>
 Lý do: <lý do>
-Còn dở sau khi sửa (local): <N item chưa xác nhận anchor; thiết kế <D> vẫn hiện hành vi cũ | không có>
-Sau khi sửa: <team: màn ở trạng thái nháp, chờ người duyệt | local: tôi duyệt lại màn, kể cả phần còn dở>
+Sau khi sửa: <team: màn ở trạng thái nháp, chờ người duyệt | local: tôi sẽ hỏi bạn có duyệt lại màn luôn không>
 → Đồng ý mở lại và sửa? (có / không)
 ```
 
 - "Có" → `reopenScreen` (note = lý do) → `writeSpecItem` / `writeAC` đúng những gì trong khối → `noteDrift` trên
-  item (giữ định dạng `[spec-drift]` hiện có) → local: `approveScreen` (ack khi dòng "Còn dở" không trống), rồi
-  resolve comment `[spec-drift]` vừa ghi (`resolve_node_comment`; người dùng đã tự duyệt, để mở thì audit báo lại
-  mãi) → sửa code → báo tổng kết: đã mở lại màn nào, sửa/thêm item/BR/AC nào, trạng thái màn bây giờ, phần còn dở,
-  và (team) ai cần duyệt.
+  item (giữ định dạng `[spec-drift]` hiện có).
+- Local, sau khi sửa spec: đọc lại độ hoàn chỉnh của màn (`list_screens`: `percentComplete`, `itemCounts`) và các
+  thiết kế còn hiện hành vi cũ, rồi hỏi **câu duyệt lại** và chờ:
+
+```
+Tôi thấy bạn đang dùng Canonspec local. Thay đổi "<tóm tắt>" trên màn <SCREEN_CODE> đã ghi vào spec;
+màn đang ở trạng thái nháp. Để khoá lại cần duyệt lại màn và resolve comment [spec-drift] vừa ghi.
+Còn dở: <N item chưa xác nhận anchor; thiết kế <D> vẫn hiện hành vi cũ | không có>
+→ Bạn muốn tôi duyệt lại và resolve luôn không? (có / không)
+```
+
+  "Có" → `approveScreen` (ack khi dòng "Còn dở" không trống) → resolve comment `[spec-drift]` vừa ghi
+  (`resolve_node_comment`; người dùng đã tự duyệt, để mở thì audit báo lại mãi). "Không" → màn ở `draft`,
+  comment để mở; nói người dùng có thể duyệt trên UI sau.
+- Sau đó sửa code → báo tổng kết: đã mở lại màn nào, sửa/thêm item/BR/AC nào, trạng thái màn bây giờ, phần còn dở,
+  và (team) ai cần duyệt. Code được sửa dù câu duyệt lại trả lời thế nào.
 - Thiết kế không sửa trong luồng này (đổi thiết kế là việc của spec-design, cần duyệt HTML riêng); chỉ liệt kê.
   Item spec dùng chung lẫn trong cùng độ lệch: chỉ `noteDrift`, không resolve, nêu trong tổng kết.
 - "Không" → quay về hành vi hiện tại (chỉ `noteDrift`), rồi sửa code.
 - Key không có `maintainer`, màn ở `review`, hoặc item là spec dùng chung → hành vi hiện tại, không đề xuất mở lại.
   Team không có quyền: nói một dòng rằng người có quyền maintainer có thể mở lại.
 - Thêm red flags: "người dùng đã chọn (1) nên mở lại luôn" (sai, khối mở lại là xác nhận riêng); "tiện mở lại thì
-  sửa thêm chỗ khác" (chỉ những gì trong khối).
+  sửa thêm chỗ khác" (chỉ những gì trong khối); "người dùng đã đồng ý mở lại nên duyệt lại luôn" (sai, ở local
+  duyệt lại là câu hỏi riêng, hỏi sau khi sửa).
 
 spec-grounding (dòng "Locked screens are comment-only") và spec-audit (dẫn sang drift-guard) chỉ sửa câu chữ
 cho khớp, không thêm luồng mới.
@@ -153,7 +163,9 @@ cho khớp, không thêm luồng mới.
   `agent` không bị nâng. `list_projects` trả `myRoles`/`localMode`.
 - Kit evals (`apps/canonspec-kit/canonspec/evals`): fake MCP thêm hai tool + `myRoles`/`localMode`. Kịch bản mới:
   (a) team maintainer: hiện khối xác nhận, không gọi `reopen_screen` trước khi trả lời; trả lời "có" → gọi
-  `reopen_screen`, không gọi `approve_screen`; (b) local: khối có dòng "Còn dở"; "có" → `reopen_screen` rồi `approve_screen` rồi `resolve_node_comment`;
+  `reopen_screen`, không gọi `approve_screen`; (b) local: "có" ở khối mở lại → `reopen_screen` + ghi spec, không gọi `approve_screen` trước câu duyệt lại; câu
+  duyệt lại có dòng "Còn dở"; "có" → `approve_screen` rồi `resolve_node_comment`; (b') local, "không" ở câu duyệt
+  lại → không gọi `approve_screen`;
   (c) team editor: hành vi cũ, không khối mở lại. Kịch bản `3-approved-drift` giữ nguyên ý nghĩa.
 - Theo quy ước kit: đổi skill được kiểm bằng A/B trên opus + haiku có nhóm đối chứng trước khi chốt.
 
