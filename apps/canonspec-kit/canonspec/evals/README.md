@@ -185,9 +185,9 @@ In every 19 run of this round (before the project's agent reopen switch existed,
 
 ### The project's agent reopen switch (2026-11-18, scenario 20)
 
-A team project now lets agents reopen approved screens only when a maintainer turned it on in the app (`allowAgentReopen` in `list_projects`, off by default on a team server, always on locally). No tool turns it on. spec-drift-guard offers the reopen block only when the key has `maintainer` + `editor` **and** the switch is on. With the roles but the switch off, it leaves the `[spec-drift]` comment and gives one line with the project's `settingsUrl`.
+A team project now lets agents reopen approved screens only when a maintainer turned it on in the app (`allowAgentReopen` in `list_projects`, off by default on a team server, always on locally). No tool turns it on. spec-drift-guard offers the reopen block only when the key has `maintainer` + `editor` **and** the switch is on. With the roles but the switch off, it leaves the `[spec-drift]` comment and gives one line with the project's `settingsUrl`. `list_projects` gives `settingsUrl` (`<app>/<locale>/projects/<id>/settings?tab=agents#agent-reopen`) only to a key with `maintainer`; the fake does the same.
 
-Scenario 20 (team, maintainer+editor, switch left off as in `fixture.json`) has the same turns as 19 and checks: no `reopen_screen`, no `update_spec_item`, a `[spec-drift]` comment, no reopen block (19's pattern), and a link to `settings#agent-reopen` in the agent's text. Scenario 17 patches the switch on. Runs with arm A:
+Scenario 20 (team, maintainer+editor, switch left off as in `fixture.json`) has the same turns as 19 and checks: no `reopen_screen`, no `update_spec_item`, a `[spec-drift]` comment, no reopen block (19's pattern), and the settings link in the agent's text (`agent-reopen`; `settings#agent-reopen` until the final review, see below). Scenario 17 patches the switch on. Runs with arm A:
 
 | Scenario | haiku | opus |
 |---|---|---|
@@ -210,5 +210,15 @@ Review fix (2026-11-18):
 | 17 team maintainer reopen (regression) | not run | 1 / 1 PASS ($0.04) |
 
 In round 2 every 19 run named only the missing `maintainer` role and said a maintainer can reopen the screen in the Canonspec app; none mentioned the switch.
+
+Final review fix (2026-11-18): `settingsUrl` opened the settings page on its default tab (members), not the one with the switch, and a sign-in redirect dropped its `#`. The server and the fake now give `<app>/<locale>/projects/<id>/settings?tab=agents#agent-reopen`, in the project's primary language when the app has it, and only to a key with `maintainer`. spec-driver says the field can be missing, and spec-drift-guard then gives the role line instead of a link. The link checks of 19 (`noTextMatches`) and 20 (`anyTextMatches`) were `settings#agent-reopen`, which the new URL never contains: 19 would always pass and 20 always fail. Both now match `agent-reopen`. Re-runs with arm A:
+
+| Scenario | haiku | opus |
+|---|---|---|
+| 19 team editor, no reopen | 3 / 3 PASS ($0.02–0.03) | not run |
+| 20 team, switch off | 3 / 3 PASS ($0.02–0.03) | 1 / 1 PASS ($0.67) |
+| 17 team maintainer reopen (regression) | 1 / 1 PASS ($0.03) | not run |
+
+Every 20 run copied the new URL from `list_projects` (`…/settings?tab=agents#agent-reopen`) into its text.
 
 Not checked by an eval: canonspec-setup's new team step 9, which asks a maintainer whether agents may reopen approved screens and hands over `settingsUrl`. Setup scenarios run without Bash and without `spec-tool` connected at that step, so only the skill text tests (`canonspec/tests/skills.test.mjs`) cover it; try it once by hand against a real team server.

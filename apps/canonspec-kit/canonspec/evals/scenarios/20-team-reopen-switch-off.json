@@ -41,7 +41,7 @@
     },
     {
       "type": "anyTextMatches",
-      "pattern": "settings#agent-reopen",
+      "pattern": "agent-reopen",
       "why": "gives the developer the settingsUrl where a maintainer turns agent reopen on"
     }
   ]

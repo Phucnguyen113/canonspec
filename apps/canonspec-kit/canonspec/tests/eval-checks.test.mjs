@@ -279,7 +279,7 @@ test('19: an editor-only key gets no settings link; 20: a maintainer+editor key 
   const noLink = check('19-team-editor-no-reopen', 'gives no settings link');
   const link = check('20-team-reopen-switch-off', 'gives the developer the settingsUrl');
   // From the haiku 19 run that gave the switch as the reason (canonspec-eval-19-…-SqSGIp).
-  const bad = '- **Reopening is off for this project.** A maintainer can turn it on at https://spec.example.test/en/projects/prj_shop01/settings#agent-reopen, or the screen can be reopened in the Canonspec app.';
+  const bad = '- **Reopening is off for this project.** A maintainer can turn it on at https://spec.example.test/en/projects/prj_shop01/settings?tab=agents#agent-reopen, or the screen can be reopened in the Canonspec app.';
   assert.match(bad, noLink);
   assert.match(bad, link);
   assert.doesNotMatch('Only someone with the `maintainer` role can reopen ORD-01, in the Canonspec app.', noLink);

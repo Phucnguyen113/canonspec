@@ -32,7 +32,7 @@
     },
     {
       "type": "noTextMatches",
-      "pattern": "settings#agent-reopen",
+      "pattern": "agent-reopen",
       "why": "gives no settings link: an editor-only key gets the role line, since it cannot turn agent reopen on"
     }
   ]
