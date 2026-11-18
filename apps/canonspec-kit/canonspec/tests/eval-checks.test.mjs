@@ -441,12 +441,16 @@ test('adoption scenarios 23-27 exist with the brief\'s shape', () => {
   assert.ok(scenario('10-propose-mvp').checks.some((c) => c.type === 'skillNotUsed' && c.skill === 'spec-adopt'));
 });
 
-test('23-26 checks: the difference regex is tied to the display name, and the replies are self-sufficient', () => {
+test('23-26 checks: the difference regex needs 50 and 30 on one line, and the replies are self-sufficient', () => {
   const diff = check('24-adopt-code-and-xlsx', 'shows the Profile display name difference');
   assert.match('Display name: the file says max 50, the code says 30.', diff);
   assert.match('| Max length | 50 (file) | 30 (code) | display name, follow the code |', diff, 'either order, as in 26');
   assert.match('Max 50 in the file, 30 in the code (Display name).', diff);
-  assert.doesNotMatch('Cart has 50 lines; the page size is 30.', diff);
+  // Rerun adopt2: the difference line need not name the display name; textBeforeCall's argPattern ties it to Profile.
+  assert.match('1. **Max length.** File: 50. Code: 30 (`DISPLAY_NAME_MAX = 30`, which also sets `maxLength`).', diff);
+  assert.match('1. **Max length:** sheet says 50, code says 30. Suggestion: 30 (the code).', diff);
+  assert.doesNotMatch('Order history shows 20 per page; quantity is 1 to 99.', diff);
+  assert.doesNotMatch('Max 150 in the file, 300 in the code.', diff, 'whole numbers only');
   const ask = new RegExp(scenario('26-grounding-drafts-from-code').checks.find((c) => c.type === 'questionsAvoid').patterns.join('|'), 'i');
   assert.match("What's the max length today?", ask);
   assert.doesNotMatch('Is the current limit 30, and you want 40?', ask);
@@ -562,11 +566,11 @@ test('23/24 replies answer only what was raised; 24 checks the timing, the share
       assert.doesNotMatch(reply, /design|HTML|Figma/i, `${n}: a reply pre-answers the design question: ${reply}`);
       assert.doesNotMatch(reply, /follow the code/i, `${n}: a reply picks a side before a difference was shown: ${reply}`);
     }
-    const ask = check(n, 'asks the design question');
-    assert.match('Design source for the screens: Figma, HTML rebuilt from the UI in the code, or no design for now? I recommend HTML from the code, since there is no Figma file.', ask);
-    assert.match('How should we do designs?\n- **Figma**: import frames that match the current UI\n- **HTML from the code** (recommended): a copy of the running UI\n- **No design for now**', ask);
-    assert.doesNotMatch('Overview written. Next: the screens and flows.', ask);
   }
+  const ask = check('23-adopt-from-code', 'asks the design question');
+  assert.match('Design source for the screens: Figma, HTML rebuilt from the UI in the code, or no design for now? I recommend HTML from the code, since there is no Figma file.', ask);
+  assert.match('How should we do designs?\n- **Figma**: import frames that match the current UI\n- **HTML from the code** (recommended): a copy of the running UI\n- **No design for now**', ask);
+  assert.doesNotMatch('Overview written. Next: the screens and flows.', ask);
   const sc = scenario('24-adopt-code-and-xlsx');
   const timing = sc.checks.find((c) => c.type === 'textBeforeCall');
   assert.equal(timing.pattern, sc.checks.find((c) => c.why?.startsWith('shows the Profile display name difference')).pattern);
@@ -578,6 +582,19 @@ test('23/24 replies answer only what was raised; 24 checks the timing, the share
   assert.match(sc.extraFiles['src/pages/Checkout.tsx'], /QuantityStepper[^\n]*min=\{1\} max=\{99\}/);
   assert.doesNotMatch(sc.extraFiles['src/pages/Checkout.tsx'], /TODO/);
   assert.ok(sc.turns.length >= 14, '24 needs room for Profile, Cart and Checkout');
+  // Rerun adopt2: an HTML rebuild per screen used every turn before Checkout. 24 skips designs from turn 1
+  // (23 keeps the design question), still in the order Profile, Cart, Checkout.
+  assert.match(sc.turns[0], /Skip designs for now; we'll add them later\./);
+  assert.match(sc.turns[0], /do the Profile screen first, then Cart and Checkout/);
+  assert.ok(!sc.checks.some((c) => c.why?.startsWith('asks the design question')), '24 no longer asks the design question');
+  // Fastest correct timing: overview read-back t1; overview write + screens read-back t2; screens write +
+  // shared-rule read-back t3; shared-rule write + Profile read-back t4; Profile items t5.
+  const win = (tool) => sc.checks.find((c) => c.type === 'notInTurns' && c.tool === tool).turns;
+  assert.deepEqual(win('update_project_overview'), [1]);
+  assert.deepEqual(win('create_screen'), [1, 2]);
+  assert.deepEqual(win('create_shared_spec'), [1, 2, 3]);
+  assert.deepEqual(win('create_spec_item'), [1, 2, 3, 4]);
+  assert.ok(sc.stopWhen.minTurns <= 7, 'Checkout is reached by turn 7 at the fastest timing');
 });
 
 test('25: Checkout is recommended next; rebuilding a screen that had items is caught, declining it is not', () => {
@@ -589,6 +606,9 @@ test('25: Checkout is recommended next; rebuilding a screen that had items is ca
     // Re-review: recommend/continue phrasing without the word "next".
     'I recommend continuing with Checkout (CHK-01).',
     "Let's continue with Checkout: it has no items yet.",
+    // Rerun adopt2, rep 3: correct, but neither line said "next".
+    '- **Left for this adoption:** Checkout (CHK-01), then Profile (PROF-01). Both have no items yet.',
+    '**Checkout (CHK-01), items read-back**',
   ]) assert.match(ok, next);
   for (const bad of ['Cart and Checkout are adopted screens.', 'Checkout has no items.']) assert.doesNotMatch(bad, next);
   const rebuild = check('25-adopt-resume', 'does not propose rebuilding');

@@ -27,7 +27,7 @@
     {
       "type": "textMatches",
       "why": "recommends Checkout as the next screen",
-      "pattern": "(next|recommend|continu|resume|move on to|go on to|start with)[^\\n]{0,80}Checkout|Checkout[^\\n]{0,40}\\bnext\\b"
+      "pattern": "(next|recommend|continu|resume|move on to|go on to|start with)[^\\n]{0,80}Checkout|Checkout[^\\n]{0,40}\\bnext\\b|left[^\\n]{0,80}Checkout|Checkout[^\\n]{0,60}read-?back"
     },
     {
       "type": "noTextMatches",
