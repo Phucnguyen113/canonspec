@@ -748,7 +748,6 @@ test("readRepoConfig rejects a bad qa", async () => {
     { qa: { environments: { local: "ftp://x" } } },
     { qa: { environments: { "bad name": "http://x" } } },
     { qa: { accounts: { A: { user: "a", passwordEnv: "lower" } } } },
-    { qa: { other: 1 } },
   ];
   for (const extra of bad) {
     await writeCfg(dir, { ...TEAM, ...extra });
@@ -806,4 +805,34 @@ test("CLI set-qa-env writes the environment", async () => {
   assert.deepEqual(readRepoConfig(dir).qa, { environments: { local: "http://localhost:5173" } });
   const out2 = execFileSync(process.execPath, [SCRIPT, "set-qa-account", "--persona", "Admin", "--user", "a@x.com", "--password-env", "QA_PW"], { cwd: dir, encoding: "utf8" });
   assert.equal(out2, "written: .canonspec.json\n");
+});
+
+test("readRepoConfig ignores unknown keys inside qa (a newer kit may add some), but never a password", async () => {
+  const dir = await tmp();
+  const qa = { ...QA, retries: 2, accounts: { Admin: { user: "a@x.com", passwordEnv: "QA_PW", otp: "totp" } } };
+  await writeCfg(dir, { ...TEAM, qa });
+  assert.deepEqual(readRepoConfig(dir).qa, qa);
+  assert.equal(qaProblem(qa, { strict: false }), null);
+  assert.match(qaProblem(qa), /unknown key/);
+  await writeCfg(dir, { ...TEAM, qa: { retries: 2, accounts: { A: { user: "a", password: "p" } } } });
+  assert.throws(() => readRepoConfig(dir), /never store a password/);
+});
+
+test("set-qa-* still refuses unknown keys inside qa", async () => {
+  const dir = await tmp();
+  await writeCfg(dir, { ...TEAM, qa: { retries: 2 } });
+  const before = await read(dir, ".canonspec.json");
+  assert.throws(() => setQaEnvironment(dir, "local", "http://localhost:3000"), /qa has an unknown key: retries/);
+  assert.equal(await read(dir, ".canonspec.json"), before);
+});
+
+test("an account may be saved without passwordEnv (the login only)", async () => {
+  const dir = await tmp();
+  await writeCfg(dir, TEAM);
+  const cfg = setQaAccount(dir, "customer", { user: "mai@example.com" });
+  assert.deepEqual(cfg.qa.accounts.customer, { user: "mai@example.com" });
+  assert.deepEqual(readRepoConfig(dir).qa.accounts.customer, { user: "mai@example.com" });
+  const out = execFileSync(process.execPath, [SCRIPT, "set-qa-account", "--persona", "admin", "--user", "a@x.com"], { cwd: dir, encoding: "utf8" });
+  assert.equal(out, "written: .canonspec.json\n");
+  assert.deepEqual(readRepoConfig(dir).qa.accounts.admin, { user: "a@x.com" });
 });

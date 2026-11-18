@@ -48,12 +48,15 @@ function relDirProblem(field, value) {
 const QA_ENV_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
-// QA settings: test environments (name -> URL) and accounts (persona -> login + the NAME of the
-// environment variable holding the password, never the password).
-export function qaProblem(qa) {
+// QA settings: test environments (name -> URL) and accounts (persona -> login, and optionally the
+// NAME of the environment variable holding the password, never the password).
+// strict: unknown keys are refused (set-qa-*); reading passes strict: false, so a key a newer kit
+// added does not break this one (.canonspec.json is committed on team servers). A password is
+// refused either way.
+export function qaProblem(qa, { strict = true } = {}) {
   if (!isPlainObject(qa)) return "qa must be an object";
   for (const key of Object.keys(qa)) {
-    if (key !== "environments" && key !== "accounts") return `qa has an unknown key: ${key}`;
+    if (strict && key !== "environments" && key !== "accounts") return `qa has an unknown key: ${key}`;
   }
   if (qa.environments !== undefined) {
     if (!isPlainObject(qa.environments)) return "qa.environments must be an object";
@@ -69,10 +72,10 @@ export function qaProblem(qa) {
       if (!isPlainObject(acc)) return `qa.accounts.${persona} must be an object`;
       if (Object.hasOwn(acc, "password")) return "never store a password in .canonspec.json; use passwordEnv (the name of an environment variable)";
       for (const key of Object.keys(acc)) {
-        if (key !== "user" && key !== "passwordEnv") return `qa.accounts.${persona} has an unknown key: ${key}`;
+        if (strict && key !== "user" && key !== "passwordEnv") return `qa.accounts.${persona} has an unknown key: ${key}`;
       }
       if (typeof acc.user !== "string" || !acc.user.trim()) return `qa.accounts.${persona}.user must be a non-empty string`;
-      if (typeof acc.passwordEnv !== "string" || !KEY_ENV_RE.test(acc.passwordEnv)) {
+      if (acc.passwordEnv !== undefined && (typeof acc.passwordEnv !== "string" || !KEY_ENV_RE.test(acc.passwordEnv))) {
         return `qa.accounts.${persona}.passwordEnv must match ${KEY_ENV_RE} (an environment variable name)`;
       }
     }
@@ -113,7 +116,7 @@ export function readRepoConfig(repoDir) {
     if (problem) throw new Error(`invalid .canonspec.json: ${problem}`);
   }
   if (cfg.qa !== undefined) {
-    const problem = qaProblem(cfg.qa);
+    const problem = qaProblem(cfg.qa, { strict: false });
     if (problem) throw new Error(`invalid .canonspec.json: ${problem}`);
   }
   return cfg;
@@ -137,7 +140,7 @@ function existingExtras(repoDir) {
     out[field] = cfg[field];
   }
   if (cfg.qa !== undefined) {
-    const problem = qaProblem(cfg.qa);
+    const problem = qaProblem(cfg.qa, { strict: false });
     if (problem) throw new Error(`the existing ${CONFIG_FILE} has an invalid qa (${problem}); fix or remove it, then run this again`);
     out.qa = cfg.qa;
   }
@@ -169,8 +172,10 @@ export function setQaEnvironment(repoDir, name, url) {
   return updateQa(repoDir, (qa) => ({ ...qa, environments: { ...qa.environments, [name]: url } }));
 }
 
+// passwordEnv is optional: without it only the login is saved, and the person types the password.
 export function setQaAccount(repoDir, persona, { user, passwordEnv }) {
-  return updateQa(repoDir, (qa) => ({ ...qa, accounts: { ...qa.accounts, [persona]: { user, passwordEnv } } }));
+  const account = passwordEnv === undefined ? { user } : { user, passwordEnv };
+  return updateQa(repoDir, (qa) => ({ ...qa, accounts: { ...qa.accounts, [persona]: account } }));
 }
 
 function checkProjects(projects) {
@@ -574,7 +579,7 @@ async function main(argv) {
         "       config.mjs init-local --cli <path> --project <id> [--project <id>...] [--harness claude,codex,opencode]\n" +
         "       config.mjs list-projects --server <url> [--key-env NAME] [--json]\n" +
         "       config.mjs set-qa-env --name <name> --url <url>\n" +
-        "       config.mjs set-qa-account --persona <name> --user <login> --password-env <NAME>",
+        "       config.mjs set-qa-account --persona <name> --user <login> [--password-env <NAME>]",
     );
   }
   const a = parseArgs(rest);
@@ -585,7 +590,7 @@ async function main(argv) {
     return console.log(`written: ${CONFIG_FILE}`);
   }
   if (cmd === "set-qa-account") {
-    if (!a.persona || !a.user || !a.passwordEnv) throw new Error("set-qa-account needs --persona, --user and --password-env");
+    if (!a.persona || !a.user) throw new Error("set-qa-account needs --persona and --user (--password-env is optional)");
     setQaAccount(process.cwd(), a.persona, { user: a.user, passwordEnv: a.passwordEnv });
     return console.log(`written: ${CONFIG_FILE}`);
   }
