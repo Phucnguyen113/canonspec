@@ -87,11 +87,11 @@ export const ADDON_CHANGES = [
     name: 'route-existing-to-spec-adopt',
     skill: 'using-superpowers',
     reason:
-      'Existing-project adoption, 2026-11-18: spec-adopt is new in the add-on, so the routing block points an app or spec document that already exists at it, while spec-authoring stays the route for what is not built yet.',
+      'Existing-project adoption, 2026-11-18: spec-adopt is new in the add-on, so the routing block points an app or spec document that already exists at it, while spec-authoring stays the route for a feature that is not built yet.',
     edits: [
       [
         '- Before changing how a screen behaves',
-        '- Rebuilding the spec of an app or spec document that already exists → canonspec-kit:spec-adopt.\n- Before changing how a screen behaves',
+        '- Rebuilding the spec of an app or spec document that already exists (not a feature that is not built yet) → canonspec-kit:spec-adopt.\n- Before changing how a screen behaves',
       ],
     ],
   },

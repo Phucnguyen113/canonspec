@@ -14,7 +14,7 @@ Use it when:
 - the developer asks to write or finish the spec of screens, flows or acceptance criteria;
 - brainstorming hands off here because the work is mainly writing the spec.
 
-Not when the product already has code or a spec document to start from: that is canonspec-kit:spec-adopt.
+Not when the work is to bring what is already built, or an existing spec document, into Canonspec: that is canonspec-kit:spec-adopt. A new feature in an existing app stays here.
 
 Changing code for a screen that already has a spec is not this skill: that is brainstorming, spec-grounding and spec-drift-guard.
 
