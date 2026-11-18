@@ -1068,7 +1068,7 @@ function registerApproveScreen(server: McpServer, actor: SessionUser, guard: Too
       description:
         'Local single-user install only. Moves a draft screen to approved (draft -> review -> approved) and records both ' +
         'steps in the review history as made by an agent. Call only after the person answered yes to re-approving this ' +
-        'screen, after it was reopened in this task. Requires the reviewer role on this project AND expectedFingerprint. ' +
+        'screen, after it was reopened in this task. Requires the reviewer role AND the editor role on this project, plus expectedFingerprint. ' +
         'Refused when nothing is written; an incomplete screen needs acknowledgeIncomplete: true. ' +
         RETRY_RULE,
       inputSchema: approveScreenInputSchema,
@@ -1078,6 +1078,10 @@ function registerApproveScreen(server: McpServer, actor: SessionUser, guard: Too
       guard('approve_screen', input, async () => {
         const gate = await mcpAuthorize(actor, { screenId: input.screenDbId }, ['reviewer'], 'Screen not found');
         if (!gate.ok) return gate.result;
+        // The submit step needs editor, the approve step reviewer.
+        if (!gate.access.roles.has('editor')) {
+          return businessError("forbidden: this API key's user lacks the editor role on this project -- approving goes through submit, which needs it");
+        }
 
         const result = await approveScreenByAgentCore(actor, input.screenDbId, {
           expectedFingerprint: input.expectedFingerprint,
@@ -1085,7 +1089,7 @@ function registerApproveScreen(server: McpServer, actor: SessionUser, guard: Too
           note: input.note,
         });
         if (!result.success && result.error === SUBMIT_BLOCKED_ERROR) {
-          return businessError('Nothing on this screen is written in the primary language yet -- write items before submitting.');
+          return businessError('Nothing on this screen is written in the primary language yet -- there is nothing to approve.');
         }
         if (!result.success && result.error === SUBMIT_NEEDS_ACK_ERROR) {
           return businessError(

@@ -282,10 +282,13 @@ test('submit_screen_for_review: reviewer key is forbidden', async () => {
 
 // A fresh project (the editor key creator holds editor + maintainer on it) with one empty screen
 // forced to `approved` in pg; returns the ids and the fingerprint a reader would hold.
+// Not named use*: the fixture helper is no React hook, and the name trips react-hooks/rules-of-hooks.
+const threeLanguagesFor = useThreeLanguages;
+
 async function approvedScreen(): Promise<{ screenDbId: string; fingerprint: string }> {
   const project = await editorClient.callTool({ name: 'create_project', arguments: { name: uniqueCode('Reopen Test Project') } });
   const projectId = (project.structuredContent as { projectId: string }).projectId;
-  await useThreeLanguages(projectId);
+  await threeLanguagesFor(projectId);
   const screen = await editorClient.callTool({ name: 'create_screen', arguments: { projectId, screenCode: uniqueCode('REO'), name: 'Reopen Screen' } });
   const { screenDbId } = screen.structuredContent as { screenDbId: string };
   await setScreenStatus(screenDbId, 'approved');
