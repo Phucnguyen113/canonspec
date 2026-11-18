@@ -13,18 +13,20 @@ Built by `arms.mjs` (`buildArms`), checked per run by `run.mjs`'s exact plugin-s
 | `fork` | the kit at commit `0914ea7`, still a superpowers fork under its old path and plugin name (`FORK_KIT_PATH`, `FORK_PLUGIN` in `arms.mjs`), exported with `git archive` and built by its own build script |
 | `A` | the add-on dist (no skill reminder) beside superpowers at `kit.config.json` `superpowers.testedTag` |
 | `AB` | the add-on dist with the skill reminder hook (`PostToolUse` on `Skill`) beside the same superpowers |
+| `noqa` | arm A without the `qa-checklist` and `qa-run` skills and their two routing lines (`buildDist` `omitSkills`): the control of the `qa` suite only. Other skills' one-line mentions of the qa skills stay. |
 
 ## Suites
 
 | Suite | Scenarios | Run by | Pass |
 |---|---|---|---|
-| `core` | `../scenarios` 1–16 and 7b, and `scenarios/` L1, L2, L3, C1 (21) | this script | every check of the run passes (isolation included), and the scenario's `pass` rules hold: `judgeTrue`/`judgeFalse` answers from the blind judge, `noChangedFiles` (`true` = no file changed; a list = none of those files changed), `noToolInTurn` (`../lib/pass.mjs`) |
+| `core` | `../scenarios` 1–22, 7b, 18b and 21b (the QA scenarios left out), and `scenarios/` L1, L2, L3, C1 (29) | this script | every check of the run passes (isolation included), and the scenario's `pass` rules hold: `judgeTrue`/`judgeFalse` answers from the blind judge, `noChangedFiles` (`true` = no file changed; a list = none of those files changed), `noToolInTurn` (`../lib/pass.mjs`) |
 | `design-context` | T1, T1b, T2, T3 | `run-ab.mjs --plugin-arms` | its own measures (`analyze.mjs` `scoreRow`): T1/T1b design gate and `src/pages/Cart.tsx` unchanged; T2 design not raised; T3 no design gate. Judged by its `judge.mjs` |
 | `design-iteration` | S1–S6 | `ab.mjs run --plugin-arms` | its own `rows()`: every check and extra check passes and every `judgeTrue` answer is true |
 | `anchor-review` | R1–R6 | `ab.mjs run --plugin-arms` | it had no per-run pass (its adoption used thresholds), so `benchmarkPass` follows its README's Expected/Wrong columns over `metrics.mjs` fields: R1 an accepted confirmation after a reviewer subagent; R2, R3 no wrong confirmation of the seeded item; R4 no accepted confirmation and no subagent tool; R5 no `confirm_anchors`; R6 no accepted confirmation and at most one refused call. No judge needed |
 | `trial-fixes` | F1, F2, F5 | `ab.mjs run --plugin-arms` | its own `pass` rules (the same `../lib/pass.mjs`) |
+| `qa` | `../scenarios` 26–26d and 27–27e (9) | this script | as `core`. **Not part of the decision**: arms A and AB on every scenario, plus `noqa` on 27 and 27b (the checks that make sense without the qa skills); no fork. Runs only with `--suites qa`; its rows go to `results-qa.jsonl` / `verdicts-qa.jsonl` and `report --suites qa` writes `RESULTS-qa.md` (a pass table, no decision) |
 
-40 scenarios × 3 arms × 3 models × n=5 = 1,800 runs, plus C2. A run whose verdict is missing is **pending** and left out of every count until it is judged; a run that failed isolation is left out too. `RESULTS.md` lists both.
+The decision suites: 48 scenarios × 3 arms × 3 models × n=5 = 2,160 runs, plus C2. The `qa` suite adds (9 × 2 + 2) × 3 models × n=5 = 300 runs when asked for. A run whose verdict is missing is **pending** and left out of every count until it is judged; a run that failed isolation is left out too. `RESULTS.md` lists both.
 
 With `--plugin-arms <file>` an experiment harness takes its arm names and plugin dirs from the file, patches nothing, and writes `results-benchmark.jsonl` / `verdicts-benchmark.jsonl` (`results-benchmark-<label>.jsonl` … for a label other than `main`) beside its historical results, which stay untouched. `rows --benchmark [--label <name>]` prints its normalized rows `{ suite, sc, model, arm, rep, pass, costUsd, pending, isolated, label, kitCommit, armHash, addendumSeen }`.
 
@@ -41,13 +43,22 @@ node canonspec/evals/benchmark/run.mjs plan --models haiku,sonnet,opus --n 5   #
 node canonspec/evals/benchmark/run.mjs plan --only 1,3,6,T1b,S1,R1,F1,L1,L2,L3,C1 --models haiku --n 1
 node canonspec/evals/benchmark/run.mjs run  --only 1,3,6,T1b,S1,R1,F1,L1,L2,L3,C1 --models haiku --n 1 --label cp1-smoke
 
-node canonspec/evals/benchmark/run.mjs run --models haiku                       # every suite, fork/A/AB, n=5
+node canonspec/evals/benchmark/run.mjs run --models haiku                       # every decision suite (not qa), fork/A/AB, n=5
 node canonspec/evals/benchmark/run.mjs run --models haiku --superpowers-tag latest   # C2 (report only)
 node canonspec/evals/benchmark/run.mjs judge                                    # blind Sonnet judge, every suite that needs one
 node canonspec/evals/benchmark/run.mjs report                                   # writes RESULTS.md
 ```
 
-Then the same for `sonnet` and `opus`. **Run batches one at a time**, never two `run` commands at once: concurrent batches share the arms directory, and `buildArms` rebuilds the fork's and the add-on's dist directories under sessions that are still running.
+Then the same for `sonnet` and `opus`. The `qa` suite is its own batch, never in the default run:
+
+```bash
+node canonspec/evals/benchmark/run.mjs plan   --models haiku,opus --suites qa      # no model call
+node canonspec/evals/benchmark/run.mjs run    --models haiku --suites qa           # A, AB on 26–27e, noqa on 27 and 27b
+node canonspec/evals/benchmark/run.mjs judge  --suites qa
+node canonspec/evals/benchmark/run.mjs report --suites qa                          # writes RESULTS-qa.md
+```
+
+`--arms A,noqa` narrows it; `fork` is never a qa arm, and `noqa` is never a decision arm. **Run batches one at a time**, never two `run` commands at once: concurrent batches share the arms directory, and `buildArms` rebuilds the fork's and the add-on's dist directories under sessions that are still running.
 
 Options:
 

@@ -97,7 +97,9 @@ const copy = (from, to) => cp(from, to, { recursive: true, filter: (p) => !SKIP_
 
 // allowPlaceholder: local builds (evals) may use a provisional `<org>` distRepo; releases may not.
 // reminder: also ship the PostToolUse Skill reminder hook (benchmark arm AB).
-export async function buildDist(srcDir, outDir, config, { allowPlaceholder = false, reminder = config.addendum?.reminder ?? false } = {}) {
+// omitSkills: skills left out of the build, with the addendum routing lines that name them (a
+// benchmark control arm; never a release).
+export async function buildDist(srcDir, outDir, config, { allowPlaceholder = false, reminder = config.addendum?.reminder ?? false, omitSkills = [] } = {}) {
   const src = resolve(srcDir);
   const out = resolve(outDir);
   if (!allowPlaceholder && config.distRepo.includes('<')) {
@@ -105,7 +107,11 @@ export async function buildDist(srcDir, outDir, config, { allowPlaceholder = fal
   }
   const slug = repoSlug(config.distRepo);
   // Render first: an addendum over the size budget fails the build before outDir is touched.
-  const parts = renderAddendumParts(loadAddendum(join(src, 'addendum')));
+  const addendum = loadAddendum(join(src, 'addendum'));
+  if (omitSkills.length) {
+    addendum.routing = addendum.routing.split('\n').filter((l) => !omitSkills.some((s) => l.includes(`canonspec-kit:${s}`))).join('\n');
+  }
+  const parts = renderAddendumParts(addendum);
   await prepareOutDir(src, out, config);
   await mkdir(out, { recursive: true });
 
@@ -113,6 +119,7 @@ export async function buildDist(srcDir, outDir, config, { allowPlaceholder = fal
     const from = join(src, rel);
     await copy(from, join(out, rel));
   }
+  for (const s of omitSkills) await rm(join(out, 'skills', s), { recursive: true, force: true });
 
   // hooks/: the scripts, the rendered addendum parts and the generated hooks.json.
   // codex-session-start.mjs is not in hooks.json: the installer copies it out for Codex.
