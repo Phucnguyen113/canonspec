@@ -1,6 +1,7 @@
 // Write-tool registrar for the MCP endpoint (2026-08-27-mcp-write-tools, phases 3-5).
 // Content-write tools (update_spec_item, create_spec_item, delete_spec_item, create_section,
-// anchor_spec_item, confirm_anchors, unanchor_spec_item, create_project, create_screen, submit_screen_for_review)
+// anchor_spec_item, confirm_anchors, unanchor_spec_item, create_project, create_screen, submit_screen_for_review,
+// reopen_screen)
 // all follow the same shape: per-project authorize (mcpAuthorize) -> zod-validated input -> call the core -> map the
 // core's classified error string to a CallToolResult -> revalidate -> return the minimal
 // write-specific output shape. Comment tools (add_node_comment, resolve_node_comment) are the
@@ -941,8 +942,8 @@ function registerSubmitScreenForReview(server: McpServer, actor: SessionUser, gu
     {
       title: 'Submit a screen for review',
       description:
-        'Transitions a screen from draft to review -- the only review-gate transition exposed ' +
-        'through MCP (no approve/reject/reopen; those stay UI-only, human-in-the-loop actions). ' +
+        'Transitions a screen from draft to review (draft -> review). Approve and reject are not exposed ' +
+        'to agents; reopening an approved screen is reopen_screen. ' +
         'Requires the editor role on this project AND expectedFingerprint, so an agent can\'t hand off content ' +
         'it never actually read. Fails if the screen isn\'t currently in draft status. ' +
         'Refused unless every item is complete -- see list_screens\'s percentComplete/itemCounts.complete. ' +
@@ -979,6 +980,65 @@ function registerSubmitScreenForReview(server: McpServer, actor: SessionUser, gu
   );
 }
 
+// ---- reopen_screen (2026-11-18-agent-reopen-screen) ---------------------------------------------
+// approved -> draft. The reopen right is `maintainer` (as in the UI); the extra `editor` check keeps
+// a key from reopening a screen it can never write to. `via: 'agent'` marks the ReviewEvent. The
+// status pre-read only picks a clearer message; the core's conditional update still guards races.
+
+const reopenScreenInputSchema = z.object({
+  screenDbId: idSchema.describe('A screen id from list_screens[].id.'),
+  expectedFingerprint: expectedFingerprintSchema,
+  note: proseFieldSchema.describe('Why the screen is reopened. Required; recorded on the review history.'),
+});
+const reopenScreenOutputSchema = z.object({ screenDbId: z.string(), status: z.string(), newFingerprint: z.string() });
+
+function registerReopenScreen(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'reopen_screen',
+    {
+      title: 'Reopen an approved screen',
+      description:
+        'Transitions a screen from approved back to draft so it can be written to again. Requires the maintainer role ' +
+        'AND the editor role on this project, plus expectedFingerprint and a note saying why. ' +
+        'Call only after the person confirmed this exact reopen in the conversation. ' +
+        'Fails if the screen is not currently approved. The reopen is recorded in the review history as made by an agent. ' +
+        RETRY_RULE,
+      inputSchema: reopenScreenInputSchema,
+      outputSchema: reopenScreenOutputSchema,
+    },
+    async (input) =>
+      guard('reopen_screen', input, async () => {
+        const gate = await mcpAuthorize(actor, { screenId: input.screenDbId }, ['maintainer'], 'Screen not found');
+        if (!gate.ok) return gate.result;
+        if (!gate.access.roles.has('editor')) {
+          return businessError(
+            "forbidden: this API key's user lacks the editor role on this project -- reopening is only useful to a key that can then write",
+          );
+        }
+        const note = input.note.trim();
+        if (!note) return businessError('note is required: say why the screen is reopened');
+
+        const screen = await prisma.screen.findUnique({ where: { id: input.screenDbId }, select: { status: true } });
+        if (!screen) return businessError('Screen not found');
+        if (screen.status === 'review') {
+          return businessError('This screen is in review, not approved. Only a reviewer can send it back to draft (reject, in the app).');
+        }
+        if (screen.status === 'draft') return businessError('This screen is already a draft; write to it directly.');
+
+        const result = await transitionScreenStatusCore(actor, input.screenDbId, 'reopen', note, {
+          expectedFingerprint: input.expectedFingerprint,
+          via: 'agent',
+        });
+        if (!result.success) return mapCoreError(result.error);
+        if (!result.data.newFingerprint) return businessError('internal error');
+
+        revalidatePath('/', 'layout');
+        const structuredContent = { screenDbId: input.screenDbId, status: result.data.status, newFingerprint: result.data.newFingerprint };
+        return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
+      }),
+  );
+}
+
 export function registerWriteTools(server: McpServer, actor: SessionUser): void {
   const guard = makeToolGuard(actor, 'write');
   registerUpdateSpecItem(server, actor, guard);
@@ -996,4 +1056,5 @@ export function registerWriteTools(server: McpServer, actor: SessionUser): void 
   registerAddNodeComment(server, actor, guard);
   registerResolveNodeComment(server, actor, guard);
   registerSubmitScreenForReview(server, actor, guard);
+  registerReopenScreen(server, actor, guard);
 }
