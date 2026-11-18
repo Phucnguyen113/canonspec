@@ -68,6 +68,18 @@ test('merge: unchanged AC keeps the person\'s result', () => {
   assert.equal(rows[0].fields.note, 'ok');
 });
 
+test('merge: an unchanged AC refreshes every AC-owned field', () => {
+  const a = ac('AC-1');
+  const old = rowFor(a, { result: 'Pass' });
+  old.fields.given = 'stale'; old.fields.target = 'stale'; old.fields.acStatus = 'suggested (unconfirmed)'; old.fields.check = 'manual';
+  const { rows } = mergeChecklist([old], [a]);
+  assert.equal(rows[0].fields.given, 'g');
+  assert.equal(rows[0].fields.target, 'Btn (#1)');
+  assert.equal(rows[0].fields.acStatus, 'confirmed');
+  assert.equal(rows[0].fields.check, 'auto');
+  assert.equal(rows[0].fields.result, 'Pass');
+});
+
 test('merge: a row without an AC version is kept and gets the version filled in', () => {
   const a = ac('AC-1');
   const old = rowFor(a, { result: 'Pass', note: 'ok' });
@@ -143,10 +155,12 @@ test('summarize separates fails on unconfirmed AC', () => {
     rowFor(ac('AC-2', { status: 'suggested' }), { result: 'Fail' }),
     rowFor(ac('AC-3'), { result: 'Blocked' }),
     rowFor(ac('AC-4'), { result: 'OK' }),
+    { fields: { ...rowFor(ac('AC-5'), { result: 'Fail' }).fields, acStatus: 'removed' }, extra: {} },
+    { fields: { ...rowFor(ac('AC-6'), { result: 'Fail' }).fields, ac: '', acStatus: '' }, extra: {} },
   ];
   const s = summarize(rows);
-  assert.equal(s.total, 4);
-  assert.deepEqual(s.fails, ['AC-1']);
+  assert.equal(s.total, 6);
+  assert.deepEqual(s.fails, ['AC-1', '']);
   assert.deepEqual(s.unconfirmedFails, ['AC-2']);
   assert.deepEqual(s.blocked, ['AC-3']);
   assert.equal(s.byResult.OK, 1);

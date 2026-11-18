@@ -12,7 +12,7 @@ export const HEADERS = {
 
 export const RESULTS = ['Not run', 'Pass', 'Fail', 'Blocked', 'Retest'];
 
-const AC_OWNED = ['target', 'acStatus', 'check'];
+const AC_OWNED = ['target', 'given', 'when', 'then', 'acStatus', 'check'];
 const SUGGESTED = 'suggested (unconfirmed)';
 
 export function parseCsv(text) {
@@ -179,7 +179,11 @@ export function summarize(rows) {
     const res = fieldOf(r, 'result');
     const code = fieldOf(r, 'ac');
     out.byResult[res] = (out.byResult[res] ?? 0) + 1;
-    if (res === 'Fail') (fieldOf(r, 'acStatus') === SUGGESTED ? out.unconfirmedFails : out.fails).push(code);
+    if (res === 'Fail') {
+      const st = fieldOf(r, 'acStatus');
+      if (st === SUGGESTED) out.unconfirmedFails.push(code);
+      else if (st !== 'removed') out.fails.push(code);
+    }
     if (res === 'Blocked') out.blocked.push(code);
   }
   return out;

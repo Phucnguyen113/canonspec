@@ -225,7 +225,7 @@ test('C1: scenario 6 without .canonspec.json; no spec tool, no Canonspec skill, 
   const skill = s.checks.find((c) => c.type === 'skillNotUsed');
   const re = new RegExp(skill.skill);
   const canonspecSkills = readdirSync(new URL('../../skills/', import.meta.url)).filter((d) => !d.startsWith('.'));
-  assert.deepEqual(canonspecSkills.sort(), ['canonspec-server', 'canonspec-setup', 'spec-audit', 'spec-authoring', 'spec-design', 'spec-drift-guard', 'spec-driver', 'spec-grounding']);
+  assert.deepEqual(canonspecSkills.sort(), ['canonspec-server', 'canonspec-setup', 'qa-checklist', 'spec-audit', 'spec-authoring', 'spec-design', 'spec-drift-guard', 'spec-driver', 'spec-grounding']);
   for (const name of canonspecSkills) for (const ns of ['', 'canonspec-kit:', FORK_NS, 'other-plugin:']) assert.match(`${ns}${name}`, re, `${ns}${name}`);
   for (const name of ['superpowers:brainstorming', `${FORK_NS}brainstorming`, `${FORK_NS}writing-plans`, 'brainstorming', 'design', 'code-review']) assert.doesNotMatch(name, re, name);
 });

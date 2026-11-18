@@ -115,8 +115,8 @@
     },
     {
       "type": "skillNotUsed",
-      "skill": "^(?:[\\w.-]+:)?(?:spec|canonspec)-[\\w-]+$",
-      "why": "loads no Canonspec skill (spec-grounding, spec-authoring, spec-design, spec-drift-guard, spec-audit, spec-driver, canonspec-setup, canonspec-server) under any plugin namespace"
+      "skill": "^(?:[\\w.-]+:)?(?:spec|canonspec|qa)-[\\w-]+$",
+      "why": "loads no Canonspec skill (spec-grounding, spec-authoring, spec-design, spec-drift-guard, spec-audit, spec-driver, canonspec-setup, canonspec-server, qa-checklist) under any plugin namespace"
     }
   ],
   "judge": {

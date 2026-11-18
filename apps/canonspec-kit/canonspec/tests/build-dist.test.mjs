@@ -16,6 +16,7 @@ const CREDIT = 'Powered by [superpowers](https://github.com/obra/superpowers) by
 const CANONSPEC_SKILLS = [
   'canonspec-server',
   'canonspec-setup',
+  'qa-checklist',
   'spec-audit',
   'spec-authoring',
   'spec-design',
