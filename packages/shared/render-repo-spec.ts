@@ -373,7 +373,11 @@ function finish(path: string, body: string[]): RepoSpecFile {
 
 export function renderRepoSpecFiles(input: RepoSpecInput): RepoSpecFile[] {
   const ordered = [...input.screens].sort(compareBy((s) => s.spec.screen.screenCode));
-  const slugged = assignScreenSlugs(ordered.map((s) => ({ ...s, screenId: s.spec.screen.screenCode })));
+  // A leading placeholder reserves 'README' so a screen with that code lands on README-2.md, never on README.md.
+  const slugged = assignScreenSlugs([
+    { screenId: 'README', reserved: true as const },
+    ...ordered.map((s) => ({ ...s, screenId: s.spec.screen.screenCode, reserved: false as const })),
+  ]).filter((s): s is typeof s & { reserved: false } => !s.reserved);
   const { primaryLanguage, languages } = input.project;
   const screens: SlottedScreen[] = slugged.map((s) => ({ ...s, canon: repoOrder(s.spec, primaryLanguage, languages), file: `${s.slug}.md` }));
   const flows = [...input.flows].sort(compareBy((f) => f.code));

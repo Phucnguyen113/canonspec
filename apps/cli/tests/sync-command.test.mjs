@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { parseArgs, runSyncCommand } from '../lib/commands.mjs';
+import { systemEnv } from '../lib/app-env.mjs';
 import { startFakeMcp, runAsync } from './helpers/fake-mcp.mjs';
 
 const bin = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'canonspec.mjs');
@@ -18,7 +19,7 @@ function repo(config) {
 const cli = (cwd, home, args, extraEnv = {}) =>
   runAsync(process.execPath, [bin, ...args], {
     cwd,
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, CANONSPEC_HOME: home, ...extraEnv },
+    env: { ...systemEnv(), CANONSPEC_HOME: home, ...extraEnv },
     encoding: 'utf8',
   });
 

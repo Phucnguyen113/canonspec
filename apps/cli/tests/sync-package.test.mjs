@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
 import { npmCommand } from '../lib/npm.mjs';
+import { systemEnv } from '../lib/app-env.mjs';
 import { startFakeMcp, runAsync } from './helpers/fake-mcp.mjs';
 
 const cli = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -39,7 +40,7 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 
 const bin = () => join(installed, 'bin', 'canonspec-sync.mjs');
 const run = (cwd, args = [], env = {}) =>
-  runAsync(process.execPath, [bin(), ...args], { cwd, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env }, encoding: 'utf8' });
+  runAsync(process.execPath, [bin(), ...args], { cwd, env: { ...systemEnv(), ...env }, encoding: 'utf8' });
 
 function repo(config) {
   const root = mkdtempSync(join(tmpdir(), 'cs-syncpkg-repo-'));

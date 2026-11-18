@@ -338,8 +338,10 @@ test("sync: a non-boolean value in the file is refused on read, and stops a rewr
   await fs.writeFile(path.join(dir, ".canonspec.json"), before);
   assert.throws(() => readRepoConfig(dir), /invalid \.canonspec\.json: sync must be true or false/);
   assert.throws(() => writeRepoConfig(dir, { server: SERVER, projects: ["p1"] }), /invalid sync/);
-  assert.throws(() => writeRepoConfig(dir, { server: SERVER, projects: ["p1"], sync: true }), /invalid sync/);
   assert.equal(await read(dir, ".canonspec.json"), before);
+  // An explicit value repairs the file instead of being blocked by the bad one.
+  assert.equal(writeRepoConfig(dir, { server: SERVER, projects: ["p1"], sync: true }).sync, true);
+  assert.equal(readRepoConfig(dir).sync, true);
   assert.throws(() => writeRepoConfig(dir, { server: SERVER, projects: ["p1"], sync: "yes" }), /sync must be true or false/);
 });
 

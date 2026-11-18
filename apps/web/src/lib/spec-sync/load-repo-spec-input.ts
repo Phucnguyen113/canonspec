@@ -20,6 +20,13 @@ function sortedIds(ids: string[]): string[] {
   return [...ids].sort(cmp);
 }
 
+// A name with no ASCII letters or digits (e.g. Japanese) slugs to the generic 'screen' fallback;
+// 'project' reads better for a project folder.
+export function projectFolderName(name: string): string {
+  const slug = toScreenSlug(name);
+  return slug === toScreenSlug('') ? 'project' : slug;
+}
+
 export async function loadRepoSpecInput(
   projectId: string,
   client: PrismaClientExtended = prisma,
@@ -117,7 +124,7 @@ export async function loadRepoSpecInput(
           flows,
           screens,
         },
-        folderName: toScreenSlug(project.name),
+        folderName: projectFolderName(project.name),
       };
     },
     { isolationLevel: 'RepeatableRead', timeout: 60_000 },

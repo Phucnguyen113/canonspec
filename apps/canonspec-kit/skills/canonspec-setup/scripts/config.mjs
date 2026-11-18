@@ -119,8 +119,7 @@ function syncToWrite(repoDir, sync) {
     const problem = syncProblem(sync);
     if (problem) throw new Error(problem);
   }
-  const existing = existingSync(repoDir);
-  return sync !== undefined ? sync : existing;
+  return sync !== undefined ? sync : existingSync(repoDir);
 }
 
 export function writeRepoConfig(repoDir, { server, keyEnv = DEFAULT_KEY_ENV, projects, sync }) {

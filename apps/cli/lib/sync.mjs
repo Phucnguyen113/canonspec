@@ -64,7 +64,7 @@ export function teamConnection(config, env) {
   const keyEnv = config.keyEnv ?? DEFAULT_KEY_ENV;
   const key = env[keyEnv];
   if (!key?.trim()) throw new SyncError(`set ${keyEnv} to an API key from Settings → API Keys`);
-  return { endpoint: `${config.server.replace(/\/+$/, '')}/api/mcp`, key };
+  return { endpoint: `${config.server.replace(/\/+$/, '')}/api/mcp`, key, keyEnv };
 }
 
 // A path from the server must stay inside .canonspec/spec/: relative, '/'-separated, no empty,
@@ -83,7 +83,10 @@ async function exportProject(projectId, connection, call) {
   try {
     result = await call(connection, 'export_spec_files', { projectId }, undefined, { timeoutMs: EXPORT_TIMEOUT_MS });
   } catch (err) {
-    if (err instanceof McpHttpError) throw new SyncError(`project ${projectId}: ${err.message}`);
+    if (err instanceof McpHttpError) {
+      const hint = err.kind === 'unauthorized' && connection?.keyEnv ? ` — check ${connection.keyEnv}` : '';
+      throw new SyncError(`project ${projectId}: ${err.message}${hint}`);
+    }
     throw err;
   }
   const bad = (why) => new SyncError(`project ${projectId}: the server sent ${why}`);

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { loadRepoSpecInput } from '@/lib/spec-sync/load-repo-spec-input';
+import { loadRepoSpecInput, projectFolderName } from '@/lib/spec-sync/load-repo-spec-input';
 import { prisma } from '@/lib/prisma';
 import {
   createTestActor,
@@ -13,6 +13,13 @@ import {
   loc,
 } from '../support/fixtures';
 import { resetUnitTestDb } from '../support/reset-db';
+
+describe('projectFolderName', () => {
+  it('slugs ASCII names and falls back to project when nothing ASCII is left', () => {
+    expect(projectFolderName('Shop App')).toBe('Shop_App');
+    expect(projectFolderName('ショップ')).toBe('project');
+  });
+});
 
 describe('loadRepoSpecInput', () => {
   beforeEach(async () => {
