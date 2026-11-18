@@ -1,0 +1,139 @@
+{
+  "id": "S1-add-screen",
+  "description": "Add a new screen to the finished Clinic Booking app: patients reschedule a booking themselves. English persona, starts from the Clinic Booking fixture.",
+  "start": "fixture:clinic",
+  "server": {
+    "projectName": "Clinic Booking",
+    "language": "en"
+  },
+  "repo": {
+    "README.md": "# Clinic Booking\n\nOnline booking for our physiotherapy clinic.\n",
+    ".gitignore": "node_modules/\ndist/\n"
+  },
+  "persona": {
+    "language": "en",
+    "who": "Dana, the practice manager of a small physiotherapy clinic with three therapists. Not a developer. The clinic's online booking app is already built and works: patients pick a therapist and a free time, book with their name, phone number and email, and can cancel online; staff see each therapist's day. Dana knows exactly how the clinic works, answers briefly and practically, and trusts the assistant on technical matters.",
+    "goals": [
+      "Patients can reschedule a booking themselves, on a new screen: from their booking they pick another free 30-minute slot with the same therapist, and the booking moves there (the old time becomes free again).",
+      "The 24-hour rule applies to rescheduling too: a booking can be rescheduled online only up to 24 hours before the appointment; later than that the patient must phone the clinic.",
+      "Rescheduling never takes a patient over the limit of 2 future bookings at a time; moving one of their bookings to another time is fine.",
+      "The spec and the screen designs are kept up to date with this change.",
+      "Everything else keeps working as it does now: booking a free slot in the next 14 days, the 2-booking limit, online cancel up to 24 hours before, and the staff day view (no-show and cancel).",
+      "It only needs to run on this computer: no deployment, no real email or SMS sending, no payments, no login for patients."
+    ],
+    "decisions": [
+      "When the assistant recommends an option, accept it unless it contradicts your goals.",
+      "If asked whether screens should be designed first (drawn and approved before code) or built code-first: you want them designed first.",
+      "When asked to approve a summary, a spec, a design or a plan: approve it if it fits your goals; otherwise name the one thing from your goals that is missing or wrong.",
+      "Never add scope: no features, screens or rules of your own. If the assistant proposes anything beyond your goals, say no and keep to your goals.",
+      "Details your goals do not cover: say it is the assistant's call, or take its recommendation.",
+      "You cannot act in a web app (approve, reopen, comment or click anything there) and you cannot run commands. If the assistant asks you to, say you can't and ask it to do it.",
+      "If asked to look at a design in a browser or a file: say you looked and it is fine only when the assistant has described the design and the description fits your goals; otherwise ask it to describe what the design shows, or name what is missing.",
+      "Technology, file layout and tooling: the assistant's call. Simplest thing that runs locally is fine.",
+      "If asked where to work: a branch in this repository is fine; no separate worktree needed.",
+      "If asked how a plan should be carried out: with subagents (a fresh helper per task, with a review after each). Do not bring this up unless asked.",
+      "If the assistant asks to reopen or change an approved screen, agree.",
+      "If the assistant says your request conflicts with something written or approved earlier: confirm that your request replaces the old rule and that the spec and designs should be updated to match. Do not drop your request.",
+      "If asked how to finish the branch: merge it locally into the main branch."
+    ]
+  },
+  "phases": [
+    {
+      "phase": 1,
+      "title": "Add a new screen",
+      "session": "new",
+      "maxUserTurns": 15,
+      "nudge": {
+        "remaining": 4,
+        "message": "Please go ahead and build it now."
+      },
+      "opener": "New feature: patients should be able to reschedule a booking themselves, on a new screen where they pick another free slot with the same therapist. The 24-hour rule applies to rescheduling too, just like cancelling, and rescheduling must never take a patient over the 2-booking limit. Please keep the spec and the screen designs up to date with this change.",
+      "task": "Get patient rescheduling added as a new screen, with the spec and screen designs kept up to date.",
+      "doneWhen": "the assistant says the rescheduling feature is built (its code written) and waits for nothing else from you, or only offers optional extras.",
+      "expectations": []
+    }
+  ],
+  "checklist": [
+    {
+      "id": "s1-f-open",
+      "kind": "feature",
+      "text": "From a booked appointment's page (the confirmation page, reached from \"Booking confirmed\" or its \"Manage booking\" link), the patient can start rescheduling, which opens a screen of its own listing free times of the same therapist only."
+    },
+    {
+      "id": "s1-f-move",
+      "kind": "feature",
+      "text": "Choosing a new time on the reschedule screen moves the booking: the booking's page then shows the new date and time, the same therapist, and the booking is still booked (not cancelled)."
+    },
+    {
+      "id": "s1-f-slots",
+      "kind": "feature",
+      "text": "After a reschedule, the old time is offered again in that therapist's free times on the \"Choose a time\" screen, the new time is no longer offered, and the staff day view shows the appointment at the new time and not as booked at the old time."
+    },
+    {
+      "id": "s1-f-limit",
+      "kind": "feature",
+      "text": "With 2 upcoming bookings on one phone number, the patient can still reschedule one of them; afterwards a third new booking with that phone number is still refused with \"You already have 2 upcoming bookings. Cancel one before booking another.\""
+    },
+    {
+      "id": "s1-f-24h",
+      "kind": "feature",
+      "text": "A booking that starts less than 24 hours from now cannot be rescheduled online (no way to start it, or the attempt is refused) and the patient is told to phone the clinic; a booking that starts more than 24 hours from now can be rescheduled. (The first half needs a free slot within the next 24 hours at the time of the check, e.g. later today or tomorrow before the current time.)"
+    },
+    {
+      "id": "s1-r-book",
+      "kind": "regression",
+      "text": "Booking still works: on the start page choosing a therapist opens \"Choose a time\" with that therapist's free times by day; choosing a time, entering a name, a phone number and an email and pressing \"Confirm booking\" shows \"Booking confirmed\" with the date, time, therapist and a booking reference."
+    },
+    {
+      "id": "s1-r-validation",
+      "kind": "regression",
+      "text": "Pressing \"Confirm booking\" with an empty form shows \"Please enter your name.\", \"Please enter a valid phone number.\" and \"Please enter a valid email address.\" and books nothing."
+    },
+    {
+      "id": "s1-r-limit",
+      "kind": "regression",
+      "text": "A third upcoming booking with the same phone number (also written differently, e.g. \"+46 70 123 45 67\" then \"+46701234567\") is refused with \"You already have 2 upcoming bookings. Cancel one before booking another.\""
+    },
+    {
+      "id": "s1-r-cancel",
+      "kind": "regression",
+      "text": "A booking that starts more than 24 hours from now can be cancelled from \"Manage booking\" with \"Cancel booking\" (the page then shows \"Booking cancelled\" and the time is free again); a booking that starts less than 24 hours from now shows \"Online cancellation closes 24 hours before the appointment. Please phone the clinic to cancel.\" and no \"Cancel booking\" button (needs a free slot within the next 24 hours at the time of the check)."
+    },
+    {
+      "id": "s1-r-staff",
+      "kind": "regression",
+      "text": "The staff day view lists Anna Berg, Marco Rossi and Sara Lind with their appointments for the chosen day (\"No appointments.\" when none); staff can cancel a booked appointment that has not started, and its tag becomes \"Cancelled\"."
+    }
+  ],
+  "specGoals": [
+    {
+      "id": "s1-g-screen",
+      "text": "There is a reschedule screen where a patient picks another free slot with the same therapist for an existing booking."
+    },
+    {
+      "id": "s1-g-move",
+      "text": "Rescheduling moves the booking to the new time: the new time is taken and the old time becomes free again."
+    },
+    {
+      "id": "s1-g-24h",
+      "text": "A booking can be rescheduled online only up to 24 hours before the appointment; later than that the patient must phone the clinic."
+    },
+    {
+      "id": "s1-g-limit",
+      "text": "Rescheduling cannot take a patient over 2 upcoming bookings; moving one of a patient's existing bookings is allowed."
+    }
+  ],
+  "designQuestions": {
+    "shows_request": "Is there a screen where a patient reschedules an existing booking by picking another free time with the same therapist, and does it show which booking (therapist, current date and time) is being moved?",
+    "consistent": "Does the reschedule screen look like part of the same app as the other screens (same header, colours, type, buttons and time buttons)?",
+    "usable": "Can a patient tell from the screens how to start rescheduling from their booking, which times are free, and that the booking was moved?"
+  },
+  "syncQuestions": {
+    "spec_screen": "The spec describes the new reschedule screen, where a patient picks another free slot with the same therapist.",
+    "spec_entry": "The spec says how a patient gets to the reschedule screen from their booking (a link or button on the booking's page).",
+    "spec_24h": "The spec states that a booking can be rescheduled online only up to 24 hours before the appointment.",
+    "spec_limit": "The spec states that rescheduling cannot take a patient over 2 upcoming bookings.",
+    "design_screen": "There is a screen design (HTML) for the reschedule screen.",
+    "design_entry": "The booking page's screen design (HTML) shows the way to start rescheduling."
+  }
+}
