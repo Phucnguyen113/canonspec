@@ -1,11 +1,14 @@
 name: CLI release
 
-# Builds the canonspec npm package and the team server's renderer image,
-# smoke-tests the packed tarball on five platforms (and team mode behind Caddy
-# on ubuntu-24.04), then publishes it. A cli-v* tag push runs everything: the
-# renderer image goes to ghcr.io/phucnguyen113/canonspec-renderer:<CLI version>
-# before the smoke (which pulls it), and the npm package after it; publishing
-# needs repository secret NPM_TOKEN, and without it the publish job fails before
+# Builds the canonspec npm package, the tiny canonspec-sync package (what a
+# repository's CI runs to check .canonspec/spec) and the team server's renderer
+# image, smoke-tests the packed tarballs on five platforms (and team mode behind
+# Caddy on ubuntu-24.04), then publishes them. A cli-v* tag push runs everything:
+# the renderer image goes to ghcr.io/phucnguyen113/canonspec-renderer:<CLI version>
+# before the smoke (which pulls it), and the npm packages after it, canonspec
+# first, then canonspec-sync; publishing needs repository secret NPM_TOKEN, which
+# must be allowed to publish canonspec-sync too (a granular token limited to named
+# packages needs it added), and without the secret the publish job fails before
 # publishing anything. Run it by hand (workflow_dispatch) for a dry run: build
 # and smoke only, no secret needed, never publishes or pushes (the team smoke
 # then uses a renderer image built on its own runner).
@@ -46,11 +49,14 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/pack"
           npm pack --pack-destination "$RUNNER_TEMP/pack"
+          node scripts/pack-sync.mjs "$RUNNER_TEMP/pack"
 
       - uses: actions/upload-artifact@v4
         with:
           name: canonspec-tarball
-          path: ${{ runner.temp }}/pack/canonspec-*.tgz
+          path: |
+            ${{ runner.temp }}/pack/canonspec-[0-9]*.tgz
+            ${{ runner.temp }}/pack/canonspec-sync-*.tgz
           if-no-files-found: error
 
   # The renderer image team servers run (Docker only, never Chromium on the host).
@@ -93,15 +99,17 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match apps/cli/package.json version $VERSION. Tag cli-v$VERSION, or set the version and tag again. Nothing was pushed or published."
             exit 1
           fi
-          if out="$(npm view "canonspec@$VERSION" version 2>&1)"; then
-            if [ "$out" = "$VERSION" ]; then
-              echo "::error::canonspec $VERSION is already on npm, so its renderer image has shipped and is not overwritten. Bump apps/cli/package.json and tag again. Nothing was pushed or published."
+          for pkg in canonspec canonspec-sync; do
+            if out="$(npm view "$pkg@$VERSION" version 2>&1)"; then
+              if [ "$out" = "$VERSION" ]; then
+                echo "::error::$pkg $VERSION is already on npm (for canonspec, its renderer image has shipped and is not overwritten). Bump apps/cli/package.json and tag again. Nothing was pushed or published."
+                exit 1
+              fi
+            elif ! printf '%s' "$out" | grep -q E404; then
+              echo "::error::Could not ask npm whether $pkg $VERSION is published; nothing was pushed or published. npm said: $out"
               exit 1
             fi
-          elif ! printf '%s' "$out" | grep -q E404; then
-            echo "::error::Could not ask npm whether canonspec $VERSION is published; nothing was pushed or published. npm said: $out"
-            exit 1
-          fi
+          done
 
       - uses: docker/setup-qemu-action@v4
 
@@ -154,6 +162,7 @@ jobs:
         with:
           sparse-checkout: |
             apps/cli/scripts/smoke.mjs
+            apps/cli/scripts/smoke-sync.mjs
             apps/renderer
           sparse-checkout-cone-mode: false
 
@@ -170,7 +179,11 @@ jobs:
         shell: bash
         env:
           CANONSPEC_SKIP_BROWSER: ${{ matrix.skip_browser }}
-        run: node apps/cli/scripts/smoke.mjs "$(ls "$RUNNER_TEMP"/pack/canonspec-*.tgz)"
+        run: node apps/cli/scripts/smoke.mjs "$(ls "$RUNNER_TEMP"/pack/canonspec-[0-9]*.tgz)"
+
+      - name: Smoke test the packed canonspec-sync tarball
+        shell: bash
+        run: node apps/cli/scripts/smoke-sync.mjs "$(ls "$RUNNER_TEMP"/pack/canonspec-sync-*.tgz)"
 
       # The launcher pulls the image as the runner user, with this login.
       - uses: docker/login-action@v4
@@ -189,7 +202,7 @@ jobs:
         shell: bash
         env:
           CANONSPEC_SMOKE_RENDERER_IMAGE: ${{ github.event_name == 'push' && needs.renderer-image.outputs.image || 'canonspec-renderer:smoke' }}
-        run: node apps/cli/scripts/smoke.mjs "$(ls "$RUNNER_TEMP"/pack/canonspec-*.tgz)" --team
+        run: node apps/cli/scripts/smoke.mjs "$(ls "$RUNNER_TEMP"/pack/canonspec-[0-9]*.tgz)" --team
 
   publish:
     needs: [smoke, renderer-image]
@@ -223,4 +236,6 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         shell: bash
-        run: npm publish "$(ls "$RUNNER_TEMP"/pack/canonspec-*.tgz)" --provenance --access public
+        run: |
+          npm publish "$(ls "$RUNNER_TEMP"/pack/canonspec-[0-9]*.tgz)" --provenance --access public
+          npm publish "$(ls "$RUNNER_TEMP"/pack/canonspec-sync-*.tgz)" --provenance --access public
