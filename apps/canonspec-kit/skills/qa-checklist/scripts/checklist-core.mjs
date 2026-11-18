@@ -1,14 +1,25 @@
 // Pure checklist (CL) logic: CSV, AC versioning, re-export merge. No file IO here.
 import { createHash } from 'node:crypto';
 
-export const FIELDS = ['ac', 'target', 'given', 'when', 'then', 'acStatus', 'check', 'result', 'evidence', 'testedBy', 'date', 'environment', 'note', 'acVersion'];
+export const FIELDS = ['ac', 'target', 'viewpoint', 'given', 'when', 'then', 'acStatus', 'check', 'result', 'evidence', 'testedBy', 'date', 'environment', 'note', 'acVersion'];
 
 const headerSet = (labels) => Object.fromEntries(FIELDS.map((f, i) => [f, labels[i]]));
 export const HEADERS = {
-  en: headerSet(['AC', 'Target', 'Given', 'When', 'Then', 'AC status', 'Check', 'Result', 'Evidence', 'Tested by', 'Date', 'Environment', 'Note', 'AC version']),
-  vi: headerSet(['AC', 'Đối tượng kiểm', 'Điều kiện', 'Thao tác', 'Kết quả mong đợi', 'Trạng thái AC', 'Cách kiểm', 'Kết quả', 'Bằng chứng', 'Người test', 'Ngày', 'Môi trường', 'Ghi chú', 'Phiên bản AC']),
-  ja: headerSet(['AC', '対象', '前提', '操作', '期待結果', 'AC状態', '確認方法', '結果', '証跡', 'テスト担当', '日付', '環境', '備考', 'ACバージョン']),
+  en: headerSet(['AC', 'Target', 'Viewpoint', 'Given', 'When', 'Then', 'AC status', 'Check', 'Result', 'Evidence', 'Tested by', 'Date', 'Environment', 'Note', 'AC version']),
+  vi: headerSet(['AC', 'Đối tượng kiểm', 'Góc kiểm tra', 'Điều kiện', 'Thao tác', 'Kết quả mong đợi', 'Trạng thái AC', 'Cách kiểm', 'Kết quả', 'Bằng chứng', 'Người test', 'Ngày', 'Môi trường', 'Ghi chú', 'Phiên bản AC']),
+  ja: headerSet(['AC', '対象', '観点', '前提', '操作', '期待結果', 'AC状態', '確認方法', '結果', '証跡', 'テスト担当', '日付', '環境', '備考', 'ACバージョン']),
 };
+
+export const VIEWPOINTS = ['display', 'input', 'actions', 'permissions', 'rules', 'ui'];
+
+// An item's viewpoint as given: '' when absent, the canonical word when valid, else throws naming the
+// allowed values.
+export function canonicalViewpoint(value, code = '') {
+  const v = String(value ?? '').trim().toLowerCase();
+  if (v === '') return '';
+  if (VIEWPOINTS.includes(v)) return v;
+  throw new Error(`${code ? code + ': ' : ''}unknown viewpoint "${value}"; use one of ${VIEWPOINTS.join(', ')} (or leave it out)`);
+}
 
 export const RESULTS = ['Not run', 'Pass', 'Fail', 'Blocked', 'Retest'];
 
@@ -86,6 +97,7 @@ export function rowFromAc(ac) {
   return {
     ac: ac.code,
     target: ac.targets.map((t) => (t.code ? `${t.name} (${t.code})` : t.name)).join('; '),
+    viewpoint: canonicalViewpoint(ac.viewpoint, ac.code),
     given: stripRefs(ac.given),
     when: stripRefs(ac.when),
     then: stripRefs(ac.then),
@@ -160,11 +172,11 @@ export function mergeChecklist(existing, acItems) {
     const base = { ...blankFields(), ...old.fields };
     if (oldVersion.trim() === '' || sameVersion(oldVersion, version)) {
       counts.kept++;
-      const f = { ...base, ac: a.code, acVersion: version };
+      const f = { ...base, ac: a.code, acVersion: version, viewpoint: fresh.viewpoint || base.viewpoint };
       for (const k of AC_OWNED) f[k] = fresh[k];
       return { fields: f, extra: old.extra ?? {} };
     }
-    const f = { ...base, ...fresh, acVersion: version };
+    const f = { ...base, ...fresh, acVersion: version, viewpoint: fresh.viewpoint || base.viewpoint };
     for (const k of ['evidence', 'testedBy', 'date', 'environment']) f[k] = base[k];
     f.result = base.result; f.note = base.note;
     const oldResult = base.result.trim();

@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   FIELDS, HEADERS, parseCsv, toCsv, stripRefs, acVersion, rowFromAc,
-  columnsFromHeader, mergeChecklist, setResult, summarize,
+  columnsFromHeader, mergeChecklist, setResult, summarize, VIEWPOINTS,
 } from '../../skills/qa-checklist/scripts/checklist-core.mjs';
 import { readChecklist, writeChecklist, checklistPath } from '../../skills/qa-checklist/scripts/checklist.mjs';
 
@@ -248,7 +248,7 @@ test('export uses template.csv with its map', () => {
   writeFileSync(join(d, 'qa/template-map.json'), JSON.stringify({ No: 'ac', 'Test case': 'when', Expected: 'then', Status: 'result', Remarks: 'note' }));
   const r = exportCart(d);
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(parseCsv(readFileSync(join(d, 'qa/CART-01/checklist.csv'), 'utf8'))[0].join(), 'No,Test case,Expected,Status,Remarks,AC status,Environment,AC version');
+  assert.equal(parseCsv(readFileSync(join(d, 'qa/CART-01/checklist.csv'), 'utf8'))[0].join(), 'No,Test case,Expected,Status,Remarks,AC status,Evidence,Tested by,Environment,AC version');
 });
 
 test('export refuses a template without a map', () => {
@@ -321,11 +321,11 @@ test('re-exporting a template CL keeps one AC version column and turns a changed
   exportCart(d);
   run(d, ['set-result', '--screen', 'CART-01', '--ac-code', cartAc1.code, '--result', 'Pass']);
   exportCart(d);
-  assert.equal(parseCsv(readFileSync(clFile(d), 'utf8'))[0].join(), 'No,Test case,Expected,Status,Remarks,AC status,Environment,AC version');
+  assert.equal(parseCsv(readFileSync(clFile(d), 'utf8'))[0].join(), 'No,Test case,Expected,Status,Remarks,AC status,Evidence,Tested by,Environment,AC version');
   const changed = JSON.stringify({ items: [{ ...cartAc1, then: 'something else entirely' }] });
   const r = run(d, ['export', '--screen', 'CART-01', '--ac', '-'], changed);
   assert.equal(JSON.parse(r.stdout).counts.retest, 1);
-  assert.equal(parseCsv(readFileSync(clFile(d), 'utf8'))[0].length, 8);
+  assert.equal(parseCsv(readFileSync(clFile(d), 'utf8'))[0].length, 10);
   assert.equal(parseCsv(readFileSync(clFile(d), 'utf8'))[1][3], 'Retest');
 });
 
@@ -348,7 +348,7 @@ test('a map without ac does not duplicate rows on re-export', () => {
   exportCart(d);
   const t = parseCsv(readFileSync(clFile(d), 'utf8'));
   assert.equal(t.length, 2);
-  assert.equal(t[0].join(), 'Test case,Expected,Status,AC,AC status,Environment,AC version');
+  assert.equal(t[0].join(), 'Test case,Expected,Status,AC,AC status,Evidence,Tested by,Environment,AC version');
 });
 
 // ---- final review fixes ----
@@ -359,7 +359,7 @@ test('export appends AC status, Result and Environment to a template that lacks 
   mapTemplate(d, 'No,Expected result,Tester', { No: 'ac', 'Expected result': 'then', Tester: 'testedBy' });
   const r = exportCart(d);
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(csvOf(d)[0].join(), 'No,Expected result,Tester,AC status,Result,Environment,AC version');
+  assert.equal(csvOf(d)[0].join(), 'No,Expected result,Tester,AC status,Result,Evidence,Environment,AC version');
   const s = run(d, ['set-result', '--screen', 'CART-01', '--ac-code', cartAc1.code, '--result', 'Fail', '--env', 'staging']);
   assert.equal(s.status, 0, s.stderr);
   const sum = JSON.parse(run(d, ['summary', '--screen', 'CART-01']).stdout);
@@ -473,4 +473,73 @@ test('set-result keeps a ;-separated CL ;-separated', () => {
   const text = readFileSync(clFile(d), 'utf8');
   assert.ok(text.startsWith('﻿AC;Result;Note;Date\r\n'), text);
   assert.match(text, new RegExp(`^${cartAc1.code};Pass;;\\d{4}-\\d{2}-\\d{2}\\r$`, 'm'));
+});
+
+const withVp = (vp) => JSON.stringify({ items: [{ ...cartAc1, viewpoint: vp }] });
+const exportVp = (d, vp, extra = []) => run(d, ['export', '--screen', 'CART-01', '--ac', '-', ...extra], withVp(vp));
+
+test('columnsFromHeader recognises Góc kiểm tra and 観点', () => {
+  assert.deepEqual(columnsFromHeader(['Góc kiểm tra', '観点', 'Viewpoint']).map((c) => c.field), ['viewpoint', 'viewpoint', 'viewpoint']);
+  assert.deepEqual(VIEWPOINTS, ['display', 'input', 'actions', 'permissions', 'rules', 'ui']);
+  assert.equal(FIELDS[FIELDS.indexOf('target') + 1], 'viewpoint');
+});
+
+test('export writes the viewpoint column for a new CL', () => {
+  const d = repo();
+  const r = exportVp(d, 'ui');
+  assert.equal(r.status, 0, r.stderr);
+  const t = csvOf(d);
+  assert.equal(t[0][2], 'Viewpoint');
+  assert.equal(t[1][2], 'ui');
+  const d2 = repo();
+  assert.equal(exportCart(d2).status, 0);
+  assert.equal(csvOf(d2)[1][2], '');
+});
+
+test('re-export without viewpoints keeps existing viewpoint cells', () => {
+  const d = repo();
+  assert.equal(exportVp(d, 'rules').status, 0);
+  assert.equal(exportCart(d).status, 0);
+  assert.equal(csvOf(d)[1][2], 'rules');
+  assert.equal(exportVp(d, 'display').status, 0);
+  assert.equal(csvOf(d)[1][2], 'display');
+});
+
+test('re-export of an old CL adds Viewpoint only when items carry one', () => {
+  const d = repo();
+  assert.equal(exportCart(d).status, 0);
+  // Old CL: the default one without the Viewpoint column.
+  const t = csvOf(d);
+  const old = t.map((r) => r.filter((_, i) => i !== 2));
+  writeFileSync(clFile(d), toCsv(old));
+  const before = readFileSync(clFile(d), 'utf8');
+  assert.equal(exportCart(d).status, 0);
+  assert.equal(readFileSync(clFile(d), 'utf8'), before);
+  assert.equal(exportVp(d, 'ui').status, 0);
+  const after = csvOf(d);
+  assert.deepEqual(after[0].slice(0, -1), old[0]);
+  assert.equal(after[0].at(-1), 'Viewpoint');
+  assert.deepEqual(after[1].slice(0, -1), old[1]);
+  assert.equal(after[1].at(-1), 'ui');
+});
+
+test('an unknown viewpoint is refused and nothing is written', () => {
+  const d = repo();
+  const r = exportVp(d, 'layout');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /display, input, actions, permissions, rules, ui/);
+  assert.equal(existsSync(clFile(d)), false);
+});
+
+test('a template without Evidence and Tested by gets both appended and set-result --evidence --by works', () => {
+  const d = repo();
+  mapTemplate(d, 'No,Expected result', { No: 'ac', 'Expected result': 'then' });
+  assert.equal(exportCart(d).status, 0);
+  const h = csvOf(d)[0];
+  assert.ok(h.includes('Evidence') && h.includes('Tested by'), h.join());
+  const s = run(d, ['set-result', '--screen', 'CART-01', '--ac-code', cartAc1.code, '--result', 'Pass', '--evidence', 'shot.png', '--by', 'Mai']);
+  assert.equal(s.status, 0, s.stderr);
+  const t = csvOf(d);
+  assert.equal(t[1][h.indexOf('Evidence')], 'shot.png');
+  assert.equal(t[1][h.indexOf('Tested by')], 'Mai');
 });

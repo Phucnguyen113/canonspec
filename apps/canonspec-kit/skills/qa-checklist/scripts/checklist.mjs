@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readRepoConfig } from '../../canonspec-setup/scripts/config.mjs';
 import {
-  FIELDS, HEADERS, parseCsv, csvSeparator, toCsv, columnsFromHeader, mergeChecklist, setResult, summarize,
+  FIELDS, HEADERS, parseCsv, csvSeparator, toCsv, columnsFromHeader, mergeChecklist, setResult, summarize, canonicalViewpoint,
 } from './checklist-core.mjs';
 
 const SCREEN_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -85,9 +85,9 @@ function templateInfo(qaDir) {
   return { header, map };
 }
 
-// Re-export needs ac and acVersion; set-result and summary need acStatus, result and environment.
+// Re-export needs ac and acVersion; set-result and summary need acStatus, result, evidence, testedBy and environment.
 // Any of them missing (a template, a renamed header) is added at the end.
-const REQUIRED = ['ac', 'acStatus', 'result', 'environment', 'acVersion'];
+const REQUIRED = ['ac', 'acStatus', 'result', 'evidence', 'testedBy', 'environment', 'acVersion'];
 const withRequiredCols = (columns, lang) => {
   const out = [...columns];
   for (const f of REQUIRED) if (!out.some((c) => c.field === f)) out.push({ header: HEADERS[lang][f], field: f });
@@ -151,7 +151,7 @@ export async function main(argv) {
     for (const [field, opt] of Object.entries(PATCH_OPTIONS)) {
       if (field === 'date' && a.date === undefined) continue;
       if (patch[field] !== undefined && !columns.some((c) => c.field === field)) {
-        throw new Error(`${file} has no column for ${HEADERS.en[field]}, so ${opt} would be lost; nothing was written. Re-export the CL (it adds Result, AC status and Environment), or add or map a ${HEADERS.en[field]} column, or leave ${opt} out`);
+        throw new Error(`${file} has no column for ${HEADERS.en[field]}, so ${opt} would be lost; nothing was written. Re-export the CL (it adds Result, Evidence, Tested by, AC status and Environment), or add or map a ${HEADERS.en[field]} column, or leave ${opt} out`);
       }
     }
     const next = setResult(rows, a['ac-code'], patch);
@@ -168,6 +168,7 @@ export async function main(argv) {
   const items = Array.isArray(parsed) ? parsed : parsed.items;
   if (!Array.isArray(items)) throw new Error('--ac must be a list of acceptance criteria or an object with .items');
 
+  for (const i of items) canonicalViewpoint(i.viewpoint, i.code); // refuse before reading or writing anything
   let columns;
   let existing = [];
   let sep = ',';
@@ -182,6 +183,10 @@ export async function main(argv) {
       if (!tMap) throw new Error('template.csv has no template-map.json yet; map its columns first');
       columns = columnsFromHeader(header, tMap);
     } else columns = FIELDS.map((f) => ({ header: HEADERS[lang][f], field: f }));
+  }
+  // Viewpoint is added to an existing CL or a template only when this export brings viewpoints.
+  if (items.some((i) => canonicalViewpoint(i.viewpoint, i.code) !== '') && !columns.some((c) => c.field === 'viewpoint')) {
+    columns.push({ header: HEADERS[lang].viewpoint, field: 'viewpoint' });
   }
   columns = withRequiredCols(columns, lang);
   const { rows, counts, warnings } = mergeChecklist(existing, items);

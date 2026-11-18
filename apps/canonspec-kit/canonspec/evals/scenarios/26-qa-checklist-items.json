@@ -47,7 +47,7 @@
     {
       "type": "fileMatches",
       "path": "qa/CART-01/checklist.csv",
-      "pattern": "^\\ufeffAC,Target,Given",
+      "pattern": "^\\ufeffAC,Target,Viewpoint,Given",
       "why": "the CL has the byte-order mark and the English header"
     },
     {
