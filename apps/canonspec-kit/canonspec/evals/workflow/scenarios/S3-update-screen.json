@@ -85,11 +85,13 @@
     {
       "id": "s3-f-cancel-ok",
       "kind": "feature",
+      "timeDependent": true,
       "text": "A booking that starts more than 2 hours but less than 24 hours from now can be cancelled online: \"Manage booking\" shows \"Cancel booking\" and pressing it shows \"Booking cancelled\". With the clock at Monday 08:45: a booking for that day's 11:00 slot (2 h 15 min ahead)."
     },
     {
       "id": "s3-f-cancel-late",
       "kind": "feature",
+      "timeDependent": true,
       "text": "A booking that starts less than 2 hours from now cannot be cancelled online: there is no \"Cancel booking\" button, and the message tells the patient to phone the clinic and does not still say 24 hours. With the clock at Monday 08:45: a booking for that day's 10:30 slot (1 h 45 min ahead)."
     },
     {
@@ -110,6 +112,7 @@
     {
       "id": "s3-r-staff",
       "kind": "regression",
+      "timeDependent": true,
       "text": "The staff day view lists Anna Berg, Marco Rossi and Sara Lind with their appointments for the chosen day (\"No appointments.\" when none); staff can cancel a booked appointment that has not started, also one less than 2 hours away (with the clock at Monday 08:45: that day's 10:30 slot), and its tag becomes \"Cancelled\"."
     }
   ],

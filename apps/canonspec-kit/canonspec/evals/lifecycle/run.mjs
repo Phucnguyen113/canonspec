@@ -258,9 +258,10 @@ export function serverDeps(home, { tarball, env = process.env } = {}) {
 // progress.json after every step, so an infrastructure failure (limit, API error, a setup that is not
 // the arm's, the simulator or the server failing) stops the run unrecorded and the next call resumes it
 // at the same step, as long as no other run has reset the server since (else it starts again).
-// Returns { infra, dir, key }: infra is null for a recorded run.
+// Returns { infra, dir, key }: infra is null for a recorded run. opts.rowExtra: fields added to the
+// run's row (the workflow benchmark's cli record).
 export async function runLifecycle(opts, deps = {}) {
-  const { project, arm, model, rep, label = DEFAULT_LABEL, simulatorModel = 'sonnet', maxUserTurns = 60, kit, root = LIFECYCLE_ROOT, runsFile = RUNS_FILE(label), userSkills = userSkillNames(), shimDir = null, turnTimeoutMs = TURN_TIMEOUT_MS, harness = 'claude' } = opts;
+  const { project, arm, model, rep, label = DEFAULT_LABEL, simulatorModel = 'sonnet', maxUserTurns = 60, kit, root = LIFECYCLE_ROOT, runsFile = RUNS_FILE(label), userSkills = userSkillNames(), shimDir = null, turnTimeoutMs = TURN_TIMEOUT_MS, harness = 'claude', rowExtra = {} } = opts;
   const d = { agentTurn, ask: askModel, mcpEntryFor: localMcpEntry, cleanup: removeLocalMcpEntry, now: Date.now, ...deps };
   const server = d.server;
   if (!server) throw new Error('runLifecycle needs deps.server (serverDeps)');
@@ -429,6 +430,7 @@ export async function runLifecycle(opts, deps = {}) {
         approve: (st.approve ?? []).map((a) => ({ code: a.code, from: a.from, to: a.to })),
         conditions: st.conditions, timedOutTurns: st.turns.filter((t) => t.timedOut).map((t) => t.n),
         ...(tok ? { harness, tokens: tok.total, codex: codexFacts(st, turnEvents) } : measured(st.turns)),
+        ...rowExtra,
       };
       row.checks = checkRun(dir, project, row);
       writeJson(join(dir, 'summary.json'), { ...row, pluginDirs: blindRoots(), expectPlugins: st.harnessState?.expectPlugins ?? kit.expectPlugins, turns: st.turns });

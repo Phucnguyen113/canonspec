@@ -252,8 +252,10 @@ const CHECKLIST = [
 
 test('examinerPrompt: items, tools, screens, the frozen instant; names no arm or plugin', () => {
   const fakeNow = new Date(2026, 10, 23, 8, 45);
-  const p = examinerPrompt({ checklist: CHECKLIST, toolsDir: '/tools', screensDir: '/w/screens', fakeNow, scratchDir: '/w/scratch' });
-  const real = examinerPrompt({ checklist: CHECKLIST, toolsDir: EXAMINER_TOOLS_DIR, screensDir: '/w/screens', fakeNow });
+  // One item depends on the time, so the server clock is asked for (see workflow-final-fixes for the other case).
+  const timed = [CHECKLIST[0], { ...CHECKLIST[1], timeDependent: true }];
+  const p = examinerPrompt({ checklist: timed, toolsDir: '/tools', screensDir: '/w/screens', fakeNow, scratchDir: '/w/scratch' });
+  const real = examinerPrompt({ checklist: timed, toolsDir: EXAMINER_TOOLS_DIR, screensDir: '/w/screens', fakeNow });
   for (const c of CHECKLIST) assert.ok(p.includes(`- ${c.id}: ${c.text}`));
   assert.ok(p.includes("require('/tools/node_modules/playwright')"));
   assert.ok(p.includes('NODE_OPTIONS="--require /tools/fake-clock.cjs"'));

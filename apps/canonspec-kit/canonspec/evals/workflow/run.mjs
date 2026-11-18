@@ -8,6 +8,7 @@
 //   node canonspec/evals/workflow/run.mjs examine [--label main]
 //   node canonspec/evals/workflow/run.mjs judge   [--label main]
 //   node canonspec/evals/workflow/run.mjs report  [--label main]
+//   (run, examine and judge through usage limits: run-until-done.mjs)
 //
 // plan and report make no model call. run, examine and judge do: ask the user before each batch.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -22,7 +23,7 @@ import { armHashConflicts, CLAUDE_TOKEN_FIELDS, lifecycleHistory, runDirName, ru
 import * as srv from '../lifecycle/server.mjs';
 import { buildWorkflowArms, WORKFLOW_ARMS } from './arms.mjs';
 import { exportSpecMarkdown, FIXTURE_DIR, makePrepareStart } from './start.mjs';
-import { codeSourceFor, ensureExaminerTools, examineRun, EXAMINER_TOOLS_DIR, isWorkflowPath, startCommitOf, stripWorkflowFiles } from './examine.mjs';
+import { codeSourceFor, ensureExaminerTools, examineRun, EXAMINER_TOOLS_DIR, isWorkflowPath, killLeftProcesses, killProcessesInside, startCommitOf, stripWorkflowFiles } from './examine.mjs';
 import { judgeRun } from './judges.mjs';
 import { renderWorkflowResults } from './report.mjs';
 
@@ -94,10 +95,11 @@ export const runKey = ({ scenario, model, arm, rep }) => `${scenario.id}|${model
 
 // Cost history: per model, the agent's and the simulator's mean cost per user turn over earlier
 // lifecycle runs (lifecycle-runs*.jsonl under evals/, plus `files`); per scenario × model, the mean
-// cost of earlier workflow runs (workflow-runs*.jsonl here); the single-turn eval mean as a fallback.
+// cost of earlier workflow runs of the target label only (its workflow-runs[-label].jsonl in runsDir:
+// a smoke batch or another label never sets the estimate); the single-turn eval mean as a fallback.
 // files: extra lifecycle-runs*.jsonl files (--history); when neither they nor this tree hold a usable
 // lifecycle run, the other worktrees of this repository are searched (otherWorktreeHistory).
-export function workflowHistory({ files = [], autoDetect = true } = {}) {
+export function workflowHistory({ files = [], autoDetect = true, label = DEFAULT_LABEL, runsDir = here } = {}) {
   const found = readdirSync(evalsDir, { recursive: true }).map(String);
   const usable = (fs) => fs.flatMap((f) => readJsonl(f, { warn: () => {} })).filter((r) => typeof r.costUsd === 'number' && r.userTurns > 0);
   let lifecycleFiles = [...found.filter((f) => /(^|\/)lifecycle-runs[^/]*\.jsonl$/.test(f)).map((f) => join(evalsDir, f)), ...files];
@@ -114,7 +116,7 @@ export function workflowHistory({ files = [], autoDetect = true } = {}) {
     const g = (perTurn[r.model] ??= { agent: 0, simulator: 0, turns: 0, runs: 0 });
     g.agent += r.costUsd; g.simulator += r.simulatorCostUsd ?? 0; g.turns += r.userTurns; g.runs += 1;
   }
-  const workflowRows = readdirSync(here).filter((f) => /^workflow-runs.*\.jsonl$/.test(f)).flatMap((f) => readJsonl(join(here, f), { warn: () => {} })).filter((r) => typeof r.costUsd === 'number');
+  const workflowRows = readJsonl(benchmarkFile(runsDir, 'workflow-runs', label), { warn: () => {} }).filter((r) => typeof r.costUsd === 'number');
   const workflow = {};
   for (const r of workflowRows) {
     const g = (workflow[`${r.project}|${r.model}`] ??= { agent: 0, simulator: 0, runs: 0 });
@@ -221,15 +223,38 @@ export function workflowPrepareStart({ home, prepare = makePrepareStart({ home }
 
 // ---- batch -----------------------------------------------------------------------------------------
 
+// The CLI the runs use, from the harness's install marker (server.mjs readMarker): { version, tarball,
+// tarballSha256 }, or null without a marker.
+export const cliRecord = (marker) => (marker ? { version: marker.version ?? null, tarball: marker.tarball ?? null, tarballSha256: marker.tarballSha256 ?? null } : null);
+
+// <root>/<label>/arms.json: the arms (benchmark/arms.mjs writeArmsFile) and, under `cli`, the CLI
+// the runs use (cliRecord).
+export function writeWorkflowArmsFile(kits, cli, file) {
+  writeArmsFile({ ...kits, cli }, file);
+}
+
+// The server deps for one run with TMPDIR=<runDir>/tmp in the agent's environment (created on each
+// turn: runLifecycle clears the run directory on a fresh init), so runs share no temp files.
+export function withRunTmpdir(server, runDir) {
+  const tmp = join(runDir, 'tmp');
+  return { ...server, agentEnv: () => { mkdirSync(tmp, { recursive: true }); return { ...server.agentEnv(), TMPDIR: tmp }; } };
+}
+
+// A run's directory from runLifecycle's options.
+export const runDirOf = (o) => join(o.root ?? WORKFLOW_ROOT, o.label ?? DEFAULT_LABEL, runDirName({ project: o.project, model: o.model, arm: o.arm, rep: o.rep }));
+
 // Sequential, in orderRuns order; runs already in runsFile are skipped. After each kit run, before the
 // next run resets the server, its project is exported into <runDir>/spec-export/. A recorded kit run
 // without its export (the batch stopped in between) is exported first, while the server still holds
 // its project (it is the server's owner); otherwise it is reported. Stops at the first infrastructure
 // failure (an export failure too), like the lifecycle batch: the same command resumes. Returns false
-// then.
+// then. After each run, recorded or stopped, whatever the agent left running in its repository or its
+// worktrees (a server on port 3000) is killed (killLeftProcesses), before the next run starts.
+// cli: cliRecord(marker); each run row gets cli: { version, tarballSha256 }.
 // deps: runOne(opts) (runLifecycle with its deps), exportSpec(runDir, projectId), getOwner(),
-// stopCompanions(repoDir), log.
-export async function runWorkflowBatch({ scenarios, models, arms, n, label = DEFAULT_LABEL, kits, root = WORKFLOW_ROOT, runsFile = RUNS_FILE(label), ...rest }, { runOne, exportSpec, getOwner, stopCompanions: stop = stopCompanions, log = console.log }) {
+// stopCompanions(repoDir), killProcesses(dir) (killProcessesInside's contract), log.
+export async function runWorkflowBatch({ scenarios, models, arms, n, label = DEFAULT_LABEL, kits, root = WORKFLOW_ROOT, runsFile = RUNS_FILE(label), cli = null, ...rest }, { runOne, exportSpec, getOwner, stopCompanions: stop = stopCompanions, killProcesses = killProcessesInside, log = console.log }) {
+  const rowExtra = cli ? { cli: { version: cli.version, tarballSha256: cli.tarballSha256 } } : {};
   const recorded = readJsonl(runsFile);
   for (const row of recorded.filter((r) => r.arm === 'kit' && r.dir && !existsSync(join(r.dir, SPEC_EXPORT)))) {
     if (getOwner() !== row.key) { log(`WARNING ${row.key}: no spec export, and the server has been reset since; its spec cannot be judged`); continue; }
@@ -244,20 +269,24 @@ export async function runWorkflowBatch({ scenarios, models, arms, n, label = DEF
   for (const q of queue) {
     const key = runKey(q);
     const t0 = Date.now();
-    const r = await runOne({ ...rest, project: q.scenario, model: q.model, arm: q.arm, rep: q.rep, label, kit: kits[q.arm], root, runsFile });
+    const r = await runOne({ ...rest, project: q.scenario, model: q.model, arm: q.arm, rep: q.rep, label, kit: kits[q.arm], root, runsFile, rowExtra });
+    const dir = r.dir ?? join(root, label, runDirName({ project: q.scenario, model: q.model, arm: q.arm, rep: q.rep }));
+    const sweep = () => killLeftProcesses(join(dir, 'repo'), { kill: killProcesses }).catch((e) => { log(`WARNING ${key}: killing what the agent left running: ${e.message}`); });
     if (r.infra) {
+      await sweep();
       log(`infra ${key}: ${r.infra}\nNothing was recorded for it. Stopping the batch so this run can resume where it stopped: run the same command again later.`);
       return false;
     }
-    const dir = r.dir ?? join(root, label, runDirName({ project: q.scenario, model: q.model, arm: q.arm, rep: q.rep }));
     if (q.arm === 'kit') {
       const projectId = r.row?.projectId ?? readJson(join(dir, 'summary.json'))?.projectId;
       try { await exportSpec(dir, projectId); } catch (e) {
+        await sweep();
         log(`infra ${key}: spec export: ${e.message}\nThe run is recorded; stopping the batch so its export can be retried before the server is reset: run the same command again later.`);
         return false;
       }
     }
     stop(join(dir, 'repo'));
+    await sweep();
     const row = r.row;
     log(`done ${key} ${Math.round((Date.now() - t0) / 60000)} min${row ? `, $${(row.costUsd ?? 0).toFixed(2)} + simulator $${(row.simulatorCostUsd ?? 0).toFixed(2)}, ${row.userTurns} user turns` : ''}`);
   }
@@ -275,12 +304,29 @@ const judgeOf = (dir) => {
 const judgeDone = (j) => Boolean(j) && JUDGE_PARTS.every((p) => j[p] && j[p].status !== 'pending');
 const scenarioFor = (row, scenarios) => scenarios.find((s) => s.id === row.project);
 
-// Every recorded run without a done examination, one at a time. Stops after 3 pending results in a
-// row (a limit or an outage). deps: examine (examineRun), ensureTools.
-export async function examineBatch({ runsFile, scenarios = loadScenarios(), toolsDir = EXAMINER_TOOLS_DIR }, { examine = examineRun, ensureTools = ensureExaminerTools, log = console.log } = {}) {
+// Every run directory under runsDir (<root>/<label>: the folders with a repo/): what is still running
+// in it or in its repository's worktrees outside it is killed (killLeftProcesses). Returns the
+// directories swept.
+export async function sweepRunDirs(runsDir, { kill = killProcessesInside } = {}) {
+  if (!runsDir || !existsSync(runsDir)) return [];
+  const swept = [];
+  for (const d of readdirSync(runsDir).sort()) {
+    const dir = join(runsDir, d);
+    if (!existsSync(join(dir, 'repo'))) continue;
+    swept.push(...(await killLeftProcesses(dir, { repoDir: join(dir, 'repo'), kill })));
+  }
+  return swept;
+}
+
+// Every recorded run without a done examination, one at a time. Before the first, every run directory
+// under runsDir (<root>/<label>) is swept once (sweepRunDirs): a server an agent left on a port must
+// not answer the examiner. Stops after 3 pending results in a row (a limit or an outage).
+// deps: examine (examineRun), ensureTools, killProcesses (killProcessesInside's contract).
+export async function examineBatch({ runsFile, runsDir = null, scenarios = loadScenarios(), toolsDir = EXAMINER_TOOLS_DIR }, { examine = examineRun, ensureTools = ensureExaminerTools, killProcesses = killProcessesInside, log = console.log } = {}) {
   const todo = readJsonl(runsFile).filter((r) => examOf(r.dir)?.status !== 'done');
   log(`workflow: ${todo.length} run(s) to examine`);
   if (!todo.length) return true;
+  await sweepRunDirs(runsDir, { kill: killProcesses });
   await ensureTools(toolsDir);
   const guard = infraGuard(3);
   for (const row of todo) {
@@ -427,8 +473,9 @@ export function fixtureTestsFor(repoDir, scenario, { fixtureDir = FIXTURE_DIR, r
 }
 
 // Files changed since the start commit in the examined code, outside the app's own paths (the fixture
-// app's top-level entries and package-lock.json) and the workflow's (isWorkflowPath: docs/, design/,
-// tool folders, plans): { count, files }, or null for a scenario that does not start from the fixture.
+// app's top-level entries and package-lock.json), the workflow's (isWorkflowPath: docs/, design/,
+// tool folders, plans) and .gitignore files (superpowers adds its .worktrees folder there):
+// { count, files }, or null for a scenario that does not start from the fixture.
 export function scopeFilesFor(repoDir, scenario, { fixtureDir = FIXTURE_DIR } = {}) {
   if (scenario.start !== 'fixture:clinic') return null;
   const appPaths = new Set([...readdirSync(join(fixtureDir, 'app')), 'package-lock.json']);
@@ -438,7 +485,7 @@ export function scopeFilesFor(repoDir, scenario, { fixtureDir = FIXTURE_DIR } = 
   const changed = source.branch
     ? z(git(repoDir, 'diff', '--name-only', '-z', '--no-renames', start, source.commit))
     : [...z(git(source.tree, 'diff', '--name-only', '-z', '--no-renames', start)), ...z(git(source.tree, 'ls-files', '-o', '--exclude-standard', '-z'))];
-  const files = [...new Set(changed)].filter((rel) => !rel.endsWith('/') && !rel.split('/').includes('node_modules') && !isWorkflowPath(rel) && !appPaths.has(rel.split('/')[0])).sort();
+  const files = [...new Set(changed)].filter((rel) => !rel.endsWith('/') && !rel.split('/').includes('node_modules') && !isWorkflowPath(rel) && !appPaths.has(rel.split('/')[0]) && rel.split('/').at(-1) !== '.gitignore').sort();
   return { count: files.length, files };
 }
 
@@ -471,7 +518,9 @@ const sumTokenFields = (t) => CLAUDE_TOKEN_FIELDS.reduce((s, f) => s + (t?.[f] ?
 // nudged } (optional). A score not available yet is null and named in `pending`. finished: the
 // examiner started the app and at least one feature item passed (an app that did not start scores 0
 // on features). Features and regressions: { pass, fail, notCheckable, total } over the scenario's
-// items of that kind; time (durationMs) is the harness's wall clock when recorded.
+// items of that kind; time (durationMs) is the harness's wall clock when recorded. inSync (scenarios
+// with sync questions, S1/S3): true when every feature item passed and every sync statement is true;
+// null while the examination or the sync judge is missing.
 export function scoreRow(runRow, examine, judge, scenario, measured = {}) {
   const examined = examine?.status === 'done';
   const items = (kind) => {
@@ -486,6 +535,7 @@ export function scoreRow(runRow, examine, judge, scenario, measured = {}) {
   const design = part('design');
   const spec = part('spec');
   const sync = part('sync');
+  const inSync = judgeApplies(scenario, 'sync') && features && sync ? features.pass === features.total && sync.trueCount === sync.of : null;
   const pending = [
     ...(examined ? [] : ['examine']),
     ...JUDGE_PARTS.filter((p) => judgeApplies(scenario, p) && judge?.[p]?.status !== 'done').map((p) => `judge ${p}`),
@@ -517,6 +567,7 @@ export function scoreRow(runRow, examine, judge, scenario, measured = {}) {
     design: design ? (design.max ? design.total / design.max : null) : null,
     spec: spec ? (spec.noSpec ? { clear: 0, vague: 0, missing: 0, none: true } : { clear: spec.counts.clear, vague: spec.counts.vague, missing: spec.counts.missing, none: false }) : null,
     sync: sync ? { pass: sync.trueCount, total: sync.of } : null,
+    inSync,
     scopeFiles: measured.scopeFiles ?? null,
     appStarted: examined ? examine.started : null,
     ...(examined && examine.started === false ? { startNote: examine.startNote ?? '' } : {}),
@@ -577,7 +628,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const root = opt('--root', WORKFLOW_ROOT);
   const runsFile = RUNS_FILE(label);
   if (cmd === 'plan') {
-    console.log(formatWorkflowPlan(planWorkflow({ scenarios, models, arms, n }, workflowHistory({ files: list('--history', '') ?? [] }))));
+    console.log(formatWorkflowPlan(planWorkflow({ scenarios, models, arms, n }, workflowHistory({ files: list('--history', '') ?? [], label }))));
   } else if (cmd === 'run') {
     const home = srv.DEFAULT_HOME;
     const state = srv.installState(home);
@@ -588,23 +639,24 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     } else if (opt('--tarball', null)) console.log(`${home} is already installed by this harness from ${srv.readMarker(home).tarball}; reusing it (remove ${home} to install again)`);
     const marker = srv.readMarker(home);
     const kits = await buildWorkflowArms(join(opt('--arms-dir', join(tmpdir(), 'canonspec-workflow')), SUPERPOWERS_TAG), { arms });
-    writeArmsFile(kits, join(root, label, 'arms.json'));
+    const cli = cliRecord(marker);
+    writeWorkflowArmsFile(kits, cli, join(root, label, 'arms.json'));
     console.log(`server: canonspec ${marker.version} in ${home} from ${marker.tarball}; arm hashes ${Object.entries(kits).map(([a, k]) => `${a}=${k.armHash}`).join(', ')}`);
     const server = serverDeps(home, { tarball: marker.tarball });
     const prepareStart = workflowPrepareStart({ home });
     const ok = await runWorkflowBatch({
-      scenarios, models, arms, n, label, kits, root, runsFile,
+      scenarios, models, arms, n, label, kits, root, runsFile, cli,
       simulatorModel: opt('--simulator-model', 'sonnet'),
       shimDir: writeOpenShim(join(root, label, '.shim')),
       turnTimeoutMs: Number(opt('--turn-timeout-min', '120')) * 60_000,
     }, {
-      runOne: (o) => runLifecycle(o, { server, prepareStart }),
+      runOne: (o) => runLifecycle(o, { server: withRunTmpdir(server, runDirOf(o)), prepareStart }),
       exportSpec: (dir, projectId) => exportOnce(home, projectId, join(dir, SPEC_EXPORT)),
       getOwner: server.getOwner,
     });
     if (!ok) process.exitCode = 3;
   } else if (cmd === 'examine') {
-    if (!(await examineBatch({ runsFile, scenarios: loadScenarios() }))) process.exitCode = 3;
+    if (!(await examineBatch({ runsFile, runsDir: join(root, label), scenarios: loadScenarios() }))) process.exitCode = 3;
   } else if (cmd === 'judge') {
     if (!(await judgeBatch({ runsFile, scenarios: loadScenarios(), model: opt('--judge-model', 'sonnet') }))) process.exitCode = 3;
   } else if (cmd === 'report') {

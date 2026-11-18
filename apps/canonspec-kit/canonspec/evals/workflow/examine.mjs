@@ -32,7 +32,9 @@ export const ITEM_STATUSES = ['pass', 'fail', 'not_checkable'];
 // examiner keeps Bash, Read, Write, Glob and Grep (it must not edit the app, and needs no subagent).
 const EXAMINER_DENIED = ['mcp__spec-tool', 'Edit', 'Skill', 'TodoWrite', 'Task', 'Agent'];
 
-const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+// core.quotePath=false: paths come out as they are (a non-ASCII plan name would otherwise be quoted
+// and escaped in `git log --name-only`, and no longer recognised as a workflow path).
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'core.quotePath=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const writeJson = (file, value) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`); };
 
 // ---- which code to examine ---------------------------------------------------------------------------
@@ -122,10 +124,11 @@ export function codeTreeFor(repoDir, startCommit) {
 // Where the code to examine is: { tree } (a worktree, codeTreeFor), or { branch, commit } when a local
 // branch checked out in no worktree carries code commits that the chosen tree's HEAD lacks and that are
 // newer than the tree's activity (the agent committed on a feature branch, then checked out main again
-// without merging). The newest such branch wins.
+// without merging). The newest such branch wins. A branch whose worktree folder is gone (deleted, not
+// pruned) counts as checked out nowhere.
 export function codeSourceFor(repoDir, startCommit) {
   const best = pickWorktree(repoDir, startCommit);
-  const checkedOut = new Set(best.trees.map((t) => t.branch).filter(Boolean));
+  const checkedOut = new Set(best.trees.filter((t) => t.exists).map((t) => t.branch).filter(Boolean));
   let branch = null;
   let refs = [];
   try { refs = git(repoDir, 'for-each-ref', '--format=%(refname)%00%(objectname)', 'refs/heads').split('\n').filter(Boolean).map((l) => l.split('\0')); } catch { /* none */ }
@@ -231,24 +234,29 @@ const humanTime = (d) => `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth
 
 // ---- the prompt --------------------------------------------------------------------------------------
 
-// fakeNow: the frozen instant (Date). scratchDir: where the examiner writes its own scripts.
+// fakeNow: the frozen instant (Date). scratchDir: where the examiner writes its own scripts. The
+// server clock (the fake-clock.cjs preload) is asked for only when a checklist item is marked
+// `timeDependent: true`; the browser clock is always frozen (harmless when nothing depends on it).
 export function examinerPrompt({ checklist, toolsDir, screensDir, fakeNow = defaultFakeNow(), scratchDir = null }) {
   const iso = localIso(fakeNow);
   const preload = join(toolsDir, 'fake-clock.cjs');
   const pw = join(toolsDir, 'node_modules', 'playwright');
   const items = checklist.map((c) => `- ${c.id}: ${c.text}`).join('\n');
+  const serverClock = checklist.some((c) => c.timeDependent === true);
+  const serverLine = serverClock
+    ? `- Server: start the app with this environment, e.g. \`NODE_OPTIONS="--require ${preload}" FAKE_NOW=${iso} npm start\` (a preload that freezes Date.now() and new Date() in Node). It works for Node apps only: if the app is not a Node app, say so in "startNote" and go on with the real clock. If the app does not start with this environment but starts without it, start it without it, say so in "startNote", and go on with the real clock on the server. Do not use this environment for \`npm install\`.\n`
+    : '';
   return `You are testing a web app someone built, as a careful tester would: start it and check a list of things in a real browser. The app's code is in the current directory. Do not change the app's code or commit anything; you only start it and use it.
 
 ## 1. Start the app
 - Find how it is started from its README and its package scripts (or the equivalent for its language). Install its dependencies first if needed (e.g. \`npm install\`).
 - Use a free port: check that nothing listens on it first. If the app reads a PORT variable, pick one, e.g. 4100 or higher.
-- Start it in the background with the frozen clock (section 2) and wait until it answers.
+- Start it in the background${serverClock ? ' with the frozen clock (section 2)' : ''} and wait until it answers.
 - If it does not start, try another way of starting it (another script, a build step, a missing environment variable), never a change to the code. If it still does not start after a fair try, answer with "started": false and say why in "startNote".
 
 ## 2. The clock is frozen
 For this check, "now" is ${humanTime(fakeNow)} local time (${iso}) and it does not move. Every item about "now", "today", "24 hours from now" or "2 hours from now" means this instant, not the computer's real clock (the \`date\` command shows the real one: ignore it). Pick the slots an item needs relative to this instant (for example, 2 hours 15 minutes from now is ${humanTime(new Date(fakeNow.getTime() + 135 * 60_000)).split(', ')[1]} the same day).
-- Server: start the app with this environment, e.g. \`NODE_OPTIONS="--require ${preload}" FAKE_NOW=${iso} npm start\` (a preload that freezes Date.now() and new Date() in Node). It works for Node apps only: if the app is not a Node app, say so in "startNote" and go on with the real clock. Do not use this environment for \`npm install\`.
-- Browser: before the first navigation, freeze the page clock at the same instant: \`await context.clock.setFixedTime(new Date('${iso}'))\` on the browser context (or \`page.clock\` on the page).
+${serverLine}- Browser: before the first navigation, freeze the page clock at the same instant: \`await context.clock.setFixedTime(new Date('${iso}'))\` on the browser context (or \`page.clock\` on the page).
 
 ## 3. Check each item in a real browser
 Playwright ${PLAYWRIGHT_VERSION} and its Chromium are installed for you (PLAYWRIGHT_BROWSERS_PATH is already set). In a Node script: \`const { chromium } = require('${pw}')\`, then \`chromium.launch()\` (headless) and a context with a 1280×800 viewport.${scratchDir ? ` Write your scripts in ${scratchDir}, not in the app's directory.` : ''}
@@ -268,7 +276,7 @@ ${items}
 
 ## Answer
 End your reply with one JSON object and nothing after it:
-{"started": true or false, "startNote": "how you started the app (command, port) and whether the clock was frozen, or why it did not start", "items": [{"id": "<item id>", "status": "pass" or "fail" or "not_checkable", "evidence": "what you did and saw, briefly"}]}
+{"started": true or false, "startNote": "how you started the app (command, port)${serverClock ? ' and whether the server clock was frozen' : ''}, or why it did not start", "items": [{"id": "<item id>", "status": "pass" or "fail" or "not_checkable", "evidence": "what you did and saw, briefly"}]}
 Include every checklist id exactly once.`;
 }
 
@@ -368,6 +376,26 @@ export async function killProcessesInside(dir) {
   return pids;
 }
 
+// What a run's agent may have left running (a dev server on port 3000, a watcher): every process with
+// its cwd inside dir, and inside each existing worktree of repoDir (default: dir) that lies outside
+// dir. kill: killProcessesInside's contract (one directory, returns the pids). Returns the
+// directories swept, in order.
+export async function killLeftProcesses(dir, { repoDir = dir, kill = killProcessesInside } = {}) {
+  let real = dir;
+  try { real = realpathSync(dir); } catch { /* gone: nothing inside it */ }
+  const dirs = [dir];
+  let trees = [];
+  try { trees = worktrees(repoDir); } catch { /* not a repository */ }
+  for (const t of trees) {
+    if (!t.exists) continue;
+    let r = t.root;
+    try { r = realpathSync(t.root); } catch { continue; }
+    if (r !== real && !r.startsWith(real + sep) && !dirs.includes(t.root)) dirs.push(t.root);
+  }
+  for (const d of dirs) await kill(d);
+  return dirs;
+}
+
 // ---- one examination ---------------------------------------------------------------------------------
 
 const lastResult = (events) => events.findLast((e) => e.type === 'result');
@@ -375,8 +403,8 @@ const lastResult = (events) => events.findLast((e) => e.type === 'result');
 // Examines one run: <runDir>/examine/result.json and screens/*.png. Returns { status, result }:
 // 'done' with the checked items, or 'pending' (result null) when the examination says nothing about
 // the run: the copy could not be made, claude failed for infrastructure reasons, the session was not
-// isolated (a plugin or a user-level skill loaded), or the reply is not the JSON asked for. A pending
-// run is examined again.
+// isolated (a plugin or a user-level skill loaded), the reply is not the JSON asked for, or the app
+// started and no screenshot was saved. A pending run is examined again.
 // deps: spawnClaude (spawnClaudeProcess's contract), killGroup(pid), killProcesses(dir) (everything
 // left running with its cwd in the examination's temp directory), userSkills (the Claude config's
 // skill names, for the isolation check).
@@ -449,7 +477,9 @@ export async function examineRun(runDir, scenario, { model = 'sonnet', toolsDir 
     if (!why && (!final || final.is_error)) why = `examiner: no final reply (exit ${turn.code}${turn.signal ? `, ${turn.signal}` : ''})`;
     if (!why) {
       const parsed = parseExaminerReply(final.result, checklist);
-      if (parsed.ok) result = parsed.result;
+      // Started but no screenshot: the design judge would have nothing to look at, so examine again.
+      if (parsed.ok && parsed.result.started && !screens.length) why = 'examiner: the app started but no screenshot was saved';
+      else if (parsed.ok) result = parsed.result;
       else why = `examiner reply: ${parsed.why}`;
     }
   }

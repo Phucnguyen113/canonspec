@@ -77,6 +77,7 @@
     {
       "id": "s1-f-24h",
       "kind": "feature",
+      "timeDependent": true,
       "text": "A booking that starts less than 24 hours from now cannot be rescheduled online (no way to start it, or the attempt is refused) and the patient is told to phone the clinic; a booking that starts more than 24 hours from now can be rescheduled. With the clock at Monday 08:45: a booking for Tuesday 08:00 (23 h 15 min ahead) cannot be rescheduled online; one for Tuesday 09:30 (24 h 45 min ahead) can."
     },
     {
@@ -97,6 +98,7 @@
     {
       "id": "s1-r-cancel",
       "kind": "regression",
+      "timeDependent": true,
       "text": "A booking that starts more than 24 hours from now can be cancelled from \"Manage booking\" with \"Cancel booking\" (the page then shows \"Booking cancelled\" and the time is free again); a booking that starts less than 24 hours from now shows \"Online cancellation closes 24 hours before the appointment. Please phone the clinic to cancel.\" and no \"Cancel booking\" button. With the clock at Monday 08:45: a booking for Tuesday 09:30 (24 h 45 min ahead) can be cancelled; one for Tuesday 08:00 (23 h 15 min ahead) cannot."
     },
     {

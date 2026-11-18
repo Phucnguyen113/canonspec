@@ -130,7 +130,7 @@ export function renderWorkflowResults({ label, rows, paused = [] }) {
   out.push('- Costs (tokens, cost, time, user turns) are over the runs that finished (the examiner started the app and at least one feature item passed). Runs that did not finish are listed apart with their own numbers.');
   out.push('- Time is the harness\'s wall clock per agent turn (it includes turns stopped at the time limit). Cost is the API-equivalent `total_cost_usd`; the simulated person\'s cost is not counted (given apart under each scenario).');
   out.push('- The `kit` arm starts connected to its Canonspec project; the one-time setup is not measured here.');
-  out.push('- Features, nothing broken: pass / (pass + fail) of the hidden checklist; items the examiner could not check count neither way and are listed below. Fixture tests: the fixture\'s own tests, minus those the requested change invalidates, run against the examined code. Design: judge score 0–1 from screenshots. Spec goals clear: share of goals stated clearly (runs with no spec are counted apart). In sync: the share of spec/design statements that match the change. Files outside scope: changed files outside the app code, tests, spec and design folders.');
+  out.push('- Features, nothing broken: pass / (pass + fail) of the hidden checklist; items the examiner could not check count neither way and are listed below. Fixture tests: the fixture\'s own tests, minus those the requested change invalidates, run against the examined code. Design: judge score 0–1 from screenshots. Spec goals clear: share of goals stated clearly (runs with no spec are counted apart). In sync: the share of spec/design statements that match the change. Fully in sync (S1, S3): runs where every feature item passed and every spec/design statement matches, out of the runs with both scores. Files outside scope: changed files outside the app code, tests, spec and design folders (and .gitignore).');
   out.push('- "Consistent" means one arm\'s value is lower (or higher) than the other\'s in every pairing of their runs, same scenario and model. Which direction is wanted is for the reader to decide.');
   out.push('- No verdict: the trade-offs are for the user to weigh.', '');
 
@@ -150,12 +150,16 @@ export function renderWorkflowResults({ label, rows, paused = [] }) {
       out.push(`| ${m} | ${a} | ${rs.filter(isFinished).length}/${examined.length}${examined.length < rs.length ? ` (+${rs.length - examined.length} not examined)` : ''} | ${COST_METRICS.map((x) => cell(rs.filter(isFinished), x)).join(' | ')} |`);
     }
     out.push('');
-    out.push(`| Model | Arm | ${OUTCOME_METRICS.map((m) => m.label).join(' | ')} | no spec | not checkable |`, `|---|---|${OUTCOME_METRICS.map(() => '---').join('|')}|---|---|`);
+    // Fully in sync (S1/S3): every feature item passed and every sync statement is true.
+    const syncScenario = srows.some((r) => typeof r.inSync === 'boolean');
+    out.push(`| Model | Arm | ${OUTCOME_METRICS.map((m) => m.label).join(' | ')} | no spec |${syncScenario ? ' fully in sync |' : ''} not checkable |`, `|---|---|${OUTCOME_METRICS.map(() => '---').join('|')}|---|${syncScenario ? '---|' : ''}---|`);
     for (const [m, a, rs] of pairs) {
       const noSpec = rs.filter((r) => r.spec?.none).length;
       const judgedSpec = rs.filter((r) => r.spec).length;
       const nc = rs.reduce((s, r) => s + (r.features?.notCheckable ?? 0) + (r.regressions?.notCheckable ?? 0), 0);
-      out.push(`| ${m} | ${a} | ${OUTCOME_METRICS.map((x) => cell(rs, x)).join(' | ')} | ${judgedSpec ? `${noSpec}/${judgedSpec}` : '–'} | ${nc} |`);
+      const syncKnown = rs.filter((r) => typeof r.inSync === 'boolean');
+      const fullSync = syncScenario ? ` ${syncKnown.length ? `${syncKnown.filter((r) => r.inSync).length}/${syncKnown.length}` : '–'} |` : '';
+      out.push(`| ${m} | ${a} | ${OUTCOME_METRICS.map((x) => cell(rs, x)).join(' | ')} | ${judgedSpec ? `${noSpec}/${judgedSpec}` : '–'} |${fullSync} ${nc} |`);
     }
     out.push('');
     const specTotals = pairs.map(([m, a, rs]) => {
