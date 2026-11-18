@@ -14,6 +14,8 @@ Use it when:
 - the developer asks to write or finish the spec of screens, flows or acceptance criteria;
 - brainstorming hands off here because the work is mainly writing the spec.
 
+Not when the product already has code or a spec document to start from: that is canonspec-kit:spec-adopt.
+
 Changing code for a screen that already has a spec is not this skill: that is brainstorming, spec-grounding and spec-drift-guard.
 
 **"Just propose it yourself" hands you the content, not the process.** Make the calls for them, then still go through the steps below; each read-back is where they correct your calls.

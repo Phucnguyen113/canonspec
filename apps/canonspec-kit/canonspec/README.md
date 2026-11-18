@@ -14,6 +14,7 @@ This kit is one part of Canonspec, next to the web app, the Figma plugin and the
 | `canonspec-server` | Walks you through installing a team server, showing each command before it runs |
 | `spec-grounding` | Reads the spec of the screens a plan touches before brainstorming or planning |
 | `spec-authoring` | Builds the spec itself: overview, actors, flows, screens, items |
+| `spec-adopt` | Rebuilds the spec of an existing app from its code and spec files |
 | `spec-design` | Drafts an HTML design for a screen that has none, or for another of its states |
 | `spec-drift-guard` | Checks a behavior change against the screen's spec before the code changes |
 | `spec-audit` | Checks the screens a finished branch touched against their spec |

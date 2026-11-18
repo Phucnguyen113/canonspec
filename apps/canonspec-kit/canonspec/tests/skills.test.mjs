@@ -271,7 +271,7 @@ test('spec-design html-design-rules reference holds the server limits and item t
 // text as addendum sections (addendum.test.mjs proves it equals the fork blocks).
 test('each addendum section names the right canonspec-kit skill', () => {
   const expected = {
-    brainstorming: ['canonspec-kit:spec-grounding', 'canonspec-kit:spec-design', '`createDesign`'],
+    brainstorming: ['canonspec-kit:spec-adopt', 'canonspec-kit:spec-grounding', 'canonspec-kit:spec-design', '`createDesign`'],
     'writing-plans': ['canonspec-kit:spec-driver', '`readScreenSpec`', 'spec items', 'AC', 'canonspec-kit:spec-design'],
     'executing-plans': ['canonspec-kit:spec-drift-guard', 'canonspec-kit:spec-design'],
     'subagent-driven-development': ['canonspec-kit:spec-drift-guard', 'unanswered'],
@@ -284,6 +284,15 @@ test('each addendum section names the right canonspec-kit skill', () => {
     const text = read(`addendum/${skill}.md`);
     for (const name of names) assert.ok(text.includes(name), `addendum/${skill}.md does not name ${name}`);
   }
+});
+
+test('existing projects are routed to spec-adopt', () => {
+  for (const f of ['skills/canonspec-setup/SKILL.md', 'skills/spec-authoring/SKILL.md', 'addendum/routing.md', 'addendum/brainstorming.md']) {
+    assert.ok(read(f).includes('canonspec-kit:spec-adopt'), `${f} does not route to spec-adopt`);
+  }
+  const setup = read('skills/canonspec-setup/SKILL.md');
+  assert.equal(setup.split('recommend `canonspec-kit:spec-adopt`').length - 1, 2, 'both setup endings recommend spec-adopt');
+  assert.match(read('addendum/brainstorming.md'), /hand off to canonspec-kit:spec-authoring before writing anything to Canonspec/);
 });
 
 test('final-review rules: key never shown, opt-out still serves direct requests, drift fallbacks', () => {

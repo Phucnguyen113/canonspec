@@ -3,6 +3,7 @@
 Specs live in Canonspec:
 - Before brainstorming or planning work on a screen → canonspec-kit:spec-grounding.
 - Writing the spec itself (overview, flows, screens, items, designs, AC), including "just propose an MVP" → canonspec-kit:spec-authoring.
+- Rebuilding the spec of an app or spec document that already exists → canonspec-kit:spec-adopt.
 - Before changing how a screen behaves → canonspec-kit:spec-drift-guard.
 - New or changed screens with no design → ask the UI decision (brainstorming), then canonspec-kit:spec-design before UI code.
 - Before declaring work done → canonspec-kit:spec-audit.

@@ -83,6 +83,30 @@ export const ADDON_CHANGES = [
       ],
     ],
   },
+  {
+    name: 'route-existing-to-spec-adopt',
+    skill: 'using-superpowers',
+    reason:
+      'Existing-project adoption, 2026-11-18: spec-adopt is new in the add-on, so the routing block points an app or spec document that already exists at it, while spec-authoring stays the route for what is not built yet.',
+    edits: [
+      [
+        '- Before changing how a screen behaves',
+        '- Rebuilding the spec of an app or spec document that already exists → canonspec-kit:spec-adopt.\n- Before changing how a screen behaves',
+      ],
+    ],
+  },
+  {
+    name: 'brainstorming-existing-to-spec-adopt',
+    skill: 'brainstorming',
+    reason:
+      'Existing-project adoption, 2026-11-18: bringing what is already built (or an existing spec document) into Canonspec goes to spec-adopt; a new feature in an existing app still goes to spec-authoring.',
+    edits: [
+      [
+        'hand off to canonspec-kit:spec-authoring before writing anything to Canonspec.',
+        'hand off to canonspec-kit:spec-authoring before writing anything to Canonspec; to bring what is already built or an existing spec document into Canonspec, hand off to canonspec-kit:spec-adopt instead.',
+      ],
+    ],
+  },
 ];
 
 const SKILL_REF = /superpowers:(spec-[a-z-]+|canonspec-[a-z-]+)/g;
