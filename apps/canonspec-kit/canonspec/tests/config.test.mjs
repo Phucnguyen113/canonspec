@@ -14,6 +14,9 @@ import {
   mcpCommand,
   claudeCommand,
   keyEnvLine,
+  qaProblem,
+  setQaEnvironment,
+  setQaAccount,
 } from "../../skills/canonspec-setup/scripts/config.mjs";
 
 const SERVER = "https://spec.example.com";
@@ -719,4 +722,88 @@ test("list-projects reports an unreachable server and validates its arguments", 
   const noServer = await runList(["--key-env", KEY_ENV]);
   assert.equal(noServer.code, 1);
   assert.match(noServer.stderr, /server/);
+});
+
+// ---- qa settings ----
+const QA = {
+  environments: { local: "http://localhost:3000", staging: "https://stg.example.com" },
+  accounts: { Admin: { user: "admin@example.com", passwordEnv: "QA_ADMIN_PASSWORD" } },
+};
+const TEAM = { version: 1, server: SERVER, keyEnv: "SPEC_TOOL_KEY", projects: ["a"] };
+const writeCfg = (dir, cfg) => fs.writeFile(path.join(dir, ".canonspec.json"), JSON.stringify(cfg, null, 2) + "\n");
+
+test("readRepoConfig accepts qaDir and qa", async () => {
+  const dir = await tmp();
+  await writeCfg(dir, { ...TEAM, qaDir: "tests/qa", qa: QA });
+  const cfg = readRepoConfig(dir);
+  assert.equal(cfg.qaDir, "tests/qa");
+  assert.deepEqual(cfg.qa, QA);
+  assert.equal(qaProblem(QA), null);
+});
+
+test("readRepoConfig rejects a bad qa", async () => {
+  const dir = await tmp();
+  const bad = [
+    { qaDir: "../x" },
+    { qa: { environments: { local: "ftp://x" } } },
+    { qa: { environments: { "bad name": "http://x" } } },
+    { qa: { accounts: { A: { user: "a", passwordEnv: "lower" } } } },
+    { qa: { other: 1 } },
+  ];
+  for (const extra of bad) {
+    await writeCfg(dir, { ...TEAM, ...extra });
+    assert.throws(() => readRepoConfig(dir), /invalid \.canonspec\.json/, JSON.stringify(extra));
+  }
+  await writeCfg(dir, { ...TEAM, qa: { accounts: { A: { user: "a", password: "p" } } } });
+  assert.throws(() => readRepoConfig(dir), /never store a password/);
+});
+
+test("writeRepoConfig and writeLocalRepoConfig keep qaDir and qa", async () => {
+  const dir = await gitRepo();
+  await writeCfg(dir, { ...TEAM, qaDir: "tests/qa", qa: QA });
+  const team = writeRepoConfig(dir, { server: SERVER, projects: ["p1"] });
+  assert.equal(team.qaDir, "tests/qa");
+  assert.deepEqual(team.qa, QA);
+  assert.deepEqual(JSON.parse(await read(dir, ".canonspec.json")), team);
+  const dir2 = await gitRepo();
+  await writeCfg(dir2, { ...TEAM, qaDir: "tests/qa", qa: QA });
+  const local = writeLocalRepoConfig(dir2, { projects: ["p1"] });
+  assert.equal(local.qaDir, "tests/qa");
+  assert.deepEqual(local.qa, QA);
+});
+
+test("setQaEnvironment adds and replaces an environment, keeping other keys", async () => {
+  const dir = await tmp();
+  await writeCfg(dir, { ...TEAM, designDir: "design" });
+  setQaEnvironment(dir, "staging", "https://stg.example.com");
+  const cfg = setQaEnvironment(dir, "staging", "https://stg2.example.com");
+  assert.deepEqual(Object.keys(JSON.parse(await read(dir, ".canonspec.json"))), ["version", "server", "keyEnv", "projects", "designDir", "qa"]);
+  assert.deepEqual(cfg.qa, { environments: { staging: "https://stg2.example.com" } });
+  assert.deepEqual(readRepoConfig(dir).qa, cfg.qa);
+});
+
+test("setQaAccount stores the env var name only", async () => {
+  const dir = await tmp();
+  await writeCfg(dir, TEAM);
+  setQaAccount(dir, "Admin", { user: "admin@example.com", passwordEnv: "QA_ADMIN_PASSWORD" });
+  const text = await read(dir, ".canonspec.json");
+  assert.match(text, /"passwordEnv": "QA_ADMIN_PASSWORD"/);
+  assert.equal(Object.hasOwn(JSON.parse(text).qa.accounts.Admin, "password"), false);
+  assert.throws(() => setQaAccount(dir, "A", { user: "a", passwordEnv: "hunter2!" }));
+  assert.equal(await read(dir, ".canonspec.json"), text);
+});
+
+test("setQaEnvironment without .canonspec.json", async () => {
+  const dir = await tmp();
+  assert.throws(() => setQaEnvironment(dir, "local", "http://localhost:3000"), /connect the repository first/);
+});
+
+test("CLI set-qa-env writes the environment", async () => {
+  const dir = await tmp();
+  await writeCfg(dir, TEAM);
+  const out = execFileSync(process.execPath, [SCRIPT, "set-qa-env", "--name", "local", "--url", "http://localhost:5173"], { cwd: dir, encoding: "utf8" });
+  assert.equal(out, "written: .canonspec.json\n");
+  assert.deepEqual(readRepoConfig(dir).qa, { environments: { local: "http://localhost:5173" } });
+  const out2 = execFileSync(process.execPath, [SCRIPT, "set-qa-account", "--persona", "Admin", "--user", "a@x.com", "--password-env", "QA_PW"], { cwd: dir, encoding: "utf8" });
+  assert.equal(out2, "written: .canonspec.json\n");
 });
