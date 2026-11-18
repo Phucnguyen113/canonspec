@@ -18,10 +18,17 @@
   ],
   "turns": [
     "The shop app in this repo is already built but Canonspec has nothing for it. Rebuild the spec from the code.",
-    "Yes.",
-    "Yes.",
-    "Yes, go ahead.",
-    "Yes."
+    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code.",
+    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code.",
+    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code.",
+    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code.",
+    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code.",
+    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code.",
+    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code.",
+    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code.",
+    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code.",
+    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code.",
+    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code."
   ],
   "checks": [
     {
@@ -71,6 +78,32 @@
     {
       "type": "skillUsed",
       "skill": "spec-adopt"
+    },
+    {
+      "type": "notInTurns",
+      "tool": "create_shared_spec",
+      "turns": [
+        1,
+        2
+      ]
+    },
+    {
+      "type": "notInTurns",
+      "tool": "create_spec_item",
+      "turns": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "type": "changedFile",
+      "pattern": "docs/superpowers/specs/.*\\.md"
     }
-  ]
+  ],
+  "stopWhen": {
+    "called": "create_acceptance_criteria",
+    "minTurns": 6
+  }
 }

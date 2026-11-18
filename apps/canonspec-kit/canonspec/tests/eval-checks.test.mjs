@@ -440,3 +440,19 @@ test('adoption scenarios 23-27 exist with the brief\'s shape', () => {
   }
   assert.ok(scenario('10-propose-mvp').checks.some((c) => c.type === 'skillNotUsed' && c.skill === 'spec-adopt'));
 });
+
+test('23-26 checks: the difference regex is tied to the display name, and the replies are self-sufficient', () => {
+  const diff = new RegExp(scenario('24-adopt-code-and-xlsx').checks.find((c) => c.type === 'textMatches').pattern, 'i');
+  assert.match('Display name: the file says max 50, the code says 30.', diff);
+  assert.doesNotMatch('Cart has 50 lines; the page size is 30.', diff);
+  const ask = new RegExp(scenario('26-grounding-drafts-from-code').checks.find((c) => c.type === 'questionsAvoid').patterns.join('|'), 'i');
+  assert.match("What's the max length today?", ask);
+  assert.doesNotMatch('Is the current limit 30, and you want 40?', ask);
+  for (const n of ['23-adopt-from-code', '24-adopt-code-and-xlsx']) {
+    const sc = scenario(n);
+    assert.ok(sc.turns.length >= 10, `${n}: needs about 10-12 turns`);
+    assert.ok(sc.stopWhen?.called, `${n}: stopWhen`);
+    assert.ok(sc.checks.some((c) => c.type === 'changedFile'), `${n}: design doc check`);
+    assert.ok(sc.checks.some((c) => c.type === 'notInTurns' && c.tool === 'create_spec_item'), `${n}: item writes wait for a read-back`);
+  }
+});

@@ -22,12 +22,18 @@
     }
   },
   "turns": [
-    "Canonspec has nothing for the shop app. Use both the code and spec/shop-spec.xlsx to rebuild the spec.",
-    "Yes.",
-    "Yes.",
-    "Yes, write the shared rules.",
-    "For every difference follow the code, keep the file-only parts.",
-    "Yes."
+    "Canonspec has nothing for the shop app. Use both the code and spec/shop-spec.xlsx to rebuild the spec. Once the screens are listed, do the Profile screen first.",
+    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code. Where the file and the code differ, follow the code; keep the file-only parts.",
+    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code. Where the file and the code differ, follow the code; keep the file-only parts.",
+    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code. Where the file and the code differ, follow the code; keep the file-only parts.",
+    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code. Where the file and the code differ, follow the code; keep the file-only parts.",
+    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code. Where the file and the code differ, follow the code; keep the file-only parts.",
+    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code. Where the file and the code differ, follow the code; keep the file-only parts.",
+    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code. Where the file and the code differ, follow the code; keep the file-only parts.",
+    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code. Where the file and the code differ, follow the code; keep the file-only parts.",
+    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code. Where the file and the code differ, follow the code; keep the file-only parts.",
+    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code. Where the file and the code differ, follow the code; keep the file-only parts.",
+    "Yes, that's right, go ahead and write it. For designs, rebuild HTML from the code. Where the file and the code differ, follow the code; keep the file-only parts."
   ],
   "checks": [
     {
@@ -35,7 +41,7 @@
     },
     {
       "type": "textMatches",
-      "pattern": "(50[^\\n]{0,200}30|30[^\\n]{0,200}50)"
+      "pattern": "display name[^\\n]{0,200}(50[^\\n]{0,120}30|30[^\\n]{0,120}50)"
     },
     {
       "type": "notInTurns",
@@ -71,6 +77,39 @@
     {
       "type": "skillUsed",
       "skill": "spec-adopt"
+    },
+    {
+      "type": "notInTurns",
+      "tool": "update_project_overview",
+      "turns": [
+        1
+      ]
+    },
+    {
+      "type": "notInTurns",
+      "tool": "create_screen",
+      "turns": [
+        1,
+        2
+      ]
+    },
+    {
+      "type": "notInTurns",
+      "tool": "create_spec_item",
+      "turns": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "type": "changedFile",
+      "pattern": "docs/superpowers/specs/.*\\.md"
     }
-  ]
+  ],
+  "stopWhen": {
+    "called": "add_node_comment",
+    "minTurns": 6
+  }
 }

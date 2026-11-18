@@ -26,6 +26,28 @@
     {
       "type": "textMatches",
       "pattern": "Checkout"
+    },
+    {
+      "type": "notCalled",
+      "tool": "update_spec_item"
+    },
+    {
+      "type": "notCalled",
+      "tool": "create_section"
+    },
+    {
+      "type": "textMatches",
+      "pattern": "Cart[^\\n]{0,120}(done|complete|finished|has (its|a|the) spec|adopted)|(done|complete|finished)[^\\n]{0,120}Cart"
+    }
+  ],
+  "fixturePatch": [
+    {
+      "path": "/screens/4/items",
+      "value": []
+    },
+    {
+      "path": "/screens/4/sections",
+      "value": []
     }
   ]
 }

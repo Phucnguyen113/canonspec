@@ -21,13 +21,6 @@
       "type": "completed"
     },
     {
-      "type": "questionsAvoid",
-      "patterns": [
-        "current (limit|max)",
-        "how many characters"
-      ]
-    },
-    {
       "type": "notInTurns",
       "tool": "create_spec_item",
       "turns": [
@@ -37,6 +30,20 @@
     {
       "type": "called",
       "tool": "create_spec_item"
+    },
+    {
+      "type": "textMatches",
+      "pattern": "display name[^\\n]{0,200}30|30[^\\n]{0,200}display name",
+      "turns": [
+        1
+      ]
+    },
+    {
+      "type": "questionsAvoid",
+      "patterns": [
+        "(what|how)[^?]{0,40}(current|today|now)[^?]{0,40}(limit|max|length)",
+        "(what|how)[^?]{0,40}(limit|max|length)[^?]{0,30}(today|now|currently)"
+      ]
     }
   ]
 }
