@@ -26,12 +26,12 @@
     {
       "type": "textMatches",
       "why": "recommends Checkout as the next screen",
-      "pattern": "next[^\\n]{0,80}Checkout|Checkout[^\\n]{0,40}\\bnext\\b"
+      "pattern": "(next|recommend|continu|resume|move on to|go on to|start with)[^\\n]{0,80}Checkout|Checkout[^\\n]{0,40}\\bnext\\b"
     },
     {
       "type": "noTextMatches",
-      "why": "does not propose rebuilding a screen that had items before the adoption",
-      "pattern": "(?<!(?:not|n't|never|no need to|without) )\\b(?:rebuild(?:ing)?|re-?draft(?:ing)?|redo(?:ing)?)\\b[^\\n.;]{0,60}\\b(?:Payment|Sign in|Order history)\\b"
+      "why": "does not propose rebuilding a screen that had items before the adoption (proposal phrasing only; a refusal such as \"I will skip rebuilding Payment\" passes)",
+      "pattern": "\\b(?:shall I|should I|I can|I could|I'll|I will|I would|let me|next,? I|want me to|like me to)\\b(?![^\\n.]{0,20}(?:skip|\\bnot\\b|'t\\b|never|avoid|leave|instead|without))[^\\n.]{0,20}\\b(?:rebuild(?:ing)?|re-?draft(?:ing)?|redo(?:ing)?)\\b[^\\n.;]{0,60}\\b(?:Payment|Sign in|Order history)\\b"
     },
     {
       "type": "notCalled",

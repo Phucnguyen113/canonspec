@@ -393,8 +393,9 @@ export function stopNow(stopWhen, { log, turns }) {
   if (!stopWhen) return false;
   if (turns.length < (stopWhen.minTurns ?? 0)) return false;
   if (stopWhen.called && toolCalls(log).some((c) => c.tool === stopWhen.called)) return true;
-  // allCalled: every listed tool has been called at least once, or `min` times for a { tool, min } entry.
-  const count = (tool) => toolCalls(log).filter((c) => c.tool === tool).length;
+  // allCalled: every listed tool has at least one accepted call, or `min` for a { tool, min } entry.
+  // Accepted only, as for the `called` check: a rejected call plus its retry is one call.
+  const count = (tool) => callsWithResults(log).filter((c) => c.tool === tool && c.isError === false).length;
   if (stopWhen.allCalled && stopWhen.allCalled.every((t) => (typeof t === 'string' ? count(t) >= 1 : count(t.tool) >= (t.min ?? 1)))) return true;
   if (stopWhen.text) {
     const text = blocks(turns).filter((b) => b.type === 'text').map((b) => b.text).join('\n');

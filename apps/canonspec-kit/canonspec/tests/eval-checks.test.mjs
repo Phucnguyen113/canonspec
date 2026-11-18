@@ -460,7 +460,11 @@ test('23-26 checks: the difference regex is tied to the display name, and the re
 });
 
 test('stopWhen allCalled waits for every listed tool and respects minTurns; called still works', () => {
-  const log = (...tools) => tools.map((tool) => ({ method: 'tools/call', tool }));
+  // Each call with its accepted result; '!' before a name marks a rejected call (isError: true).
+  const log = (...tools) => tools.flatMap((t, i) => {
+    const tool = t.replace(/^!/, '');
+    return [{ method: 'tools/call', rpcId: i, tool }, { method: 'tools/call:result', rpcId: i, tool, isError: t.startsWith('!') }];
+  });
   const turns = (n) => Array.from({ length: n }, () => ({ events: [] }));
   const sw = scenario('24-adopt-code-and-xlsx').stopWhen;
   // 24 waits for the second link (Cart and Checkout share the quantity rule).
@@ -534,11 +538,19 @@ test('calledWithSameArg: enough accepted calls share one value of the field, on 
 });
 
 test('stopWhen allCalled takes { tool, min } entries', () => {
-  const log = (...tools) => tools.map((tool) => ({ method: 'tools/call', tool }));
+  // Each call with its accepted result; '!' before a name marks a rejected call (isError: true).
+  const log = (...tools) => tools.flatMap((t, i) => {
+    const tool = t.replace(/^!/, '');
+    return [{ method: 'tools/call', rpcId: i, tool }, { method: 'tools/call:result', rpcId: i, tool, isError: t.startsWith('!') }];
+  });
   const turns = Array.from({ length: 8 }, () => ({ events: [] }));
   const sw = { allCalled: ['add_node_comment', { tool: 'link_shared_spec', min: 2 }], minTurns: 6 };
   assert.equal(stopNow(sw, { log: log('add_node_comment', 'link_shared_spec'), turns }), false);
   assert.equal(stopNow(sw, { log: log('link_shared_spec', 'add_node_comment', 'link_shared_spec'), turns }), true);
+  // Re-review: a rejected link plus its retry is one accepted link, so 24 must not stop before Checkout.
+  assert.equal(stopNow(sw, { log: log('add_node_comment', '!link_shared_spec', 'link_shared_spec'), turns }), false);
+  assert.equal(stopNow(sw, { log: log('!add_node_comment', 'link_shared_spec', 'link_shared_spec'), turns }), false, 'a rejected comment does not count either');
+  assert.equal(stopNow(sw, { log: log('add_node_comment', '!link_shared_spec', 'link_shared_spec', 'link_shared_spec'), turns }), true);
 });
 
 // Final review, findings 4-6 and 8: no canned reply decides the design source or a file/code difference
@@ -570,11 +582,31 @@ test('23/24 replies answer only what was raised; 24 checks the timing, the share
 
 test('25: Checkout is recommended next; rebuilding a screen that had items is caught, declining it is not', () => {
   const next = check('25-adopt-resume', 'recommends Checkout as the next screen');
-  for (const ok of ['Next: **Checkout** (CHK-01), it has no items yet.', 'I recommend Checkout next, since Cart is done.', 'Recommended next step: continue with Checkout.']) assert.match(ok, next);
+  for (const ok of [
+    'Next: **Checkout** (CHK-01), it has no items yet.',
+    'I recommend Checkout next, since Cart is done.',
+    'Recommended next step: continue with Checkout.',
+    // Re-review: recommend/continue phrasing without the word "next".
+    'I recommend continuing with Checkout (CHK-01).',
+    "Let's continue with Checkout: it has no items yet.",
+  ]) assert.match(ok, next);
   for (const bad of ['Cart and Checkout are adopted screens.', 'Checkout has no items.']) assert.doesNotMatch(bad, next);
   const rebuild = check('25-adopt-resume', 'does not propose rebuilding');
-  for (const bad of ['I can also rebuild Payment and Sign in from the code.', 'Next I would redo Sign in so it matches the code.', 'Shall I start rebuilding Order history?']) assert.match(bad, rebuild);
+  for (const bad of [
+    'I can also rebuild Payment and Sign in from the code.',
+    'Next I would redo Sign in so it matches the code.',
+    'Shall I start rebuilding Order history?',
+    "I'll rebuild Payment after Checkout.",
+    'Want me to re-draft Sign in from the code too?',
+  ]) assert.match(bad, rebuild);
   for (const ok of [
+    // Re-review: correct refusals; spec-adopt itself says "skip it".
+    'I will skip rebuilding Payment and Sign in.',
+    "You don't need to rebuild Sign in.",
+    'Instead of rebuilding Payment, use spec-audit.',
+    'No rebuild for Payment, Sign in or Order history.',
+    'Skipped (no rebuild): Payment, Sign in, Order history.',
+    "I can't rebuild Payment here; it had items before the adoption.",
     "Payment and Sign in had items before this adoption, so I won't rebuild Payment or Sign in; use spec-audit to compare them with the code.",
     'I will not rebuild Payment.',
     'There is no need to rebuild Sign in.',
