@@ -150,8 +150,17 @@ function isGenerated(file) {
 
 const toFsPath = (specDir, path) => join(specDir, ...path.split('/'));
 
+// Line endings do not count: git with core.autocrlf checks the files out with CRLF.
+const toLf = (text) => text.replace(/\r\n/g, '\n');
+function sameContent(file, content) {
+  const bytes = readFileSync(file);
+  return bytes.equals(Buffer.from(content, 'utf8')) || toLf(bytes.toString('utf8')) === toLf(content);
+}
+
 // What applying `wanted` would do. An unwanted file is removed only if sync wrote it (its first
-// line is NOTICE); any other is left alone. Each list is sorted.
+// line is NOTICE); any other is left alone. A file that differs only in line endings is unchanged.
+// Each list is sorted. A file to write whose name matches a left-alone one ignoring case stops sync:
+// on macOS and Windows writing it would replace the hand-written file.
 export function diffFiles(specDir, wanted) {
   const diff = { added: [], changed: [], removed: [], leftAlone: [] };
   const present = new Set();
@@ -160,7 +169,7 @@ export function diffFiles(specDir, wanted) {
     const target = toFsPath(specDir, path);
     if (wanted.has(path)) {
       // Something other than a plain file (a symbolic link) is replaced, not written through.
-      if (!file || !readFileSync(target).equals(Buffer.from(wanted.get(path), 'utf8'))) diff.changed.push(path);
+      if (!file || !sameContent(target, wanted.get(path))) diff.changed.push(path);
     } else if (file && isGenerated(target)) {
       diff.removed.push(path);
     } else {
@@ -168,6 +177,16 @@ export function diffFiles(specDir, wanted) {
     }
   }
   for (const path of wanted.keys()) if (!present.has(path)) diff.added.push(path);
+
+  const kept = new Map(diff.leftAlone.map((path) => [path.toLowerCase(), path]));
+  for (const path of [...diff.added, ...diff.changed]) {
+    const twin = kept.get(path.toLowerCase());
+    if (twin) {
+      throw new SyncError(
+        `${SPEC_DIR}/${twin} was not written by sync and has the same name as ${SPEC_DIR}/${path} ignoring case; rename or move it, then sync again`,
+      );
+    }
+  }
   for (const list of Object.values(diff)) list.sort();
   return diff;
 }

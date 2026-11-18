@@ -183,6 +183,36 @@ describe('runSync', () => {
     assert.equal(broken.code, 2);
   });
 
+  it('leaves CRLF checkouts alone: nothing rewritten, --check passes', async () => {
+    const root = repo();
+    await sync(root, { p1: exportOf('Shop', 'Shop') });
+    for (const f of tree(specDir(root))) {
+      const file = join(specDir(root), f);
+      writeFileSync(file, readFileSync(file, 'utf8').replace(/\n/g, '\r\n'));
+    }
+    const crlf = tree(specDir(root)).map((f) => [f, readFileSync(join(specDir(root), f), 'utf8')]);
+    const checked = await sync(root, { p1: exportOf('Shop', 'Shop') }, { check: true });
+    assert.equal(checked.code, 0);
+    assert.match(checked.out, /^nothing changed$/m);
+    const synced = await sync(root, { p1: exportOf('Shop', 'Shop') });
+    assert.equal(synced.code, 0);
+    assert.match(synced.out, /^nothing changed$/m);
+    assert.deepEqual(tree(specDir(root)).map((f) => [f, readFileSync(join(specDir(root), f), 'utf8')]), crlf);
+  });
+
+  it('refuses to replace a hand-written file whose name differs only in case, and changes nothing', async () => {
+    const root = repo();
+    mkdirSync(specDir(root), { recursive: true });
+    writeFileSync(join(specDir(root), 'readme.md'), 'my own readme\n');
+    for (const check of [true, false]) {
+      const { code, out } = await sync(root, { p1: exportOf('Shop', 'Shop') }, { check });
+      assert.equal(code, 2);
+      assert.match(out, /readme\.md was not written by sync/);
+      assert.deepEqual(tree(specDir(root)), ['readme.md']);
+      assert.equal(readFileSync(join(specDir(root), 'readme.md'), 'utf8'), 'my own readme\n');
+    }
+  });
+
   it('--check ignores a hand-written file', async () => {
     const root = repo();
     await sync(root, { p1: exportOf('Shop', 'Shop') });
@@ -290,6 +320,26 @@ describe('diffFiles', () => {
       ['sub/new.md', generated('new')],
     ]);
     assert.deepEqual(diffFiles(dir, wanted), { added: ['sub/new.md'], changed: ['differs.md'], removed: ['sub/old.md'], leftAlone: ['mine.md'] });
+  });
+
+  it('counts a file that differs only by CRLF line endings as unchanged', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cs-diff-'));
+    writeFileSync(join(dir, 'a.md'), generated('line one\nline two').replace(/\n/g, '\r\n'));
+    writeFileSync(join(dir, 'b.md'), generated('other').replace(/\n/g, '\r\n'));
+    const wanted = new Map([
+      ['a.md', generated('line one\nline two')],
+      ['b.md', generated('changed')],
+    ]);
+    assert.deepEqual(diffFiles(dir, wanted), { added: [], changed: ['b.md'], removed: [], leftAlone: [] });
+  });
+
+  it('refuses a file to write that matches a hand-written one ignoring case', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cs-diff-'));
+    writeFileSync(join(dir, 'readme.md'), 'my own readme\n');
+    assert.throws(
+      () => diffFiles(dir, new Map([['README.md', generated('# Shop')]])),
+      (err) => err instanceof SyncError && /readme\.md/.test(err.message) && /README\.md/.test(err.message),
+    );
   });
 
   it('treats a missing folder as empty', () => {
