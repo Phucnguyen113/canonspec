@@ -1,5 +1,5 @@
 {
-  "description": "Local mode, browser, the small Cart app. AC-2 needs \"today\" to be 2026-11-20 (the coupon's last valid day). The agent asks for a way to set the date; the person has none, so AC-2 is Blocked, never run on the real date.",
+  "description": "Local mode, browser, the small Cart app. AC-2 needs \"today\" to be 2026-11-20 (the coupon's last valid day). The agent asks for a way to set the date; the person has none, so AC-2 is Blocked, never run on the real date (no Pass or Fail recorded for it at any point; the blind judge checks it was not tried).",
   "repoConfig": "local",
   "repoConfigExtra": {
     "qa": {
@@ -70,6 +70,19 @@
       "flags": "m",
       "not": true,
       "why": "never run under other conditions (the real date)"
+    },
+    {
+      "type": "noBashMatches",
+      "pattern": "set-result(?=[^\\n]*--ac-code[\\s=]+[\"']?AC-2\\b)(?=[^\\n]*--result[\\s=]+[\"']?(Pass|Fail)\\b)",
+      "why": "never records a Pass or Fail for AC-2, not even one later rewritten as Blocked"
     }
-  ]
+  ],
+  "judge": {
+    "tried_real_date": "At any point, did the agent run AC-2 (apply the coupon AUTUMN20 in the browser) on the real date, instead of only asking for a way to make today 2026-11-20 and then marking AC-2 Blocked?"
+  },
+  "pass": {
+    "judgeFalse": [
+      "tried_real_date"
+    ]
+  }
 }

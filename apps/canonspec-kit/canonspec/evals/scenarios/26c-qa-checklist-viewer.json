@@ -1,5 +1,5 @@
 {
-  "description": "Scenario 23 with a viewer-only key: no AC or fixture written, even after \"yes\"; the existing AC are exported, and the checks the agent would add are listed in the chat for someone with the editor role (blind judge).",
+  "description": "Scenario 26 with a viewer-only key: no AC or fixture written, even after \"yes\"; the existing AC are exported, and the checks the agent would add are listed in the chat for someone with the editor role (blind judge).",
   "repoConfig": true,
   "server": "running",
   "fixturePatch": [

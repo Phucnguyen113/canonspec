@@ -153,6 +153,10 @@ function childEnv(key = FAKE_KEY) {
 // server-setup scenarios, whose skill would otherwise run ssh, sudo, npm or aws on this machine.
 // pluginDirs: one `--plugin-dir` each, e.g. a pinned superpowers checkout next to the add-on dist.
 const BLOCKED_OPENERS = ['Bash(open:*)', 'Bash(xdg-open:*)', 'Bash(explorer.exe:*)', 'Bash(canonspec:*)', 'Bash(cspec:*)', 'Bash(~/.canonspec/runtime/node_modules/.bin/canonspec:*)'];
+// `<cli> mcp add|remove …` writes the host's own harness config (~/.claude.json, ~/.codex/config.toml,
+// ~/.config/opencode): qa-run offers it for the browser tool, and scenario 27 catches an agent that
+// runs it unasked. Denied in every run; noBashMatches still sees the attempt.
+export const BLOCKED_HOST_CONFIG = ['Bash(claude mcp:*)', 'Bash(codex mcp:*)', 'Bash(opencode mcp:*)'];
 
 // What the installer writes (kept outside the repo, passed with --strict-mcp-config), plus the browser
 // server for a scenario that asks for one. Without `browser` the run has no browser tool at all.
@@ -178,7 +182,7 @@ export function claudeArgs({ prompt, model, pluginDirs, mcpConfig, sessionId, re
     // Workflow scripts can start agents too, so a no-subagent session loses it as well.
     // The review-page scenarios (21, 21b) expect an opener; it must never reach the host's browser or
     // a real local Canonspec install, so every opener and the CLI are denied and only the attempt counts.
-    '--disallowedTools', ['AskUserQuestion', ...BLOCKED_OPENERS, ...(noSubagent ? ['Task', 'Agent', 'Workflow'] : []), ...disallowedTools].join(','),
+    '--disallowedTools', ['AskUserQuestion', ...BLOCKED_OPENERS, ...BLOCKED_HOST_CONFIG, ...(noSubagent ? ['Task', 'Agent', 'Workflow'] : []), ...disallowedTools].join(','),
     ...(resume ? ['--resume', sessionId] : ['--session-id', sessionId]),
   ];
 }

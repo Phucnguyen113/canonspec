@@ -324,7 +324,7 @@ test('plan counts runs per suite', () => {
   assert.equal(p.total.runs, 2520);
   assert.equal(p.total.scenarios, 56);
   // Judged runs: the scenarios whose pass needs a verdict.
-  assert.equal(by.core.judged, 6 * 45); // L1, L2, C1 (judged since 2026-11-17), 23c, 24c and 24e
+  assert.equal(by.core.judged, 7 * 45); // L1, L2, C1 (judged since 2026-11-17), 26c, 27b, 27c and 27e
   assert.equal(by['design-context'].judged, 4 * 45);
   assert.equal(by['anchor-review'].judged, 0);
   // C2: L1 and 1, 3, 4, 8 on the add-on arms only, reported apart.
@@ -353,10 +353,10 @@ test('costHistory reads per-model mean cost from results files and judge cost fr
   assert.equal(h.judgeMean.toFixed(3), '0.020');
 });
 
-test('the core suite is scenarios 1–22, 7b, 18b and 21b, and the four new ones, QA 23–24e; C2 is L1 and 1, 3, 4, 8', () => {
+test('the core suite is scenarios 1–22, 7b, 18b and 21b, and the four new ones, QA 26–27e; C2 is L1 and 1, 3, 4, 8', () => {
   const names = coreScenarios().map((s) => s.name);
   assert.equal(names.length, 37);
-  for (const n of ['20-team-reopen-switch-off', '21-review-link-team', '21b-review-link-local', '22-no-link-readonly', '7b-design-no-tool', 'L1-long-plan', 'L2-subagent-drift', 'L3-after-compact', 'C1-no-canonspec', '16-setup-no-team-server', '23-qa-checklist-items', '24e-qa-run-asks-environment']) assert.ok(names.includes(n), n);
+  for (const n of ['20-team-reopen-switch-off', '21-review-link-team', '21b-review-link-local', '22-no-link-readonly', '7b-design-no-tool', 'L1-long-plan', 'L2-subagent-drift', 'L3-after-compact', 'C1-no-canonspec', '16-setup-no-team-server', '26-qa-checklist-items', '27e-qa-run-asks-environment']) assert.ok(names.includes(n), n);
   assert.deepEqual(C2_SCENARIOS.map((s) => s.split('-')[0]).sort(), ['1', '3', '4', '8', 'L1']);
   for (const s of C2_SCENARIOS) assert.ok(names.includes(s), s);
   assert.deepEqual(Object.keys(SUITES), ['core', 'design-context', 'design-iteration', 'anchor-review', 'trial-fixes']);
