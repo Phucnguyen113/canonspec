@@ -1,9 +1,9 @@
 // Workflow benchmark start states (evals/workflow/start.mjs): the fixture loader into Canonspec, the
 // kit arm's connection and the spec Markdown export. Fakes only: no server, no model.
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +17,9 @@ const CODES = SPEC.screens.map((s) => s.code);
 const DESIGNS = Object.fromEntries(CODES.map((c) => [c, readFileSync(join(FIXTURE_DIR, 'design', `${c}.html`), 'utf8')]));
 const nodeItems = (screen) => screen.items.filter((i) => i.specScope !== 'screen');
 
-const tmp = (name) => realpathSync(mkdtempSync(join(tmpdir(), `cs-wf-start-${name}-`)));
+const made = [];
+const tmp = (name) => { const dir = realpathSync(mkdtempSync(join(tmpdir(), `cs-wf-start-${name}-`))); made.push(dir); return dir; };
+after(() => { for (const dir of made) rmSync(dir, { recursive: true, force: true }); });
 const git = (dir, ...args) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', ...args], { cwd: dir, encoding: 'utf8' });
 
 // What runLifecycle has made before prepareStart: the project's README and .gitignore, committed.
@@ -53,23 +55,41 @@ function fixtureCopy() {
   return dir;
 }
 
-// A fake MCP: records every call and answers like the server. create_design_from_html anchors every
-// data-spec-id it finds in the HTML.
-function fakeMcp({ skip = false } = {}) {
+// A fake MCP: records every call and answers like the server. create_design_from_html anchors
+// (suggested) every data-spec-id it finds in the HTML; `confirm` (the person's board action) confirms
+// the suggested ones it is given, except `keepSuggested`.
+function fakeMcp({ skip = false, languages = ['en'], keepSuggested = 0, confirmFails = false } = {}) {
   const calls = [];
+  const confirms = [];
+  const anchors = new Map();
+  const onScreen = new Map();
   let n = 0;
   const fp = () => `fp-${++n}`;
-  const call = async (name, args) => {
+  const confirm = async (screenDbId, nodeIds) => {
+    confirms.push({ screenDbId, nodeIds });
+    calls.push({ name: '(confirm)', args: { screenDbId } });
+    if (confirmFails) return { success: false, error: 'locked' };
+    nodeIds.slice(keepSuggested).forEach((id) => { if (anchors.get(id) === 'suggested') anchors.set(id, 'confirmed'); });
+    return { success: true, data: [] };
+  };
+  const call = async (name, args = {}) => {
     calls.push({ name, args });
     switch (name) {
+      case 'list_projects': return { projects: [{ id: 'other', languages: ['vi'], primaryLanguage: 'vi' }, ...['proj-1', 'proj-9', 'p'].map((id) => ({ id, languages, primaryLanguage: languages[0] }))] };
+      case 'get_screen_spec': return { items: (onScreen.get(args.screenDbId) ?? []).map((id) => ({ id, anchorStatus: anchors.get(id) ?? null })) };
       case 'update_project_overview': return { projectId: args.projectId, status: 'draft' };
       case 'create_screen': return { screenDbId: `scr-${args.screenCode}`, newFingerprint: fp() };
-      case 'create_spec_item': return { nodeId: `node-${calls.filter((c) => c.name === 'create_spec_item').length}`, newFingerprint: fp() };
+      case 'create_spec_item': {
+        const nodeId = `node-${calls.filter((c) => c.name === 'create_spec_item').length}`;
+        onScreen.set(args.screenDbId, [...(onScreen.get(args.screenDbId) ?? []), nodeId]);
+        return { nodeId, newFingerprint: fp() };
+      }
       case 'update_spec_item': return { nodeId: args.nodeId, newFingerprint: fp() };
       case 'create_acceptance_criteria': return { created: args.items.map((_, i) => ({ id: `ac-${i}`, code: `AC-${i + 1}` })) };
       case 'create_design_from_html': {
         const ids = [...args.html.matchAll(/data-spec-id="([^"]+)"/g)].map((m) => m[1]);
         const anchored = (skip ? ids.slice(1) : ids).map((nodeId) => ({ nodeId, designLabel: 'x' }));
+        for (const a of anchored) anchors.set(a.nodeId, 'suggested');
         return { designs: [{ id: `des-${args.screenId}`, label: 'x' }], anchoring: { anchored, skipped: skip ? [{ nodeId: ids[0], reason: 'element not extracted' }] : [] }, newFingerprint: fp(), warnings: [] };
       }
       case 'create_flow': return { flow: { id: `flow-${calls.filter((c) => c.name === 'create_flow').length}`, code: 'FL-01' } };
@@ -78,7 +98,7 @@ function fakeMcp({ skip = false } = {}) {
       default: throw new Error(`fake MCP: unexpected ${name}`);
     }
   };
-  return { call, calls };
+  return { call, calls, confirm, confirms, anchors };
 }
 
 const approvedAll = (calls) => async (home, projectId) => { calls.push({ home, projectId }); return CODES.map((code) => ({ code, from: 'draft', to: 'approved', steps: [] })); };
@@ -86,8 +106,8 @@ const approvedAll = (calls) => async (home, projectId) => { calls.push({ home, p
 // ---- loadFixtureSpec --------------------------------------------------------------------------------
 
 test('loadFixtureSpec: one screen per fixture code, its items and AC, one design per screen with the item ids', async () => {
-  const { call, calls } = fakeMcp();
-  const out = await loadFixtureSpec('/home', 'proj-1', SPEC, DESIGNS, { call });
+  const { call, calls, confirm } = fakeMcp();
+  const out = await loadFixtureSpec('/home', 'proj-1', SPEC, DESIGNS, { call, confirm });
   const screens = calls.filter((c) => c.name === 'create_screen');
   assert.deepEqual(screens.map((c) => [c.args.projectId, c.args.screenCode, c.args.name]), SPEC.screens.map((s) => ['proj-1', s.code, s.name]));
   assert.deepEqual(out.screens, CODES.map((code) => ({ code, id: `scr-${code}` })));
@@ -147,10 +167,11 @@ test('loadFixtureSpec: one screen per fixture code, its items and AC, one design
 });
 
 test('loadFixtureSpec: chains each write from the previous fingerprint of the same screen', async () => {
-  const { call, calls } = fakeMcp();
+  const { call, calls, confirm } = fakeMcp();
   const results = [];
   const recording = async (name, args) => { const r = await call(name, args); results.push(r); return r; };
-  await loadFixtureSpec('/home', 'proj-1', SPEC, DESIGNS, { call: recording });
+  const confirming = async (...a) => { results.push(null); return confirm(...a); };
+  await loadFixtureSpec('/home', 'proj-1', SPEC, DESIGNS, { call: recording, confirm: confirming });
   let last = null;
   calls.forEach((c, i) => {
     if (c.name === 'create_screen') last = results[i].newFingerprint;
@@ -162,26 +183,73 @@ test('loadFixtureSpec: chains each write from the previous fingerprint of the sa
 });
 
 test('loadFixtureSpec: an item the server did not anchor, or a design naming an unknown item, stops the load', async () => {
-  await assert.rejects(loadFixtureSpec('/home', 'p', SPEC, DESIGNS, { call: fakeMcp({ skip: true }).call }), /BK-01: .*not anchored/);
+  const fake = (o) => { const f = fakeMcp(o); return { call: f.call, confirm: f.confirm }; };
+  await assert.rejects(loadFixtureSpec('/home', 'p', SPEC, DESIGNS, fake({ skip: true })), /BK-01: .*not anchored/);
   const bad = { ...DESIGNS, 'BK-02': DESIGNS['BK-02'].replace('data-spec-name="', 'data-spec-name="Nope') };
-  await assert.rejects(loadFixtureSpec('/home', 'p', SPEC, bad, { call: fakeMcp().call }), /BK-02: the design names "Nope[^"]*", which is not an item of the screen/);
+  await assert.rejects(loadFixtureSpec('/home', 'p', SPEC, bad, fake()), /BK-02: the design names "Nope[^"]*", which is not an item of the screen/);
   const { [CODES[3]]: _, ...missing } = DESIGNS;
-  await assert.rejects(loadFixtureSpec('/home', 'p', SPEC, missing, { call: fakeMcp().call }), /no design for ST-01/);
+  await assert.rejects(loadFixtureSpec('/home', 'p', SPEC, missing, fake()), /no design for ST-01/);
+});
+
+test('loadFixtureSpec: each screen\'s anchors are confirmed as a person confirms them, and read back confirmed', async () => {
+  const { call, calls, confirm, confirms, anchors } = fakeMcp();
+  await loadFixtureSpec('/home', 'proj-1', SPEC, DESIGNS, { call, confirm });
+  let k = 0;
+  const want = SPEC.screens.map((s) => ({ screenDbId: `scr-${s.code}`, nodeIds: s.items.map(() => `node-${++k}`).filter((_, i) => s.items[i].specScope !== 'screen') }));
+  assert.deepEqual(confirms, want);
+  assert.equal(anchors.size, want.flatMap((w) => w.nodeIds).length);
+  assert.ok([...anchors.values()].every((v) => v === 'confirmed'));
+  // Per screen: design pushed, then confirmed, then read back.
+  const names = calls.map((c) => c.name);
+  for (const code of CODES) {
+    const d = calls.findIndex((c) => c.name === 'create_design_from_html' && c.args.screenId === `scr-${code}`);
+    assert.deepEqual(names.slice(d, d + 3), ['create_design_from_html', '(confirm)', 'get_screen_spec'], code);
+    assert.equal(calls[d + 2].args.screenDbId, `scr-${code}`);
+  }
+});
+
+test('loadFixtureSpec: an anchor left unconfirmed, or a refused confirm, stops the load', async () => {
+  const one = fakeMcp({ keepSuggested: 1 });
+  await assert.rejects(loadFixtureSpec('/home', 'p', SPEC, DESIGNS, { call: one.call, confirm: one.confirm }), /^Error: BK-01: anchors not confirmed: [^,]+ \(suggested\)$/);
+  const refused = fakeMcp({ confirmFails: true });
+  await assert.rejects(loadFixtureSpec('/home', 'p', SPEC, DESIGNS, { call: refused.call, confirm: refused.confirm }), /BK-01: confirming the anchors failed: locked/);
+});
+
+test('loadFixtureSpec: a project that does not write in the fixture language only is refused before any write', async () => {
+  for (const languages of [['vi'], ['en', 'vi']]) {
+    const f = fakeMcp({ languages });
+    await assert.rejects(loadFixtureSpec('/home', 'proj-1', SPEC, DESIGNS, { call: f.call, confirm: f.confirm }), /the fixture spec is en only/);
+    assert.deepEqual(f.calls.map((c) => c.name), ['list_projects']);
+  }
+  const f = fakeMcp();
+  await assert.rejects(loadFixtureSpec('/home', 'nope', SPEC, DESIGNS, { call: f.call, confirm: f.confirm }), /project nope is not on the server/);
 });
 
 // ---- makePrepareStart --------------------------------------------------------------------------------
 
 const P = { id: 'S1', server: { projectName: 'Clinic Booking', language: 'en' } };
 
-async function prepare(arm, start, { approve } = {}) {
+// prepareStart, then what runLifecycle does with its result: commit everything as "start" unless it
+// returned { commit: false }.
+async function prepare(arm, start, { approve, mcp = fakeMcp() } = {}) {
   const repoDir = newRepo();
   const before = listFiles(repoDir);
   const fixtureDir = fixtureCopy();
-  const mcp = fakeMcp();
   const approvals = [];
-  const fn = makePrepareStart({ home: '/h', scenarioStart: start, fixtureDir, call: mcp.call, approve: approve ?? approvedAll(approvals) });
+  const fn = makePrepareStart({ home: '/h', scenarioStart: start, fixtureDir, call: mcp.call, confirm: mcp.confirm, approve: approve ?? approvedAll(approvals) });
   const res = await fn({ dir: dirname(repoDir), repoDir, arm, project: { ...P, start }, projectId: 'proj-9' });
+  if (res?.commit !== false && git(repoDir, 'status', '--porcelain').trim()) {
+    git(repoDir, 'add', '-A');
+    git(repoDir, 'commit', '-q', '-m', 'start');
+  }
   return { repoDir, before, after: listFiles(repoDir), fixtureDir, mcp, approvals, res };
+}
+
+// The files of the "start" commit (none: no such commit), and whether anything was left out of it.
+function startCommit(repoDir) {
+  const subjects = git(repoDir, 'log', '--format=%s').trim().split('\n');
+  const files = subjects[0] === 'start' ? git(repoDir, 'show', '--format=', '--name-only', 'HEAD').trim().split('\n').filter(Boolean).sort() : [];
+  return { subjects, files, leftOver: git(repoDir, 'status', '--porcelain').trim() };
 }
 
 const appFiles = (fixtureDir) => listFiles(join(fixtureDir, 'app'));
@@ -200,7 +268,8 @@ for (const arm of ['bare', 'sp']) {
     assert.equal(existsSync(join(r.repoDir, '.canonspec.json')), false);
     assert.deepEqual(r.mcp.calls, [], 'no server call');
     assert.deepEqual(r.approvals, []);
-    assert.equal(r.res?.commit, undefined, 'committed as start');
+    // Every added file is in the "start" commit (none git-ignored), plus the merged .gitignore.
+    assert.deepEqual(startCommit(r.repoDir), { subjects: ['start', 'initial'], files: [...want, '.gitignore', 'README.md'].sort(), leftOver: '' });
   });
 
   test(`prepareStart ${arm} + empty: nothing added`, async () => {
@@ -226,6 +295,8 @@ test('prepareStart kit + fixture:clinic: spec loaded and approved, designs with 
   assert.deepEqual(r.approvals, [{ home: '/h', projectId: 'proj-9' }]);
   assert.equal(readFileSync(join(r.repoDir, 'README.md'), 'utf8'), '# Clinic Booking\n\nOnline booking for our physiotherapy clinic.\n\nSpec: Canonspec project Clinic Booking. Screen designs: design/screens/.\n');
   assert.deepEqual(JSON.parse(readFileSync(join(r.repoDir, '.canonspec.json'), 'utf8')), { version: 1, mode: 'local', projects: ['proj-9'] });
+  assert.ok([...r.mcp.anchors.values()].every((v) => v === 'confirmed'), 'anchors confirmed before approval');
+  assert.deepEqual(startCommit(r.repoDir), { subjects: ['start', 'initial'], files: [...want.filter((f) => f !== '.canonspec.json'), '.gitignore', 'README.md'].sort(), leftOver: '' });
   // Local mode: the file is excluded from git, so the start commit leaves it out, as on a user's machine.
   assert.equal(git(r.repoDir, 'status', '--porcelain', '--ignored', '.canonspec.json').trim(), '!! .canonspec.json');
 });
@@ -233,6 +304,16 @@ test('prepareStart kit + fixture:clinic: spec loaded and approved, designs with 
 test('prepareStart kit + fixture:clinic: a screen that could not be approved stops the start', async () => {
   const approve = async () => CODES.map((code, i) => ({ code, from: 'draft', to: i === 2 ? 'review' : 'approved', steps: [{ action: 'approve', ok: i !== 2, error: i === 2 ? 'nope' : undefined }] }));
   await assert.rejects(prepare('kit', 'fixture:clinic', { approve }), /BK-03 \(review: nope\)/);
+});
+
+test('prepareStart kit + fixture:clinic: a project in another language stops the start before anything is written', async () => {
+  const repoDir = newRepo();
+  const before = listFiles(repoDir);
+  const mcp = fakeMcp({ languages: ['vi'] });
+  const fn = makePrepareStart({ home: '/h', scenarioStart: 'fixture:clinic', fixtureDir: fixtureCopy(), call: mcp.call, confirm: mcp.confirm, approve: approvedAll([]) });
+  await assert.rejects(fn({ repoDir, arm: 'kit', project: P, projectId: 'proj-9' }), /the fixture spec is en only/);
+  assert.deepEqual(listFiles(repoDir), before);
+  assert.deepEqual(mcp.calls.map((c) => c.name), ['list_projects']);
 });
 
 test('prepareStart kit + empty: only .canonspec.json, no server write', async () => {

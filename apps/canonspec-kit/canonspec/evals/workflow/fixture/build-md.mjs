@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // One-off generator of fixture/clinic/spec-md/: the Clinic Booking spec as the Markdown the bare and sp
 // arms get in docs/spec/. It loads spec.json and the designs into a scratch project exactly as the kit
-// arm's start does (loadFixtureSpec, then every screen approved), and exports it with the renderer
+// arm's start does (loadFixtureSpec with its anchors confirmed, then every screen approved), and exports it with the renderer
 // `canonspec sync` uses, so both forms of the fixture say the same thing. Run it again after changing
 // spec.json or the designs, then commit spec-md/.
 //

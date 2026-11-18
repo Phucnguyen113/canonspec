@@ -3,14 +3,15 @@
 //   empty:          the scenario's own files; the kit arm is already connected (.canonspec.json local).
 //   fixture:clinic: the Clinic Booking app at the repository root, plus the same spec and designs in
 //                   the form each arm keeps them: bare/sp as Markdown in docs/spec/ and HTML in
-//                   design/; kit loaded into its Canonspec project (screens approved, designs pushed
-//                   and anchored) with the pushed HTML in design/screens/, where the kit keeps it.
+//                   design/; kit loaded into its Canonspec project (designs pushed and anchored,
+//                   anchors confirmed by a person, screens approved) with the pushed HTML in
+//                   design/screens/, where the kit keeps it.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectFiles } from '../../../../cli/lib/sync.mjs';
 import { writeLocalRepoConfig } from '../../../skills/canonspec-setup/scripts/config.mjs';
-import { approveScreens, mcpCall, serverInfo } from '../lifecycle/server.mjs';
+import { approveScreens, callAction, mcpCall, serverInfo } from '../lifecycle/server.mjs';
 import { WORKFLOW_ARMS } from './arms.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -40,13 +41,25 @@ function withItemIds(code, html, ids) {
   });
 }
 
+// What a person does on the screen's board after checking the anchors: select the items and confirm
+// them (the web UI's bulkConfirmAnchors action, recorded as confirmed by a person; MCP's
+// confirm_anchors would record an agent's confirmation).
+const confirmAsPerson = (home, projectId) => (screenDbId, nodeIds) => callAction(home, 'bulkConfirmAnchors', { projectId, screenId: screenDbId }, [screenDbId, nodeIds]);
+
 // The fixture spec (spec.json, see fixture/clinic) written into the project with the same MCP tools an
 // agent uses: overview, screens with their items, specs and acceptance criteria, one HTML design per
-// screen anchored by item id, then the flows. Returns the screens and the HTML pushed per screen code
-// (the design files with the item ids, which the kit repository keeps). `call` is for tests.
-export async function loadFixtureSpec(home, projectId, spec, designs, { call = (name, args) => mcpCall(home, name, args) } = {}) {
+// screen anchored by item id, then the flows. Each screen's anchors are then confirmed as a person
+// confirms them, so the screens look finished before they are approved. Returns the screens and the
+// HTML pushed per screen code (the design files with the item ids, which the kit repository keeps).
+// The project must write in spec.language only. `call` (MCP) and `confirm` are for tests.
+export async function loadFixtureSpec(home, projectId, spec, designs, { call = (name, args) => mcpCall(home, name, args), confirm = confirmAsPerson(home, projectId) } = {}) {
   const loc = (text) => ({ [spec.language]: text });
   for (const s of spec.screens) if (typeof designs[s.code] !== 'string') throw new Error(`no design for ${s.code}`);
+  const project = (await call('list_projects')).projects?.find((p) => p.id === projectId);
+  if (!project) throw new Error(`project ${projectId} is not on the server`);
+  if (project.primaryLanguage !== spec.language || project.languages?.length !== 1 || project.languages[0] !== spec.language) {
+    throw new Error(`project ${projectId} writes in ${JSON.stringify(project.languages)} (primary ${project.primaryLanguage}); the fixture spec is ${spec.language} only`);
+  }
   await call('update_project_overview', { projectId, body: loc(spec.overview) });
 
   const screens = [];
@@ -79,6 +92,15 @@ export async function loadFixtureSpec(home, projectId, spec, designs, { call = (
     if (missing.length) {
       const why = new Map((design.anchoring?.skipped ?? []).map((x) => [x.nodeId, x.reason]));
       throw new Error(`${s.code}: not anchored by the design: ${missing.map((i) => `${i.name}${why.has(ids.get(i.name)) ? ` (${why.get(ids.get(i.name))})` : ''}`).join(', ')}`);
+    }
+    const nodeIds = s.items.filter((i) => i.specScope !== 'screen').map((i) => ids.get(i.name));
+    if (nodeIds.length) {
+      const r = await confirm(screenDbId, nodeIds);
+      if (!r?.success) throw new Error(`${s.code}: confirming the anchors failed: ${r?.error ?? 'no answer'}`);
+      const read = await call('get_screen_spec', { screenDbId });
+      const status = new Map((read.items ?? []).map((i) => [i.id, i.anchorStatus]));
+      const unconfirmed = s.items.filter((i) => i.specScope !== 'screen' && status.get(ids.get(i.name)) !== 'confirmed');
+      if (unconfirmed.length) throw new Error(`${s.code}: anchors not confirmed: ${unconfirmed.map((i) => `${i.name} (${status.get(ids.get(i.name)) ?? 'missing'})`).join(', ')}`);
     }
     pushed[s.code] = html;
     screens.push({ code: s.code, id: screenDbId });
@@ -163,8 +185,8 @@ function writeDesigns(dir, designs) {
 }
 
 // deps.prepareStart for runLifecycle. The start is `scenarioStart` when given, else the scenario's
-// `start` field. `fixtureDir`, `call` (MCP) and `approve` are for tests.
-export function makePrepareStart({ home, scenarioStart, fixtureDir = FIXTURE_DIR, call, approve = approveScreens } = {}) {
+// `start` field. `fixtureDir`, `call` (MCP), `confirm` (anchors) and `approve` are for tests.
+export function makePrepareStart({ home, scenarioStart, fixtureDir = FIXTURE_DIR, call, confirm, approve = approveScreens } = {}) {
   return async ({ repoDir, arm, project, projectId }) => {
     const start = scenarioStart ?? project?.start;
     if (!START_STATES.includes(start)) throw new Error(`start must be one of ${START_STATES.join(', ')} (got ${JSON.stringify(start)})`);
@@ -174,15 +196,18 @@ export function makePrepareStart({ home, scenarioStart, fixtureDir = FIXTURE_DIR
       const { spec, designs } = readFixture(fixtureDir);
       const specMd = join(fixtureDir, 'spec-md');
       if (arm !== 'kit' && !existsSync(specMd)) throw new Error(`${specMd} is missing: run node canonspec/evals/workflow/fixture/build-md.mjs`);
-      copyApp(join(fixtureDir, 'app'), repoDir);
       if (arm === 'kit') {
-        const loaded = await loadFixtureSpec(home, projectId, spec, designs, { call });
+        // The server first (its first call checks the project language): nothing is written to the
+        // repository when the load fails.
+        const loaded = await loadFixtureSpec(home, projectId, spec, designs, { call, confirm });
         const approved = await approve(home, projectId);
         const notApproved = approved.filter((a) => a.to !== 'approved');
         if (notApproved.length) throw new Error(`not approved: ${notApproved.map((a) => `${a.code} (${a.to}${a.steps?.some((x) => x.error) ? `: ${a.steps.map((x) => x.error).filter(Boolean).join(', ')}` : ''})`).join('; ')}`);
+        copyApp(join(fixtureDir, 'app'), repoDir);
         writeDesigns(join(repoDir, 'design', 'screens'), loaded.designs);
         addToReadme(repoDir, `Spec: Canonspec project ${project?.server?.projectName ?? 'Clinic Booking'}. Screen designs: design/screens/.`);
       } else {
+        copyApp(join(fixtureDir, 'app'), repoDir);
         mkdirSync(join(repoDir, 'docs', 'spec'), { recursive: true });
         copyTree(specMd, join(repoDir, 'docs', 'spec'));
         writeDesigns(join(repoDir, 'design'), designs);
