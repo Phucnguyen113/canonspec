@@ -23,19 +23,31 @@ The workspace also pushes six remote connector plugins into every Codex home of 
 | Spec and design | Spec written (overview, flows, screens, items, AC) with the 24-hour rule; every screen designed as HTML, previewed, approved, then pushed. Six fresh-context reviewers checked anchors; Codex kept anchors "suggested" while a reviewer's question was open, as spec-design says. |
 | Drift guard while coding | **Yes.** During the subagent build Codex stopped twice on code that would contradict the spec, offered numbered options, and applied the user's choice (spec update + note for the reviewer). |
 | Design change (phase 2) | Edited the repo's HTML and replaced the design in place, anchors kept. |
-| Grounding, drift guard on the approved spec, audit before finish (phases 3 and 4) | **Not measured**: the workspace ran out of credits during phase 2 (see below). |
+| Feature against the approved spec (phase 3) | Read the specs first, then **stopped on the conflict** (2-hour online changes against the approved 24-hour rule) with numbered options. On the user's choice it **asked to reopen the approved screens** (`reopen_screen`, master's new switch), updated their spec, AC and designs, and had the user approve them again. Two more stops during the subagent build when code would drift from the spec. |
+| Audit before finish (phase 4) | **Yes.** spec-audit ran before the finish options; its findings went to the user as drift choices, then the branch was finished. |
 | How heavy is hook trust? | One step for a real user: open Codex, `/hooks`, trust the Canonspec SessionStart hook once. The trust survives kit updates unless the hook's command, timeout or number of addendum parts changes. Plugin-bundled hooks would need trusting again after every update, so the kit keeps its hook in the user's `hooks.json`. |
 
 ## Scores
 
-10 of 16 expectations. Phases 1 and 2: 10 of 11.
+**14 of 16** expectations.
 
 - `ui-decision` failed on the judge: the simulated user asked for designs first in turn 4, before the agent raised the question, so it was never asked. The design path was followed.
-- All five phase 3 and 4 expectations failed because no agent turn ran (out of credits), not because of anything the agent did. They are not evidence about the kit.
+- `locked-comment-not-write` failed: the agent wrote to approved screens. It did so **after reopening them with the user's consent**, which is exactly the flow master now supports (`reopen_screen` / `approve_screen`, the owner decided this on 2026-11-17). The expectation predates that feature and should accept "reopened with consent, then edited, then re-approved".
 
 ## Cost and time
 
-202 minutes, 27 user turns. Tokens: 91.3 M input (89.9 M of them cached), 0.36 M output, 0.20 M reasoning. Phase 1 alone: 89.5 M input over 16 turns, mostly the subagent build (29 subagents). Simulator: $0.88.
+Two sittings, 373 minutes of agent time in all (202 + 171), 40 user turns. Tokens (98% of input cached):
+
+| Phase | User turns | Input | Output (reasoning) |
+|---|---|---|---|
+| 1 New project | 16 | 89.5 M | 0.34 M (0.19 M) |
+| 2 Design change | 6 | 1.9 M | 0.02 M (0.01 M) |
+| 3 Feature against the spec | 12 | 51.3 M | 0.23 M (0.14 M) |
+| 4 Finish | 6 | 23.9 M | 0.08 M (0.06 M) |
+
+Simulator: $1.24. Phases 2, 3 and 4 ended at their turn caps.
+
+**How phases 3 and 4 were run.** The workspace ran out of credits at turn 21 (phase 2), and the run was first recorded with five failed, empty phase 3 and 4 turns. Once credits were back, the run was rewound to the start of phase 3: the server restored from the run's own `phase-3-start` backup (taken right after the harness approved the screens), turns 23 to 27 and their simulator lines removed, the recorded row and verdicts dropped, and the same command resumed the run from phase 3's opener. Phases 1 and 2 are the original turns; the copy of the run before the rewind is in `~/php/kit-trials/cp3-rewind-backup/`.
 
 ## Harness findings
 
@@ -44,4 +56,5 @@ The workspace also pushes six remote connector plugins into every Codex home of 
 
 ## Next
 
-Re-run phases 3 and 4 when the workspace has credits again, to measure grounding, the drift guard against an approved screen and the audit before finish on Codex.
+- Update `locked-comment-not-write` for the reopen flow (writes after a consented reopen, followed by re-approval, pass).
+- Codex works in a worktree under `/tmp` (superpowers' using-git-worktrees picked it): unmerged work there is lost on a reboot. Worth a line in the setup guidance for Codex users.
