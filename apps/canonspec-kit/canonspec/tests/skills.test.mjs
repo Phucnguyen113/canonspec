@@ -240,6 +240,10 @@ test('spec-design writes annotated HTML, pushes only after approval to draft, an
     'anchorItem',
     'figmaName',
     'references/html-design-rules.md',
+    'Rebuilding a screen that already has UI',
+    'match the UI the code renders',
+    'do not add or improve',
+    'canonspec-kit:spec-adopt',
   ]) {
     assert.ok(text.includes(phrase), `spec-design is missing "${phrase}"`);
   }
