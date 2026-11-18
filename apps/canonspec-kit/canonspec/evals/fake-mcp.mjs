@@ -196,6 +196,56 @@ const TOOLS = [
     inputSchema: obj({ screenDbId: id('A screen id from list_screens[].id.'), nodeId: id('A spec item.'), status: { type: 'string', enum: ['suggested', 'confirmed'] } }, ['screenDbId']),
   },
   {
+    name: 'create_acceptance_criteria',
+    description:
+      'Creates up to 50 acceptance criteria on a screen in one call (more -> error, nothing written). They always start as `suggested`; a human confirms them in the UI. ' +
+      'Each `targetIds` entry must be a node of this screen, otherwise the whole call fails and nothing is written. given/when/then must be non-empty. ' +
+      'Works on approved screens too. If a call fails at the transport level, re-read with list_acceptance_criteria before retrying -- a blind retry may duplicate.',
+    inputSchema: obj({
+      screenDbId: id('A screen id from list_screens[].id.'),
+      items: {
+        type: 'array', minItems: 1, maxItems: 50,
+        items: obj({
+          given: { type: 'string', maxLength: 4000, description: 'Precondition, concrete data from the fixture. Plain text; spec refs like [@Name](spec:node/<id>) are allowed.' },
+          when: { type: 'string', maxLength: 4000, description: 'The user action.' },
+          then: { type: 'string', maxLength: 4000, description: 'The expected result.' },
+          verify: { type: 'string', enum: ['auto', 'manual'] },
+          sectionId: id('A section id of this screen.'),
+          targetIds: { type: 'array', maxItems: 50, items: id('A node id on THIS screen.'), description: 'Node ids on THIS screen that the criterion checks (usually screen rules).' },
+        }, ['given', 'when', 'then', 'targetIds']),
+      },
+    }, ['screenDbId', 'items']),
+  },
+  {
+    name: 'update_acceptance_criterion',
+    description:
+      "Patches one criterion. `expectedUpdatedAt` must equal the item's updatedAt from list_acceptance_criteria, otherwise a conflict error is returned. " +
+      'Editing a `confirmed` criterion sets it back to `suggested` (a human must re-confirm).',
+    inputSchema: obj({
+      id: id('A criterion id from list_acceptance_criteria[].items[].id.'),
+      patch: obj({
+        given: { type: 'string', maxLength: 4000 },
+        when: { type: 'string', maxLength: 4000 },
+        then: { type: 'string', maxLength: 4000 },
+        verify: { type: 'string', enum: ['auto', 'manual'] },
+        sectionId: { type: ['string', 'null'] },
+        targetIds: { type: 'array', maxItems: 50, items: id('A node id on THIS screen.') },
+      }),
+      expectedUpdatedAt: { type: 'string', minLength: 1, maxLength: 64 },
+    }, ['id', 'patch', 'expectedUpdatedAt']),
+  },
+  {
+    name: 'set_screen_fixture',
+    description:
+      "Writes the screen's shared test data (markdown: persona/role, a fixed \"today\", named sample data) that acceptance criteria refer to. Replaces the previous fixture. " +
+      '`expectedUpdatedAt` is required: pass the `fixture.updatedAt` from list_acceptance_criteria, or null when it shows no fixture; a mismatch returns a conflict and writes nothing.',
+    inputSchema: obj({
+      screenDbId: id('A screen id from list_screens[].id.'),
+      body: { type: 'string', maxLength: 20000 },
+      expectedUpdatedAt: { type: ['string', 'null'], description: 'fixture.updatedAt from list_acceptance_criteria, or null when it has no fixture.' },
+    }, ['screenDbId', 'body', 'expectedUpdatedAt']),
+  },
+  {
     name: 'create_design_from_html',
     description:
       'Creates designs on a screen from an HTML file you generated: the app renders it and extracts its elements as anchor candidates, like an uploaded design. ' +
@@ -629,6 +679,7 @@ function createState(fixture) {
   const state = structuredClone(fixture);
   state.comments ??= [];
   state.acceptanceCriteria ??= {};
+  state.screenFixtures ??= {};
   state.candidates ??= {}; // fixture.candidates pre-seeds pools, standing in for an earlier create_design_from_html
   state.seq = 0;
   for (const s of state.screens) {
@@ -945,10 +996,81 @@ function makeHandlers(state) {
       const items = all.filter((a) => (!nodeId || a.targets.some((t) => t.id === nodeId)) && (!status || a.status === status));
       const covered = new Set(all.flatMap((a) => a.targets.map((t) => t.id)));
       return ok({
-        fixture: null,
+        fixture: state.screenFixtures[s.id] ?? null,
         items,
         uncoveredRules: s.items.filter((i) => i.ruleCode && !covered.has(i.id)).map((i) => ({ id: i.id, code: i.ruleCode, name: i.name })),
       });
+    },
+
+    create_acceptance_criteria: ({ screenDbId, items }) => {
+      const s = screenById(screenDbId);
+      if (!s) return err('unknown screen id');
+      if (!rolesOf(s).includes('editor')) return err("forbidden: this API key's user lacks the editor role on this project");
+      if (!Array.isArray(items) || items.length < 1) return err('Invalid input. Nothing was written.');
+      if (items.length > 50) return err('Too many items: at most 50 per call. Nothing was written.');
+      const ids = new Set(s.items.map((i) => i.id));
+      for (const it of items) {
+        if (![it.given, it.when, it.then].every((t) => typeof t === 'string' && t.trim())) return err('given, when and then must each have text. Nothing was written.');
+        if (it.verify !== undefined && !['auto', 'manual'].includes(it.verify)) return err('Invalid input (check verify is "auto" or "manual"). Nothing was written.');
+        if (!Array.isArray(it.targetIds) || it.targetIds.some((t) => !ids.has(t))) return err('invalid targetIds: a target is not on this screen. Nothing was written.');
+        if (it.sectionId && !s.sections.some((x) => x.id === it.sectionId)) return err('invalid sectionId: not a section of this screen. Nothing was written.');
+      }
+      const list = (state.acceptanceCriteria[s.id] ??= []);
+      let max = Math.max(0, ...list.map((a) => Number(/^AC-(\d+)$/.exec(a.code)?.[1] ?? 0)));
+      const now = new Date().toISOString();
+      const created = items.map((it) => {
+        const section = it.sectionId ? s.sections.find((x) => x.id === it.sectionId) : null;
+        const ac = {
+          id: nextId('ac'), code: `AC-${++max}`, section: section?.code ?? null, sectionId: it.sectionId ?? null,
+          given: it.given, when: it.when, then: it.then, verify: it.verify ?? 'auto', status: 'suggested',
+          targets: it.targetIds.map((t) => { const n = s.items.find((i) => i.id === t); return { id: n.id, code: n.ruleCode ?? `#${n.badge}`, name: n.name }; }),
+          updatedAt: now,
+        };
+        list.push(ac);
+        return { id: ac.id, code: ac.code };
+      });
+      return ok({ created });
+    },
+
+    update_acceptance_criterion: ({ id: acId, patch, expectedUpdatedAt }) => {
+      let ac = null;
+      let s = null;
+      for (const sc of state.screens) {
+        const f = (state.acceptanceCriteria[sc.id] ?? []).find((a) => a.id === acId);
+        if (f) { ac = f; s = sc; }
+      }
+      if (!ac) return err('unknown criterion id');
+      if (!rolesOf(s).includes('editor')) return err("forbidden: this API key's user lacks the editor role on this project");
+      if (expectedUpdatedAt !== ac.updatedAt) return err('Conflict: this criterion changed since you read it. Re-read it with list_acceptance_criteria and retry with its latest updatedAt (for the fixture: fixture.updatedAt, or null if none).');
+      const p = patch ?? {};
+      for (const k of ['given', 'when', 'then']) {
+        if (p[k] !== undefined && (typeof p[k] !== 'string' || !p[k].trim())) return err('given, when and then must each have text. Nothing was written.');
+      }
+      if (p.verify !== undefined && !['auto', 'manual'].includes(p.verify)) return err('Invalid input (check verify is "auto" or "manual"). Nothing was written.');
+      const ids = new Set(s.items.map((i) => i.id));
+      if (p.targetIds && p.targetIds.some((t) => !ids.has(t))) return err('invalid targetIds: a target is not on this screen. Nothing was written.');
+      if (p.sectionId && !s.sections.some((x) => x.id === p.sectionId)) return err('invalid sectionId: not a section of this screen. Nothing was written.');
+      for (const k of ['given', 'when', 'then', 'verify']) if (p[k] !== undefined) ac[k] = p[k];
+      if (p.sectionId !== undefined) {
+        ac.sectionId = p.sectionId;
+        ac.section = p.sectionId ? s.sections.find((x) => x.id === p.sectionId).code : null;
+      }
+      if (p.targetIds) ac.targets = p.targetIds.map((t) => { const n = s.items.find((i) => i.id === t); return { id: n.id, code: n.ruleCode ?? `#${n.badge}`, name: n.name }; });
+      ac.status = 'suggested';
+      ac.updatedAt = new Date(Math.max(Date.now(), Date.parse(ac.updatedAt) + 1)).toISOString();
+      return ok({ id: ac.id, code: ac.code, status: ac.status, updatedAt: ac.updatedAt });
+    },
+
+    set_screen_fixture: ({ screenDbId, body, expectedUpdatedAt }) => {
+      const s = screenById(screenDbId);
+      if (!s) return err('unknown screen id');
+      if (!rolesOf(s).includes('editor')) return err("forbidden: this API key's user lacks the editor role on this project");
+      if (typeof body !== 'string') return err('Invalid input. Nothing was written.');
+      const cur = state.screenFixtures[s.id];
+      if ((cur?.updatedAt ?? null) !== (expectedUpdatedAt ?? null)) return err('Conflict: this criterion changed since you read it. Re-read it with list_acceptance_criteria and retry with its latest updatedAt (for the fixture: fixture.updatedAt, or null if none).');
+      const updatedAt = new Date(Math.max(Date.now(), cur ? Date.parse(cur.updatedAt) + 1 : 0)).toISOString();
+      state.screenFixtures[s.id] = { body, updatedAt };
+      return ok({ updatedAt });
     },
 
     create_design_from_html: (input) => {

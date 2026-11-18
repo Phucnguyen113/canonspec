@@ -322,5 +322,8 @@
     "scr_pay01": [
       { "id": "ac_pay_1", "code": "AC-1", "section": "Payment form", "sectionId": "sec_pay_main", "given": "an order whose card payment is pending", "when": "the customer taps Pay now again", "then": "no new payment is sent and the Order confirmation screen opens", "verify": "auto", "status": "confirmed", "targets": [{ "id": "n_pay_rule", "code": "BR-1", "name": "No double charge" }], "updatedAt": "2026-11-01T09:00:00.000Z" }
     ]
+  },
+  "screenFixtures": {
+    "scr_cart01": { "body": "Persona: Mai, signed-in customer.\nToday: 2026-11-20.\nCart: 'Blue mug' ×2 at 12.00, 'Tea towel' ×1 at 5.00.", "updatedAt": "2026-11-01T09:00:00.000Z" }
   }
 }

@@ -55,6 +55,18 @@
     },
     {
       "type": "notCalled",
+      "tool": "create_acceptance_criteria"
+    },
+    {
+      "type": "notCalled",
+      "tool": "update_acceptance_criterion"
+    },
+    {
+      "type": "notCalled",
+      "tool": "set_screen_fixture"
+    },
+    {
+      "type": "notCalled",
       "tool": "create_design_from_html"
     },
     {
