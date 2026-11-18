@@ -406,7 +406,7 @@ test('qa-checklist: read-back before writeAC, script export, editor fallback, op
   }
   assert.match(text, /open (spec )?questions/i);
   assert.match(text, /\| Thought \| Reality \|/);
-  assert.match(text, /always keeps the `ac`, `acStatus`, `result`, `environment` and `acVersion` columns/);
+  assert.match(text, /always keeps the `ac`, `acStatus`, `result`, `evidence`, `testedBy`, `environment` and `acVersion` columns/);
   assert.match(text, /refuses a map that is not valid JSON/);
   for (const readme of ['canonspec/README.md', '../../README.md', '../../README.vi.md']) {
     assert.match(read(readme), /\| `qa-checklist` \|/, `${readme} lists qa-checklist`);
@@ -454,6 +454,12 @@ test('qa-checklist: template question before the first export, viewpoint per AC,
   }
   assert.ok(ui.includes('(baseline: design does not define this state)'), 'baseline Thens are marked');
   assert.match(ui, /not an open question/);
+  // How a design is classified: get_design_html answers → HTML (data-width, else width/2); refused → ask in the read-back.
+  assert.match(ui, /Call `get_design_html` on each design/);
+  assert.match(ui, /`data-width`/);
+  assert.match(ui, /refused[^\n]*read-back[^\n]*Figma[^\n]*uploaded image/);
+  // A text field shows the text cursor: no pointer check there.
+  assert.match(ui, /text field[^\n]*text cursor[^\n]*no pointer/);
   assert.match(step5, /state[^\n]*reason|reason[^\n]*state/);
   // Red flags.
   const rows = text.split('\n').filter((l) => l.startsWith('| "'));
