@@ -247,15 +247,19 @@ Lists all projects.
 **Response:**
 ```json
 {
+  "localMode": false,
   "projects": [
     {
       "id": "cuid-or-uuid-string",
       "name": "Project Name",
-      "screenCount": 5
+      "screenCount": 5,
+      "myRoles": ["viewer", "editor"]
     }
   ]
 }
 ```
+
+`myRoles` is this key's role set on the project, in the order `viewer`, `editor`, `maintainer`. `maintainer` and `editor` together allow `reopen_screen` on an approved screen. `localMode: true` means this is a single-user local install, where `approve_screen` exists.
 
 ### `list_screens(projectId)`
 
