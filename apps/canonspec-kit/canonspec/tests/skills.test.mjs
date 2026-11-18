@@ -606,15 +606,15 @@ test('the reopen block is gated on maintainer + editor; without them the agent d
   const guard = read('skills/spec-drift-guard/SKILL.md');
   const section = guard.slice(guard.indexOf('**Reopening an approved screen**'), guard.indexOf('Option (1) is not yet a yes to reopen.'));
   assert.ok(
-    section.includes('Only when the bullet above sent you here (`approved`, `myRoles` has both `maintainer` and `editor`). Otherwise there is no reopen block.'),
+    section.includes('Only when the bullet above sent you here (`approved`, `myRoles` has both `maintainer` and `editor`, and the project\'s `allowAgentReopen` is `true`). Otherwise there is no reopen block.'),
     `the reopen section opens without its gate: ${section}`,
   );
   assert.ok(guard.includes('only someone with the `maintainer` role can reopen it, in the Canonspec app; do not offer to reopen it yourself.'));
-  assert.match(guard, /\| "They chose \(1\), so I can reopen the screen now" \| Only with `maintainer` and `editor` in `myRoles`/);
-  assert.match(guard, /\| "I'll offer the reopen; the server will refuse if the key can't" \| No `maintainer` \+ `editor` in `myRoles` means no reopen block\./);
+  assert.match(guard, /\| "They chose \(1\), so I can reopen the screen now" \| Only with `maintainer` and `editor` in `myRoles` and `allowAgentReopen: true`/);
+  assert.match(guard, /\| "I'll offer the reopen; the server will refuse if the key can't" \| No `maintainer` \+ `editor` in `myRoles`, or `allowAgentReopen` not `true`, means no reopen block\./);
   assert.doesNotMatch(guard, /until a reviewer approves it/);
   const driver = read('skills/spec-driver/SKILL.md');
-  assert.ok(driver.includes("except an `approved` screen spec-drift-guard reopens, which needs both `maintainer` and `editor` in `myRoles`."));
+  assert.ok(driver.includes("except an `approved` screen spec-drift-guard reopens, which needs both `maintainer` and `editor` in `myRoles` and the project's `allowAgentReopen` true."));
 });
 
 test('spec-grounding points locked screens at the drift guard reopen', () => {
@@ -636,4 +636,47 @@ test('reopen review fixes: a new drift goes back to the drift block; shared-spec
   const approve = driver.split('\n').find((l) => l.startsWith('| `approveScreen`'));
   assert.match(approve, /`expectedFingerprint`/);
   assert.match(approve, /`reviewer` and `editor`/);
+});
+
+// Agent reopen switch (2026-11-18): a team project lets agents reopen approved screens only when a maintainer
+// turned it on in the app. The kit reads `allowAgentReopen` and `settingsUrl` from list_projects; no tool turns it on.
+test('the reopen follows the project switch: driver and drift guard read allowAgentReopen; switched off gives the settings link', () => {
+  const driver = read('skills/spec-driver/SKILL.md');
+  const check = driver.slice(driver.indexOf('## Connection check'), driver.indexOf('## Failures mid-session'));
+  for (const token of ['`allowAgentReopen`', '`settingsUrl`']) assert.ok(check.includes(token), `the connection check does not keep ${token}`);
+  const reopenRow = driver.split('\n').find((l) => l.startsWith('| `reopenScreen`'));
+  assert.match(reopenRow, /`allowAgentReopen`/);
+  assert.match(reopenRow, /no tool turns it on/);
+
+  const guard = read('skills/spec-drift-guard/SKILL.md');
+  const entry = guard.split('\n').find((l) => l.startsWith('- Screen in `approved`, at least one drifting item'));
+  assert.match(entry, /`allowAgentReopen` is `true`/, `the entry bullet ignores the switch: ${entry}`);
+  // Roles but the switch off: the comment, plus one line with the settings link, and no reopen offer.
+  const off = guard.split('\n').find((l) => l.includes('`allowAgentReopen` is `false`'));
+  assert.ok(off, 'spec-drift-guard has no branch for the switch being off');
+  assert.match(off, /`settingsUrl`/);
+  assert.match(off, /never turn it on yourself/);
+  assert.match(off, /do not offer to reopen/i);
+  assert.match(guard, /\| "I have the roles, so I'll offer the reopen" \| The project must also have `allowAgentReopen: true`\./);
+  assert.match(guard, /\| "They want it, I'll turn the switch on for them" \| No tool turns it on\./);
+});
+
+test('team setup asks a maintainer about agent reopen after verify and hands over the settings link; local setup does not', () => {
+  const setup = read('skills/canonspec-setup/SKILL.md');
+  const local = setup.slice(setup.indexOf('## Local setup'), setup.indexOf('## Team setup'));
+  const team = setup.slice(setup.indexOf('## Team setup'), setup.indexOf('## Red flags'));
+  assert.doesNotMatch(local, /allowAgentReopen|settingsUrl/);
+  const step = team.slice(team.indexOf('### 9.'));
+  assert.ok(team.indexOf('### 9.') > team.indexOf('### 8. Verify'), 'the reopen question is not a step after Verify');
+  for (const token of ['`allowAgentReopen`', '`settingsUrl`', '`maintainer`', '`editor`', 'Stop and wait']) {
+    assert.ok(step.includes(token), `team setup step 9 is missing "${token}"`);
+  }
+  assert.match(step, /never turn it on yourself/i);
+  assert.match(step, /do not call it again/, 'step 9 must reuse the verify result');
+  // The "setup is done" line comes after the question, not before it.
+  assert.ok(team.lastIndexOf('setup is done') > team.indexOf('### 9.'), 'setup is declared done before the reopen question');
+  const verify = team.slice(team.indexOf('### 8. Verify'), team.indexOf('### 9.'));
+  assert.doesNotMatch(verify, /tell the developer setup is done/);
+  assert.match(verify, /All ids present → step 9\./);
+  assert.match(setup, /\| "They said yes, I'll turn it on for them" \| No tool turns it on/);
 });

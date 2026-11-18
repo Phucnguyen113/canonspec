@@ -150,6 +150,7 @@ The `spec-tool` MCP server is not connected until the config exists **and** the 
 2. Write the config (steps 5–6).
 3. Developer sets the env var and restarts or reconnects the harness (step 7).
 4. Verify with `listProjects` (step 8), usually in the new session.
+5. Ask a maintainer whether agents may reopen approved screens (step 9).
 
 If `spec-tool` is already connected in this session, you may use `listProjects` in step 3 so they can pick from the list.
 
@@ -226,7 +227,28 @@ Run `listProjects`. Every id in `.canonspec.json` must be in the result.
 | A configured id is missing | Wrong id, or the key's user has no access to that project | Rerun step 5 with the right ids, or ask a project maintainer for access |
 | `spec-tool` fails to start | Node missing or too old | Run `node --version` (Windows: also `where.exe node`). Below 22.12 → the developer switches versions and restarts the harness. Not found → the harness was started before Node was on PATH: quit it fully, then reopen it |
 
-All ids present → tell the developer setup is done: grounding, the drift gate and the audit are now on for this repository.
+All ids present → step 9. Do not say setup is done yet.
+
+### 9. Ask about agents reopening approved screens
+
+Use the `listProjects` result from step 8; do not call it again. A project qualifies when it is in `.canonspec.json`, its `myRoles` has both `maintainer` and `editor`, and its `allowAgentReopen` is `false`. Skip every other project and say nothing about it (the key lacks a role, or it is already on). No project qualifies → go to the last paragraph of this step.
+
+The developer may not know how Canonspec works, so explain the choice in plain words, in the language they are writing in. Ask once per qualifying project; when several qualify, ask one question that names them all. Use this shape:
+
+```
+One more choice for <project name>. Approved screens are locked: their spec changes only after someone reopens them.
+When code I write for you no longer matches an approved screen's spec, I can offer to reopen that screen and update its spec.
+I always ask you first, and the screen then waits until a reviewer approves it again.
+Right now this project does not allow that, so I can only leave a note for the reviewer.
+→ Allow agents to reopen approved screens in <project name>? (yes / no)
+```
+
+Stop and wait for the answer. Do not finish setup before it.
+
+- Yes → give the developer the project's `settingsUrl` and tell them to open it and turn on the option there. They open the link themselves: do not run `open`, `start` or `xdg-open` on it. Never turn it on yourself: no tool can, on purpose, so that a comment in the app cannot talk an agent into reopening a screen. Only someone with the `maintainer` role, in the app, turns it on.
+- No → leave it off. Tell them they can change it later at the same link, and give the `settingsUrl`.
+
+Then tell the developer setup is done: grounding, the drift gate and the audit are now on for this repository.
 
 ## Red flags
 
@@ -238,5 +260,7 @@ All ids present → tell the developer setup is done: grounding, the drift gate 
 | "I'll call `listProjects` so they can pick" | On a first team setup it is not connected yet. Run `config.mjs list-projects` (the key stays in the env var), or ask for the ids when the var is not set; verify with `listProjects` after the restart. Locally, use `canonspec project list --json` instead. |
 | "The script skipped `.mcp.json`, I'll rewrite it" | Skipped files stay untouched. Give the developer the snippet. |
 | "Script printed `written`, setup is done" | Done only after `listProjects` returns every configured id. |
+| "They said yes, I'll turn it on for them" | No tool turns it on. Give them the `settingsUrl`; they turn it on in the app. |
+| "No need to ask about reopening, they can find the setting" | They do not know it exists. On a team server, ask in step 9 for every project where the key has `maintainer` and `editor` and it is off. |
 | "A local `.canonspec.json` should be committed so the team has it" | It points at a server only this machine has. It stays in `.git/info/exclude`. |
 | "`init` is taking long, I'll stop it and retry" | The first run sets up the database and takes tens of seconds. Wait for its JSON. |

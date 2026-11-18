@@ -67,9 +67,10 @@ Spec: <what the spec says>. Code now: <new behavior>.
 
 `<reason>` comes from what the developer said (ask in one line if they gave none). The marker `[spec-drift]` and the labels `Changed per dev request:`, `Needs review.`, `Spec:` and `Code now:` stay verbatim, in English, whatever the project language; only the content you fill in (`<reason>`, `<what the spec says>`, `<new behavior>`) follows spec-driver's language rule. On a locked screen the comment is the only record of the change, so the second line is never optional.
 
-- If you have not called `listProjects` this session, call it now (only when connected, per spec-driver). Once it has been called, a missing `myRoles` means no roles.
-- Screen in `approved`, at least one drifting item not linked to a shared spec, and the project's `myRoles` (spec-driver) has both `maintainer` and `editor` → do not write yet. Follow "Reopening an approved screen" below.
+- If you have not called `listProjects` this session, call it now (only when connected, per spec-driver). Once it has been called, a missing `myRoles` means no roles, and a missing `allowAgentReopen` means `false` (`true` when `localMode` is true).
+- Screen in `approved`, at least one drifting item not linked to a shared spec, the project's `myRoles` (spec-driver) has both `maintainer` and `editor`, and the project's `allowAgentReopen` is `true` → do not write yet. Follow "Reopening an approved screen" below.
 - Screen in `review` or `approved` (when the line above does not apply), item linked to a shared spec, or key with only the `viewer` role → `noteDrift` only; do not edit the spec. On an `approved` screen whose key lacks `maintainer` or `editor`, also tell the developer in one line that only someone with the `maintainer` role can reopen it, in the Canonspec app; do not offer to reopen it yourself.
+- On an `approved` screen whose key has both `maintainer` and `editor` but the project's `allowAgentReopen` is `false`: `noteDrift` only, as in the bullet above, and also tell the developer in one line, with the project's `settingsUrl`: "This project does not let agents reopen approved screens. A maintainer can turn that on at <settingsUrl>, or reopen the screen in the Canonspec app." Do not offer to reopen it, and never turn it on yourself: no tool can, on purpose.
 - Otherwise (screen in `draft`, item not shared, key can write) → `writeSpecItem` to change the item (or add one for new behavior) **and** `noteDrift` on that item. Both, every time: the comment is what puts the change in front of a reviewer.
 - On a locked screen, new behavior may have no item to attach to → comment on the screen's closest related item, add to the second line that the new behavior has no item of its own, and tell the developer which item you used.
 
@@ -79,7 +80,7 @@ The change can make other parts of the screen's spec stale: acceptance criteria 
 
 **Reopening an approved screen**
 
-Only when the bullet above sent you here (`approved`, `myRoles` has both `maintainer` and `editor`). Otherwise there is no reopen block.
+Only when the bullet above sent you here (`approved`, `myRoles` has both `maintainer` and `editor`, and the project's `allowAgentReopen` is `true`). Otherwise there is no reopen block.
 
 Option (1) is not yet a yes to reopen. Write the two questions below in the language the developer is writing in; the spec text you write still follows spec-driver's language rule, and the `[spec-drift]` comment keeps its format above.
 
@@ -131,7 +132,9 @@ Stop work on this change: no code edits, no spec writes. Tell the developer to a
 | "The dev said 'just do it', so that's option (1)" | Only an answer to the block counts. Show it and wait. |
 | "That item is only a draft / its anchor is stale, so it doesn't count" | Every item counts, including draft screens and `suggested`/`stale` anchors. |
 | "Draft screen, I updated the item, the comment is redundant" | Option (1) on `draft` means `writeSpecItem` **and** `noteDrift`. |
-| "They chose (1), so I can reopen the screen now" | Only with `maintainer` and `editor` in `myRoles`; then the reopen block is its own question. Show it and wait for yes. |
-| "I'll offer the reopen; the server will refuse if the key can't" | No `maintainer` + `editor` in `myRoles` means no reopen block. Comment, and say who can reopen it in the app. |
+| "They chose (1), so I can reopen the screen now" | Only with `maintainer` and `editor` in `myRoles` and `allowAgentReopen: true` on the project; then the reopen block is its own question. Show it and wait for yes. |
+| "I'll offer the reopen; the server will refuse if the key can't" | No `maintainer` + `editor` in `myRoles`, or `allowAgentReopen` not `true`, means no reopen block. Comment, and say who can reopen it in the app. |
+| "I have the roles, so I'll offer the reopen" | The project must also have `allowAgentReopen: true`. When it is `false`, comment and give the `settingsUrl` line. |
+| "They want it, I'll turn the switch on for them" | No tool turns it on. A maintainer ticks it in the app at `settingsUrl`; give them the link. |
 | "The screen is open now, I'll fix this other item too" | Change only what the reopen block listed. Anything else is a new drift: back to section 4 (Drift: stop and ask): show a new drift block. |
 | "They agreed to reopen, so I'll re-approve it too" | Re-approval is a separate question, asked only on a local install and only after the spec is changed. |
