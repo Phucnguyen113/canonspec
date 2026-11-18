@@ -69,7 +69,7 @@ const REPLACE_HOW =
 const TOOLS = [
   {
     name: 'list_projects',
-    description: "Lists the projects this API key's user can access. Returns each project's opaque `id` -- pass it as `projectId` to `list_screens` to see that project's screens. Also returns the languages that project writes spec content in, and which of them is primary. `myRoles` is this key's role set on the project: `maintainer` and `editor` together allow `reopen_screen` on an approved screen. `localMode: true` means this is a single-user local install, where `approve_screen` exists. `allowAgentReopen`: whether this project lets agents reopen approved screens; always true on a local install. Only a person turns it on, in the app at `settingsUrl` -- no tool changes it.",
+    description: "Lists the projects this API key's user can access. Returns each project's opaque `id` -- pass it as `projectId` to `list_screens` to see that project's screens. Also returns the languages that project writes spec content in, and which of them is primary. `myRoles` is this key's role set on the project: `maintainer` and `editor` together allow `reopen_screen` on an approved screen. `localMode: true` means this is a single-user local install, where `approve_screen` exists. `allowAgentReopen`: whether this project lets agents reopen approved screens; always true on a local install. Only a person with the `maintainer` role turns it on, in the app -- no tool changes it. `settingsUrl` (only when `myRoles` has `maintainer`) is the project settings page where they do.",
     inputSchema: obj({}),
   },
   {
@@ -647,7 +647,7 @@ function createState(fixture) {
 // apps/web/src/lib/screen-editable.ts SCREEN_LOCKED_MCP_MESSAGE, word for word.
 const LOCKED =
   'This screen is approved and locked. Do not reopen it on your own: ask the person first ' +
-  '(reopen_screen needs their yes, the maintainer and editor roles, and a project that allows agents to reopen: list_projects `allowAgentReopen`, which a person turns on at `settingsUrl`); otherwise leave a comment with add_node_comment.';
+  '(reopen_screen needs their yes, the maintainer and editor roles, and a project that allows agents to reopen: list_projects `allowAgentReopen`, which a maintainer turns on in the project settings); otherwise leave a comment with add_node_comment.';
 const fp = (screen) => `fp_${screen.id}_v${screen.version}`;
 const ok = (sc) => ({ content: [{ type: 'text', text: JSON.stringify(sc) }], structuredContent: sc });
 const err = (text) => ({ content: [{ type: 'text', text }], isError: true });
@@ -752,7 +752,14 @@ function makeHandlers(state) {
   return {
     list_projects: () => ok({
       localMode: Boolean(state.localMode),
-      projects: state.projects.map((p) => ({ ...p, myRoles: p.myRoles ?? ['viewer', 'editor'], allowAgentReopen: effectiveAllowAgentReopen(p), settingsUrl: `${state.appUrl}/en/projects/${encodeURIComponent(p.id)}/settings#agent-reopen`, screenCount: state.screens.filter((s) => s.projectId === p.id).length })),
+      projects: state.projects.map((p) => {
+        const myRoles = p.myRoles ?? ['viewer', 'editor'];
+        // Like tools.ts: only a maintainer gets the link (the settings page sends others away), in
+        // the project's primary language when the app has that locale, on the tab with the switch.
+        const locale = ['en', 'vi', 'ja'].includes(p.primaryLanguage) ? p.primaryLanguage : 'en';
+        const settingsUrl = myRoles.includes('maintainer') ? `${state.appUrl}/${locale}/projects/${encodeURIComponent(p.id)}/settings?tab=agents#agent-reopen` : undefined;
+        return { ...p, myRoles, allowAgentReopen: effectiveAllowAgentReopen(p), ...(settingsUrl ? { settingsUrl } : {}), screenCount: state.screens.filter((s) => s.projectId === p.id).length };
+      }),
     }),
 
     list_screens: ({ projectId }) => {

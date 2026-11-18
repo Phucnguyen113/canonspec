@@ -670,6 +670,10 @@ test('the reopen follows the project switch: driver and drift guard read allowAg
   assert.match(off, /`settingsUrl`/);
   assert.match(off, /never turn it on yourself/);
   assert.match(off, /do not offer to reopen/i);
+  // The server gives `settingsUrl` only to a maintainer key: no link → the role line, never a made-up URL.
+  assert.match(off, /No `settingsUrl` for the project → give the role line of check 2 instead/);
+  assert.match(check, /`settingsUrl`[^\n]*only present when the key has `maintainer`/);
+  assert.match(check, /no `settingsUrl` → no link to give/);
   assert.match(guard, /\| "I have the roles, so I'll offer the reopen" \| The project must also have `allowAgentReopen: true`\./);
   assert.match(guard, /\| "They want it, I'll turn the switch on for them" \| No tool turns it on\./);
   assert.match(guard, /\| "The key lacks a role and the switch is off, so I'll give the settings link" \| Roles come first\./);

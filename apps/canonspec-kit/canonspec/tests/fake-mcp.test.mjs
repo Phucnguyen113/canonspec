@@ -515,12 +515,23 @@ test('applyFixturePatch refuses a final key that does not exist unless add is se
   assert.equal(applyFixturePatch(base, [{ path: '/screens/5/items/0/extra', value: 1, add: true }]).screens[5].items[0].extra, 1);
 });
 
-test('list_projects reports allowAgentReopen and settingsUrl', async () => {
+test('list_projects reports allowAgentReopen, and settingsUrl only to a maintainer', async () => {
   const fixture = loadFixture();
   await withServer({}, async ({ url }) => {
+    // The fixture key is editor-only: the settings page would send it away, so no link.
     const p = (await call(url, 'list_projects', {})).structuredContent.projects[0];
     assert.equal(p.allowAgentReopen, false);
-    assert.equal(p.settingsUrl, `${fixture.appUrl}/en/projects/${p.id}/settings#agent-reopen`);
+    assert.equal('settingsUrl' in p, false);
+  });
+  await withServer({ fixture: applyFixturePatch(fixture, [ROLES(['viewer', 'editor', 'maintainer'])]) }, async ({ url }) => {
+    const p = (await call(url, 'list_projects', {})).structuredContent.projects[0];
+    assert.equal(p.settingsUrl, `${fixture.appUrl}/en/projects/${p.id}/settings?tab=agents#agent-reopen`);
+  });
+  // The locale follows the project's primary language when the app has it, like the real server.
+  const ja = applyFixturePatch(fixture, [ROLES(['viewer', 'editor', 'maintainer']), { path: '/projects/0/primaryLanguage', value: 'ja' }]);
+  await withServer({ fixture: ja }, async ({ url }) => {
+    const p = (await call(url, 'list_projects', {})).structuredContent.projects[0];
+    assert.equal(p.settingsUrl, `${fixture.appUrl}/ja/projects/${p.id}/settings?tab=agents#agent-reopen`);
   });
 });
 
