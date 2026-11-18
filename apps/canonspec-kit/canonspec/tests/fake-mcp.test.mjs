@@ -104,6 +104,44 @@ test('approve_screen moves a reopened screen back to approved; resolve_node_comm
   });
 });
 
+test('approve_screen refuses an incomplete screen without acknowledgeIncomplete', async () => {
+  const sid = orderScreen();
+  const fixture = applyFixturePatch(loadFixture(), [{ path: '/localMode', value: true }, ROLES(['viewer', 'editor', 'maintainer', 'reviewer']), { path: '/screens/' + loadFixture().screens.findIndex((x) => x.id === sid) + '/items/0/spec/logic', value: '' }]);
+  await withServer({ fixture }, async ({ url }) => {
+    const re = await call(url, 'reopen_screen', { screenDbId: sid, expectedFingerprint: await fpOf(url, sid), note: 'fix' });
+    const fpn = re.structuredContent.newFingerprint;
+    const no = await call(url, 'approve_screen', { screenDbId: sid, expectedFingerprint: fpn });
+    assert.equal(no.isError, true);
+    assert.match(no.content[0].text, /acknowledgeIncomplete: true/);
+    const yes = await call(url, 'approve_screen', { screenDbId: sid, expectedFingerprint: fpn, acknowledgeIncomplete: true });
+    assert.equal(yes.structuredContent.status, 'approved');
+  });
+});
+
+test('resolve_node_comment on a foreign comment needs reviewer', async () => {
+  const base = loadFixture();
+  const nodeId = base.screens[0].items[0].id;
+  const seeded = { ...base, comments: [{ id: 'cmt_foreign', nodeId, body: 'x', authorId: 'someone', authorName: 'Other', createdAt: 'now', resolvedAt: null }] };
+  await withServer({ fixture: seeded }, async ({ url }) => {
+    const r = await call(url, 'resolve_node_comment', { commentId: 'cmt_foreign', resolved: true });
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /author, a reviewer/);
+  });
+  await withServer({ fixture: applyFixturePatch(seeded, [ROLES(['viewer', 'editor', 'reviewer'])]) }, async ({ url }) => {
+    assert.ok((await call(url, 'resolve_node_comment', { commentId: 'cmt_foreign', resolved: true })).structuredContent.resolvedAt);
+  });
+});
+
+test('reopen_screen with maintainer but no editor is refused', async () => {
+  const sid = orderScreen();
+  const fixture = applyFixturePatch(loadFixture(), [ROLES(['viewer', 'maintainer'])]);
+  await withServer({ fixture }, async ({ url }) => {
+    const r = await call(url, 'reopen_screen', { screenDbId: sid, expectedFingerprint: await fpOf(url, sid), note: 'fix' });
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /editor role/);
+  });
+});
+
 test('list_projects returns myRoles and localMode', async () => {
   await withServer({}, async ({ url }) => {
     const r = (await call(url, 'list_projects', {})).structuredContent;

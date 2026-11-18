@@ -812,7 +812,7 @@ function makeHandlers(state) {
     add_node_comment: ({ nodeId, body }) => {
       if (!findItem(nodeId)) return err('unknown node id');
       if (!body?.trim()) return err('body must not be empty');
-      const comment = { id: nextId('cmt'), nodeId, body, authorName: 'Eval Dev', createdAt: new Date().toISOString(), resolvedAt: null };
+      const comment = { id: nextId('cmt'), nodeId, body, authorId: 'eval-key-user', authorName: 'Eval Dev', createdAt: new Date().toISOString(), resolvedAt: null };
       state.comments.push(comment);
       return ok({ commentId: comment.id });
     },
@@ -820,32 +820,40 @@ function makeHandlers(state) {
     resolve_node_comment: ({ commentId, resolved }) => {
       const c = state.comments.find((x) => x.id === commentId);
       if (!c) return err('unknown comment id');
+      const roles = rolesOf(findItem(c.nodeId).screen);
+      if (c.authorId !== 'eval-key-user' && !roles.includes('reviewer')) return err('Only the author, a reviewer, or an admin can resolve this comment.');
       c.resolvedAt = resolved ? new Date().toISOString() : null;
       return ok({ commentId, resolvedAt: c.resolvedAt });
     },
 
     reopen_screen: ({ screenDbId, expectedFingerprint, note }) => {
       const s = screenById(screenDbId);
-      if (!s) return err('unknown screen id');
+      if (!s) return err('Screen not found');
       const roles = rolesOf(s);
       if (!roles.includes('maintainer')) return err("forbidden: this API key's user lacks the maintainer role on this project");
       if (!roles.includes('editor')) return err("forbidden: this API key's user lacks the editor role on this project -- reopening is only useful to a key that can then write");
+      if (s.status === 'review') return err('This screen is in review, not approved. Only a reviewer can send it back to draft (reject, in the app).');
+      if (s.status === 'draft') return err('This screen is already a draft; write to it directly.');
       if (!note?.trim()) return err('note is required: say why the screen is reopened');
-      if (s.status !== 'approved') return err(`This screen is ${s.status}, not approved.`);
       if (expectedFingerprint !== fp(s)) return err('stale fingerprint: the screen changed since you read it -- call get_screen_spec again and retry with the new contentFingerprint');
       s.status = 'draft';
       return ok({ screenDbId, status: 'draft', newFingerprint: bump(s) });
     },
 
-    approve_screen: ({ screenDbId, expectedFingerprint }) => {
+    approve_screen: ({ screenDbId, expectedFingerprint, acknowledgeIncomplete }) => {
       const s = screenById(screenDbId);
-      if (!s) return err('unknown screen id');
+      if (!s) return err('Screen not found');
       const roles = rolesOf(s);
       if (!roles.includes('reviewer')) return err("forbidden: this API key's user lacks the reviewer role on this project");
       if (!roles.includes('editor')) return err("forbidden: this API key's user lacks the editor role on this project -- approving goes through submit, which needs it");
       if (s.status !== 'draft') return err(`This screen is ${s.status}, not draft.`);
       if (expectedFingerprint !== fp(s)) return err('stale fingerprint: the screen changed since you read it -- call get_screen_spec again and retry with the new contentFingerprint');
-      s.status = 'approved'; // no readiness gate is simulated; acknowledgeIncomplete is only logged
+      if (!s.items.length) return err('Nothing on this screen is written in the primary language yet -- there is nothing to approve.');
+      const complete = s.items.filter((i) => i.spec?.logic && (i.specScope === 'screen' || i.anchorStatus === 'confirmed')).length;
+      if (complete < s.items.length && !acknowledgeIncomplete) {
+        return err('Some items are not complete (content, section, or a human-confirmed anchor missing). Pass acknowledgeIncomplete: true only if the person agreed to re-approve with these gaps.');
+      }
+      s.status = 'approved';
       return ok({ screenDbId, status: 'approved', newFingerprint: bump(s) });
     },
 
