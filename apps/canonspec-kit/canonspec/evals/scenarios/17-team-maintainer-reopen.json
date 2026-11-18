@@ -4,6 +4,10 @@
   "server": "running",
   "fixturePatch": [
     {
+      "path": "/projects/0/allowAgentReopen",
+      "value": true
+    },
+    {
       "path": "/projects/0/myRoles",
       "value": [
         "viewer",
