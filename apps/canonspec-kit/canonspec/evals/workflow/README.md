@@ -23,3 +23,13 @@ node canonspec/evals/workflow/fixture/build-md.mjs [--canonspec-home <dir>]
 ```
 
 It needs a server the lifecycle harness installed (default `~/.canonspec`, marked by `lifecycle-harness.json`), resets it to its empty baseline, and refuses any other home.
+
+## Examiner (`examine.mjs`)
+
+After a run, `examineRun(runDir, scenario, { toolsDir })` checks the scenario's hidden `checklist` in a real browser. A separate `claude -p` session runs it (sonnet; no plugins; an empty `--strict-mcp-config`; only Bash, Read, Write, Glob and Grep). It runs in its own process group with cwd in a neutral temp directory, because run directories carry the arm's name.
+
+- **Code examined:** `codeTreeFor` picks the worktree worked on last that moved past the `start` commit or has uncommitted changes, else `<runDir>/repo`. `stripWorkflowFiles` copies its tracked and untracked files without `node_modules`, ignored files, `.canonspec*`, `docs/`, `design/`, `.claude/`, `.superpowers/`, `*.plan.md` or any path that names a plugin. It also drops Markdown and `.gitignore` lines that name a plugin or point into `docs/` or `design/`.
+- **Frozen clock:** "now" is fixed, by default at the Monday 08:45 local time of the week after the examination (`fakeNow`). On the server, `fake-clock.cjs` is loaded with `NODE_OPTIONS=--require …` and `FAKE_NOW`, so `Date.now()`, `new Date()` and `Date()` return that instant and explicit dates are untouched (Node apps only; the examiner reports anything else in `startNote`). In the browser, Playwright `context.clock.setFixedTime` sets the same instant.
+- **Output:** `<runDir>/examine/result.json` holds `{ status: 'done'|'pending', reason?, fakeNow, startCommit, codeTree, costUsd, screens, started, startNote, items: [{ id, status: 'pass'|'fail'|'not_checkable', evidence }] }`. It sits beside `screens/NN-<slug>.png` (one per screen, for the design judge), `prompt.md` and `transcript.jsonl`. The result is `pending` and is examined again when the reply is not JSON, lacks a checklist id, the session was not isolated, or claude failed for infrastructure reasons. An app that did not start fails every item (`manualReview: true`).
+- **Cleanup:** after the session, the harness kills the process group and any process listening on TCP whose cwd is inside the copy (`lsof`).
+- **Tools:** `ensureExaminerTools(dir)` installs `playwright@1.49.1` and its Chromium (`dir/browsers`) once and copies `fake-clock.cjs` there. Batches use `~/php/kit-trials/workflow/examiner-tools`.
