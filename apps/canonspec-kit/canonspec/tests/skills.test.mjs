@@ -854,3 +854,25 @@ test('spec-drift-guard drafts the spec from the code for a built screen with no 
   assert.doesNotMatch(resolve, /^- Screen has no spec → nothing to drift from; go ahead\.$/m, 'a built screen with no items no longer skips the spec');
   assert.doesNotMatch(text, /changes the behavior of a screen with a spec/, 'a built screen with no spec yet also goes through drift-guard');
 });
+
+// canonspec sync (2026-11-18): with "sync": true the kit refreshes the repository copy of the spec after
+// its spec writes and at branch finish; without a connection it reads that copy instead of skipping.
+test('repository copy: spec-driver runs canonspec sync when opted in and reads the copy when offline', () => {
+  const driver = read('skills/spec-driver/SKILL.md');
+  for (const needle of ['## Repository copy (canonspec sync)', '"sync": true', 'canonspec-sync@', '.canonspec/spec/README.md']) {
+    assert.ok(driver.includes(needle), `spec-driver must mention ${needle}`);
+  }
+  const copy = driver.slice(driver.indexOf('## Repository copy (canonspec sync)'));
+  assert.match(copy, /~\/\.canonspec\/runtime\/node_modules\/\.bin\/canonspec/, 'local mode gives the full path');
+  assert.match(copy, /canonspec-setup's `windows\.md`/, 'local mode gives the Windows form');
+  assert.match(copy, /`cliVersion`/);
+  assert.match(copy, /never retry/i);
+  const check = driver.slice(driver.indexOf('## Connection check'), driver.indexOf('## Failures mid-session'));
+  assert.ok(check.includes('.canonspec/spec/README.md'), 'the connection check falls back to the repository copy');
+  assert.match(check, /checked against the repository copy of the spec/);
+  assert.match(read('skills/spec-grounding/SKILL.md'), /Not connected[^\n]*repository copy/);
+  const setup = read('skills/canonspec-setup/SKILL.md');
+  assert.equal(setup.split('--sync yes|no').length - 1, 2, 'both config.mjs commands pass --sync');
+  assert.ok(setup.includes('npx -y canonspec-sync --check'), 'setup mentions the optional CI line');
+  assert.ok(read('addendum/finishing-a-development-branch.md').includes('canonspec sync'), 'the finishing addendum runs sync');
+});
