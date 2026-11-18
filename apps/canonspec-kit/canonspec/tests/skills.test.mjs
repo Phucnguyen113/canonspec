@@ -830,3 +830,27 @@ test('adoption final review: audit compares built [not-in-code] items, setup run
   const design = read('skills/spec-design/SKILL.md');
   assert.match(design, /\| "The rebuilt screen could look nicer" \| A rebuild copies the running UI\./);
 });
+
+// Live eval round 1 (2026-11-18): haiku put every read-back in one turn-1 message and wrote it all
+// after one yes (24); a plain chat change on a built screen with no items skipped the spec (26).
+test('spec-adopt reads back one part per message, in order', () => {
+  const text = read('skills/spec-adopt/SKILL.md');
+  const rb = text.slice(text.indexOf('## Read-backs'), text.indexOf('## 1.'));
+  assert.match(rb, /One part per message\./);
+  assert.match(rb, /overview and actors alone first/);
+  assert.match(rb, /the screens and flows only after the overview is written/);
+  assert.match(rb, /never show a later part's read-back early, even if you have already drafted it/);
+  assert.doesNotMatch(rb, /each end in one read-back message/, 'the old wording reads as "every part gets a read-back", not "one part per message"');
+  assert.match(text, /\| "I've drafted every part, I'll show them all so they can approve at once" \| One part per message, in order\. A combined read-back gets one blanket yes, and the developer loses the thread\. \|/);
+});
+
+test('spec-drift-guard drafts the spec from the code for a built screen with no items', () => {
+  const text = read('skills/spec-drift-guard/SKILL.md');
+  const resolve = text.slice(text.indexOf('## 2. Resolve the screen'), text.indexOf('## 3.'));
+  assert.match(resolve, /Screen has no spec \(no items\) and the repository has code for it → follow canonspec-kit:spec-grounding step 4 for the part the request touches/);
+  assert.match(resolve, /Then continue with step 3 against that spec/);
+  assert.match(resolve, /Screen has no spec and no code for it \(a stub, or not built yet\) → nothing to drift from; go ahead\./);
+  assert.match(resolve, /wait for the yes before editing code/);
+  assert.doesNotMatch(resolve, /^- Screen has no spec → nothing to drift from; go ahead\.$/m, 'a built screen with no items no longer skips the spec');
+  assert.doesNotMatch(text, /changes the behavior of a screen with a spec/, 'a built screen with no spec yet also goes through drift-guard');
+});

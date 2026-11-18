@@ -19,7 +19,9 @@ Not this skill:
 
 ## Read-backs
 
-Steps 3, 4, 5 and 7 each end in one read-back message. Mark what you inferred, with where it came from (file path, sheet, code path) and a short reason. Write nothing to Canonspec before their yes.
+**One part per message.** Steps 3, 4, 5 and 7 each have their own read-back, in its own message, in that order: overview and actors alone first; the screens and flows only after the overview is written; the shared rules only after the screens and flows are written; then one screen's items at a time. Never put two parts in one message, and never show a later part's read-back early, even if you have already drafted it. One line naming what comes next is enough.
+
+Mark what you inferred, with where it came from (file path, sheet, code path) and a short reason. Write nothing to Canonspec before their yes.
 
 A yes with changes ("ok, but add X") is not yet a yes to write. Work the change in and read back what changed. Write after their yes to that. Only a pure wording change or rename is applied without another read-back.
 
@@ -102,6 +104,7 @@ What Canonspec does not hold goes under `## Spec adoption` in the design doc of 
 |---|---|
 | "The file and the code differ, I'll go with the code to save time" | The developer picks each difference. You suggest; you never choose. |
 | "Small app, I'll write the overview, screens and flows without a read-back" | Every write waits for a yes to its read-back. |
+| "I've drafted every part, I'll show them all so they can approve at once" | One part per message, in order. A combined read-back gets one blanket yes, and the developer loses the thread. |
 | "The rebuilt HTML could look a bit nicer" | It copies the running UI. Improving it is a redesign nobody asked for. |
 | "This screen must exist, I'll add it" | A screen in neither the code nor the file is invented. Ask instead. |
 | "This screen already had items, I'll rebuild it from the code" | Skip it; comparing it with the code is spec-audit. |
