@@ -51,7 +51,7 @@ Always settled before any browser step. Environments live in `.canonspec.json` a
 
 Name the environment and its URL in the chat ("Testing on `staging`, https://stg.example.com"). Every row you write gets it in `--env`.
 
-**Production check.** A URL whose host is not `localhost` or `127.0.0.1` and contains none of `dev`, `stg`, `staging`, `test`, `preview`, `qa` looks like production → say so and ask whether to test there, before any browser step. No yes → stop.
+**Production check**, before any browser step. A URL counts as not production only when its host is `localhost`, `127.0.0.1` or `[::1]`, or when one of its hostname labels is exactly `dev`, `stg`, `staging`, `test`, `preview` or `qa`. To get the labels, split the host on `.` and `-` and drop the last label (the TLD): `shop-stg.example.com` gives `shop`, `stg`, `example`, so it is not production; `latest.shop.com`, `contest.io`, `devices.example.com` and `myapp.dev` have no such label. Anything else may be production → say so and ask whether to test there. Ask too when the environment's saved name is `prod`, `production` or `live`, whatever the URL. No yes → stop.
 
 **Destructive rows.** Any row you are about to run (step 6's scope) that deletes, pays, places an order, sends an email or message to someone, or changes account settings or another user's data → ask once whether this environment is safe for that, naming the rows. No → those rows are `Blocked` with Note "environment not safe for destructive steps"; run the others.
 
@@ -122,8 +122,9 @@ Run `node <this skill's directory>/../qa-checklist/scripts/checklist.mjs summary
 
 **Then, for the Fails:**
 
-- Solo owner (local mode, or the person builds the app) and the app's source code is in this repository → recommend fixing them, and wait for their yes. A fix goes through the normal flow: **superpowers:systematic-debugging**, and **canonspec-kit:spec-drift-guard** when the fix changes behaviour the spec states. After the fix, run only the fixed rows again.
-- Team QA (a team server, and the person tests rather than builds) → the bug list is the hand-off. Do not change app code unless they ask.
+- Solo owner (local mode, or the person says they build the app) and the app's source code is in this repository → recommend fixing them, and wait for their yes. A fix goes through the normal flow: **superpowers:systematic-debugging**, and **canonspec-kit:spec-drift-guard** when the fix changes behaviour the spec states. After the fix, run only the fixed rows again.
+- Team QA (tests, does not build), on a team server → the bug list is the hand-off. Do not change app code unless they ask.
+- A team server and you do not know whether the person builds or tests (unknown) → give the bug list, and add one line: if they are the app's developer and want the Fails fixed, you can do that here (only when the app's source code is in this repository).
 - The repository has no app source code (a QA-only repository) → the bug list only; no fix offered.
 
 A Fail where the app looks right and the AC looks wrong → say so in the report. The row stays `Fail`. The AC changes only through **canonspec-kit:spec-drift-guard** or by a person, never to make the run pass.
@@ -141,10 +142,10 @@ They tested by hand and tell you results → write those rows only, one `set-res
 | "The AC is wrong, I'll update it so the run passes" | Never. The row stays `Fail`; the AC changes through spec-drift-guard or a person. |
 | "I can't set today's date, I'll test with the real date" | `Blocked`, Note says what was missing. Never run a Given under other conditions. |
 | "Staging URL looks fine, skip asking about destructive rows" | Ask before any row that deletes, pays, sends or changes real data. |
-| "The URL isn't localhost but it's probably fine" | A host without `dev`, `stg`, `staging`, `test`, `preview` or `qa` looks like production. Ask first. |
+| "The URL isn't localhost but it's probably fine" | Unless the host is `localhost`, `127.0.0.1` or `[::1]`, or a hostname label (split on `.` and `-`, TLD dropped) is exactly `dev`, `stg`, `staging`, `test`, `preview` or `qa`, it may be production. An environment named `prod`, `production` or `live` too. Ask first. |
 | "It's a team server, I'll just try localhost" | Never assume `localhost` on a team server. Ask for the dev or staging URL. |
 | "I'll put the password in .canonspec.json to save time" | Only the env var name (`passwordEnv`) is saved. The person types the password in the browser. |
 | "I'll print the variable to check the password is right" | Never read its value. Only check that it is set. |
 | "I'll write all the results at the end" | `set-result` after every row, so a stopped run keeps its results. |
 | "This Fail is on a suggested AC, it goes in the bug list" | Suggested AC Fails go under "confirm the AC first". |
-| "Team QA found a bug, I'll fix it quickly" | On a team server the bug list is the hand-off. No code changes unless asked. |
+| "Team QA found a bug, I'll fix it quickly" | Team QA (tests, does not build): the bug list is the hand-off. No code changes unless asked. Role unknown on a team server → the bug list, plus one line offering a fix if they are the developer. |

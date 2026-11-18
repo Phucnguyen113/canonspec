@@ -446,6 +446,19 @@ test('qa-run: environment before the first row, never a pass without the browser
   for (const host of ['localhost', '127.0.0.1', 'dev', 'stg', 'staging', 'test', 'preview', 'qa']) {
     assert.ok(text.includes(`\`${host}\``), `production check lists ${host}`);
   }
+  // Production check works on whole hostname labels (split on . and -), never the TLD, plus the env name.
+  const prod = text.slice(text.indexOf('**Production check**'), text.indexOf('**Destructive rows.**'));
+  assert.match(prod, /`\[::1\]`/);
+  assert.match(prod, /hostname labels?/i);
+  assert.match(prod, /split (the host )?on `\.` and `-`/);
+  assert.match(prod, /last label[^\n]*TLD|TLD[^\n]*last label/i);
+  assert.match(prod, /exactly/i);
+  for (const name of ['prod', 'production', 'live']) assert.ok(prod.includes(`\`${name}\``), `production check names the env ${name}`);
+  assert.doesNotMatch(prod, /contains none of/, 'no substring match');
+  // Solo vs team after a Fail: team QA = tests, does not build; unknown role on a team server has a default.
+  const after = text.slice(text.indexOf('**Then, for the Fails:**'));
+  assert.match(after, /Team QA \(tests, does not build\)/);
+  assert.match(after, /unknown/i);
   // Never print a password.
   assert.match(text, /never[^\n]*`echo`/i);
   // Red flags: a Pass from reading code is called out in one row.
@@ -457,6 +470,9 @@ test('qa-run: environment before the first row, never a pass without the browser
   assert.ok(rows.some((r) => /date/i.test(r) && /Blocked/.test(r)), 'a red flag about faking the date');
   assert.ok(rows.some((r) => /destructive/i.test(r)), 'a red flag about destructive rows');
   assert.ok(rows.some((r) => /password/i.test(r) && /\.canonspec\.json/.test(r)), 'a red flag about passwords in the config');
+  assert.ok(rows.some((r) => /Team QA \(tests, does not build\)/.test(r)), 'the team red flag is conditioned on testing, not building');
+  assert.ok(!rows.some((r) => /On a team server the bug list is the hand-off/.test(r)), 'no unconditional team-server rule');
+  assert.ok(rows.some((r) => /production/i.test(r) && /label/i.test(r)), 'the production red flag names hostname labels');
   for (const readme of ['canonspec/README.md', '../../README.md', '../../README.vi.md']) {
     assert.match(read(readme), /\| `qa-run` \|/, `${readme} lists qa-run`);
     assert.match(read(readme), /Playwright MCP/, `${readme} says browser testing needs a browser tool`);
