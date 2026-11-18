@@ -34,6 +34,13 @@ import type { PrismaTx } from '@/lib/prisma';
  * in order to say so in the reader's own language. */
 export const SCREEN_LOCKED_MESSAGE = 'This screen is approved -- reopen it to make changes.';
 
+/** What an MCP client sees instead of SCREEN_LOCKED_MESSAGE (2026-11-18-agent-reopen-screen).
+ * "reopen it" read as an instruction once reopen_screen existed; an agent must ask the person
+ * first, and without a yes the change goes in a comment. The UI keeps the sentence above. */
+export const SCREEN_LOCKED_MCP_MESSAGE =
+  'This screen is approved and locked. Do not reopen it on your own: ask the person first ' +
+  '(reopen_screen needs their yes and the maintainer and editor roles); otherwise leave a comment with add_node_comment.';
+
 export class ScreenLockedError extends Error {
   constructor() {
     super(SCREEN_LOCKED_MESSAGE);

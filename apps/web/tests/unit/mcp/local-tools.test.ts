@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/usage/record', () => ({ recordUsage: vi.fn() }));
 
-import { registerWriteTools } from '@/lib/mcp/write-tools';
+import { mapCoreError, registerWriteTools } from '@/lib/mcp/write-tools';
+import { SCREEN_LOCKED_MCP_MESSAGE, SCREEN_LOCKED_MESSAGE } from '@/lib/screen-editable';
 import type { SessionUser } from '@/lib/auth-guard';
 
 function registeredNames(): string[] {
@@ -26,5 +27,16 @@ describe('approve_screen registration', () => {
     const names = registeredNames();
     expect(names).not.toContain('approve_screen');
     expect(names).toContain('reopen_screen');
+  });
+});
+
+describe('screen-locked refusal an agent sees', () => {
+  it('asks the person before a reopen instead of saying "reopen it"', () => {
+    const result = mapCoreError(SCREEN_LOCKED_MESSAGE);
+    const text = (result.content[0] as { text: string }).text;
+    expect(result.isError).toBe(true);
+    expect(text).toBe(SCREEN_LOCKED_MCP_MESSAGE);
+    expect(text).toMatch(/ask the person first/);
+    expect(text).not.toMatch(/reopen it to make changes/);
   });
 });

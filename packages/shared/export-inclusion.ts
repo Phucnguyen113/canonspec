@@ -60,8 +60,10 @@ export interface ExportCoverage {
   // excludedWritten so the export page can name the actual, actionable reason ("still Draft")
   // instead of the position-shaped message that never applies to a screen-scoped item.
   excludedDraftLogic: number;
-  // Exported items whose anchor an agent confirmed and no person has checked. Approval
-  // converts the marker to 'human', so an approved screen contributes none.
+  // Exported items whose anchor an agent confirmed and no person has checked. A person's
+  // approval in the app converts the marker to 'human', so a screen a person approved
+  // contributes none; an agent's approval (approve_screen, local mode) leaves the marker as it
+  // is, so that screen's agent-confirmed anchors still count here.
   exportedAgentConfirmed: number;
 }
 

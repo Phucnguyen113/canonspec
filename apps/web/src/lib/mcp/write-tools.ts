@@ -27,6 +27,7 @@ import { createCommentCore, resolveCommentCore } from '@/lib/spec-write/comments
 import { transitionScreenStatusCore } from '@/lib/spec-write/review-core';
 import { APPROVE_AFTER_SUBMIT_FAILED, approveScreenByAgentCore } from '@/lib/spec-write/agent-approve-core';
 import { localModeEnabled } from '@/lib/local-mode-core';
+import { SCREEN_LOCKED_MCP_MESSAGE, SCREEN_LOCKED_MESSAGE } from '@/lib/screen-editable';
 import { createSharedSpecCore, linkSpecToSharedCore, updateSharedSpecCore } from '@/lib/spec-write/shared-spec-core';
 import { itemCodeLabel, locTextOrAny, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, refKey } from '@canonspec/shared';
 import { findBrokenRefs, loadIncomingRefs, projectIdForRefKey } from '@/lib/spec-graph/load-graph';
@@ -71,8 +72,10 @@ const RETRY_RULE =
 // internal-error message respectively (mirrors tools.ts's own read-tool posture: never let an
 // internal marker or a raw error leak verbatim). Every other string (ScreenLockedError text,
 // ExcludedNodeError text, curated business messages, 'write conflict -- retry') already IS the
-// exact text a client should see, so it passes through unchanged.
+// exact text a client should see, so it passes through unchanged -- except the screen-locked
+// sentence, which the UI words for a person and an agent gets as SCREEN_LOCKED_MCP_MESSAGE.
 export function mapCoreError(error: string): CallToolResult {
+  if (error === SCREEN_LOCKED_MESSAGE) return businessError(SCREEN_LOCKED_MCP_MESSAGE);
   if (error === 'stale_fingerprint') return staleFingerprintBusinessError();
   if (error === 'stale_shared_spec_version') return staleSharedSpecVersionBusinessError();
   if (error === 'unexpected') return businessError('internal error');
@@ -924,8 +927,9 @@ function registerResolveNodeComment(server: McpServer, actor: SessionUser, guard
 }
 
 // ---- submit_screen_for_review -----------------------------------------------------------------
-// The ONLY review transition exposed through MCP -- action is hard-coded 'submit', never taken
-// from input. No approve/reject/reopen path exists anywhere in this file (plan Decision 6).
+// action is hard-coded 'submit', never taken from input. The other review transitions an agent
+// may make (reopen_screen below, approve_screen on a local install) and the rules around them
+// are in docs/superpowers/specs/2026-11-18-agent-reopen-screen-design.md; reject has no MCP path.
 // Requires expectedFingerprint (an agent must not hand off content it never read); the returned
 // `newFingerprint` DOES change from the input one -- Screen.status is part of contentFingerprint
 // (2026-09-23-eval-remediation, phase 1 task 7), so this transition itself invalidates any

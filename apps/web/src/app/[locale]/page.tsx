@@ -30,6 +30,8 @@ type Activity = {
   screen: ActivityScreen;
   /** Distinct spec items touched, for `edited` entries. */
   count: number;
+  /** A review event an MCP agent made (ReviewEvent.via), labelled as the review panel does. */
+  viaAgent: boolean;
 };
 
 const REVIEW_KINDS = new Set(['submit', 'approve', 'reject', 'reopen']);
@@ -46,6 +48,7 @@ export default async function ProjectsPage({ params }: Props) {
   await recordPageView('home');
 
   const t = await getTranslations('ProjectsPage');
+  const reviewGate = await getTranslations('ReviewGate');
 
   const eyebrow = await getTranslations('Eyebrow');
   const format = await getFormatter();
@@ -82,7 +85,7 @@ export default async function ProjectsPage({ params }: Props) {
       where: { screen: screenScope },
       orderBy: { createdAt: 'desc' },
       take: ACTIVITY_LIMIT,
-      select: { id: true, createdAt: true, action: true, actor: actorSelect, screen: screenSelect },
+      select: { id: true, createdAt: true, action: true, via: true, actor: actorSelect, screen: screenSelect },
     }),
   ]);
 
@@ -116,13 +119,21 @@ export default async function ProjectsPage({ params }: Props) {
     }
     const key = `edit:${revision.actorId}:${revision.id}`;
     seen.set(key, new Set([revision.nodeId]));
-    edits.push({ key, at: revision.createdAt, kind: 'edited', actor: revision.actor, screen, count: 1 });
+    edits.push({ key, at: revision.createdAt, kind: 'edited', actor: revision.actor, screen, count: 1, viaAgent: false });
   }
   const activity = [
     ...edits,
     ...reviews
       .filter((event) => REVIEW_KINDS.has(event.action))
-      .map((event): Activity => ({ key: `review:${event.id}`, at: event.createdAt, kind: event.action as Activity['kind'], actor: event.actor, screen: event.screen, count: 0 })),
+      .map((event): Activity => ({
+        key: `review:${event.id}`,
+        at: event.createdAt,
+        kind: event.action as Activity['kind'],
+        actor: event.actor,
+        screen: event.screen,
+        count: 0,
+        viaAgent: event.via === 'agent',
+      })),
   ]
     .sort((a, b) => b.at.getTime() - a.at.getTime())
     .slice(0, ACTIVITY_LIMIT);
@@ -352,6 +363,7 @@ export default async function ProjectsPage({ params }: Props) {
                           actor: item.actor?.githubLogin ?? item.actor?.name ?? t('someone'),
                           count: item.count,
                         })}
+                        {item.viaAgent && <span className="text-ink-faint"> {reviewGate('eventViaAgent')}</span>}
                       </p>
                       <Link
                         href={`/projects/${item.screen.projectId}/screens/${item.screen.id}/view`}
