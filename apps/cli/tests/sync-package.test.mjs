@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { after, before, test } from 'node:test';
+import { npmCommand } from '../lib/npm.mjs';
+import { startFakeMcp, runAsync } from './helpers/fake-mcp.mjs';
+
+const cli = join(dirname(fileURLToPath(import.meta.url)), '..');
+const PACKAGE_FILES = new Set(['sync.mjs', 'mcp-http.mjs']);
+
+test('sync.mjs and mcp-http.mjs import only node: built-ins and each other', () => {
+  for (const file of PACKAGE_FILES) {
+    const source = readFileSync(join(cli, 'lib', file), 'utf8');
+    const specs = [...source.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s+'([^']+)'/gm)].map((m) => m[1]);
+    specs.push(...[...source.matchAll(/\bimport\(\s*'([^']+)'\s*\)/g)].map((m) => m[1]));
+    for (const spec of specs) {
+      const ok = spec.startsWith('node:') || (spec.startsWith('./') && PACKAGE_FILES.has(spec.slice(2)));
+      assert.ok(ok, `${file} imports ${spec}`);
+    }
+  }
+});
+
+let tmp;
+let installed;
+before(async () => {
+  tmp = mkdtempSync(join(tmpdir(), 'cs-syncpkg-'));
+  const packed = await runAsync(process.execPath, [join(cli, 'scripts', 'pack-sync.mjs'), join(tmp, 'out')], { encoding: 'utf8' });
+  assert.equal(packed.status, 0, packed.stderr);
+  const tgz = packed.stdout.trim().split(/\r?\n/).at(-1);
+  assert.ok(existsSync(tgz), `no tarball at ${tgz}`);
+  const { command, args } = npmCommand();
+  const install = await runAsync(command, [...args, 'install', '--prefix', join(tmp, 'prefix'), '--no-audit', '--no-fund', tgz], { encoding: 'utf8' });
+  assert.equal(install.status, 0, install.stderr);
+  installed = join(tmp, 'prefix', 'node_modules', 'canonspec-sync');
+});
+after(() => rmSync(tmp, { recursive: true, force: true }));
+
+const bin = () => join(installed, 'bin', 'canonspec-sync.mjs');
+const run = (cwd, args = [], env = {}) =>
+  runAsync(process.execPath, [bin(), ...args], { cwd, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env }, encoding: 'utf8' });
+
+function repo(config) {
+  const root = mkdtempSync(join(tmpdir(), 'cs-syncpkg-repo-'));
+  writeFileSync(join(root, '.canonspec.json'), JSON.stringify(config));
+  return root;
+}
+
+test('the package carries the right files and version', () => {
+  const pkg = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
+  assert.equal(pkg.name, 'canonspec-sync');
+  assert.equal(pkg.version, JSON.parse(readFileSync(join(cli, 'package.json'), 'utf8')).version);
+  assert.equal(pkg.dependencies, undefined);
+  for (const f of ['bin/canonspec-sync.mjs', 'lib/sync.mjs', 'lib/mcp-http.mjs', 'README.md', 'LICENSE']) {
+    assert.ok(existsSync(join(installed, f)), f);
+  }
+  assert.equal(existsSync(join(installed, 'lib', 'commands.mjs')), false);
+});
+
+test('a local-mode repo exits 2 and points to canonspec sync', async () => {
+  const root = repo({ version: 1, mode: 'local', projects: ['p1'] });
+  try {
+    const r = await run(root);
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stdout, /local mode; run canonspec sync instead/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a team repo is written, and --check agrees', async () => {
+  const server = await startFakeMcp();
+  const root = repo({ version: 1, server: server.url, projects: ['p1'] });
+  try {
+    const env = { SPEC_TOOL_KEY: 'k' };
+    assert.equal((await run(root, ['--check'], env)).status, 1);
+    const wrote = await run(root, [], env);
+    assert.equal(wrote.status, 0, wrote.stdout + wrote.stderr);
+    assert.match(readFileSync(join(root, '.canonspec', 'spec', 'README.md'), 'utf8'), /# Demo/);
+    assert.equal((await run(root, ['--check', '--json'], env)).status, 0);
+  } finally {
+    await server.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('an unknown argument exits 2', async () => {
+  const r = await run(tmp, ['--frobnicate']);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /unknown argument/);
+});

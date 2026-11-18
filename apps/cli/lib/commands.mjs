@@ -13,6 +13,7 @@ import { ensureServer, runBridge } from './bridge.mjs';
 import { callMcpTool } from './mcp-http.mjs';
 import { homePaths, canonspecHome } from './paths.mjs';
 import { npmCommand } from './npm.mjs';
+import { runSync, teamConnection } from './sync.mjs';
 import { selfInstallForInit } from './self-install.mjs';
 import { serverStatus, stopServer } from './server-control.mjs';
 import { linkCommands, linkMessages } from './shortcuts.mjs';
@@ -36,6 +37,7 @@ const USAGE = `Usage: canonspec <command>
   restore <file> [--force]            Replace all data with a backup (stop the server first)
   project list [--json]               List projects
   project create <name> [--json]      Create a project
+  sync [--check] [--json]             Write the spec to .canonspec/spec (--check: only compare; exit 1 if behind)
   upgrade                             Install the latest canonspec
   serve --domain <name>               Set up this Linux server as the team's Canonspec (HTTPS, systemd)
       [--behind-proxy | --caddy]        Keep your own nginx in front, or let Caddy do HTTPS (default)
@@ -156,6 +158,24 @@ export async function runStart({ paths, flags, version, command = 'start', ensur
   }
   print(`canonspec ${version} is running at ${urlOf(port)}`);
   for (const line of linkMessages(commands, { setup: command === 'init' })) print(line);
+}
+
+/** `canonspec sync`: a local-mode repository goes to this machine's server (started if needed), a
+ * team one to its team server with the key from the environment. Returns the exit code. */
+export async function runSyncCommand({ paths, flags, version, cwd = process.cwd(), env = process.env, ensure = ensureServer, call, print = console.log }) {
+  return runSync({
+    cwd,
+    env,
+    check: Boolean(flags.check),
+    json: Boolean(flags.json),
+    connect: async (config) => {
+      if (config.mode !== 'local') return teamConnection(config, env);
+      const { port, key } = await ensure(paths, { version });
+      return { endpoint: `http://${LOOPBACK}:${port}/api/mcp`, key };
+    },
+    ...(call && { call }),
+    print,
+  });
 }
 
 const npmInstall = (args) => {
@@ -333,6 +353,11 @@ const commands = {
     if (code) process.exitCode = code;
   },
 
+  async sync({ paths, flags, args, version }) {
+    if (args.length) throw new UsageError();
+    process.exitCode = await runSyncCommand({ paths, flags, version });
+  },
+
   async upgrade({ paths, version }) {
     const code = await runUpgrade({ paths, version });
     if (code) process.exitCode = code;
@@ -429,6 +454,6 @@ export async function main(argv) {
   } catch (err) {
     if (err instanceof UsageError) process.stderr.write(`${err.message ? `canonspec: ${err.message}\n` : ''}${USAGE}`);
     else process.stderr.write(`canonspec: ${err?.message ?? err}\n`);
-    process.exitCode = 1;
+    process.exitCode = Number.isInteger(err?.exitCode) && err.exitCode > 0 ? err.exitCode : 1;
   }
 }
