@@ -45,7 +45,7 @@ export function parseCsv(text) {
   return rows;
 }
 
-const quote = (c) => (/[,"\r\n]/.test(c) || c !== c.trim() ? `"${c.replace(/"/g, '""')}"` : c);
+const quote = (c) => (/[,;"\r\n]/.test(c) || c !== c.trim() ? `"${c.replace(/"/g, '""')}"` : c);
 export function toCsv(rows) {
   return '﻿' + rows.map((r) => r.map((c) => quote(String(c ?? ''))).join(',')).join('\r\n') + '\r\n';
 }
@@ -139,7 +139,7 @@ export function mergeChecklist(existing, acItems) {
     const base = { ...blankFields(), ...old.fields };
     if (oldVersion === '' || oldVersion === version) {
       counts.kept++;
-      const f = { ...base, acVersion: version };
+      const f = { ...base, ac: a.code, acVersion: version };
       for (const k of AC_OWNED) f[k] = fresh[k];
       return { fields: f, extra: old.extra ?? {} };
     }
@@ -182,7 +182,7 @@ export function summarize(rows) {
     if (res === 'Fail') {
       const st = fieldOf(r, 'acStatus');
       if (st === SUGGESTED) out.unconfirmedFails.push(code);
-      else if (st !== 'removed') out.fails.push(code);
+      else if (st !== 'removed' && code !== '' && !out.fails.includes(code)) out.fails.push(code);
     }
     if (res === 'Blocked') out.blocked.push(code);
   }

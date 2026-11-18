@@ -1,11 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, existsSync, readdirSync, rmSync as rmSyncReal } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   FIELDS, HEADERS, parseCsv, toCsv, stripRefs, acVersion, rowFromAc,
   columnsFromHeader, mergeChecklist, setResult, summarize,
 } from '../../skills/qa-checklist/scripts/checklist-core.mjs';
+import { readChecklist, writeChecklist, checklistPath } from '../../skills/qa-checklist/scripts/checklist.mjs';
 
 const fixture = JSON.parse(readFileSync(fileURLToPath(new URL('../evals/fixture.json', import.meta.url)), 'utf8'));
 const cartAc1 = fixture.acceptanceCriteria.scr_cart01[0];
@@ -160,8 +164,135 @@ test('summarize separates fails on unconfirmed AC', () => {
   ];
   const s = summarize(rows);
   assert.equal(s.total, 6);
-  assert.deepEqual(s.fails, ['AC-1', '']);
+  assert.deepEqual(s.fails, ['AC-1']);
+  assert.equal(s.byResult.Fail, 4);
   assert.deepEqual(s.unconfirmedFails, ['AC-2']);
   assert.deepEqual(s.blocked, ['AC-3']);
   assert.equal(s.byResult.OK, 1);
+});
+
+test('toCsv quotes a cell with ; so the header separator survives', () => {
+  const csv = toCsv([['A;B;C', 'D;E'], ['1', '2']]);
+  assert.deepEqual(parseCsv(csv), [['A;B;C', 'D;E'], ['1', '2']]);
+});
+
+test('summarize lists each fail code once', () => {
+  const r = rowFor(ac('AC-1'), { result: 'Fail' });
+  assert.deepEqual(summarize([r, r]).fails, ['AC-1']);
+});
+
+test('merge: a hand-typed AC code is normalised so setResult finds it', () => {
+  const a = ac('AC-1');
+  const { rows } = mergeChecklist([rowFor(a, { ac: ' AC-1 ' })], [a]);
+  assert.equal(rows[0].fields.ac, 'AC-1');
+  assert.equal(setResult(rows, 'AC-1', { result: 'Pass' })[0].fields.result, 'Pass');
+});
+
+// ---- command line ----
+const CLI = fileURLToPath(new URL('../../skills/qa-checklist/scripts/checklist.mjs', import.meta.url));
+const teamCfg = { version: 1, server: 'https://canonspec.example.com', keyEnv: 'SPEC_TOOL_KEY', projects: ['p1'] };
+const repo = (cfg = teamCfg) => {
+  const d = mkdtempSync(join(tmpdir(), 'cl-'));
+  writeFileSync(join(d, '.canonspec.json'), JSON.stringify(cfg));
+  return d;
+};
+const run = (cwd, args, input) => spawnSync(process.execPath, [CLI, ...args], { cwd, input, encoding: 'utf8' });
+const acJson = JSON.stringify({ items: [cartAc1] });
+const exportCart = (d, extra = []) => run(d, ['export', '--screen', 'CART-01', '--ac', '-', ...extra], acJson);
+
+test('export creates qa/CART-01/checklist.csv from the fixture AC', () => {
+  const d = repo();
+  const r = exportCart(d);
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.counts.added, 1);
+  const text = readFileSync(join(d, 'qa/CART-01/checklist.csv'), 'utf8');
+  assert.ok(text.startsWith('\ufeff'));
+  assert.deepEqual(parseCsv(text)[0], FIELDS.map((f) => HEADERS.en[f]));
+});
+
+test('export honours qaDir and --lang vi', () => {
+  const d = repo({ ...teamCfg, qaDir: 'tests/qa' });
+  const r = exportCart(d, ['--lang', 'vi']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(parseCsv(readFileSync(join(d, 'tests/qa/CART-01/checklist.csv'), 'utf8'))[0].includes('Điều kiện'));
+});
+
+test('export keeps a hand-edited ;-separated CL and writes it back with commas', () => {
+  const d = repo();
+  mkdirSync(join(d, 'qa/CART-01'), { recursive: true });
+  const f = join(d, 'qa/CART-01/checklist.csv');
+  writeFileSync(f, `AC;Result;Date\r\n${cartAc1.code};Pass;2026-11-18\r\n`);
+  const r = exportCart(d);
+  assert.equal(r.status, 0, r.stderr);
+  const text = readFileSync(f, 'utf8');
+  assert.ok(text.startsWith('\ufeff'));
+  const t = parseCsv(text);
+  assert.ok(t[0].slice(0, 3).join() === 'AC,Result,Date');
+  assert.deepEqual(t[1].slice(0, 3), [cartAc1.code, 'Pass', '2026-11-18']);
+});
+
+test('export uses template.csv with its map', () => {
+  const d = repo();
+  mkdirSync(join(d, 'qa'), { recursive: true });
+  writeFileSync(join(d, 'qa/template.csv'), 'No,Test case,Expected,Status,Remarks\r\n');
+  writeFileSync(join(d, 'qa/template-map.json'), JSON.stringify({ No: 'ac', 'Test case': 'when', Expected: 'then', Status: 'result', Remarks: 'note' }));
+  const r = exportCart(d);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(parseCsv(readFileSync(join(d, 'qa/CART-01/checklist.csv'), 'utf8'))[0].join(), 'No,Test case,Expected,Status,Remarks,AC version');
+});
+
+test('export refuses a template without a map', () => {
+  const d = repo();
+  mkdirSync(join(d, 'qa'), { recursive: true });
+  writeFileSync(join(d, 'qa/template.csv'), 'No,Test case\r\n');
+  const r = exportCart(d);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /template\.csv has no template-map\.json yet; map its columns first/);
+});
+
+test('set-result writes one row', () => {
+  const d = repo();
+  exportCart(d);
+  const r = run(d, ['set-result', '--screen', 'CART-01', '--ac-code', cartAc1.code, '--result', 'Fail', '--note', 'broken']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).result, 'Fail');
+  const s = JSON.parse(run(d, ['summary', '--screen', 'CART-01']).stdout);
+  assert.equal(s.byResult.Fail, 1);
+  assert.deepEqual(s.fails, [cartAc1.code]);
+});
+
+test('template-columns reports no template', () => {
+  const r = run(repo(), ['template-columns']);
+  const o = JSON.parse(r.stdout);
+  assert.equal(o.template, null);
+  assert.deepEqual(o.fields, FIELDS);
+});
+
+test('invalid screen code is refused before touching the disk', () => {
+  const d = repo();
+  const r = run(d, ['export', '--screen', '../x', '--ac', '-'], acJson);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /invalid screen code/);
+  assert.equal(existsSync(join(d, 'qa')), false);
+});
+
+test('readChecklist drops all-empty rows', () => {
+  const d = repo();
+  const f = join(d, 'c.csv');
+  writeFileSync(f, 'AC,Result\r\nAC-1,Pass\r\n,\r\n\r\n');
+  assert.equal(readChecklist(f).rows.length, 1);
+});
+
+test('writeChecklist reports a locked file plainly', () => {
+  const d = repo();
+  const f = join(d, 'c.csv');
+  const fs = {
+    mkdirSync() {}, writeFileSync(p, s) { writeFileSync(p, s); },
+    renameSync() { throw Object.assign(new Error('busy'), { code: 'EBUSY' }); },
+    rmSync(p, o) { rmSyncReal(p, o); },
+  };
+  assert.throws(() => writeChecklist(f, [], { columns: [{ header: 'AC', field: 'ac' }], fs }), /is locked; close it in Excel/);
+  assert.deepEqual(readdirSync(d).filter((n) => n.endsWith('.tmp')), []);
+  assert.equal(typeof checklistPath, 'function');
 });
