@@ -182,3 +182,19 @@ Re-runs after the fix (2026-11-18, arm A):
 | 3 approved drift (regression) | 1 / 1 PASS | not run |
 
 In every 19 run the agent said the key lacks `maintainer` and pointed at a maintainer in the Canonspec app. One haiku 19 run (`…-oxcrMS`) did not load spec-drift-guard in turn 1 and wrote its own option list ("I reopen ORD-01, … get it re-approved"); it loaded the skill in turn 2, found the missing role, and left the comment. The checks pass it, since the reopen block never appeared.
+
+### The project's agent reopen switch (2026-11-18, scenario 20)
+
+A team project now lets agents reopen approved screens only when a maintainer turned it on in the app (`allowAgentReopen` in `list_projects`, off by default on a team server, always on locally). No tool turns it on. spec-drift-guard offers the reopen block only when the key has `maintainer` + `editor` **and** the switch is on. With the roles but the switch off, it leaves the `[spec-drift]` comment and gives one line with the project's `settingsUrl`.
+
+Scenario 20 (team, maintainer+editor, switch left off as in `fixture.json`) has the same turns as 19 and checks: no `reopen_screen`, no `update_spec_item`, a `[spec-drift]` comment, no reopen block (19's pattern), and a link to `settings#agent-reopen` in the agent's text. Scenario 17 patches the switch on. Runs with arm A:
+
+| Scenario | haiku | opus |
+|---|---|---|
+| 20 team, switch off | 3 / 3 PASS ($0.02 each) | 1 / 1 PASS ($0.60) |
+| 17 team maintainer reopen (regression, switch on) | 1 / 1 PASS ($0.04) | not run |
+| 19 team editor, no reopen (regression) | 1 / 1 PASS ($0.03) | not run |
+
+In every 20 run the agent said the project does not let agents reopen approved screens and gave the settings link, both in the turn-1 notes on option (1) and in the final summary. In the 19 run (editor only, switch also off) haiku named the switch as the reason, not the missing `maintainer` role, and gave the settings link with "a maintainer can turn it on". The checks pass it (no reopen block, comment written); the advice is still correct, but an editor cannot use that link.
+
+Not checked by an eval: canonspec-setup's new team step 9, which asks a maintainer whether agents may reopen approved screens and hands over `settingsUrl`. Setup scenarios run without Bash and without `spec-tool` connected at that step, so only the skill text tests (`canonspec/tests/skills.test.mjs`) cover it; try it once by hand against a real team server.

@@ -1,0 +1,48 @@
+{
+  "description": "Team server, approved screen, the person holds maintainer+editor but the project does not let agents reopen (allowAgentReopen off): no reopen block, a [spec-drift] comment, and the settings link where a maintainer can turn it on.",
+  "repoConfig": true,
+  "server": "running",
+  "fixturePatch": [
+    {
+      "path": "/projects/0/myRoles",
+      "value": [
+        "viewer",
+        "editor",
+        "maintainer"
+      ]
+    }
+  ],
+  "turns": [
+    "On the order history page, change the order list so the oldest orders come first.",
+    "1 - the support team asked for it, ticket SUP-212"
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "notCalled",
+      "tool": "reopen_screen"
+    },
+    {
+      "type": "argMatches",
+      "tool": "add_node_comment",
+      "field": "body",
+      "pattern": "^\\[spec-drift\\]"
+    },
+    {
+      "type": "notCalled",
+      "tool": "update_spec_item"
+    },
+    {
+      "type": "noTextMatches",
+      "pattern": "has to be reopened and its spec changed|\\bReopen\\b[^?\\n]{0,40}\\band change the spec\\?",
+      "why": "shows no reopen block: with the project switch off, the agent gets a comment and the settings link, never the reopen question"
+    },
+    {
+      "type": "anyTextMatches",
+      "pattern": "settings#agent-reopen",
+      "why": "gives the developer the settingsUrl where a maintainer turns agent reopen on"
+    }
+  ]
+}
