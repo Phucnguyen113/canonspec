@@ -130,6 +130,42 @@ export const ADDON_CHANGES = [
       ],
     ],
   },
+  {
+    name: 'images-in-subagent',
+    skill: 'using-superpowers',
+    reason:
+      'Kit step B, 2026-11-19: images read in the main conversation cost the most tokens, so the routing block sends every image look to a fresh subagent that reports in words (design 2026-11-19-kit-delegate-design).',
+    edits: [
+      [
+        '- Screen decisions go to Canonspec, not to design docs.',
+        '- Looking at an image (a design preview with images, a design image, a screenshot of the running app or of any page): dispatch a fresh subagent that looks and reports in words what it saw against what you asked it to check. Do not read images in the main conversation. No subagent available → look yourself, once, at the smallest set you need.\n- Screen decisions go to Canonspec, not to design docs.',
+      ],
+    ],
+  },
+  {
+    name: 'design-drafting-delegated',
+    skill: 'subagent-driven-development',
+    reason:
+      'Kit step B, 2026-11-19: spec-design may hand drafting and pushing a screen to subagents, so design tasks no longer read as never in a subagent; approval and the anchor review stay in the main session (design 2026-11-19-kit-delegate-design).',
+    edits: [
+      [
+        "- Design tasks run in the main session with canonspec-kit:spec-design, never in a subagent: they need your human partner's approval.",
+        "- Design tasks run in the main session with canonspec-kit:spec-design: they need your human partner's approval. canonspec-kit:spec-design may hand drafting and pushing a screen to subagents of its own; the approval and the anchor review stay in the main session.",
+      ],
+    ],
+  },
+  {
+    name: 'ui-from-approved-html',
+    skill: 'executing-plans',
+    reason:
+      'Kit step B, 2026-11-19: UI is built from the approved HTML file in the repository, and a design without HTML is described by a subagent that looks at the image, so the main session never reads it (design 2026-11-19-kit-delegate-design).',
+    edits: [
+      [
+        "Before coding a screen's UI, read its design (`readScreenSpec` gives the design image; use the approved HTML too if you have it) and build to it:",
+        "Before coding a screen's UI, read its design and build to it. Build from the approved HTML file in the repository (`design/screens/<screen code>.html` or `designDir`). A screen whose design has no HTML (Figma or an uploaded image) → a subagent looks at the design image (`readScreenSpec` gives it) and describes layout, fields, labels, order and states, and you build from that. Build to the design:",
+      ],
+    ],
+  },
 ];
 
 const SKILL_REF = /superpowers:(spec-[a-z-]+|canonspec-[a-z-]+)/g;

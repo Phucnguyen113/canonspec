@@ -334,8 +334,11 @@ test('design is a step: UI decision asked, design before UI code, built to and a
 
   const exec = read('addendum/executing-plans.md');
   assert.match(exec, /Before coding a screen's UI, read its design/);
+  assert.match(exec, /approved HTML file/);
+  assert.match(exec, /a subagent looks at the design image/);
   const sdd = read('addendum/subagent-driven-development.md');
   assert.match(sdd, /Design tasks run in the main session/);
+  assert.match(sdd, /may hand drafting and pushing a screen to subagents of its own/);
   assert.match(sdd, /read the design with `readScreenSpec` before writing UI/);
 
   const grounding = read('skills/spec-grounding/SKILL.md');

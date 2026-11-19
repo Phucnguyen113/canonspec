@@ -9,4 +9,5 @@ Specs live in Canonspec:
 - Before declaring work done → canonspec-kit:spec-audit.
 - A test checklist or test cases for screens → canonspec-kit:qa-checklist.
 - Testing screens in the browser, or recording test results → canonspec-kit:qa-run.
+- Looking at an image (a design preview with images, a design image, a screenshot of the running app or of any page): dispatch a fresh subagent that looks and reports in words what it saw against what you asked it to check. Do not read images in the main conversation. No subagent available → look yourself, once, at the smallest set you need.
 - Screen decisions go to Canonspec, not to design docs.
