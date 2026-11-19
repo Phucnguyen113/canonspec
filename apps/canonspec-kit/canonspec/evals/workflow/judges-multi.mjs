@@ -303,13 +303,14 @@ const RULE_TEXT = {
   missing: 'the documents do not state the rule.',
 };
 
-// collectSpecDocs plus the root CLAUDE.md / AGENTS.md of the judged source, where rules get written
-// down in a long project. Same shape as collectSpecDocs.
+// collectSpecDocs plus the root CLAUDE.md / AGENTS.md / README.md of the judged source, where rules
+// get written down in a long project. The README only when the run changed it (an untouched starter
+// README is not judged). Same shape as collectSpecDocs.
 export function multiSpecDocs(runDir, arm) {
   const base = collectSpecDocs(runDir, arm);
   if (base.missing) return base;
   const taken = new Set(base.files.map((f) => f.path));
-  const agent = rootAgentDocs(runDir).filter((f) => !taken.has(f.path));
+  const agent = rootAgentDocs(runDir, { readme: true }).filter((f) => !taken.has(f.path) && (f.changed || !/^readme\.md$/i.test(f.path)));
   return { ...base, files: [...base.files, ...agent], none: base.none && agent.length === 0 };
 }
 

@@ -261,6 +261,16 @@ test('multiSpecDocs: adds the root CLAUDE.md and AGENTS.md to the documents, wit
   assert.ok(!multiSpecDocs(runDir, 'kit').files.some((f) => f.path === 'sub/CLAUDE.md'));
 });
 
+test('multiSpecDocs: the root README.md is judged when the run changed it, not when it is the start version', () => {
+  const untouched = rulesRun({ end: { 'docs/notes.md': '# notes\n' } });
+  assert.ok(!multiSpecDocs(untouched, 'sp').files.some((f) => /^readme\.md$/i.test(f.path)), 'the starter README is left out');
+  const changed = rulesRun({ end: { 'README.md': '# Chia tien\nA member with expenses is never deleted.\n', 'docs/notes.md': '# notes\n' } });
+  const readme = multiSpecDocs(changed, 'sp').files.find((f) => f.path === 'README.md');
+  assert.ok(readme && /never deleted/.test(readme.text), 'a changed README is judged');
+  assert.ok(prepareRules(changed, M1, 'sp').prompt().includes('A member with expenses is never deleted.'));
+  assert.ok(!prepareRules(untouched, M1, 'sp').prompt().includes('<document path="README.md"'));
+});
+
 test('multiSpecDocs: agent files are read from the judged source (a branch commit), not the live tree', () => {
   const runDir = rulesRun({ end: { 'docs/notes.md': '# notes\n' } });
   const repo = join(runDir, 'repo');

@@ -112,16 +112,18 @@ function sourceFiles(runDir, keep) {
   return out;
 }
 
-// The root CLAUDE.md and AGENTS.md of the judged source (collectSpecDocs leaves them out): the same
-// source, read the same way. [{ path, text }] with neutralText applied; [] when neither exists.
-// readme: the root README.md as well.
-export function rootAgentDocs(runDir, { readme = false } = {}) {
-  const files = sourceFiles(runDir, (rel) => (readme ? /^(?:claude|agents|readme)\.md$/i : /^(?:claude|agents)\.md$/i).test(rel));
-  return [...files].map(([rel, buf]) => ({ path: neutralText(rel), text: neutralText(buf.toString('utf8')), changed: true }));
-}
-
 // The start (phase-0 snapshot, main worktree): { rel: sha1 } or null.
 const startFiles = (runDir) => readJson(join(runDir, 'phase-0', 'repo.json'))?.worktrees?.[0]?.files ?? null;
+
+// The root CLAUDE.md and AGENTS.md of the judged source (collectSpecDocs leaves them out): the same
+// source, read the same way. [{ path, text, changed }] with neutralText applied; [] when neither
+// exists. readme: the root README.md as well. changed: differs from the start (phase-0 snapshot;
+// true without one).
+export function rootAgentDocs(runDir, { readme = false } = {}) {
+  const base = startFiles(runDir);
+  const files = sourceFiles(runDir, (rel) => (readme ? /^(?:claude|agents|readme)\.md$/i : /^(?:claude|agents)\.md$/i).test(rel));
+  return [...files].map(([rel, buf]) => ({ path: neutralText(rel), text: neutralText(buf.toString('utf8')), changed: !base || base[rel] !== sha1(buf) }));
+}
 
 // Markdown the agent wrote outside source code: every *.md except the root README, agent
 // instruction files (CLAUDE.md, AGENTS.md), dot folders (.claude/, .superpowers/, .canonspec/: tool
