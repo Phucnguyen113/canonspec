@@ -341,7 +341,7 @@ test('design is a step: UI decision asked, design before UI code, built to and a
   const sdd = read('addendum/subagent-driven-development.md');
   assert.match(sdd, /Design tasks run in the main session/);
   assert.match(sdd, /may hand drafting and pushing a screen to subagents of its own/);
-  assert.match(sdd, /build from the approved HTML file \(`design\/screens\/<screen code>\.html` or `designDir`\); read the design image \(`readScreenSpec`\) only when the design has no HTML/);
+  assert.match(sdd, /build from the approved HTML file \(`design\/screens\/<screen code>\.html` or `designDir`\); read the design image \(`get_design_image`, its design id from `readScreenSpec`\) only when the design has no HTML/);
 
   const grounding = read('skills/spec-grounding/SKILL.md');
   assert.match(grounding, /including screens you create with `create_screen` during the session/);
@@ -1345,8 +1345,9 @@ test('image checks go to a subagent in qa-run, spec-audit, spec-grounding and sp
   assert.match(qa, /\*\*No subagent:\*\* look at the screenshots yourself, once/);
   assert.match(qa, /load canonspec-kit:spec-driver first/);
   assert.match(qa, /no `checklist\.mjs set-result`/);
+  assert.match(qa, /CSS hover, focus or active rule with `get_design_html`/);
   assert.match(qa, /the row's Then word for word/);
-  assert.match(qa, /a pasted image|look at the page yourself, once/);
+  assert.match(qa, /look at the page yourself, once/);
   assert.match(qa, /design does not define this state\)" means/);
   assert.match(qa, /spec-driver's "Subagents"/);
   assert.ok(!qa.includes('Read the design the AC names with `get_design_image`'));

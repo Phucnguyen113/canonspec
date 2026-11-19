@@ -95,7 +95,7 @@ test('normalizeForkBlock applies the allowed edits', () => {
   );
   assert.equal(
     normalizeForkBlock("- it is a stop besides the four above.\n- Design tasks run in the main session with superpowers:spec-design, never in a subagent: they need your human partner's approval.\n- A task that codes a screen's UI: add to its dispatch the screen code, \"read the design with `readScreenSpec` before writing UI; match layout, fields, labels, order and states; a difference you cannot avoid is a drift\".", 'subagent-driven-development'),
-    "- it is a stop besides the four stops subagent-driven-development lists.\n- Design tasks run in the main session with canonspec-kit:spec-design: they need your human partner's approval. canonspec-kit:spec-design may hand drafting and pushing a screen to subagents of its own; the approval and the anchor review stay in the main session.\n- A task that codes a screen's UI: add to its dispatch the screen code, \"build from the approved HTML file (`design/screens/<screen code>.html` or `designDir`); read the design image (`readScreenSpec`) only when the design has no HTML; match layout, fields, labels, order and states; a difference you cannot avoid is a drift\".",
+    "- it is a stop besides the four stops subagent-driven-development lists.\n- Design tasks run in the main session with canonspec-kit:spec-design: they need your human partner's approval. canonspec-kit:spec-design may hand drafting and pushing a screen to subagents of its own; the approval and the anchor review stay in the main session.\n- A task that codes a screen's UI: add to its dispatch the screen code, \"build from the approved HTML file (`design/screens/<screen code>.html` or `designDir`); read the design image (`get_design_image`, its design id from `readScreenSpec`) only when the design has no HTML; match layout, fields, labels, order and states; a difference you cannot avoid is a drift\".",
   );
 });
 
@@ -173,4 +173,13 @@ test('loadAddendum reads a CRLF checkout as LF', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'cs-addendum-crlf-'));
   for (const f of readdirSync(addendumDir)) writeFileSync(join(dir, f), readFileSync(join(addendumDir, f), 'utf8').replace(/\n/g, '\r\n'));
   assert.deepEqual(renderAddendumParts(loadAddendum(dir)), renderAddendumParts(loadAddendum(addendumDir)));
+});
+
+test('addenda name get_design_image, not readScreenSpec, for the design image', async () => {
+  const { readFileSync } = await import('node:fs');
+  const sdd = readFileSync(new URL('../../addendum/subagent-driven-development.md', import.meta.url), 'utf8');
+  const ep = readFileSync(new URL('../../addendum/executing-plans.md', import.meta.url), 'utf8');
+  assert.ok(sdd.includes('(`get_design_image`, its design id from `readScreenSpec`)'));
+  assert.ok(ep.includes('(`get_design_image`, its design id from `readScreenSpec`)'));
+  assert.ok(!ep.includes('`readScreenSpec` gives it'));
 });

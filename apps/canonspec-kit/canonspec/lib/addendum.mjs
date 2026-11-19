@@ -154,7 +154,7 @@ export const ADDON_CHANGES = [
       ],
       [
         '"read the design with `readScreenSpec` before writing UI; match layout, fields, labels, order and states; a difference you cannot avoid is a drift"',
-        '"build from the approved HTML file (`design/screens/<screen code>.html` or `designDir`); read the design image (`readScreenSpec`) only when the design has no HTML; match layout, fields, labels, order and states; a difference you cannot avoid is a drift"',
+        '"build from the approved HTML file (`design/screens/<screen code>.html` or `designDir`); read the design image (`get_design_image`, its design id from `readScreenSpec`) only when the design has no HTML; match layout, fields, labels, order and states; a difference you cannot avoid is a drift"',
       ],
     ],
   },
@@ -166,7 +166,7 @@ export const ADDON_CHANGES = [
     edits: [
       [
         "Before coding a screen's UI, read its design (`readScreenSpec` gives the design image; use the approved HTML too if you have it) and build to it:",
-        "Before coding a screen's UI, read its design. Build from the approved HTML file in the repository (`design/screens/<screen code>.html` or `designDir`). A screen whose design has no HTML (Figma or an uploaded image) → a subagent looks at the design image (`readScreenSpec` gives it) and describes layout, fields, labels, order and states, and you build from that. Match",
+        "Before coding a screen's UI, read its design. Build from the approved HTML file in the repository (`design/screens/<screen code>.html` or `designDir`). A screen whose design has no HTML (Figma or an uploaded image) → a subagent looks at the design image (`get_design_image`, its design id from `readScreenSpec`) and describes layout, fields, labels, order and states, and you build from that. Match",
       ],
     ],
   },
