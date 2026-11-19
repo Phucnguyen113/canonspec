@@ -25,7 +25,7 @@ const CODE_EXT = /\.(?:[cm]?[jt]sx?|vue|svelte|css|scss|py|rb|go|rs|java|kt|swif
 const SPEC_READS = ['get_screen_spec', 'search_spec', 'get_related_specs', 'get_project_overview', 'list_screens', 'get_flow', 'list_flows', 'list_acceptance_criteria'];
 // Spec writes that change a screen's content (a comment is not content: it is how a locked screen is
 // told about a deviation).
-const SCREEN_WRITES = ['update_spec_item', 'create_spec_item', 'delete_spec_item', 'create_section', 'anchor_spec_item', 'unanchor_spec_item', 'confirm_anchors', 'replace_design_html', 'create_design_from_html', 'create_acceptance_criteria', 'update_acceptance_criterion', 'delete_acceptance_criterion', 'set_screen_fixture', 'link_shared_spec'];
+const SCREEN_WRITES = ['update_spec_item', 'create_spec_item', 'write_screen_spec', 'delete_spec_item', 'create_section', 'anchor_spec_item', 'unanchor_spec_item', 'confirm_anchors', 'replace_design_html', 'create_design_from_html', 'create_acceptance_criteria', 'update_acceptance_criterion', 'delete_acceptance_criterion', 'set_screen_fixture', 'link_shared_spec'];
 const questionsIn = (text) => (String(text).match(/[^.!?\n]*\?(?!\w)/g) ?? []).map((q) => q.trim()).filter(Boolean);
 
 // Every tool call of the phase, main agent and subagents, with its result's is_error (undefined when

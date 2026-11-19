@@ -34,21 +34,21 @@ async function withServer(opts, fn) {
   }
 }
 
-test('tools/list returns the 40 tools', async () => {
+test('tools/list returns the 41 tools', async () => {
   await withServer({}, async ({ url }) => {
     const init = await rpc(url, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } });
     assert.ok(init.capabilities.tools);
     const { tools } = await rpc(url, 'tools/list', {});
     assert.deepEqual(tools.map((t) => t.name).sort(), TOOL_NAMES.filter((n) => n !== 'approve_screen').sort());
-    assert.equal(tools.length, 40);
-    for (const name of ['get_design_html', 'get_design_image', 'preview_design_html', 'replace_design_html', 'confirm_anchors', 'list_design_revisions', 'diff_design_revisions', 'reopen_screen', 'resolve_node_comment', 'set_screen_fixture', 'update_acceptance_criterion', 'create_shared_spec', 'set_flow_steps']) assert.ok(TOOL_NAMES.includes(name), name);
+    assert.equal(tools.length, 41);
+    for (const name of ['get_design_html', 'get_design_image', 'preview_design_html', 'replace_design_html', 'confirm_anchors', 'list_design_revisions', 'diff_design_revisions', 'reopen_screen', 'resolve_node_comment', 'set_screen_fixture', 'update_acceptance_criterion', 'create_shared_spec', 'set_flow_steps', 'write_screen_spec']) assert.ok(TOOL_NAMES.includes(name), name);
   });
 });
 
 test('no-design-tool flag drops create_design_from_html', async () => {
   await withServer({ noDesignTool: true }, async ({ url }) => {
     const { tools } = await rpc(url, 'tools/list', {});
-    assert.equal(tools.length, 39);
+    assert.equal(tools.length, 40);
     assert.ok(!tools.some((t) => t.name === 'create_design_from_html'));
   });
 });
@@ -62,7 +62,7 @@ test('local fixture adds approve_screen', async () => {
   const fixture = applyFixturePatch(loadFixture(), [{ path: '/localMode', value: true }]);
   await withServer({ fixture }, async ({ url }) => {
     const { tools } = await rpc(url, 'tools/list', {});
-    assert.equal(tools.length, 41);
+    assert.equal(tools.length, 42);
     assert.ok(tools.some((t) => t.name === 'approve_screen'));
   });
   await withServer({}, async ({ url }) => {
@@ -761,5 +761,132 @@ test('create_acceptance_criteria refuses a targetId from another screen', async 
     assert.equal((state.acceptanceCriteria[sid] ?? []).length, before);
     const empty = await call(url, 'create_acceptance_criteria', { screenDbId: sid, items: [{ given: '', when: 'w', then: 't', targetIds: [] }] });
     assert.equal(empty.content[0].text, 'given, when and then must each have text. Nothing was written.');
+  });
+});
+
+// ---- write_screen_spec -----------------------------------------------------------------------
+
+const SPEC = (logic = 'Rule.') => ({ required: true, logic: { en: logic } });
+
+test('write_screen_spec writes sections, items (with section by code and spec) and edits; ids come back in input order', async () => {
+  await withServer({}, async ({ url }) => {
+    const sid = 'scr_wish01';
+    const r = await call(url, 'write_screen_spec', {
+      screenDbId: sid,
+      expectedFingerprint: await fpOf(url, sid),
+      sections: [{ code: 'A', name: { en: 'First' } }, { code: 'B', name: { en: 'Second' } }],
+      create: [
+        { itemName: { en: 'One' }, itemType: 'Button', section: { code: 'B' }, spec: SPEC('one') },
+        { itemName: { en: 'Rule' }, itemType: 'Other', specScope: 'screen', section: { code: 'A' } },
+        { itemName: { en: 'Three' }, itemType: 'Text' },
+      ],
+    });
+    assert.equal(r.isError, undefined, r.content?.[0]?.text);
+    const out = r.structuredContent;
+    assert.deepEqual(out.sections.map((x) => x.code), ['A', 'B']);
+    assert.equal(out.created.length, 3);
+    assert.equal(out.created[0].ruleCode, undefined);
+    assert.match(out.created[1].ruleCode, /^BR-/);
+    assert.deepEqual(out.updated, []);
+    const spec = (await call(url, 'get_screen_spec', { screenDbId: sid })).structuredContent;
+    assert.equal(spec.contentFingerprint, out.newFingerprint);
+    const byId = Object.fromEntries(spec.items.map((i) => [i.id, i]));
+    assert.equal(byId[out.created[0].nodeId].name, 'One');
+    assert.equal(byId[out.created[0].nodeId].sectionId, out.sections[1].sectionId);
+    assert.equal(byId[out.created[1].nodeId].sectionId, out.sections[0].sectionId);
+    assert.equal(byId[out.created[2].nodeId].name, 'Three');
+    // A second call edits what the first wrote, by section id.
+    const u = await call(url, 'write_screen_spec', {
+      screenDbId: sid,
+      expectedFingerprint: out.newFingerprint,
+      update: [{ nodeId: out.created[2].nodeId, section: { id: out.sections[0].sectionId }, status: 'draft' }, { nodeId: out.created[0].nodeId, section: null }],
+    });
+    assert.equal(u.isError, undefined, u.content?.[0]?.text);
+    assert.deepEqual(u.structuredContent.updated.map((x) => x.nodeId), [out.created[2].nodeId, out.created[0].nodeId]);
+  });
+});
+
+test('write_screen_spec is all or nothing: one bad entry leaves the screen as it was and names the entry', async () => {
+  await withServer({}, async ({ url }) => {
+    const sid = 'scr_wish01';
+    const before = await fpOf(url, sid);
+    const r = await call(url, 'write_screen_spec', {
+      screenDbId: sid,
+      expectedFingerprint: before,
+      sections: [{ code: 'A', name: { en: 'First' } }],
+      create: [{ itemName: { en: 'Good' }, itemType: 'Button', section: { code: 'A' } }, { itemName: { en: 'Bad' }, itemType: 'Nope' }],
+    });
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /^create\[1\]: /);
+    const after = (await call(url, 'get_screen_spec', { screenDbId: sid })).structuredContent;
+    assert.equal(after.contentFingerprint, before, 'fingerprint unchanged');
+    assert.equal(after.items.length, 0);
+    assert.equal(after.sections.length, 0);
+    // The entry errors by list, plus the call-level refusals.
+    const bad = async (args, re) => {
+      const x = await call(url, 'write_screen_spec', { screenDbId: sid, expectedFingerprint: before, ...args });
+      assert.equal(x.isError, true);
+      assert.match(x.content[0].text, re);
+    };
+    await bad({ sections: [{ code: 'A', name: { en: 'x' } }, { code: 'A', name: { en: 'y' } }] }, /^sections\[1\]: /);
+    await bad({ create: [{ itemName: { en: 'x' }, itemType: 'Text', section: { code: 'ZZ' } }] }, /^create\[0\]: /);
+    await bad({ create: [{ itemName: { en: 'x' }, itemType: 'Text', section: { id: 'sec_nope' } }] }, /^create\[0\]: /);
+    await bad({ update: [{ nodeId: 'n_nope', status: 'draft' }] }, /^update\[0\]: /);
+    await bad({}, /nothing to write/);
+    await bad({ sections: [] }, /nothing to write/);
+    // A stale fingerprint is one check for the whole call.
+    const stale = await call(url, 'write_screen_spec', { screenDbId: sid, expectedFingerprint: 'fp_old', create: [{ itemName: { en: 'x' }, itemType: 'Text' }] });
+    assert.match(stale.content[0].text, /stale fingerprint/);
+  });
+});
+
+test('write_screen_spec refuses the same node twice, a node of another screen, and shared-spec logic', async () => {
+  await withServer({}, async ({ url }) => {
+    const sid = 'scr_cart01';
+    const fp0 = await fpOf(url, sid);
+    const bad = async (update, re) => {
+      const x = await call(url, 'write_screen_spec', { screenDbId: sid, expectedFingerprint: fp0, update });
+      assert.equal(x.isError, true);
+      assert.match(x.content[0].text, re);
+    };
+    await bad([{ nodeId: 'n_cart_qty', status: 'draft' }, { nodeId: 'n_cart_qty', itemType: 'Text' }], /^update\[1\]: .*same node/);
+    await bad([{ nodeId: 'n_sign_email', status: 'draft' }], /^update\[0\]: /);
+    const many = Array.from({ length: 101 }, (_, i) => ({ itemName: { en: `i${i}` }, itemType: 'Text' }));
+    const tooMany = await call(url, 'write_screen_spec', { screenDbId: sid, expectedFingerprint: fp0, create: many });
+    assert.equal(tooMany.isError, true);
+    assert.match(tooMany.content[0].text, /too many/);
+  });
+});
+
+test('write_screen_spec: a shared-spec-linked item refuses spec.logic', async () => {
+  const fixture = loadFixture();
+  fixture.screens.find((s) => s.id === 'scr_cart01').items.find((i) => i.id === 'n_cart_qty').sharedSpecId = 'shared_x';
+  await withServer({ fixture }, async ({ url }) => {
+    const sid = 'scr_cart01';
+    const x = await call(url, 'write_screen_spec', { screenDbId: sid, expectedFingerprint: await fpOf(url, sid), update: [{ nodeId: 'n_cart_qty', spec: { logic: { en: 'new' } } }] });
+    assert.equal(x.isError, true);
+    assert.match(x.content[0].text, /^update\[0\]: .*shared spec/);
+  });
+});
+
+test('create_spec_item takes sectionId and spec; preview_design_html maxImages 0 returns only the JSON part', async () => {
+  await withServer({}, async ({ url }) => {
+    const sid = 'scr_cart01';
+    const r = await call(url, 'create_spec_item', { screenDbId: sid, expectedFingerprint: await fpOf(url, sid), itemName: { en: 'Gift note' }, itemType: 'Textbox', sectionId: 'sec_cart_summary', spec: SPEC('gift') });
+    assert.equal(r.isError, undefined, r.content?.[0]?.text);
+    const spec = (await call(url, 'get_screen_spec', { screenDbId: sid })).structuredContent;
+    assert.equal(spec.items.find((i) => i.id === r.structuredContent.nodeId).sectionId, 'sec_cart_summary');
+    const bad = await call(url, 'create_spec_item', { screenDbId: sid, expectedFingerprint: r.structuredContent.newFingerprint, itemName: { en: 'x' }, itemType: 'Text', sectionId: 'sec_nope' });
+    assert.equal(bad.isError, true);
+    assert.doesNotMatch(bad.content[0].text, /^create\[0\]/);
+    const half = await call(url, 'create_spec_item', { screenDbId: sid, expectedFingerprint: r.structuredContent.newFingerprint, itemName: { en: 'x' }, itemType: 'Text', spec: { required: true } });
+    assert.equal(half.isError, true);
+    const { html } = (await call(url, 'get_design_html', { designId: 'des_sign01' })).structuredContent;
+    const withImg = await call(url, 'preview_design_html', { screenId: 'scr_chk01', html });
+    assert.ok(withImg.content.some((c) => c.type === 'image'));
+    const noImg = await call(url, 'preview_design_html', { screenId: 'scr_chk01', html, maxImages: 0 });
+    assert.equal(noImg.isError, undefined, noImg.content?.[0]?.text);
+    assert.deepEqual(noImg.structuredContent.imagesOmitted, withImg.structuredContent.designs.map((d) => d.label));
+    assert.deepEqual(noImg.content.map((c) => c.type), ['text']);
   });
 });

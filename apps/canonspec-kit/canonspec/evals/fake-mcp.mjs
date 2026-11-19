@@ -69,6 +69,25 @@ const REPLACE_HOW =
   'Same static-HTML rules, limits and `data-design` / `data-width` / `data-spec-name` / `data-spec-type` / `data-spec-ignore` hints as create_design_from_html; a rejected file changes nothing and the error lists each problem with its line. ' +
   'Pass `expectedSourceHash` (from get_design_html) so a design someone else replaced meanwhile is not overwritten. ';
 
+const BATCH_MAX_SECTIONS = 20;
+const BATCH_MAX_ITEMS = 100;
+const SECTION_REF = { type: 'object', description: "A section by `id` (get_screen_spec's sections[].id) or by `code` -- a code in this call's `sections`, or an existing section's. One of the two, not both.", properties: { id: { type: 'string', minLength: 1 }, code: { type: 'string', minLength: 1 } }, additionalProperties: false };
+const NEW_SPEC = {
+  type: 'object',
+  description: "The item's spec, written with it: required and logic both present.",
+  properties: {
+    required: { type: 'boolean' },
+    logic: loc(LANG_NOTE),
+    min: { type: ['string', 'null'] },
+    max: { type: ['string', 'null'] },
+    default: { type: ['string', 'null'] },
+    formatPlaceholder: { type: ['string', 'null'] },
+  },
+  required: ['required', 'logic'],
+  additionalProperties: false,
+};
+const SPEC_SCOPE = { type: 'string', enum: ['node', 'screen'], description: '"node" (default) for a spec about something drawn on the design. "screen" for a business rule that belongs to the whole screen. Use "Other" as itemType for these.' };
+
 const TOOLS = [
   {
     name: 'list_projects',
@@ -151,14 +170,50 @@ const TOOLS = [
   },
   {
     name: 'create_spec_item',
-    description: `Creates a new, unanchored spec item on a screen (no bbox/designId -- this tool never anchors; see anchor_spec_item). No \`sectionId\` param either: the item is created section-less, assign one afterward via update_spec_item. Requires \`expectedFingerprint\`. ${RETRY_RULE}`,
+    description: `Creates a new, unanchored spec item on a screen (no bbox/designId -- this tool never anchors; see anchor_spec_item). Optional \`sectionId\` puts it in a section and optional \`spec\` writes its spec in the same call. To write more than one item, use write_screen_spec. Requires \`expectedFingerprint\`. ${RETRY_RULE}`,
     inputSchema: obj({
       screenDbId: id('A screen id from list_screens[].id.'),
       expectedFingerprint: fingerprint,
       itemName: loc(LANG_NOTE),
       itemType: { type: 'string', enum: ITEM_TYPES },
-      specScope: { type: 'string', enum: ['node', 'screen'], description: '"node" (default) for a spec about something drawn on the design. "screen" for a business rule that belongs to the whole screen. Use "Other" as itemType for these.' },
+      specScope: SPEC_SCOPE,
+      sectionId: id("Optional: a section id from get_screen_spec's sections[].id to put the item in."),
+      spec: NEW_SPEC,
     }, ['screenDbId', 'expectedFingerprint', 'itemName', 'itemType']),
+  },
+  {
+    name: 'write_screen_spec',
+    description:
+      "Writes one screen's spec in one call: new `sections`, new items (`create`, each with its section and spec), and edits to existing items (`update`, PATCH semantics as update_spec_item). " +
+      'Run in that order; a `section: { code }` may name a section created in the same call. It is all or nothing: if any entry fails, nothing is written and the error starts with the entry (`create[3]: ...`) -- fix that entry and resend the whole call. ' +
+      'The returned `sections`, `created` and `updated` lists are in input order. ' +
+      `Limits: ${BATCH_MAX_SECTIONS} sections and ${BATCH_MAX_ITEMS} items (create + update) per call. ` +
+      'One call per screen costs far less than one per item: prefer this over create_section + create_spec_item + update_spec_item when writing more than one item. ' +
+      `Requires \`expectedFingerprint\` -- one check for the whole call. ${RETRY_RULE}`,
+    inputSchema: obj({
+      screenDbId: id('A screen id from list_screens[].id.'),
+      expectedFingerprint: fingerprint,
+      sections: { type: 'array', maxItems: BATCH_MAX_SECTIONS, description: "New sections, appended after the screen's last section in this order.", items: obj({ code: { type: 'string', minLength: 1, description: 'A short code, unique on this screen and in this call (e.g. "S1").' }, name: loc(LANG_NOTE) }, ['code', 'name']) },
+      create: {
+        type: 'array',
+        maxItems: BATCH_MAX_ITEMS,
+        description: 'New, unanchored items (see anchor_spec_item), each with its section and spec if given.',
+        items: obj({ itemName: loc(LANG_NOTE), itemType: { type: 'string', enum: ITEM_TYPES }, specScope: SPEC_SCOPE, section: SECTION_REF, spec: NEW_SPEC }, ['itemName', 'itemType']),
+      },
+      update: {
+        type: 'array',
+        maxItems: BATCH_MAX_ITEMS,
+        description: `Edits to existing items, PATCH semantics as update_spec_item. create + update together: at most ${BATCH_MAX_ITEMS}.`,
+        items: obj({
+          nodeId: id("A node id on this screen, from get_screen_spec's items[].id. At most one entry per node."),
+          itemName: loc('Only the languages you are changing -- the rest are left as they are.'),
+          itemType: { type: 'string', enum: ITEM_TYPES },
+          status: { type: 'string' },
+          section: { ...SECTION_REF, type: ['object', 'null'], description: 'Omit to leave unchanged; null to clear; a section by id or code to assign.' },
+          spec: { type: 'object', properties: { required: { type: 'boolean' }, min: { type: ['string', 'null'] }, max: { type: ['string', 'null'] }, default: { type: ['string', 'null'] }, formatPlaceholder: { type: ['string', 'null'] }, logic: loc('Only the languages you are changing, keyed by language code.') } },
+        }, ['nodeId']),
+      },
+    }, ['screenDbId', 'expectedFingerprint']),
   },
   {
     name: 'update_spec_item',
@@ -316,10 +371,12 @@ const TOOLS = [
       'Returns one JSON part (per section: label, width, height, candidateCount, plus `anchoring`; in replace mode also `reconcile`, `untouched` and each section\'s action -- a section that would become a new design is named by label, it has no id yet), ' +
       'then one image per section (downscaled to at most 1568px on the long edge) each followed by a text part with its pixel size. Total image size is capped at 4MB: sections past it are listed in `imagesOmitted`, so preview fewer sections with `sections`. ' +
       'In replace mode the matching rules are: ' + REPLACE_HOW +
+      '`maxImages` caps the number of images (the rest go to `imagesOmitted`); `maxImages: 0` returns only the JSON part (render errors, candidates, anchoring, warnings); to look at the rendered design, prefer a subagent so the images do not stay in your main conversation. ' +
       'Needs the editor role and renders count against the same rate limit as create_design_from_html. Refused on an approved screen.',
     inputSchema: obj({
       ...REPLACE_INPUT,
       mode: { type: 'string', enum: ['create', 'replace'], description: '"create" (default): what create_design_from_html would do. "replace": what replace_design_html would do; expectedSourceHash and map apply only here.' },
+      maxImages: { type: 'integer', minimum: 0, maximum: 20, description: 'Most images to return (0 = JSON only). Omit for all sections that fit the size cap.' },
     }, ['screenId', 'html']),
   },
   {
@@ -846,6 +903,71 @@ function makeHandlers(state) {
   };
   const bump = (s) => { s.version += 1; return fp(s); };
 
+  // The rules create_section, create_spec_item, update_spec_item and write_screen_spec share. Each
+  // changes the screen it is given (write_screen_spec passes a copy) and returns { error } or the result.
+  const addSection = (s, { code, name }) => {
+    if (!code) return { error: 'Section code is required' };
+    if (s.sections.some((x) => x.code === code)) return { error: `a section with code "${code}" already exists on this screen` };
+    const langError = checkLangs(s, name, 'name');
+    if (langError) return { error: langError };
+    const section = { id: nextId('sec'), code, name: name[primary(s)], order: s.sections.length };
+    s.sections.push(section);
+    return { section };
+  };
+  // A { id } or { code } reference to one of the screen's sections (the sections of this call included).
+  const resolveSection = (s, ref) => {
+    const keys = ref && typeof ref === 'object' ? Object.keys(ref) : [];
+    if (keys.length !== 1 || !['id', 'code'].includes(keys[0])) return { error: 'section: give exactly one of id or code' };
+    const found = s.sections.find((x) => x[keys[0]] === ref[keys[0]]);
+    return found ? { sectionId: found.id } : { error: keys[0] === 'id' ? 'unknown section id' : `unknown section code "${ref.code}": not in this call's sections nor on this screen` };
+  };
+  const specProblem = (s, spec) => {
+    if (typeof spec.required !== 'boolean' || !spec.logic) return 'a new item\'s spec needs required and logic both present';
+    return checkLangs(s, spec.logic, 'spec.logic');
+  };
+  const addItem = (s, { itemName, itemType, specScope, section, spec }) => {
+    if (!ITEM_TYPES.includes(itemType)) return { error: `itemType must be one of: ${ITEM_TYPES.join(', ')}` };
+    const langError = checkLangs(s, itemName, 'itemName');
+    if (langError) return { error: langError };
+    if (specScope !== undefined && !['node', 'screen'].includes(specScope)) return { error: `Invalid spec scope: "${specScope}"` };
+    const resolved = section === undefined ? {} : resolveSection(s, section);
+    if (resolved.error) return { error: resolved.error };
+    const problem = spec ? specProblem(s, spec) : null;
+    if (problem) return { error: problem };
+    const item = { id: nextId('n'), badge: s.items.length + 1, itemType, name: itemName[primary(s)], anchorStatus: 'none', status: 'draft' };
+    if (resolved.sectionId) item.sectionId = resolved.sectionId;
+    if (specScope === 'screen') {
+      item.specScope = 'screen';
+      item.ruleCode = `BR-${s.items.filter((i) => i.ruleCode).length + 1}`;
+    }
+    if (spec) {
+      item.spec = { required: spec.required, logic: spec.logic[primary(s)] };
+      for (const k of ['min', 'max', 'default', 'formatPlaceholder']) if (spec[k] !== undefined && spec[k] !== null) item.spec[k] = spec[k];
+    }
+    s.items.push(item);
+    return { item };
+  };
+  // PATCH semantics on one item; returns an error text or null. sectionId: undefined leaves it, null clears.
+  const patchItem = (s, item, { itemName, itemType, sectionId, status, spec }) => {
+    if (item.sharedSpecId && spec?.logic) return 'this item is linked to a shared spec -- edit the shared spec, or comment';
+    if (sectionId && !s.sections.some((x) => x.id === sectionId)) return 'unknown section id';
+    if (!item.spec && spec && (spec.required === undefined || !spec.logic)) return 'a node with no Spec row yet needs a full baseline on its first spec write: required and logic both present';
+    if (itemName) item.name = itemName[primary(s)] ?? item.name;
+    if (itemType) item.itemType = itemType;
+    if (sectionId !== undefined) item.sectionId = sectionId ?? undefined;
+    if (status) item.status = status;
+    if (spec) {
+      const next = { ...(item.spec ?? {}) };
+      for (const k of ['required', 'min', 'max', 'default', 'formatPlaceholder']) {
+        if (spec[k] === null) delete next[k];
+        else if (spec[k] !== undefined) next[k] = spec[k];
+      }
+      if (spec.logic) next.logic = spec.logic[primary(s)] ?? next.logic;
+      item.spec = next;
+    }
+    return null;
+  };
+
   // Project-level text: loc maps keyed by language, as the real tools take them.
   const pick = (p, loc) => (loc ? loc[p.primaryLanguage] ?? Object.values(loc).find(Boolean) ?? '' : '');
   // create: every language the project writes in, all non-empty; patch: only known languages.
@@ -1062,29 +1184,19 @@ function makeHandlers(state) {
       if (!s) return err('unknown screen id');
       const refused = writeGuard(s, expectedFingerprint);
       if (refused) return refused;
-      if (s.sections.some((x) => x.code === code)) return err(`a section with code "${code}" already exists on this screen`);
-      const langError = checkLangs(s, name, 'name');
-      if (langError) return err(langError);
-      const section = { id: nextId('sec'), code, name: name[primary(s)], order: s.sections.length };
-      s.sections.push(section);
-      return ok({ sectionId: section.id, newFingerprint: bump(s) });
+      const added = addSection(s, { code, name });
+      if (added.error) return err(added.error);
+      return ok({ sectionId: added.section.id, newFingerprint: bump(s) });
     },
 
-    create_spec_item: ({ screenDbId, expectedFingerprint, itemName, itemType, specScope }) => {
+    create_spec_item: ({ screenDbId, expectedFingerprint, itemName, itemType, specScope, sectionId, spec }) => {
       const s = screenById(screenDbId);
       if (!s) return err('unknown screen id');
       const refused = writeGuard(s, expectedFingerprint);
       if (refused) return refused;
-      if (!ITEM_TYPES.includes(itemType)) return err(`itemType must be one of: ${ITEM_TYPES.join(', ')}`);
-      const langError = checkLangs(s, itemName, 'itemName');
-      if (langError) return err(langError);
-      const item = { id: nextId('n'), badge: s.items.length + 1, itemType, name: itemName[primary(s)], anchorStatus: 'none', status: 'draft' };
-      if (specScope === 'screen') {
-        item.specScope = 'screen';
-        item.ruleCode = `BR-${s.items.filter((i) => i.ruleCode).length + 1}`;
-      }
-      s.items.push(item);
-      return ok({ nodeId: item.id, newFingerprint: bump(s), ...(item.ruleCode ? { ruleCode: item.ruleCode } : {}) });
+      const added = addItem(s, { itemName, itemType, specScope, ...(sectionId !== undefined ? { section: { id: sectionId } } : {}), spec });
+      if (added.error) return err(added.error);
+      return ok({ nodeId: added.item.id, newFingerprint: bump(s), ...(added.item.ruleCode ? { ruleCode: added.item.ruleCode } : {}) });
     },
 
     update_spec_item: ({ nodeId, expectedFingerprint, itemName, itemType, sectionId, status, spec }) => {
@@ -1093,23 +1205,51 @@ function makeHandlers(state) {
       const { screen: s, item } = found;
       const refused = writeGuard(s, expectedFingerprint);
       if (refused) return refused;
-      if (item.sharedSpecId && spec?.logic) return err('this item is linked to a shared spec -- edit the shared spec, or comment');
-      if (sectionId && !s.sections.some((x) => x.id === sectionId)) return err('unknown section id');
-      if (!item.spec && spec && (spec.required === undefined || !spec.logic)) return err('a node with no Spec row yet needs a full baseline on its first spec write: required and logic both present');
-      if (itemName) item.name = itemName[primary(s)] ?? item.name;
-      if (itemType) item.itemType = itemType;
-      if (sectionId !== undefined) item.sectionId = sectionId ?? undefined;
-      if (status) item.status = status;
-      if (spec) {
-        const next = { ...(item.spec ?? {}) };
-        for (const k of ['required', 'min', 'max', 'default', 'formatPlaceholder']) {
-          if (spec[k] === null) delete next[k];
-          else if (spec[k] !== undefined) next[k] = spec[k];
-        }
-        if (spec.logic) next.logic = spec.logic[primary(s)] ?? next.logic;
-        item.spec = next;
-      }
+      const problem = patchItem(s, item, { itemName, itemType, sectionId, status, spec });
+      if (problem) return err(problem);
       return ok({ nodeId, newFingerprint: bump(s) });
+    },
+
+    // All or nothing: every entry runs against a copy of the screen, which replaces the screen only
+    // when the last entry passed. One fingerprint check, one bump. Order: sections, create, update.
+    write_screen_spec: ({ screenDbId, expectedFingerprint, sections = [], create = [], update = [] }) => {
+      const s = screenById(screenDbId);
+      if (!s) return err('unknown screen id');
+      const refused = writeGuard(s, expectedFingerprint);
+      if (refused) return refused;
+      if (!sections.length && !create.length && !update.length) return err('nothing to write -- give at least one entry in sections, create or update');
+      if (sections.length > BATCH_MAX_SECTIONS) return err(`too many sections: ${sections.length} (at most ${BATCH_MAX_SECTIONS} per call)`);
+      if (create.length + update.length > BATCH_MAX_ITEMS) return err(`too many items: ${create.length + update.length} in create + update (at most ${BATCH_MAX_ITEMS} per call)`);
+      const seq = state.seq;
+      const work = structuredClone(s);
+      const fail = (label, problem) => { state.seq = seq; return err(`${label}: ${problem}`); };
+      const out = { sections: [], created: [], updated: [] };
+      for (const [i, e] of sections.entries()) {
+        const added = addSection(work, e);
+        if (added.error) return fail(`sections[${i}]`, added.error);
+        out.sections.push({ code: added.section.code, sectionId: added.section.id });
+      }
+      for (const [i, e] of create.entries()) {
+        const added = addItem(work, e);
+        if (added.error) return fail(`create[${i}]`, added.error);
+        out.created.push({ nodeId: added.item.id, ...(added.item.ruleCode ? { ruleCode: added.item.ruleCode } : {}) });
+      }
+      const seen = new Map();
+      for (const [i, { nodeId, section, ...e }] of update.entries()) {
+        if (seen.has(nodeId)) return fail(`update[${i}]`, `same node as update[${seen.get(nodeId)}] -- put both edits in one entry`);
+        seen.set(nodeId, i);
+        const item = work.items.find((x) => x.id === nodeId);
+        if (!item) return fail(`update[${i}]`, 'unknown node id: not an item of this screen');
+        if (section === undefined && !['itemName', 'itemType', 'status', 'spec'].some((k) => e[k] !== undefined)) return fail(`update[${i}]`, 'patch contains no fields to update');
+        if (e.itemType !== undefined && !ITEM_TYPES.includes(e.itemType)) return fail(`update[${i}]`, `Invalid item type: "${e.itemType}"`);
+        const resolved = section === undefined ? { sectionId: undefined } : section === null ? { sectionId: null } : resolveSection(work, section);
+        if (resolved.error) return fail(`update[${i}]`, resolved.error);
+        const problem = patchItem(work, item, { ...e, sectionId: resolved.sectionId });
+        if (problem) return fail(`update[${i}]`, problem);
+        out.updated.push({ nodeId });
+      }
+      Object.assign(s, work);
+      return ok({ newFingerprint: bump(s), ...out });
     },
 
     create_screen: ({ projectId, screenCode, name }) => {
@@ -1280,7 +1420,9 @@ function makeHandlers(state) {
         warnings: [],
         imagesOmitted: [],
       };
-      const images = r.designs.flatMap((d) => [
+      const shown = input.maxImages === undefined ? r.designs : r.designs.slice(0, input.maxImages);
+      out.imagesOmitted = r.designs.slice(shown.length).map((d) => d.label);
+      const images = shown.flatMap((d) => [
         { type: 'image', data: PNG_1X1, mimeType: 'image/png' },
         { type: 'text', text: `Section ${JSON.stringify(d.label)}. Image 1x1 px: a placeholder, this test server does not render.` },
       ]);
