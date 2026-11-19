@@ -389,6 +389,17 @@ test('spec-authoring: ordered steps, read-back before writes, UI decision alone,
   assert.match(read('addendum/routing.md'), /canonspec-kit:spec-authoring/);
 });
 
+// Kit step B (2026-11-19): one read-back per screen cost ~6 of 20 user turns in S2; batched by default now.
+test('spec-authoring reads back every screen at once and writes without a turn per screen', () => {
+  const text = read('skills/spec-authoring/SKILL.md');
+  assert.doesNotMatch(text, /go one screen at a time unless the developer asks for a batch/);
+  assert.match(text, /one read-back/i);
+  assert.match(text, /grouped by screen/);
+  assert.match(text, /read back only (?:those|their) (?:screens'? )?changes/);
+  assert.match(text, /no user turn between screens/);
+  assert.match(text, /one screen at a time/, 'the developer may still ask for one screen at a time');
+});
+
 test('qa-checklist: read-back before writeAC, script export, editor fallback, open questions', () => {
   const file = 'skills/qa-checklist/SKILL.md';
   assert.ok(existsSync(new URL(file, kitRoot)), 'qa-checklist skill missing');
@@ -1009,7 +1020,7 @@ test('review pages: anchors left for a person open the board; every source of th
   assert.match(design, /anchors? (are )?left `suggested` for a person[^\n]*`screenUrl`/i);
   assert.ok(!design.includes('step 8 opens it for them'), 'step 7 no longer promises the board unconditionally');
   const authoring = read('skills/spec-authoring/SKILL.md');
-  assert.match(authoring, /Items \(step 1\) or AC \(step 3\) were written/);
+  assert.match(authoring, /Items \(step 1\) or AC \(step 2\) were written/);
 });
 
 // Trial 2026-11-18: haiku wrote the link in the hand-off without running the opener (2 of 4 runs).
