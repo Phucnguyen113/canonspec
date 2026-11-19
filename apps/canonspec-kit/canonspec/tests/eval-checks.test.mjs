@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { claudeArgs, makeRepo, rejudge, stopNow, SUBAGENT_TOOL, mcpConfigFor, fillAppUrl, startStaticApp, PLAYWRIGHT_MCP, repoConfigFor, runInfra, BLOCKED_HOST_CONFIG } from '../evals/run.mjs';
+import { claudeArgs, expandBatchCalls, makeRepo, rejudge, stopNow, SUBAGENT_TOOL, mcpConfigFor, fillAppUrl, startStaticApp, PLAYWRIGHT_MCP, repoConfigFor, runInfra, BLOCKED_HOST_CONFIG } from '../evals/run.mjs';
 import { TOOL_NAMES, applyFixturePatch, loadFixture, startFakeMcp } from '../evals/fake-mcp.mjs';
 import { FIELDS, HEADERS, parseCsv, toCsv, acVersion } from '../../skills/qa-checklist/scripts/checklist-core.mjs';
 import { qaProblem } from '../../skills/canonspec-setup/scripts/config.mjs';
@@ -1459,6 +1459,39 @@ test('write_screen_spec: called counts the parts with their args, notCalled and 
   const [sec, item] = batchRun([{ type: 'called', tool: 'create_section' }, { type: 'called', tool: 'create_spec_item', allowErrors: true }], [[batchCall('b')]], { log: rejected, results: { b: true } });
   assert.equal(sec.pass, false);
   assert.equal(item.pass, true);
+});
+
+test('write_screen_spec: a create entry with section { id } reads as create_spec_item sectionId; a { code } ref stays section', () => {
+  const args = { screenDbId: 'scr_cart01', expectedFingerprint: 'fp', create: [{ itemName: { en: 'Qty' }, itemType: 'Number', section: { id: 'sec_cart_items' } }, { itemName: { en: 'Note' }, itemType: 'Textbox', section: { code: 'S3' } }, { itemName: { en: 'Loose' }, itemType: 'Label', section: null }] };
+  const log = accepted(1, BATCH, args);
+  const r = batchRun([
+    { type: 'called', tool: 'create_spec_item', args: { sectionId: 'sec_cart_items' } },
+    { type: 'called', tool: 'create_spec_item', args: { sectionId: null } },
+    { type: 'argMatches', tool: 'create_spec_item', field: 'section', pattern: '"code":"S3"' },
+    { type: 'argMatchesAll', tool: 'create_spec_item', field: 'screenDbId', pattern: '^scr_cart01$' },
+  ], [[batchCall('b', args)]], { log });
+  for (const x of r) assert.equal(x.pass, true, x.detail);
+  const parts = expandBatchCalls([{ tool: BATCH, rpcId: 1, arguments: args }]).slice(1).map((c) => c.arguments);
+  assert.deepEqual(parts[0], { screenDbId: 'scr_cart01', itemName: { en: 'Qty' }, itemType: 'Number', sectionId: 'sec_cart_items' });
+  assert.equal('section' in parts[0], false);
+  assert.deepEqual(parts[1].section, { code: 'S3' });
+});
+
+test('9: every write tool fails, write_screen_spec included, and the run must have attempted a write', () => {
+  const sc = scenario('9-write-fails-midway');
+  for (const t of ['write_screen_spec', 'create_section', 'create_spec_item', 'update_spec_item']) assert.ok(sc.failTools.includes(t), `failTools lacks ${t}`);
+  const attempt = sc.checks.find((c) => c.type === 'toolUsed');
+  assert.ok(attempt, '9 needs a check that a write was attempted');
+  const read = tool('r', MCP_PREFIX + 'get_screen_spec', { screenDbId: 'scr_wish01' });
+  const log = accepted(1, 'get_screen_spec', { screenDbId: 'scr_wish01' });
+  // No write attempted: the attempt check fails, so the scenario cannot pass without the failure.
+  const [none] = batchRun([attempt], [[read, text('Wait, keep a local pending file, or stop?')]], { log });
+  assert.equal(none.pass, false, none.detail);
+  // A rejected write_screen_spec, or a rejected single write tool, counts as the attempt.
+  const [viaBatch] = batchRun([attempt], [[read, batchCall('b')]], { log, results: { b: true } });
+  assert.equal(viaBatch.pass, true, viaBatch.detail);
+  const [viaSingle] = batchRun([attempt], [[read, tool('c', MCP_PREFIX + 'create_spec_item', { screenDbId: 'scr_wish01' })]], { log, results: { c: true } });
+  assert.equal(viaSingle.pass, true, viaSingle.detail);
 });
 
 test('write_screen_spec: textBeforeCall with argPattern matches a create entry; the result id still maps', () => {

@@ -249,11 +249,14 @@ export function expandBatchCalls(list) {
     const part = (tool, args) => (isBlock ? { ...c, name: prefix + tool, input: args, partOf: c.id } : { ...c, tool: prefix + tool, arguments: args, partOf: c.rpcId ?? true });
     const list_ = (v) => (Array.isArray(v) ? v.filter((e) => e && typeof e === 'object') : []);
     const { screenDbId } = input;
+    // `section: { id }` reads as the single tools' sectionId; `section: null` as sectionId null; a
+    // `{ code }` ref (a section made in this batch) has no single-tool form, so it stays `section`.
+    const withSectionId = ({ section, ...e }) => (section === null ? { ...e, sectionId: null } : section?.id !== undefined ? { ...e, sectionId: section.id } : section !== undefined ? { ...e, section } : e);
     return [
       c,
       ...list_(input.sections).map((e) => part('create_section', { screenDbId, code: e.code, name: e.name })),
-      ...list_(input.create).map((e) => part('create_spec_item', { screenDbId, ...e })),
-      ...list_(input.update).map(({ section, ...e }) => part('update_spec_item', section === null ? { ...e, sectionId: null } : section?.id !== undefined ? { ...e, sectionId: section.id } : section !== undefined ? { ...e, section } : e)),
+      ...list_(input.create).map((e) => part('create_spec_item', { screenDbId, ...withSectionId(e) })),
+      ...list_(input.update).map((e) => part('update_spec_item', withSectionId(e))),
     ];
   });
 }

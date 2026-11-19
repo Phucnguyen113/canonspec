@@ -371,7 +371,7 @@ const TOOLS = [
       'Returns one JSON part (per section: label, width, height, candidateCount, plus `anchoring`; in replace mode also `reconcile`, `untouched` and each section\'s action -- a section that would become a new design is named by label, it has no id yet), ' +
       'then one image per section (downscaled to at most 1568px on the long edge) each followed by a text part with its pixel size. Total image size is capped at 4MB: sections past it are listed in `imagesOmitted`, so preview fewer sections with `sections`. ' +
       'In replace mode the matching rules are: ' + REPLACE_HOW +
-      '`maxImages` caps the number of images (the rest go to `imagesOmitted`); `maxImages: 0` returns only the JSON part (render errors, candidates, anchoring, warnings); to look at the rendered design, prefer a subagent so the images do not stay in your main conversation. ' +
+      '`maxImages` caps the number of images (the rest go to `imagesOmitted`); `maxImages: 0` returns only the JSON part (render errors, candidates, anchoring, warnings), and still counts as one render against the rate limit; to look at the rendered design, prefer a subagent so the images do not stay in your main conversation. ' +
       'Needs the editor role and renders count against the same rate limit as create_design_from_html. Refused on an approved screen.',
     inputSchema: obj({
       ...REPLACE_INPUT,
