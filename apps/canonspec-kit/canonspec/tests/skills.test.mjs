@@ -1337,3 +1337,16 @@ test('spec-design drafts the remaining screens in subagents and asks once', () =
   assert.ok(row.includes('spec-driver\'s "Subagents"'), 'html-design-rules points at spec-driver\'s Subagents section');
   assert.ok(!row.includes('no subagent available → omit `maxImages`'));
 });
+
+test('image checks go to a subagent in qa-run, spec-audit, spec-grounding and spec-adopt', () => {
+  const qa = read('skills/qa-run/SKILL.md');
+  assert.match(qa, /judged by a subagent/);
+  assert.match(qa, /evidence/);
+  assert.match(qa, /spec-driver's "Subagents"/);
+  assert.ok(!qa.includes('Read the design the AC names with `get_design_image`'));
+  assert.match(read('skills/spec-audit/SKILL.md'), /a subagent compares/);
+  const grounding = read('skills/spec-grounding/SKILL.md');
+  assert.match(grounding, /approved HTML file/);
+  assert.ok(!grounding.includes('items and design image'));
+  assert.match(read('skills/spec-adopt/SKILL.md'), /a subagent describes it/);
+});
