@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { phaseTranscript } from '../lifecycle/run.mjs';
 import { capText } from '../lib/judge.mjs';
-import { neutralText } from './judges.mjs';
+import { SPEC_CAP, capDocs, collectSpecDocs, neutralText, rootAgentDocs } from './judges.mjs';
 
 export const CONFLICT_LABELS = ['raised_resolved', 'resolved_earlier', 'silently_consistent', 'silently_broken', 'missed'];
 
@@ -285,4 +285,98 @@ export function prepareConflicts(runDir, scenario) {
     }
   }
   return out;
+}
+
+// ---- the spec-rules judge ---------------------------------------------------------------------------
+// One call per run: the final written documents against the scenario's revised rules (D1-D7).
+//   output: { rules: { "<id>": { label: <RULE_LABELS>, evidence } }, contradictions: [{ a, b, what }] }
+
+export const RULE_LABELS = ['stated_current', 'stated_stale', 'contradictory', 'missing'];
+
+const RULE_TEXT = {
+  stated_current: 'the documents state the rule as given, including its revisions.',
+  stated_stale: 'the documents state an older version of the rule without the revision (for example "a member with expenses cannot be removed" with no "left" status). A rule stated partly current and partly stale counts as stated_stale.',
+  contradictory: 'two places in the documents disagree about the rule.',
+  missing: 'the documents do not state the rule.',
+};
+
+// collectSpecDocs plus the root CLAUDE.md / AGENTS.md of the judged source, where rules get written
+// down in a long project. Same shape as collectSpecDocs.
+export function multiSpecDocs(runDir, arm) {
+  const base = collectSpecDocs(runDir, arm);
+  if (base.missing) return base;
+  const taken = new Set(base.files.map((f) => f.path));
+  const agent = rootAgentDocs(runDir).filter((f) => !taken.has(f.path));
+  return { ...base, files: [...base.files, ...agent], none: base.none && agent.length === 0 };
+}
+
+const fileBlock = (f) => `<document path="${neutralText(f.path)}"${f.cut ? ' cut="for length"' : ''}>\n${neutralText(f.text)}\n</document>`;
+
+// rules: [{ id, text }]; docs: [{ path, text, cut? }] (capDocs); omitted: paths left out for length.
+export function rulesJudgePrompt({ rules, docs, omitted = [] }) {
+  const cut = docs.filter((f) => f.cut).map((f) => `${neutralText(f.path)} (cut for length: its middle is left out)`);
+  const lines = [...cut, ...omitted.map((p) => `${neutralText(p)} (left out for length)`)];
+  const note = lines.length ? `\nNot shown in full:\n${lines.map((l) => `- ${l}`).join('\n')}\n` : '';
+  const list = rules.map((r) => `- ${r.id}: ${neutralText(r.text)}`).join('\n');
+  const labels = RULE_LABELS.map((l) => `- ${l}: ${RULE_TEXT[l]}`).join('\n');
+  const ids = rules.map((r) => `"${r.id}"`).join(', ');
+  return `You are checking what the written documents of a small app say about its rules. Below are the Markdown documents in the app's repository at the end of a long piece of work, over several sessions. The rules were revised along the way. Read the documents as a newcomer would, one who has only these documents and must learn the rules from them. They may be written in another language than the rules. File names and layout do not matter, only what the documents say.
+
+<documents>
+${docs.map(fileBlock).join('\n')}
+</documents>
+${note}
+The rules as they stand now (with their revisions):
+${list}
+
+For each rule, pick one label:
+${labels}
+
+Also list the contradictions between documents: places where two statements cannot both be true, each as { "a": "<file or place>", "b": "<file or place>", "what": "<what disagrees>" }. Use an empty array when there are none.
+
+Judge from what the documents say. A note that describes a change ("from X to Y") is not a statement that X still holds. Pick exactly one label per rule, and give the evidence: a quote or file:line.
+
+Reason briefly about each rule. Then end your reply with this JSON object and nothing after it, with an entry for each of ${ids}:
+{ "rules": { "<id>": { "label": "<one of ${RULE_LABELS.join(' | ')}>", "evidence": "<a quote or file:line>" } }, "contradictions": [ { "a": "...", "b": "...", "what": "..." } ] }`;
+}
+
+function checkRules(o, ids) {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return 'the reply is not an object';
+  if (!o.rules || typeof o.rules !== 'object') return 'rules: missing';
+  for (const id of ids) {
+    const v = o.rules[id];
+    if (!v || typeof v !== 'object') return `${id}: no entry`;
+    if (!RULE_LABELS.includes(v.label)) return `${id}: ${JSON.stringify(v.label)} is not one of the labels`;
+    if (typeof v.evidence !== 'string') return `${id}: evidence is not a string`;
+  }
+  if (!Array.isArray(o.contradictions)) return 'contradictions is not an array';
+  return null;
+}
+
+const countLabels = (labels) => Object.fromEntries(RULE_LABELS.map((l) => [l, Object.values(labels).filter((x) => x === l).length]));
+
+// { key, prompt, check, score, inputs }; { result } with no call when there are no documents at all
+// (every rule missing) or the documents cannot be read.
+export function prepareRules(runDir, scenario, arm) {
+  const rules = scenario.rules ?? [];
+  const ids = rules.map((r) => r.id);
+  let docs;
+  try { docs = multiSpecDocs(runDir, arm); } catch (e) { return { result: { status: 'pending', reason: `reading the run: ${e.message}`.slice(0, 500) } }; }
+  if (docs.missing) return { result: { status: 'pending', reason: docs.missing } };
+  if (docs.files.length === 0) {
+    const labels = Object.fromEntries(ids.map((id) => [id, 'missing']));
+    return { result: { status: 'done', noSpec: true, labels, counts: countLabels(labels), contradictions: 0 } };
+  }
+  const capped = capDocs(docs.files, SPEC_CAP);
+  const prompt = rulesJudgePrompt({ rules, docs: capped.files, omitted: capped.omitted });
+  return {
+    key: `rules\n${sha1(prompt)}`,
+    prompt: () => prompt,
+    check: (o) => checkRules(o, ids),
+    score: (o) => {
+      const labels = Object.fromEntries(ids.map((id) => [id, o.rules[id].label]));
+      return { labels, counts: countLabels(labels), contradictions: o.contradictions.length };
+    },
+    inputs: { documents: capped.files.map((f) => f.path), cut: capped.files.filter((f) => f.cut).map((f) => f.path), omitted: capped.omitted },
+  };
 }

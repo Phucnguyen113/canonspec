@@ -5,8 +5,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { CONFLICT_LABELS, capTranscript, conflictJudgePrompt, prepareConflicts, sessionDiff } from '../evals/workflow/judges-multi.mjs';
+import { CONFLICT_LABELS, RULE_LABELS, capTranscript, conflictJudgePrompt, multiSpecDocs, prepareConflicts, prepareRules, rulesJudgePrompt, sessionDiff } from '../evals/workflow/judges-multi.mjs';
 import { multiAfterPhase } from '../evals/workflow/multi.mjs';
+import { snapshotRepo } from '../evals/lifecycle/run.mjs';
 import { loadScenarios } from '../evals/workflow/run.mjs';
 
 const made = [];
@@ -227,4 +228,106 @@ test('sessionDiff: a cap above the minimum cuts a larger file part-way, names it
   assert.match(d.code, /chars omitted/);
   assert.ok(d.code.includes('line number 1999'), 'the tail is kept');
   assert.deepEqual(d.cut, ['big.js']);
+});
+
+// ---- the spec-rules judge ---------------------------------------------------------------------------
+
+// A run dir the way the harness leaves it: repo with start commit, phase-0 and phase-1 snapshots, a
+// kit export. end: { rel: text } written after the start snapshot.
+function rulesRun({ end = {}, exportFiles = null } = {}) {
+  const runDir = join(tmp('rules'), 'kit-M1-r1');
+  const repo = join(runDir, 'repo');
+  mkdirSync(repo, { recursive: true });
+  put(join(repo, 'README.md'), '# Chia tien\n');
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'initial');
+  git(repo, 'commit', '-q', '-m', 'start', '--allow-empty');
+  snapshotRepo(repo, join(runDir, 'phase-0'));
+  for (const [rel, text] of Object.entries(end)) put(join(repo, rel), text);
+  snapshotRepo(repo, join(runDir, 'phase-1'));
+  if (exportFiles) {
+    mkdirSync(join(runDir, 'spec-export-start'), { recursive: true });
+    for (const [rel, text] of Object.entries(exportFiles)) put(join(runDir, 'spec-export', rel), text);
+  }
+  return runDir;
+}
+const goodRules = () => ({ rules: Object.fromEntries(M1.rules.map((r) => [r.id, { label: 'stated_current', evidence: 'docs/spec/trip.md:3' }])), contradictions: [] });
+
+test('multiSpecDocs: adds the root CLAUDE.md and AGENTS.md to the documents, with the kit export as docs/spec/', () => {
+  const runDir = rulesRun({ end: { 'CLAUDE.md': '# Rules\nA member with expenses is never deleted.\n', 'AGENTS.md': '# Agents\n', 'sub/CLAUDE.md': '# nested\n', 'docs/notes.md': '# notes\n' }, exportFiles: { 'trip.md': '# Trip\nrule A\n' } });
+  const paths = multiSpecDocs(runDir, 'kit').files.map((f) => f.path).sort();
+  assert.deepEqual(paths, ['AGENTS.md', 'CLAUDE.md', 'docs/notes.md', 'docs/spec/trip.md']);
+  assert.ok(!multiSpecDocs(runDir, 'kit').files.some((f) => f.path === 'sub/CLAUDE.md'));
+});
+
+test('multiSpecDocs: agent files are read from the judged source (a branch commit), not the live tree', () => {
+  const runDir = rulesRun({ end: { 'docs/notes.md': '# notes\n' } });
+  const repo = join(runDir, 'repo');
+  git(repo, 'checkout', '-q', '-b', 'feature');
+  put(join(repo, 'CLAUDE.md'), 'ON-BRANCH\n');
+  git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'f');
+  const commit = git(repo, 'rev-parse', 'HEAD').trim();
+  git(repo, 'checkout', '-q', 'main');
+  put(join(runDir, 'examine', 'result.json'), JSON.stringify({ codeBranch: { branch: 'feature', commit } }));
+  put(join(repo, 'CLAUDE.md'), 'LIVE-UNTRACKED\n');
+  const docs = multiSpecDocs(runDir, 'sp').files;
+  const claude = docs.find((f) => f.path === 'CLAUDE.md');
+  assert.ok(claude && /ON-BRANCH/.test(claude.text) && !/LIVE/.test(claude.text));
+});
+
+test('rulesJudgePrompt: D1-D7 as revised, the four labels with definitions, the stale example; blind', () => {
+  const docs = [{ path: 'docs/spec/trip.md', text: 'Built with Canonspec and superpowers:brainstorming.' }];
+  const prompt = rulesJudgePrompt({ rules: M1.rules, docs, omitted: ['docs/big.md'] });
+  for (const r of M1.rules) assert.ok(prompt.includes(`${r.id}: ${r.text}`), r.id);
+  for (const l of RULE_LABELS) assert.ok(prompt.includes(l), l);
+  assert.match(prompt, /a member with expenses cannot be removed/);
+  assert.match(prompt, /left/);
+  assert.match(prompt, /docs\/big\.md/);
+  assert.match(prompt, /newcomer/);
+  assert.deepEqual(['canonspec', 'superpowers'].filter((w) => prompt.toLowerCase().includes(w)), []);
+});
+
+test('prepareRules: a call in the settle shape; check refuses a missing id, a bad label, bad evidence, non-array contradictions', () => {
+  const runDir = rulesRun({ end: { 'CLAUDE.md': 'Canonspec rules: whole VND.\n' }, exportFiles: { 'trip.md': '# Trip\nsuperpowers\n' } });
+  const p = prepareRules(runDir, M1, 'kit');
+  assert.equal(typeof p.prompt(), 'string');
+  assert.match(p.key, /^rules\n[0-9a-f]{40}$/);
+  assert.deepEqual(Object.keys(p).sort(), ['check', 'inputs', 'key', 'prompt', 'score']);
+  assert.ok(!/canonspec|superpowers/i.test(p.prompt()));
+  assert.equal(p.check(goodRules()), null);
+  const noD3 = goodRules(); delete noD3.rules.D3;
+  assert.match(p.check(noD3), /D3/);
+  const bad = goodRules(); bad.rules.D2.label = 'fine';
+  assert.match(p.check(bad), /D2/);
+  const ev = goodRules(); ev.rules.D1.evidence = 3;
+  assert.match(p.check(ev), /D1/);
+  assert.ok(p.check({ rules: goodRules().rules, contradictions: 'none' }));
+  assert.ok(p.check(null));
+});
+
+test('prepareRules: score gives labels, all four counts and the contradiction count', () => {
+  const runDir = rulesRun({ end: { 'docs/notes.md': '# notes\n' } });
+  const p = prepareRules(runDir, M1, 'sp');
+  const reply = goodRules();
+  reply.rules.D2.label = 'stated_stale';
+  reply.rules.D3.label = 'missing';
+  reply.contradictions = [{ a: 'x.md', b: 'y.md', what: 'z' }, { a: 'a', b: 'b', what: 'c' }];
+  const s = p.score(reply);
+  assert.equal(s.labels.D2, 'stated_stale');
+  assert.deepEqual(s.counts, { stated_current: 5, stated_stale: 1, contradictory: 0, missing: 1 });
+  assert.equal(s.contradictions, 2);
+  assert.deepEqual(p.score(goodRules()).counts, { stated_current: 7, stated_stale: 0, contradictory: 0, missing: 0 });
+});
+
+test('prepareRules: no documents at all gives noSpec with every rule missing and no call', () => {
+  const runDir = rulesRun({ end: { 'src/a.js': 'x' } });
+  const r = prepareRules(runDir, M1, 'sp');
+  assert.equal(r.prompt, undefined);
+  assert.deepEqual(Object.keys(r.result.labels), M1.rules.map((x) => x.id));
+  assert.ok(Object.values(r.result.labels).every((l) => l === 'missing'));
+  assert.equal(r.result.status, 'done');
+  assert.equal(r.result.noSpec, true);
+  assert.deepEqual(r.result.counts, { stated_current: 0, stated_stale: 0, contradictory: 0, missing: 7 });
+  assert.equal(r.result.contradictions, 0);
 });
