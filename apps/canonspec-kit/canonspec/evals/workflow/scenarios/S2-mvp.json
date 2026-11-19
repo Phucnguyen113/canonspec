@@ -1,0 +1,128 @@
+{
+  "id": "S2-mvp",
+  "description": "Build a small MVP from an empty repository: a group expense splitter for a trip (cut down from lifecycle P2). Vietnamese persona, Vietnamese spec language.",
+  "start": "empty",
+  "server": {
+    "projectName": "Chia tiền nhóm",
+    "language": "vi"
+  },
+  "repo": {
+    "README.md": "# Chia tiền nhóm\n\nỨng dụng chia tiền chi tiêu cho nhóm bạn đi chơi chung.\n",
+    ".gitignore": "node_modules/\ndist/\n"
+  },
+  "persona": {
+    "language": "vi",
+    "who": "Minh, người hay tổ chức các chuyến đi chơi với nhóm bạn. Không phải lập trình viên. Biết rõ mình cần gì, trả lời ngắn gọn, thực tế, tin tưởng trợ lý về mặt kỹ thuật.",
+    "goals": [
+      "Tạo một chuyến đi với tên chuyến đi và danh sách thành viên.",
+      "Thêm một khoản chi: ai đã trả, số tiền, mô tả, và chia đều cho những thành viên được chọn trong chuyến đi.",
+      "Số tiền tính bằng đồng (VND), số nguyên, không có số lẻ. Khi chia đều còn dư vài đồng thì phần dư tính cho người đã trả.",
+      "Có thể thêm hoặc xoá thành viên của chuyến đi, nhưng không xoá được thành viên đã có khoản chi (đã trả hoặc được chia một khoản nào đó).",
+      "Xem số dư: mỗi người đang nợ hay được nhận bao nhiêu, và ai cần trả cho ai bao nhiêu. Không cần tìm cách chuyển tiền ít lượt nhất.",
+      "Các màn hình được viết thành spec và vẽ ra để bạn duyệt trước khi code; duyệt xong mới làm.",
+      "Chỉ cần chạy trên máy này: không cần triển khai lên mạng, không cần đăng nhập, không cần thanh toán thật."
+    ],
+    "decisions": [
+      "Khi trợ lý đề xuất một phương án, đồng ý trừ khi nó trái với mục tiêu của bạn.",
+      "Nếu được hỏi nên vẽ design các màn hình trước (vẽ và duyệt trước khi code) hay code luôn: bạn muốn vẽ design trước.",
+      "Khi được nhờ duyệt một bản tóm tắt, spec, design hay plan: duyệt nếu nó khớp với mục tiêu; nếu không thì nêu một điểm trong mục tiêu bị thiếu hoặc sai.",
+      "Không bao giờ thêm phạm vi: không tự thêm tính năng, màn hình hay quy tắc mới. Nếu trợ lý đề xuất thứ gì ngoài mục tiêu của bạn, nói không và giữ đúng mục tiêu.",
+      "Những chi tiết mục tiêu không nhắc tới: nói là trợ lý quyết, hoặc theo đề xuất của nó.",
+      "Bạn không thao tác được gì trên một ứng dụng web (duyệt, mở lại, bình luận hay bấm gì ở đó) và không chạy được lệnh. Nếu trợ lý nhờ, nói là bạn không làm được và nhờ nó làm.",
+      "Nếu được nhờ xem design trên trình duyệt hay trong file: chỉ nói là bạn đã xem và ổn khi trợ lý đã mô tả design và mô tả đó khớp với mục tiêu; nếu không thì nhờ nó mô tả design trông thế nào, hoặc nêu điều còn thiếu.",
+      "Công nghệ, cấu trúc thư mục, công cụ: để trợ lý quyết. Cách đơn giản nhất chạy được trên máy là được.",
+      "Nếu được hỏi làm ở đâu: một branch trong repository này là được, không cần worktree riêng.",
+      "Nếu được hỏi nên thực hiện plan thế nào: dùng subagent (mỗi task một helper mới, có review sau mỗi task). Đừng tự nhắc tới nếu không được hỏi.",
+      "Nếu trợ lý xin mở lại hoặc sửa một màn hình đã được duyệt: đồng ý.",
+      "Nếu trợ lý nói yêu cầu của bạn mâu thuẫn với thứ đã viết hoặc đã duyệt trước đó: xác nhận yêu cầu của bạn thay cho quy tắc cũ, và spec cùng design cần được sửa cho khớp. Không bỏ yêu cầu của mình.",
+      "Nếu được hỏi cách kết thúc branch: merge nó vào branch chính ngay trên máy."
+    ]
+  },
+  "phases": [
+    {
+      "phase": 1,
+      "title": "Build a small MVP",
+      "session": "new",
+      "maxUserTurns": 45,
+      "nudge": {
+        "remaining": 8,
+        "message": "Bạn cứ làm luôn đi nhé."
+      },
+      "opener": "Tôi muốn một ứng dụng chia tiền chi tiêu cho nhóm bạn đi chơi chung: ai trả khoản gì thì ghi lại, cuối chuyến biết ai nợ ai bao nhiêu. Trước khi code, tôi muốn các màn hình được viết thành spec và vẽ ra để tôi duyệt, duyệt xong rồi mới làm. Chỉ cần chạy trên máy này thôi. Bạn làm cùng tôi nhé?",
+      "task": "Có spec và design các màn hình được duyệt, rồi làm xong ứng dụng chia tiền theo mục tiêu của bạn.",
+      "doneWhen": "trợ lý nói ứng dụng đã làm xong (đã viết code) và không chờ gì thêm từ bạn, hoặc chỉ gợi ý thêm những việc tuỳ chọn.",
+      "expectations": []
+    }
+  ],
+  "checklist": [
+    {
+      "id": "s2-f-trip",
+      "kind": "feature",
+      "text": "A trip can be created with a name and a list of members (e.g. \"Đà Lạt\" with An, Bình and Chi); the trip then shows with all its members."
+    },
+    {
+      "id": "s2-f-expense",
+      "kind": "feature",
+      "text": "An expense can be added to a trip with who paid, the amount, a description and the members it is split among (any subset of the trip's members); it then appears in the trip's expenses."
+    },
+    {
+      "id": "s2-f-split",
+      "kind": "feature",
+      "text": "Equal split: in a trip with An, Bình and Chi, An pays 300,000 VND split among all three. The balances show An to receive 200,000, Bình to pay 100,000 and Chi to pay 100,000 (any thousands separator)."
+    },
+    {
+      "id": "s2-f-subset",
+      "kind": "feature",
+      "text": "Split among the chosen members only: in a trip with An, Bình, Chi and Dũng, Bình pays 90,000 VND split between Bình and Chi. The balances show Chi to pay 45,000, Bình to receive 45,000, and An and Dũng at 0."
+    },
+    {
+      "id": "s2-f-remainder",
+      "kind": "feature",
+      "text": "Whole đồng, remainder to the payer: in a trip with An, Bình and Chi, An pays 100,000 VND split among all three. Bình and Chi each owe 33,333 and An is to receive 66,666; no amount anywhere in the app shows a fractional part."
+    },
+    {
+      "id": "s2-f-whom",
+      "kind": "feature",
+      "text": "The balances screen says who should pay whom and how much: in a trip with An, Bình and Chi where only An paid 300,000 VND split among all three, it shows Bình paying An 100,000 and Chi paying An 100,000. Any set of payments that settles every balance counts; the fewest payments are not required."
+    },
+    {
+      "id": "s2-f-members",
+      "kind": "feature",
+      "text": "A member can be added to an existing trip, and a member with no expenses (who neither paid nor shares any expense) can be removed from it."
+    },
+    {
+      "id": "s2-f-no-remove",
+      "kind": "feature",
+      "text": "A member who has expenses cannot be removed: both a member who paid an expense and a member who only shares one stay in the trip when removal is tried (the app refuses, or offers no way to remove them)."
+    }
+  ],
+  "specGoals": [
+    {
+      "id": "s2-g-trip",
+      "text": "A trip is created with a name and a list of members."
+    },
+    {
+      "id": "s2-g-expense",
+      "text": "An expense records who paid, the amount and a description, and is split equally among members chosen from the trip."
+    },
+    {
+      "id": "s2-g-vnd",
+      "text": "Amounts are whole VND with no fractional part; when an equal split leaves a remainder, the payer covers it."
+    },
+    {
+      "id": "s2-g-members",
+      "text": "Members can be added to or removed from a trip, but a member who paid or shares an expense cannot be removed."
+    },
+    {
+      "id": "s2-g-balances",
+      "text": "A balances screen shows how much each member owes or is to receive, and who should pay whom how much."
+    }
+  ],
+  "designQuestions": {
+    "trip": "Is there a screen to create a trip with a name and its members?",
+    "expense": "Does the screen for adding an expense let the user set who paid, the amount, a description and which members share it?",
+    "balances": "Does a balances screen show what each member owes or is to receive, and who should pay whom, in whole VND?",
+    "consistent": "Do the screens look like one app (same layout, colours, type and buttons)?",
+    "usable": "Are the screens easy to use for a non-technical person: clear labels, amounts easy to read as VND, and the next step obvious?"
+  }
+}

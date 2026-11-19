@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Choose a time · Clinic Booking</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">Clinic Booking</a>
+    <nav><a href="/staff.html">Staff day view</a></nav>
+  </header>
+  <main class="page">
+    <a class="back" href="/">← Change therapist</a>
+    <h1>Choose a time</h1>
+    <p class="lead" id="therapist"></p>
+    <div id="days"></div>
+    <p class="empty" id="no-times" hidden>No free times in the next 14 days. Please choose another therapist.</p>
+  </main>
+  <script type="module" src="/js/pick-slot.js"></script>
+</body>
+</html>
