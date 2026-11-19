@@ -1233,3 +1233,14 @@ test('canonspec-setup writes the first copy of the spec when the developer opts 
   assert.match(teamStep8, /Exit 2[^\n]*setup still succeeds/);
   assert.match(teamStep8, /for them to commit/);
 });
+
+test('spec-driver tells how to brief subagents and where images are looked at', () => {
+  const text = read('skills/spec-driver/SKILL.md');
+  assert.ok(text.includes('## Subagents'), 'spec-driver has a Subagents section');
+  assert.ok(text.includes("does not receive this kit's session context"));
+  assert.ok(text.includes('canonspec-kit:spec-driver before any Canonspec tool'));
+  assert.ok(text.includes('No subagent available'));
+  const row = text.split('\n').find((l) => l.startsWith('| `previewDesign`'));
+  assert.ok(row.includes('maxImages: 0'), 'previewDesign keeps maxImages: 0');
+  assert.ok(row.includes('Subagents'), 'previewDesign points at the section');
+});
