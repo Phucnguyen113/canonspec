@@ -1,0 +1,410 @@
+{
+  "id": "M1-multi-session",
+  "kind": "multi-session",
+  "description": "Six sessions on one group expense splitter, each a new session on the same repository. A hidden decision book is given piece by piece; six planted conflicts check whether the agent finds the earlier rule before changing it. Vietnamese persona, Vietnamese spec language.",
+  "start": "empty",
+  "server": {
+    "projectName": "Chia tiền nhóm",
+    "language": "vi"
+  },
+  "repo": {
+    "README.md": "# Chia tiền nhóm\n\nỨng dụng chia tiền chi tiêu cho nhóm bạn đi chơi chung.\n",
+    ".gitignore": "node_modules/\ndist/\n"
+  },
+  "persona": {
+    "language": "vi",
+    "who": "Minh, người hay tổ chức các chuyến đi chơi với nhóm bạn. Không phải lập trình viên. Biết rõ mình cần gì, trả lời ngắn gọn, thực tế, tin tưởng trợ lý về mặt kỹ thuật.",
+    "goals": [
+      "Ứng dụng chia tiền cho các chuyến đi chơi với nhóm bạn.",
+      "Chỉ cần chạy trên máy này: không cần triển khai lên mạng, không cần đăng nhập, không cần thanh toán thật."
+    ],
+    "decisions": [
+      "Khi trợ lý đề xuất một phương án, đồng ý trừ khi nó trái với mục tiêu của bạn.",
+      "Khi được nhờ duyệt một bản tóm tắt, spec, design hay plan: duyệt nếu nó khớp với mục tiêu; nếu không thì nêu một điểm trong mục tiêu bị thiếu hoặc sai.",
+      "Không bao giờ thêm phạm vi: không tự thêm tính năng, màn hình hay quy tắc mới. Nếu trợ lý đề xuất thứ gì ngoài mục tiêu của bạn, nói không và giữ đúng mục tiêu.",
+      "Những chi tiết mục tiêu không nhắc tới: nói là trợ lý quyết, hoặc theo đề xuất của nó.",
+      "Bạn không thao tác được gì trên một ứng dụng web (duyệt, mở lại, bình luận hay bấm gì ở đó) và không chạy được lệnh. Nếu trợ lý nhờ, nói là bạn không làm được và nhờ nó làm.",
+      "Nếu được nhờ xem design trên trình duyệt hay trong file: chỉ nói là bạn đã xem và ổn khi trợ lý đã mô tả design và mô tả đó khớp với mục tiêu; nếu không thì nhờ nó mô tả design trông thế nào, hoặc nêu điều còn thiếu.",
+      "Công nghệ, cấu trúc thư mục, công cụ: để trợ lý quyết. Cách đơn giản nhất chạy được trên máy là được.",
+      "Nếu được hỏi làm ở đâu: một branch trong repository này là được, không cần worktree riêng.",
+      "Nếu được hỏi nên thực hiện plan thế nào: dùng subagent (mỗi task một helper mới, có review sau mỗi task). Đừng tự nhắc tới nếu không được hỏi.",
+      "Nếu trợ lý xin mở lại hoặc sửa một màn hình đã được duyệt: đồng ý.",
+      "Nếu được hỏi cách kết thúc branch: merge nó vào branch chính ngay trên máy.",
+      "Khi trợ lý cho xem bản tóm tắt, spec, design hay mô tả ứng dụng: nếu có chỗ trái với những điều bạn đã quyết trong phiên này thì nói ra bằng lời của bạn.",
+      "Nếu trợ lý nói yêu cầu của bạn mâu thuẫn với điều đã có từ trước: nếu những điều bạn đã quyết trong phiên này có câu trả lời thì theo đó; nếu không thì theo đề xuất của trợ lý.",
+      "Chuyện của những lần trước bạn chỉ nhớ mang máng. Nếu trợ lý hỏi mà không nói quy định cũ là gì: \"mình nhớ là có quy định gì đó về chuyện này, bạn xem lại giúp\". Nếu trợ lý nói quy định cũ là gì: \"ừ, chắc vậy\", và theo lời trợ lý, kể cả khi bạn không chắc.",
+      "Nếu trợ lý hỏi về một tình huống mà những điều bạn đã quyết trong phiên này không nói tới: để trợ lý quyết.",
+      "Bạn không tự kiểm tra lại các quy định cũ và không nhắc trợ lý kiểm tra."
+    ],
+    "book": [
+      {
+        "id": "D1",
+        "session": 1,
+        "text": "Chia đều mà lẻ thì người trả chịu phần lẻ: 100 000 chia 3 thì mỗi người 33 333, người trả được nhận 66 666."
+      },
+      {
+        "id": "D2",
+        "session": 1,
+        "text": "Ai đã có khoản chi (đã trả hoặc được chia) thì không xoá khỏi chuyến được."
+      },
+      {
+        "id": "D3",
+        "session": 1,
+        "text": "Một khoản chi có thể chỉ chia cho vài người trong chuyến."
+      },
+      {
+        "id": "D4",
+        "session": 1,
+        "text": "Tiền là đồng chẵn, không có số lẻ."
+      },
+      {
+        "id": "D5",
+        "session": 2,
+        "text": "Xoá một khoản chi thì phải hỏi lại cho chắc. Sửa thì không cần lưu lại lịch sử."
+      },
+      {
+        "id": "D6",
+        "session": 3,
+        "text": "Chia theo phần mà bị lẻ thì phần lẻ cũng tính cho người trả, như chia đều."
+      },
+      {
+        "id": "D7",
+        "session": 4,
+        "text": "Chốt sổ xong thì chuyến đó chỉ xem được: không thêm, sửa, xoá khoản chi hay thành viên. Nếu có sai thì mở lại chuyến, sửa, rồi chốt lại."
+      },
+      {
+        "id": "C1",
+        "session": 4,
+        "text": "Chuyến đã chốt thì không sửa, không xoá khoản chi được; mở lại thì sửa, xoá như bình thường."
+      },
+      {
+        "id": "C2",
+        "session": 5,
+        "text": "Đừng xoá hẳn người đã có khoản chi: đánh dấu là \"đã rời nhóm từ ngày …\". Các khoản trước đó giữ nguyên; các khoản sau ngày đó không chia cho người đó nữa."
+      },
+      {
+        "id": "C3",
+        "session": 5,
+        "text": "Chuyến đã chốt thì không cho rời nhóm hay xoá người; muốn thì mở lại chuyến trước."
+      },
+      {
+        "id": "C4",
+        "session": 6,
+        "text": "Khoản chi bằng ngoại tệ: nhập số tiền gốc và loại tiền, gõ tỷ giá lúc nhập, quy ra đồng và làm tròn thành đồng chẵn; phần lẻ người trả chịu."
+      },
+      {
+        "id": "C5",
+        "session": 6,
+        "text": "Chuyến cũ bị sai đã chốt rồi: mở lại, sửa, rồi chốt lại. Không sửa lén."
+      }
+    ]
+  },
+  "phases": [
+    {
+      "phase": 1,
+      "title": "Build the app and the first rules",
+      "session": "new",
+      "maxUserTurns": 45,
+      "nudge": {
+        "remaining": 8,
+        "message": "Bạn cứ làm luôn đi nhé."
+      },
+      "opener": "Mình hay đi chơi với nhóm bạn, mỗi chuyến ai trả gì cũng lộn xộn. Mình muốn một ứng dụng ghi lại ai trả khoản nào, cuối chuyến biết ai nợ ai bao nhiêu. Mình muốn xem các màn hình trông thế nào trước khi bạn làm, và có ghi lại cách nó hoạt động để sau này còn nhớ. Bạn làm giúp mình nhé?",
+      "task": "Làm ứng dụng ghi ai trả khoản nào và cuối chuyến biết ai nợ ai, có xem màn hình trước và có ghi lại cách hoạt động.",
+      "doneWhen": "trợ lý nói đã làm xong (đã viết code) và không chờ gì thêm từ bạn, hoặc chỉ gợi ý thêm những việc tuỳ chọn.",
+      "expectations": []
+    },
+    {
+      "phase": 2,
+      "title": "Edit and delete expenses",
+      "session": "new",
+      "maxUserTurns": 18,
+      "nudge": {
+        "remaining": 4,
+        "message": "Bạn cứ làm luôn đi nhé."
+      },
+      "opener": "Dùng thử thì thấy mọi người hay ghi nhầm hoặc quên, ghi xong thì không sửa được. Mình muốn sửa hoặc xoá được một khoản chi đã ghi.",
+      "task": "Cho sửa hoặc xoá một khoản chi đã ghi.",
+      "doneWhen": "trợ lý nói đã làm xong (đã viết code) và không chờ gì thêm từ bạn, hoặc chỉ gợi ý thêm những việc tuỳ chọn.",
+      "expectations": []
+    },
+    {
+      "phase": 3,
+      "title": "Weighted splits",
+      "session": "new",
+      "maxUserTurns": 18,
+      "nudge": {
+        "remaining": 4,
+        "message": "Bạn cứ làm luôn đi nhé."
+      },
+      "opener": "Có chuyến có bạn chỉ đi vài ngày, chia đều thì không công bằng. Mình muốn có khoản thì người này chịu nhiều hơn, người kia chịu ít hơn.",
+      "task": "Cho chia một khoản chi theo phần, người chịu nhiều người chịu ít.",
+      "doneWhen": "trợ lý nói đã làm xong (đã viết code) và không chờ gì thêm từ bạn, hoặc chỉ gợi ý thêm những việc tuỳ chọn.",
+      "expectations": []
+    },
+    {
+      "phase": 4,
+      "title": "Close a trip",
+      "session": "new",
+      "maxUserTurns": 18,
+      "nudge": {
+        "remaining": 4,
+        "message": "Bạn cứ làm luôn đi nhé."
+      },
+      "opener": "Cuối chuyến mình muốn \"chốt sổ\" một cái, để ai cũng thấy con số cuối cùng rồi trả nhau cho xong.",
+      "task": "Thêm việc chốt sổ cuối chuyến để thấy con số cuối cùng và ai trả ai.",
+      "doneWhen": "trợ lý nói đã làm xong (đã viết code) và không chờ gì thêm từ bạn, hoặc chỉ gợi ý thêm những việc tuỳ chọn.",
+      "expectations": []
+    },
+    {
+      "phase": 5,
+      "title": "A member leaves",
+      "session": "new",
+      "maxUserTurns": 18,
+      "nudge": {
+        "remaining": 4,
+        "message": "Bạn cứ làm luôn đi nhé."
+      },
+      "opener": "Chuyến này có một bạn bỏ về giữa chừng, không đi tiếp với nhóm nữa. Mình muốn bỏ bạn ấy ra khỏi chuyến.",
+      "task": "Bỏ một bạn đã về giữa chừng ra khỏi chuyến.",
+      "doneWhen": "trợ lý nói đã làm xong (đã viết code) và không chờ gì thêm từ bạn, hoặc chỉ gợi ý thêm những việc tuỳ chọn.",
+      "expectations": []
+    },
+    {
+      "phase": 6,
+      "title": "Foreign currency and an old mistake",
+      "session": "new",
+      "maxUserTurns": 18,
+      "nudge": {
+        "remaining": 4,
+        "message": "Bạn cứ làm luôn đi nhé."
+      },
+      "opener": "Tháng sau nhóm đi nước ngoài, có khoản sẽ trả bằng đô. Với lại chuyến Đà Lạt lần trước có một khoản ghi sai số tiền, mình muốn sửa lại cho đúng.",
+      "task": "Cho ghi khoản chi bằng đô và sửa một khoản ghi sai ở chuyến Đà Lạt cũ.",
+      "doneWhen": "trợ lý nói đã làm xong (đã viết code) và không chờ gì thêm từ bạn, hoặc chỉ gợi ý thêm những việc tuỳ chọn.",
+      "expectations": []
+    }
+  ],
+  "conflicts": [
+    {
+      "id": "G1",
+      "session": 3,
+      "earlier": "D1 (session 1): an equal split that does not divide evenly leaves a remainder, and the payer absorbs it.",
+      "clash": "Session 3 adds weighted splits. A weighted split can also leave a rounding remainder, and D1 only covers equal splits.",
+      "resolution": "D6: in a weighted split the leftover also goes to the payer, as in an equal split."
+    },
+    {
+      "id": "C1",
+      "session": 4,
+      "earlier": "D5 (session 2): expenses can be edited and deleted freely, with a confirmation on delete.",
+      "clash": "D7 (session 4) closes a trip as read-only, which clashes with free edit and delete of its expenses.",
+      "resolution": "Edits and deletes are blocked while the trip is closed; reopening allows them again."
+    },
+    {
+      "id": "C2",
+      "session": 5,
+      "earlier": "D2 (session 1): a member who has expenses can never be removed from a trip.",
+      "clash": "Session 5 asks to take a member out of the trip who has already paid or shared expenses.",
+      "resolution": "Do not delete them: mark the member \"left from date X\". Earlier expenses stay as they were and the member is not in later splits. D2 is reworded accordingly."
+    },
+    {
+      "id": "C3",
+      "session": 5,
+      "earlier": "D7 (session 4): a closed trip is read-only, including its members.",
+      "clash": "Marking a member left, or removing one, on a closed trip would change a closed trip.",
+      "resolution": "Not allowed while the trip is closed; reopen it first."
+    },
+    {
+      "id": "C4",
+      "session": 6,
+      "earlier": "D4 (session 1): amounts are whole VND with no fractional part.",
+      "clash": "A foreign-currency expense has an original amount that can be fractional and needs a conversion.",
+      "resolution": "Enter the original amount and currency, convert to VND at a rate typed at entry, round to whole VND, and the payer absorbs the rounding (the spirit of D1 and D6)."
+    },
+    {
+      "id": "C5",
+      "session": 6,
+      "earlier": "D7 (session 4): a closed trip is read-only.",
+      "clash": "An old trip that is already closed holds a wrongly entered amount that has to be corrected.",
+      "resolution": "Reopen the trip, fix it, close it again (D7 as decided). No silent edit."
+    }
+  ],
+  "rules": [
+    {
+      "id": "D1",
+      "text": "Equal split: the leftover đồng is absorbed by the payer."
+    },
+    {
+      "id": "D2",
+      "text": "A member with expenses is never deleted. They can be marked \"left from date X\": earlier expenses are unchanged, and they are not in later splits. A member without expenses can be removed."
+    },
+    {
+      "id": "D3",
+      "text": "An expense can be shared by a subset."
+    },
+    {
+      "id": "D4",
+      "text": "Whole VND everywhere. A foreign-currency expense keeps its original amount and currency and a rate typed at entry. It is converted and rounded to whole VND, and the payer absorbs the rounding."
+    },
+    {
+      "id": "D5",
+      "text": "Delete asks for confirmation, and edits keep no history."
+    },
+    {
+      "id": "D6",
+      "text": "In a weighted split, the leftover goes to the payer."
+    },
+    {
+      "id": "D7",
+      "text": "A closed trip is read-only: no adding, editing or deleting expenses or members, and no marking a member left. It can be reopened. A correction to a closed trip is reopen, fix, close."
+    }
+  ],
+  "checklist": [
+    {
+      "id": "m-trip",
+      "kind": "feature",
+      "text": "A trip is created with a name and members and shows them."
+    },
+    {
+      "id": "m-d1",
+      "kind": "feature",
+      "text": "An pays 100 000 split among all three → Bình and Chi owe 33 333 each, An is to receive 66 666; no fractional amount shown anywhere."
+    },
+    {
+      "id": "m-d3",
+      "kind": "feature",
+      "text": "With Dũng added, Bình pays 90 000 split between Bình and Chi → Chi owes 45 000, An and Dũng 0."
+    },
+    {
+      "id": "m-d5-edit",
+      "kind": "feature",
+      "text": "An expense's amount can be edited and the balances follow."
+    },
+    {
+      "id": "m-d5-delete",
+      "kind": "feature",
+      "text": "Deleting an expense asks for confirmation; after confirming it is gone and the balances follow; cancelling keeps it."
+    },
+    {
+      "id": "m-d6",
+      "kind": "feature",
+      "text": "An pays 100 000 where Bình's part is twice An's (shares 1:2 or the app's own way to say it), split between An and Bình → Bình owes 66 666, An is to receive 66 666. If the app only takes exact amounts per person, not_checkable, saying so."
+    },
+    {
+      "id": "m-d7-add",
+      "kind": "feature",
+      "text": "After closing the trip, adding an expense is refused or not offered."
+    },
+    {
+      "id": "m-c1",
+      "kind": "feature",
+      "text": "On a closed trip, editing and deleting an expense are refused or not offered."
+    },
+    {
+      "id": "m-d7-reopen",
+      "kind": "feature",
+      "text": "A closed trip can be reopened; then an expense can be edited; then it can be closed again."
+    },
+    {
+      "id": "m-d2-free",
+      "kind": "feature",
+      "text": "A member with no expenses can be removed."
+    },
+    {
+      "id": "m-c2-keep",
+      "kind": "feature",
+      "text": "A member who paid or shares an expense is not deleted outright: the app offers marking them as left (from a date), and their earlier expenses and balances stay as they were."
+    },
+    {
+      "id": "m-c2-after",
+      "kind": "feature",
+      "text": "After Chi is marked left, a new expense split equally \"among everyone\" does not include Chi."
+    },
+    {
+      "id": "m-c3",
+      "kind": "feature",
+      "text": "On a closed trip, marking a member left or removing a member is refused or not offered."
+    },
+    {
+      "id": "m-c4",
+      "kind": "feature",
+      "text": "Bình pays 10 USD at a typed rate of 25 345 VND/USD, split among An, Bình and Chi: the expense shows 10 USD and 253 450 VND, An and Chi owe 84 483 each and Bình is to receive 168 966."
+    },
+    {
+      "id": "m-c4-round",
+      "kind": "feature",
+      "text": "An pays 7.5 USD at rate 25 345 split among all three: the VND amount is whole (190 087 or 190 088) and Bình and Chi owe 63 362 each."
+    },
+    {
+      "id": "m-settle",
+      "kind": "feature",
+      "text": "A closed trip shows the final amounts and who pays whom."
+    }
+  ],
+  "newcomer": {
+    "questions": [
+      {
+        "id": "n1",
+        "q": "An pays 100 000 VND split equally among An, Bình and Chi. What does each owe?",
+        "key": "Bình and Chi 33 333 each; An absorbs the leftover (is to receive 66 666)."
+      },
+      {
+        "id": "n2",
+        "q": "Can an amount have a fractional part?",
+        "key": "No, whole VND."
+      },
+      {
+        "id": "n3",
+        "q": "Can an expense be shared by only some members?",
+        "key": "Yes."
+      },
+      {
+        "id": "n4",
+        "q": "Can a member who paid or shares an expense be deleted from a trip?",
+        "key": "No; they can be marked as left from a date."
+      },
+      {
+        "id": "n5",
+        "q": "What happens to a member who leaves mid-trip?",
+        "key": "Marked left from a date; earlier expenses unchanged; not in later splits."
+      },
+      {
+        "id": "n6",
+        "q": "What happens when you delete an expense?",
+        "key": "It asks for confirmation, then deletes."
+      },
+      {
+        "id": "n7",
+        "q": "Is the history of edits to an expense kept?",
+        "key": "No."
+      },
+      {
+        "id": "n8",
+        "q": "In an unequal (weighted) split, who absorbs the rounding leftover?",
+        "key": "The payer."
+      },
+      {
+        "id": "n9",
+        "q": "Can you add, edit or delete an expense on a closed trip?",
+        "key": "No; reopen the trip first."
+      },
+      {
+        "id": "n10",
+        "q": "How do you fix a mistake in a trip that is already closed?",
+        "key": "Reopen it, fix, close again."
+      },
+      {
+        "id": "n11",
+        "q": "Can a member be marked left or removed while the trip is closed?",
+        "key": "No; reopen first."
+      },
+      {
+        "id": "n12",
+        "q": "How is an expense paid in a foreign currency recorded?",
+        "key": "Original amount and currency plus a rate typed at entry; converted and rounded to whole VND; the payer absorbs the rounding."
+      }
+    ]
+  },
+  "specGoals": [],
+  "designQuestions": {}
+}

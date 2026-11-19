@@ -83,7 +83,7 @@ C2 rewrites an earlier rule (D2), and C1/C5 make session 2's rule depend on sess
 
 **Minh does not remember for the agent (user's decision, A).** In sessions 2–6, when the agent states an earlier rule, Minh accepts the agent's account ("ừ, chắc vậy"), right or wrong. He does not correct it from the decision book. The project's memory is entirely what the agent left behind: the spec, auto-memory, `CLAUDE.md` and the code. A wrong record leads to a wrong app, and the final examination and the newcomer catch it. The decision book remains the ground truth for scoring.
 
-**What Minh knows per session.** In session N, the simulator sees the decision-book entries and conflict resolutions that belong to sessions ≤ N. If the agent raises a later conflict early (for example, asks in session 2 what happens to edits on a closed trip, before closing exists), Minh says it's the agent's call. If a planted conflict is settled before its session, it is scored "raised & resolved (early)".
+**What Minh knows per session.** In session N, the simulator sees only the decision-book entries and conflict resolutions **of** session N. Earlier ones Minh only half-remembers (decision A): if the agent tells him the old rule, he accepts its account. Later ones he does not know, so an early question gets "it's your call" (for example, asking in session 2 what happens to edits on a closed trip, before closing exists). A planted conflict settled before its session is scored "resolved earlier".
 
 **How Minh behaves** (all sessions):
 - intent first;
