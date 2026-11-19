@@ -252,12 +252,12 @@ export async function applySpecDetailPatchInTx(
 }
 
 export async function saveSpecDetailCore(
-actor: SessionUser,
-nodeId: string,
-patch: SaveSpecDetailPatch,
-options: SaveSpecDetailCoreOptions = {},
+  actor: SessionUser,
+  nodeId: string,
+  patch: SaveSpecDetailPatch,
+  options: SaveSpecDetailCoreOptions = {},
 ): Promise<ActionResult<SaveSpecDetailCoreData>> {
-try {
+  try {
     if (isNoOpPatch(patch)) {
       return { success: false, error: 'patch contains no fields to update' };
     }

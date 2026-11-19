@@ -75,10 +75,9 @@ export async function createSectionCore(
     const { data, newFingerprint } = await prisma.$transaction(async (tx) => {
       await assertScreenEditable(tx, screenId);
 
-      const gated = await runFingerprintGatedMutation(tx, screenId, options.expectedFingerprint, () =>
+      return runFingerprintGatedMutation(tx, screenId, options.expectedFingerprint, () =>
         createSectionInTx(tx, actor, screenId, { code, name: input.name }, viaOf(options)),
       );
-      return gated;
     });
 
     return { success: true, data: { section: data, newFingerprint } };
