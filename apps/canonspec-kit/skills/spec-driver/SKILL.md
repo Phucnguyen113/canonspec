@@ -64,7 +64,7 @@ Read the server's tool list once. A missing tool disables only the operation tha
 |---|---|---|
 | `listProjects` | `list_projects` | Projects the key's user can access, with each project's `id`, languages, `myRoles`, `allowAgentReopen` and `settingsUrl`; plus `localMode` for the whole server. |
 | `listScreens` | `list_screens`, `search_spec` | Call `list_screens` for every id in `projects`. Use `search_spec` to find a screen or rule by text. |
-| `readScreenSpec` | `get_screen_spec`, `get_design_image_annotated`, `list_acceptance_criteria` | Read live every time. Keep `contentFingerprint` for writes. |
+| `readScreenSpec` | `get_screen_spec`, `list_acceptance_criteria` | Read live every time. Keep `contentFingerprint` for writes. In the main conversation it does not read images: `get_design_image` and `get_design_image_annotated` run only inside a subagent (see "Subagents"), or inline when there is none. |
 | `readOverview` | `get_project_overview` | What the product is for, its actors and its flows. Read before writing a project's spec. |
 | `writeOverview` | `update_project_overview`, `upsert_actor` | The overview text and the actors (the product's user types, not project members). Fill every configured language. |
 | `writeFlow` | `create_flow`, `update_flow`, `set_flow_steps` | Flows and their ordered steps. Never call `submit_flow_for_review`. |
@@ -107,7 +107,7 @@ A subagent you dispatch does not receive this kit's session context. Its brief n
 
 ## Designs
 
-Designs have source `figma`, `html` or `image`; do not assume Figma. Read every design's image the same way. The `verify_anchors` prompt checks drift against Figma only — skip it for `html` and `image` designs.
+Designs have source `figma`, `html` or `image`; do not assume Figma. Read every design's image the same way: in a subagent, per "Subagents". The `verify_anchors` prompt checks drift against Figma only — skip it for `html` and `image` designs.
 
 ## Opening a Canonspec page for the developer
 

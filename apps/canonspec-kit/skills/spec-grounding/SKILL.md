@@ -22,7 +22,7 @@ Run spec-driver's connection check first. No `.canonspec.json` → do nothing; r
 
 ## 3. Screen has a spec
 
-`readScreenSpec` (the items) and `screenState`. The design: build UI from the approved HTML file (`design/screens/<screen code>.html` or `designDir`). The design has no HTML file → a subagent describes its image (spec-driver's "Subagents": the brief gives the design id and asks for fields, labels, order, actions and states in words). Summarize the decided points to the developer, and do not ask again about anything the spec already decides. Interview only the gaps the task needs: errors, permissions, edge cases, empty and loading states, and similar. Record the answers as in step 4 (`draft`) or step 5 (`review`/`approved`).
+`readScreenSpec` (the items) and `screenState`. The design: build UI from the approved HTML file (`design/screens/<screen code>.html` or `designDir`). An HTML design whose file is not in this repository → `readDesignHtml` gives the markup. A Figma or uploaded-image design → a subagent describes its image (spec-driver's "Subagents"). Its brief gives the design id; it loads canonspec-kit:spec-driver first, writes nothing and does not ask the developer; it returns layout, fields, labels, order, actions and states, in words. No subagent → look at the image yourself, once. Summarize the decided points to the developer, and do not ask again about anything the spec already decides. Interview only the gaps the task needs: errors, permissions, edge cases, empty and loading states, and similar. Record the answers as in step 4 (`draft`) or step 5 (`review`/`approved`).
 
 ## 4. Screen missing or spec thin
 
