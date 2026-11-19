@@ -56,7 +56,7 @@ export function neutralText(text) {
 }
 
 // A design file without the kit's item anchors (data-spec-id="…"), which only its designs carry.
-const neutralHtml = (html) => neutralText(html).replace(/\s+data-spec-id="[^"]*"/g, '');
+export const neutralHtml = (html) => neutralText(html).replace(/\s+data-spec-id="[^"]*"/g, '');
 
 // ---- the judged source --------------------------------------------------------------------------
 

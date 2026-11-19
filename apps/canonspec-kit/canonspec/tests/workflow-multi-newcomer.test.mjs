@@ -141,3 +141,86 @@ test('prepareNewcomerGrade: pending without answers; with them, a prompt of ques
   assert.equal(s.grades.n1, 'correct');
   assert.equal(s.dontKnow, 4);
 });
+
+// ---- isolation ---------------------------------------------------------------------------------------
+
+const withTools = (inputs, { name = 'Read', sub = false } = {}) => async (args, o) => {
+  const tool = (input) => ({ type: 'assistant', ...(sub ? { parent_tool_use_id: 't1' } : {}), message: { content: [{ type: 'tool_use', name, input }] } });
+  const events = [init(), ...inputs.map((i) => tool(i)), result(JSON.stringify(allAnswers()))];
+  writeFileSync(o.transcriptFile, events.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  return { code: 0, signal: null, stderr: '', events };
+};
+
+test('runNewcomer: a read outside the folder (file_path, path, glob, "..") is pending with no answers', async () => {
+  const outside = [
+    [{ file_path: '/etc/hosts' }, 'Read'],
+    [{ file_path: join(homedirFake(), '.claude/CLAUDE.md') }, 'Read'],
+    [{ path: '/Users' , pattern: 'x' }, 'Grep'],
+    [{ pattern: '../../**/*.md' }, 'Glob'],
+    [{ pattern: '*.md', path: '..' }, 'Glob'],
+    [{ glob: '/tmp/**' , pattern: 'x' }, 'Grep'],
+    [{ file_path: 'docs/../../x.md' }, 'Read'],
+  ];
+  for (const [input, name] of outside) {
+    for (const sub of [false, true]) {
+      const runDir = fakeRun();
+      const r = await runNewcomer(runDir, 'kit', M1, deps(withTools([input], { name, sub })));
+      assert.equal(r.status, 'pending', JSON.stringify(input));
+      assert.match(r.reason, /^not isolated: read outside the folder: /);
+      assert.ok(!existsSync(join(runDir, 'judge/newcomer-answers.json')));
+    }
+  }
+});
+function homedirFake() { return '/Users/someone'; }
+
+test('runNewcomer: relative and inside paths are done', async () => {
+  const seenCwd = {};
+  const spawn = async (args, o) => {
+    seenCwd.cwd = o.cwd;
+    return withTools([
+      { file_path: 'docs/spec/a.md' }, { file_path: join(o.cwd, 'README.md') }, { path: '.', pattern: 'rule' },
+      { pattern: 'docs/**/*.md' }, { pattern: join(o.cwd, 'design/*.html') }, { pattern: 'a..b' }, { glob: '*.md' },
+      { file_path: 'docs/../README.md' },
+    ], { name: 'Glob' })(args, o);
+  };
+  const runDir = fakeRun();
+  const r = await runNewcomer(runDir, 'kit', M1, deps(spawn));
+  assert.equal(r.status, 'done', r.reason);
+});
+
+test('runNewcomer: the env has PWD = the cwd; the cwd is a neutral temp path', async () => {
+  const runDir = fakeRun();
+  const seen = {};
+  const spawn = async (args, o) => { seen.env = o.env; seen.cwd = o.cwd; return fakeClaude(allAnswers())(args, o); };
+  await runNewcomer(runDir, 'kit', M1, deps(spawn));
+  assert.equal(seen.env.PWD, seen.cwd);
+  assert.ok(seen.cwd.startsWith(realpathSync(tmpdir())));
+  const parts = new Set(seen.cwd.slice(realpathSync(tmpdir()).length).split(sep).filter(Boolean));
+  for (const seg of runDir.split(sep).filter(Boolean).concat(['kit', 'bare', 'sp_', '_rep', 'run'])) assert.ok(![...parts].some((p) => p.includes(seg) && seg.length > 2 && !/^newcomer-/.test(p)), seg);
+  assert.ok(!seen.cwd.includes('kit-M1'));
+});
+
+test('runNewcomer: a user-level skill in init is pending', async () => {
+  const runDir = fakeRun();
+  const spawn = async (args, o) => {
+    const events = [{ ...init(), skills: ['x'] }, result(JSON.stringify(allAnswers()))];
+    writeFileSync(o.transcriptFile, '');
+    return { code: 0, signal: null, stderr: '', events };
+  };
+  const r = await runNewcomer(runDir, 'kit', M1, deps(spawn, { userSkills: ['x'] }));
+  assert.equal(r.status, 'pending');
+  assert.match(r.reason, /not isolated.*x/);
+  assert.ok(!existsSync(join(runDir, 'judge/newcomer-answers.json')));
+});
+
+test('runNewcomer: a spawnClaude that throws is pending, the copy is removed, the group kill is attempted', async () => {
+  const runDir = fakeRun();
+  const seen = { killed: [] };
+  const spawn = async (args, o) => { seen.cwd = o.cwd; o.onSpawn(777); throw new Error('boom'); };
+  const r = await runNewcomer(runDir, 'kit', M1, deps(spawn, { killGroup: async (p) => { seen.killed.push(p); } }));
+  assert.equal(r.status, 'pending');
+  assert.match(r.reason, /boom/);
+  assert.deepEqual(seen.killed, [777]);
+  assert.ok(!existsSync(seen.cwd));
+  assert.ok(!existsSync(join(runDir, 'judge/newcomer-answers.json')));
+});

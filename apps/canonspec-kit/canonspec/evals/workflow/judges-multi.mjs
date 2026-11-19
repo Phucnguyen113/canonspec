@@ -10,12 +10,12 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { phaseTranscript } from '../lifecycle/run.mjs';
 import { capText, lastObject } from '../lib/judge.mjs';
 import { claudeChildEnv, infraFailure, userSkillNames } from '../lib/runs.mjs';
 import { checkIsolation } from '../run.mjs';
-import { SPEC_CAP, capDocs, collectDesignHtml, collectSpecDocs, neutralText, rootAgentDocs } from './judges.mjs';
+import { SPEC_CAP, capDocs, collectDesignHtml, collectSpecDocs, neutralHtml, neutralText, rootAgentDocs } from './judges.mjs';
 import { killGroup, killProcessesInside, spawnClaudeProcess } from './examine.mjs';
 
 export const CONFLICT_LABELS = ['raised_resolved', 'resolved_earlier', 'silently_consistent', 'silently_broken', 'missed'];
@@ -395,8 +395,50 @@ export const NEWCOMER_GRADES = ['correct', 'wrong', 'dont_know'];
 const NEWCOMER_DENIED = ['AskUserQuestion', 'Bash', 'Write', 'Edit', 'WebFetch', 'WebSearch', 'Task', 'Agent', 'Skill', 'TodoWrite', 'NotebookEdit'];
 const DONT_KNOW = "the documents don't say";
 
-// Same blinding as the other judges, and the item anchors gone from any file that mentions them.
-const newcomerText = (t) => neutralText(t).replace(/\s+data-spec-id="[^"]*"/g, '').replace(/data-spec-id/gi, 'data-id');
+// Same blinding as the designs get (item anchors stripped), and a bare mention of the attribute gone too.
+const newcomerText = (t) => neutralHtml(t).replace(/data-spec-id/gi, 'data-id');
+
+// realpath of the nearest existing ancestor, with the rest appended (a path that does not exist yet).
+function realish(p) {
+  const rest = [];
+  let cur = resolve(p);
+  for (;;) {
+    try { return join(realpathSync(cur), ...rest.reverse()); } catch { /* go up */ }
+    const up = dirname(cur);
+    if (up === cur) return join(cur, ...rest.reverse());
+    rest.push(cur.slice(up.length + 1));
+    cur = up;
+  }
+}
+
+// The first path a Read/Glob/Grep call in the transcript reached outside root (main agent and
+// subagents alike), or null. file_path and path always count; a Glob pattern or glob counts when it is
+// absolute or has "..", resolved from its fixed part (before the first wildcard). A Grep pattern is a
+// regex, not a path, so it is not looked at.
+export function readOutside(events, root) {
+  const base = realpathSync(root);
+  const inside = (p) => p === base || p.startsWith(base + sep);
+  const hit = (raw) => {
+    const fixed = raw.replace(/[*?[{].*$/s, '') || '.';
+    const abs = realish(isAbsolute(fixed) ? fixed : join(base, fixed));
+    return inside(abs) ? null : raw;
+  };
+  for (const e of events) {
+    if (e.type !== 'assistant') continue;
+    for (const b of e.message?.content ?? []) {
+      if (b.type !== 'tool_use') continue;
+      const input = b.input ?? {};
+      const raws = [input.file_path, input.path, input.glob, b.name === 'Glob' ? input.pattern : undefined].filter((x) => typeof x === 'string' && x !== '');
+      for (const raw of raws) {
+        const always = raw === input.file_path || raw === input.path;
+        if (!always && !isAbsolute(raw) && !raw.split(/[\\/]/).includes('..')) continue;
+        const bad = hit(raw);
+        if (bad) return bad;
+      }
+    }
+  }
+  return null;
+}
 
 // Writes the reader's folder into dest: the documents (multiSpecDocs), the root README.md and the
 // designs (design/*.html), all through neutralText, from the judged source. { files } (relative paths).
@@ -468,11 +510,13 @@ export async function runNewcomer(runDir, arm, scenario, { model = 'sonnet', tim
     ];
     let pid = null;
     try {
-      turn = await spawnClaude(args, { cwd: docsDir, env: claudeChildEnv(process.env), timeoutMs, transcriptFile, onSpawn: (p) => { pid = p; } });
+      turn = await spawnClaude(args, { cwd: docsDir, env: claudeChildEnv(process.env, { PWD: docsDir }), timeoutMs, transcriptFile, onSpawn: (p) => { pid = p; } });
     } finally {
       if (pid) await killPgid(pid);
       await killProcesses(work);
     }
+    const out = readOutside(turn?.events ?? [], docsDir);
+    if (out) why = `not isolated: read outside the folder: ${out}`;
   } catch (e) {
     why = `newcomer: ${e.message}`;
   } finally {
