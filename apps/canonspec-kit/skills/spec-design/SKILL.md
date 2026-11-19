@@ -63,17 +63,34 @@ One full document per screen (starts with `<!DOCTYPE html>`), following `referen
 - Real layout: navigation and page header, clear hierarchy, aligned grids, sensible widths for the platform. Realistic data, not lorem ipsum.
 - Accessible basics: readable contrast, visible labels on inputs (not placeholder-only), focus styles.
 
-Several screens at once (a plan's design task) → do the first screen alone to settle the visual system, then the rest. The developer may approve them one by one or together; push each only after its own yes.
+### Several screens
+
+Several screens in one session (spec-authoring's design step, or brainstorming handing over several mockups) → this order. The developer asks to go one screen at a time → do that, §2–§8 per screen.
+
+1. **The first screen, alone, in this session.** §2–§4 for it. Its yes also approves the visual system: write that into the design doc. Push it as in item 4 below.
+2. **Each remaining screen: a drafting subagent.** Dispatch a fresh subagent per screen, one after another, never in parallel: the server allows 10 HTML renders per user per 10 minutes, and every preview and push counts, `maxImages: 0` included. Its brief holds only:
+   - the screen (code and id), the file to write (§2's path), and the design doc's path: its visual system is inlined unchanged;
+   - a screen that already has an HTML design → its `designDbId`; the subagent runs `readDesignHtml` itself;
+   - "Load canonspec-kit:spec-driver and canonspec-kit:spec-design before any Canonspec tool. Follow spec-design §2–§4 for this one screen; on the last preview, look at the images yourself; do not push (no `createDesign` or `replaceDesign`), do not write spec items, do not ask the developer anything.";
+   - the render budget: at most 3 renders for the screen. A "rate limited -- retry in Ns" refusal → wait that long once and retry; refused again → stop and return `rate_limited`;
+   - the return format: status (`ok`, `rate_limited`, or `blocked` with the reason); the file path, its sha256, and the `sourceHash` it read when replacing; the section labels drawn; the preview result (render errors left, `anchoring.skipped` with reasons, `reconcile` changes when replacing); what the image check saw; what it decided or was unsure of; any spec item it needed but could not find.
+
+   A spec item reported missing → create it (spec-grounding), then dispatch that screen's drafting again. `blocked` for another reason, or `rate_limited` → tell the developer, and dispatch it again once the cause is gone or the wait has passed.
+3. **One approval for the remaining screens.** Show the developer every file (visual companion or paths) with its subagent's summary, grouped by screen, and ask once. Changes to some screens → dispatch a drafting subagent again for those, with the developer's change in the brief (a one-line change: edit the file yourself), then show only those again. The yes covers exactly the versions shown: note each file's sha256 at that moment; the push checks it. A changed screen needs a yes to its new version.
+4. **Push after the yes, in a subagent.** `createDesign` and `replaceDesign` take the whole HTML inline (10–15k tokens a screen), so for each approved screen, one after another, dispatch a fresh push subagent. Its brief: the screen (code and id), the file path, the `sourceHash` the draft started from when replacing, the same render budget and rate-limit rule, and "Load canonspec-kit:spec-driver and canonspec-kit:spec-design before any Canonspec tool. Verify the file's sha256 equals `<approved sha256>`; different → push nothing and return `changed`. Run spec-design §5–§6 for this screen; do not dispatch a reviewer, do not confirm anchors, do not ask the developer anything. Do not edit the file: a refusal that needs an HTML fix → return `blocked` with the reasons." Return format: status (`ok`, `changed`, `rate_limited`, or `blocked` with the reason), each design's id, label, `candidateCount` and `url`, `warnings`, the items anchored and those still unanchored with the reason, after a replace the demoted, upgraded and stale items, and the `screenUrl`.
+
+   `changed` → show the developer the file as it is now and ask again. `blocked` → fix as §5 says (show the developer again when what they saw changes), then push again with the new sha256. After each push, §7 is yours: you dispatch the reviewer for that screen and make the fixes yourself. Then §8 once for all screens: open the first screen's `screenUrl` and give the other screens' links.
+5. **No subagent available → draft each remaining screen yourself**, one after another, still ask one approval for all of them, then push and anchor each yourself (§5–§7).
 
 ## 4. Preview
 
-First check it yourself with `previewDesign`: the file's HTML, `mode: "replace"` and `expectedSourceHash` when the screen already has its HTML design, the default mode otherwise. It writes nothing, but every call is one render against the server's render limit (`maxImages: 0` too), so render once per check. Every round you preview in the main conversation, pass `maxImages: 0` (you need the errors and anchoring, not the pictures). Look at the images once, on the last round before you ask the developer: a subagent runs `previewDesign` with images (no `maxImages`) and reports what it saw (each state rendered, nothing broken or clipped) plus the JSON findings, and you do not preview that round yourself; no subagent available → omit `maxImages` on that round and look yourself. Fix render errors, items you tagged that would not anchor (in `anchoring.skipped`: fix a wrong id or an element that was not extracted; an item already anchored elsewhere or a screen-scope item is expected there, so never strip a valid id for it), and, when replacing, anchors the change was not meant to touch (`reconcile`); then preview again.
+First check it yourself with `previewDesign`: the file's HTML, `mode: "replace"` and `expectedSourceHash` when the screen already has its HTML design, the default mode otherwise. It writes nothing, but every call is one render against the server's render limit (`maxImages: 0` too), so render once per check. Every round you preview in the main conversation, pass `maxImages: 0` (you need the errors and anchoring, not the pictures). Look at the images once, on the last round before you ask the developer, as spec-driver's "Subagents" says: that round's `previewDesign` runs with images (no `maxImages`) in a subagent, which reports what it saw (each state rendered, nothing broken or clipped) plus the JSON findings, in place of your own preview. Fix render errors, items you tagged that would not anchor (in `anchoring.skipped`: fix a wrong id or an element that was not extracted; an item already anchored elsewhere or a screen-scope item is expected there, so never strip a valid id for it), and, when replacing, anchors the change was not meant to touch (`reconcile`); then preview again.
 
 Then show the developer the file, with what the image check found: in brainstorming's visual companion (see brainstorming's `visual-companion.md`; it serves the newest file in its screen directory, so copy each round there as `<screen code>-v2.html`, ...) or as the file path to open in a browser. When replacing, tell them what the preview says will happen to anchors: which items drop to `suggested` (old text → new text) and which go `stale`. Ask them to check every state. Revise the repository file each round.
 
 ## 5. Push
 
-Push only after the dev says yes to this exact version. Re-check `screenState` right before: it must still be `draft`. Send the file's content unchanged, so its sha256 stays equal to the server's `sourceHash`.
+Push only after the dev says yes to this exact version. A push subagent may run this step and step 6 for you, as "Several screens" item 4 says; step 7 stays with you. Re-check `screenState` right before: it must still be `draft`. Send the file's content unchanged, so its sha256 stays equal to the server's `sourceHash`.
 
 - No HTML design on the screen yet → `createDesign` with `screenId`, the `html`, and `width` if the sections need one other than the default. Pass `sections` only to push some of the states.
 - The screen has the HTML design you started from → `replaceDesign` with `screenId`, the `html`, `expectedSourceHash` and a one-line `note` saying what changed. A new section becomes a new design; the others replace theirs in place. Never delete and re-create a design: its anchors would be lost.
@@ -142,7 +159,7 @@ First open one page to review (spec-driver's "Opening a Canonspec page for the d
 - the questions the review left for them,
 - the path of the HTML file, suggesting they commit it.
 
-Keep the approved HTML for the rest of the session: the UI tasks build to it (with the design image from `readScreenSpec`) and can reuse its markup and styles.
+Keep the approved HTML for the rest of the session: the UI tasks build from the approved HTML file and can reuse its markup and styles; the design image is for a design that has no HTML.
 
 ## Red flags
 
@@ -150,6 +167,9 @@ Keep the approved HTML for the rest of the session: the UI tasks build to it (wi
 |---|---|
 | "They liked the first draft, I'll push it" | Push only after the dev says yes to this exact version. |
 | "They approved the last version, I'll replace with this one" | Approval covers the version they saw. Show the new one and ask again. |
+| "I'll draft the remaining screens in parallel, it's faster" | One after another: every preview and push counts against the server's render limit. |
+| "The drafting subagent can push when it is done" | Drafting subagents do not push. A push subagent pushes only the approved version, checked by sha256. |
+| "The push subagent can dispatch the reviewer too" | A subagent cannot be relied on to dispatch another. You dispatch the reviewer (step 7); it never reviews its own anchors. |
 | "I'll just tell them to check it on Canonspec" | Open the page the push returned, and say what to look at there. |
 | "I'll write the HTML to /tmp" | It lives in the repository, `design/screens/<screen code>.html` or `designDir`. |
 | "Quicker to redraw it" / "delete and create it again" | Edit the existing file and replace in place; a new design loses every anchor. |

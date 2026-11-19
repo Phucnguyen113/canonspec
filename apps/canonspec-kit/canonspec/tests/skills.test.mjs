@@ -38,11 +38,13 @@ test('registry scan finds known MCP tools and prompts', () => {
 
 test('every backticked MCP name in our skills exists in the server registry', () => {
   const names = registryNames();
+  // Return statuses of the kit's own subagents, not MCP tools.
+  const subagentStatuses = new Set(['rate_limited']);
   const files = ourSkillFiles();
   assert.ok(files.includes('skills/spec-driver/SKILL.md'), 'spec-driver skill missing');
   for (const file of files) {
     for (const [, token] of read(file).matchAll(/`([^`\n]+)`/g)) {
-      if (!/^[a-z]+(_[a-z]+)+$/.test(token)) continue;
+      if (!/^[a-z]+(_[a-z]+)+$/.test(token) || subagentStatuses.has(token)) continue;
       assert.ok(names.has(token), `${file} names unknown MCP tool \`${token}\``);
     }
   }
@@ -1264,4 +1266,58 @@ test('spec-driver tells how to brief subagents and where images are looked at', 
   const row = text.split('\n').find((l) => l.startsWith('| `previewDesign`'));
   assert.ok(row.includes('maxImages: 0'), 'previewDesign keeps maxImages: 0');
   assert.ok(row.includes('Subagents'), 'previewDesign points at the section');
+});
+
+// Kit step B (2026-11-19): several screens → the first alone, the rest drafted by subagents one after another,
+// one approval for all of them, then a push subagent per screen; the anchor review stays with the main agent.
+test('spec-design drafts the remaining screens in subagents and asks once', () => {
+  const design = read('skills/spec-design/SKILL.md');
+  assert.ok(design.includes('### Several screens'), 'spec-design has the "### Several screens" subsection spec-authoring points at');
+  const start = design.indexOf('### Several screens');
+  const several = design.slice(start, design.indexOf('\n## ', start));
+  for (const phrase of [
+    'one after another',
+    'canonspec-kit:spec-driver and canonspec-kit:spec-design before any Canonspec tool',
+    'do not push',
+    'do not write spec items',
+    'do not ask the developer',
+    '`designDbId`',
+    'at most 3 renders',
+    'rate limited -- retry in Ns',
+    '`rate_limited`',
+    'sha256',
+    'return `changed`',
+    'do not dispatch a reviewer',
+    'do not confirm anchors',
+    'one approval',
+    'show only those again',
+    '`screenUrl`',
+  ]) {
+    assert.ok(several.includes(phrase), `spec-design "Several screens" is missing "${phrase}"`);
+  }
+  assert.match(several, /No subagent available → draft each remaining screen yourself[^\n]*one approval/);
+  assert.match(several, /§7 is yours: you dispatch the reviewer/);
+  assert.ok(!design.includes('The developer may approve them one by one or together; push each only after its own yes'), 'the old per-screen approval line is gone');
+  assert.ok(!design.includes("(a plan's design task)"), 'a plan task covers one screen');
+
+  // §4 keeps maxImages: 0 and points at spec-driver for the image look instead of restating the rule.
+  const preview = design.slice(design.indexOf('## 4. Preview'), design.indexOf('## 5. Push'));
+  assert.ok(preview.includes('`maxImages: 0`'));
+  assert.ok(preview.includes('spec-driver\'s "Subagents"'), '§4 points at spec-driver\'s Subagents section');
+  assert.ok(!preview.includes('no subagent available → omit `maxImages`'), '§4 no longer restates the no-subagent rule');
+  const push = design.slice(design.indexOf('## 5. Push'), design.indexOf('## 6.'));
+  assert.match(push, /push subagent/);
+
+  // §8: UI tasks build from the approved HTML file, not the image.
+  const handOff = design.slice(design.indexOf('## 8. Hand off'), design.indexOf('## Red flags'));
+  assert.match(handOff, /build from the approved HTML file/);
+  assert.ok(!handOff.includes('with the design image from `readScreenSpec`'));
+
+  assert.match(design, /\| "I'll draft the remaining screens in parallel, it's faster" \|/);
+
+  const rules = read('skills/spec-design/references/html-design-rules.md');
+  const row = rules.split('\n').find((l) => l.startsWith('- `preview_design_html`'));
+  assert.ok(row.includes('`maxImages: 0`'));
+  assert.ok(row.includes('spec-driver\'s "Subagents"'), 'html-design-rules points at spec-driver\'s Subagents section');
+  assert.ok(!row.includes('no subagent available → omit `maxImages`'));
 });
