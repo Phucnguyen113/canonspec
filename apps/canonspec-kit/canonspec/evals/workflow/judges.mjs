@@ -342,39 +342,119 @@ function checkSync(o, ids) {
 // ---- one run -------------------------------------------------------------------------------------
 
 const PARTS = ['design', 'spec', 'sync'];
+const MULTI_PARTS = ['conflicts', 'rules', 'newcomer'];
 
-// Judges one run: <runDir>/judge/{design,spec,sync}.json (with <part>-prompt.md beside each prompt
-// sent). Each part is { status: 'done'|'pending'|'not_applicable', reason?, model, ... }:
+// The judge parts of a scenario: conflicts, rules and newcomer for a multi-session scenario (M1,
+// judges-multi.mjs), else design, spec and sync.
+export const partsFor = (scenario) => (scenario?.kind === 'multi-session' ? MULTI_PARTS : PARTS);
+
+// Judges one run: <runDir>/judge/<part>.json for each part of partsFor(scenario) (with
+// <part>-prompt.md beside each prompt sent). Each part is { status: 'done'|'pending'|'not_applicable',
+// reason?, model, ... }:
 //   design: scores { <questionId>: 0|1|2 }, total, max, notes; appStarted false (all 0, no call) when
 //           the examiner could not start the app; pending while examine/result.json is missing or
 //           pending, or it saved no screenshot.
 //   spec:   goals { <goalId>: clear|vague|missing }, counts, contradictions, missingStates, notes;
 //           noSpec true (no call) when the arm wrote no spec; pending when the material is missing.
 //   sync:   answers { <questionId>: boolean }, trueCount, of (S1/S3; S2 not_applicable).
-// A missing or invalid reply leaves that part pending; a part already done for the same inputs and
-// model is kept (force: judge again). ask(prompt, { model, part, readDir }): askJudge's contract
-// (part names the judge, for callers that route; askJudge ignores it).
-// Returns { status: 'done' when no part is pending, scores: { design, spec, sync } }.
-export async function judgeRun(runDir, scenario, arm, { model = 'sonnet', ask: askFn = askJudge, force = false } = {}) {
+// A multi-session scenario (M1) has instead:
+//   conflicts: one call per session with planted conflicts (prepareConflicts), each settled on its own
+//              (conflicts-<n>-prompt.md): { status, sessions: { <n>: rec with ids }, labels: { <id>:
+//              label } (the done sessions), costUsd }; pending when a session is, not_applicable when
+//              no session with conflicts was run (a run cut with --phases).
+//   rules:     prepareRules: labels, counts, contradictions.
+//   newcomer:  runNewcomer (opts.newcomer) when judge/newcomer-answers.json is missing, then the grade
+//              (prepareNewcomerGrade, newcomer-grade-prompt.md): { status, grades, correct, wrong,
+//              dontKnow, costUsd: the newcomer's plus the grade's }; pending with the newcomer's reason
+//              when it gave no answers ("judge: newcomer answers: …" when its call failed).
+// A missing or invalid reply leaves that part pending; a part (a conflict session) already done for
+// the same inputs and model is kept (force: judge again; the newcomer's answers are kept even then).
+// ask(prompt, { model, part, readDir }): askJudge's contract (part names the judge, for callers that
+// route; askJudge ignores it). newcomer: runNewcomer's contract (tests pass a fake).
+// Returns { status: 'done' when no part is pending, scores: { <part>: rec } }.
+export async function judgeRun(runDir, scenario, arm, { model = 'sonnet', ask: askFn = askJudge, force = false, newcomer = null } = {}) {
   const outDir = join(runDir, 'judge');
   mkdirSync(outDir, { recursive: true });
+  const parts = partsFor(scenario);
+  // Loaded only for a multi-session scenario (judges-multi.mjs imports this file).
+  const multi = parts === MULTI_PARTS ? await import('./judges-multi.mjs') : null;
   const scores = {};
-  for (const part of PARTS) {
-    let prepared;
-    try { prepared = prepare[part](runDir, scenario, arm); } catch (e) { prepared = { result: { status: 'pending', reason: `reading the run: ${e.message}`.slice(0, 500) } }; }
+  for (const part of parts) {
     const file = join(outDir, `${part}.json`);
-    const key = prepared.key ? sha1(`${model}\n${prepared.key}`) : null;
-    const prev = readJson(file);
-    let rec;
-    if (!force && key && prev?.status === 'done' && prev.key === key) rec = prev;
+    if (part === 'conflicts') scores[part] = await judgeConflicts(multi, runDir, scenario, { askFn, model, outDir, file, force });
+    else if (part === 'newcomer') scores[part] = await judgeNewcomer(multi, runDir, scenario, arm, { askFn, model, outDir, file, force, newcomer: newcomer ?? multi.runNewcomer });
     else {
-      rec = await settle(prepared, { askFn, model, outDir, part });
-      rec = { ...rec, model, ...(key ? { key } : {}), judgedAt: new Date().toISOString() };
-      writeJson(file, rec);
+      let prepared;
+      try { prepared = (part === 'rules' ? multi.prepareRules : prepare[part])(runDir, scenario, arm); } catch (e) { prepared = { result: { status: 'pending', reason: `reading the run: ${e.message}`.slice(0, 500) } }; }
+      scores[part] = await settleKept(prepared, readJson(file), { askFn, model, outDir, part, force, write: (rec) => writeJson(file, rec) });
     }
-    scores[part] = rec;
   }
-  return { status: PARTS.some((p) => scores[p].status === 'pending') ? 'pending' : 'done', scores };
+  return { status: parts.some((p) => scores[p].status === 'pending') ? 'pending' : 'done', scores };
+}
+
+// One prepared call with the reuse rule: the previous record when it is done for the same key and
+// model (and not forced), else settled now and written with model, key and judgedAt.
+async function settleKept(prepared, prev, { askFn, model, outDir, part, force, write }) {
+  const key = prepared.key ? sha1(`${model}\n${prepared.key}`) : null;
+  if (!force && key && prev?.status === 'done' && prev.key === key) return prev;
+  const rec = { ...(await settle(prepared, { askFn, model, outDir, part })), model, ...(key ? { key } : {}), judgedAt: new Date().toISOString() };
+  write(rec);
+  return rec;
+}
+
+const sumCost = (recs) => Math.round(recs.reduce((s, r) => s + (typeof r?.costUsd === 'number' ? r.costUsd : 0), 0) * 1e6) / 1e6;
+
+async function judgeConflicts(multi, runDir, scenario, { askFn, model, outDir, file, force }) {
+  let prepared;
+  try { prepared = multi.prepareConflicts(runDir, scenario); } catch (e) {
+    const rec = { status: 'pending', reason: `reading the run: ${e.message}`.slice(0, 500), sessions: {}, labels: {}, costUsd: 0, model, judgedAt: new Date().toISOString() };
+    writeJson(file, rec);
+    return rec;
+  }
+  const prevSessions = readJson(file)?.sessions ?? {};
+  const sessions = {};
+  for (const p of prepared) {
+    const rec = await settleKept(p, prevSessions[p.session], { askFn, model, outDir, part: `conflicts-${p.session}`, force, write: () => {} });
+    sessions[p.session] = { ...rec, ids: p.ids };
+  }
+  const recs = Object.entries(sessions);
+  const pending = recs.filter(([, r]) => r.status === 'pending');
+  const labels = Object.assign({}, ...recs.filter(([, r]) => r.status === 'done').map(([, r]) => r.labels ?? {}));
+  // A failed call first, so the batch's guard sees "judge: …".
+  const reasons = pending.map(([n, r]) => `${r.reason} (session ${n})`).sort((a, b) => Number(!a.startsWith('judge: ')) - Number(!b.startsWith('judge: ')));
+  const status = pending.length ? 'pending' : recs.some(([, r]) => r.status === 'done') ? 'done' : 'not_applicable';
+  const rec = { status, ...(reasons.length ? { reason: reasons.join('; ') } : {}), sessions, labels, costUsd: sumCost(Object.values(sessions)), model, judgedAt: new Date().toISOString() };
+  writeJson(file, rec);
+  return rec;
+}
+
+// runNewcomer reasons from a call that did not happen (claude not started, no reply): "judge: …", so
+// the batch stops on a limit; a reader that was not isolated or gave a bad reply is not a call failure.
+const newcomerCallFailed = (reason) => /^(?:turn \d+:|newcomer: )/.test(reason ?? '');
+
+async function judgeNewcomer(multi, runDir, scenario, arm, { askFn, model, outDir, file, force, newcomer }) {
+  const prev = readJson(file);
+  let newcomerCostUsd = prev?.newcomerCostUsd ?? null;
+  if (!existsSync(join(outDir, 'newcomer-answers.json'))) {
+    let r;
+    try { r = await newcomer(runDir, arm, scenario, { model }); } catch (e) { r = { status: 'pending', reason: `newcomer: ${e.message}`, costUsd: null }; }
+    newcomerCostUsd = typeof r.costUsd === 'number' ? r.costUsd : null;
+    if (r.status !== 'done') {
+      const reason = `${newcomerCallFailed(r.reason) ? 'judge: ' : ''}newcomer answers: ${r.reason}`.slice(0, 500);
+      const rec = { status: 'pending', reason, newcomerCostUsd, costUsd: newcomerCostUsd, model, judgedAt: new Date().toISOString() };
+      writeJson(file, rec);
+      return rec;
+    }
+  }
+  let prepared;
+  try { prepared = multi.prepareNewcomerGrade(runDir, scenario); } catch (e) { prepared = { result: { status: 'pending', reason: `reading the run: ${e.message}`.slice(0, 500) } }; }
+  const key = prepared.key ? sha1(`${model}\n${prepared.key}`) : null;
+  if (!force && key && prev?.status === 'done' && prev.key === key) return prev;
+  // newcomer-grade-prompt.md: newcomer-prompt.md is the newcomer's own prompt (runNewcomer).
+  const g = await settle(prepared, { askFn, model, outDir, part: 'newcomer-grade' });
+  const rec = { ...g, newcomerCostUsd, costUsd: sumCost([{ costUsd: newcomerCostUsd }, g]), model, ...(key ? { key } : {}), judgedAt: new Date().toISOString() };
+  writeJson(file, rec);
+  return rec;
 }
 
 // What a part needs: { status } when it is decided without a call, or { prompt, ids, check, score,

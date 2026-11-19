@@ -27,8 +27,9 @@ import { buildWorkflowArms, WORKFLOW_ARMS } from './arms.mjs';
 import { multiAfterPhase, multiPrepareStart, personaForSession, pinFileOf, readPin, withAccountPin } from './multi.mjs';
 import { exportSpecMarkdown, FIXTURE_DIR, makePrepareStart } from './start.mjs';
 import { codeSourceFor, ensureExaminerTools, examineRun, EXAMINER_TOOLS_DIR, harnessProcessFilter, isWorkflowPath, killLeftProcesses, killProcessesInside, startCommitOf, stripWorkflowFiles } from './examine.mjs';
-import { judgeRun } from './judges.mjs';
+import { judgeRun, partsFor } from './judges.mjs';
 import { renderWorkflowResults } from './report.mjs';
+import { scoreMultiRow } from './report-multi.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const evalsDir = join(here, '..');
@@ -344,11 +345,14 @@ export async function runWorkflowBatch({ scenarios, models, arms, n, label = DEF
 
 const examOf = (dir) => readJson(join(dir, 'examine', 'result.json'));
 const JUDGE_PARTS = ['design', 'spec', 'sync'];
-const judgeOf = (dir) => {
-  const parts = Object.fromEntries(JUDGE_PARTS.map((p) => [p, readJson(join(dir, 'judge', `${p}.json`))]));
-  return JUDGE_PARTS.some((p) => parts[p]) ? parts : null;
+// A run's judge records for its scenario's parts (judges.mjs partsFor: design, spec, sync; for M1
+// conflicts, rules, newcomer), or null when none is there yet.
+const judgeOf = (dir, scenario) => {
+  const names = partsFor(scenario);
+  const parts = Object.fromEntries(names.map((p) => [p, readJson(join(dir, 'judge', `${p}.json`))]));
+  return names.some((p) => parts[p]) ? parts : null;
 };
-const judgeDone = (j) => Boolean(j) && JUDGE_PARTS.every((p) => j[p] && j[p].status !== 'pending');
+const judgeDone = (j, scenario) => Boolean(j) && partsFor(scenario).every((p) => j[p] && j[p].status !== 'pending');
 const scenarioFor = (row, scenarios) => scenarios.find((s) => s.id === row.project);
 
 // Every run directory under runsDir (<root>/<label>: the folders with a repo/): what is still running
@@ -392,7 +396,7 @@ export async function examineBatch({ runsFile, runsDir = null, scenarios = loadS
 // judge call. deps: judge (judgeRun).
 export async function judgeBatch({ runsFile, scenarios = loadScenarios(), model = 'sonnet' }, { judge = judgeRun, log = console.log } = {}) {
   const rows = readJsonl(runsFile);
-  const todo = rows.filter((r) => examOf(r.dir)?.status === 'done' && !judgeDone(judgeOf(r.dir)));
+  const todo = rows.filter((r) => { const s = scenarioFor(r, scenarios); return examOf(r.dir)?.status === 'done' && !judgeDone(judgeOf(r.dir, s), s); });
   const notExamined = rows.filter((r) => examOf(r.dir)?.status !== 'done').length;
   log(`workflow: ${todo.length} run(s) to judge${notExamined ? ` (${notExamined} not examined yet: run examine first)` : ''}`);
   const guard = infraGuard(3);
@@ -400,7 +404,7 @@ export async function judgeBatch({ runsFile, scenarios = loadScenarios(), model 
     const scenario = scenarioFor(row, scenarios);
     if (!scenario) { log(`skip ${row.key}: no scenario ${row.project}`); continue; }
     const r = await judge(row.dir, scenario, row.arm, { model });
-    const pending = JUDGE_PARTS.filter((p) => r.scores?.[p]?.status === 'pending');
+    const pending = partsFor(scenario).filter((p) => r.scores?.[p]?.status === 'pending');
     log(`${r.status === 'done' ? 'judged' : 'pending'} ${row.key}${pending.length ? `: ${pending.map((p) => `${p} (${r.scores[p].reason})`).join('; ')}` : ''}`);
     const callFailed = pending.map((p) => r.scores[p].reason).find((x) => /^judge: /.test(x ?? ''));
     if (guard.record(callFailed ?? null)) return false;
@@ -637,14 +641,17 @@ export function pausedRuns(root, label, recordedKeys) {
 }
 
 // Scores of every recorded run (measuring the code where not done yet), written to the scores file.
+// A multi-session run (M1) is scored by scoreMultiRow (report-multi.mjs), with no code measures (it
+// has no fixture tests or scope files).
 export function scoreLabel({ label, runsFile = RUNS_FILE(label), scoresFile = SCORES_FILE(label), scenarios = loadScenarios(), remeasure = false, log = console.log }) {
   const rows = [];
   for (const run of readJsonl(runsFile)) {
     const scenario = scenarioFor(run, scenarios);
     if (!scenario) { log(`skip ${run.key}: no scenario ${run.project}`); continue; }
+    if (isMulti(scenario)) { rows.push(scoreMultiRow(run, examOf(run.dir), judgeOf(run.dir, scenario), scenario)); continue; }
     let measured = {};
     try { measured = measureRun(run, scenario, { force: remeasure }); } catch (e) { measured = { error: e.message }; log(`WARNING ${run.key}: code measures: ${e.message}`); }
-    rows.push(scoreRow(run, examOf(run.dir), judgeOf(run.dir), scenario, measured));
+    rows.push(scoreRow(run, examOf(run.dir), judgeOf(run.dir, scenario), scenario, measured));
   }
   writeFileSync(scoresFile, rows.map((r) => JSON.stringify(r)).join('\n') + (rows.length ? '\n' : ''));
   return rows;

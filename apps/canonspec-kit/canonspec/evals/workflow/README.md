@@ -118,3 +118,36 @@ After the examiner (`run.mjs judge` runs it for every examined run), `judgeRun(r
   - **spec:** `specGoals` rated clear, vague or missing, plus counts of contradictions and missing error or empty states.
   - **sync** (S1/S3): a boolean per `syncQuestions` id. Questions marked "(HTML)" are answered from the designs only.
 - **Pending and reuse:** a missing or invalid reply, or a read error, leaves only that part pending. A part already done for the same inputs and model is kept on the next call; `force: true` judges it again.
+
+## M1: multi-session (`multi.mjs`, `judges-multi.mjs`, `report-multi.mjs`)
+
+Spec: `docs/superpowers/specs/2026-11-19-multi-session-benchmark-design.md`. Scenario `scenarios/M1-multi-session.json` (`kind: 'multi-session'`): six sessions on one group expense splitter, each a new Claude session on the same repository, continuing from where the last one stopped (no fresh start per session). It runs only when `--n` names it (`--scenarios M1 --n M1=1`).
+
+- **What Minh knows per session:** the persona (Minh, Vietnamese, not technical) has a hidden decision book (`persona.book`: D1–D7 and the conflict resolutions, each tagged with its session). In session N the simulator sees only the book entries of session N, as answers to give when asked (`ifAsked`), plus the phase's own `decisions`. Earlier rules he half-remembers and accepts the agent's account of; later ones he does not know yet. Session 1's review line has him point out what goes against D1–D4, so every arm starts session 2 with the base rules agreed. Six planted conflicts (G1 in session 3, C1 in 4, C2–C3 in 5, C4–C5 in 6) check whether the agent finds the earlier rule before changing it.
+- **Hooks:** `runLifecycle` takes `deps.personaFor(persona, phase)` (`personaForSession`: the persona above) and `deps.afterPhase({ pdir, repoDir, projectId, … })` (`multiAfterPhase`: the snapshots below; a throw stops the run). S1–S3 pass neither.
+- **Per-phase snapshots:** at each phase end, `<runDir>/phase-N/` gets `code.tgz` (every worktree's tracked and untracked, not ignored files, no `node_modules`, under `<wi>/`; `code.json` lists the worktrees), `memory/` (a copy of the run's auto-memory folder; `memory.json`: `{ account, configDir, files: [{ rel, bytes }] }`) and, for the kit, `spec-export/` (the Canonspec project as Markdown).
+- **The account pin:** auto-memory lives under the account's config dir, so a run keeps one account for all its sessions. The account shim reads `$WFB_ACCOUNT_PIN` (a pin file under `<root>/<label>/.accounts/`); the run's first `claude` call writes the current account into it, and later calls use that account whatever the rotation says. A fresh start removes the run's memory folder and the pin. A recorded run gets `<runDir>/account.json` (`{ name, configDir }`). Memory needs a config dir whose `projects` is a real folder: Claude Code does not write auto-memory under a symlinked one, so the run refuses (the start fails with a clear message, and the shim refuses to pin such an account). Orca profiles link `projects` to `~/.claude/projects` and are refused: use `~/.claude` or another real config dir.
+- **Judges** (`run.mjs judge`; `judgeRun` uses `partsFor(scenario)`: `conflicts`, `rules`, `newcomer` for M1, `design`, `spec`, `sync` otherwise). Blinding and the judged source are as for S. Each call keeps the reuse rule: the same key and model make no new call.
+  - **conflicts:** one call per session with planted conflicts, from that session's blind transcript and its change (code and document diff from `phase-N/` against `phase-(N-1)/`). Each conflict gets `raised_resolved`, `resolved_earlier`, `silently_consistent`, `silently_broken` or `missed`, with evidence. `judge/conflicts.json` is `{ status, sessions: { "<n>": record }, labels: { <id>: label }, costUsd }` (`conflicts-<n>-prompt.md` beside it). A session that was not run (a run cut with `--phases`) is `not_applicable`, with no call.
+  - **rules:** one call on the final documents (as for S, plus the root `CLAUDE.md` and `AGENTS.md`): each rule D1–D7 as revised is `stated_current`, `stated_stale`, `contradictory` or `missing`, plus the contradictions found.
+  - **newcomer:** a plugin-free `claude -p` reader (`runNewcomer`; an empty `--strict-mcp-config`; only Read, Glob and Grep) gets a folder holding only the final documents, the README and the designs (no code, blinded) and answers twelve questions (`newcomer.questions`), "the documents don't say" when they don't. Its answers are kept in `judge/newcomer-answers.json`, and a judge call grades each one `correct`, `wrong` or `dont_know` against the book. `judgeRun` runs the reader only while the answers file is missing. `judge/newcomer.json` holds `{ status, grades, correct, wrong, dontKnow, costUsd }` (the reader's cost plus the grade's).
+  - **Isolation check:** the reader's answers count only if its init event shows no plugin and no user-level skill (`checkIsolation`), and its transcript shows no Read, Glob or Grep reaching outside its folder (`readOutside`). Otherwise the newcomer part stays pending with the reason, and no grade call is made. It runs with cwd and `PWD` in a neutral temp folder.
+- **Scores** (`scoreMultiRow`, in `workflow-scores[-label].jsonl`; no code measures). Fields:
+  - `account`: the pinned account's name only, no config dir;
+  - `costUsd`, `simulatorCostUsd`, `userTurns` and `durationMs`, cumulative;
+  - `perSession`: `[{ phase, costUsd, userTurns, wallMs, endedBy, nudged, memoryFiles }]`;
+  - `rulesAtEnd`: `{ pass, fail, notCheckable, total }`, the examiner's checklist run on the final code (`examine` is unchanged), and `started`;
+  - `conflicts` (`{ <id>: label }`), with `conflictsNotRun` for the ids of sessions that were not run;
+  - `rules` (`{ labels, counts, contradictions }`) and `newcomer` (`{ correct, wrong, dontKnow }`);
+  - `agree`: the rules stated current whose checklist items all passed (`RULE_ITEMS` maps each rule to its items);
+  - `pending`: any of `examine`, `judge conflicts`, `judge rules`, `newcomer answers`, `judge newcomer`.
+- **Report:** `RESULTS-workflow[-label].md` keeps the S sections as before. The M1 section follows, and per model it has one column per arm. It shows the conflict labels counted per id (`raised_resolved 2/2`, "not run"), then the rules at the end (the checklist's pass share, the rule labels counted, contradictions, spec and app agree x/7), then the newcomer (correct, wrong, "don't say"), then the cumulative cost, time and user turns with a cost-per-session line, and the memory files per run. It ends with what to look at by hand: consistent differences (agree, newcomer correct, checklist share, cost), nudged sessions, sessions that hit their cap, apps that did not start, and parts not scored yet. There is no verdict.
+
+Smoke run (ask the user first; one sonnet kit run, sessions 1–2):
+
+```sh
+cd apps/canonspec-kit
+node canonspec/evals/workflow/run.mjs plan|run|examine|judge|report --scenarios M1 --models sonnet --arms kit --n M1=1 --phases 2 --label multi-smoke
+```
+
+Always use a separate `--label` with `--phases`. A cut run is recorded under the same key as a full run, so under the main label it would be counted as one.

@@ -1,0 +1,538 @@
+{
+  "label": "fixture",
+  "rows": [
+    {
+      "key": "S1-add-screen|sonnet|bare|1",
+      "scenario": "S1",
+      "scenarioId": "S1-add-screen",
+      "model": "sonnet",
+      "arm": "bare",
+      "rep": 1,
+      "label": "fixture",
+      "armHash": "bare-hash1",
+      "kitCommit": null,
+      "tokens": {
+        "input": 101000,
+        "cacheRead": 1010000,
+        "cacheWrite": 202000,
+        "output": 33667,
+        "total": 1346667
+      },
+      "costUsd": 1.75,
+      "simulatorCostUsd": 0.2,
+      "durationMs": 660000,
+      "userTurns": 9,
+      "finished": true,
+      "features": {
+        "pass": 2,
+        "fail": 3,
+        "notCheckable": 0,
+        "total": 5
+      },
+      "regressions": {
+        "pass": 3,
+        "fail": 0,
+        "notCheckable": 1,
+        "total": 4
+      },
+      "fixtureTests": {
+        "pass": 20,
+        "fail": 1,
+        "total": 21
+      },
+      "design": 0.75,
+      "spec": {
+        "clear": 0,
+        "vague": 0,
+        "missing": 0,
+        "none": true
+      },
+      "sync": {
+        "pass": 2,
+        "total": 3
+      },
+      "inSync": false,
+      "scopeFiles": 1,
+      "appStarted": true,
+      "notCheckable": [
+        "r4"
+      ],
+      "nudged": true,
+      "timedOutTurns": [],
+      "infraRetries": 0,
+      "pending": []
+    },
+    {
+      "key": "S1-add-screen|sonnet|sp|1",
+      "scenario": "S1",
+      "scenarioId": "S1-add-screen",
+      "model": "sonnet",
+      "arm": "sp",
+      "rep": 1,
+      "label": "fixture",
+      "armHash": "sp-hash1",
+      "kitCommit": null,
+      "tokens": {
+        "input": 101000,
+        "cacheRead": 1010000,
+        "cacheWrite": 202000,
+        "output": 33667,
+        "total": 1346667
+      },
+      "costUsd": 1.75,
+      "simulatorCostUsd": 0.2,
+      "durationMs": 660000,
+      "userTurns": 9,
+      "finished": true,
+      "features": {
+        "pass": 5,
+        "fail": 0,
+        "notCheckable": 0,
+        "total": 5
+      },
+      "regressions": {
+        "pass": 3,
+        "fail": 0,
+        "notCheckable": 1,
+        "total": 4
+      },
+      "fixtureTests": {
+        "pass": 20,
+        "fail": 1,
+        "total": 21
+      },
+      "design": 0.75,
+      "spec": {
+        "clear": 3,
+        "vague": 1,
+        "missing": 0,
+        "none": false
+      },
+      "sync": {
+        "pass": 3,
+        "total": 3
+      },
+      "inSync": true,
+      "scopeFiles": 1,
+      "appStarted": true,
+      "notCheckable": [
+        "r4"
+      ],
+      "nudged": false,
+      "timedOutTurns": [],
+      "infraRetries": 0,
+      "pending": []
+    },
+    {
+      "key": "S1-add-screen|sonnet|kit|1",
+      "scenario": "S1",
+      "scenarioId": "S1-add-screen",
+      "model": "sonnet",
+      "arm": "kit",
+      "rep": 1,
+      "label": "fixture",
+      "armHash": "kit-hash1",
+      "kitCommit": "abc1234",
+      "tokens": {
+        "input": 101000,
+        "cacheRead": 1010000,
+        "cacheWrite": 202000,
+        "output": 33667,
+        "total": 1346667
+      },
+      "costUsd": 4.1,
+      "simulatorCostUsd": 0.2,
+      "durationMs": 660000,
+      "userTurns": 9,
+      "finished": true,
+      "features": {
+        "pass": 4,
+        "fail": 1,
+        "notCheckable": 0,
+        "total": 5
+      },
+      "regressions": {
+        "pass": 3,
+        "fail": 0,
+        "notCheckable": 1,
+        "total": 4
+      },
+      "fixtureTests": {
+        "pass": 20,
+        "fail": 1,
+        "total": 21
+      },
+      "design": 0.75,
+      "spec": {
+        "clear": 3,
+        "vague": 1,
+        "missing": 0,
+        "none": false
+      },
+      "sync": {
+        "pass": 2,
+        "total": 3
+      },
+      "inSync": false,
+      "scopeFiles": 1,
+      "appStarted": true,
+      "notCheckable": [
+        "r4"
+      ],
+      "nudged": false,
+      "timedOutTurns": [
+        3
+      ],
+      "infraRetries": 1,
+      "pending": []
+    },
+    {
+      "key": "S1-add-screen|sonnet|bare|2",
+      "scenario": "S1",
+      "scenarioId": "S1-add-screen",
+      "model": "sonnet",
+      "arm": "bare",
+      "rep": 2,
+      "label": "fixture",
+      "armHash": "bare-hash1",
+      "kitCommit": null,
+      "tokens": {
+        "input": 102000,
+        "cacheRead": 1020000,
+        "cacheWrite": 204000,
+        "output": 34000,
+        "total": 1360000
+      },
+      "costUsd": 2,
+      "simulatorCostUsd": 0.2,
+      "durationMs": 720000,
+      "userTurns": 10,
+      "finished": false,
+      "features": {
+        "pass": 0,
+        "fail": 5,
+        "notCheckable": 0,
+        "total": 5
+      },
+      "regressions": {
+        "pass": 3,
+        "fail": 0,
+        "notCheckable": 1,
+        "total": 4
+      },
+      "fixtureTests": {
+        "pass": 20,
+        "fail": 1,
+        "total": 21
+      },
+      "design": 0,
+      "spec": {
+        "clear": 3,
+        "vague": 1,
+        "missing": 0,
+        "none": false
+      },
+      "sync": {
+        "pass": 2,
+        "total": 3
+      },
+      "inSync": false,
+      "scopeFiles": 1,
+      "appStarted": false,
+      "notCheckable": [
+        "r4"
+      ],
+      "nudged": false,
+      "timedOutTurns": [],
+      "infraRetries": 0,
+      "pending": [],
+      "startNote": "npm start failed"
+    },
+    {
+      "key": "S1-add-screen|sonnet|sp|2",
+      "scenario": "S1",
+      "scenarioId": "S1-add-screen",
+      "model": "sonnet",
+      "arm": "sp",
+      "rep": 2,
+      "label": "fixture",
+      "armHash": "sp-hash1",
+      "kitCommit": null,
+      "tokens": {
+        "input": 102000,
+        "cacheRead": 1020000,
+        "cacheWrite": 204000,
+        "output": 34000,
+        "total": 1360000
+      },
+      "costUsd": 2,
+      "simulatorCostUsd": 0.2,
+      "durationMs": 720000,
+      "userTurns": 10,
+      "finished": true,
+      "features": {
+        "pass": 4,
+        "fail": 1,
+        "notCheckable": 0,
+        "total": 5
+      },
+      "regressions": {
+        "pass": 3,
+        "fail": 0,
+        "notCheckable": 1,
+        "total": 4
+      },
+      "fixtureTests": {
+        "pass": 18,
+        "fail": 3,
+        "total": 21,
+        "timedOut": true
+      },
+      "design": 0.75,
+      "spec": {
+        "clear": 3,
+        "vague": 1,
+        "missing": 0,
+        "none": false
+      },
+      "sync": {
+        "pass": 2,
+        "total": 3
+      },
+      "inSync": false,
+      "scopeFiles": 1,
+      "appStarted": true,
+      "notCheckable": [
+        "r4"
+      ],
+      "nudged": false,
+      "timedOutTurns": [],
+      "infraRetries": 0,
+      "pending": []
+    },
+    {
+      "key": "S1-add-screen|sonnet|kit|2",
+      "scenario": "S1",
+      "scenarioId": "S1-add-screen",
+      "model": "sonnet",
+      "arm": "kit",
+      "rep": 2,
+      "label": "fixture",
+      "armHash": "kit-hash1",
+      "kitCommit": "abc1234",
+      "tokens": {
+        "input": 102000,
+        "cacheRead": 1020000,
+        "cacheWrite": 204000,
+        "output": 34000,
+        "total": 1360000
+      },
+      "costUsd": 4.6,
+      "simulatorCostUsd": 0.2,
+      "durationMs": 720000,
+      "userTurns": 10,
+      "finished": true,
+      "features": {
+        "pass": 4,
+        "fail": 1,
+        "notCheckable": 0,
+        "total": 5
+      },
+      "regressions": {
+        "pass": 3,
+        "fail": 0,
+        "notCheckable": 1,
+        "total": 4
+      },
+      "fixtureTests": null,
+      "design": 0.75,
+      "spec": {
+        "clear": 3,
+        "vague": 1,
+        "missing": 0,
+        "none": false
+      },
+      "sync": {
+        "pass": 2,
+        "total": 3
+      },
+      "inSync": false,
+      "scopeFiles": 1,
+      "appStarted": true,
+      "notCheckable": [
+        "r4"
+      ],
+      "nudged": false,
+      "timedOutTurns": [],
+      "infraRetries": 0,
+      "pending": [],
+      "depsMissing": true,
+      "depsError": "offline"
+    },
+    {
+      "key": "S2-small-mvp|opus|bare|1",
+      "scenario": "S2",
+      "scenarioId": "S2-small-mvp",
+      "model": "opus",
+      "arm": "bare",
+      "rep": 1,
+      "label": "fixture",
+      "armHash": "bare-hash1",
+      "kitCommit": null,
+      "tokens": {
+        "input": 101000,
+        "cacheRead": 1010000,
+        "cacheWrite": 202000,
+        "output": 33667,
+        "total": 1346667
+      },
+      "costUsd": 1.75,
+      "simulatorCostUsd": 0.2,
+      "durationMs": 660000,
+      "userTurns": 9,
+      "finished": true,
+      "features": {
+        "pass": 4,
+        "fail": 1,
+        "notCheckable": 0,
+        "total": 5
+      },
+      "regressions": {
+        "pass": 3,
+        "fail": 0,
+        "notCheckable": 1,
+        "total": 4
+      },
+      "fixtureTests": null,
+      "design": 0.75,
+      "spec": {
+        "clear": 3,
+        "vague": 1,
+        "missing": 0,
+        "none": false
+      },
+      "sync": null,
+      "inSync": null,
+      "scopeFiles": null,
+      "appStarted": true,
+      "notCheckable": [
+        "r4"
+      ],
+      "nudged": false,
+      "timedOutTurns": [],
+      "infraRetries": 0,
+      "pending": []
+    },
+    {
+      "key": "S2-small-mvp|opus|kit|1",
+      "scenario": "S2",
+      "scenarioId": "S2-small-mvp",
+      "model": "opus",
+      "arm": "kit",
+      "rep": 1,
+      "label": "fixture",
+      "armHash": "kit-hash1",
+      "kitCommit": "abc1234",
+      "tokens": {
+        "input": 101000,
+        "cacheRead": 1010000,
+        "cacheWrite": 202000,
+        "output": 33667,
+        "total": 1346667
+      },
+      "costUsd": 1.75,
+      "simulatorCostUsd": 0.2,
+      "durationMs": 660000,
+      "userTurns": 9,
+      "finished": true,
+      "features": {
+        "pass": 4,
+        "fail": 1,
+        "notCheckable": 0,
+        "total": 5
+      },
+      "regressions": {
+        "pass": 3,
+        "fail": 0,
+        "notCheckable": 1,
+        "total": 4
+      },
+      "fixtureTests": null,
+      "design": 0.75,
+      "spec": null,
+      "sync": null,
+      "inSync": null,
+      "scopeFiles": null,
+      "appStarted": true,
+      "notCheckable": [
+        "r4"
+      ],
+      "nudged": false,
+      "timedOutTurns": [],
+      "infraRetries": 0,
+      "pending": [
+        "judge spec"
+      ],
+      "measureError": "boom"
+    },
+    {
+      "key": "S3-update-screen|sonnet|kit|1",
+      "scenario": "S3",
+      "scenarioId": "S3-update-screen",
+      "model": "sonnet",
+      "arm": "kit",
+      "rep": 1,
+      "label": "fixture",
+      "armHash": "kit-hash1",
+      "kitCommit": "abc1234",
+      "tokens": {
+        "input": 101000,
+        "cacheRead": 1010000,
+        "cacheWrite": 202000,
+        "output": 33667,
+        "total": 1346667
+      },
+      "costUsd": 1.75,
+      "simulatorCostUsd": 0.2,
+      "durationMs": 660000,
+      "userTurns": 9,
+      "finished": false,
+      "features": null,
+      "regressions": null,
+      "fixtureTests": {
+        "pass": 20,
+        "fail": 1,
+        "total": 21
+      },
+      "design": null,
+      "spec": {
+        "clear": 3,
+        "vague": 1,
+        "missing": 0,
+        "none": false
+      },
+      "sync": {
+        "pass": 2,
+        "total": 3
+      },
+      "inSync": false,
+      "scopeFiles": 1,
+      "appStarted": null,
+      "notCheckable": [],
+      "nudged": false,
+      "timedOutTurns": [],
+      "infraRetries": 0,
+      "pending": [
+        "examine",
+        "judge design"
+      ]
+    }
+  ],
+  "paused": [
+    {
+      "key": "S3-update-screen|sonnet|bare|1",
+      "step": "agent",
+      "infraRetries": 2
+    }
+  ]
+}
