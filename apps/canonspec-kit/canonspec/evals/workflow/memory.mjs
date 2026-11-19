@@ -1,6 +1,6 @@
 // Where Claude Code keeps a project's auto-memory: <config dir>/projects/<real repo path with every
 // non-alphanumeric character as '-'>/memory. configDir null means ~/.claude.
-import { readdirSync, realpathSync, statSync } from 'node:fs';
+import { lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -22,4 +22,13 @@ export function listMemory(dir) {
   };
   walk(dir, '');
   return out.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+}
+
+// Whether Claude Code can write auto-memory under this config dir (null: ~/.claude): it refuses when
+// <config dir>/projects is a symlink (the Orca profiles link it to ~/.claude/projects). True when the
+// folder is missing (Claude Code makes it) or is a real directory.
+export function memoryUsable(configDir) {
+  let st;
+  try { st = lstatSync(join(configDir ?? join(homedir(), '.claude'), 'projects')); } catch (e) { if (e.code === 'ENOENT') return true; throw e; }
+  return st.isDirectory() && !st.isSymbolicLink();
 }

@@ -4,6 +4,8 @@
 // examiner, judges and a report. See README.md in this directory.
 //
 //   node canonspec/evals/workflow/run.mjs plan    [--models opus,sonnet] [--scenarios S1,S2,S3] [--n S1=3,S2=2,S3=3] [--arms bare,sp,kit]
+//                                                  [--phases <k>: the first k phases of every scenario]
+//   (M1, the multi-session scenario, runs only when --n names it: --scenarios M1 --n M1=1; multi.mjs)
 //   node canonspec/evals/workflow/run.mjs run     …same flags… [--label main] [--tarball <canonspec.tgz>]
 //   node canonspec/evals/workflow/run.mjs examine [--label main]
 //   node canonspec/evals/workflow/run.mjs judge   [--label main]
@@ -22,6 +24,7 @@ import { benchmarkFile, checkLabel, DEFAULT_LABEL, infraGuard, readJsonl } from 
 import { armHashConflicts, CLAUDE_TOKEN_FIELDS, lifecycleHistory, runDirName, runLifecycle, serverDeps, writeOpenShim } from '../lifecycle/run.mjs';
 import * as srv from '../lifecycle/server.mjs';
 import { buildWorkflowArms, WORKFLOW_ARMS } from './arms.mjs';
+import { multiAfterPhase, multiPrepareStart, personaForSession, pinFileOf, readPin, withAccountPin } from './multi.mjs';
 import { exportSpecMarkdown, FIXTURE_DIR, makePrepareStart } from './start.mjs';
 import { codeSourceFor, ensureExaminerTools, examineRun, EXAMINER_TOOLS_DIR, harnessProcessFilter, isWorkflowPath, killLeftProcesses, killProcessesInside, startCommitOf, stripWorkflowFiles } from './examine.mjs';
 import { judgeRun } from './judges.mjs';
@@ -66,14 +69,22 @@ export function loadScenarios(ids = null) {
   return all.filter((s) => ids.includes(s.id) || ids.includes(scenarioTag(s)));
 }
 
-// Reps per scenario tag: DEFAULT_N, overridden by "S1=3,S2=2" or by one number for all.
+// --phases k: every scenario cut to its first k phases (a smoke run); unchanged without k.
+export function trimPhases(scenarios, k) {
+  if (k === null || k === undefined || k === '') return scenarios;
+  if (!/^[1-9]\d*$/.test(String(k))) throw new Error(`bad --phases ${JSON.stringify(k)}: use a number of phases, 1 or more`);
+  return scenarios.map((s) => ({ ...s, phases: s.phases.slice(0, Number(k)) }));
+}
+
+// Reps per scenario tag: DEFAULT_N, overridden by "S1=3,S2=2,M1=1" or by one number for all (the
+// DEFAULT_N tags only: a multi-session scenario runs only when named).
 export function parseN(text) {
   const n = { ...DEFAULT_N };
   if (text === null || text === undefined || text === '') return n;
   if (/^\d+$/.test(text)) return Object.fromEntries(Object.keys(n).map((k) => [k, Number(text)]));
   for (const part of text.split(',').filter(Boolean)) {
-    const m = part.match(/^(S\d+)=(\d+)$/);
-    if (!m) throw new Error(`bad --n ${JSON.stringify(text)}: use S1=3,S2=2,S3=3 or one number`);
+    const m = part.match(/^([SM]\d+)=(\d+)$/);
+    if (!m) throw new Error(`bad --n ${JSON.stringify(text)}: use S1=3,S2=2,S3=3,M1=1 or one number`);
     n[m[1]] = Number(m[2]);
   }
   return n;
@@ -260,6 +271,9 @@ export function withRunTmpdir(server, tmp, runDir) {
 
 // A run's directory from runLifecycle's options.
 export const runDirOf = (o) => join(o.root ?? WORKFLOW_ROOT, o.label ?? DEFAULT_LABEL, runDirName({ project: o.project, model: o.model, arm: o.arm, rep: o.rep }));
+// A multi-session run's account pin file (multi.mjs pinFileOf) from runLifecycle's options.
+export const pinFileFor = (o) => pinFileOf(o.root ?? WORKFLOW_ROOT, o.label ?? DEFAULT_LABEL, runDirName({ project: o.project, model: o.model, arm: o.arm, rep: o.rep }));
+const isMulti = (scenario) => scenario.kind === 'multi-session';
 
 // Sequential, in orderRuns order; runs already in runsFile are skipped. After each kit run, before the
 // next run resets the server, its project is exported into <runDir>/spec-export/. A recorded kit run
@@ -270,7 +284,9 @@ export const runDirOf = (o) => join(o.root ?? WORKFLOW_ROOT, o.label ?? DEFAULT_
 // recorded on its row (tmpDir). After each run, recorded or stopped, whatever the agent left running in
 // its repository, its worktrees or its temp folder (a server on port 3000) is killed
 // (killLeftProcesses), before the next run starts; the temp folder of a recorded run is then removed
-// (a stopped run keeps it for its resume).
+// (a stopped run keeps it for its resume). runOne gets the scenario's run cap (maxUserTurns: the sum
+// of its phases' caps). A recorded multi-session run gets <runDir>/account.json: the account its pin
+// names (readPin; null without a pin).
 // cli: cliRecord(marker); each run row gets cli: { version, tarballSha256 }.
 // deps: runOne(opts) (runLifecycle with its deps), exportSpec(runDir, projectId), getOwner(),
 // stopCompanions(repoDir), killProcesses(dir) (killProcessesInside's contract; the CLI's keeps the
@@ -292,7 +308,8 @@ export async function runWorkflowBatch({ scenarios, models, arms, n, label = DEF
     const key = runKey(q);
     const t0 = Date.now();
     const tmpDir = makeRunTmp(join(root, label, runDirName({ project: q.scenario, model: q.model, arm: q.arm, rep: q.rep })));
-    const r = await runOne({ ...rest, project: q.scenario, model: q.model, arm: q.arm, rep: q.rep, label, kit: kits[q.arm], root, runsFile, tmpDir, rowExtra: { ...rowExtra, tmpDir } });
+    const maxUserTurns = q.scenario.phases.reduce((t, p) => t + p.maxUserTurns, 0);
+    const r = await runOne({ ...rest, project: q.scenario, model: q.model, arm: q.arm, rep: q.rep, label, kit: kits[q.arm], root, runsFile, tmpDir, maxUserTurns, rowExtra: { ...rowExtra, tmpDir } });
     const dir = r.dir ?? join(root, label, runDirName({ project: q.scenario, model: q.model, arm: q.arm, rep: q.rep }));
     const sweep = async () => {
       try {
@@ -306,6 +323,7 @@ export async function runWorkflowBatch({ scenarios, models, arms, n, label = DEF
       log(`infra ${key}: ${r.infra}\nNothing was recorded for it. Stopping the batch so this run can resume where it stopped: run the same command again later.`);
       return false;
     }
+    if (r.row && isMulti(q.scenario)) writeJson(join(dir, 'account.json'), readPin(pinFileOf(root, label, runDirName({ project: q.scenario, model: q.model, arm: q.arm, rep: q.rep }))));
     if (q.arm === 'kit') {
       const projectId = r.row?.projectId ?? readJson(join(dir, 'summary.json'))?.projectId;
       try { await exportSpec(dir, projectId); } catch (e) {
@@ -639,15 +657,19 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const opt = (name, def) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : def; };
   const list = (name, def) => opt(name, def)?.split(',').filter(Boolean);
   const cmd = argv[0];
-  const usage = 'usage: run.mjs plan|run|examine|judge|report [--models opus,sonnet] [--scenarios S1,S2,S3] [--n S1=3,S2=2,S3=3] [--arms bare,sp,kit] [--label main] [--tarball <canonspec.tgz>] [--root ~/php/kit-trials/workflow] [--arms-dir <dir>] [--simulator-model sonnet] [--judge-model sonnet] [--turn-timeout-min 120] [--history <lifecycle-runs.jsonl,…>] [--remeasure]';
+  const usage = 'usage: run.mjs plan|run|examine|judge|report [--models opus,sonnet] [--scenarios S1,S2,S3,M1] [--n S1=3,S2=2,S3=3,M1=1] [--phases <k>] [--arms bare,sp,kit] [--label main] [--tarball <canonspec.tgz>] [--root ~/php/kit-trials/workflow] [--arms-dir <dir>] [--simulator-model sonnet] [--judge-model sonnet] [--turn-timeout-min 120] [--history <lifecycle-runs.jsonl,…>] [--remeasure]';
   let label;
   let scenarios;
+  let allScenarios;
   let n;
   let models;
   let arms;
   try {
     label = checkLabel(opt('--label', DEFAULT_LABEL));
-    scenarios = loadScenarios(list('--scenarios', null));
+    // --phases k: the first k phases of every scenario, for every command (a smoke run).
+    const phases = opt('--phases', null);
+    allScenarios = () => trimPhases(loadScenarios(), phases);
+    scenarios = trimPhases(loadScenarios(list('--scenarios', null)), phases);
     n = parseN(opt('--n', null));
     models = list('--models', DEFAULT_MODELS.join(','));
     arms = list('--arms', WORKFLOW_ARMS.join(','));
@@ -673,13 +695,26 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     console.log(`server: canonspec ${marker.version} in ${home} from ${marker.tarball}; arm hashes ${Object.entries(kits).map(([a, k]) => `${a}=${k.armHash}`).join(', ')}`);
     const server = serverDeps(home, { tarball: marker.tarball });
     const prepareStart = workflowPrepareStart({ home });
+    // A multi-session run (M1): the persona per session, the phase snapshots, and one Claude account
+    // for the whole run (the pin; multi.mjs).
+    const runOne = (o) => {
+      const plain = { server: withRunTmpdir(server, o.tmpDir, runDirOf(o)), prepareStart };
+      if (!isMulti(o.project)) return runLifecycle(o, plain);
+      const pinFile = pinFileFor(o);
+      return runLifecycle(o, {
+        server: withAccountPin(plain.server, pinFile),
+        prepareStart: multiPrepareStart(prepareStart, { pinFile }),
+        personaFor: personaForSession,
+        afterPhase: multiAfterPhase({ arm: o.arm, pinFile, exportSpec: (pid, out) => exportOnce(home, pid, out) }),
+      });
+    };
     const ok = await runWorkflowBatch({
       scenarios, models, arms, n, label, kits, root, runsFile, cli,
       simulatorModel: opt('--simulator-model', 'sonnet'),
       shimDir: writeOpenShim(join(root, label, '.shim')),
       turnTimeoutMs: Number(opt('--turn-timeout-min', '120')) * 60_000,
     }, {
-      runOne: (o) => runLifecycle(o, { server: withRunTmpdir(server, o.tmpDir, runDirOf(o)), prepareStart }),
+      runOne,
       killProcesses: (d) => killProcessesInside(d, { keep: harnessProcessFilter(home) }),
       exportSpec: (dir, projectId) => exportOnce(home, projectId, join(dir, SPEC_EXPORT)),
       getOwner: server.getOwner,
@@ -687,9 +722,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     if (!ok) process.exitCode = 3;
   } else if (cmd === 'examine') {
     const killProcesses = (d) => killProcessesInside(d, { keep: harnessProcessFilter(srv.DEFAULT_HOME) });
-    if (!(await examineBatch({ runsFile, runsDir: join(root, label), scenarios: loadScenarios() }, { killProcesses }))) process.exitCode = 3;
+    if (!(await examineBatch({ runsFile, runsDir: join(root, label), scenarios: allScenarios() }, { killProcesses }))) process.exitCode = 3;
   } else if (cmd === 'judge') {
-    if (!(await judgeBatch({ runsFile, scenarios: loadScenarios(), model: opt('--judge-model', 'sonnet') }))) process.exitCode = 3;
+    if (!(await judgeBatch({ runsFile, scenarios: allScenarios(), model: opt('--judge-model', 'sonnet') }))) process.exitCode = 3;
   } else if (cmd === 'report') {
     const runs = readJsonl(runsFile);
     const conflicts = armHashConflicts(runs);
@@ -697,7 +732,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       console.error(`refused: label ${label} mixes arm builds: ${conflicts.map((c) => `${c.arm} (${c.hashes.join(', ')})`).join('; ')}. Re-run the rebuilt arm under a new --label.`);
       process.exit(1);
     }
-    const rows = scoreLabel({ label, runsFile, scenarios: loadScenarios(), remeasure: argv.includes('--remeasure') });
+    const rows = scoreLabel({ label, runsFile, scenarios: allScenarios(), remeasure: argv.includes('--remeasure') });
     const paused = pausedRuns(root, label, new Set(runs.map((r) => r.key)));
     writeFileSync(RESULTS_MD(label), renderWorkflowResults({ label, rows, paused }) + '\n');
     console.log(`label ${label}: ${rows.length} run(s), ${rows.filter((r) => r.pending.length).length} not fully scored, ${paused.length} paused; wrote ${SCORES_FILE(label)} and ${RESULTS_MD(label)}`);
