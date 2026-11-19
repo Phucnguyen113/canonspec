@@ -44,14 +44,14 @@ Record the answer in the design doc (`docs/superpowers/specs/YYYY-MM-DD-<topic>-
 
 Skip the question only when every screen already has a design, or spec-driver found no `createDesign` (say so instead).
 
-### 5. Each screen, in flow order
+### 5. All screens, batched
 
-Recommend the order (usually the order the flows run) and go one screen at a time unless the developer asks for a batch.
+Recommend the order (usually the order the flows run) and take every screen in scope together: one read-back, one round of writes, one check. The developer asks for one screen at a time → do steps 1–4 for one screen, then the next.
 
-1. **Items.** Draft the sections, items and business rules (`specScope: "screen"` for rules with no place on the design), with the states, messages and limits. Read them back in one message: what they told you, and what you decided (each with its reason). Write with `writeSpecItem` only after their yes. A batch of screens gets one read-back per screen, still before any write.
-2. **Design** (design path): spec-design for this screen. The first screen settles the visual system, which goes into the design doc once approved.
-3. **Acceptance criteria.** `writeAC` for the screen's business rules: the main path, the edges and the failures. They land as suggested; a person confirms them. For full test coverage of items too (what QA tests), canonspec-kit:qa-checklist.
-4. **Check.** `readScreenSpec` once, then report in a few lines: items, designs, AC, anything left open. Items (step 1) or AC (step 3) were written for this screen → open the screen's `screenUrl` with the report (spec-driver's "Opening a Canonspec page for the developer"), so the developer can confirm the suggested AC there. A design pushed in step 2 opened its own page then; this is a separate hand-off. Recommend the next screen.
+1. **Items, one read-back for all screens in scope (or the one screen).** Draft the sections, items and business rules of every screen (`specScope: "screen"` for rules with no place on the design), with the states, messages and limits. Read them back in one message, grouped by screen, compact: per screen its sections, items (name, type, the rule or limit in a few words) and business rules; then what you decided yourself, each with its reason. The developer may answer per screen ("S03: drop the total column, rest ok"). Changes to some screens → "A yes with changes" (Scope, above), per screen: work them in and read back only those screens' changes; the other screens' yes stands. Write with `writeSpecItem` only after their yes. After a partial yes, write the accepted screens now; the changed ones after their yes. Write the screens one after another, with no user turn between screens: per screen one `writeSpecItem` call, then its AC (step 2).
+2. **Acceptance criteria.** `writeAC` for each screen's business rules, right after its items: the main path, the edges and the failures. They land as suggested; a person confirms them. For full test coverage of items too (what QA tests), canonspec-kit:qa-checklist.
+3. **Design** (design path): spec-design for the screens, its "Several screens" procedure; for one screen, its normal steps. The first screen settles the visual system, which goes into the design doc once approved. A business rule added during design (an item a drafting subagent reported missing, for example) gets its `writeAC` too.
+4. **Check, once for all screens in scope (or the one screen).** `readScreenSpec` per screen, or dispatch a fresh subagent: it loads canonspec-kit:spec-driver first, only reads (no writes, no questions to the developer), and returns per screen the report and its `screenUrl`. Then one report: per screen its items, designs, AC, anything left open. Items (step 1) or AC (step 2) were written → open the first screen's `screenUrl` with the report (spec-driver's "Opening a Canonspec page for the developer") and list the other screens' links, so the developer can confirm the suggested AC there. Only a `screenUrl` a result gave; never build a link yourself. A design pushed in step 3 opened its own page then; this is a separate hand-off. One screen at a time → recommend the next screen.
 
 ### 6. Hand over to building
 
@@ -71,3 +71,4 @@ End with **one** recommended next step and the reason for it. Alternatives get o
 | "The design doc is in their repo, I should ask first" | Writing it is part of the process. Write it and say where. |
 | "This screen is simple, I'll skip its AC" | Every business rule gets acceptance criteria. |
 | "The spec is done, I'll submit it for review" | Submitting is a person's call. |
+| "Six screens, I'll read them back one by one" | One read-back for all of them; the developer answers per screen. |

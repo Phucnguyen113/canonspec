@@ -64,7 +64,7 @@ Read the server's tool list once. A missing tool disables only the operation tha
 |---|---|---|
 | `listProjects` | `list_projects` | Projects the key's user can access, with each project's `id`, languages, `myRoles`, `allowAgentReopen` and `settingsUrl`; plus `localMode` for the whole server. |
 | `listScreens` | `list_screens`, `search_spec` | Call `list_screens` for every id in `projects`. Use `search_spec` to find a screen or rule by text. |
-| `readScreenSpec` | `get_screen_spec`, `get_design_image_annotated`, `list_acceptance_criteria` | Read live every time. Keep `contentFingerprint` for writes. |
+| `readScreenSpec` | `get_screen_spec`, `list_acceptance_criteria` | Read live every time. Keep `contentFingerprint` for writes. In the main conversation it does not read images: `get_design_image` and `get_design_image_annotated` run only inside a subagent (see "Subagents"), or inline when there is none. |
 | `readOverview` | `get_project_overview` | What the product is for, its actors and its flows. Read before writing a project's spec. |
 | `writeOverview` | `update_project_overview`, `upsert_actor` | The overview text and the actors (the product's user types, not project members). Fill every configured language. |
 | `writeFlow` | `create_flow`, `update_flow`, `set_flow_steps` | Flows and their ordered steps. Never call `submit_flow_for_review`. |
@@ -81,7 +81,7 @@ Read the server's tool list once. A missing tool disables only the operation tha
 | `resolveDriftNote` | `resolve_node_comment` | `resolved: true` with the `commentId` that `noteDrift` returned. Only for the `[spec-drift]` comments written on changed or added items in the same reopen, after `approveScreen` succeeded; never a comment on a shared-spec item. Every other drift note is resolved by a reviewer. |
 | `createDesign` | `create_design_from_html` | Only after the developer approves the HTML, only on a `draft` screen. |
 | `readDesignHtml` | `get_design_html` | The HTML an `html` design was made from, its `sourceHash`, and the other designs made from the same file. Other designs are refused. |
-| `previewDesign` | `preview_design_html` | Renders as `createDesign` (`mode: "create"`) or `replaceDesign` (`mode: "replace"`) would, returns images and the planned anchors, and writes nothing. Every call is one render against the render limit, `maxImages: 0` too. Every round you preview in the main conversation, pass `maxImages: 0` (errors, anchoring). Look at images once, on the last round before asking the developer: a subagent previews with images and reports what it saw (each state rendered, nothing broken or clipped) plus the JSON findings, and you skip your own preview that round; no subagent available → omit `maxImages` on that round and look yourself. |
+| `previewDesign` | `preview_design_html` | Renders as `createDesign` (`mode: "create"`) or `replaceDesign` (`mode: "replace"`) would, returns images and the planned anchors, and writes nothing. Every call is one render against the render limit, `maxImages: 0` too. Every round you preview in the main conversation, pass `maxImages: 0` (errors, anchoring). Images are looked at in a subagent: see "Subagents" below. |
 | `replaceDesign` | `replace_design_html` | Only after the developer approves this exact version, only on a `draft` screen; pass `expectedSourceHash`. Replaces in place, keeps the anchors it can, and reports them in `reconcile`. |
 | `listDesignRevisions` | `list_design_revisions` | The saved versions of a design, newest first: `number`, `kind`, `note`, `via`, `createdAt`. |
 | `diffDesignRevisions` | `diff_design_revisions` | What changed between two versions of a design, element by element; with no `from` / `to`, the approved version against the newest. |
@@ -99,9 +99,15 @@ Read the server's tool list once. A missing tool disables only the operation tha
 - Fill every language the project is configured for, as the write tools require (check the tool schema / project). Never rewrite or re-translate text that already exists, except the same-meaning wording fix in canonspec-kit:spec-design §7.
 - Key with only the `viewer` role (writes fail with `forbidden:`) → `writeSpecItem` is unavailable; use `noteDrift`. This is normal, not an error to report.
 
+## Subagents
+
+Looking at an image (a design preview with images, a design image, a screenshot of the running app or of any page): dispatch a fresh subagent that looks and reports in words what it saw against what you asked it to check. Do not read images in the main conversation. No subagent available → look yourself, once, at the smallest set you need. spec-design, qa-run and spec-audit say which checks this covers.
+
+A subagent you dispatch does not receive this kit's session context. Its brief names the skills it loads first (canonspec-kit:spec-driver before any Canonspec tool, and the skill whose steps it follows), what it must not do when that is your job (ask the developer, push a design, write spec items, confirm anchors), and the exact return format. Subagents that use the server's HTML renders run one after another, with the render budget and rate-limit handling spec-design gives.
+
 ## Designs
 
-Designs have source `figma`, `html` or `image`; do not assume Figma. Read every design's image the same way. The `verify_anchors` prompt checks drift against Figma only — skip it for `html` and `image` designs.
+Designs have source `figma`, `html` or `image`; do not assume Figma. Read every design's image the same way: in a subagent, per "Subagents". The `verify_anchors` prompt checks drift against Figma only — skip it for `html` and `image` designs.
 
 ## Opening a Canonspec page for the developer
 

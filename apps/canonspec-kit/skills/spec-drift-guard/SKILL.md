@@ -82,7 +82,7 @@ Spec: <what the spec says>. Code now: <new behavior>.
 
 Then make the code change (a reopen does this in its step 7). Afterwards, tell the developer what you wrote to Canonspec and where.
 
-The change can make other parts of the screen's spec stale: acceptance criteria that test the old value or behavior, and designs that show it. Read them (`readScreenSpec` gives both) and, on a `draft` screen, update the criteria with `writeAC`; on a locked screen, or for a design, put them in the `noteDrift` comment. Then list them for the developer: which AC and designs were updated, and which still show the old behavior.
+The change can make other parts of the screen's spec stale: acceptance criteria that test the old value or behavior, and designs that show it. Read the criteria with `readScreenSpec`; for the designs, dispatch a fresh subagent (spec-driver's "Subagents"): its brief names the designs and the changed behavior, it loads canonspec-kit:spec-driver first, writes nothing and does not ask the developer, and it returns which designs still show the old behavior, in words. No subagent → look yourself, once. On a `draft` screen, update the criteria with `writeAC`; on a locked screen, or for a design, put them in the `noteDrift` comment. Then list them for the developer: which AC and designs were updated, and which still show the old behavior.
 
 **Reopening an approved screen**
 

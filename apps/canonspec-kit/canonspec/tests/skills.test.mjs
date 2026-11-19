@@ -38,11 +38,13 @@ test('registry scan finds known MCP tools and prompts', () => {
 
 test('every backticked MCP name in our skills exists in the server registry', () => {
   const names = registryNames();
+  // Return statuses of the kit's own subagents, not MCP tools.
+  const subagentStatuses = new Set(['rate_limited']);
   const files = ourSkillFiles();
   assert.ok(files.includes('skills/spec-driver/SKILL.md'), 'spec-driver skill missing');
   for (const file of files) {
     for (const [, token] of read(file).matchAll(/`([^`\n]+)`/g)) {
-      if (!/^[a-z]+(_[a-z]+)+$/.test(token)) continue;
+      if (!/^[a-z]+(_[a-z]+)+$/.test(token) || subagentStatuses.has(token)) continue;
       assert.ok(names.has(token), `${file} names unknown MCP tool \`${token}\``);
     }
   }
@@ -334,9 +336,12 @@ test('design is a step: UI decision asked, design before UI code, built to and a
 
   const exec = read('addendum/executing-plans.md');
   assert.match(exec, /Before coding a screen's UI, read its design/);
+  assert.match(exec, /approved HTML file/);
+  assert.match(exec, /a subagent looks at the design image/);
   const sdd = read('addendum/subagent-driven-development.md');
   assert.match(sdd, /Design tasks run in the main session/);
-  assert.match(sdd, /read the design with `readScreenSpec` before writing UI/);
+  assert.match(sdd, /may hand drafting and pushing a screen to subagents of its own/);
+  assert.match(sdd, /build from the approved HTML file \(`design\/screens\/<screen code>\.html` or `designDir`\); an HTML design whose file is not in this repository → `readDesignHtml` gives the markup; read the design image \(`get_design_image`, its design id from `readScreenSpec`\) only when the design has no HTML/);
 
   const grounding = read('skills/spec-grounding/SKILL.md');
   assert.match(grounding, /including screens you create with `create_screen` during the session/);
@@ -384,6 +389,27 @@ test('spec-authoring: ordered steps, read-back before writes, UI decision alone,
   assert.match(read('addendum/brainstorming.md'), /hand off to canonspec-kit:spec-authoring before writing anything to Canonspec/);
   assert.match(read('addendum/brainstorming.md'), /never fold it into a list of next steps/);
   assert.match(read('addendum/routing.md'), /canonspec-kit:spec-authoring/);
+});
+
+// Kit step B (2026-11-19): one read-back per screen cost ~6 of 20 user turns in S2; batched by default now.
+test('spec-authoring reads back every screen at once and writes without a turn per screen', () => {
+  const text = read('skills/spec-authoring/SKILL.md');
+  assert.doesNotMatch(text, /go one screen at a time unless the developer asks for a batch/);
+  assert.doesNotMatch(text, /A batch of screens gets one read-back per screen/);
+  assert.match(text, /one read-back for all screens/);
+  assert.match(text, /may answer per screen/);
+  assert.match(text, /the other screens' yes stands/);
+  assert.match(text, /grouped by screen/);
+  assert.match(text, /read back only (?:those|their) (?:screens'? )?changes/);
+  assert.match(text, /no user turn between screens/);
+  assert.match(text, /one screen at a time/, 'the developer may still ask for one screen at a time');
+  assert.match(text, /write the accepted screens now; the changed ones after their yes/);
+  const check = text.slice(text.indexOf('4. **Check'), text.indexOf('### 6.'));
+  assert.match(check, /loads canonspec-kit:spec-driver first/, 'the check subagent brief names the skill it loads');
+  assert.match(check, /only reads/);
+  assert.match(check, /never build a link yourself/i);
+  assert.doesNotMatch(check, /board when the result gives one/);
+  assert.match(text, /business rule added during design[^\n]*`writeAC`/i);
 });
 
 test('qa-checklist: read-back before writeAC, script export, editor fallback, open questions', () => {
@@ -1006,7 +1032,7 @@ test('review pages: anchors left for a person open the board; every source of th
   assert.match(design, /anchors? (are )?left `suggested` for a person[^\n]*`screenUrl`/i);
   assert.ok(!design.includes('step 8 opens it for them'), 'step 7 no longer promises the board unconditionally');
   const authoring = read('skills/spec-authoring/SKILL.md');
-  assert.match(authoring, /Items \(step 1\) or AC \(step 3\) were written/);
+  assert.match(authoring, /Items \(step 1\) or AC \(step 2\) were written/);
 });
 
 // Trial 2026-11-18: haiku wrote the link in the hand-off without running the opener (2 of 4 runs).
@@ -1229,4 +1255,142 @@ test('canonspec-setup writes the first copy of the spec when the developer opts 
   assert.match(teamStep8, /first copy[^\n]*npx -y canonspec-sync@<cliVersion>/);
   assert.match(teamStep8, /Exit 2[^\n]*setup still succeeds/);
   assert.match(teamStep8, /for them to commit/);
+});
+
+test('spec-driver tells how to brief subagents and where images are looked at', () => {
+  const text = read('skills/spec-driver/SKILL.md');
+  assert.ok(text.includes('## Subagents'), 'spec-driver has a Subagents section');
+  assert.ok(text.includes("does not receive this kit's session context"));
+  assert.ok(text.includes('canonspec-kit:spec-driver before any Canonspec tool'));
+  assert.ok(text.includes('No subagent available'));
+  const row = text.split('\n').find((l) => l.startsWith('| `previewDesign`'));
+  assert.ok(row.includes('maxImages: 0'), 'previewDesign keeps maxImages: 0');
+  assert.ok(row.includes('Subagents'), 'previewDesign points at the section');
+});
+
+// Kit step B (2026-11-19): several screens → the first alone, the rest drafted by subagents one after another,
+// one approval for all of them, then a push subagent per screen; the anchor review stays with the main agent.
+test('spec-design drafts the remaining screens in subagents and asks once', () => {
+  const design = read('skills/spec-design/SKILL.md');
+  assert.ok(design.includes('### Several screens'), 'spec-design has the "### Several screens" subsection spec-authoring points at');
+  const start = design.indexOf('### Several screens');
+  const several = design.slice(start, design.indexOf('\n## ', start));
+  for (const phrase of [
+    'one after another',
+    'canonspec-kit:spec-driver and canonspec-kit:spec-design before any Canonspec tool',
+    'do not push',
+    'do not write spec items',
+    'do not ask the developer',
+    '`designDbId`',
+    'at most 3 renders',
+    'rate limited -- retry in Ns',
+    '`rate_limited`',
+    'sha256',
+    'return `changed`',
+    'do not dispatch a reviewer',
+    'do not confirm anchors',
+    'one approval',
+    'show only those again',
+    '`screenUrl`',
+  ]) {
+    assert.ok(several.includes(phrase), `spec-design "Several screens" is missing "${phrase}"`);
+  }
+  assert.match(several, /No subagent available → draft each remaining screen yourself[^\n]*one approval/);
+  assert.match(several, /§7 is yours: you dispatch the reviewer/);
+  assert.ok(!design.includes('The developer may approve them one by one or together; push each only after its own yes'), 'the old per-screen approval line is gone');
+  assert.ok(!design.includes("(a plan's design task)"), 'a plan task covers one screen');
+  // Final fix wave: a question returns as its own status `question`, not `blocked`; a section's normal ending
+  // (show the file, pass warnings on, list unanchored items) is not a stop.
+  assert.ok(!several.includes('Wherever spec-design says to ask or tell the developer'), 'the blanket ask-out is gone');
+  assert.match(several, /A question that blocks drafting \(such as §2's repository file differing from the server's `sourceHash`\) → stop and return `question`/);
+  assert.match(several, /showing the file to the developer and asking for approval is the main agent's job/);
+  assert.match(several, /A question that must be answered before the push[^\n]*→ stop and return `question`/);
+  assert.match(several, /After the push, what §5–§6 say to tell or list for the developer goes into your return, not a stop/);
+  assert.equal(several.split('`question` with the question').length - 1, 2, 'both return formats list `question`');
+  assert.match(several, /`question` → ask the developer, then dispatch again with the developer's answer\. `blocked` because/);
+  assert.match(several, /`question` → ask the developer, then dispatch again with the developer's answer\. `rate_limited` → as in item 2/);
+  assert.match(several, /a design whose `sourceHash` \(`readDesignHtml`\) equals `<approved sha256>` → it was pushed before: do not push again; go on at §6/);
+  assert.match(several, /the approved mockup's path, when brainstorming made one: start from it and keep what was approved/);
+  assert.match(several, /Not a plan's design tasks: each covers one screen and stops for its own approval/);
+  assert.match(several, /Note the file's sha256 at that yes/);
+  assert.match(several, /§1's CDN allowlist, then §2–§4/);
+  assert.match(several, /`rate_limited` → tell the developer how long the wait is; dispatch again on their next message, or after the wait if you can wait/);
+  assert.match(several, /`blocked` with render errors left → fix them yourself when they are small, or dispatch again with the errors listed, starting from the current file/);
+  assert.ok(!several.includes('once the cause is gone'));
+  assert.match(several, /Lead with the file paths/);
+  assert.match(several, /one index page last that links each as `\/files\/<screen code>\.html`, not one turn per screen/);
+  assert.equal(several.split('do not write spec items').length - 1, 2, 'both briefs forbid writing spec items');
+  assert.match(several, /with the developer's answer/);
+  // The push result holds what §7's scope and §8's hand-off use.
+  for (const phrase of ['`action`', 'kept', 'rematched', 'demoted', 'upgraded', 'stale']) {
+    assert.ok(several.includes(phrase), `push return format is missing "${phrase}"`);
+  }
+  assert.match(several, /one-line change note/);
+  assert.match(several, /count toward §5's two retries/);
+  assert.match(several, /budget used up with render errors left → return `blocked`/);
+  assert.match(several, /cannot reach the Canonspec tools → treat it as no subagent \(item 5\)/);
+  assert.match(several, /visual companion serves only the newest file/);
+  assert.match(several, /No subagent available → [^\n]*every screen not pushed yet/);
+  assert.ok(design.includes('tell the developer and stop (a push subagent: per its brief)'), '§5 rate-limited rule defers to the push brief');
+  const rebuild = design.slice(design.indexOf('### Rebuilding a screen that already has UI'), design.indexOf('## 3. Write the HTML'));
+  assert.match(rebuild, /ask for one as a file path, and a subagent describes it \(spec-driver's "Subagents"\)/);
+
+  // §4 keeps maxImages: 0 and points at spec-driver for the image look instead of restating the rule.
+  const preview = design.slice(design.indexOf('## 4. Preview'), design.indexOf('## 5. Push'));
+  assert.ok(preview.includes('`maxImages: 0`'));
+  assert.ok(preview.includes('spec-driver\'s "Subagents"'), '§4 points at spec-driver\'s Subagents section');
+  assert.ok(!preview.includes('no subagent available → omit `maxImages`'), '§4 no longer restates the no-subagent rule');
+  const push = design.slice(design.indexOf('## 5. Push'), design.indexOf('## 6.'));
+  assert.match(push, /push subagent/);
+
+  // §8: UI tasks build from the approved HTML file, not the image.
+  const handOff = design.slice(design.indexOf('## 8. Hand off'), design.indexOf('## Red flags'));
+  assert.match(handOff, /build from the approved HTML file/);
+  assert.ok(!handOff.includes('with the design image from `readScreenSpec`'));
+
+  assert.match(design, /\| "I'll draft the remaining screens in parallel, it's faster" \|/);
+
+  const rules = read('skills/spec-design/references/html-design-rules.md');
+  const row = rules.split('\n').find((l) => l.startsWith('- `preview_design_html`'));
+  assert.ok(row.includes('`maxImages: 0`'));
+  assert.ok(row.includes('spec-driver\'s "Subagents"'), 'html-design-rules points at spec-driver\'s Subagents section');
+  assert.ok(!row.includes('no subagent available → omit `maxImages`'));
+});
+
+test('image checks go to a subagent in qa-run, spec-audit, spec-grounding and spec-adopt', () => {
+  const qa = read('skills/qa-run/SKILL.md');
+  assert.match(qa, /judged by a subagent/);
+  assert.match(qa, /Screenshots are always saved as evidence/);
+  assert.match(qa, /\*\*No subagent:\*\* look at the screenshots yourself, once/);
+  assert.match(qa, /load canonspec-kit:spec-driver first/);
+  assert.match(qa, /no `checklist\.mjs set-result`/);
+  assert.match(qa, /CSS hover, focus or active rule with `get_design_html`/);
+  assert.match(qa, /the row's Then word for word/);
+  assert.match(qa, /look at the page yourself, once/);
+  assert.match(qa, /design does not define this state\)" means/);
+  assert.match(qa, /spec-driver's "Subagents"/);
+  assert.match(qa, /an option that writes the file without returning the image to you \(a path option, or the tool's script run such as `page\.screenshot\(\{ path \}\)`\)/);
+  assert.equal(qa.split('saved as step 3 says').length - 1, 2, 'design-match and state screenshots are saved that way too');
+  assert.ok(!qa.includes('Read the design the AC names with `get_design_image`'));
+  const audit = read('skills/spec-audit/SKILL.md');
+  assert.match(audit, /a subagent compares/);
+  assert.doesNotMatch(audit, /Read the design image with `readScreenSpec`/);
+  assert.match(audit, /No subagent → look at the image yourself, once/);
+  const grounding = read('skills/spec-grounding/SKILL.md');
+  assert.match(grounding, /approved HTML file/);
+  assert.match(grounding, /canonspec-kit:spec-driver first, writes nothing and does not ask the developer/);
+  assert.match(grounding, /`readDesignHtml` gives the markup/);
+  assert.match(grounding, /No subagent → look at the image yourself, once/);
+  assert.ok(!grounding.includes('items and design image'));
+  const adopt = read('skills/spec-adopt/SKILL.md');
+  assert.match(adopt, /a subagent describes it/);
+  assert.match(adopt, /does not ask the developer/);
+  assert.match(adopt, /as a file path/);
+  const driver = read('skills/spec-driver/SKILL.md');
+  assert.match(driver, /\| `readScreenSpec` \| `get_screen_spec`, `list_acceptance_criteria` \|/);
+  assert.doesNotMatch(driver, /\| `readScreenSpec` \| `[^|\n]*get_design_image_annotated/);
+  assert.match(driver, /in a subagent, per "Subagents"/);
+  const drift = read('skills/spec-drift-guard/SKILL.md');
+  assert.match(drift, /which designs still show the old behavior, in words/);
+  assert.doesNotMatch(drift, /`readScreenSpec` gives both/);
 });

@@ -44,7 +44,7 @@ test('addendum equals the fork blocks after the allowed edits', () => {
 // The add-on's intentional divergences from the fork: every one named, dated and explained, and each
 // applies to exactly one place in its fork block, so every other line still equals the fork.
 test('ADDON_CHANGES are named, explained, and each applies once to its fork block', () => {
-  assert.deepEqual(ADDON_CHANGES.map((c) => c.name), ['no-canonspec-guard', 'ui-decision-timing', 'ui-decision-open-in-plan', 'qa-routing', 'route-existing-to-spec-adopt', 'brainstorming-existing-to-spec-adopt', 'sync-at-branch-finish']);
+  assert.deepEqual(ADDON_CHANGES.map((c) => c.name), ['no-canonspec-guard', 'ui-decision-timing', 'ui-decision-open-in-plan', 'qa-routing', 'route-existing-to-spec-adopt', 'brainstorming-existing-to-spec-adopt', 'sync-at-branch-finish', 'images-in-subagent', 'design-drafting-delegated', 'ui-from-approved-html']);
   for (const c of ADDON_CHANGES) {
     assert.match(c.reason, /^[A-Za-z0-9 ,-]+, \d{4}-\d{2}-\d{2}: .{20,}/, c.name);
     assert.ok([...TARGET_SKILLS, 'using-superpowers'].includes(c.skill), c.name);
@@ -70,14 +70,35 @@ test('writing-plans gives an open UI decision an owner before the first UI task'
   assert.ok(text.includes('so a subagent cannot run them. UI decision still open: the plan says so, and before the first task that codes the UI of a screen without a design puts a "main session" step that asks it (canonspec-kit:spec-grounding step 7), then a design task to run if they choose design.'), text);
 });
 
+test('routing block asks for images to be looked at in a subagent', () => {
+  const { routing } = loadAddendum(addendumDir);
+  assert.ok(routing.includes('dispatch a fresh subagent that looks and reports in words'));
+  assert.ok(routing.includes('No subagent available → look yourself, once'));
+});
+
+test('subagent-driven-development lets spec-design delegate drafting', () => {
+  const text = loadAddendum(addendumDir).sections.find((s) => s.skill === 'subagent-driven-development').text;
+  assert.ok(text.includes('Design tasks run in the main session'));
+  assert.ok(text.includes('may hand drafting and pushing a screen to subagents of its own'));
+  assert.ok(text.includes('an HTML design whose file is not in this repository → `readDesignHtml` gives the markup'));
+});
+
+test('executing-plans builds UI from the approved HTML', () => {
+  const text = loadAddendum(addendumDir).sections.find((s) => s.skill === 'executing-plans').text;
+  assert.ok(text.includes('approved HTML file'));
+  assert.ok(text.includes('a subagent looks at the design image'));
+  assert.ok(text.includes('An HTML design whose file is not in this repository → `readDesignHtml` gives the markup.'));
+  assert.ok(text.includes('No subagent → look at the image yourself, once.'));
+});
+
 test('normalizeForkBlock applies the allowed edits', () => {
   assert.equal(
     normalizeForkBlock('\nIn a repository with .canonspec.json:\n- run superpowers:spec-audit and superpowers:canonspec-setup.\n'),
     '- run canonspec-kit:spec-audit and canonspec-kit:canonspec-setup.',
   );
   assert.equal(
-    normalizeForkBlock('- it is a stop besides the four above.', 'subagent-driven-development'),
-    '- it is a stop besides the four stops subagent-driven-development lists.',
+    normalizeForkBlock("- it is a stop besides the four above.\n- Design tasks run in the main session with superpowers:spec-design, never in a subagent: they need your human partner's approval.\n- A task that codes a screen's UI: add to its dispatch the screen code, \"read the design with `readScreenSpec` before writing UI; match layout, fields, labels, order and states; a difference you cannot avoid is a drift\".", 'subagent-driven-development'),
+    "- it is a stop besides the four stops subagent-driven-development lists.\n- Design tasks run in the main session with canonspec-kit:spec-design: they need your human partner's approval. canonspec-kit:spec-design may hand drafting and pushing a screen to subagents of its own; the approval and the anchor review stay in the main session.\n- A task that codes a screen's UI: add to its dispatch the screen code, \"build from the approved HTML file (`design/screens/<screen code>.html` or `designDir`); an HTML design whose file is not in this repository → `readDesignHtml` gives the markup; read the design image (`get_design_image`, its design id from `readScreenSpec`) only when the design has no HTML; match layout, fields, labels, order and states; a difference you cannot avoid is a drift\".",
   );
 });
 
@@ -155,4 +176,13 @@ test('loadAddendum reads a CRLF checkout as LF', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'cs-addendum-crlf-'));
   for (const f of readdirSync(addendumDir)) writeFileSync(join(dir, f), readFileSync(join(addendumDir, f), 'utf8').replace(/\n/g, '\r\n'));
   assert.deepEqual(renderAddendumParts(loadAddendum(dir)), renderAddendumParts(loadAddendum(addendumDir)));
+});
+
+test('addenda name get_design_image, not readScreenSpec, for the design image', async () => {
+  const { readFileSync } = await import('node:fs');
+  const sdd = readFileSync(new URL('../../addendum/subagent-driven-development.md', import.meta.url), 'utf8');
+  const ep = readFileSync(new URL('../../addendum/executing-plans.md', import.meta.url), 'utf8');
+  assert.ok(sdd.includes('(`get_design_image`, its design id from `readScreenSpec`)'));
+  assert.ok(ep.includes('(`get_design_image`, its design id from `readScreenSpec`)'));
+  assert.ok(!ep.includes('`readScreenSpec` gives it'));
 });
