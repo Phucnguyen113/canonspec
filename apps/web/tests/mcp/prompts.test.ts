@@ -80,6 +80,7 @@ const WRITE_TOOL_NAMES = [
   'create_spec_item',
   'delete_spec_item',
   'create_section',
+  'write_screen_spec',
   'anchor_spec_item',
   'unanchor_spec_item',
   'create_project',
