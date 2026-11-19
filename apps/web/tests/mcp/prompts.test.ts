@@ -153,7 +153,7 @@ test('import_spec looks for an existing shared rule before it writes any item', 
   const text = await promptText('import_spec', { screen: 'SCREEN_001' });
   expect(text).toContain('SCREEN_001');
   const lookup = text.indexOf('list_shared_specs');
-  const write = text.indexOf('create_spec_item');
+  const write = text.indexOf('write_screen_spec');
   expect(lookup).toBeGreaterThan(-1);
   expect(write).toBeGreaterThan(-1);
   expect(lookup).toBeLessThan(write);
