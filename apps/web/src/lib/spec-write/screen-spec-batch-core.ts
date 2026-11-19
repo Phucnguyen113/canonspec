@@ -7,7 +7,6 @@
 // names the entry (`create[3]: ...`) so the caller can fix it and resend.
 import 'server-only';
 import { prisma, type PrismaTx } from '@/lib/prisma';
-import { Prisma } from '@/generated/prisma/client';
 import type { SessionUser } from '@/lib/auth-guard';
 import { assertScreenEditable, ScreenLockedError } from '@/lib/screen-editable';
 import { StaleFingerprintError } from '@/lib/mcp/write-guards';
@@ -26,7 +25,7 @@ import {
 } from '@canonspec/shared';
 import { primaryLanguageFor } from '@/lib/spec-write/project-language';
 import type { ActionResult } from './action-result';
-import { BusinessError, NOT_FOUND_ERROR, classifySpecWriteError } from './errors';
+import { BusinessError, NOT_FOUND_ERROR, classifySpecWriteError, isTxTimeout } from './errors';
 import { runFingerprintGatedMutation } from './fingerprint-gate';
 import { createSectionInTx } from './sections-core';
 import { createSpecItemInTx } from './spec-items-core';
@@ -81,7 +80,7 @@ const LOG_CONTEXT = 'writeScreenSpecCore';
  * entry, so they pass through as they are. */
 function withEntryLabel(label: string, err: unknown): unknown {
   if (err instanceof StaleFingerprintError || err instanceof ScreenLockedError) return err;
-  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2028') return err;
+  if (isTxTimeout(err)) return err;
   return new BusinessError(`${label}: ${classifySpecWriteError(err, LOG_CONTEXT)}`);
 }
 
@@ -178,9 +177,9 @@ export async function writeScreenSpecCore(
     if ('error' in checked) return { success: false, error: checked.error };
 
     const via = options.via;
-    // Business-logic items may be written but never published by a machine; this core is the
-    // agent's path, so it always writes as one.
-    const patchOptions = { requireIncluded: options.requireIncluded, machineWrite: true, via };
+    // An agent may write a business-logic item but never publish one (assertMayPublishScope); a
+    // UI caller keeps the UI's rules.
+    const patchOptions = { requireIncluded: options.requireIncluded, machineWrite: via === 'agent', via };
 
     const { data, newFingerprint } = await prisma.$transaction(
       async (tx) => {

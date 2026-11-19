@@ -297,10 +297,29 @@ describe('writeScreenSpecCore', () => {
     const tooManySections = await write(actor, screen.id, { sections: Array.from({ length: 21 }, (_, i) => ({ code: `S${i}`, name: loc('S') })) });
     expect(tooManySections.success).toBe(false);
     if (!tooManySections.success) expect(tooManySections.error).toMatch(/20/);
+    const node = await createTestNode(screen.id, { badgeNumber: 1 });
+    const extraNodes = await Promise.all(Array.from({ length: 40 }, (_, i) => createTestNode(screen.id, { badgeNumber: i + 2 })));
+    const combined = await write(actor, screen.id, {
+      create: Array.from({ length: 60 }, () => item),
+      update: [node, ...extraNodes].map((n) => ({ nodeId: n.id, itemType: 'Button' as const })),
+    });
+    expect(combined).toEqual({ success: false, error: 'too many items: 101 in create + update (at most 100 per call)' });
     for (const empty of [{}, { sections: [], create: [], update: [] }]) {
-      const result = await write(actor, screen.id, empty);
-      expect(result.success).toBe(false);
+      expect(await write(actor, screen.id, empty)).toEqual({
+        success: false,
+        error: 'nothing to write -- give at least one entry in sections, create or update',
+      });
     }
-    expect(await prisma.node.count({ where: { screenId: screen.id } })).toBe(0);
+    expect(await prisma.node.count({ where: { screenId: screen.id, itemType: 'Button' } })).toBe(0);
+    expect(await prisma.node.count({ where: { screenId: screen.id } })).toBe(41);
+  });
+
+  it('an excluded node in update is refused when requireIncluded is set', async () => {
+    const { screen, actor } = await setup();
+    const excluded = await createTestNode(screen.id, { badgeNumber: 1, include: false });
+    const result = await write(actor, screen.id, { update: [{ nodeId: excluded.id, itemType: 'Button' }] });
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error).toMatch(/^update\[0\]: /);
+    expect((await prisma.node.findUniqueOrThrow({ where: { id: excluded.id } })).itemType).toBe('Text');
   });
 });
