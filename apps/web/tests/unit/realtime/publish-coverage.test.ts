@@ -20,6 +20,7 @@ const FILES = [
   'spec-write/projects-core.ts',
   'spec-write/review-core.ts',
   'spec-write/review-subject-core.ts',
+  'spec-write/screen-spec-batch-core.ts',
   'spec-write/screens-core.ts',
   'spec-write/sections-core.ts',
   'spec-write/shared-spec-core.ts',
@@ -105,6 +106,7 @@ const NOT_SCREEN_WRITES = new Set<string>([
   'createSectionCore', // delegates to createSectionInTx
   'createSpecItemCore', // delegates to createSpecItemInTx
   'saveSpecDetailCore', // delegates to applySpecDetailPatchInTx
+  'writeScreenSpecCore', // delegates to createSectionInTx, createSpecItemInTx and applySpecDetailPatchInTx
   'updateScreen', // delegates to updateScreenCore
   // --- flows, overview, projects: project-level narrative, no screen room to notify
   'createFlowCore', // flow, not a screen
