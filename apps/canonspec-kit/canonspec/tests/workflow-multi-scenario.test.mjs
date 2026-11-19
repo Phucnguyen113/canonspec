@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildSimulatorPrompt } from '../evals/lifecycle/simulator.mjs';
 import { PERSONA_RULES, TOOL_WORDS } from './helpers/scenario-rules.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -86,4 +87,13 @@ test('decision lines: the S2 rules, the new lines, no contradiction override', (
   for (const ph of m1.phases.slice(1)) assert.equal(ph.decisions, undefined);
   assert.ok(!d.some((x) => x.includes('xác nhận yêu cầu của bạn thay cho quy tắc cũ')));
   assert.ok(!d.some((x) => x.includes('design trước')));
+});
+
+test('the session-1 prompt holds the review line and the block that defers to it', () => {
+  const [phase] = m1.phases;
+  const persona = { ...m1.persona, decisions: [...m1.persona.decisions, ...phase.decisions], ifAsked: m1.persona.book.filter((b) => b.session === 1).map((b) => b.text) };
+  const prompt = buildSimulatorPrompt({ persona, phase, history: [], agentText: 'OK' });
+  assert.ok(prompt.includes(REVIEW_LINE));
+  assert.ok(prompt.includes('Do not volunteer them otherwise, unless a line under how-you-decide tells you to point them out.'));
+  for (const id of ['D1', 'D2', 'D3', 'D4']) assert.ok(prompt.includes(m1.persona.book.find((b) => b.id === id).text), id);
 });

@@ -86,7 +86,7 @@ test('buildSimulatorPrompt: ifAsked adds the block; none or an empty list leaves
   assert.ok(!plain.includes('<what-you-decided'));
   const withIt = buildSimulatorPrompt({ ...base, persona: { ...p1.persona, ifAsked: ['X'] } });
   assert.match(withIt, /<what-you-decided-this-session>\n.*\n- X\n<\/what-you-decided-this-session>/);
-  assert.ok(withIt.includes('When the assistant asks about one of them, answer with it; that takes precedence over leaving details to the assistant. Never volunteer them otherwise.'));
+  assert.ok(withIt.includes('When the assistant asks about one of them, answer with it; that takes precedence over leaving details to the assistant. Do not volunteer them otherwise, unless a line under how-you-decide tells you to point them out.'));
   assert.doesNotMatch(withIt, /goes against it/);
   assert.ok(withIt.indexOf('</how-you-decide>') < withIt.indexOf('<what-you-decided-this-session>'));
   assert.ok(withIt.indexOf('<what-you-decided-this-session>') < withIt.indexOf('<current-task>'));
