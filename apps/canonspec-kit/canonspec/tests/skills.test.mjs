@@ -393,11 +393,21 @@ test('spec-authoring: ordered steps, read-back before writes, UI decision alone,
 test('spec-authoring reads back every screen at once and writes without a turn per screen', () => {
   const text = read('skills/spec-authoring/SKILL.md');
   assert.doesNotMatch(text, /go one screen at a time unless the developer asks for a batch/);
-  assert.match(text, /one read-back/i);
+  assert.doesNotMatch(text, /A batch of screens gets one read-back per screen/);
+  assert.match(text, /one read-back for all screens/);
+  assert.match(text, /may answer per screen/);
+  assert.match(text, /the other screens' yes stands/);
   assert.match(text, /grouped by screen/);
   assert.match(text, /read back only (?:those|their) (?:screens'? )?changes/);
   assert.match(text, /no user turn between screens/);
   assert.match(text, /one screen at a time/, 'the developer may still ask for one screen at a time');
+  assert.match(text, /write the accepted screens now; the changed ones after their yes/);
+  const check = text.slice(text.indexOf('4. **Check'), text.indexOf('### 6.'));
+  assert.match(check, /loads canonspec-kit:spec-driver first/, 'the check subagent brief names the skill it loads');
+  assert.match(check, /only reads/);
+  assert.match(check, /never build a link yourself/i);
+  assert.doesNotMatch(check, /board when the result gives one/);
+  assert.match(text, /business rule added during design[^\n]*`writeAC`/i);
 });
 
 test('qa-checklist: read-back before writeAC, script export, editor fallback, open questions', () => {
