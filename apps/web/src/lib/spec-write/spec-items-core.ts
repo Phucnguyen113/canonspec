@@ -72,6 +72,74 @@ export interface CreateSpecItemCoreData {
   newFingerprint?: string;
 }
 
+/** What createSpecItemCore resolves (validation, design/candidate lookups) before its transaction. */
+export interface PreparedSpecItemCreate {
+  itemName: LocMap;
+  itemType: ItemType;
+  specScope: SpecScope;
+  figmaNodeId: string | null;
+  figmaName: string | null;
+  textContent: string | null;
+  figmaComponentId: string | null;
+  /** Present iff the item is anchored to a design (confirmed, human-anchored). */
+  anchor?: { bbox: Prisma.InputJsonValue; designId: string };
+  zOrder: number;
+}
+
+/** Body of createSpecItemCore's transaction. The caller owns the transaction, the screen lock and
+ * the fingerprint gate; input is already validated. */
+export async function createSpecItemInTx(
+  tx: PrismaTx,
+  actor: SessionUser,
+  screenId: string,
+  input: PreparedSpecItemCreate,
+  via: 'ui' | 'agent',
+): Promise<NodeDTO> {
+  const { itemName, itemType, specScope, anchor } = input;
+  const maxBadge = await tx.node.aggregate({ where: { screenId }, _max: { badgeNumber: true } });
+  const badgeNumber = (maxBadge._max.badgeNumber ?? 0) + 1;
+
+  const ruleNumber = specScope === 'screen' ? await nextRuleNumber(tx, screenId) : null;
+
+  const created = await tx.node.create({
+    data: {
+      screenId,
+      figmaNodeId: input.figmaNodeId,
+      figmaName: input.figmaName,
+      textContent: input.textContent,
+      figmaComponentId: input.figmaComponentId,
+      ...(anchor ?? {}),
+      zOrder: input.zOrder,
+      badgeNumber,
+      itemName,
+      itemType,
+      include: true,
+      anchorStatus: anchor ? 'confirmed' : 'none',
+      // A click-created anchor is a person's. The agent path never creates one confirmed.
+      anchorConfirmedVia: anchor ? 'human' : null,
+      anchorReviewNote: null,
+      specScope,
+      ruleNumber,
+    },
+  });
+
+  const baseline: SpecRevisionSnapshot = {
+    itemName,
+    itemType,
+    sectionId: null, // sectionId isn't settable at create time -- only saveSpecDetailCore assigns one
+    status: 'draft',
+    specScope,
+    spec: EMPTY_SPEC_SNAPSHOT,
+  };
+  await tx.specRevision.create({
+    data: { nodeId: created.id, actorId: actor.id, data: baseline as unknown as Prisma.InputJsonValue },
+  });
+
+  await publishScreenChange(tx, screenId, 'node.created', { userId: actor.id, via }, [created.id]);
+
+  return toNodeDTO(created);
+}
+
 export async function createSpecItemCore(
   actor: SessionUser,
   screenId: string,
@@ -146,53 +214,23 @@ export async function createSpecItemCore(
       anchor = { bbox: bbox as unknown as Prisma.InputJsonValue, designId: design.id };
     }
 
+    const prepared: PreparedSpecItemCreate = {
+      itemName,
+      itemType,
+      specScope,
+      figmaNodeId: figmaNodeId ?? null,
+      figmaName,
+      textContent,
+      figmaComponentId,
+      anchor,
+      zOrder: zOrder ?? candidateZOrder ?? 0,
+    };
     const { data, newFingerprint } = await prisma.$transaction(async (tx) => {
       await assertScreenEditable(tx, screen.id);
 
-      return runFingerprintGatedMutation(tx, screen.id, options.expectedFingerprint, async () => {
-        const maxBadge = await tx.node.aggregate({ where: { screenId: screen.id }, _max: { badgeNumber: true } });
-        const badgeNumber = (maxBadge._max.badgeNumber ?? 0) + 1;
-
-        const ruleNumber = specScope === 'screen' ? await nextRuleNumber(tx, screen.id) : null;
-
-        const created = await tx.node.create({
-          data: {
-            screenId: screen.id,
-            figmaNodeId: figmaNodeId ?? null,
-            figmaName,
-            textContent,
-            figmaComponentId,
-            ...(anchor ?? {}),
-            zOrder: zOrder ?? candidateZOrder ?? 0,
-            badgeNumber,
-            itemName,
-            itemType,
-            include: true,
-            anchorStatus: bbox ? 'confirmed' : 'none',
-            // A click-created anchor is a person's. The agent path never creates one confirmed.
-            anchorConfirmedVia: bbox ? 'human' : null,
-            anchorReviewNote: null,
-            specScope,
-            ruleNumber,
-          },
-        });
-
-        const baseline: SpecRevisionSnapshot = {
-          itemName,
-          itemType,
-          sectionId: null, // sectionId isn't settable at create time -- only saveSpecDetailCore assigns one
-          status: 'draft',
-          specScope,
-          spec: EMPTY_SPEC_SNAPSHOT,
-        };
-        await tx.specRevision.create({
-          data: { nodeId: created.id, actorId: actor.id, data: baseline as unknown as Prisma.InputJsonValue },
-        });
-
-        await publishScreenChange(tx, screen.id, 'node.created', { userId: actor.id, via: viaOf(options) }, [created.id]);
-
-        return toNodeDTO(created);
-      });
+      return runFingerprintGatedMutation(tx, screen.id, options.expectedFingerprint, () =>
+        createSpecItemInTx(tx, actor, screen.id, prepared, viaOf(options)),
+      );
     });
 
     return { success: true, data: { node: data, newFingerprint } };

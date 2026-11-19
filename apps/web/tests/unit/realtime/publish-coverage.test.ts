@@ -57,12 +57,12 @@ const WRITES = new Set<string>([
   'transitionReviewSubject',
   'createScreenCore',
   'updateScreenCore',
-  'createSectionCore',
+  'createSectionInTx',
+  'createSpecItemInTx',
+  'applySpecDetailPatchInTx',
   'linkSpecToSharedCore',
   'unlinkSpecCore',
   'updateSharedSpecCore',
-  'saveSpecDetailCore',
-  'createSpecItemCore',
   'deleteSpecItemCore',
   'reAnchorSpecItemCore',
   'unanchorSpecItemCore',
@@ -102,6 +102,9 @@ const NOT_SCREEN_WRITES = new Set<string>([
   'resolveComment', // delegates to resolveCommentCore
   'transitionScreenStatus', // delegates to transitionScreenStatusCore
   'createSection', // delegates to createSectionCore
+  'createSectionCore', // delegates to createSectionInTx
+  'createSpecItemCore', // delegates to createSpecItemInTx
+  'saveSpecDetailCore', // delegates to applySpecDetailPatchInTx
   'updateScreen', // delegates to updateScreenCore
   // --- flows, overview, projects: project-level narrative, no screen room to notify
   'createFlowCore', // flow, not a screen
