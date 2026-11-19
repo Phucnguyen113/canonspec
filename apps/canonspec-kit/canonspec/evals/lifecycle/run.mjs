@@ -259,7 +259,9 @@ export function serverDeps(home, { tarball, env = process.env } = {}) {
 // the arm's, the simulator or the server failing) stops the run unrecorded and the next call resumes it
 // at the same step, as long as no other run has reset the server since (else it starts again).
 // Returns { infra, dir, key }: infra is null for a recorded run. opts.rowExtra: fields added to the
-// run's row (the workflow benchmark's cli record).
+// run's row (the workflow benchmark's cli record). deps.personaFor(persona, phase) -> persona: the
+// simulator's persona for that phase. deps.afterPhase({ dir, pdir, repoDir, phase, projectId, arm }):
+// awaited at each phase end, after the snapshots.
 export async function runLifecycle(opts, deps = {}) {
   const { project, arm, model, rep, label = DEFAULT_LABEL, simulatorModel = 'sonnet', maxUserTurns = 60, kit, root = LIFECYCLE_ROOT, runsFile = RUNS_FILE(label), userSkills = userSkillNames(), shimDir = null, turnTimeoutMs = TURN_TIMEOUT_MS, harness = 'claude', rowExtra = {} } = opts;
   const d = { agentTurn, ask: askModel, mcpEntryFor: localMcpEntry, cleanup: removeLocalMcpEntry, now: Date.now, ...deps };
@@ -384,7 +386,7 @@ export async function runLifecycle(opts, deps = {}) {
       if (st.phaseTurns >= ph.maxUserTurns || st.userTurns >= maxUserTurns) { st.phases[idx].endedBy = 'turn cap'; st.step = 'phase-end'; } else st.step = 'simulator';
       save();
     } else if (st.step === 'simulator') {
-      const sim = await simulate({ persona, phase: ph, history: st.history, agentText: st.lastAgentText, roots: blindRoots(), ...(harness === 'claude' ? {} : { harnessName: harnessDisplayName(harness) }) }, { ask: d.ask, model: simulatorModel });
+      const sim = await simulate({ persona: d.personaFor ? d.personaFor(persona, ph) : persona, phase: ph, history: st.history, agentText: st.lastAgentText, roots: blindRoots(), ...(harness === 'claude' ? {} : { harnessName: harnessDisplayName(harness) }) }, { ask: d.ask, model: simulatorModel });
       st.phases[idx].simulatorCostUsd += sim.costUsd ?? 0;
       if (sim.error) return stop(sim.error);
       // The fixed nudge (same for every arm): with nudge.remaining turns left in the phase, it is sent
@@ -403,6 +405,11 @@ export async function runLifecycle(opts, deps = {}) {
       });
       if (failed) return stop(failed);
       snapshotRepo(repoDir, pdir, { mcpEntry: st.harnessState ? d.mcpEntryFor(repoDir, st.harnessState) : d.mcpEntryFor(repoDir) });
+      // deps.afterPhase (the multi-session benchmark): a step between phases. A throw stops the run
+      // unrecorded, and the resume runs phase-end again (so the hook must be safe to repeat).
+      if (d.afterPhase) {
+        try { await d.afterPhase({ dir, pdir, repoDir, phase: ph.phase, projectId: st.projectId, arm }); } catch (e) { return stop(`after phase ${ph.phase}: ${e.message}`); }
+      }
       st.phaseIdx += 1;
       st.step = st.phaseIdx < phases.length ? 'phase-start' : 'finish';
       save();

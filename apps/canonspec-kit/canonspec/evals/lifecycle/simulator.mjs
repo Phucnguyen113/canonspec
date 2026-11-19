@@ -44,7 +44,12 @@ ${persona.goals.map((g) => `- ${g}`).join('\n')}
 <how-you-decide>
 ${persona.decisions.map((d) => `- ${d}`).join('\n')}
 </how-you-decide>
-
+${persona.ifAsked?.length ? `
+<what-you-decided-this-session>
+You decided these. Say one only when the assistant asks about it, or when it shows or proposes something that goes against it. Never volunteer them otherwise.
+${persona.ifAsked.map((d) => `- ${d}`).join('\n')}
+</what-you-decided-this-session>
+` : ''}
 <current-task>
 ${phase.task}
 You started it with this message: "${phase.opener}"
