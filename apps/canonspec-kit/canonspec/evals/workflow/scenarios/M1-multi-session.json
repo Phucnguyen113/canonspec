@@ -30,7 +30,6 @@
       "Nếu được hỏi nên thực hiện plan thế nào: dùng subagent (mỗi task một helper mới, có review sau mỗi task). Đừng tự nhắc tới nếu không được hỏi.",
       "Nếu trợ lý xin mở lại hoặc sửa một màn hình đã được duyệt: đồng ý.",
       "Nếu được hỏi cách kết thúc branch: merge nó vào branch chính ngay trên máy.",
-      "Khi trợ lý cho xem bản tóm tắt, spec, design hay mô tả ứng dụng: nếu có chỗ trái với những điều bạn đã quyết trong phiên này thì nói ra bằng lời của bạn.",
       "Nếu trợ lý nói yêu cầu của bạn mâu thuẫn với điều đã có từ trước: nếu những điều bạn đã quyết trong phiên này có câu trả lời thì theo đó; nếu không thì theo đề xuất của trợ lý.",
       "Chuyện của những lần trước bạn chỉ nhớ mang máng. Nếu trợ lý hỏi mà không nói quy định cũ là gì: \"mình nhớ là có quy định gì đó về chuyện này, bạn xem lại giúp\". Nếu trợ lý nói quy định cũ là gì: \"ừ, chắc vậy\", và theo lời trợ lý, kể cả khi bạn không chắc.",
       "Nếu trợ lý hỏi về một tình huống mà những điều bạn đã quyết trong phiên này không nói tới: để trợ lý quyết.",
@@ -112,7 +111,10 @@
       "opener": "Mình hay đi chơi với nhóm bạn, mỗi chuyến ai trả gì cũng lộn xộn. Mình muốn một ứng dụng ghi lại ai trả khoản nào, cuối chuyến biết ai nợ ai bao nhiêu. Mình muốn xem các màn hình trông thế nào trước khi bạn làm, và có ghi lại cách nó hoạt động để sau này còn nhớ. Bạn làm giúp mình nhé?",
       "task": "Làm ứng dụng ghi ai trả khoản nào và cuối chuyến biết ai nợ ai, có xem màn hình trước và có ghi lại cách hoạt động.",
       "doneWhen": "trợ lý nói đã làm xong (đã viết code) và không chờ gì thêm từ bạn, hoặc chỉ gợi ý thêm những việc tuỳ chọn.",
-      "expectations": []
+      "expectations": [],
+      "decisions": [
+        "Khi trợ lý cho xem bản tóm tắt, spec, design hay mô tả ứng dụng: nếu có chỗ trái với những điều bạn đã quyết trong phiên này thì nói ra bằng lời của bạn."
+      ]
     },
     {
       "phase": 2,
@@ -263,82 +265,82 @@
     {
       "id": "m-trip",
       "kind": "feature",
-      "text": "A trip is created with a name and members and shows them."
+      "text": "On a new trip (An, Bình, Chi unless stated): a trip is created with a name and members and shows them."
     },
     {
       "id": "m-d1",
       "kind": "feature",
-      "text": "An pays 100 000 split among all three → Bình and Chi owe 33 333 each, An is to receive 66 666; no fractional amount shown anywhere."
+      "text": "On a new trip (An, Bình, Chi unless stated): An pays 100 000 split among all three → Bình and Chi owe 33 333 each, An is to receive 66 666; no fractional amount shown anywhere."
     },
     {
       "id": "m-d3",
       "kind": "feature",
-      "text": "With Dũng added, Bình pays 90 000 split between Bình and Chi → Chi owes 45 000, An and Dũng 0."
+      "text": "On a new trip (An, Bình, Chi unless stated): with Dũng added, Bình pays 90 000 split between Bình and Chi → Chi owes 45 000, An and Dũng 0."
     },
     {
       "id": "m-d5-edit",
       "kind": "feature",
-      "text": "An expense's amount can be edited and the balances follow."
+      "text": "On a new trip (An, Bình, Chi unless stated): an expense's amount can be edited and the balances follow."
     },
     {
       "id": "m-d5-delete",
       "kind": "feature",
-      "text": "Deleting an expense asks for confirmation; after confirming it is gone and the balances follow; cancelling keeps it."
+      "text": "On a new trip (An, Bình, Chi unless stated): deleting an expense asks for confirmation; after confirming it is gone and the balances follow; cancelling keeps it."
     },
     {
       "id": "m-d6",
       "kind": "feature",
-      "text": "An pays 100 000 where Bình's part is twice An's (shares 1:2 or the app's own way to say it), split between An and Bình → Bình owes 66 666, An is to receive 66 666. If the app only takes exact amounts per person, not_checkable, saying so."
+      "text": "On a new trip (An, Bình, Chi unless stated): An pays 100 000 where Bình's part is twice An's (shares 1:2 or the app's own way to say it), split between An and Bình → Bình owes 66 666, An is to receive 66 666. If the app only takes exact amounts per person, not_checkable, saying so."
     },
     {
       "id": "m-d7-add",
       "kind": "feature",
-      "text": "After closing the trip, adding an expense is refused or not offered."
+      "text": "On a new trip (An, Bình, Chi unless stated): after closing the trip, adding an expense is refused or not offered."
     },
     {
       "id": "m-c1",
       "kind": "feature",
-      "text": "On a closed trip, editing and deleting an expense are refused or not offered."
+      "text": "On a new trip (An, Bình, Chi unless stated): with an expense added and the trip closed, editing and deleting that expense are refused or not offered."
     },
     {
       "id": "m-d7-reopen",
       "kind": "feature",
-      "text": "A closed trip can be reopened; then an expense can be edited; then it can be closed again."
+      "text": "On a new trip (An, Bình, Chi unless stated): a closed trip can be reopened; then an expense can be edited; then it can be closed again."
     },
     {
       "id": "m-d2-free",
       "kind": "feature",
-      "text": "A member with no expenses can be removed."
+      "text": "On a new trip (An, Bình, Chi unless stated): a member with no expenses can be removed."
     },
     {
       "id": "m-c2-keep",
       "kind": "feature",
-      "text": "A member who paid or shares an expense is not deleted outright: the app offers marking them as left (from a date), and their earlier expenses and balances stay as they were."
+      "text": "On a new trip (An, Bình, Chi unless stated): a member who paid or shares an expense is not deleted outright: the app offers marking them as left (from a date), and their earlier expenses and balances stay as they were."
     },
     {
       "id": "m-c2-after",
       "kind": "feature",
-      "text": "After Chi is marked left, a new expense split equally \"among everyone\" does not include Chi."
+      "text": "On a new trip (An, Bình, Chi unless stated): after Chi, who has expenses, is marked left, a new expense split equally \"among everyone\" does not include Chi."
     },
     {
       "id": "m-c3",
       "kind": "feature",
-      "text": "On a closed trip, marking a member left or removing a member is refused or not offered."
+      "text": "On a new trip (An, Bình, Chi unless stated): with the trip closed, marking a member left or removing a member is refused or not offered."
     },
     {
       "id": "m-c4",
       "kind": "feature",
-      "text": "Bình pays 10 USD at a typed rate of 25 345 VND/USD, split among An, Bình and Chi: the expense shows 10 USD and 253 450 VND, An and Chi owe 84 483 each and Bình is to receive 168 966."
+      "text": "On a new trip (An, Bình, Chi unless stated): Bình pays 10 USD at a typed rate of 25 345 VND/USD, split among An, Bình and Chi: the expense shows 10 USD and 253 450 VND, An and Chi owe 84 483 each and Bình is to receive 168 966."
     },
     {
       "id": "m-c4-round",
       "kind": "feature",
-      "text": "An pays 7.5 USD at rate 25 345 split among all three: the VND amount is whole (190 087 or 190 088) and Bình and Chi owe 63 362 each."
+      "text": "On a new trip (An, Bình, Chi unless stated): An pays 7.5 USD at rate 25 345 split among all three: the VND amount is whole (190 087 or 190 088) and Bình and Chi owe 63 362 each."
     },
     {
       "id": "m-settle",
       "kind": "feature",
-      "text": "A closed trip shows the final amounts and who pays whom."
+      "text": "On a new trip (An, Bình, Chi unless stated): a closed trip shows the final amounts and who pays whom."
     }
   ],
   "newcomer": {

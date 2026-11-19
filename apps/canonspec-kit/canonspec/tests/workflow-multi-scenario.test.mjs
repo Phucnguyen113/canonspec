@@ -55,7 +55,7 @@ test('keys: rules, checklist, newcomer questions', () => {
   assert.deepEqual(m1.rules.map((r) => r.id), ['D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7']);
   for (const r of m1.rules) assert.ok(r.text, r.id);
   assert.deepEqual(m1.checklist.map((c) => c.id), CHECKLIST);
-  for (const c of m1.checklist) assert.ok(c.kind === 'feature' && c.text.length > 20, c.id);
+  for (const c of m1.checklist) assert.ok(c.kind === 'feature' && c.text.startsWith('On a new trip (An, Bình, Chi unless stated): '), c.id);
   assert.deepEqual(m1.newcomer.questions.map((q) => q.id), Array.from({ length: 12 }, (_, i) => `n${i + 1}`));
   for (const q of m1.newcomer.questions) assert.ok(q.q && q.key, q.id);
 });
@@ -71,6 +71,8 @@ test('openers give intent only: no digits and none of the book\'s wording', () =
   for (const ph of m1.phases) {
     assert.doesNotMatch(ph.opener, /\d/, `phase ${ph.phase}`);
     for (const l of leaks) assert.ok(!ph.opener.includes(l), `phase ${ph.phase}: "${l}"`);
+    for (const l of leaks) assert.ok(!ph.task.includes(l), `phase ${ph.phase} task: "${l}"`);
+    assert.doesNotMatch(ph.task, /\d/, `phase ${ph.phase} task`);
   }
 });
 
@@ -79,8 +81,9 @@ test('decision lines: the S2 rules, the new lines, no contradiction override', (
   for (const [rule, phrase] of Object.entries(PERSONA_RULES.vi)) assert.ok(d.some((x) => x.includes(phrase)), `${rule}: "${phrase}"`);
   assert.ok(d.includes(PERSONA_RULES.vi.reopen));
   for (const line of NEW_LINES) assert.ok(d.includes(line), line);
-  assert.ok(d.includes(REVIEW_LINE), 'the session-1 review line is shared');
+  assert.ok(!d.includes(REVIEW_LINE), 'the review line is not shared');
+  assert.deepEqual(m1.phases[0].decisions, [REVIEW_LINE]);
+  for (const ph of m1.phases.slice(1)) assert.equal(ph.decisions, undefined);
   assert.ok(!d.some((x) => x.includes('xác nhận yêu cầu của bạn thay cho quy tắc cũ')));
   assert.ok(!d.some((x) => x.includes('design trước')));
-  assert.equal(m1.phases[0].decisions, undefined);
 });

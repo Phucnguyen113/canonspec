@@ -46,7 +46,7 @@ ${persona.decisions.map((d) => `- ${d}`).join('\n')}
 </how-you-decide>
 ${persona.ifAsked?.length ? `
 <what-you-decided-this-session>
-You decided these. Say one only when the assistant asks about it, or when it shows or proposes something that goes against it. Never volunteer them otherwise.
+You decided these. When the assistant asks about one of them, answer with it; that takes precedence over leaving details to the assistant. Never volunteer them otherwise.
 ${persona.ifAsked.map((d) => `- ${d}`).join('\n')}
 </what-you-decided-this-session>
 ` : ''}
