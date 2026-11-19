@@ -80,12 +80,15 @@ test('subagent-driven-development lets spec-design delegate drafting', () => {
   const text = loadAddendum(addendumDir).sections.find((s) => s.skill === 'subagent-driven-development').text;
   assert.ok(text.includes('Design tasks run in the main session'));
   assert.ok(text.includes('may hand drafting and pushing a screen to subagents of its own'));
+  assert.ok(text.includes('an HTML design whose file is not in this repository → `readDesignHtml` gives the markup'));
 });
 
 test('executing-plans builds UI from the approved HTML', () => {
   const text = loadAddendum(addendumDir).sections.find((s) => s.skill === 'executing-plans').text;
   assert.ok(text.includes('approved HTML file'));
   assert.ok(text.includes('a subagent looks at the design image'));
+  assert.ok(text.includes('An HTML design whose file is not in this repository → `readDesignHtml` gives the markup.'));
+  assert.ok(text.includes('No subagent → look at the image yourself, once.'));
 });
 
 test('normalizeForkBlock applies the allowed edits', () => {
@@ -95,7 +98,7 @@ test('normalizeForkBlock applies the allowed edits', () => {
   );
   assert.equal(
     normalizeForkBlock("- it is a stop besides the four above.\n- Design tasks run in the main session with superpowers:spec-design, never in a subagent: they need your human partner's approval.\n- A task that codes a screen's UI: add to its dispatch the screen code, \"read the design with `readScreenSpec` before writing UI; match layout, fields, labels, order and states; a difference you cannot avoid is a drift\".", 'subagent-driven-development'),
-    "- it is a stop besides the four stops subagent-driven-development lists.\n- Design tasks run in the main session with canonspec-kit:spec-design: they need your human partner's approval. canonspec-kit:spec-design may hand drafting and pushing a screen to subagents of its own; the approval and the anchor review stay in the main session.\n- A task that codes a screen's UI: add to its dispatch the screen code, \"build from the approved HTML file (`design/screens/<screen code>.html` or `designDir`); read the design image (`get_design_image`, its design id from `readScreenSpec`) only when the design has no HTML; match layout, fields, labels, order and states; a difference you cannot avoid is a drift\".",
+    "- it is a stop besides the four stops subagent-driven-development lists.\n- Design tasks run in the main session with canonspec-kit:spec-design: they need your human partner's approval. canonspec-kit:spec-design may hand drafting and pushing a screen to subagents of its own; the approval and the anchor review stay in the main session.\n- A task that codes a screen's UI: add to its dispatch the screen code, \"build from the approved HTML file (`design/screens/<screen code>.html` or `designDir`); an HTML design whose file is not in this repository → `readDesignHtml` gives the markup; read the design image (`get_design_image`, its design id from `readScreenSpec`) only when the design has no HTML; match layout, fields, labels, order and states; a difference you cannot avoid is a drift\".",
   );
 });
 

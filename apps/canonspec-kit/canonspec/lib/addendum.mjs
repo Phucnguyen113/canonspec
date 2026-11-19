@@ -146,7 +146,7 @@ export const ADDON_CHANGES = [
     name: 'design-drafting-delegated',
     skill: 'subagent-driven-development',
     reason:
-      'Kit step B, 2026-11-19: spec-design may hand drafting and pushing a screen to subagents, so design tasks no longer read as never in a subagent; approval and the anchor review stay in the main session (design 2026-11-19-kit-delegate-design).',
+      'Kit step B, 2026-11-19: spec-design may hand drafting and pushing a screen to subagents, so design tasks no longer read as never in a subagent; approval and the anchor review stay in the main session; UI is built from the approved HTML file, or the markup `readDesignHtml` gives when that file is not in the repository (design 2026-11-19-kit-delegate-design).',
     edits: [
       [
         "- Design tasks run in the main session with canonspec-kit:spec-design, never in a subagent: they need your human partner's approval.",
@@ -154,7 +154,7 @@ export const ADDON_CHANGES = [
       ],
       [
         '"read the design with `readScreenSpec` before writing UI; match layout, fields, labels, order and states; a difference you cannot avoid is a drift"',
-        '"build from the approved HTML file (`design/screens/<screen code>.html` or `designDir`); read the design image (`get_design_image`, its design id from `readScreenSpec`) only when the design has no HTML; match layout, fields, labels, order and states; a difference you cannot avoid is a drift"',
+        '"build from the approved HTML file (`design/screens/<screen code>.html` or `designDir`); an HTML design whose file is not in this repository → `readDesignHtml` gives the markup; read the design image (`get_design_image`, its design id from `readScreenSpec`) only when the design has no HTML; match layout, fields, labels, order and states; a difference you cannot avoid is a drift"',
       ],
     ],
   },
@@ -162,11 +162,11 @@ export const ADDON_CHANGES = [
     name: 'ui-from-approved-html',
     skill: 'executing-plans',
     reason:
-      'Kit step B, 2026-11-19: UI is built from the approved HTML file in the repository, and a design without HTML is described by a subagent that looks at the image, so the main session never reads it (design 2026-11-19-kit-delegate-design).',
+      'Kit step B, 2026-11-19: UI is built from the approved HTML file in the repository (or the markup `readDesignHtml` gives when that file is not there), and a design without HTML is described by a subagent that looks at the image, so the main session reads it only when there is no subagent (design 2026-11-19-kit-delegate-design).',
     edits: [
       [
         "Before coding a screen's UI, read its design (`readScreenSpec` gives the design image; use the approved HTML too if you have it) and build to it:",
-        "Before coding a screen's UI, read its design. Build from the approved HTML file in the repository (`design/screens/<screen code>.html` or `designDir`). A screen whose design has no HTML (Figma or an uploaded image) → a subagent looks at the design image (`get_design_image`, its design id from `readScreenSpec`) and describes layout, fields, labels, order and states, and you build from that. Match",
+        "Before coding a screen's UI, read its design. Build from the approved HTML file in the repository (`design/screens/<screen code>.html` or `designDir`). An HTML design whose file is not in this repository → `readDesignHtml` gives the markup. A screen whose design has no HTML (Figma or an uploaded image) → a subagent looks at the design image (`get_design_image`, its design id from `readScreenSpec`) and describes layout, fields, labels, order and states, and you build from that. No subagent → look at the image yourself, once. Match",
       ],
     ],
   },

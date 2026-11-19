@@ -341,7 +341,7 @@ test('design is a step: UI decision asked, design before UI code, built to and a
   const sdd = read('addendum/subagent-driven-development.md');
   assert.match(sdd, /Design tasks run in the main session/);
   assert.match(sdd, /may hand drafting and pushing a screen to subagents of its own/);
-  assert.match(sdd, /build from the approved HTML file \(`design\/screens\/<screen code>\.html` or `designDir`\); read the design image \(`get_design_image`, its design id from `readScreenSpec`\) only when the design has no HTML/);
+  assert.match(sdd, /build from the approved HTML file \(`design\/screens\/<screen code>\.html` or `designDir`\); an HTML design whose file is not in this repository → `readDesignHtml` gives the markup; read the design image \(`get_design_image`, its design id from `readScreenSpec`\) only when the design has no HTML/);
 
   const grounding = read('skills/spec-grounding/SKILL.md');
   assert.match(grounding, /including screens you create with `create_screen` during the session/);
@@ -1299,9 +1299,26 @@ test('spec-design drafts the remaining screens in subagents and asks once', () =
   assert.match(several, /§7 is yours: you dispatch the reviewer/);
   assert.ok(!design.includes('The developer may approve them one by one or together; push each only after its own yes'), 'the old per-screen approval line is gone');
   assert.ok(!design.includes("(a plan's design task)"), 'a plan task covers one screen');
-  // Fix round 1: a brief that forbids asking still has a way out where spec-design asks or tells the developer.
-  const askOut = 'Wherever spec-design says to ask or tell the developer → stop and return `blocked` with the question';
-  assert.equal(several.split(askOut).length - 1, 2, 'both briefs (drafting and push) return a question as `blocked`');
+  // Final fix wave: a question returns as its own status `question`, not `blocked`; a section's normal ending
+  // (show the file, pass warnings on, list unanchored items) is not a stop.
+  assert.ok(!several.includes('Wherever spec-design says to ask or tell the developer'), 'the blanket ask-out is gone');
+  assert.match(several, /A question that blocks drafting \(such as §2's repository file differing from the server's `sourceHash`\) → stop and return `question`/);
+  assert.match(several, /showing the file to the developer and asking for approval is the main agent's job/);
+  assert.match(several, /A question that must be answered before the push[^\n]*→ stop and return `question`/);
+  assert.match(several, /After the push, what §5–§6 say to tell or list for the developer goes into your return, not a stop/);
+  assert.equal(several.split('`question` with the question').length - 1, 2, 'both return formats list `question`');
+  assert.match(several, /`question` → ask the developer, then dispatch again with the developer's answer\. `blocked` because/);
+  assert.match(several, /`question` → ask the developer, then dispatch again with the developer's answer\. `rate_limited` → as in item 2/);
+  assert.match(several, /a design whose `sourceHash` \(`readDesignHtml`\) equals `<approved sha256>` → it was pushed before: do not push again; go on at §6/);
+  assert.match(several, /the approved mockup's path, when brainstorming made one: start from it and keep what was approved/);
+  assert.match(several, /Not a plan's design tasks: each covers one screen and stops for its own approval/);
+  assert.match(several, /Note the file's sha256 at that yes/);
+  assert.match(several, /§1's CDN allowlist, then §2–§4/);
+  assert.match(several, /`rate_limited` → tell the developer how long the wait is; dispatch again on their next message, or after the wait if you can wait/);
+  assert.match(several, /`blocked` with render errors left → fix them yourself when they are small, or dispatch again with the errors listed, starting from the current file/);
+  assert.ok(!several.includes('once the cause is gone'));
+  assert.match(several, /Lead with the file paths/);
+  assert.match(several, /one index page last that links each as `\/files\/<screen code>\.html`, not one turn per screen/);
   assert.equal(several.split('do not write spec items').length - 1, 2, 'both briefs forbid writing spec items');
   assert.match(several, /with the developer's answer/);
   // The push result holds what §7's scope and §8's hand-off use.
@@ -1312,9 +1329,11 @@ test('spec-design drafts the remaining screens in subagents and asks once', () =
   assert.match(several, /count toward §5's two retries/);
   assert.match(several, /budget used up with render errors left → return `blocked`/);
   assert.match(several, /cannot reach the Canonspec tools → treat it as no subagent \(item 5\)/);
-  assert.match(several, /the visual companion serves only the newest file/);
-  assert.match(several, /No subagent available → [^\n]*the first screen's/);
+  assert.match(several, /visual companion serves only the newest file/);
+  assert.match(several, /No subagent available → [^\n]*every screen not pushed yet/);
   assert.ok(design.includes('tell the developer and stop (a push subagent: per its brief)'), '§5 rate-limited rule defers to the push brief');
+  const rebuild = design.slice(design.indexOf('### Rebuilding a screen that already has UI'), design.indexOf('## 3. Write the HTML'));
+  assert.match(rebuild, /ask for one as a file path, and a subagent describes it \(spec-driver's "Subagents"\)/);
 
   // §4 keeps maxImages: 0 and points at spec-driver for the image look instead of restating the rule.
   const preview = design.slice(design.indexOf('## 4. Preview'), design.indexOf('## 5. Push'));
@@ -1350,6 +1369,8 @@ test('image checks go to a subagent in qa-run, spec-audit, spec-grounding and sp
   assert.match(qa, /look at the page yourself, once/);
   assert.match(qa, /design does not define this state\)" means/);
   assert.match(qa, /spec-driver's "Subagents"/);
+  assert.match(qa, /an option that writes the file without returning the image to you \(a path option, or the tool's script run such as `page\.screenshot\(\{ path \}\)`\)/);
+  assert.equal(qa.split('saved as step 3 says').length - 1, 2, 'design-match and state screenshots are saved that way too');
   assert.ok(!qa.includes('Read the design the AC names with `get_design_image`'));
   const audit = read('skills/spec-audit/SKILL.md');
   assert.match(audit, /a subagent compares/);
