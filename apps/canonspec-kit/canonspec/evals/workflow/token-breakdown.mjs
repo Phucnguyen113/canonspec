@@ -8,7 +8,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
-const SPEC_WRITES = new Set(['create_spec_item', 'update_spec_item', 'create_acceptance_criteria', 'update_acceptance_criterion', 'anchor_spec_item', 'confirm_anchors', 'create_section', 'delete_spec_item', 'add_node_comment', 'resolve_node_comment']);
+const SPEC_WRITES = new Set(['create_spec_item', 'update_spec_item', 'create_acceptance_criteria', 'update_acceptance_criterion', 'anchor_spec_item', 'confirm_anchors', 'create_section', 'delete_spec_item', 'add_node_comment', 'resolve_node_comment', 'write_screen_spec']);
 const DESIGN = new Set(['preview_design_html', 'create_design_from_html', 'replace_design_html', 'get_design_html']);
 
 export function category(name) {
