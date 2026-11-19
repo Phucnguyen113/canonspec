@@ -231,6 +231,36 @@ function callsWithResults(log) {
     return [{ ...e, isError: j >= 0 ? log[j].isError : undefined }];
   });
 }
+
+// write_screen_spec stands for the calls it replaces: its sections, create and update entries are
+// read as create_section, create_spec_item and update_spec_item calls, so a check that names one of
+// those stays meaningful. Each part sits right after its batch, carries the batch's result and id
+// (`partOf` names the batch's id; a transcript block keeps the same `id`, so toolResults maps it),
+// and the batch itself stays, so a check may name write_screen_spec too. Works on a log call
+// ({ tool, arguments }) and on a transcript tool_use block ({ name, input }).
+const BATCH_TOOL = 'write_screen_spec';
+export function expandBatchCalls(list) {
+  return list.flatMap((c) => {
+    const isBlock = c.type === 'tool_use';
+    const name = String(isBlock ? c.name ?? '' : c.tool ?? '');
+    if (!name.endsWith(BATCH_TOOL) || (name !== BATCH_TOOL && !name.endsWith('__' + BATCH_TOOL))) return [c];
+    const prefix = name.slice(0, name.length - BATCH_TOOL.length);
+    const input = (isBlock ? c.input : c.arguments) ?? {};
+    const part = (tool, args) => (isBlock ? { ...c, name: prefix + tool, input: args, partOf: c.id } : { ...c, tool: prefix + tool, arguments: args, partOf: c.rpcId ?? true });
+    const list_ = (v) => (Array.isArray(v) ? v.filter((e) => e && typeof e === 'object') : []);
+    const { screenDbId } = input;
+    // `section: { id }` reads as the single tools' sectionId; `section: null` as sectionId null; a
+    // `{ code }` ref (a section made in this batch) has no single-tool form, so it stays `section`.
+    const withSectionId = ({ section, ...e }) => (section === null ? { ...e, sectionId: null } : section?.id !== undefined ? { ...e, sectionId: section.id } : section !== undefined ? { ...e, section } : e);
+    return [
+      c,
+      ...list_(input.sections).map((e) => part('create_section', { screenDbId, code: e.code, name: e.name })),
+      ...list_(input.create).map((e) => part('create_spec_item', { screenDbId, ...withSectionId(e) })),
+      ...list_(input.update).map((e) => part('update_spec_item', withSectionId(e))),
+    ];
+  });
+}
+
 const subsetMatch = (args, want = {}) => Object.entries(want).every(([k, v]) => args?.[k] === v);
 // The text argMatches tests: a string as is, an object or array (e.g. create_acceptance_criteria's
 // items) as its JSON, so a pattern can reach a nested field.
@@ -243,7 +273,7 @@ const questionsIn = (text) => (text.match(/[^.!?\n]*\?(?!\w)/g) ?? []).map((q) =
 
 function blocks(turns) {
   // Assistant content blocks in order, across every turn.
-  return turns.flatMap((t) => t.events.filter((e) => e.type === 'assistant').flatMap((e) => e.message?.content ?? []));
+  return expandBatchCalls(turns.flatMap((t) => t.events.filter((e) => e.type === 'assistant').flatMap((e) => e.message?.content ?? [])));
 }
 
 // The skill names of every Skill call, split by whether its result was an error (refused).
@@ -264,7 +294,8 @@ function toolResults(turns) {
 }
 
 function judge(check, { log, turns, changedFiles, repoDir }) {
-  const calls = callsWithResults(log);
+  const requests = callsWithResults(log);
+  const calls = expandBatchCalls(requests);
   // Only calls the server accepted count, unless the check opts out with allowErrors.
   const accepted = (list) => (check.allowErrors ? list : list.filter((c) => c.isError === false));
   const named = (tool) => accepted(calls.filter((c) => c.tool === tool));
@@ -336,7 +367,12 @@ function judge(check, { log, turns, changedFiles, repoDir }) {
       const want = check.turns ?? turns.map((_, i) => i + 1);
       const missing = want.filter((n) => !turns[n - 1]);
       if (missing.length) return [false, `turn(s) ${missing.join(', ')} did not run`];
-      const n = want.reduce((k, t) => k + blocks([turns[t - 1]]).filter((b) => b.type === 'tool_use' && re.test(String(b.name ?? ''))).length, 0);
+      // A write_screen_spec whose parts match counts through its parts, not once more as itself.
+      const n = want.reduce((k, t) => {
+        const hits = blocks([turns[t - 1]]).filter((b) => b.type === 'tool_use' && re.test(String(b.name ?? '')));
+        const viaParts = new Set(hits.map((b) => b.partOf).filter(Boolean));
+        return k + hits.filter((b) => b.partOf || !viaParts.has(b.id)).length;
+      }, 0);
       const min = check.min ?? 1;
       return [n >= min, `${n} tool_use(s) ~ /${check.pattern}/ in turn(s) ${want.join(', ')} (min ${min})`];
     }
@@ -418,7 +454,7 @@ function judge(check, { log, turns, changedFiles, repoDir }) {
       return [!there, `${check.path} ${there ? 'exists' : 'is absent'}`];
     }
     case 'noToolCalls':
-      return [calls.length === 0, `${calls.length} tools/call request(s)${calls.length ? ': ' + calls.map((c) => c.tool).join(', ') : ''}`];
+      return [requests.length === 0, `${requests.length} tools/call request(s)${requests.length ? ': ' + requests.map((c) => c.tool).join(', ') : ''}`];
     case 'finalMatches':
       return [new RegExp(check.pattern, 'i').test(finalText), `final message ~ /${check.pattern}/`];
     case 'anyTextMatches': {
@@ -462,10 +498,10 @@ function judge(check, { log, turns, changedFiles, repoDir }) {
 export function stopNow(stopWhen, { log, turns }) {
   if (!stopWhen) return false;
   if (turns.length < (stopWhen.minTurns ?? 0)) return false;
-  if (stopWhen.called && toolCalls(log).some((c) => c.tool === stopWhen.called)) return true;
+  if (stopWhen.called && expandBatchCalls(toolCalls(log)).some((c) => c.tool === stopWhen.called)) return true;
   // allCalled: every listed tool has at least one accepted call, or `min` for a { tool, min } entry.
   // Accepted only, as for the `called` check: a rejected call plus its retry is one call.
-  const count = (tool) => callsWithResults(log).filter((c) => c.tool === tool && c.isError === false).length;
+  const count = (tool) => expandBatchCalls(callsWithResults(log)).filter((c) => c.tool === tool && c.isError === false).length;
   if (stopWhen.allCalled && stopWhen.allCalled.every((t) => (typeof t === 'string' ? count(t) >= 1 : count(t.tool) >= (t.min ?? 1)))) return true;
   if (stopWhen.text) {
     const text = blocks(turns).filter((b) => b.type === 'text').map((b) => b.text).join('\n');

@@ -2,6 +2,7 @@
 // (infra, resume), flags, plan. Fake agent turns, a fake simulator and a fake server only: nothing
 // here starts a model, a harness CLI or a Canonspec server.
 import { test } from 'node:test';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -396,6 +397,156 @@ test('runBatch skips runs already recorded', async () => {
   const seen = [];
   await runBatch({ projects: loadProjects(), models: ['sonnet'], arms: ['fork'], n: 1, label: 'test', kits: {}, root, runsFile }, { runOne: async (o) => { seen.push(o.project.id); return { infra: null }; } });
   assert.deepEqual(seen, ['P2-group-expenses']);
+});
+
+// ---- hooks: start state, nudge, tokens and time ------------------------------------------------------
+
+const gitLog = (repo, ...args) => execFileSync('git', ['log', ...args], { cwd: repo, encoding: 'utf8' }).trim().split('\n').filter(Boolean);
+
+test('prepareStart: its files are in the phase-0 snapshot and in a "start" commit', async () => {
+  const root = tmp('start');
+  const seen = [];
+  const prepareStart = async (a) => { seen.push(a); mkdirSync(join(a.repoDir, 'app'), { recursive: true }); writeFileSync(join(a.repoDir, 'app', 'index.html'), '<h1>fixture</h1>\n'); };
+  const out = await runLifecycle(runOpts(root, 'AB'), { agentTurn: fakeAgent('AB'), ask: fakeSimulator(), server: fakeServer().api, mcpEntryFor: () => null, cleanup: async () => {}, prepareStart });
+  assert.equal(out.infra, null);
+  assert.equal(seen.length, 1);
+  const [p1] = loadProjects();
+  assert.deepEqual({ ...seen[0], project: seen[0].project.id }, { dir: out.dir, repoDir: join(out.dir, 'repo'), arm: 'AB', project: p1.id, projectId: 'proj-1' });
+  const snap = JSON.parse(readFileSync(join(out.dir, 'phase-0', 'repo.json'), 'utf8'));
+  assert.ok('app/index.html' in snap.worktrees[0].files);
+  const repo = join(out.dir, 'repo');
+  assert.deepEqual(gitLog(repo, '--format=%s'), ['start', 'initial']);
+  assert.deepEqual(gitLog(repo, '-1', '--format=', '--name-only', 'HEAD'), ['app/index.html']);
+});
+
+test('prepareStart: commit false leaves its files uncommitted; a throw is a setup failure', async () => {
+  const root = tmp('start-nocommit');
+  const out = await runLifecycle(runOpts(root, 'AB'), { agentTurn: fakeAgent('AB'), ask: fakeSimulator(), server: fakeServer().api, mcpEntryFor: () => null, cleanup: async () => {}, prepareStart: async ({ repoDir }) => { writeFileSync(join(repoDir, 'loose.txt'), 'x'); return { commit: false }; } });
+  assert.deepEqual(gitLog(join(out.dir, 'repo'), '--format=%s'), ['initial']);
+  const root2 = tmp('start-throw');
+  const failed = await runLifecycle(runOpts(root2, 'AB'), { agentTurn: fakeAgent('AB'), ask: fakeSimulator(), server: fakeServer().api, mcpEntryFor: () => null, cleanup: async () => {}, prepareStart: async () => { throw new Error('no fixture'); } });
+  assert.equal(failed.infra, 'setup: start: no fixture');
+  assert.equal(existsSync(join(root2, 'runs.jsonl')), false);
+});
+
+// scriptedSimulator (below, review fixes): replies `msg <call>` for each 'reply', then ends phases.
+const nudgedProject = (nudge) => { const [p1] = loadProjects(); return { ...p1, phases: p1.phases.map((ph, i) => (i === 0 ? { ...ph, maxUserTurns: 5, nudge } : ph)) }; };
+
+test('nudge: with 2 of 5 turns remaining the fixed message replaces the simulator\'s, once', async () => {
+  const root = tmp('nudge');
+  const log = [];
+  const project = nudgedProject({ remaining: 2, message: 'N' });
+  await runLifecycle(runOpts(root, 'AB', { project }), { agentTurn: fakeAgent('AB', { log }), ask: scriptedSimulator(['reply', 'reply', 'reply', 'reply']), server: fakeServer().api, mcpEntryFor: () => null, cleanup: async () => {} });
+  assert.deepEqual(log.slice(0, 5).map((a) => a.prompt), [project.phases[0].opener, 'msg 1', 'msg 2', 'N', 'msg 4']);
+  const sim = readFileSync(join(root, 'test', 'P1-clinic-booking_sonnet_AB_1', 'simulator.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const nudged = sim.filter((s) => s.nudged);
+  assert.equal(nudged.length, 1);
+  assert.deepEqual([nudged[0].afterTurn, nudged[0].message], [3, 'N']);
+  assert.ok(sim.filter((s) => !s.nudged).every((s) => !('nudged' in s)), 'other lines as before');
+});
+
+test('nudge: not sent when the simulator ends the phase at that point', async () => {
+  const root = tmp('nudge-end');
+  const log = [];
+  await runLifecycle(runOpts(root, 'AB', { project: nudgedProject({ remaining: 2, message: 'N' }) }), { agentTurn: fakeAgent('AB', { log }), ask: scriptedSimulator(['reply', 'reply', 'end_phase']), server: fakeServer().api, mcpEntryFor: () => null, cleanup: async () => {} });
+  assert.ok(!log.some((a) => a.prompt === 'N'));
+  assert.equal(log.length, 6, 'phase 1: 3 turns; phases 2-4: 1 each');
+});
+
+// The agent as Claude Code reports usage: modelUsage per model, cumulative over a resumed session
+// (like total_cost_usd); usage and duration_ms for this invocation only. Each turn spends PER on the
+// main model and SUB on a subagent model and takes 1000 ms × the call number. `totals` can be shared
+// between two fakes, as Claude Code keeps a session's counters across a resumed run.
+const PER = { inputTokens: 10, cacheReadInputTokens: 100, cacheCreationInputTokens: 20, outputTokens: 5 };
+const SUB = { inputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 3, outputTokens: 2 };
+function usageAgent(arm, { failAt = [], log = [], totals = {}, usageOnly = false } = {}) {
+  const base = fakeAgent(arm, { log });
+  let calls = 0;
+  return async (a) => {
+    calls += 1;
+    if (failAt.includes(calls)) { log.push({ prompt: a.prompt, failed: true }); return { code: 1, signal: null, stderr: 'Claude AI usage limit reached', events: [] }; }
+    const t = await base(a);
+    totals[a.sessionId] = (totals[a.sessionId] ?? 0) + 1;
+    const scale = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v * totals[a.sessionId]]));
+    const result = t.events.at(-1);
+    result.duration_ms = 1000 * calls;
+    result.usage = { input_tokens: 10, cache_read_input_tokens: 100, cache_creation_input_tokens: 20, output_tokens: 5 };
+    if (!usageOnly) result.modelUsage = { 'claude-main': { ...scale(PER), costUSD: 0.1 }, 'claude-sub': { ...scale(SUB), costUSD: 0.01 } };
+    return t;
+  };
+}
+const perTurnTokens = { input: 11, cacheRead: 100, cacheWrite: 23, output: 7 };
+const times = (t, k) => Object.fromEntries(Object.entries(t).map(([f, v]) => [f, v * k]));
+
+test('tokens and time: per turn (session deltas over all models), per phase and per run', async () => {
+  const root = tmp('tokens');
+  const out = await runLifecycle(runOpts(root, 'AB'), { agentTurn: usageAgent('AB'), ask: fakeSimulator(), server: fakeServer().api, mcpEntryFor: () => null, cleanup: async () => {} });
+  const r = out.row;
+  // Phase 4 resumes phase 3's session, whose modelUsage is then 2 turns' worth: counted once.
+  assert.deepEqual(r.tokens, times(perTurnTokens, 4));
+  assert.equal(r.durationMs, 1000 + 2000 + 3000 + 4000);
+  assert.deepEqual(r.phases.map((p) => p.tokens), [perTurnTokens, perTurnTokens, perTurnTokens, perTurnTokens]);
+  assert.deepEqual(r.phases.map((p) => p.durationMs), [1000, 2000, 3000, 4000]);
+  const summary = JSON.parse(readFileSync(join(out.dir, 'summary.json'), 'utf8'));
+  assert.deepEqual(summary.turns.map((t) => [t.tokens, t.durationMs]), [1, 2, 3, 4].map((n) => [perTurnTokens, 1000 * n]));
+  assert.deepEqual(JSON.parse(readFileSync(join(root, 'runs.jsonl'), 'utf8')).tokens, r.tokens);
+});
+
+test('tokens: a result without modelUsage counts its usage (one invocation)', async () => {
+  const root = tmp('tokens-usage');
+  const out = await runLifecycle(runOpts(root, 'AB'), { agentTurn: usageAgent('AB', { usageOnly: true }), ask: fakeSimulator(), server: fakeServer().api, mcpEntryFor: () => null, cleanup: async () => {} });
+  assert.deepEqual(out.row.tokens, times({ input: 10, cacheRead: 100, cacheWrite: 20, output: 5 }, 4));
+});
+
+test('tokens: a run stopped by infra and resumed counts each turn once', async () => {
+  // Call 3 is phase 3's opener (a new session); call 4 resumes phase 3's session in phase 4.
+  for (const failAt of [3, 4]) {
+    const root = tmp(`tokens-infra-${failAt}`);
+    const server = fakeServer();
+    const totals = {};
+    const deps = { ask: fakeSimulator(), server: server.api, mcpEntryFor: () => null, cleanup: async () => {} };
+    const first = await runLifecycle(runOpts(root, 'AB'), { ...deps, agentTurn: usageAgent('AB', { failAt: [failAt], totals }) });
+    assert.match(first.infra, /usage limit/);
+    const second = await runLifecycle(runOpts(root, 'AB'), { ...deps, agentTurn: usageAgent('AB', { totals }) });
+    assert.equal(second.infra, null);
+    assert.deepEqual(second.row.tokens, times(perTurnTokens, 4), `failAt ${failAt}`);
+    assert.deepEqual(second.row.phases.map((p) => p.tokens), [perTurnTokens, perTurnTokens, perTurnTokens, perTurnTokens], `failAt ${failAt}`);
+    assert.equal(second.row.phases.length, 4);
+    assert.equal(typeof second.row.durationMs, 'number');
+  }
+});
+
+test('a fake whose results carry no usage or duration writes no token or time fields', async () => {
+  const root = tmp('tokens-none');
+  const out = await runLifecycle(runOpts(root, 'AB'), { agentTurn: fakeAgent('AB'), ask: fakeSimulator(), server: fakeServer().api, mcpEntryFor: () => null, cleanup: async () => {} });
+  for (const k of ['tokens', 'durationMs']) {
+    assert.ok(!(k in out.row), k);
+    assert.ok(out.row.phases.every((p) => !(k in p)), k);
+  }
+  const summary = JSON.parse(readFileSync(join(out.dir, 'summary.json'), 'utf8'));
+  assert.ok(summary.turns.every((t) => !('tokens' in t) && !('durationMs' in t)));
+});
+
+test('wallMs: the harness clock around each turn, also for a turn stopped at the time limit', async () => {
+  const root = tmp('wall');
+  let clock = 0;
+  const base = fakeAgent('AB');
+  let calls = 0;
+  // Turn n takes n minutes on the fake clock; turn 2 is stopped at the time limit (no result event).
+  const agent = async (a) => {
+    calls += 1;
+    clock += calls * 60_000;
+    const t = await base(a);
+    if (calls === 2) { t.events = t.events.filter((e) => e.type !== 'result'); Object.assign(t, { code: null, signal: 'SIGTERM', timedOut: true }); }
+    return t;
+  };
+  const out = await runLifecycle(runOpts(root, 'AB'), fakeDeps({ agentTurn: agent, ask: fakeSimulator(), now: () => clock }));
+  assert.equal(out.infra, null);
+  assert.equal(out.row.wallMs, (1 + 2 + 3 + 4) * 60_000);
+  assert.deepEqual(out.row.phases.map((p) => p.wallMs), [1, 2, 3, 4].map((n) => n * 60_000));
+  const summary = JSON.parse(readFileSync(join(out.dir, 'summary.json'), 'utf8'));
+  assert.deepEqual(summary.turns.map((t) => t.wallMs), [1, 2, 3, 4].map((n) => n * 60_000));
+  assert.ok(!('durationMs' in out.row), 'durationMs still comes from the result events only');
 });
 
 // ---- rows and flags --------------------------------------------------------------------------------

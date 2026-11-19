@@ -6,7 +6,7 @@
 // (agent) that might blind-retry after a dropped response -- Section has no DB unique
 // constraint on (screenId, code) to catch this at the DB level.
 import 'server-only';
-import { prisma } from '@/lib/prisma';
+import { prisma, type PrismaTx } from '@/lib/prisma';
 import type { SessionUser } from '@/lib/auth-guard';
 import { viaOf } from '@/lib/realtime/publish';
 import { publishScreenChange } from '@/lib/realtime/publish-screen';
@@ -26,6 +26,29 @@ export type CreateSectionInput = {
 export interface CreateSectionCoreData {
   section: SectionDTO;
   newFingerprint?: string;
+}
+
+/** Body of createSectionCore's transaction. The caller owns the transaction, the screen lock and
+ * the fingerprint gate; `input.code` must already be trimmed and non-empty and the name checked
+ * against the primary language. Throws BusinessError on a duplicate code. */
+export async function createSectionInTx(
+  tx: PrismaTx,
+  actor: SessionUser,
+  screenId: string,
+  input: { code: string; name: LocMap },
+  via: 'ui' | 'agent',
+): Promise<SectionDTO> {
+  const duplicate = await tx.section.findFirst({ where: { screenId, code: input.code } });
+  if (duplicate) {
+    throw new BusinessError('a section with this code already exists on this screen');
+  }
+
+  const maxOrder = await tx.section.aggregate({ where: { screenId }, _max: { order: true } });
+  const section = await tx.section.create({
+    data: { screenId, code: input.code, name: input.name, order: (maxOrder._max.order ?? -1) + 1 },
+  });
+  await publishScreenChange(tx, screenId, 'section.changed', { userId: actor.id, via });
+  return toSectionDTO(section);
 }
 
 export async function createSectionCore(
@@ -52,20 +75,9 @@ export async function createSectionCore(
     const { data, newFingerprint } = await prisma.$transaction(async (tx) => {
       await assertScreenEditable(tx, screenId);
 
-      const gated = await runFingerprintGatedMutation(tx, screenId, options.expectedFingerprint, async () => {
-        const duplicate = await tx.section.findFirst({ where: { screenId, code } });
-        if (duplicate) {
-          throw new BusinessError('a section with this code already exists on this screen');
-        }
-
-        const maxOrder = await tx.section.aggregate({ where: { screenId }, _max: { order: true } });
-        const section = await tx.section.create({
-          data: { screenId, code, name: input.name, order: (maxOrder._max.order ?? -1) + 1 },
-        });
-        return toSectionDTO(section);
-      });
-      await publishScreenChange(tx, screenId, 'section.changed', { userId: actor.id, via: viaOf(options) });
-      return gated;
+      return runFingerprintGatedMutation(tx, screenId, options.expectedFingerprint, () =>
+        createSectionInTx(tx, actor, screenId, { code, name: input.name }, viaOf(options)),
+      );
     });
 
     return { success: true, data: { section: data, newFingerprint } };

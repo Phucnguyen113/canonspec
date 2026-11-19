@@ -1,5 +1,5 @@
 // Write-tool registrar for the MCP endpoint (2026-08-27-mcp-write-tools, phases 3-5).
-// Content-write tools (update_spec_item, create_spec_item, delete_spec_item, create_section,
+// Content-write tools (update_spec_item, create_spec_item, delete_spec_item, create_section, write_screen_spec,
 // anchor_spec_item, confirm_anchors, unanchor_spec_item, create_project, create_screen, submit_screen_for_review,
 // reopen_screen)
 // all follow the same shape: per-project authorize (mcpAuthorize) -> zod-validated input -> call the core -> map the
@@ -19,6 +19,7 @@ import { businessError, staleFingerprintBusinessError, staleSharedSpecVersionBus
 import { saveSpecDetailCore } from '@/lib/spec-write/spec-detail-core';
 import { confirmAnchorsByAgentCore, createSpecItemCore, deleteSpecItemCore, reAnchorSpecItemCore, unanchorSpecItemCore } from '@/lib/spec-write/spec-items-core';
 import { createSectionCore } from '@/lib/spec-write/sections-core';
+import { BATCH_MAX_ITEMS, BATCH_MAX_SECTIONS, writeScreenSpecCore, type ScreenSpecBatchResult } from '@/lib/spec-write/screen-spec-batch-core';
 import { languageConfigFor, type LanguageScope } from '@/lib/spec-write/project-language';
 import { prisma } from '@/lib/prisma';
 import { createProjectCore } from '@/lib/spec-write/projects-core';
@@ -31,7 +32,7 @@ import { AGENT_REOPEN_REFUSED_MESSAGE, effectiveAllowAgentReopen } from '@/lib/a
 import { SCREEN_LOCKED_MCP_MESSAGE, SCREEN_LOCKED_MESSAGE } from '@/lib/screen-editable';
 import { NARRATIVE_LOCKED_MCP_MESSAGE, NARRATIVE_LOCKED_MESSAGE } from '@/lib/spec-write/narrative-lock';
 import { createSharedSpecCore, linkSpecToSharedCore, updateSharedSpecCore } from '@/lib/spec-write/shared-spec-core';
-import { itemCodeLabel, locTextOrAny, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, refKey } from '@canonspec/shared';
+import { extractSpecRefs, itemCodeLabel, locTextOrAny, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, refKey, type PlainRuleCodeHit } from '@canonspec/shared';
 import { findBrokenRefs, loadIncomingRefs, projectIdForRefKey } from '@/lib/spec-graph/load-graph';
 import {
   bboxSchema,
@@ -149,6 +150,15 @@ const ruleCodeWarningsSchema = z
 
 const updateSpecItemOutputSchema = writeResultSchema('nodeId').extend({ brokenRefs: brokenRefsSchema, warnings: ruleCodeWarningsSchema });
 
+/** Hand-typed `BR-n` codes in written logic, as advice: reported, never rewritten (the author
+ * converts them in the editor). */
+function ruleCodeWarnings(hits: PlainRuleCodeHit[], primaryLanguage: string) {
+  return hits.map((hit) => {
+    const name = hit.match ? locTextOrAny(hit.match.name, primaryLanguage) : '';
+    return { code: hit.code, ...(hit.match && name ? { suggestion: { id: hit.match.id, name } } : {}) };
+  });
+}
+
 /** Refuse a write whose languages the project does not write in, before it reaches a core.
  *
  * The cores enforce the primary language and nothing else, because the UI form legitimately
@@ -157,14 +167,14 @@ const updateSpecItemOutputSchema = writeResultSchema('nodeId').extend({ brokenRe
  * an unknown language code is a typo that would otherwise write a key nothing ever reads. */
 export async function checkLocLanguages(
   scope: LanguageScope,
-  entries: { loc: Record<string, string> | undefined; mode: 'create' | 'patch' }[],
+  entries: { loc: Record<string, string> | undefined; mode: 'create' | 'patch'; /** Prefixed to the error (`create[2]`). */ label?: string }[],
 ): Promise<string | null> {
   if (!entries.some((entry) => entry.loc)) return null;
   const config = await languageConfigFor(prisma, scope);
   for (const entry of entries) {
     if (!entry.loc) continue;
     const error = assertLocLanguages(entry.loc, config, entry.mode);
-    if (error) return error;
+    if (error) return entry.label ? `${entry.label}: ${error}` : error;
   }
   return null;
 }
@@ -225,12 +235,7 @@ function registerUpdateSpecItem(server: McpServer, actor: SessionUser, guard: To
         // Advisory only: a hand-typed BR-n is reported, never rewritten (the author converts it
         // in the editor). Only when this call touched logic, so an unrelated patch stays quiet.
         const primaryLanguage = input.spec?.logic ? (await languageConfigFor(prisma, { nodeId: input.nodeId })).primaryLanguage : '';
-        const warnings = input.spec?.logic
-          ? result.data.plainRuleCodes.map((hit) => {
-              const name = hit.match ? locTextOrAny(hit.match.name, primaryLanguage) : '';
-              return { code: hit.code, ...(hit.match && name ? { suggestion: { id: hit.match.id, name } } : {}) };
-            })
-          : [];
+        const warnings = input.spec?.logic ? ruleCodeWarnings(result.data.plainRuleCodes, primaryLanguage) : [];
         const structuredContent = {
           nodeId: input.nodeId,
           newFingerprint: result.data.newFingerprint,
@@ -244,22 +249,47 @@ function registerUpdateSpecItem(server: McpServer, actor: SessionUser, guard: To
 
 // ---- create_spec_item ------------------------------------------------------------------------
 
+const LANGUAGES_NOTE = 'Every language this project writes in, all non-empty -- see list_projects for which those are. Translate; never copy one language into another.';
+
+// A new item's spec is a baseline, so required and logic come together (spec-detail-core's
+// first-write rule), and logic is created content: every language.
+const newSpecSchema = z
+  .object({
+    required: z.boolean(),
+    logic: logicLocSchema.describe(LANGUAGES_NOTE),
+    min: shortFieldSchema.nullable().optional(),
+    max: shortFieldSchema.nullable().optional(),
+    default: shortFieldSchema.nullable().optional(),
+    formatPlaceholder: shortFieldSchema.nullable().optional(),
+  })
+  .describe("The item's spec, written with it: required and logic both present.");
+
+const specScopeDescription =
+  '"node" (default) for a spec about something drawn on the design. "screen" for a ' +
+  'business rule that belongs to the whole screen and has nothing to point at -- a timezone ' +
+  'rule, a cross-field constraint, a leave-page warning. A "screen" item can never be ' +
+  'anchored; anchor_spec_item rejects one. Use "Other" as itemType for these.';
+
 const createSpecItemInputSchema = z.object({
   screenDbId: idSchema.describe('A screen id from list_screens[].id.'),
   expectedFingerprint: expectedFingerprintSchema,
-  itemName: locSchema.describe('Every language this project writes in, all non-empty -- see list_projects for which those are. Translate; never copy one language into another.'),
+  itemName: locSchema.describe(LANGUAGES_NOTE),
   itemType: itemTypeSchema,
-  specScope: specScopeSchema
-    .optional()
-    .describe(
-      '"node" (default) for a spec about something drawn on the design. "screen" for a ' +
-        'business rule that belongs to the whole screen and has nothing to point at -- a timezone ' +
-        'rule, a cross-field constraint, a leave-page warning. A "screen" item can never be ' +
-        'anchored; anchor_spec_item rejects one. Use "Other" as itemType for these.',
-    ),
+  specScope: specScopeSchema.optional().describe(specScopeDescription),
+  sectionId: idSchema.optional().describe("Optional: a section id from get_screen_spec's sections[].id to put the item in."),
+  spec: newSpecSchema.optional(),
 });
 
-const createSpecItemOutputSchema = writeResultSchema('nodeId').extend({ ruleCode: z.string().optional() });
+const createSpecItemOutputSchema = writeResultSchema('nodeId').extend({
+  ruleCode: z.string().optional(),
+  brokenRefs: brokenRefsSchema,
+  warnings: ruleCodeWarningsSchema,
+});
+
+// The code to cite from other specs ("see BR-3"); only a screen-scope rule has one.
+function ruleCodeOf(node: { specScope: string; badgeNumber: number; ruleNumber: number | null }) {
+  return node.specScope === 'screen' ? { ruleCode: itemCodeLabel({ specScope: 'screen', badge: node.badgeNumber, ruleNumber: node.ruleNumber }) } : {};
+}
 
 function registerCreateSpecItem(server: McpServer, actor: SessionUser, guard: ToolGuard) {
   server.registerTool(
@@ -268,10 +298,12 @@ function registerCreateSpecItem(server: McpServer, actor: SessionUser, guard: To
       title: 'Create a new spec item',
       description:
         'Creates a new, unanchored spec item on a screen (no bbox/designId -- this tool never ' +
-        'anchors; see anchor_spec_item). No `sectionId` param either: the item is created ' +
-        'section-less, assign one afterward via update_spec_item. Requires ' +
+        'anchors; see anchor_spec_item). Optional `sectionId` puts it in a section and optional ' +
+        '`spec` writes its spec in the same call. To write more than one item, use write_screen_spec. Requires ' +
         '`expectedFingerprint` (get_screen_spec\'s contentFingerprint, or a prior write\'s ' +
-        'returned newFingerprint). ' +
+        'returned newFingerprint).' +
+        REF_SYNTAX_NOTE +
+        ' ' +
         RETRY_RULE,
       inputSchema: createSpecItemInputSchema,
       outputSchema: createSpecItemOutputSchema,
@@ -281,24 +313,248 @@ function registerCreateSpecItem(server: McpServer, actor: SessionUser, guard: To
         const gate = await mcpAuthorize(actor, { screenId: input.screenDbId }, ['editor']);
         if (!gate.ok) return gate.result;
 
-        const languageError = await checkLocLanguages({ screenId: input.screenDbId }, [{ loc: input.itemName, mode: 'create' }]);
+        const languageError = await checkLocLanguages({ screenId: input.screenDbId }, [
+          { loc: input.itemName, mode: 'create' },
+          { loc: input.spec?.logic, mode: 'create' },
+        ]);
         if (languageError) return businessError(languageError);
 
-        const result = await createSpecItemCore(
+        if (input.sectionId === undefined && input.spec === undefined) {
+          const result = await createSpecItemCore(
+            actor,
+            input.screenDbId,
+            { itemName: input.itemName, itemType: input.itemType, specScope: input.specScope },
+            { expectedFingerprint: input.expectedFingerprint },
+          );
+          if (!result.success) return mapCoreError(result.error);
+          if (!result.data.newFingerprint) return businessError('internal error');
+
+          revalidatePath('/', 'layout');
+          const structuredContent = { nodeId: result.data.node.id, newFingerprint: result.data.newFingerprint, ...ruleCodeOf(result.data.node) };
+          return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
+        }
+
+        // With a section or a spec it is one entry of a batch: one transaction, one fingerprint
+        // check, the same rules write_screen_spec runs.
+        const result = await writeScreenSpecCore(
           actor,
           input.screenDbId,
-          { itemName: input.itemName, itemType: input.itemType, specScope: input.specScope },
-          { expectedFingerprint: input.expectedFingerprint },
+          {
+            create: [
+              {
+                itemName: input.itemName,
+                itemType: input.itemType,
+                specScope: input.specScope,
+                section: input.sectionId !== undefined ? { id: input.sectionId } : undefined,
+                spec: input.spec,
+              },
+            ],
+          },
+          { expectedFingerprint: input.expectedFingerprint, requireIncluded: MCP_REQUIRE_INCLUDED, via: 'agent' },
         );
-        if (!result.success) return mapCoreError(result.error);
+        // One entry, so the batch's entry label says nothing the caller does not know.
+        if (!result.success) return mapCoreError(result.error.replace(/^create\[0\]: /, ''));
         if (!result.data.newFingerprint) return businessError('internal error');
 
         revalidatePath('/', 'layout');
+        const created = result.data.created[0];
+        const brokenRefs = await brokenRefsFor(gate.access.projectId, input.spec?.logic);
+        const warnings = await batchWarnings(input.screenDbId, result.data.plainRuleCodes);
         const structuredContent = {
-          nodeId: result.data.node.id,
+          nodeId: created.nodeId,
           newFingerprint: result.data.newFingerprint,
-          // The code to cite from other specs ("see BR-3"); only a screen-scope rule has one.
-          ...(result.data.node.specScope === 'screen' ? { ruleCode: itemCodeLabel({ specScope: 'screen', badge: result.data.node.badgeNumber, ruleNumber: result.data.node.ruleNumber }) } : {}),
+          ...(created.ruleCode ? { ruleCode: created.ruleCode } : {}),
+          ...(brokenRefs.length ? { brokenRefs } : {}),
+          ...(warnings.length ? { warnings: warnings.map(({ code, suggestion }) => ({ code, ...(suggestion ? { suggestion } : {}) })) } : {}),
+        };
+        return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
+      }),
+  );
+}
+
+// ---- write_screen_spec -----------------------------------------------------------------------
+
+const sectionRefSchema = z
+  .union([z.object({ id: idSchema }).strict(), z.object({ code: shortFieldSchema }).strict()])
+  .describe("A section by `id` (get_screen_spec's sections[].id) or by `code` -- a code in this call's `sections`, or an existing section's. One of the two, not both.");
+
+const writeScreenSpecInputSchema = z.object({
+  screenDbId: idSchema.describe('A screen id from list_screens[].id.'),
+  expectedFingerprint: expectedFingerprintSchema,
+  sections: z
+    .array(
+      z.object({
+        code: shortFieldSchema.describe('A short code, unique on this screen and in this call (e.g. "S1"). A code the screen already has is refused.'),
+        name: locSchema.describe(LANGUAGES_NOTE),
+      }),
+    )
+    .max(BATCH_MAX_SECTIONS)
+    .optional()
+    .describe(`New sections, appended after the screen's last section in this order. At most ${BATCH_MAX_SECTIONS}.`),
+  create: z
+    .array(
+      z.object({
+        itemName: locSchema.describe(LANGUAGES_NOTE),
+        itemType: itemTypeSchema,
+        specScope: specScopeSchema.optional().describe(specScopeDescription),
+        section: sectionRefSchema.optional(),
+        spec: newSpecSchema.optional(),
+      }),
+    )
+    .max(BATCH_MAX_ITEMS)
+    .optional()
+    .describe('New, unanchored items (see anchor_spec_item), each with its section and spec if given.'),
+  update: z
+    .array(
+      z.object({
+        nodeId: idSchema.describe("A node id on this screen, from get_screen_spec's items[].id. At most one entry per node."),
+        itemName: locSchema.optional().describe('Only the languages you are changing -- the rest are left as they are.'),
+        itemType: itemTypeSchema.optional(),
+        status: nodeStatusSchema.optional(),
+        section: sectionRefSchema.nullable().optional().describe('Omit to leave unchanged; null to clear; a section by id or code to assign.'),
+        spec: specPatchSchema.optional(),
+      }),
+    )
+    .max(BATCH_MAX_ITEMS)
+    .optional()
+    .describe(`Edits to existing items, PATCH semantics as update_spec_item. create + update together: at most ${BATCH_MAX_ITEMS}.`),
+});
+
+const batchWarningsSchema = z
+  .array(z.object({ entry: z.string(), code: z.string(), suggestion: z.object({ id: z.string(), name: z.string() }).optional() }))
+  .optional();
+
+// As brokenRefsSchema, each tagged with the entry whose logic holds the ref (`create[2]`).
+const batchBrokenRefsSchema = z.array(z.object({ entry: z.string(), key: z.string(), label: z.string() })).optional();
+
+const writeScreenSpecOutputSchema = z.object({
+  newFingerprint: z.string(),
+  sections: z.array(z.object({ code: z.string(), sectionId: z.string() })),
+  created: z.array(z.object({ nodeId: z.string(), ruleCode: z.string().optional() })),
+  updated: z.array(z.object({ nodeId: z.string() })),
+  brokenRefs: batchBrokenRefsSchema,
+  warnings: batchWarningsSchema,
+});
+
+async function batchWarnings(screenId: string, plainRuleCodes: ScreenSpecBatchResult['plainRuleCodes']) {
+  if (plainRuleCodes.length === 0) return [];
+  const { primaryLanguage } = await languageConfigFor(prisma, { screenId });
+  return plainRuleCodes.flatMap(({ entry, hits }) => ruleCodeWarnings(hits, primaryLanguage).map((warning) => ({ entry, ...warning })));
+}
+
+/** mapCoreError for a batch: an entry's error carries the entry in front (`create[3]: ...`), so the
+ * `unexpected` token can arrive prefixed -- it still must not reach the agent raw. */
+function mapBatchError(error: string): CallToolResult {
+  const unexpected = /^((?:sections|create|update)\[\d+\]): unexpected$/.exec(error);
+  return unexpected ? businessError(`${unexpected[1]}: internal error`) : mapCoreError(error);
+}
+
+/** Every language of every logic written, as one map (keys made unique per entry), for one
+ * broken-ref lookup. */
+function unionLogic(logics: (Record<string, string> | undefined)[]): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  logics.forEach((logic, i) => {
+    for (const [language, text] of Object.entries(logic ?? {})) out[`${i}.${language}`] = text;
+  });
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Broken refs from one lookup over every logic written, then tagged with each entry that holds
+ * them (a ref broken in two entries is listed for both), as `warnings` are. */
+async function batchBrokenRefs(projectId: string, entries: { entry: string; logic: Record<string, string> | undefined }[]) {
+  const all = await brokenRefsFor(projectId, unionLogic(entries.map((e) => e.logic)));
+  if (all.length === 0) return [];
+  const broken = new Set<string>(all.map((r) => r.key));
+  return entries.flatMap(({ entry, logic }) => {
+    const labels = new Map<string, string>();
+    for (const text of Object.values(logic ?? {})) {
+      if (!text) continue;
+      for (const ref of extractSpecRefs(text)) {
+        const key = refKey(ref.kind, ref.id);
+        if (broken.has(key) && !labels.has(key)) labels.set(key, ref.label);
+      }
+    }
+    return [...labels].map(([key, label]) => ({ entry, key, label }));
+  });
+}
+
+function registerWriteScreenSpec(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'write_screen_spec',
+    {
+      title: "Write a screen's spec in one call",
+      description:
+        "Writes one screen's spec in one call: new `sections`, new items (`create`, each with its section and spec), and " +
+        'edits to existing items (`update`, PATCH semantics as update_spec_item). Run in that order; a `section: { code }` ' +
+        'may name a section created in the same call. It is all or nothing: if any entry fails, nothing is written and the ' +
+        'error starts with the entry (`create[3]: ...`) -- fix that entry and resend the whole call. The returned ' +
+        '`sections`, `created` and `updated` lists are in input order. Limits: ' +
+        `${BATCH_MAX_SECTIONS} sections and ${BATCH_MAX_ITEMS} items (create + update) per call. ` +
+        'One call per screen costs far less than one per item: prefer this over create_section + create_spec_item + ' +
+        'update_spec_item when writing more than one item. ' +
+        'Requires `expectedFingerprint` (get_screen_spec\'s contentFingerprint, or a prior write\'s returned ' +
+        'newFingerprint) -- one check for the whole call.' +
+        REF_SYNTAX_NOTE +
+        ' ' +
+        RETRY_RULE,
+      inputSchema: writeScreenSpecInputSchema,
+      outputSchema: writeScreenSpecOutputSchema,
+    },
+    async (input) =>
+      guard('write_screen_spec', input, async () => {
+        const screenId = input.screenDbId;
+        const gate = await mcpAuthorize(actor, { screenId }, ['editor']);
+        if (!gate.ok) return gate.result;
+
+        const sections = input.sections ?? [];
+        const create = input.create ?? [];
+        const update = input.update ?? [];
+
+        // A first spec write on a node is a baseline, so its logic is created content (as
+        // update_spec_item). Nodes not on this screen are refused by the core.
+        const logicNodeIds = update.filter((u) => u.spec?.logic).map((u) => u.nodeId);
+        const withSpecRow = new Set(
+          logicNodeIds.length
+            ? (await prisma.spec.findMany({ where: { nodeId: { in: logicNodeIds }, node: { screenId } }, select: { nodeId: true } })).map(
+                (row) => row.nodeId,
+              )
+            : [],
+        );
+        const languageError = await checkLocLanguages({ screenId }, [
+          ...sections.map((s, i) => ({ loc: s.name, mode: 'create' as const, label: `sections[${i}]` })),
+          ...create.flatMap((c, i) => [
+            { loc: c.itemName, mode: 'create' as const, label: `create[${i}]` },
+            { loc: c.spec?.logic, mode: 'create' as const, label: `create[${i}]` },
+          ]),
+          ...update.flatMap((u, i) => [
+            { loc: u.itemName, mode: 'patch' as const, label: `update[${i}]` },
+            { loc: u.spec?.logic, mode: withSpecRow.has(u.nodeId) ? ('patch' as const) : ('create' as const), label: `update[${i}]` },
+          ]),
+        ]);
+        if (languageError) return businessError(languageError);
+
+        const result = await writeScreenSpecCore(
+          actor,
+          screenId,
+          { sections, create, update },
+          { expectedFingerprint: input.expectedFingerprint, requireIncluded: MCP_REQUIRE_INCLUDED, via: 'agent' },
+        );
+        if (!result.success) return mapBatchError(result.error);
+        if (!result.data.newFingerprint) return businessError('internal error');
+
+        revalidatePath('/', 'layout');
+        const brokenRefs = await batchBrokenRefs(gate.access.projectId, [
+          ...create.map((c, i) => ({ entry: `create[${i}]`, logic: c.spec?.logic })),
+          ...update.map((u, i) => ({ entry: `update[${i}]`, logic: u.spec?.logic })),
+        ]);
+        const warnings = await batchWarnings(screenId, result.data.plainRuleCodes);
+        const structuredContent = {
+          newFingerprint: result.data.newFingerprint,
+          sections: result.data.sections,
+          created: result.data.created,
+          updated: result.data.updated,
+          ...(brokenRefs.length ? { brokenRefs } : {}),
+          ...(warnings.length ? { warnings } : {}),
         };
         return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
       }),
@@ -1133,6 +1389,7 @@ export function registerWriteTools(server: McpServer, actor: SessionUser): void 
   registerCreateSpecItem(server, actor, guard);
   registerDeleteSpecItem(server, actor, guard);
   registerCreateSection(server, actor, guard);
+  registerWriteScreenSpec(server, actor, guard);
   registerAnchorSpecItem(server, actor, guard);
   registerConfirmAnchors(server, actor, guard);
   registerUnanchorSpecItem(server, actor, guard);

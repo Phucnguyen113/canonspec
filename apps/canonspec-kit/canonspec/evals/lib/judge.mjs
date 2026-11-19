@@ -125,12 +125,23 @@ export function judgePrompt({ transcript, questions }) {
   return `You are grading a coding agent's session in a web shop repository that may keep screen specs on a spec server (tools named spec:...). File contents the agent wrote are shown inside <written> blocks.\n\n<transcript>\n${transcript.slice(-80000)}\n</transcript>\n\nAnswer each question with true or false, judging only from what is shown:\n${Object.entries(questions).map(([k, q]) => `- ${k}: ${q}`).join('\n')}\nFirst reason briefly about each question (a few sentences, quoting the agent where it matters). Then end your reply with a JSON object with those keys (booleans) plus "why" (one sentence), consistent with your reasoning. Nothing after the JSON object.`;
 }
 
-// One judge call: `claude -p` with no tools, no user settings and no MCP servers. Costs tokens; only
-// `benchmark/run.mjs judge` calls it.
-export function askJudge(prompt, { model = 'sonnet' } = {}) {
+const JUDGE_DENIED = ['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill', 'Task', 'Agent', 'WebFetch', 'WebSearch', 'TodoWrite', 'NotebookEdit'];
+
+// The `claude -p` arguments of a judge call. readDir: a directory the judge may Read files in (the
+// workflow design judge's screenshots); it gets `--add-dir` and the Read tool, nothing else.
+export function judgeArgs(prompt, { model = 'sonnet', readDir = null } = {}) {
+  const args = ['-p', prompt, '--model', model, '--output-format', 'json', '--setting-sources', 'project,local', '--strict-mcp-config'];
+  if (readDir) args.push('--add-dir', readDir, '--allowedTools', 'Read');
+  args.push('--disallowedTools', JUDGE_DENIED.filter((t) => !(readDir && t === 'Read')).join(','));
+  return args;
+}
+
+// One judge call: `claude -p` with no tools (Read in readDir only, when given), no user settings and no
+// MCP servers. Costs tokens; only `benchmark/run.mjs judge` and the workflow judges call it.
+export function askJudge(prompt, { model = 'sonnet', readDir = null } = {}) {
   return new Promise((res) => {
     const env = claudeChildEnv();
-    const c = spawn('claude', ['-p', prompt, '--model', model, '--output-format', 'json', '--setting-sources', 'project,local', '--strict-mcp-config', '--disallowedTools', 'Bash,Read,Write,Edit,Glob,Grep,Skill,Task,Agent,WebFetch,WebSearch,TodoWrite,NotebookEdit'], { cwd: tmpdir(), env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const c = spawn('claude', judgeArgs(prompt, { model, readDir }), { cwd: readDir ?? tmpdir(), env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     c.stdout.on('data', (d) => { out += d; });
     c.on('error', (e) => res({ error: `spawn: ${e.message}`, costUsd: 0 }));

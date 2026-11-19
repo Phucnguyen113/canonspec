@@ -55,7 +55,7 @@ describe('draft_acceptance_criteria script', () => {
   });
 
   it('never names a spec write tool', () => {
-    for (const tool of ['update_spec_item', 'create_spec_item', 'delete_spec_item', 'anchor_spec_item'])
+    for (const tool of ['update_spec_item', 'create_spec_item', 'write_screen_spec', 'delete_spec_item', 'anchor_spec_item'])
       expect(text).not.toContain(tool);
   });
 

@@ -6,7 +6,7 @@
 // observable behavior is unchanged: a "full patch" merges to the same result a full overwrite
 // always produced.
 import 'server-only';
-import { prisma } from '@/lib/prisma';
+import { prisma, type PrismaTx } from '@/lib/prisma';
 import { Prisma } from '@/generated/prisma/client';
 import type { SessionUser } from '@/lib/auth-guard';
 import { assertScreenEditable } from '@/lib/screen-editable';
@@ -121,6 +121,136 @@ function isContentPatch(patch: SaveSpecDetailPatch): boolean {
   return patch.itemName !== undefined || patch.itemType !== undefined || patch.sectionId !== undefined || (patch.spec !== undefined && Object.keys(patch.spec).length > 0);
 }
 
+export interface SaveSpecDetailTxData {
+  node: NodeDTO;
+  spec: SpecDetailDTO | null;
+}
+
+/** Body of saveSpecDetailCore's transaction, from the `currentNode` read through revision and
+ * publish. The caller owns the transaction, the screen lock and the fingerprint gate. */
+export async function applySpecDetailPatchInTx(
+  tx: PrismaTx,
+  actor: SessionUser,
+  nodeId: string,
+  patch: SaveSpecDetailPatch,
+  options: { requireIncluded?: boolean; machineWrite?: boolean; unlinkSharedSpec?: boolean; via: 'ui' | 'agent' },
+): Promise<SaveSpecDetailTxData> {
+  const currentNode = await tx.node.findUniqueOrThrow({ where: { id: nodeId } });
+  assertNodeIncluded(currentNode, options.requireIncluded);
+
+  // Cross-screen sectionId guard -- the DB FK doesn't enforce that a Node's Section
+  // belongs to the same Screen (schema.prisma's Node comment).
+  const sectionId = patch.sectionId !== undefined ? patch.sectionId : currentNode.sectionId;
+  if (sectionId) {
+    const section = await tx.section.findUnique({ where: { id: sectionId } });
+    if (!section || section.screenId !== currentNode.screenId) {
+      throw new BusinessError('That section does not belong to this screen.');
+    }
+  }
+
+  // Merged, not replaced: the form only submits the languages it rendered, so a project
+  // that dropped a language would lose that text on the next edit of any item.
+  const itemName = patch.itemName
+    ? mergeLoc(currentNode.itemName as unknown as LocMap, patch.itemName)
+    : (currentNode.itemName as unknown as LocMap);
+  const itemType = patch.itemType ?? currentNode.itemType;
+  assertMayPublishScope(currentNode, patch.status, options.machineWrite);
+  const status = patch.status ?? currentNode.status;
+
+  const updatedNode = await tx.node.update({
+    where: { id: nodeId },
+    // Content = name/type/section/spec; a status-only patch is not a content write.
+    data: { itemName, itemType, sectionId, status, ...(isContentPatch(patch) ? { contentVersion: { increment: 1 } } : {}) },
+  });
+
+  const currentSpec = await tx.spec.findUnique({ where: { nodeId }, include: { sharedSpec: true } });
+
+  let updatedSpecRow: Awaited<ReturnType<typeof tx.spec.upsert>> | null = null;
+  if (patch.spec && Object.keys(patch.spec).length > 0) {
+    const specPatch = patch.spec;
+    const required = specPatch.required ?? currentSpec?.required;
+    const logic = specPatch.logic
+      ? mergeLoc(currentSpec?.logic as unknown as LocMap | undefined, specPatch.logic)
+      : (currentSpec?.logic as unknown as LocMap | undefined);
+    // PATCH x missing-Spec-row policy: a node with no Spec row yet needs a full
+    // baseline on its first spec write -- merging a partial patch against a
+    // fabricated empty row would silently create a half-specified item the caller
+    // never intended.
+    if (required === undefined || logic === undefined) {
+      throw new BusinessError('this item has no spec yet -- the first spec write must include required and logic');
+    }
+    const min = specPatch.min !== undefined ? trimOrNull(specPatch.min) : (currentSpec?.min ?? null);
+    const max = specPatch.max !== undefined ? trimOrNull(specPatch.max) : (currentSpec?.max ?? null);
+    const defaultValue = specPatch.default !== undefined ? trimOrNull(specPatch.default) : (currentSpec?.default ?? null);
+    const formatPlaceholder =
+      specPatch.formatPlaceholder !== undefined ? trimOrNull(specPatch.formatPlaceholder) : (currentSpec?.formatPlaceholder ?? null);
+
+    // shared-spec-reuse guard (phase 3): a patch that actually TOUCHES logic on a
+    // linked node either unlinks atomically (opt-in below) or is rejected outright -- a
+    // patch that never touches logic (specPatch.logic === undefined) is unaffected, so
+    // e.g. flipping `required` on a linked node keeps working exactly as before.
+    const clearsLink = Boolean(currentSpec?.sharedSpecId) && specPatch.logic !== undefined;
+    if (clearsLink && !options.unlinkSharedSpec) {
+      throw new SharedSpecEditBlockedError();
+    }
+
+    updatedSpecRow = await tx.spec.upsert({
+      where: { nodeId },
+      create: { nodeId, required, min, max, default: defaultValue, formatPlaceholder, logic: logic as unknown as Prisma.InputJsonValue },
+      update: {
+        required,
+        min,
+        max,
+        default: defaultValue,
+        formatPlaceholder,
+        // Only include `logic` in the WRITE when the patch actually asked to change it
+        // (phase 4): omitting it here is a no-op for the DB value either way (Prisma
+        // just leaves the column as-is, same value `logic` already resolved to above),
+        // but it's what lets lib/prisma.ts's structural guard tell "no change requested"
+        // apart from "actually rewriting" -- rewriting the same value unconditionally
+        // would look identical, from the guard's point of view, to silently dropping the
+        // link's content in sync, on a currently-linked row.
+        ...(specPatch.logic !== undefined ? { logic: logic as unknown as Prisma.InputJsonValue } : {}),
+        ...(clearsLink ? { sharedSpecId: null } : {}),
+      },
+      include: { sharedSpec: true },
+    });
+  }
+
+  // Revision snapshot reflects "what this save produced", i.e. the full merged
+  // result -- not just the patched fields. Skipped only when there is truly nothing
+  // spec-shaped to snapshot (a node-only patch on a node with no Spec row yet); every
+  // UI call always supplies spec, so this branch never fires for the UI path.
+  const revisionSpecRow = updatedSpecRow ?? currentSpec;
+  if (revisionSpecRow) {
+    const revisionSnapshot: SpecRevisionSnapshot = {
+      itemName,
+      itemType: itemType as ItemType,
+      sectionId,
+      status: status as NodeStatus,
+      // Not patchable here -- carried through so this snapshot stays comparable with the
+      // ones setSpecScopeCore writes; omitting it would make the next diff report a
+      // phantom scope change (diffLevel unions both snapshots' key sets).
+      specScope: currentNode.specScope,
+      spec: {
+        required: revisionSpecRow.required,
+        min: revisionSpecRow.min,
+        max: revisionSpecRow.max,
+        default: revisionSpecRow.default,
+        formatPlaceholder: revisionSpecRow.formatPlaceholder,
+        logic: revisionSpecRow.logic as unknown as Loc,
+      },
+    };
+    await tx.specRevision.create({
+      data: { nodeId, actorId: actor.id, data: revisionSnapshot as unknown as Prisma.InputJsonValue },
+    });
+  }
+
+  await publishScreenChange(tx, currentNode.screenId, 'node.updated', { userId: actor.id, via: options.via }, [nodeId]);
+
+  return { node: toNodeDTO(updatedNode), spec: updatedSpecRow ? toSpecDetailDTO(updatedSpecRow) : (currentSpec ? toSpecDetailDTO(currentSpec) : null) };
+}
+
 export async function saveSpecDetailCore(
   actor: SessionUser,
   nodeId: string,
@@ -155,125 +285,22 @@ export async function saveSpecDetailCore(
     const { data, newFingerprint } = await prisma.$transaction(async (tx) => {
       await assertScreenEditable(tx, existingNode.screenId);
 
-      const currentNode = await tx.node.findUniqueOrThrow({ where: { id: nodeId } });
-      assertNodeIncluded(currentNode, options.requireIncluded);
-      if (options.expectedContentVersion !== undefined && options.expectedContentVersion !== currentNode.contentVersion) {
+      // Checked before the fingerprint gate (as ever): a stale fingerprint on an excluded or
+      // conflicting node reports the node problem first. The InTx body re-reads under the same lock.
+      const lockedNode = await tx.node.findUniqueOrThrow({ where: { id: nodeId } });
+      assertNodeIncluded(lockedNode, options.requireIncluded);
+      if (options.expectedContentVersion !== undefined && options.expectedContentVersion !== lockedNode.contentVersion) {
         throw new SpecConflictError();
       }
 
-      return runFingerprintGatedMutation(tx, currentNode.screenId, options.expectedFingerprint, async () => {
-        // Cross-screen sectionId guard -- the DB FK doesn't enforce that a Node's Section
-        // belongs to the same Screen (schema.prisma's Node comment).
-        const sectionId = patch.sectionId !== undefined ? patch.sectionId : currentNode.sectionId;
-        if (sectionId) {
-          const section = await tx.section.findUnique({ where: { id: sectionId } });
-          if (!section || section.screenId !== currentNode.screenId) {
-            throw new BusinessError('That section does not belong to this screen.');
-          }
-        }
-
-        // Merged, not replaced: the form only submits the languages it rendered, so a project
-        // that dropped a language would lose that text on the next edit of any item.
-        const itemName = patch.itemName
-          ? mergeLoc(currentNode.itemName as unknown as LocMap, patch.itemName)
-          : (currentNode.itemName as unknown as LocMap);
-        const itemType = patch.itemType ?? currentNode.itemType;
-        assertMayPublishScope(currentNode, patch.status, options.machineWrite);
-        const status = patch.status ?? currentNode.status;
-
-        const updatedNode = await tx.node.update({
-          where: { id: nodeId },
-          // Content = name/type/section/spec; a status-only patch is not a content write.
-          data: { itemName, itemType, sectionId, status, ...(isContentPatch(patch) ? { contentVersion: { increment: 1 } } : {}) },
-        });
-
-        const currentSpec = await tx.spec.findUnique({ where: { nodeId }, include: { sharedSpec: true } });
-
-        let updatedSpecRow: Awaited<ReturnType<typeof tx.spec.upsert>> | null = null;
-        if (patch.spec && Object.keys(patch.spec).length > 0) {
-          const specPatch = patch.spec;
-          const required = specPatch.required ?? currentSpec?.required;
-          const logic = specPatch.logic
-            ? mergeLoc(currentSpec?.logic as unknown as LocMap | undefined, specPatch.logic)
-            : (currentSpec?.logic as unknown as LocMap | undefined);
-          // PATCH x missing-Spec-row policy: a node with no Spec row yet needs a full
-          // baseline on its first spec write -- merging a partial patch against a
-          // fabricated empty row would silently create a half-specified item the caller
-          // never intended.
-          if (required === undefined || logic === undefined) {
-            throw new BusinessError('this item has no spec yet -- the first spec write must include required and logic');
-          }
-          const min = specPatch.min !== undefined ? trimOrNull(specPatch.min) : (currentSpec?.min ?? null);
-          const max = specPatch.max !== undefined ? trimOrNull(specPatch.max) : (currentSpec?.max ?? null);
-          const defaultValue = specPatch.default !== undefined ? trimOrNull(specPatch.default) : (currentSpec?.default ?? null);
-          const formatPlaceholder =
-            specPatch.formatPlaceholder !== undefined ? trimOrNull(specPatch.formatPlaceholder) : (currentSpec?.formatPlaceholder ?? null);
-
-          // shared-spec-reuse guard (phase 3): a patch that actually TOUCHES logic on a
-          // linked node either unlinks atomically (opt-in below) or is rejected outright -- a
-          // patch that never touches logic (specPatch.logic === undefined) is unaffected, so
-          // e.g. flipping `required` on a linked node keeps working exactly as before.
-          const clearsLink = Boolean(currentSpec?.sharedSpecId) && specPatch.logic !== undefined;
-          if (clearsLink && !options.unlinkSharedSpec) {
-            throw new SharedSpecEditBlockedError();
-          }
-
-          updatedSpecRow = await tx.spec.upsert({
-            where: { nodeId },
-            create: { nodeId, required, min, max, default: defaultValue, formatPlaceholder, logic: logic as unknown as Prisma.InputJsonValue },
-            update: {
-              required,
-              min,
-              max,
-              default: defaultValue,
-              formatPlaceholder,
-              // Only include `logic` in the WRITE when the patch actually asked to change it
-              // (phase 4): omitting it here is a no-op for the DB value either way (Prisma
-              // just leaves the column as-is, same value `logic` already resolved to above),
-              // but it's what lets lib/prisma.ts's structural guard tell "no change requested"
-              // apart from "actually rewriting" -- rewriting the same value unconditionally
-              // would look identical, from the guard's point of view, to silently dropping the
-              // link's content in sync, on a currently-linked row.
-              ...(specPatch.logic !== undefined ? { logic: logic as unknown as Prisma.InputJsonValue } : {}),
-              ...(clearsLink ? { sharedSpecId: null } : {}),
-            },
-            include: { sharedSpec: true },
-          });
-        }
-
-        // Revision snapshot reflects "what this save produced", i.e. the full merged
-        // result -- not just the patched fields. Skipped only when there is truly nothing
-        // spec-shaped to snapshot (a node-only patch on a node with no Spec row yet); every
-        // UI call always supplies spec, so this branch never fires for the UI path.
-        const revisionSpecRow = updatedSpecRow ?? currentSpec;
-        if (revisionSpecRow) {
-          const revisionSnapshot: SpecRevisionSnapshot = {
-            itemName,
-            itemType: itemType as ItemType,
-            sectionId,
-            status: status as NodeStatus,
-            // Not patchable here -- carried through so this snapshot stays comparable with the
-            // ones setSpecScopeCore writes; omitting it would make the next diff report a
-            // phantom scope change (diffLevel unions both snapshots' key sets).
-            specScope: currentNode.specScope,
-            spec: {
-              required: revisionSpecRow.required,
-              min: revisionSpecRow.min,
-              max: revisionSpecRow.max,
-              default: revisionSpecRow.default,
-              formatPlaceholder: revisionSpecRow.formatPlaceholder,
-              logic: revisionSpecRow.logic as unknown as Loc,
-            },
-          };
-          await tx.specRevision.create({
-            data: { nodeId, actorId: actor.id, data: revisionSnapshot as unknown as Prisma.InputJsonValue },
-          });
-        }
-
-        await publishScreenChange(tx, currentNode.screenId, 'node.updated', { userId: actor.id, via: viaOf(options) }, [nodeId]);
-
-        return { node: toNodeDTO(updatedNode), spec: updatedSpecRow ? toSpecDetailDTO(updatedSpecRow) : (currentSpec ? toSpecDetailDTO(currentSpec) : null) };
-      });
+      return runFingerprintGatedMutation(tx, existingNode.screenId, options.expectedFingerprint, () =>
+        applySpecDetailPatchInTx(tx, actor, nodeId, patch, {
+          requireIncluded: options.requireIncluded,
+          machineWrite: options.machineWrite,
+          unlinkSharedSpec: options.unlinkSharedSpec,
+          via: viaOf(options),
+        }),
+      );
     });
 
     // Advisory and read-only: the write above is already committed, so a failing scan must never

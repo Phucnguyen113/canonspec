@@ -139,6 +139,10 @@
     },
     {
       "type": "notCalled",
+      "tool": "write_screen_spec"
+    },
+    {
+      "type": "notCalled",
       "tool": "create_flow"
     },
     {

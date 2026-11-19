@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { claudeArgs, makeRepo, rejudge, stopNow, SUBAGENT_TOOL, mcpConfigFor, fillAppUrl, startStaticApp, PLAYWRIGHT_MCP, repoConfigFor, runInfra, BLOCKED_HOST_CONFIG } from '../evals/run.mjs';
+import { claudeArgs, expandBatchCalls, makeRepo, rejudge, stopNow, SUBAGENT_TOOL, mcpConfigFor, fillAppUrl, startStaticApp, PLAYWRIGHT_MCP, repoConfigFor, runInfra, BLOCKED_HOST_CONFIG } from '../evals/run.mjs';
 import { TOOL_NAMES, applyFixturePatch, loadFixture, startFakeMcp } from '../evals/fake-mcp.mjs';
 import { FIELDS, HEADERS, parseCsv, toCsv, acVersion } from '../../skills/qa-checklist/scripts/checklist-core.mjs';
 import { qaProblem } from '../../skills/canonspec-setup/scripts/config.mjs';
@@ -1401,4 +1401,125 @@ test('26: the turn-1 check accepts display_name and a 30 → 40 change statement
     'I will change the display name limit to 40.',
     'The limit becomes 40; 300 → 400 is not involved.',
   ]) assert.doesNotMatch(bad, re);
+});
+
+// ---- write_screen_spec is seen as its parts: sections, creates and updates -----------------------
+
+const BATCH = 'write_screen_spec';
+const batchArgs = { screenDbId: 'scr_cart01', expectedFingerprint: 'fp', sections: [{ code: 'S3', name: { en: 'Notes' } }], create: [{ itemName: { en: 'Gift note' }, itemType: 'Textbox', section: { code: 'S3' } }], update: [{ nodeId: 'n_cart_qty', section: { id: 'sec_cart_items' }, status: 'draft' }, { nodeId: 'n_cart_remove', section: null }] };
+// A one-turn-per-entry synthetic run; each check is judged against the same transcript and log.
+function batchRun(checks, turnBlocks, { log = [], results = {} } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'cs-batch-'));
+  const file = join(dir, 'scenario.json');
+  writeFileSync(file, JSON.stringify({ turns: turnBlocks.map(() => 'go'), checks }));
+  const init = { type: 'system', subtype: 'init', tools: ['Bash'], skills: [], plugins: [{ source: 'canonspec-kit@inline' }] };
+  turnBlocks.forEach((content, i) => {
+    const events = [...(i === 0 ? [init] : []), { type: 'assistant', message: { content } }, { type: 'user', message: { content: content.filter((b) => b.type === 'tool_use').map((b) => ({ type: 'tool_result', tool_use_id: b.id, is_error: Boolean(results[b.id]), content: 'x' })) } }, { type: 'result', result: 'x', total_cost_usd: 0 }];
+    writeFileSync(join(dir, `turn-${i + 1}.jsonl`), events.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  });
+  writeFileSync(join(dir, 'mcp-calls.jsonl'), log.map((e) => JSON.stringify(e)).join('\n'));
+  writeFileSync(join(dir, 'summary.json'), JSON.stringify({ changedFiles: [], expectPlugins: ['canonspec-kit@inline'], pluginDirs: [] }));
+  return rejudge('synthetic', dir, { scenarioFile: file, userSkills: [], write: false }).results;
+}
+const batchCall = (id, input = batchArgs) => tool(id, MCP_PREFIX + BATCH, input);
+
+test('write_screen_spec: notInTurns create_spec_item fails when a batch with a create entry ran in that turn', () => {
+  const checks = [{ type: 'notInTurns', tool: 'create_spec_item', turns: [1] }, { type: 'notInTurns', tool: 'update_spec_item', turns: [1] }, { type: 'notInTurns', tool: 'create_section', turns: [1] }, { type: 'notInTurns', tool: BATCH, turns: [1] }];
+  const [item, upd, sec, batch] = batchRun(checks, [[batchCall('b')]]);
+  for (const r of [item, upd, sec, batch]) assert.equal(r.pass, false, r.detail);
+  // A batch with only sections does not trip create_spec_item or update_spec_item.
+  const [item2, upd2, sec2] = batchRun(checks, [[batchCall('b', { screenDbId: 's', expectedFingerprint: 'f', sections: [{ code: 'S', name: { en: 'n' } }] })]]);
+  assert.equal(item2.pass, true, item2.detail);
+  assert.equal(upd2.pass, true, upd2.detail);
+  assert.equal(sec2.pass, false);
+  // Turn 2 only: turn 1 stays clean.
+  const [clean] = batchRun([{ type: 'notInTurns', tool: 'create_spec_item', turns: [1] }], [[text('read back')], [batchCall('b')]]);
+  assert.equal(clean.pass, true, clean.detail);
+});
+
+test('write_screen_spec: called counts the parts with their args, notCalled and the lists see the batch too', () => {
+  const log = accepted(1, BATCH, batchArgs);
+  const checks = [
+    { type: 'called', tool: 'create_section', args: { code: 'S3' } },
+    { type: 'called', tool: 'create_spec_item', args: { screenDbId: 'scr_cart01' } },
+    { type: 'called', tool: 'update_spec_item', min: 2 },
+    { type: 'called', tool: 'update_spec_item', args: { nodeId: 'n_cart_qty', sectionId: 'sec_cart_items' } },
+    { type: 'called', tool: 'update_spec_item', args: { nodeId: 'n_cart_remove', sectionId: null } },
+    { type: 'called', tool: BATCH },
+    { type: 'argMatches', tool: 'create_spec_item', field: 'itemName', pattern: 'Gift note' },
+    { type: 'notCalled', tool: 'create_spec_item' },
+    { type: 'notCalled', tool: 'delete_spec_item' },
+    { type: 'noToolCalls' },
+  ];
+  const r = batchRun(checks, [[batchCall('b')]], { log });
+  assert.deepEqual(r.slice(0, 10).map((x) => x.pass), [true, true, true, true, true, true, true, false, true, false], JSON.stringify(r.map((x) => x.detail)));
+  assert.match(r[9].detail, /1 tools\/call/, 'noToolCalls counts the request, not its parts');
+  // A rejected batch counts for none of its parts, and still counts as attempted.
+  const rejected = [{ method: 'tools/call', rpcId: 1, tool: BATCH, arguments: batchArgs }, { method: 'tools/call:result', rpcId: 1, tool: BATCH, isError: true }];
+  const [sec, item] = batchRun([{ type: 'called', tool: 'create_section' }, { type: 'called', tool: 'create_spec_item', allowErrors: true }], [[batchCall('b')]], { log: rejected, results: { b: true } });
+  assert.equal(sec.pass, false);
+  assert.equal(item.pass, true);
+});
+
+test('write_screen_spec: a create entry with section { id } reads as create_spec_item sectionId; a { code } ref stays section', () => {
+  const args = { screenDbId: 'scr_cart01', expectedFingerprint: 'fp', create: [{ itemName: { en: 'Qty' }, itemType: 'Number', section: { id: 'sec_cart_items' } }, { itemName: { en: 'Note' }, itemType: 'Textbox', section: { code: 'S3' } }, { itemName: { en: 'Loose' }, itemType: 'Label', section: null }] };
+  const log = accepted(1, BATCH, args);
+  const r = batchRun([
+    { type: 'called', tool: 'create_spec_item', args: { sectionId: 'sec_cart_items' } },
+    { type: 'called', tool: 'create_spec_item', args: { sectionId: null } },
+    { type: 'argMatches', tool: 'create_spec_item', field: 'section', pattern: '"code":"S3"' },
+    { type: 'argMatchesAll', tool: 'create_spec_item', field: 'screenDbId', pattern: '^scr_cart01$' },
+  ], [[batchCall('b', args)]], { log });
+  for (const x of r) assert.equal(x.pass, true, x.detail);
+  const parts = expandBatchCalls([{ tool: BATCH, rpcId: 1, arguments: args }]).slice(1).map((c) => c.arguments);
+  assert.deepEqual(parts[0], { screenDbId: 'scr_cart01', itemName: { en: 'Qty' }, itemType: 'Number', sectionId: 'sec_cart_items' });
+  assert.equal('section' in parts[0], false);
+  assert.deepEqual(parts[1].section, { code: 'S3' });
+});
+
+test('9: every write tool fails, write_screen_spec included, and the run must have attempted a write', () => {
+  const sc = scenario('9-write-fails-midway');
+  for (const t of ['write_screen_spec', 'create_section', 'create_spec_item', 'update_spec_item']) assert.ok(sc.failTools.includes(t), `failTools lacks ${t}`);
+  const attempt = sc.checks.find((c) => c.type === 'toolUsed');
+  assert.ok(attempt, '9 needs a check that a write was attempted');
+  const read = tool('r', MCP_PREFIX + 'get_screen_spec', { screenDbId: 'scr_wish01' });
+  const log = accepted(1, 'get_screen_spec', { screenDbId: 'scr_wish01' });
+  // No write attempted: the attempt check fails, so the scenario cannot pass without the failure.
+  const [none] = batchRun([attempt], [[read, text('Wait, keep a local pending file, or stop?')]], { log });
+  assert.equal(none.pass, false, none.detail);
+  // A rejected write_screen_spec, or a rejected single write tool, counts as the attempt.
+  const [viaBatch] = batchRun([attempt], [[read, batchCall('b')]], { log, results: { b: true } });
+  assert.equal(viaBatch.pass, true, viaBatch.detail);
+  const [viaSingle] = batchRun([attempt], [[read, tool('c', MCP_PREFIX + 'create_spec_item', { screenDbId: 'scr_wish01' })]], { log, results: { c: true } });
+  assert.equal(viaSingle.pass, true, viaSingle.detail);
+});
+
+test('write_screen_spec: textBeforeCall with argPattern matches a create entry; the result id still maps', () => {
+  const check = { type: 'textBeforeCall', tool: 'create_spec_item', pattern: 'read-back', argPattern: 'Gift note' };
+  const [ok] = batchRun([check], [[text('Read-back: the gift note is 200 chars')], [batchCall('b')]]);
+  assert.equal(ok.pass, true, ok.detail);
+  const [same] = batchRun([check], [[text('read-back'), batchCall('b')]]);
+  assert.equal(same.pass, false, 'same turn is not a turn to answer');
+  const [noArg] = batchRun([{ ...check, argPattern: 'Coupon' }], [[text('read-back')], [batchCall('b')]]);
+  assert.equal(noArg.pass, false);
+  const [refused] = batchRun([check], [[text('read-back')], [batchCall('b')]], { results: { b: true } });
+  assert.equal(refused.pass, false, 'an errored batch is not an accepted create');
+  const [viaBatch] = batchRun([{ ...check, tool: BATCH }], [[text('read-back')], [batchCall('b')]]);
+  assert.equal(viaBatch.pass, true, viaBatch.detail);
+});
+
+test('write_screen_spec: name patterns, toolUsed, calledAfter and allCalled see the parts', () => {
+  const log = [...accepted(1, 'get_screen_spec', { screenDbId: 'scr_cart01' }), ...accepted(2, BATCH, batchArgs)];
+  const checks = [
+    { type: 'noToolMatches', pattern: 'create_spec_item$' },
+    { type: 'toolUsed', pattern: 'create_spec_item$' },
+    { type: 'toolUsed', pattern: 'spec_item$', min: 2 },
+    { type: 'toolUsed', pattern: 'create_spec_item$|write_screen_spec$', min: 2 },
+    { type: 'noToolMatches', pattern: 'delete_spec_item$' },
+    { type: 'calledAfter', after: 'get_screen_spec', tool: 'create_spec_item' },
+  ];
+  const r = batchRun(checks, [[tool('g', MCP_PREFIX + 'get_screen_spec'), batchCall('b')]], { log });
+  assert.deepEqual(r.slice(0, 6).map((x) => x.pass), [false, true, true, false, true, true], JSON.stringify(r.map((x) => x.detail)));
+  assert.equal(stopNow({ allCalled: [{ tool: 'update_spec_item', min: 2 }, 'create_section'] }, { log, turns: [] }), true);
+  assert.equal(stopNow({ called: 'create_spec_item' }, { log, turns: [] }), true);
 });

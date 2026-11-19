@@ -155,6 +155,12 @@ export function assertNodeAnchorable(node: { specScope: string }): void {
 
 const PRISMA_TX_TIMEOUT_CODE = 'P2028';
 
+/** Prisma's interactive-transaction timeout: a problem with the whole transaction, not with
+ * whatever statement happened to be running when it hit. */
+export function isTxTimeout(err: unknown): boolean {
+  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === PRISMA_TX_TIMEOUT_CODE;
+}
+
 // Prisma's "record required but not found" (findUniqueOrThrow / update / delete on a missing
 // row). Reported as a business error: an agent receiving 'internal error' for a stale id would
 // rationally retry -- exactly wrong for a delete.
@@ -179,7 +185,7 @@ export function classifySpecWriteError(err: unknown, logContext: string): string
   // Per-project access refusal thrown by `authorize` inside a try whose catch lands here (the
   // not-found refusal, ProjectNotFoundError, is a BusinessError and is already covered above).
   if (err instanceof ForbiddenError) return err.message;
-  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === PRISMA_TX_TIMEOUT_CODE) {
+  if (isTxTimeout(err)) {
     return 'write conflict -- retry';
   }
   if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === PRISMA_NOT_FOUND_CODE) {
