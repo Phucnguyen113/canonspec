@@ -90,7 +90,7 @@ test('capTranscript: keeps the start and the end with a marker', () => {
   assert.match(c, /\[… 122000 characters omitted …\]/);
 });
 
-function summaryRun(phases) {
+function summaryRun(phases, { snapshots = true } = {}) {
   const runDir = tmp('summary');
   const turns = [];
   const rows = [];
@@ -99,6 +99,12 @@ function summaryRun(phases) {
     rows.push({ phase: p, firstTurn: p, lastTurn: p });
     put(join(runDir, 'turns', `turn-${String(p).padStart(2, '0')}.jsonl`), JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: `agent says ${p}` }] } }) + '\n');
     mkdirSync(join(runDir, `phase-${p}`), { recursive: true });
+    if (snapshots) {
+      const stage = join(runDir, `stage-${p}`);
+      put(join(stage, '0', 'a.js'), `phase ${p}\n`);
+      execFileSync('tar', ['-czf', join(runDir, `phase-${p}`, 'code.tgz'), '-C', stage, '0']);
+      rmSync(stage, { recursive: true, force: true });
+    }
   }
   put(join(runDir, 'summary.json'), JSON.stringify({ phases: rows, turns, pluginDirs: [] }));
   return runDir;
@@ -139,4 +145,86 @@ test('check and score: a missing id or an unknown label is rejected; a good repl
   assert.match(s5.check({ ...ok, C3: { label: 'missed' } }), /evidence/);
   assert.match(s5.check(null), /object/);
   assert.deepEqual(s5.score(ok), { labels: { C2: 'raised_resolved', C3: 'missed' }, evidence: { C2: 'quote', C3: 'a.js:3' } });
+});
+
+// ---- worktree pairing, missing snapshots, .canonspec, partial cut ----------------------------------
+
+async function twoPhases(setup1, setup2) {
+  const root = tmp('pair');
+  const repo = join(root, 'repo');
+  const runDir = join(root, 'run');
+  mkdirSync(repo);
+  git(repo, 'init', '-b', 'main');
+  put(join(repo, 'a.js'), 'one\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-m', 'base');
+  const after = multiAfterPhase({ arm: 'bare', pinFile: join(root, 'pin'), env: { CLAUDE_CONFIG_DIR: join(root, 'cfg') } });
+  const phase = async (n) => { const pdir = join(runDir, `phase-${n}`); mkdirSync(pdir, { recursive: true }); await after({ pdir, repoDir: repo, phase: n, projectId: 'p', arm: 'bare' }); return pdir; };
+  await setup1({ root, repo });
+  await phase(1);
+  await setup2({ root, repo });
+  await phase(2);
+  return runDir;
+}
+
+test('sessionDiff: worktrees pair by branch; index 1 reused by another branch is diffed against worktree 0', async () => {
+  const runDir = await twoPhases(({ root, repo }) => {
+    git(repo, 'worktree', 'add', '-b', 'branch-a', join(root, 'wtA'));
+    put(join(root, 'wtA', 'x.js'), 'A-OLD-CONTENT\n');
+  }, ({ root, repo }) => {
+    git(repo, 'worktree', 'remove', '--force', join(root, 'wtA'));
+    git(repo, 'worktree', 'add', '-b', 'branch-b', join(root, 'wtB'));
+    put(join(root, 'wtB', 'x.js'), 'B-NEW-CONTENT\n');
+  });
+  const d = sessionDiff(runDir, 2);
+  assert.match(d.code, /\+B-NEW-CONTENT/);
+  assert.doesNotMatch(d.code, /A-OLD-CONTENT/, 'not compared with the old branch\'s tree');
+  assert.match(d.code, /wt1\/x\.js \(new file\)/);
+});
+
+test('sessionDiff: the same branch at a different index still pairs with itself', async () => {
+  const runDir = await twoPhases(({ root, repo }) => {
+    git(repo, 'worktree', 'add', '-b', 'first', join(root, 'w1'));
+    git(repo, 'worktree', 'add', '-b', 'second', join(root, 'w2'));
+    put(join(root, 'w2', 'y.js'), 'line1\n');
+  }, ({ root, repo }) => {
+    git(repo, 'worktree', 'remove', '--force', join(root, 'w1'));
+    put(join(root, 'w2', 'y.js'), 'line1\nLINE2\n');
+  });
+  const d = sessionDiff(runDir, 2);
+  assert.match(d.code, /\+LINE2/);
+  assert.doesNotMatch(d.code, /\+line1/);
+});
+
+test('prepareConflicts: a session whose code.tgz is missing is pending, not an all-deleted diff', async () => {
+  const runDir = summaryRun([1, 2, 3, 4, 5, 6], { snapshots: false });
+  const prep = prepareConflicts(runDir, M1);
+  assert.equal(prep[0].result.status, 'pending');
+  assert.match(prep[0].result.reason, /code\.tgz is missing/);
+  assert.throws(() => sessionDiff(runDir, 3), /code\.tgz is missing/);
+});
+
+test('sessionDiff: .canonspec paths are left out of the code and the document diffs', async () => {
+  const runDir = await twoPhases(() => {}, ({ repo }) => {
+    put(join(repo, '.canonspec/spec/trip.md'), 'KIT-ONLY-SPEC\n');
+    put(join(repo, '.canonspec.json'), '{"KIT-ONLY-CONFIG":1}\n');
+    put(join(repo, 'src.js'), 'VISIBLE\n');
+  });
+  put(join(runDir, 'phase-2', 'files', '0', '.canonspec/spec/trip.md'), 'KIT-ONLY-SPEC\n');
+  put(join(runDir, 'phase-2', 'files', '0', 'notes.md'), 'VISIBLE-DOC\n');
+  const d = sessionDiff(runDir, 2);
+  assert.match(d.code, /VISIBLE/);
+  assert.match(d.docs, /VISIBLE-DOC/);
+  assert.doesNotMatch(d.code + d.docs, /KIT-ONLY|\.canonspec/);
+});
+
+test('sessionDiff: a cap above the minimum cuts a larger file part-way, names it and marks the cut', async () => {
+  const big = Array.from({ length: 2000 }, (_, i) => `line number ${i}`).join('\n') + '\n';
+  const runDir = await twoPhases(() => {}, ({ repo }) => { put(join(repo, 'big.js'), big); });
+  const d = sessionDiff(runDir, 2, { cap: 5000 });
+  assert.ok(d.code.length < big.length / 2, 'shorter than the input');
+  assert.ok(d.code.length <= 5000 + 200);
+  assert.match(d.code, /chars omitted/);
+  assert.ok(d.code.includes('line number 1999'), 'the tail is kept');
+  assert.deepEqual(d.cut, ['big.js']);
 });

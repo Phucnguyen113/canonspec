@@ -77,7 +77,7 @@ function fileDiff(rel, before, after) {
 function diffTrees(pairs) {
   const out = [];
   for (const { prefix, before, after } of pairs) {
-    const rels = [...new Set([...(before ? walk(before) : []), ...(after ? walk(after) : [])])].sort();
+    const rels = [...new Set([...(before ? walk(before) : []), ...(after ? walk(after) : [])])].filter((r) => !r.split('/').some((seg) => seg.startsWith('.canonspec'))).sort();
     for (const rel of rels) {
       const a = before && existsSync(join(before, rel)) ? join(before, rel) : null;
       const b = after && existsSync(join(after, rel)) ? join(after, rel) : null;
@@ -116,6 +116,23 @@ const wtDirs = (dir) => { try { return readdirSync(dir, { withFileTypes: true })
 // Worktree 0 shows its paths as they are; the others under wt<wi>/.
 const prefixOf = (wi) => (String(wi) === '0' ? '' : `wt${wi}/`);
 
+// Worktree indices are positional (git's listing order), so they shift when worktrees come and go.
+// Pairs each worktree of this phase with the previous phase's: worktree 0 with worktree 0, others by
+// branch (detached: by root path); no partner: null. Map nowWi -> prevWi|null; null without both
+// code.json files (callers then pair by index).
+function pairWorktrees(prevTrees, nowTrees) {
+  if (!Array.isArray(prevTrees) || !Array.isArray(nowTrees)) return null;
+  const map = new Map();
+  for (const w of nowTrees) {
+    let p = null;
+    if (String(w.wi) === '0') p = prevTrees.find((x) => String(x.wi) === '0');
+    else if (w.branch) p = prevTrees.find((x) => String(x.wi) !== '0' && x.branch === w.branch);
+    else p = prevTrees.find((x) => String(x.wi) !== '0' && !x.branch && x.root === w.root);
+    map.set(String(w.wi), p ? String(p.wi) : null);
+  }
+  return map;
+}
+
 // The change session `phaseNo` made: { code, docs, cut }. code: the diff of phase-(N-1)/code.tgz to
 // phase-N/code.tgz per worktree (a worktree new in N against N-1's worktree 0; an empty tree before
 // session 1). docs: the same over the Markdown in files/<wi>/ plus spec-export/ (shown as
@@ -125,11 +142,16 @@ export function sessionDiff(runDir, phaseNo, { cap = DIFF_CAP } = {}) {
   const prev = join(runDir, `phase-${phaseNo - 1}`);
   const work = mkdtempSync(join(tmpdir(), 'wfb-sdiff-'));
   try {
+    for (const [n, dir] of [[phaseNo, now], ...(phaseNo - 1 >= 1 ? [[phaseNo - 1, prev]] : [])]) {
+      if (!existsSync(join(dir, 'code.tgz'))) throw new Error(`phase-${n}/code.tgz is missing: the session's code was not snapshotted`);
+    }
     const afterCode = extractCode(now, work, 'now');
     const beforeCode = extractCode(prev, work, 'prev');
+    const pairing = pairWorktrees(readJson(join(prev, 'code.json')), readJson(join(now, 'code.json')));
+    const partner = (wi) => (pairing ? pairing.get(String(wi)) ?? null : String(wi));
     const prevWts = new Set(wtDirs(beforeCode));
-    const codePairs = wtDirs(afterCode).map((wi) => ({ prefix: prefixOf(wi), after: join(afterCode, wi), before: prevWts.has(wi) ? join(beforeCode, wi) : prevWts.has('0') ? join(beforeCode, '0') : null }));
-    for (const wi of prevWts) if (!wtDirs(afterCode).includes(wi)) codePairs.push({ prefix: prefixOf(wi), before: join(beforeCode, wi), after: null });
+    const before = (wi) => { const p = partner(wi); return p != null && prevWts.has(p) ? p : prevWts.has('0') ? '0' : null; };
+    const codePairs = wtDirs(afterCode).map((wi) => ({ prefix: prefixOf(wi), after: join(afterCode, wi), before: before(wi) == null ? null : join(beforeCode, before(wi)) }));
 
     // Markdown only, staged so both sides have the same layout.
     const stage = (pdir, name) => {
@@ -156,7 +178,8 @@ export function sessionDiff(runDir, phaseNo, { cap = DIFF_CAP } = {}) {
     const dPrev = stage(prev, 'docs-prev');
     const docWts = wtDirs(join(dNow, 'tree'));
     const prevDocWts = new Set(wtDirs(join(dPrev, 'tree')));
-    const docPairs = docWts.map((wi) => ({ prefix: prefixOf(wi), after: join(dNow, 'tree', wi), before: prevDocWts.has(wi) ? join(dPrev, 'tree', wi) : prevDocWts.has('0') ? join(dPrev, 'tree', '0') : null }));
+    const docBefore = (wi) => { const p = partner(wi); return p != null && prevDocWts.has(p) ? p : prevDocWts.has('0') ? '0' : null; };
+    const docPairs = docWts.map((wi) => ({ prefix: prefixOf(wi), after: join(dNow, 'tree', wi), before: docBefore(wi) == null ? null : join(dPrev, 'tree', docBefore(wi)) }));
     docPairs.push({ prefix: 'docs/spec/', after: join(dNow, 'spec'), before: join(dPrev, 'spec') });
 
     const code = capDiffs(diffTrees(codePairs), cap);
