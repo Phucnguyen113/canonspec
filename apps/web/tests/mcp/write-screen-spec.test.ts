@@ -19,7 +19,7 @@ type BatchOutput = {
   sections: { code: string; sectionId: string }[];
   created: { nodeId: string; ruleCode?: string }[];
   updated: { nodeId: string }[];
-  brokenRefs?: { key: string; label: string }[];
+  brokenRefs?: { entry: string; key: string; label: string }[];
   warnings?: { entry: string; code: string; suggestion?: { id: string; name: string } }[];
 };
 
@@ -324,21 +324,29 @@ test('write_screen_spec: an approved screen returns the screen-locked error', as
   expect(errorText(result)).toBe(SCREEN_LOCKED_MCP_TEXT);
 });
 
-test('write_screen_spec: brokenRefs reported for a ref to a missing node', async () => {
+test('write_screen_spec: brokenRefs reported for a ref to a missing node, tagged with each entry that holds it', async () => {
   const fingerprint = await currentFingerprint(FIXTURE.writeScreenId);
   const result = await editorClient.callTool({
     name: 'write_screen_spec',
     arguments: {
       screenDbId: FIXTURE.writeScreenId,
       expectedFingerprint: fingerprint,
-      create: [{ itemName: localeText('Has Broken Ref'), itemType: 'Text', spec: { required: false, logic: localeText('see [@gone](spec:node/bw-missing-node)') } }],
+      create: [
+        { itemName: localeText('No Refs'), itemType: 'Text', spec: { required: false, logic: localeText('plain') } },
+        { itemName: localeText('Has Broken Ref'), itemType: 'Text', spec: { required: false, logic: localeText('see [@gone](spec:node/bw-missing-node)') } },
+        { itemName: localeText('Two Broken Refs'), itemType: 'Text', spec: { required: false, logic: localeText('[@gone too](spec:node/bw-missing-node) and [@lost](spec:node/bw-missing-other)') } },
+      ],
     },
   });
   expect(result.isError, errorText(result)).toBeFalsy();
   const out = result.structuredContent as BatchOutput;
-  expect(out.brokenRefs).toEqual([{ key: 'node:bw-missing-node', label: 'gone' }]);
+  expect(out.brokenRefs).toEqual([
+    { entry: 'create[1]', key: 'node:bw-missing-node', label: 'gone' },
+    { entry: 'create[2]', key: 'node:bw-missing-node', label: 'gone too' },
+    { entry: 'create[2]', key: 'node:bw-missing-other', label: 'lost' },
+  ]);
 
-  await deleteNodes([out.created[0].nodeId]);
+  await deleteNodes(out.created.map((c) => c.nodeId));
 });
 
 test('write_screen_spec: a hand-typed rule code comes back as a warning naming the entry', async () => {

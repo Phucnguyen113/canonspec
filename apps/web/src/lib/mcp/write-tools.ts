@@ -32,7 +32,7 @@ import { AGENT_REOPEN_REFUSED_MESSAGE, effectiveAllowAgentReopen } from '@/lib/a
 import { SCREEN_LOCKED_MCP_MESSAGE, SCREEN_LOCKED_MESSAGE } from '@/lib/screen-editable';
 import { NARRATIVE_LOCKED_MCP_MESSAGE, NARRATIVE_LOCKED_MESSAGE } from '@/lib/spec-write/narrative-lock';
 import { createSharedSpecCore, linkSpecToSharedCore, updateSharedSpecCore } from '@/lib/spec-write/shared-spec-core';
-import { itemCodeLabel, locTextOrAny, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, refKey, type PlainRuleCodeHit } from '@canonspec/shared';
+import { extractSpecRefs, itemCodeLabel, locTextOrAny, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, refKey, type PlainRuleCodeHit } from '@canonspec/shared';
 import { findBrokenRefs, loadIncomingRefs, projectIdForRefKey } from '@/lib/spec-graph/load-graph';
 import {
   bboxSchema,
@@ -424,12 +424,15 @@ const batchWarningsSchema = z
   .array(z.object({ entry: z.string(), code: z.string(), suggestion: z.object({ id: z.string(), name: z.string() }).optional() }))
   .optional();
 
+// As brokenRefsSchema, each tagged with the entry whose logic holds the ref (`create[2]`).
+const batchBrokenRefsSchema = z.array(z.object({ entry: z.string(), key: z.string(), label: z.string() })).optional();
+
 const writeScreenSpecOutputSchema = z.object({
   newFingerprint: z.string(),
   sections: z.array(z.object({ code: z.string(), sectionId: z.string() })),
   created: z.array(z.object({ nodeId: z.string(), ruleCode: z.string().optional() })),
   updated: z.array(z.object({ nodeId: z.string() })),
-  brokenRefs: brokenRefsSchema,
+  brokenRefs: batchBrokenRefsSchema,
   warnings: batchWarningsSchema,
 });
 
@@ -454,6 +457,25 @@ function unionLogic(logics: (Record<string, string> | undefined)[]): Record<stri
     for (const [language, text] of Object.entries(logic ?? {})) out[`${i}.${language}`] = text;
   });
   return Object.keys(out).length ? out : undefined;
+}
+
+/** Broken refs from one lookup over every logic written, then tagged with each entry that holds
+ * them (a ref broken in two entries is listed for both), as `warnings` are. */
+async function batchBrokenRefs(projectId: string, entries: { entry: string; logic: Record<string, string> | undefined }[]) {
+  const all = await brokenRefsFor(projectId, unionLogic(entries.map((e) => e.logic)));
+  if (all.length === 0) return [];
+  const broken = new Set<string>(all.map((r) => r.key));
+  return entries.flatMap(({ entry, logic }) => {
+    const labels = new Map<string, string>();
+    for (const text of Object.values(logic ?? {})) {
+      if (!text) continue;
+      for (const ref of extractSpecRefs(text)) {
+        const key = refKey(ref.kind, ref.id);
+        if (broken.has(key) && !labels.has(key)) labels.set(key, ref.label);
+      }
+    }
+    return [...labels].map(([key, label]) => ({ entry, key, label }));
+  });
 }
 
 function registerWriteScreenSpec(server: McpServer, actor: SessionUser, guard: ToolGuard) {
@@ -521,7 +543,10 @@ function registerWriteScreenSpec(server: McpServer, actor: SessionUser, guard: T
         if (!result.data.newFingerprint) return businessError('internal error');
 
         revalidatePath('/', 'layout');
-        const brokenRefs = await brokenRefsFor(gate.access.projectId, unionLogic([...create.map((c) => c.spec?.logic), ...update.map((u) => u.spec?.logic)]));
+        const brokenRefs = await batchBrokenRefs(gate.access.projectId, [
+          ...create.map((c, i) => ({ entry: `create[${i}]`, logic: c.spec?.logic })),
+          ...update.map((u, i) => ({ entry: `update[${i}]`, logic: u.spec?.logic })),
+        ]);
         const warnings = await batchWarnings(screenId, result.data.plainRuleCodes);
         const structuredContent = {
           newFingerprint: result.data.newFingerprint,

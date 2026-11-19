@@ -6,6 +6,7 @@ import { writeScreenSpecCore, type ScreenSpecBatch } from '@/lib/spec-write/scre
 import { linkSpecToSharedCore } from '@/lib/spec-write/shared-spec-core';
 import { screenFingerprint } from '@/lib/agent-spec/build-input';
 import { SCREEN_LOCKED_MESSAGE } from '@/lib/screen-editable';
+import { NOT_FOUND_ERROR } from '@/lib/spec-write/errors';
 import {
   actorFor,
   createTestNode,
@@ -175,10 +176,28 @@ describe('writeScreenSpecCore', () => {
     });
 
     expect(result.success).toBe(false);
-    if (!result.success) expect(result.error).toMatch(/^update\[0\]: /);
+    if (!result.success) expect(result.error).toMatch(/^update\[0\]: that item belongs to another screen/);
     expect((await prisma.node.findUniqueOrThrow({ where: { id: foreign.id } })).itemType).toBe('Text');
     expect(await prisma.node.count({ where: { screenId: screen.id } })).toBe(0);
     expect(await screenFingerprint(screen.id)).toBe(before);
+  });
+
+  it('update of a node in another project reads as not found, not as another screen', async () => {
+    const { screen, actor } = await setup();
+    const otherProject = await createTestProject();
+    const otherScreen = await createTestScreen(otherProject.id);
+    const foreign = await createTestNode(otherScreen.id, { badgeNumber: 1 });
+
+    const result = await write(actor, screen.id, { update: [{ nodeId: foreign.id, itemType: 'Button' }] });
+
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error).toBe(`update[0]: ${NOT_FOUND_ERROR}`);
+    expect((await prisma.node.findUniqueOrThrow({ where: { id: foreign.id } })).itemType).toBe('Text');
+
+    // An id that exists nowhere gives the same text.
+    const unknown = await write(actor, screen.id, { update: [{ nodeId: 'no-such-node', itemType: 'Button' }] });
+    expect(unknown.success).toBe(false);
+    if (!unknown.success) expect(unknown.error).toBe(`update[0]: ${NOT_FOUND_ERROR}`);
   });
 
   it('same node twice in update is refused', async () => {

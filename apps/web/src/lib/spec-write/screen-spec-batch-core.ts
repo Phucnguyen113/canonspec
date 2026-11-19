@@ -36,6 +36,7 @@ export const BATCH_MAX_SECTIONS = 20;
 export const BATCH_MAX_ITEMS = 100;
 
 // A full batch is a few thousand small queries; Prisma's 5 s default is sized for one item.
+// A large batch holds the screen lock for seconds, so a concurrent UI save on that screen may get "write conflict -- retry".
 const BATCH_TX_TIMEOUT_MS = 20_000;
 
 /** A section of this screen, by id, or by code -- a code in this call's `sections` first, then
@@ -171,7 +172,7 @@ export async function writeScreenSpecCore(
   options: { expectedFingerprint?: string; requireIncluded?: boolean; via: 'ui' | 'agent' },
 ): Promise<ActionResult<ScreenSpecBatchResult>> {
   try {
-    await prisma.screen.findUniqueOrThrow({ where: { id: screenId } });
+    const { projectId } = await prisma.screen.findUniqueOrThrow({ where: { id: screenId }, select: { projectId: true } });
     const batch = { sections: input.sections ?? [], create: input.create ?? [], update: input.update ?? [] };
     const checked = await validateBatch(screenId, batch);
     if ('error' in checked) return { success: false, error: checked.error };
@@ -236,9 +237,11 @@ export async function writeScreenSpecCore(
             updated.push(
               await entry(`update[${i}]`, async () => {
                 // applySpecDetailPatchInTx takes any node; the lock and fingerprint held here are
-                // this screen's, so a node of another screen must not get through.
-                const node = await tx.node.findUnique({ where: { id: u.nodeId }, select: { screenId: true } });
-                if (!node) throw new BusinessError(NOT_FOUND_ERROR);
+                // this screen's, so a node of another screen must not get through. A node of another
+                // project reads as unknown: the caller was authorized for this project only, so
+                // naming it "another screen" would confirm the id exists.
+                const node = await tx.node.findUnique({ where: { id: u.nodeId }, select: { screenId: true, screen: { select: { projectId: true } } } });
+                if (!node || node.screen.projectId !== projectId) throw new BusinessError(NOT_FOUND_ERROR);
                 if (node.screenId !== screenId) {
                   throw new BusinessError('that item belongs to another screen -- one call writes one screen');
                 }
