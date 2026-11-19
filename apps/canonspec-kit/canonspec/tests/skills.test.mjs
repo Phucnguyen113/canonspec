@@ -1299,6 +1299,22 @@ test('spec-design drafts the remaining screens in subagents and asks once', () =
   assert.match(several, /§7 is yours: you dispatch the reviewer/);
   assert.ok(!design.includes('The developer may approve them one by one or together; push each only after its own yes'), 'the old per-screen approval line is gone');
   assert.ok(!design.includes("(a plan's design task)"), 'a plan task covers one screen');
+  // Fix round 1: a brief that forbids asking still has a way out where spec-design asks or tells the developer.
+  const askOut = 'Wherever spec-design says to ask or tell the developer → stop and return `blocked` with the question';
+  assert.equal(several.split(askOut).length - 1, 2, 'both briefs (drafting and push) return a question as `blocked`');
+  assert.equal(several.split('do not write spec items').length - 1, 2, 'both briefs forbid writing spec items');
+  assert.match(several, /with the developer's answer/);
+  // The push result holds what §7's scope and §8's hand-off use.
+  for (const phrase of ['`action`', 'kept', 'rematched', 'demoted', 'upgraded', 'stale']) {
+    assert.ok(several.includes(phrase), `push return format is missing "${phrase}"`);
+  }
+  assert.match(several, /one-line change note/);
+  assert.match(several, /count toward §5's two retries/);
+  assert.match(several, /budget used up with render errors left → return `blocked`/);
+  assert.match(several, /cannot reach the Canonspec tools → treat it as no subagent \(item 5\)/);
+  assert.match(several, /the visual companion serves only the newest file/);
+  assert.match(several, /No subagent available → [^\n]*the first screen's/);
+  assert.ok(design.includes('tell the developer and stop (a push subagent: per its brief)'), '§5 rate-limited rule defers to the push brief');
 
   // §4 keeps maxImages: 0 and points at spec-driver for the image look instead of restating the rule.
   const preview = design.slice(design.indexOf('## 4. Preview'), design.indexOf('## 5. Push'));
