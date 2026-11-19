@@ -94,8 +94,8 @@ test('normalizeForkBlock applies the allowed edits', () => {
     '- run canonspec-kit:spec-audit and canonspec-kit:canonspec-setup.',
   );
   assert.equal(
-    normalizeForkBlock("- it is a stop besides the four above.\n- Design tasks run in the main session with superpowers:spec-design, never in a subagent: they need your human partner's approval.", 'subagent-driven-development'),
-    "- it is a stop besides the four stops subagent-driven-development lists.\n- Design tasks run in the main session with canonspec-kit:spec-design: they need your human partner's approval. canonspec-kit:spec-design may hand drafting and pushing a screen to subagents of its own; the approval and the anchor review stay in the main session.",
+    normalizeForkBlock("- it is a stop besides the four above.\n- Design tasks run in the main session with superpowers:spec-design, never in a subagent: they need your human partner's approval.\n- A task that codes a screen's UI: add to its dispatch the screen code, \"read the design with `readScreenSpec` before writing UI; match layout, fields, labels, order and states; a difference you cannot avoid is a drift\".", 'subagent-driven-development'),
+    "- it is a stop besides the four stops subagent-driven-development lists.\n- Design tasks run in the main session with canonspec-kit:spec-design: they need your human partner's approval. canonspec-kit:spec-design may hand drafting and pushing a screen to subagents of its own; the approval and the anchor review stay in the main session.\n- A task that codes a screen's UI: add to its dispatch the screen code, \"build from the approved HTML file (`design/screens/<screen code>.html` or `designDir`); read the design image (`readScreenSpec`) only when the design has no HTML; match layout, fields, labels, order and states; a difference you cannot avoid is a drift\".",
   );
 });
 

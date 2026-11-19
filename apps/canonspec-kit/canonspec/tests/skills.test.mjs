@@ -339,7 +339,7 @@ test('design is a step: UI decision asked, design before UI code, built to and a
   const sdd = read('addendum/subagent-driven-development.md');
   assert.match(sdd, /Design tasks run in the main session/);
   assert.match(sdd, /may hand drafting and pushing a screen to subagents of its own/);
-  assert.match(sdd, /read the design with `readScreenSpec` before writing UI/);
+  assert.match(sdd, /build from the approved HTML file \(`design\/screens\/<screen code>\.html` or `designDir`\); read the design image \(`readScreenSpec`\) only when the design has no HTML/);
 
   const grounding = read('skills/spec-grounding/SKILL.md');
   assert.match(grounding, /including screens you create with `create_screen` during the session/);
