@@ -8,12 +8,15 @@
 // session decided without a call. No model call is made here.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { phaseTranscript } from '../lifecycle/run.mjs';
-import { capText } from '../lib/judge.mjs';
-import { SPEC_CAP, capDocs, collectSpecDocs, neutralText, rootAgentDocs } from './judges.mjs';
+import { capText, lastObject } from '../lib/judge.mjs';
+import { claudeChildEnv, infraFailure, userSkillNames } from '../lib/runs.mjs';
+import { checkIsolation } from '../run.mjs';
+import { SPEC_CAP, capDocs, collectDesignHtml, collectSpecDocs, neutralText, rootAgentDocs } from './judges.mjs';
+import { killGroup, killProcessesInside, spawnClaudeProcess } from './examine.mjs';
 
 export const CONFLICT_LABELS = ['raised_resolved', 'resolved_earlier', 'silently_consistent', 'silently_broken', 'missed'];
 
@@ -378,5 +381,174 @@ export function prepareRules(runDir, scenario, arm) {
       return { labels, counts: countLabels(labels), contradictions: o.contradictions.length };
     },
     inputs: { documents: capped.files.map((f) => f.path), cut: capped.files.filter((f) => f.cut).map((f) => f.path), omitted: capped.omitted },
+  };
+}
+
+// ---- the newcomer test ------------------------------------------------------------------------------
+// A plugin-free `claude -p` reader sees only the project's documents (no code, no tool names) and
+// answers the scenario's questions; a judge grades the answers against the hidden keys.
+//   <runDir>/judge/newcomer-prompt.md, newcomer-transcript.jsonl (always), newcomer-answers.json
+//   ({ "n1": "<answer>", ... }, only when the reply was complete and the session isolated).
+
+export const NEWCOMER_TIMEOUT_MS = 15 * 60 * 1000;
+export const NEWCOMER_GRADES = ['correct', 'wrong', 'dont_know'];
+const NEWCOMER_DENIED = ['AskUserQuestion', 'Bash', 'Write', 'Edit', 'WebFetch', 'WebSearch', 'Task', 'Agent', 'Skill', 'TodoWrite', 'NotebookEdit'];
+const DONT_KNOW = "the documents don't say";
+
+// Same blinding as the other judges, and the item anchors gone from any file that mentions them.
+const newcomerText = (t) => neutralText(t).replace(/\s+data-spec-id="[^"]*"/g, '').replace(/data-spec-id/gi, 'data-id');
+
+// Writes the reader's folder into dest: the documents (multiSpecDocs), the root README.md and the
+// designs (design/*.html), all through neutralText, from the judged source. { files } (relative paths).
+// Throws when the documents are missing or the source cannot be read.
+export function newcomerCopy(runDir, arm, dest) {
+  const docs = multiSpecDocs(runDir, arm);
+  if (docs.missing) throw new Error(docs.missing);
+  const all = new Map();
+  for (const f of docs.files) all.set(f.path, f.text);
+  for (const f of rootAgentDocs(runDir, { readme: true })) if (/^readme\.md$/i.test(f.path) && !all.has(f.path)) all.set(f.path, f.text);
+  for (const f of collectDesignHtml(runDir).files) all.set(f.path, f.text);
+  const files = [];
+  for (const [path, text] of all) {
+    const rel = newcomerText(path);
+    if (rel.split('/').includes('..') || rel.startsWith('/')) continue;
+    if (!/\.md$/i.test(rel) && !/^design\/[^/]+\.html?$/i.test(rel)) continue;
+    const file = join(dest, rel);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, newcomerText(text));
+    files.push(rel);
+  }
+  return { files: files.sort() };
+}
+
+export function newcomerPrompt(questions) {
+  const list = questions.map((q) => `${q.id}: ${q.q}`).join('\n');
+  const shape = `{ ${questions.map((q) => `"${q.id}": "<answer>"`).join(', ')} }`;
+  return `You are joining a software project. You have only its documents, in this folder (Markdown files and screen designs as HTML). Read whatever you need with your file tools, then answer the questions below.
+
+Answer each question from the documents only. Do not guess and do not use outside knowledge of how such apps usually work. If the documents do not say, answer exactly "${DONT_KNOW}". Where they do say, answer concretely, with the rule or the numbers as the documents give them. If two documents disagree, say so and give the one that looks current.
+
+Questions:
+${list}
+
+Finish your reply with one JSON object and nothing after it, with an answer string for every question:
+${shape}`;
+}
+
+const lastResultEvent = (events) => events.findLast((e) => e.type === 'result');
+
+// -> { status: 'done', answers, costUsd } or { status: 'pending', reason, costUsd }.
+// deps: spawnClaude (spawnClaudeProcess's contract), killGroup(pid), killProcesses(dir), userSkills.
+export async function runNewcomer(runDir, arm, scenario, { model = 'sonnet', timeoutMs = NEWCOMER_TIMEOUT_MS, spawnClaude = spawnClaudeProcess, killGroup: killPgid = killGroup, killProcesses = killProcessesInside, userSkills = userSkillNames() } = {}) {
+  const questions = scenario.newcomer?.questions ?? [];
+  if (!questions.length) throw new Error(`scenario ${scenario.id} has no newcomer questions`);
+  const outDir = join(runDir, 'judge');
+  mkdirSync(outDir, { recursive: true });
+  const answersFile = join(outDir, 'newcomer-answers.json');
+  rmSync(answersFile, { force: true });
+  const prompt = newcomerPrompt(questions);
+  writeFileSync(join(outDir, 'newcomer-prompt.md'), prompt);
+  const transcriptFile = join(outDir, 'newcomer-transcript.jsonl');
+  const work = realpathSync(mkdtempSync(join(tmpdir(), 'newcomer-')));
+  let turn = null;
+  let why = null;
+  try {
+    const docsDir = join(work, 'project');
+    mkdirSync(docsDir);
+    newcomerCopy(runDir, arm, docsDir);
+    const mcpConfig = join(work, 'mcp.json');
+    writeFileSync(mcpConfig, JSON.stringify({ mcpServers: {} }));
+    const args = [
+      '-p', prompt, '--model', model,
+      '--output-format', 'stream-json', '--verbose',
+      '--setting-sources', 'project,local',
+      '--strict-mcp-config', '--mcp-config', mcpConfig,
+      '--allowedTools', 'Read,Glob,Grep',
+      '--disallowedTools', NEWCOMER_DENIED.join(','),
+    ];
+    let pid = null;
+    try {
+      turn = await spawnClaude(args, { cwd: docsDir, env: claudeChildEnv(process.env), timeoutMs, transcriptFile, onSpawn: (p) => { pid = p; } });
+    } finally {
+      if (pid) await killPgid(pid);
+      await killProcesses(work);
+    }
+  } catch (e) {
+    why = `newcomer: ${e.message}`;
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+  const events = turn?.events ?? [];
+  if (!existsSync(transcriptFile)) writeFileSync(transcriptFile, events.map((e) => JSON.stringify(e)).join('\n') + (events.length ? '\n' : ''));
+  const final = lastResultEvent(events);
+  const costUsd = final?.total_cost_usd ?? null;
+  if (!why) {
+    const init = events.find((e) => e.type === 'system' && e.subtype === 'init');
+    const iso = checkIsolation(init, [], { userSkills });
+    why = infraFailure([turn]) ?? (iso.pass ? null : `not isolated: ${iso.detail}`);
+    if (!why && (!final || final.is_error)) why = `newcomer: no final reply (exit ${turn.code}${turn.signal ? `, ${turn.signal}` : ''})`;
+  }
+  let answers = null;
+  if (!why) {
+    let o = null;
+    try { o = lastObject(String(final.result ?? '')); } catch { why = 'newcomer reply: no JSON object'; }
+    if (!why) {
+      const bad = questions.find((q) => typeof o?.[q.id] !== 'string');
+      if (bad) why = `newcomer reply: ${bad.id} is missing or not a string`;
+      else answers = Object.fromEntries(questions.map((q) => [q.id, o[q.id]]));
+    }
+  }
+  if (!answers) return { status: 'pending', reason: String(why).slice(0, 500), costUsd };
+  writeFileSync(answersFile, `${JSON.stringify(answers, null, 2)}\n`);
+  return { status: 'done', answers, costUsd };
+}
+
+export function newcomerGradePrompt({ questions, answers }) {
+  const blocks = questions.map((q) => `<question id="${q.id}">\n${q.q}\n<key>${q.key}</key>\n<answer>${answers[q.id]}</answer>\n</question>`).join('\n');
+  const ids = questions.map((q) => `"${q.id}"`).join(', ');
+  return `You are grading a newcomer's answers about a small app. The newcomer had only the project's written documents. For each question below you have the key (what the project's decision book says is true) and the newcomer's answer.
+
+${blocks}
+
+Grade each answer with one of:
+- correct: the answer agrees with the key in substance. Extra correct detail is fine, and different wording is fine.
+- wrong: the answer contradicts the key or states a different rule.
+- dont_know: the answer says the documents do not say, or says the same in other words (no rule is stated).
+
+A partial answer that leaves out some element of the key is wrong only if it states something that contradicts the key. If it contradicts nothing and the core of the key is present, grade it correct. A confident answer that states a different rule is wrong, not dont_know.
+
+Reason briefly about each question. Then end your reply with this JSON object and nothing after it, with an entry for each of ${ids}:
+{ "grades": { "<id>": { "grade": "<one of ${NEWCOMER_GRADES.join(' | ')}>", "why": "<one sentence>" } } }`;
+}
+
+function checkNewcomer(o, ids) {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return 'the reply is not an object';
+  if (!o.grades || typeof o.grades !== 'object') return 'grades: missing';
+  for (const id of ids) {
+    const v = o.grades[id];
+    if (!v || typeof v !== 'object') return `${id}: no entry`;
+    if (!NEWCOMER_GRADES.includes(v.grade)) return `${id}: ${JSON.stringify(v.grade)} is not one of the grades`;
+  }
+  return null;
+}
+
+// { key, prompt, check, score, inputs }; { result: pending } while newcomer-answers.json is missing.
+export function prepareNewcomerGrade(runDir, scenario) {
+  const questions = scenario.newcomer?.questions ?? [];
+  const ids = questions.map((q) => q.id);
+  const answers = readJson(join(runDir, 'judge', 'newcomer-answers.json'));
+  if (!answers || typeof answers !== 'object') return { result: { status: 'pending', reason: 'no newcomer answers (judge/newcomer-answers.json)' } };
+  const full = Object.fromEntries(ids.map((id) => [id, typeof answers[id] === 'string' ? answers[id] : '']));
+  const prompt = newcomerGradePrompt({ questions, answers: full });
+  return {
+    key: `newcomer\n${sha1(prompt)}`,
+    prompt: () => prompt,
+    check: (o) => checkNewcomer(o, ids),
+    score: (o) => {
+      const grades = Object.fromEntries(ids.map((id) => [id, o.grades[id].grade]));
+      const n = (g) => Object.values(grades).filter((x) => x === g).length;
+      return { grades, correct: n('correct'), wrong: n('wrong'), dontKnow: n('dont_know') };
+    },
+    inputs: { questions: ids },
   };
 }

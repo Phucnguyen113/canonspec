@@ -114,8 +114,9 @@ function sourceFiles(runDir, keep) {
 
 // The root CLAUDE.md and AGENTS.md of the judged source (collectSpecDocs leaves them out): the same
 // source, read the same way. [{ path, text }] with neutralText applied; [] when neither exists.
-export function rootAgentDocs(runDir) {
-  const files = sourceFiles(runDir, (rel) => /^(?:claude|agents)\.md$/i.test(rel));
+// readme: the root README.md as well.
+export function rootAgentDocs(runDir, { readme = false } = {}) {
+  const files = sourceFiles(runDir, (rel) => (readme ? /^(?:claude|agents|readme)\.md$/i : /^(?:claude|agents)\.md$/i).test(rel));
   return [...files].map(([rel, buf]) => ({ path: neutralText(rel), text: neutralText(buf.toString('utf8')), changed: true }));
 }
 
