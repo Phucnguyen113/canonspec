@@ -375,8 +375,8 @@ function registerCreateSpecItem(server: McpServer, actor: SessionUser, guard: To
 // ---- write_screen_spec -----------------------------------------------------------------------
 
 const sectionRefSchema = z
-  .union([z.object({ id: idSchema }), z.object({ code: shortFieldSchema })])
-  .describe("A section by `id` (get_screen_spec's sections[].id) or by `code` -- a code in this call's `sections`, or an existing section's.");
+  .union([z.object({ id: idSchema }).strict(), z.object({ code: shortFieldSchema }).strict()])
+  .describe("A section by `id` (get_screen_spec's sections[].id) or by `code` -- a code in this call's `sections`, or an existing section's. One of the two, not both.");
 
 const writeScreenSpecInputSchema = z.object({
   screenDbId: idSchema.describe('A screen id from list_screens[].id.'),
@@ -439,6 +439,13 @@ async function batchWarnings(screenId: string, plainRuleCodes: ScreenSpecBatchRe
   return plainRuleCodes.flatMap(({ entry, hits }) => ruleCodeWarnings(hits, primaryLanguage).map((warning) => ({ entry, ...warning })));
 }
 
+/** mapCoreError for a batch: an entry's error carries the entry in front (`create[3]: ...`), so the
+ * `unexpected` token can arrive prefixed -- it still must not reach the agent raw. */
+function mapBatchError(error: string): CallToolResult {
+  const unexpected = /^((?:sections|create|update)\[\d+\]): unexpected$/.exec(error);
+  return unexpected ? businessError(`${unexpected[1]}: internal error`) : mapCoreError(error);
+}
+
 /** Every language of every logic written, as one map (keys made unique per entry), for one
  * broken-ref lookup. */
 function unionLogic(logics: (Record<string, string> | undefined)[]): Record<string, string> | undefined {
@@ -486,7 +493,9 @@ function registerWriteScreenSpec(server: McpServer, actor: SessionUser, guard: T
         const logicNodeIds = update.filter((u) => u.spec?.logic).map((u) => u.nodeId);
         const withSpecRow = new Set(
           logicNodeIds.length
-            ? (await prisma.spec.findMany({ where: { nodeId: { in: logicNodeIds } }, select: { nodeId: true } })).map((row) => row.nodeId)
+            ? (await prisma.spec.findMany({ where: { nodeId: { in: logicNodeIds }, node: { screenId } }, select: { nodeId: true } })).map(
+                (row) => row.nodeId,
+              )
             : [],
         );
         const languageError = await checkLocLanguages({ screenId }, [
@@ -508,7 +517,7 @@ function registerWriteScreenSpec(server: McpServer, actor: SessionUser, guard: T
           { sections, create, update },
           { expectedFingerprint: input.expectedFingerprint, requireIncluded: MCP_REQUIRE_INCLUDED, via: 'agent' },
         );
-        if (!result.success) return mapCoreError(result.error);
+        if (!result.success) return mapBatchError(result.error);
         if (!result.data.newFingerprint) return businessError('internal error');
 
         revalidatePath('/', 'layout');

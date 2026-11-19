@@ -167,7 +167,7 @@ test('write_screen_spec: happy path -- section by code + 2 items with spec + 1 u
 
     // Each created item: its baseline revision plus the one its spec write produced.
     const revisions = await db.query(`SELECT "actorId" FROM "SpecRevision" WHERE "nodeId" = $1`, [out.created[0].nodeId]);
-    expect(revisions.rows.length).toBeGreaterThanOrEqual(1);
+    expect(revisions.rows).toHaveLength(2);
     expect(revisions.rows.every((r) => r.actorId === FIXTURE.editorUserId)).toBe(true);
   } finally {
     await db.end();
@@ -291,6 +291,20 @@ test('write_screen_spec: a first spec write through update on an item with no Sp
   await deleteNodes([nodeId]);
 });
 
+test('write_screen_spec: a section ref naming both id and code is refused', async () => {
+  const fingerprint = await currentFingerprint(FIXTURE.writeScreenId);
+  const result = await editorClient.callTool({
+    name: 'write_screen_spec',
+    arguments: {
+      screenDbId: FIXTURE.writeScreenId,
+      expectedFingerprint: fingerprint,
+      create: [{ itemName: localeText('Both Refs'), itemType: 'Text', section: { id: FIXTURE.writeSectionId, code: 'WS1' } }],
+    },
+  });
+  expect(result.isError).toBe(true);
+  expect(await currentFingerprint(FIXTURE.writeScreenId)).toBe(fingerprint);
+});
+
 test('write_screen_spec: a stale fingerprint refuses the whole call', async () => {
   const result = await editorClient.callTool({
     name: 'write_screen_spec',
@@ -398,8 +412,7 @@ test('create_spec_item: an error through the one-call path reads as the single t
     arguments: { screenDbId: FIXTURE.writeScreenId, expectedFingerprint: fingerprint, itemName: localeText('Bad Section'), itemType: 'Text', sectionId: 'bw-no-such-section' },
   });
   expect(result.isError).toBe(true);
-  expect(errorText(result)).not.toMatch(/^create\[0\]/);
-  expect(errorText(result).length).toBeGreaterThan(0);
+  expect(errorText(result)).toBe('That section does not belong to this screen.');
   expect(await currentFingerprint(FIXTURE.writeScreenId)).toBe(fingerprint);
 });
 
