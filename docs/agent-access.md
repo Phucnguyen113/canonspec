@@ -510,9 +510,11 @@ Replaces existing HTML designs with a new version of their file, in place: same 
 
 If nothing matches, the error lists the screen's HTML designs and suggests `map` or `create_design_from_html`. After a transport failure, read the screen again (`get_screen_spec`, `get_design_html`) before calling again.
 
-### `preview_design_html(screenId, html, width?, sections?, mode?, expectedSourceHash?, map?)`
+### `preview_design_html(screenId, html, width?, sections?, mode?, expectedSourceHash?, map?, maxImages?)`
 
 Renders HTML as `create_design_from_html` (`mode: "create"`, default) or `replace_design_html` (`mode: "replace"`) would, and writes nothing. Needs the project `editor` role (it costs a render, charged to `html_render`); refused on an `approved` screen. `expectedSourceHash` and `map` apply only with `mode: "replace"`.
+
+`maxImages` (0-20, optional) caps how many section images come back; the rest are listed in `imagesOmitted`. `maxImages: 0` returns only the JSON part (render errors, candidates, anchoring, warnings): use it when you need the checks but not the pictures, and look at the images in a subagent so they do not stay in your main conversation. It still renders, so it counts as one render against the rate limit like any other call.
 
 **Response:** a JSON text part, then one image per section (long edge up to 1568px) each followed by a text part with its pixel size. The JSON has `mode`, `designs` (per section: `label`, `action`, `width`, `height`, `candidateCount`; a section that would become a new design has no `id`, name it by `label`), `anchoring` (`designLabel` instead of `designId` for new designs), `warnings`, `imagesOmitted` and, in replace mode, `reconcile` and `untouched`. Images are capped at 4MB in total: sections past it are listed in `imagesOmitted`.
 
@@ -687,7 +689,8 @@ An agent whose API key belongs to a user holding the **`editor` role on a projec
 | Tool | Purpose | Role required | `expectedFingerprint` |
 |---|---|---|---|
 | `update_spec_item` | Patch an existing item's Node fields and/or Spec detail | project `editor` | required |
-| `create_spec_item` | Create a new, unanchored item (`specScope: "screen"` makes it business logic) | project `editor` | required |
+| `write_screen_spec` | Write one screen's spec in one call: new `sections`, new items (`create`, each with `section` by `{ id }` or `{ code }` and an optional `spec`) and edits (`update`, PATCH semantics as `update_spec_item`). All or nothing: an error names the entry (`create[3]: ...`) and nothing is written. At most 20 sections and 100 items (create + update) per call. Returns `sections`, `created` and `updated` in input order; `brokenRefs` and `warnings` carry the `entry` they came from. Prefer it over chains of the single-item tools below | project `editor` | required (one check for the whole call) |
+| `create_spec_item` | Create a new, unanchored item (`specScope: "screen"` makes it business logic). Optional `sectionId` puts it in a section and optional `spec` (`required` and `logic` both present) writes its spec in the same call | project `editor` | required |
 | `delete_spec_item` | Delete an item (cascades comments, revisions) | project `editor` | required |
 | `create_section` | Create a section on a screen | project `editor` | required |
 | `anchor_spec_item` | Place an item at a bbox region on a design, optionally bound to a Figma layer (`figmaNodeId`) | project `editor` | required |
@@ -701,7 +704,7 @@ An agent whose API key belongs to a user holding the **`editor` role on a projec
 | `diff_design_revisions` | Read-only: what changed between two versions of a design, element by element — see its entry in Tools Reference | any role on the project (viewer is enough) | n/a (takes `designId`, writes nothing) |
 | `export_spec_files` | Read-only: the project's spec as repository Markdown files (`README.md`, `_shared.md`, one file per screen) — see its entry in Tools Reference. Agents should run `canonspec sync` instead of writing these files by hand | any role on the project (viewer is enough) | n/a (takes `projectId`, writes nothing) |
 | `replace_design_html` | Replace existing HTML designs with a new version of their file, keeping anchors (reported in `reconcile`). Refused on an approved screen; renders are rate limited — see "Designs from HTML" | project `editor` | n/a (returns `newFingerprint` to chain the next write) |
-| `preview_design_html` | Render HTML as create or replace would and return images and the planned anchoring, writing nothing. Costs a render (same rate limit) — see "Designs from HTML" | project `editor` | n/a (writes nothing) |
+| `preview_design_html` | Render HTML as create or replace would and return images and the planned anchoring, writing nothing. `maxImages` caps the images (`0` = JSON only). Costs a render (same rate limit), `maxImages: 0` included — see "Designs from HTML" | project `editor` | n/a (writes nothing) |
 | `add_node_comment` | Comment on a spec item | any role on the project (viewer is enough) | n/a (comments aren't hashed) |
 | `resolve_node_comment` | Resolve or reopen a comment | any role on the project (viewer is enough) | n/a |
 | `submit_screen_for_review` | Review-gate transition draft → review. Refused unless every item on the screen is complete — see below | project `editor` | required |
@@ -724,8 +727,8 @@ Every content-mutating write tool requires `expectedFingerprint` — the `conten
 
 ```
 get_screen_spec → contentFingerprint: "abc123..."
-  → create_spec_item({ expectedFingerprint: "abc123...", ... }) → newFingerprint: "def456..."
-    → update_spec_item({ expectedFingerprint: "def456...", ... }) → newFingerprint: "789ghi..."
+  → write_screen_spec({ expectedFingerprint: "abc123...", sections: [...], create: [...], update: [...] }) → newFingerprint: "def456..."
+    → anchor_spec_item({ expectedFingerprint: "def456...", ... }) → newFingerprint: "789ghi..."
       → submit_screen_for_review({ expectedFingerprint: "789ghi...", ... })
 ```
 
@@ -870,24 +873,23 @@ A design-less scaffold flow — creating a project, a screen, and a business-log
 > create_screen({ projectId: "proj_abc", screenCode: "CO_001", name: "Cart Summary" })
 < { screenDbId: "scr_def", newFingerprint: "fp_0000" }
 
-> create_section({ screenDbId: "scr_def", expectedFingerprint: "fp_0000", code: "S1", name: { vi: "Phần 1", en: "Section 1", ja: "セクション1" } })
-< { sectionId: "sec_ghi", newFingerprint: "fp_1111" }
-
-> create_spec_item({ screenDbId: "scr_def", expectedFingerprint: "fp_1111", itemName: { vi: "Quy tắc múi giờ", en: "Timezone rule", ja: "タイムゾーンルール" }, itemType: "Other", specScope: "screen" })
-< { nodeId: "node_jkl", newFingerprint: "fp_2222" }
-
-> update_spec_item({ nodeId: "node_jkl", expectedFingerprint: "fp_2222", sectionId: "sec_ghi",
-    spec: { required: true, logic: { vi: "...", en: "All dates and times on this screen display in the user's local timezone.", ja: "..." } } })
-< { nodeId: "node_jkl", newFingerprint: "fp_3333" }
+> write_screen_spec({ screenDbId: "scr_def", expectedFingerprint: "fp_0000",
+    sections: [{ code: "S1", name: { vi: "Phần 1", en: "Section 1", ja: "セクション1" } }],
+    create: [{ itemName: { vi: "Quy tắc múi giờ", en: "Timezone rule", ja: "タイムゾーンルール" }, itemType: "Other", specScope: "screen",
+               section: { code: "S1" },
+               spec: { required: true, logic: { vi: "...", en: "All dates and times on this screen display in the user's local timezone.", ja: "..." } } }] })
+< { sections: [{ code: "S1", sectionId: "sec_ghi" }], created: [{ nodeId: "node_jkl", ruleCode: "BR-1" }], updated: [], newFingerprint: "fp_1111" }
 
 > add_node_comment({ nodeId: "node_jkl", body: "ready for review" })
 < { commentId: "cmt_mno" }
 
-> submit_screen_for_review({ screenDbId: "scr_def", expectedFingerprint: "fp_3333" })
-< { screenDbId: "scr_def", status: "review", newFingerprint: "fp_4444" }
+> submit_screen_for_review({ screenDbId: "scr_def", expectedFingerprint: "fp_1111" })
+< { screenDbId: "scr_def", status: "review", newFingerprint: "fp_2222" }
 ```
 
-Note the last call's `newFingerprint` (`fp_4444`) differs from its own `expectedFingerprint` (`fp_3333`) — `Screen.status` (`"draft"` → `"review"`) is part of `contentFingerprint`, so the transition this call just performed changes it. Chain off `fp_4444`, not `fp_3333`, for any further write to this screen.
+The section, the item, its section and its spec land in one call (`section: { code: "S1" }` names the section created in the same call). With the single-item tools it takes `create_section`, then `create_spec_item` with `sectionId` and `spec`, each chaining the previous `newFingerprint`; they remain for a single change.
+
+Note the last call's `newFingerprint` (`fp_2222`) differs from its own `expectedFingerprint` (`fp_1111`) — `Screen.status` (`"draft"` → `"review"`) is part of `contentFingerprint`, so the transition this call just performed changes it. Chain off `fp_2222`, not `fp_1111`, for any further write to this screen.
 
 ## Snapshot Convention
 
