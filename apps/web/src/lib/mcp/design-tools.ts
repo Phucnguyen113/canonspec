@@ -256,6 +256,7 @@ export const PREVIEW_IMAGE_BUDGET = 4 * 1024 * 1024;
 
 export interface PreviewDesignHtmlInput extends ReplaceDesignHtmlInput {
   mode?: 'create' | 'replace';
+  maxImages?: number;
 }
 
 export async function previewDesignHtmlTool(actor: SessionUser, input: PreviewDesignHtmlInput, opts: { imageBudget?: number } = {}): Promise<CallToolResult> {
@@ -297,7 +298,7 @@ export async function previewDesignHtmlTool(actor: SessionUser, input: PreviewDe
   const imagesOmitted: string[] = [];
   let used = 0;
   for (const r of rendered) {
-    if (imagesOmitted.length > 0) {
+    if (imagesOmitted.length > 0 || (input.maxImages !== undefined && images.length / 2 >= input.maxImages)) {
       imagesOmitted.push(r.label);
       continue;
     }
@@ -481,11 +482,13 @@ function registerPreviewDesignHtml(server: McpServer, actor: SessionUser, guard:
         'Use it to check your own HTML before pushing it: render errors, elements that did not become candidates, and which `data-spec-id` items would be anchored. ' +
         'Returns one JSON part (per section: label, width, height, candidateCount, plus `anchoring`; in replace mode also `reconcile`, `untouched` and each section\'s action -- a section that would become a new design is named by label, it has no id yet), ' +
         'then one image per section (downscaled to at most 1568px on the long edge) each followed by a text part with its pixel size. Total image size is capped at ' + PREVIEW_IMAGE_BUDGET / 1024 / 1024 + 'MB: sections past it are listed in `imagesOmitted`, so preview fewer sections with `sections`. ' +
+        '`maxImages` caps the number of images (the rest go to `imagesOmitted`); `maxImages: 0` returns only the JSON part (render errors, candidates, anchoring, warnings); to look at the rendered design, prefer a subagent so the images do not stay in your main conversation. ' +
         'In replace mode the matching rules are: ' + REPLACE_HOW +
         'Needs the editor role and renders count against the same rate limit as create_design_from_html. Refused on an approved screen.',
       inputSchema: z.object({
         ...REPLACE_INPUT,
         mode: z.enum(['create', 'replace']).optional().describe('"create" (default): what create_design_from_html would do. "replace": what replace_design_html would do; expectedSourceHash and map apply only here.'),
+        maxImages: z.number().int().min(0).max(20).optional().describe('Most images to return (0 = JSON only). Omit for all sections that fit the size cap.'),
       }),
       outputSchema: z.object({
         mode: z.enum(['create', 'replace']),

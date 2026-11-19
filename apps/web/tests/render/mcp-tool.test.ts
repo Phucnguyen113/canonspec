@@ -191,6 +191,26 @@ describe('replace_design_html and preview_design_html (real renderer)', () => {
     expect(out.imagesOmitted).toEqual([]);
   });
 
+  it('preview maxImages 0 returns only the JSON part, 1 returns one image, omitted returns all', async () => {
+    const { actor, screen, node } = await setup();
+    const html = page(node.id, 20).replace('</body>', '<section data-design="Second" class="s"><p style="left:5px;top:5px">hi</p></section></body>');
+
+    const none = await previewDesignHtmlTool(actor, { screenId: screen.id, html, maxImages: 0 });
+    expect(none.isError).toBeFalsy();
+    expect(none.content.length).toBe(1);
+    const noneOut = none.structuredContent as { anchoring: { anchored: Json[] }; imagesOmitted: string[] };
+    expect(noneOut.imagesOmitted).toEqual(['Home', 'Second']);
+    expect(noneOut.anchoring.anchored).toEqual([{ nodeId: node.id, designLabel: 'Home' }]);
+
+    const one = await previewDesignHtmlTool(actor, { screenId: screen.id, html, maxImages: 1 });
+    expect(one.content.map((c) => c.type)).toEqual(['text', 'image', 'text']);
+    expect((one.structuredContent as { imagesOmitted: string[] }).imagesOmitted).toEqual(['Second']);
+
+    const all = await previewDesignHtmlTool(actor, { screenId: screen.id, html });
+    expect(all.content.map((c) => c.type)).toEqual(['text', 'image', 'text', 'image', 'text']);
+    expect((all.structuredContent as { imagesOmitted: string[] }).imagesOmitted).toEqual([]);
+  });
+
   it('preview lists sections past the image budget in imagesOmitted', async () => {
     const { actor, screen, node } = await setup();
     const html = page(node.id, 20).replace('</body>', '<section data-design="Second" class="s"><p style="left:5px;top:5px">hi</p></section></body>');
