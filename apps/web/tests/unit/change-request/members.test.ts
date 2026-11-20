@@ -77,6 +77,22 @@ describe('change request membership', () => {
     expect(rejected.reason).toBeInstanceOf(ChangeRequestConflictError);
   });
 
+  it('claimMembers concurrent claims over the same targets in opposite order: one wins, no deadlock', async () => {
+    const { user, project } = await setup();
+    const x = await createTestScreen(project.id, { name: 'X' });
+    const y = await createTestScreen(project.id, { name: 'Y' });
+    const cr1 = await createCr(project.id, user.id, 1);
+    const cr2 = await createCr(project.id, user.id, 2);
+    const tx = (id: string) => ({ kind: 'screen' as const, targetId: id });
+    const results = await Promise.allSettled([
+      prisma.$transaction((t) => claimMembers(t, cr1.id, [tx(x.id), tx(y.id)], opts(user.id))),
+      prisma.$transaction((t) => claimMembers(t, cr2.id, [tx(y.id), tx(x.id)], opts(user.id))),
+    ]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const rejected = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+    expect(rejected.reason).toBeInstanceOf(ChangeRequestConflictError);
+  });
+
   it('claimMembers skips targets already in this CR', async () => {
     const { user, project } = await setup();
     const screen = await createTestScreen(project.id);

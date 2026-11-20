@@ -73,11 +73,14 @@ async function describeTarget(tx: PrismaTx, kind: ChangeRequestMemberKind, targe
 }
 
 async function expandSharedSpec(tx: PrismaTx, sharedSpecId: string): Promise<MemberTarget[]> {
-  const specs = await tx.spec.findMany({
-    where: { sharedSpecId, node: { screen: { status: 'approved' } } },
-    select: { node: { select: { screenId: true } } },
-  });
-  return [...new Set(specs.map((s) => s.node.screenId))].map((targetId) => ({ kind: 'screen' as const, targetId }));
+  const specs = await tx.spec.findMany({ where: { sharedSpecId }, select: { node: { select: { screenId: true } } } });
+  const ids = [...new Set(specs.map((s) => s.node.screenId))].sort();
+  if (ids.length === 0) return [];
+  // Lock the consumer screens (sorted ids, like shared-spec-core) before reading their status,
+  // so a concurrent submit/reopen cannot change it between this read and the insert.
+  await tx.$queryRaw`SELECT id FROM "Screen" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
+  const approved = await tx.screen.findMany({ where: { id: { in: ids }, status: 'approved' }, select: { id: true } });
+  return approved.map((s) => ({ kind: 'screen' as const, targetId: s.id }));
 }
 
 const keyOf = (t: MemberTarget) => memberLockKey(t.kind, t.targetId);
@@ -91,7 +94,10 @@ async function conflictsFor(db: PrismaTx | typeof prisma, lockKeys: string[]): P
 }
 
 /** Inserts member rows (with baseline + openLockKey). A shared_spec target also claims every
- *  consumer screen whose status is 'approved'. Returns every row inserted (incl. expansions). */
+ *  consumer screen whose status is 'approved' (those screens are locked here). Screen/flow/overview
+ *  targets passed directly are expected to be locked by the caller already. Rows are inserted in
+ *  sorted lock-key order so concurrent claims over overlapping sets cannot deadlock.
+ *  Returns every row inserted (incl. expansions). */
 export async function claimMembers(
   tx: PrismaTx,
   changeRequestId: string,
@@ -119,7 +125,7 @@ export async function claimMembers(
   if (conflicts.length > 0) throw new ChangeRequestConflictError(conflicts);
 
   const inserted: { id: string; kind: string; targetId: string }[] = [];
-  for (const [lockKey, t] of wanted) {
+  for (const [lockKey, t] of [...wanted].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     const { code, name } = await describeTarget(tx, t.kind, t.targetId);
     let row: { id: string; kind: string; targetId: string };
     try {
@@ -137,7 +143,7 @@ export async function claimMembers(
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
         // The surrounding transaction is aborted by now, so look the holders up on the plain client.
         const holders = await conflictsFor(prisma, [...wanted.keys()]);
-        throw new ChangeRequestConflictError(holders.length > 0 ? holders : [{ targetName: name, code }]);
+        throw new ChangeRequestConflictError(holders.length > 0 ? holders : [{ targetName: name, code: 'another change request' }]);
       }
       throw e;
     }
