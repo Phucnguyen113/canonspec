@@ -100,6 +100,65 @@ describe('change request backfill', () => {
     expect(numbers).toEqual([5, 6, 7]);
   });
 
+  it('a flow whose name is not a JSON object does not abort the migration', async () => {
+    const user = await createTestUser({ role: 'admin' });
+    const project = await createTestProject();
+    const bare = await createTestFlow(project.id, { code: 'FL-STR', status: 'draft' });
+    await prisma.flow.update({ where: { id: bare.id }, data: { name: 'Bare string name' } });
+    const empty = await createTestFlow(project.id, { code: 'FL-NUM', status: 'draft' });
+    await prisma.flow.update({ where: { id: empty.id }, data: { name: 42 } });
+    for (const f of [bare, empty]) {
+      await prisma.narrativeReviewEvent.create({ data: { flowId: f.id, actorId: user.id, action: 'approve', createdAt: at() } });
+    }
+    await runBackfill();
+    const names = new Map(
+      (await prisma.changeRequestMember.findMany({ where: { kind: 'flow' } })).map((m) => [m.targetId, m.targetName]),
+    );
+    expect(names.get(bare.id)).toBe('Bare string name');
+    expect(names.get(empty.id)).toBe('FL-NUM');
+  });
+
+  it('falls back to the first language by key when the primary language has no text', async () => {
+    const user = await createTestUser({ role: 'admin' });
+    const project = await createTestProject();
+    await prisma.project.update({ where: { id: project.id }, data: { primaryLanguage: 'vi' } });
+    // jsonb stores shorter keys first, so without an ORDER BY 'zh' would win over 'abc'.
+    const flow = await createTestFlow(project.id, { code: 'FL-01', name: { vi: '', zh: 'Zed', abc: 'Alpha' } as never, status: 'draft' });
+    await prisma.narrativeReviewEvent.create({ data: { flowId: flow.id, actorId: user.id, action: 'approve', createdAt: at() } });
+    await runBackfill();
+    expect((await prisma.changeRequestMember.findFirstOrThrow({ where: { targetId: flow.id } })).targetName).toBe('Alpha');
+  });
+
+  it("takes createdVia / addedVia / the event's via from the latest screen reopen", async () => {
+    const user = await createTestUser({ role: 'admin' });
+    const project = await createTestProject();
+    const s = await createTestScreen(project.id, { status: 'draft' });
+    await screenEvent(s.id, user.id, 'approve');
+    await prisma.reviewEvent.create({ data: { screenId: s.id, actorId: user.id, action: 'reopen', via: 'agent', createdAt: at() } });
+    await runBackfill();
+    const cr = await prisma.changeRequest.findFirstOrThrow({ where: { projectId: project.id }, include: { members: true, events: true } });
+    expect(cr.createdVia).toBe('agent');
+    expect(cr.members[0].addedVia).toBe('agent');
+    expect(cr.events[0].via).toBe('agent');
+  });
+
+  it('a target already in an explicit CR is not wrapped again', async () => {
+    const { user, project, a, b, flow } = await seed();
+    const explicit = await prisma.changeRequest.create({
+      data: { projectId: project.id, number: 1, title: 'Explicit', status: 'open', kind: 'explicit', createdById: user.id },
+    });
+    await prisma.changeRequestMember.create({
+      data: { changeRequestId: explicit.id, kind: 'screen', targetId: a.id, targetCode: 'S_A', targetName: 'Screen A', openLockKey: `screen:${a.id}`, addedById: user.id },
+    });
+    await prisma.project.update({ where: { id: project.id }, data: { nextChangeRequestNumber: 2 } });
+    await runBackfill();
+    const memberships = await prisma.changeRequestMember.findMany({ where: { targetId: a.id } });
+    expect(memberships.map((m) => m.changeRequestId)).toEqual([explicit.id]);
+    const wrapped = await prisma.changeRequestMember.findMany({ where: { changeRequest: { kind: 'reopen' } } });
+    expect(wrapped.map((m) => m.targetId).sort()).toEqual([b.id, flow.id].sort());
+    expect((await prisma.changeRequest.findMany({ where: { projectId: project.id }, select: { number: true } })).map((x) => x.number).sort()).toEqual([1, 2, 3]);
+  });
+
   it('lets a backfilled screen be submitted, mirroring its change request', async () => {
     const actor = actorFor(await createTestUser({ role: 'admin' }));
     const a = await screenWith([{ written: true, confirmed: true }]);

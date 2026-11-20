@@ -5,6 +5,8 @@
 -- baseline stays NULL (no pre-reopen content survives). Idempotent: a target that already holds
 -- an open lock key is skipped, and the per-project counter is bumped by what was inserted.
 -- One statement per subject kind; each is a single statement of data-modifying CTEs.
+-- createdVia / addedVia / the event's via: the latest reopen's via for screens (ReviewEvent.via);
+-- 'ui' (the column default) for flows and overviews -- NarrativeReviewEvent records no via.
 
 -- Screens
 WITH targets AS (
@@ -14,7 +16,11 @@ WITH targets AS (
            COALESCE(
                (SELECT e."actorId" FROM "ReviewEvent" e WHERE e."screenId" = s."id" AND e."action" = 'reopen' ORDER BY e."createdAt" DESC, e."id" DESC LIMIT 1),
                (SELECT e."actorId" FROM "ReviewEvent" e WHERE e."screenId" = s."id" AND e."action" = 'approve' ORDER BY e."createdAt" DESC, e."id" DESC LIMIT 1)
-           ) AS "actorId"
+           ) AS "actorId",
+           COALESCE(
+               (SELECT e."via" FROM "ReviewEvent" e WHERE e."screenId" = s."id" AND e."action" = 'reopen' ORDER BY e."createdAt" DESC, e."id" DESC LIMIT 1),
+               'ui'
+           ) AS "via"
     FROM "Screen" s
     WHERE s."status" IN ('draft', 'review')
       AND EXISTS (SELECT 1 FROM "ReviewEvent" e WHERE e."screenId" = s."id" AND e."action" = 'approve')
@@ -24,17 +30,17 @@ WITH targets AS (
            p."nextChangeRequestNumber" + ROW_NUMBER() OVER (PARTITION BY t."projectId" ORDER BY t."id") - 1 AS "number"
     FROM targets t JOIN "Project" p ON p."id" = t."projectId"
 ), crs AS (
-    INSERT INTO "ChangeRequest" ("id", "projectId", "number", "title", "reason", "status", "kind", "createdById", "updatedAt")
-    SELECT "crId", "projectId", "number", "name", '', CASE WHEN "status" = 'review' THEN 'in_review' ELSE 'open' END, 'reopen', "actorId", CURRENT_TIMESTAMP
+    INSERT INTO "ChangeRequest" ("id", "projectId", "number", "title", "reason", "status", "kind", "createdById", "createdVia", "updatedAt")
+    SELECT "crId", "projectId", "number", "name", '', CASE WHEN "status" = 'review' THEN 'in_review' ELSE 'open' END, 'reopen', "actorId", "via", CURRENT_TIMESTAMP
     FROM numbered
     RETURNING "id"
 ), members AS (
-    INSERT INTO "ChangeRequestMember" ("id", "changeRequestId", "kind", "targetId", "targetCode", "targetName", "baseline", "openLockKey", "addedById")
-    SELECT "memberId", "crId", 'screen', "id", "code", "name", NULL, 'screen:' || "id", "actorId" FROM numbered
+    INSERT INTO "ChangeRequestMember" ("id", "changeRequestId", "kind", "targetId", "targetCode", "targetName", "baseline", "openLockKey", "addedById", "addedVia")
+    SELECT "memberId", "crId", 'screen', "id", "code", "name", NULL, 'screen:' || "id", "actorId", "via" FROM numbered
     RETURNING "id"
 ), events AS (
-    INSERT INTO "ChangeRequestEvent" ("id", "changeRequestId", "action", "data", "actorId")
-    SELECT "eventId", "crId", 'created', '{"backfill": true}'::jsonb, "actorId" FROM numbered
+    INSERT INTO "ChangeRequestEvent" ("id", "changeRequestId", "action", "data", "actorId", "via")
+    SELECT "eventId", "crId", 'created', '{"backfill": true}'::jsonb, "actorId", "via" FROM numbered
     RETURNING "id"
 )
 UPDATE "Project" p SET "nextChangeRequestNumber" = p."nextChangeRequestNumber" + n."cnt"
@@ -44,9 +50,17 @@ WHERE p."id" = n."projectId";
 -- Flows
 WITH targets AS (
     SELECT f."id", f."projectId", f."code",
+           -- Flow.name is a {language: text} object. Anything else (a bare string, a number, null)
+           -- must not abort the rollout: jsonb_each_text raises on a non-object, hence the CASE.
+           -- The fallback language is the first by key, so reruns pick the same name.
            COALESCE(
-               NULLIF(btrim(f."name" ->> pr."primaryLanguage"), '') ,
-               (SELECT v."value" FROM jsonb_each_text(f."name") v WHERE btrim(v."value") <> '' LIMIT 1),
+               CASE jsonb_typeof(f."name")
+                   WHEN 'object' THEN COALESCE(
+                       NULLIF(btrim(f."name" ->> pr."primaryLanguage"), ''),
+                       (SELECT v."value" FROM jsonb_each_text(f."name") v WHERE btrim(v."value") <> '' ORDER BY v."key" LIMIT 1)
+                   )
+                   WHEN 'string' THEN NULLIF(btrim(f."name" #>> '{}'), '')
+               END,
                f."code"
            ) AS "name",
            f."status",
