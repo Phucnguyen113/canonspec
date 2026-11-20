@@ -216,7 +216,7 @@ function computeContentFingerprint(input: AgentSpecInput): string {
 // objects with differently-ordered keys (e.g. from different Prisma row orders feeding the
 // same canonicalized array order) always produce byte-identical output. Arrays keep their
 // (already-canonicalized) order -- only object key order is normalized here.
-function stableStringify(value: unknown): string {
+export function stableStringify(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map((entry) => stableStringify(entry)).join(',')}]`;
   }

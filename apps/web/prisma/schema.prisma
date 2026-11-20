@@ -201,6 +201,7 @@ model Screen {
   acceptanceCriteria AcceptanceCriterion[]
   fixture            ScreenFixture?
   snapshots          ScreenSnapshot[]
+  screenVersions     ScreenVersion[]
   designRevisions    DesignRevision[]
 
   @@unique([projectId, screenId])
@@ -765,6 +766,29 @@ model ScreenSnapshot {
 
   @@unique([screenId, fingerprint])
   @@index([screenId, pinned, createdAt])
+}
+
+// A screen's spec history: one row per version (open until closedAt). `data` is the
+// AgentSpecContent at the end of the version; `fingerprint` = specContentFingerprint(data).
+model ScreenVersion {
+  id                     String    @id @default(cuid())
+  screenId               String
+  number                 Int
+  data                   Json
+  fingerprint            String
+  startedFromFingerprint String?
+  actorId                String?
+  actorName              String?
+  source                 String // web | mcp | excel | shared | baseline
+  reason                 String?
+  events                 Json      @default("[]") // [{ kind, at, actorId, actorName, note? }]
+  closedAt               DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @default(now())
+  screen                 Screen    @relation(fields: [screenId], references: [id], onDelete: Cascade)
+
+  @@unique([screenId, number])
+  @@index([screenId, createdAt])
 }
 
 // Append-only history of a design's image + candidate pool (design-history spec). One row per
