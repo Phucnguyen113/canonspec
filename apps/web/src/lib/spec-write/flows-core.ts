@@ -11,6 +11,7 @@ import { FLOW_INCLUDE, toFlowDTO, type FlowDTO } from '@/lib/flow-dto';
 import type { ActionResult } from './action-result';
 import { BusinessError, NOT_FOUND_ERROR, classifySpecWriteError } from './errors';
 import { assertFlowEditable } from './narrative-lock';
+import { openMembershipFor } from '@/lib/change-request/members';
 
 const json = (loc: LocMap) => trimLoc(loc) as unknown as Prisma.InputJsonValue;
 const MAX_CODE_RETRIES = 5;
@@ -105,6 +106,10 @@ export async function deleteFlowCore(actor: SessionUser, input: { flowId: string
   try {
     await prisma.$transaction(async (tx) => {
       await assertFlowEditable(tx, input.flowId);
+      // A change request holding the flow would be left with a member it can neither review nor
+      // restore. Checked under the flow's row lock, which claiming a flow also takes first.
+      const held = await openMembershipFor(tx, { kind: 'flow', targetId: input.flowId });
+      if (held) throw new BusinessError(`This flow is part of ${held.code} -- remove it from the change request (or finish ${held.code}) before deleting it.`);
       await tx.flow.delete({ where: { id: input.flowId } });
     });
     return { success: true, data: { id: input.flowId } };

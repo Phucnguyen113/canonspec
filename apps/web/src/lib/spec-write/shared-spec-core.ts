@@ -305,6 +305,12 @@ export async function deleteSharedSpecCore(actor: SessionUser, sharedSpecId: str
         error: `Cannot delete: ${consumerCount} item(s) are still linked to this shared spec. Unlink them first.`,
       };
     }
+    // Same race as above, same verdict: the change request lifecycle tolerates a member deleted
+    // in that window (it counts as changed), this check only keeps the normal path clean.
+    const held = await openMembershipFor(prisma, { kind: 'shared_spec', targetId: sharedSpecId });
+    if (held) {
+      return { success: false, error: `Cannot delete: this shared spec is part of ${held.code} -- remove it from the change request (or finish ${held.code}) first.` };
+    }
     await prisma.sharedSpec.delete({ where: { id: sharedSpecId } });
     return { success: true, data: { id: sharedSpecId } };
   } catch (err) {

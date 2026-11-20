@@ -9,6 +9,8 @@ import { prisma, withSharedSpecCoreBypass } from '@/lib/prisma';
 import * as record from '@/lib/design-history/record';
 import { transitionScreenStatusCore } from '@/lib/spec-write/review-core';
 import { transitionFlowStatusCore } from '@/lib/spec-write/narrative-review-core';
+import { deleteFlowCore } from '@/lib/spec-write/flows-core';
+import { deleteSharedSpecCore } from '@/lib/spec-write/shared-spec-core';
 import { screenFingerprint } from '@/lib/agent-spec/build-input';
 import { openMembershipFor } from '@/lib/change-request/members';
 import { ChangeRequestHasChangesError } from '@/lib/change-request/errors';
@@ -424,6 +426,57 @@ describe('cancel', () => {
     expect(expectOk(await cancelChangeRequestCore(admin, cr.id, undefined, ui)).status).toBe('cancelled');
     expect(await statusOf(a.id)).toBe('approved');
     expect(await openMembershipFor(prisma, screen(a.id))).toBeNull();
+  });
+});
+
+describe('deleted targets', () => {
+  it('a flow held by an open CR cannot be deleted; the error names the CR', async () => {
+    const project = await createTestProject();
+    const a = await approvedScreen(project.id, 'A');
+    const flow = await approvedFlow(project.id, a.id);
+    const cr = await openCr(project.id, [screen(a.id), { kind: 'flow', targetId: flow.id }]);
+    const error = expectError(await deleteFlowCore(admin, { flowId: flow.id }));
+    expect(error).toContain(cr.code);
+    expect(await prisma.flow.count({ where: { id: flow.id } })).toBe(1);
+    // A draft flow outside any CR still deletes.
+    const loose = await createTestFlow(project.id);
+    expectOk(await deleteFlowCore(admin, { flowId: loose.id }));
+  });
+
+  it('a shared spec held by an open CR cannot be deleted; the error names the CR', async () => {
+    const project = await createTestProject();
+    const shared = await createTestSharedSpec(project.id, { name: 'Orphan rule' });
+    const cr = expectOk(await createChangeRequestCore(admin, { projectId: project.id, title: 'T', reason: '', members: [{ kind: 'shared_spec', targetId: shared.id }] }, ui));
+    expect(expectError(await deleteSharedSpecCore(admin, shared.id))).toContain(cr.code);
+    expect(await prisma.sharedSpec.count({ where: { id: shared.id } })).toBe(1);
+  });
+
+  it('a member deleted anyway does not wedge the CR: changed, blocks cancel, skipped by submit / reject / approve', async () => {
+    const project = await createTestProject();
+    const a = await approvedScreen(project.id, 'A');
+    const flow = await approvedFlow(project.id, a.id);
+    const shared = await createTestSharedSpec(project.id, { name: 'Gone rule' });
+    const cr = await openCr(project.id, [screen(a.id), { kind: 'flow', targetId: flow.id }]);
+    expectOk(await addChangeRequestMembersCore(admin, cr.id, [{ kind: 'shared_spec', targetId: shared.id }], ui));
+    // Deleted behind the core's back (the guard above stops the normal paths).
+    await prisma.flow.delete({ where: { id: flow.id } });
+    await prisma.sharedSpec.delete({ where: { id: shared.id } });
+
+    const dto = expectOk(await getChangeRequestCore(cr.id));
+    expect(memberFor(dto, flow.id)).toMatchObject({ status: null, changed: true });
+    expect(memberFor(dto, shared.id)).toMatchObject({ status: null, changed: true });
+    const cancel = expectError(await cancelChangeRequestCore(admin, cr.id, undefined, ui));
+    expect(cancel).toContain(flow.code);
+    expect(cancel).toContain('Gone rule');
+    expect(expectError(await removeChangeRequestMemberCore(admin, cr.id, memberFor(dto, flow.id).id, ui))).toContain('deleted');
+
+    // The pending shared spec is approved through the expansion first (nothing to reopen).
+    expectOk(await approveChangeRequestExpansionCore(admin, cr.id, [memberFor(dto, shared.id).id], ui));
+    expect(expectOk(await submitChangeRequestCore(admin, cr.id, ui)).status).toBe('in_review');
+    expect(expectOk(await rejectChangeRequestCore(admin, cr.id, { note: 'again' }, ui)).status).toBe('open');
+    expectOk(await submitChangeRequestCore(admin, cr.id, ui));
+    expect(expectOk(await approveChangeRequestCore(admin, cr.id, ui)).status).toBe('approved');
+    expect(await statusOf(a.id)).toBe('approved');
   });
 });
 

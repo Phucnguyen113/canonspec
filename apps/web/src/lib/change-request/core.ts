@@ -352,12 +352,25 @@ async function reapprove(ctx: ActionContext, m: MemberRow): Promise<void> {
   await ctx.transition(m, 'approve', null);
 }
 
+/** The members approve / reject move. A deleted target (status null) has nothing to move: it is
+ * skipped, so the CR can still be completed. */
 async function requireAllInReview(ctx: ActionContext): Promise<MemberRow[]> {
-  const subjects = ctx.cr.members.filter(isTransitionable);
+  const subjects: MemberRow[] = [];
   const notInReview: MemberRow[] = [];
-  for (const m of subjects) if ((await statusOf(ctx.tx, m)) !== 'review') notInReview.push(m);
+  for (const m of ctx.cr.members.filter(isTransitionable)) {
+    const status = await statusOf(ctx.tx, m);
+    if (status === null) continue;
+    if (status === 'review') subjects.push(m);
+    else notInReview.push(m);
+  }
   if (notInReview.length > 0) throw new BusinessError(`Not in review: ${notInReview.map(label).join(', ')}`);
   return subjects;
+}
+
+/** The member's target still exists. */
+async function targetExists(tx: PrismaTx, m: MemberRow): Promise<boolean> {
+  if (m.kind === 'shared_spec') return (await tx.sharedSpec.count({ where: { id: m.targetId } })) > 0;
+  return (await statusOf(tx, m)) !== null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -502,6 +515,9 @@ export async function removeChangeRequestMemberCore(
       if (ctx.cr.members.length === 1) {
         throw new BusinessError(`${label(m)} is the only member of ${ctx.code} -- cancel the change request instead.`);
       }
+      if (!(await targetExists(ctx.tx, m))) {
+        throw new BusinessError(`Cannot remove ${label(m)}: it was deleted while in ${ctx.code}, which counts as a change -- complete ${ctx.code} instead.`);
+      }
       if (await changedSinceBaseline(ctx.tx, m)) {
         throw new BusinessError(`Cannot remove ${label(m)}: it changed since it joined ${ctx.code} -- restore it to its baseline first.`);
       }
@@ -634,6 +650,11 @@ export async function cancelChangeRequestCore(
         const changed: string[] = [];
         for (const m of ctx.cr.members) {
           if (m.isNew) continue;
+          // Deleted (its review history went with it): nothing can restore it, so it blocks.
+          if (!(await targetExists(ctx.tx, m))) {
+            changed.push(label(m));
+            continue;
+          }
           if (m.kind !== 'shared_spec' && !(await everApproved(ctx.tx, targetOf(m)))) continue;
           if (await changedSinceBaseline(ctx.tx, m)) changed.push(label(m));
         }
