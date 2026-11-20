@@ -1,6 +1,6 @@
 # Plugin split: `canonspec` for everyone, `canonspec-dev` for people who code with the agent
 
-Date: 2026-11-20. Status: awaiting approval. Size: project (kit layout, release build, installer, setup, 9 skills
+Date: 2026-11-20. Status: approved 2026-11-20. Size: project (kit layout, release build, installer, setup, 9 skills
 touched, reopen flow moved, hooks, tests, evals).
 Branch: `phucrr/feat.QA-Brse-plugin` (Orca worktree `feat.QA-Brse-plugin`), on master `19cad076`.
 
@@ -122,7 +122,12 @@ Each change below keeps today's behaviour when superpowers *is* there and gives 
   open the HTML file (or the Canonspec preview page from "open review page") in the browser.
 - **canonspec-setup.** The "Superpowers" section runs only when canonspec-dev is installed (check the available
   skills for `canonspec-dev:`). The agent-guidance question (`canonspec agents-md`) stays for everyone. The
-  `specUpdateCheck` setting is only mentioned when canonspec-dev is installed.
+  `specUpdateCheck` setting is only mentioned when canonspec-dev is installed. **Local setup hint** (decided
+  2026-11-20): local mode, canonspec-dev not installed, and the repository has app code → one line, once: if they
+  write code here with the agent, installing canonspec-dev makes it read the spec before planning, ask before
+  drifting from it and check the work before done, with the install command. An offer, never a requirement
+  (a local user is usually the solo owner who codes, the main target user, and may have answered "no" to the
+  installer's question before this repository existed). Team setup does not show it.
 - **spec-driver.** "work exactly as plain superpowers" → "work as if Canonspec were not installed".
 
 How a skill checks "is X installed": by the skills the harness lists (`canonspec-dev:`, `superpowers:`), the way
@@ -245,6 +250,8 @@ My calls:
 - Exact wording of the conditional lines in §5.3 (keep them short; one line each), and of the moved flow in §5.4
   where it no longer talks about code.
 - Part ids and file names for the two session-start injections.
+- A writing convention so "canonspec" the CLI command and "canonspec" the plugin are not confused in skills and
+  docs (e.g. the command always in backticks as a command, the plugin always "the `canonspec` plugin").
 - How `build-dist.mjs` is restructured, and whether `canonspec/lib/addendum.mjs` renders both addenda or each
   plugin has its own render.
 - Order of work, as long as tests pass at each commit and the rename is one mechanical commit apart from the
