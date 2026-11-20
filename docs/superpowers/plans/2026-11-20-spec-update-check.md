@@ -72,7 +72,7 @@
 7. Write state `lastBlockAt = now`, return block with reason (exact copy; `<files>` = up to 5 paths joined by `, `, then ` and N more` if longer):
 
 ```
-Canonspec spec check: app code changed since the spec was last written (<files>). Before you finish, update the spec of the screens this changes, with a reason taken from the request (canonspec-kit:spec-drift-guard has the rules), or say in one line why no spec change is needed.
+Canonspec spec check: app code changed since the spec was last written (<files>). Before you finish, update the spec of the screens this changes, with a reason taken from the request (canonspec-kit:spec-drift-guard has the rules), or reply with one line starting "No spec change:" and why.
 ```
 
 `main()`: read all stdin, `JSON.parse`, `decide`, on block print `JSON.stringify({ decision: 'block', reason })`; wrap everything in try/catch → exit 0 silently. Guard so `main()` runs only when the file is executed (`import.meta.url === pathToFileURL(process.argv[1]).href`). Git calls use `execFileSync('git', args, { cwd: root, timeout: 5000 })`.

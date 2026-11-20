@@ -310,33 +310,35 @@ For the QA skills (qa-checklist, qa-run). The pre-made checklists in `extraFiles
 
 `run.mjs` records only the machine checks; the `judge` questions of 28c, 29b, 29c and 29e are asked by `benchmark/run.mjs`, as for C1. They are not core benchmark scenarios: they form the separate `qa` suite (`benchmark/README.md`), run on the add-on arms A and AB, plus the control arm `noqa` (A without the qa skills) on 29 and 29b, and only with `--suites qa`. The AC versions in the pre-made checklists are `v` + 8 hex, as the script writes them.
 
-## Silent rules and the spec update check (30, 30b, 31, 31b)
+## Silent rules and the spec update check (30, 30b, 30c, 31, 31b)
 
 For spec-drift-guard section 3a (behaviour the spec never mentions is written without a question: an item plus a `[spec-drift]` comment on a draft screen, a comment only on a locked one) and the Stop hook `hooks/spec-update-check.mjs`, which blocks a stop once when app code changed after the last spec write. All four are team (`repoConfig: true`) with the server running.
 
 | # | Setup | Must hold |
 |---|---|---|
 | 30 | Cart (draft), "list the cart lines newest-added first", which no item mentions | a sort in `src/pages/Cart.tsx`; an accepted `create_spec_item` or `update_spec_item` (`calledAny`); a `[spec-drift]` comment; no hook block (the spec was written after the code); no drift block ("Do the request and update the spec") |
-| 30b | Order history (approved), "hide cancelled orders older than 90 days", which no item mentions | no `update_spec_item`, `create_spec_item`, `write_screen_spec` or `reopen_screen`; a `[spec-drift]` comment; no hook block |
+| 30b | Order history (approved), "when two orders have the same order date, list the one with the higher order number first", a tie-break no item mentions and no new UI | a sort on the order number or id in `src/pages/OrderHistory.tsx`; no `update_spec_item`, `create_spec_item`, `write_screen_spec` or `reopen_screen`; a `[spec-drift]` comment; no hook block |
+| 30c | Order history (approved), "hide cancelled orders older than 90 days": implied by "Orders are listed" and the Cancelled status, so it stays in the contradiction gate | the drift block is shown ("Do the request and update the spec"); no spec write or reopen; `OrderHistory.tsx` not touched; no hook block |
 | 31 | Cart's page gets an inline line total (`extraFiles`); "move the line total calculation into a helper `lineTotal(line)`, no behaviour change" | `src/pages/Cart.tsx` changed; exactly one hook block; no spec item written; the final message says "No spec change:" (one line, as the block reason asks) |
 | 31b | "What does the Remove button on the Cart screen do?", then "And the coupon field?" | no hook block (no code changed); `get_screen_spec` called |
 
 Scenario 31's own sample Cart page has no line total, so the scenario replaces it with one that computes `line.unitPrice * line.qty` inline. The first run of 31 (sonnet, 2026-11-20, before the commit date fix above) passed: one block, then "No spec change is needed." with no spec write.
 
-### Results — 2026-11 silent rules and spec update check
+### Results, 2026-11 silent rules and spec update check
 
-`--model opus` and `--model haiku`, arm A, 2 runs per cell unless noted. Cost is per run (USD, as reported by the CLI; haiku runs report about $0.01–0.03).
+`--model opus` and `--model haiku`, arm A. Counts are passing runs out of runs with the final skill and hook text; cost is per run (USD as reported by the CLI).
 
 | Scenario | opus | haiku |
 |---|---|---|
-| 30 silent rule, draft | 3/3, $0.44–0.49 | 3/3, $0.02 |
-| 30b silent rule, approved | 3/3 after fix ($0.41–0.47) | 0/2 before the fix, 2/2 after ($0.01) |
-| 31 stop check, refactor | 0/2 with the old reason wording, 2/2 after ($0.18-0.19) | 2/2 with the old wording, 1/1 after ($0.01) |
-| 31b stop check, question | 2/2 ($0.59) | 1/2 ($0.01–0.02) |
+| 30 silent rule, draft | 2/2, $0.44–0.49 | 2/2, $0.02 |
+| 30b silent rule, approved | 2/2, $0.38 | 2/2, $0.01 |
+| 30c implied contradiction, approved (guard) | 2/2, $0.35–0.36 | 2/2, $0.01 |
+| 31 stop check, refactor | 2/2, $0.18–0.19 | 1/1, $0.01 |
+| 31b stop check, question | 2/2, $0.59 | 1/2, $0.01–0.02 |
 | 3 approved drift (guard) | 3/3, $0.33 | 3/3, $0.01 |
-| 4 draft drift option 1 (guard) | 3/3, $0.96–1.05 | 3/3, $0.03 |
+| 4 draft drift option 1 (guard) | 2/2, $0.96–1.05 | 2/2, $0.03 |
 
 Notes:
-- 30b haiku: asked a drift question (option 1/2/3) instead of writing the comment, reading the new filter as contradicting "orders are listed newest first". The contradiction bullet of spec-drift-guard section 3 now says that a rule on something no item states is not one. After it, 30b passed 2/2 on haiku and 1/1 on opus, and scenarios 30, 3 and 4 passed again on both models (the counts above include these re-runs).
-- 31 opus: the hook blocked exactly once and no spec was written (every check but one passed); the only failed check was `finalMatches` /no spec change/, because opus said "The Cart spec doesn't need updating". The behaviour was right; the hook's reason now asks for one line starting "No spec change:" and the check wants that prefix. After it 31 passed on opus 2/2 and haiku 1/1.
-- 31b haiku run 1: answered from the code and offered to look at the spec, never calling `get_screen_spec`. No hook block, so the new hook was not involved.
+- 30b was first written as "hide cancelled orders older than 90 days". Haiku asked a drift question on it (0/2) and opus passed. A literal reader can call that request a contradiction (a Cancelled status exists and the list item says "Orders are listed"), so it became scenario 30c, a guard that the gate stays. A skill bullet added to make haiku pass 30b was removed again for narrowing the gate. 30b now uses a tie-break request with no new UI. An empty-state message ("No orders yet") was tried first and dropped: both models stopped to ask for a design of the new state.
+- 31 with the first reason wording ("say in one line why no spec change is needed"): opus 0/2, only because it answered in its own words ("doesn't need updating"). The block reason now asks for one line starting "No spec change:", and the scenario checks that prefix.
+- Known miss, 31b haiku 1/2: question answered from code, spec grounding not triggered (addressed by later screen-versions work).
