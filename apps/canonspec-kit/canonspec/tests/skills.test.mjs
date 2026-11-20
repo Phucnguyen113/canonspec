@@ -1394,3 +1394,14 @@ test('image checks go to a subagent in qa-run, spec-audit, spec-grounding and sp
   assert.match(drift, /which designs still show the old behavior, in words/);
   assert.doesNotMatch(drift, /`readScreenSpec` gives both/);
 });
+
+test('canonspec-setup offers the agents-md guidance', () => {
+  const setup = read('skills/canonspec-setup/SKILL.md');
+  assert.ok(setup.includes('Add Canonspec guidance for coding agents to CLAUDE.md and AGENTS.md (committed with the repository)?'));
+  assert.ok(setup.includes('canonspec agents-md'));
+  assert.ok(setup.includes('npx -y canonspec-sync@<cliVersion> agents-md'));
+  assert.ok(setup.includes('--remove'));
+  assert.doesNotMatch(setup, /--agents-md/);
+  const rows = setup.split('\n').filter((l) => l.startsWith('|'));
+  assert.ok(rows.some((r) => /paste the guidance into CLAUDE\.md/.test(r) && /markers/.test(r)), 'a red flag about pasting by hand');
+});
