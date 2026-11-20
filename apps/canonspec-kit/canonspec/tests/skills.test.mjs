@@ -72,6 +72,7 @@ test('spec-driver defines every operation and the drift marker', () => {
   }
   assert.ok(text.includes('[spec-drift]'), 'spec-driver does not state the [spec-drift] marker');
   assert.ok(text.includes('`[not-in-code]`'), 'spec-driver does not state the [not-in-code] marker');
+  assert.ok(text.split('\n').find((l) => l.startsWith('| `writeSpecItem`'))?.includes('`reason`'), 'spec-driver writeSpecItem row must mention `reason`');
   assert.match(text, /never[^\n]*`update_shared_spec`/i);
 });
 
@@ -122,6 +123,9 @@ test('spec-drift-guard stops before code, asks with the three options, marks dri
   ]) {
     assert.ok(text.includes(phrase), `spec-drift-guard is missing "${phrase}"`);
   }
+  assert.ok(text.includes('The spec says nothing about it → no drift, but the spec must learn it.'), 'spec-drift-guard must write behaviour the spec never mentioned');
+  assert.ok(text.includes('## 3a. New behaviour the spec does not mention'), 'spec-drift-guard is missing section 3a');
+  assert.ok(!text.includes('or the spec says nothing about it → go ahead'), 'spec-drift-guard still lets unmentioned behaviour go unwritten');
 });
 
 test('spec-audit is advisory, skips accepted drift, routes findings through spec-drift-guard', () => {
