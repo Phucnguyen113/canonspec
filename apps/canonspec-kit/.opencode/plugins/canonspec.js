@@ -214,7 +214,8 @@ async function setup(ctx) {
       // Only the session's own directory decides. When the host does not report one (no session
       // record, no directory in it, no session.get), nothing is injected: the server's directory or
       // the process's cwd may be another repository than the one the session works in.
-      const directory = session?.directory;
+      // OpenCode 2.3.2 reports it as session.location.directory; earlier V2 builds as session.directory.
+      const directory = session?.directory ?? session?.location?.directory;
       if (typeof directory !== 'string' || directory === '' || !inCanonspecRepo(directory)) return;
       const content = texts.map((text) => ({ type: 'text', text }));
       if (firstUser) firstUser.content.unshift(...content);

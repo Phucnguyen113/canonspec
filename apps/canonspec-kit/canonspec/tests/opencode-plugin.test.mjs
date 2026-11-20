@@ -153,6 +153,18 @@ test('opencode plugin injects only in a canonspec repo', async () => {
   }
 });
 
+test('opencode V2 reads the session directory from session.location.directory (OpenCode 2.3.2 shape)', async () => {
+  const mod = await distPlugin();
+  const inRepo = tree({ '.git/': '', '.canonspec.json': '{}' }, '.');
+  const plain = tree({ '.git/': '' }, '.');
+  for (const [directory, expected] of [[inRepo, true], [plain, false]]) {
+    const { hooks } = await v2Host(mod, { s5: { location: { directory } } }, { options: DEV_OPTIONS });
+    const event = { sessionID: 's5', messages: [v2Message()] };
+    await hooks.context(event);
+    assert.deepEqual(texts(event.messages[0].content), expected ? [CORE, DEV, 'hello'] : ['hello'], directory);
+  }
+});
+
 test('opencode injects core and dev once each', async () => {
   const mod = await distPlugin();
   const inRepo = tree({ '.git/': '', '.canonspec.json': '{}' }, '.');
