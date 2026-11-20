@@ -53,7 +53,8 @@ async function sync(args) {
   const unknown = args.find((a) => !known.has(a));
   if (unknown) {
     process.stderr.write(`canonspec-sync: unknown argument ${unknown}\n${SYNC_USAGE}\n`);
-    process.exit(2);
+    process.exitCode = 2;
+    return;
   }
 
   process.exitCode = await runSync({
