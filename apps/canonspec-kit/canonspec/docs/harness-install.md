@@ -355,9 +355,11 @@ blocks were listed by the model); the Claude and Codex hooks were run directly w
    `~/.canonspec/kit/canonspec-dev/` removed; the `canonspec-dev` Codex plugin stays installed (skills
    only). OpenCode: the tuple entry replaced by the plain string, the dev skills and addendum gone
    (model check). **Claude Code: `canonspec-dev` stays installed and keeps injecting**: the installer
-   never uninstalls a plugin it installed, so going from Yes to No leaves the Claude (and Codex) plugin;
-   `claude plugin uninstall canonspec-dev@canonspec-kit` / `codex plugin remove canonspec-dev@canonspec-kit`
-   ("Uninstall" above) is the way. Open for the controller: say so in the installer's No output?
+   never uninstalls a plugin it installed, so going from Yes to No leaves the Claude (and Codex) plugin.
+   The core-only run therefore prints one note per such harness (listed in Claude Code or Codex) saying
+   `canonspec-dev` was kept and still loads there, with the command to remove it
+   (`claude plugin uninstall canonspec-dev@canonspec-kit` / `codex plugin remove canonspec-dev@canonspec-kit`,
+   "Uninstall" above); OpenCode needs no note, the run already removes the dev option.
 4. **Migration from the single-plugin `canonspec-kit`** (old dist built from `2a521f0d`, installed
    with its own installer into Claude, Codex and OpenCode; then the new installer with
    `--yes --remove-old-kit`). The old kit was found in all three harnesses, the code question defaulted

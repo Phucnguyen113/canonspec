@@ -697,7 +697,7 @@ export async function main(argv, env = process.env, deps = {}) {
     opencodeKey,
   });
   // A defaulted no in a harness whose listing failed: canonspec-dev may be there unseen, so nothing of it is removed.
-  const { unknown } = listInstalled(found, detectDeps);
+  const { unknown, ids: listedIds } = listInstalled(found, detectDeps);
   if (!answered) {
     plan = plan.map((s) =>
       s.hookRemove && unknown.has(s.harness)
@@ -720,6 +720,13 @@ export async function main(argv, env = process.env, deps = {}) {
       log(`    old kit ${splitOldKit(e).id} found: ${whyRemove(splitOldKit(e).id)}; ${what}`);
     }
     for (const s of plan.filter((p) => p.harness === h)) log(`    ${describe(s)}`);
+    // A core-only run never uninstalls canonspec-dev; where it is installed it keeps loading, so say how to remove it.
+    if (!dev && (h === 'claude' || h === 'codex')) {
+      for (const id of listedIds[h].filter((i) => pluginName(i) === DEV)) {
+        const remove = h === 'claude' ? `claude plugin uninstall ${id}` : `codex plugin remove ${id}`;
+        log(`    note: ${DEV} (${id}) is installed in ${h}; it was kept and still loads there. To remove it: ${remove}`);
+      }
+    }
   }
   log(dev ? BESIDE.dev : BESIDE.core);
   if (opts.scope === 'project' && !existsSync(join(cwd, '.git'))) {

@@ -1134,6 +1134,28 @@ test('a V2 { package, options } dev entry counts as a dev install, and --no-dev 
   f.cleanup();
 });
 
+test('a core-only run says canonspec-dev is kept where it is installed, with the uninstall command, and removes nothing', async () => {
+  const devId = `${DEV}@${MK}`;
+  const list = {
+    claude: JSON.stringify([{ id: devId }]),
+    codex: JSON.stringify({ installed: [{ pluginId: devId, name: DEV }] }),
+  };
+  const f = fakeDeps({ isTTY: false }, { list });
+  const out = [];
+  assert.equal(await main(['--yes', '--no-dev', '--only', 'claude,codex', '--repo', repoUrl], f.env, { ...f.deps, log: (m) => out.push(m), error: (m) => out.push(m) }), 0);
+  const kept = out.join('\n').split('\n').filter((l) => /was kept and still loads there/.test(l));
+  assert.equal(kept.length, 2, kept.join('\n'));
+  assert.ok(kept.some((l) => l.includes(`installed in claude`) && l.endsWith(`claude plugin uninstall ${devId}`)));
+  assert.ok(kept.some((l) => l.includes(`installed in codex`) && l.endsWith(`codex plugin remove ${devId}`)));
+  assert.ok(!f.execs.some((c) => c.includes('uninstall') || c.includes('remove')), JSON.stringify(f.execs));
+  f.cleanup();
+  const g = fakeDeps({ isTTY: false });
+  const out2 = [];
+  assert.equal(await main(['--yes', '--no-dev', '--only', 'claude,codex', '--repo', repoUrl], g.env, { ...g.deps, log: (m) => out2.push(m), error: (m) => out2.push(m) }), 0);
+  assert.doesNotMatch(out2.join('\n'), /still loads there/);
+  g.cleanup();
+});
+
 // ---- Codex on Windows runs hooks with cmd.exe /C: % expands even inside double quotes ----------------
 
 test('codexHookCommand on Windows: the user folder as %USERPROFILE%, so $, ` and % in it stay literal', () => {
