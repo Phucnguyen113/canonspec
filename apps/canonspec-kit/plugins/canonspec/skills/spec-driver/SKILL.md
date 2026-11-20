@@ -89,6 +89,11 @@ Read the server's tool list once. A missing tool disables only the operation tha
 | `listDesignCandidates` | `list_design_candidates` | Gives each element's `bbox` and `figmaNodeId`. |
 | `anchorItem` | `anchor_spec_item`, `unanchor_spec_item` | Pass `designDbId`, the candidate's `bbox` and `figmaNodeId` (e.g. `html:0.3.1`), and the `poolVersion` returned by `list_design_candidates`. Anchors land `suggested`. Calling it on an anchored item moves the anchor; `unanchor_spec_item({ nodeId })` removes it. |
 | `confirmAnchors` | `confirm_anchors` | Moves `suggested` anchors to confirmed, recorded as confirmed by an agent. Only through the review procedure in canonspec:spec-design §7, never on your own judgment. |
+| `readQuestions` | `list_questions` | The project's questions to the client (Q&A, Q-n): `open` = waiting for the client, `answered` = answered and not acted on yet, `closed` = done. `readScreenSpec` also lists a screen's open questions at the end ("Open questions to the client"): those points are not decided; never write or build them as if they were. |
+| `askQuestions` | `create_questions` | Up to 50 per call, all or nothing. One point per question, answerable on its own, in every project language (the client's first); attach `nodeId` (the item) or `screenDbId`; `priority: "high"` when it blocks the work. Only after the person agreed to ask (canonspec:spec-authoring's "Questions for the client"). |
+| `recordAnswer` | `answer_question`, `set_question_status` | `answer_question` records an answer the person pasted (and your translation into the other project languages, merged per language). `set_question_status` closes a question once the spec says what the answer decided: `resolution` = what changed (item and version), `changeRequestId` when it went through one; or reopens it. |
+| `exportDeliverables` | `export_excel` through the CLI | The Excel files the client and QA receive: `spec` (画面設計書: screen list, numbered design images, item tables, business rules, change history), `test` (テスト仕様書 from the AC, with result columns) and `qa` (the Q&A sheet with yellow answer cells). Never call `export_excel` with `includeFile`: run the command in "Excel deliverables" below. |
+| `importAnswers` | `import_question_answers` through the CLI | The Q&A sheet the client sent back: `canonspec qa-import <file>` records every answer in it. Never call the tool with a file you encoded yourself. |
 
 ## Write rules
 
@@ -134,6 +139,16 @@ When a hand-off asks the developer to look at something on Canonspec (a design y
 - **How.** Local mode (`"mode": "local"`) → `canonspec sync` (full path `~/.canonspec/runtime/node_modules/.bin/canonspec` when `canonspec` is not on PATH; on Windows, the Node form from canonspec-setup's `windows.md`, step 4, with `sync` as its argument). Team server → `npx -y canonspec-sync@<cliVersion>`, with `cliVersion` from the `canonspec` plugin's `kit.config.json` (two levels above this skill's directory). Run it from the repository root. Then stage the changed files under `.canonspec/spec/` with the work they belong to, so they are committed together. Never edit those files by hand: a change there never reaches Canonspec, and the next sync overwrites it.
 - **Failure.** Exit 0 = written or already in sync. Exit 2 = it could not sync, and its output says why (server not reachable, key not set or refused). A local `canonspec` older than sync prints its usage instead (canonspec-setup step 1 upgrades it). Any failure → tell the developer in one line that sync failed and why, and carry on with the hand-off. Run it once; never retry it in a loop.
 - **No `"sync"` field** (a repository set up before sync existed) → counts as `false`. At most once per session, in a hand-off after a spec write, mention in one line that `canonspec sync` can keep a read-only copy of the spec in the repository and that canonspec-setup turns it on. `"sync": false` → say nothing about it.
+
+## Excel deliverables
+
+Offshore teams hand the client and QA Excel files, not links. When the person asks for the screen spec (画面設計書, "spec file for the client"), the test spec (テスト仕様書, test cases for QA) or the Q&A sheet (質問管理表), produce the file instead of describing how to download it.
+
+- **How.** Local mode → `canonspec excel --kind <spec|test|qa|all> --out <folder>` (full path and Windows form as in "Repository copy"). Team server → `npx -y canonspec-sync@<cliVersion> excel --kind … --out <folder>`. Run it from the repository root. It prints one `Wrote <path> (…)` line per file.
+- **Where.** The folder the person names; none named → ask once, suggesting `deliverables/`, and say whether it is ignored by git (client documents usually stay out of the code repository: offer to add it to `.git/info/exclude`).
+- **The client's answers.** A Q&A sheet came back → `canonspec qa-import <file>` (team: `npx -y canonspec-sync@<cliVersion> qa-import <file>`), then canonspec:spec-authoring's "Questions for the client" for what to do with the answers.
+- **Before sending.** The spec file follows the same rules as the HTML export: only anchored items, business rules out of draft, no shared-spec codes. Tell the person in one line when `readScreenSpec` showed items that will be missing (unanchored, draft rules).
+- **Failure.** Exit 2 → one line saying why, then carry on. An older CLI prints its usage instead: canonspec-setup step 1 upgrades it.
 
 ## Snapshots
 
