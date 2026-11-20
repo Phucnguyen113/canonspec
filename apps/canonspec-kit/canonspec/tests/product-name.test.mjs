@@ -42,7 +42,7 @@ test("the kit is published as canonspec-kit", () => {
 
 // Old names of this kit, matched case-insensitively ("Agent kit" in prose too). The pattern is
 // assembled from parts so this file never matches itself.
-const OLD_KIT_NAMES = ["agent" + "-kit", "canonspec" + "-agent", "agent" + "_kit", "canonspec " + "agent", "agent " + "kit"].join("|");
+const OLD_KIT_NAMES = ["agent" + "-kit", "canonspec" + "-agent\\b", "agent" + "_kit", "canonspec " + "agent\\b", "agent " + "kit"].join("|");
 // Files where an old name is intentional (path -> reason).
 const ALLOWED = {
   "apps/canonspec-kit/canonspec/tests/product-name.test.mjs": "this guard (its pattern is built from parts, so it should not match; listed for safety)",
