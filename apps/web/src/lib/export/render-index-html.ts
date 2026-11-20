@@ -23,6 +23,8 @@ export interface IndexScreenRow {
   status: string;
   /** Spec items that actually reach the viewer -- must use buildBundle's own filter. */
   itemCount: number;
+  /** Code ("CR-3") of the open change request holding this screen; raw, escaped here. */
+  changeRequest?: string;
 }
 
 export interface IndexSkippedRow {
@@ -110,6 +112,7 @@ a:hover{text-decoration:underline}
 .tag{display:inline-block;padding:1px 7px;border-radius:999px;background:#18181b;color:#a1a1aa;font-size:12px}
 .tag.approved{background:rgba(56,189,248,.14);color:#38bdf8}
 .tag.review{background:rgba(245,158,11,.14);color:#fbbf24}
+.tag.cr{margin-left:6px;background:rgba(245,158,11,.14);color:#fbbf24}
 .note,.empty{color:#a1a1aa;font-size:13px}
 .empty{padding:24px 0}
 .skipped td{color:#71717a}
@@ -120,7 +123,7 @@ a:hover{text-decoration:underline}
 span.ref{color:#a1a1aa}
 .actors{margin:0;padding-left:20px}
 .actors li{margin:0 0 6px}
-@media print{body{padding:0;background:#fff;color:#18181b}.meta,th,td.id,.note,.empty,.skipped td{color:#52525b}th,td{border-color:#e4e4e7}a{color:#18181b}.tag{background:#f4f4f5;color:#52525b}.tag.approved{background:#f0f9ff;color:#0369a1}.tag.review{background:#fdf1dd;color:#8a5a11}}
+@media print{body{padding:0;background:#fff;color:#18181b}.meta,th,td.id,.note,.empty,.skipped td{color:#52525b}th,td{border-color:#e4e4e7}a{color:#18181b}.tag{background:#f4f4f5;color:#52525b}.tag.approved{background:#f0f9ff;color:#0369a1}.tag.review{background:#fdf1dd;color:#8a5a11}.tag.cr{background:#fdf1dd;color:#8a5a11}}
 </style>
 `;
 
@@ -142,7 +145,7 @@ function renderScreenRow(row: IndexScreenRow): string {
     '<tr>' +
     `<td class="id">${escapeText(row.screenId)}</td>` +
     `<td><a href="${href}">${escapeText(row.name)}</a></td>` +
-    `<td>${renderStatusTag(row.status)}</td>` +
+    `<td>${renderStatusTag(row.status)}${row.changeRequest ? `<span class="tag cr">${escapeText(row.changeRequest)}</span>` : ''}</td>` +
     `<td class="num">${row.itemCount}</td>` +
     '</tr>'
   );

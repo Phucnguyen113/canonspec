@@ -17,6 +17,7 @@ const F = {
 let editor: Client;
 let outsider: Client;
 let editorOnly: Client;
+let reviewer: Client;
 
 async function seed(): Promise<void> {
   const c = await createTestDbClient();
@@ -53,12 +54,14 @@ test.beforeAll(async () => {
   editor = await connect(handoff.editorKeyPlaintext, 'cr-read-editor');
   outsider = await connect(handoff.outsiderKeyPlaintext, 'cr-read-outsider');
   editorOnly = await connect(handoff.allowedKeyPlaintext, 'cr-editor-only');
+  reviewer = await connect(handoff.reviewerKeyPlaintext, 'cr-reviewer');
 });
 
 test.afterAll(async () => {
   await editor.close();
   await outsider.close();
   await editorOnly.close();
+  await reviewer.close();
 });
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -199,7 +202,7 @@ async function editItem(screenDbId: string, nodeId: string, logic: string) {
   return call(editor, 'update_spec_item', { nodeId, expectedFingerprint: sc.contentFingerprint, spec: { logic: { en: logic } } });
 }
 
-test('lifecycle tools are listed with output schemas; approve_change_request is not on a team server', async () => {
+test('lifecycle tools are listed with output schemas; approve_change_request is on a team server too', async () => {
   const { tools } = await editor.listTools();
   for (const name of [
     'create_change_request',
@@ -208,12 +211,14 @@ test('lifecycle tools are listed with output schemas; approve_change_request is 
     'approve_change_request_scope',
     'submit_change_request',
     'cancel_change_request',
+    'approve_change_request',
+    'reject_change_request',
+    'update_change_request',
   ]) {
     const t = tools.find((x) => x.name === name);
     expect(t, name).toBeTruthy();
     expect(t!.outputSchema, name).toBeTruthy();
   }
-  expect(tools.find((x) => x.name === 'approve_change_request')).toBeUndefined();
 });
 
 test('create -> approve scope -> write to a member -> submit: in review, every step stamped as the agent', async () => {
@@ -269,7 +274,8 @@ test('approve scope and cancel are refused while the project does not let agents
     expect(r.isError, name).toBe(true);
     expect(text(r), name).not.toContain('forbidden');
     expect(text(r), name).toMatch(/agents/);
-    expect(text(r), name).toContain('Ask a person to do it on the change request page (`get_change_request` → `reviewUrl`).');
+    expect(text(r), name).toContain('A maintainer can turn it on in the project settings (list_projects `settingsUrl`).');
+    expect(text(r), name).not.toContain('reviewUrl');
   }
   expect(await statusOf('Screen', ids.screenA)).toBe('approved');
   const after = await call(editor, 'get_change_request', { changeRequestId: created.id });
@@ -375,7 +381,7 @@ test('remove: a member the CR reopened is gated like cancel (maintainer + editor
   const off = await call(editor, 'remove_change_request_member', { changeRequestId: created.id, memberId: memberB });
   expect(off.isError).toBe(true);
   expect(text(off)).toMatch(/agents/);
-  expect(text(off)).toContain('`get_change_request` → `reviewUrl`');
+  expect(text(off)).toContain('settingsUrl');
   expect(await statusOf('Screen', ids.screenB)).toBe('draft');
 
   await setSwitch(true);
@@ -607,4 +613,120 @@ test('create_screen with changeRequestId joins the new screen to that CR as a ne
   expect(bad.isError).toBe(true);
   const listed = await call(editor, 'list_screens', { projectId: ids.projectId });
   expect(((listed.structuredContent as Json).screens as Json[]).some((s) => s.screenId === 'CRL_NEWIN_X')).toBe(false);
+});
+
+/** A CR with screens A and B taken to in_review by the editor key. */
+async function inReviewCr(tag: string) {
+  const ids = await lifecycleProject(tag);
+  const created = liteOf(
+    await call(editor, 'create_change_request', {
+      projectId: ids.projectId, title: 'Review me', reason: 'r',
+      members: [{ kind: 'screen', id: ids.screenA }, { kind: 'screen', id: ids.screenB }],
+    }),
+  );
+  liteOf(await call(editor, 'approve_change_request_scope', { changeRequestId: created.id, note: 'confirmed' }));
+  const submitted = liteOf(await call(editor, 'submit_change_request', { changeRequestId: created.id }));
+  expect(submitted.status).toBe('in_review');
+  return { ids, created };
+}
+
+test('approve_change_request on a team server: reviewer-only key approves an in_review CR; members approved, CR approved, events via agent', async () => {
+  const { ids, created } = await inReviewCr('apr');
+  const done = liteOf(await call(reviewer, 'approve_change_request', { changeRequestId: created.id }));
+  expect(done.status).toBe('approved');
+  expect(done.members.every((m) => m.status === 'approved')).toBe(true);
+  expect(await statusOf('Screen', ids.screenA)).toBe('approved');
+  expect(await statusOf('Screen', ids.screenB)).toBe('approved');
+  const c = await createTestDbClient();
+  try {
+    const ev = await c.query(`SELECT action, via FROM "ChangeRequestEvent" WHERE "changeRequestId" = $1 AND action = 'approved'`, [created.id]);
+    expect(ev.rows).toEqual([{ action: 'approved', via: 'agent' }]);
+    const rev = await c.query(`SELECT via FROM "ReviewEvent" WHERE "screenId" = ANY($1::text[]) AND "changeRequestId" = $2 AND action = 'approve'`, [[ids.screenA, ids.screenB], created.id]);
+    expect(rev.rows).toHaveLength(2);
+    expect(rev.rows.every((r) => r.via === 'agent')).toBe(true);
+  } finally {
+    await c.end();
+  }
+  const { tools } = await reviewer.listTools();
+  const d = tools.find((t) => t.name === 'approve_change_request')!.description!;
+  expect(d).toContain('Call only after the person confirmed this exact approval');
+  expect(d).not.toContain('local install only');
+});
+
+test('approve_change_request refuses a CR that is not in review; nothing moves', async () => {
+  const ids = await lifecycleProject('aprno');
+  const created = liteOf(await call(editor, 'create_change_request', { projectId: ids.projectId, title: 'Not yet', reason: 'r', members: [{ kind: 'screen', id: ids.screenA }] }));
+  liteOf(await call(editor, 'approve_change_request_scope', { changeRequestId: created.id, note: 'confirmed' }));
+  const r = await call(reviewer, 'approve_change_request', { changeRequestId: created.id });
+  expect(r.isError).toBe(true);
+  expect(await statusOf('Screen', ids.screenA)).toBe('draft');
+  const after = await call(editor, 'get_change_request', { changeRequestId: created.id });
+  expect((after.structuredContent as Json).status).toBe('open');
+});
+
+test('reject_change_request: blank note refused; with a note and a memberNotes entry every member goes back to draft, CR open, the member\'s own note on its review event', async () => {
+  const { ids, created } = await inReviewCr('rej');
+  const blank = await call(reviewer, 'reject_change_request', { changeRequestId: created.id, note: '   ' });
+  expect(blank.isError).toBe(true);
+  expect(await statusOf('Screen', ids.screenA)).toBe('review');
+
+  const memberA = created.members.find((m) => m.targetCode === ids.codeA)!.id;
+  const rejected = liteOf(
+    await call(reviewer, 'reject_change_request', { changeRequestId: created.id, note: 'Needs work overall', memberNotes: { [memberA]: 'Title wording is off' } }),
+  );
+  expect(rejected.status).toBe('open');
+  expect(rejected.members.every((m) => m.status === 'draft')).toBe(true);
+  expect(await statusOf('Screen', ids.screenB)).toBe('draft');
+  const c = await createTestDbClient();
+  try {
+    const rev = await c.query(`SELECT "screenId", note, via FROM "ReviewEvent" WHERE "screenId" = ANY($1::text[]) AND action = 'reject'`, [[ids.screenA, ids.screenB]]);
+    const byScreen = Object.fromEntries(rev.rows.map((r) => [r.screenId, r]));
+    expect(byScreen[ids.screenA].note).toBe('Title wording is off');
+    expect(byScreen[ids.screenB].note).toBe('Needs work overall');
+    expect(rev.rows.every((r) => r.via === 'agent')).toBe(true);
+  } finally {
+    await c.end();
+  }
+});
+
+test('reject and approve need the reviewer role: an editor-only key is forbidden', async () => {
+  const { ids, created } = await inReviewCr('rvr');
+  const a = await call(editorOnly, 'approve_change_request', { changeRequestId: created.id });
+  const r = await call(editorOnly, 'reject_change_request', { changeRequestId: created.id, note: 'no' });
+  for (const x of [a, r]) {
+    expect(x.isError).toBe(true);
+    expect(text(x)).toContain('forbidden');
+  }
+  expect(await statusOf('Screen', ids.screenA)).toBe('review');
+});
+
+test('update_change_request: editor changes title and reason; a text_edited event records from/to; blank title refused', async () => {
+  const ids = await lifecycleProject('upd');
+  const created = liteOf(await call(editor, 'create_change_request', { projectId: ids.projectId, title: 'Old title', reason: 'old reason', members: [{ kind: 'screen', id: ids.screenA }] }));
+  const blank = await call(editor, 'update_change_request', { changeRequestId: created.id, title: '  ' });
+  expect(blank.isError).toBe(true);
+  const upd = liteOf(await call(editor, 'update_change_request', { changeRequestId: created.id, title: 'New title', reason: 'new reason' }));
+  expect(upd.id).toBe(created.id);
+  const got = (await call(editor, 'get_change_request', { changeRequestId: created.id })).structuredContent as Json;
+  expect(got).toMatchObject({ title: 'New title', reason: 'new reason' });
+  const c = await createTestDbClient();
+  try {
+    const ev = await c.query(`SELECT data, via FROM "ChangeRequestEvent" WHERE "changeRequestId" = $1 AND action = 'text_edited'`, [created.id]);
+    expect(ev.rows).toHaveLength(1);
+    expect(ev.rows[0].via).toBe('agent');
+    expect(ev.rows[0].data).toEqual({ title: { from: 'Old title', to: 'New title' }, reason: { from: 'old reason', to: 'new reason' } });
+  } finally {
+    await c.end();
+  }
+  const forbidden = await call(reviewer, 'update_change_request', { changeRequestId: created.id, title: 'x' });
+  expect(forbidden.isError).toBe(true);
+});
+
+test('approve scope refused while the switch is off says a maintainer can turn it on in the project settings and does not mention reviewUrl', async () => {
+  const ids = await lifecycleProject('offmsg', false);
+  const created = liteOf(await call(editor, 'create_change_request', { projectId: ids.projectId, title: 'Blocked', reason: 'r', members: [{ kind: 'screen', id: ids.screenA }] }));
+  const r = await call(editor, 'approve_change_request_scope', { changeRequestId: created.id, note: 'confirmed' });
+  expect(r.isError).toBe(true);
+  expect(text(r)).toContain('A maintainer can turn it on in the project settings (list_projects `settingsUrl`).');
+  expect(text(r)).not.toContain('reviewUrl');
 });

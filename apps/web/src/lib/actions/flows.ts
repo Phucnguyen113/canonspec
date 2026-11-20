@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import type { LocMap, ReviewAction } from '@canonspec/shared';
 import { tryAuthorize } from '@/lib/project-access';
+import { reopenNoteError } from '@/lib/reopen-note';
 import { withUsage } from '@/lib/usage/with-usage';
 import { prisma } from '@/lib/prisma';
 import { withBasePath } from '@/lib/base-path';
@@ -81,6 +82,8 @@ export const deleteFlowStep = withUsage('deleteFlowStep', async (flowId: string,
 export const transitionFlowStatus = withUsage('transitionFlowStatus', async (flowId: string, action: ReviewAction, note?: string, acknowledgeIncomplete?: boolean): Promise<ActionResult<{ status: string; event: ReviewEventDTO }>> => {
     const auth = await tryAuthorize({ flowId });
     if (!auth.ok) return { success: false, error: auth.error };
+    const noteError = reopenNoteError(action, note);
+    if (noteError) return { success: false, error: noteError };
     const result = await transitionFlowStatusCore(auth.user, flowId, action, note, { acknowledgeIncomplete });
     if (!result.success) return result;
     revalidatePath('/', 'layout');

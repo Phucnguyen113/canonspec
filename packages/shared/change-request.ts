@@ -69,3 +69,7 @@ export function resolveChangeRequestAction(
   if (rule.from !== 'any' && !rule.from.includes(status)) return { allowed: false, reason: 'status' };
   return rule.to ? { allowed: true, to: rule.to } : { allowed: true };
 }
+
+/** Matches the MemberOfChangeRequestError text (also behind a batch entry's `create[3]: ` prefix)
+ * and captures the CR code. Client-safe: the review panel uses it to localize the refusal. */
+export const MEMBER_OF_CHANGE_REQUEST_PATTERN = /This is part of (CR-\d+) -- change its status from the change request\.$/;

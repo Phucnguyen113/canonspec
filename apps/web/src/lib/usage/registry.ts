@@ -73,6 +73,8 @@ export const MCP_TOOL_NAMES = [
   'submit_change_request',
   'cancel_change_request',
   'approve_change_request',
+  'reject_change_request',
+  'update_change_request',
 ] as const;
 
 export const MCP_PROMPT_NAMES = [
@@ -210,6 +212,8 @@ export const PAGE_ROUTES = {
   '[locale]/projects/[projectId]/flows/[flowId]/page.tsx': 'flow-view',
   '[locale]/projects/[projectId]/guide/page.tsx': 'project-guide',
   '[locale]/projects/[projectId]/shared-specs/page.tsx': 'project-shared-specs',
+  '[locale]/projects/[projectId]/change-requests/page.tsx': 'project-change-requests',
+  '[locale]/projects/[projectId]/change-requests/[number]/page.tsx': 'project-change-request',
   '[locale]/projects/[projectId]/export/page.tsx': 'project-export',
   '[locale]/projects/[projectId]/screens/new/page.tsx': 'screen-new',
   '[locale]/projects/[projectId]/screens/[screenId]/edit/page.tsx': 'screen-edit',

@@ -4,7 +4,7 @@ import type { BundleRefsOptions, SpecBundle, SpecDesign } from '@canonspec/share
 import { buildBundle } from '@/lib/build-bundle';
 import { designImagePath } from '@/lib/uploads-path';
 import { loadProjectSpecGraph } from '@/lib/spec-graph/load-graph';
-import { renderExportHtml, type ExportNav } from './render-html';
+import { renderExportHtml, type ExportExtras, type ExportNav } from './render-html';
 
 // process.cwd()-relative, not require.resolve('@canonspec/viewer/iife') -- keeps this file
 // free of any require/import.meta resolution trick tied to a specific module system.
@@ -61,12 +61,13 @@ export async function buildExportHtml(
   lang: SpecBundle['lang'],
   nav?: ExportNav,
   refs?: BundleRefsOptions,
+  extras?: ExportExtras,
 ): Promise<ExportResult> {
   const bundle = await buildBundle(screenId, { lang, mode: 'explore', refs });
   const designs = await inlineDesignImages(bundle.designs, screenId);
   const viewerScript = await readFile(VIEWER_IIFE_PATH, 'utf-8');
 
-  const html = renderExportHtml({ ...bundle, designs }, viewerScript, nav);
+  const html = renderExportHtml({ ...bundle, designs }, viewerScript, nav, extras);
   const sizeBytes = Buffer.byteLength(html, 'utf-8');
   const sizeMb = sizeBytes / (1024 * 1024);
   const warnings =

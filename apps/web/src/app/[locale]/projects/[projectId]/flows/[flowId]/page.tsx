@@ -10,6 +10,10 @@ import { ProjectBreadcrumbs } from '@/components/project-breadcrumbs';
 import { SpecRefProvider } from '@/components/spec-ref-context';
 import { SpecMarkdownField } from '@/components/spec-markdown-field';
 import { SpecBacklinks } from '@/components/spec-backlinks';
+import { ChangeRequestBanner, changeRequestPath } from '@/components/change-request-banner';
+import { ChangeRequestHistory } from '@/components/change-request-history';
+import { changeRequestAnnotation, changeRequestsForTarget } from '@/lib/change-request/read';
+import { prisma } from '@/lib/prisma';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { FlowTimeline } from '@/components/flows/flow-timeline';
 
@@ -28,6 +32,9 @@ export default async function FlowViewPage({ params }: Props) {
   const t = await getTranslations('Guide');
   const nav = await getTranslations('Nav');
   const { project, flow } = data;
+  const crAnnotation = await changeRequestAnnotation(prisma, { kind: 'flow', targetId: flow.id });
+  const crHistory = await changeRequestsForTarget('flow', flow.id);
+  const crHref = crAnnotation ? changeRequestPath(projectId, crAnnotation.code) : undefined;
   const contentLanguage = project.languages.includes(locale) ? locale : project.primaryLanguage;
   const refKeys = refKeysIn([flow.purpose, ...flow.steps.map((s) => s.note)]);
   const refTargets = await loadRefTargets(projectId, refKeys, contentLanguage);
@@ -65,6 +72,8 @@ export default async function FlowViewPage({ params }: Props) {
           </div>
         </div>
 
+        {crAnnotation && crHref && <ChangeRequestBanner annotation={crAnnotation} href={crHref} />}
+
         {purpose.kind !== 'empty' && (
           <section className="mb-8 flex flex-col gap-2">
             <h2 className="flex items-center gap-2 text-sm font-semibold">
@@ -96,6 +105,8 @@ export default async function FlowViewPage({ params }: Props) {
         </section>
 
         <SpecBacklinks refKey={`flow:${flowId}`} />
+
+        <ChangeRequestHistory rows={crHistory} projectId={projectId} locale={locale} />
       </SpecRefProvider>
     </div>
   );

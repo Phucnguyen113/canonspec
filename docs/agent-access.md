@@ -237,7 +237,7 @@ The `draft_acceptance_criteria` prompt (argument: `screen`) walks the model thro
 
 ## Tools Reference
 
-The MCP endpoint exposes 20 read tools and 29 write tools (28 on a team server, where `approve_screen` is absent). All IDs are opaque strings — never assume a format or construct them yourself. Always obtain IDs from a prior tool call.
+The MCP endpoint exposes 24 read tools and 39 write tools (38 on a team server, where `approve_screen` is absent). Change requests account for 2 of the reads and 9 of the writes; see "Change requests" below. All IDs are opaque strings — never assume a format or construct them yourself. Always obtain IDs from a prior tool call.
 
 ### `list_projects()`
 
@@ -262,7 +262,7 @@ Lists all projects.
 }
 ```
 
-`myRoles` is this key's role set on the project, in the order `viewer`, `editor`, `reviewer`, `maintainer`. `maintainer` and `editor` together allow `reopen_screen` on an approved screen. `localMode: true` means this is a single-user local install, where `approve_screen` exists. `allowAgentReopen` is whether this project lets agents reopen approved screens (always `true` on a local install); only a person with `maintainer` turns it on, in the app -- no tool changes it. `settingsUrl` is that project's settings page, opened on the tab with the switch; it is present only when `myRoles` has `maintainer` (the page sends everyone else away), and its locale is the project's primary language when the app has that locale, else the default.
+`myRoles` is this key's role set on the project, in the order `viewer`, `editor`, `reviewer`, `maintainer`. `maintainer` and `editor` together allow `reopen_screen` on an approved screen. `localMode: true` means this is a single-user local install, where `approve_screen` exists (change requests are reviewed with `approve_change_request` on every server). `allowAgentReopen` is whether this project lets agents reopen approved screens (always `true` on a local install); only a person with `maintainer` turns it on, in the app -- no tool changes it. `settingsUrl` is that project's settings page, opened on the tab with the switch; it is present only when `myRoles` has `maintainer` (the page sends everyone else away), and its locale is the project's primary language when the app has that locale, else the default.
 
 ### `list_screens(projectId)`
 
@@ -459,7 +459,7 @@ Returns the project's whole spec as repository Markdown files, the same files `c
 **Parameters:**
 - `projectId` (string, required): From `list_projects`.
 
-**Response:** `{ projectName, folderName, files }`, where `files` is a list of `{ path, content }` (`README.md`, `_shared.md` and one `<screen>.md` per screen, sorted by path). Deterministic: the same spec gives the same bytes. Do not write these files by hand; run `canonspec sync` so the copy stays in step with the server.
+**Response:** `{ projectName, folderName, files }`, where `files` is a list of `{ path, content }` (`README.md`, `_shared.md`, one `<screen>.md` per screen and one `changes/CR-<n>.md` per change request, sorted by path). Deterministic: the same spec gives the same bytes. Do not write these files by hand; run `canonspec sync` so the copy stays in step with the server.
 
 ### `get_design_html(designId, revision?)`
 
@@ -718,7 +718,7 @@ An agent whose API key belongs to a user holding the **`editor` role on a projec
 | `get_design_html` | Read-only: the exact HTML an HTML design was rendered from, plus `sourceHash` and the sibling designs of the same file — see "Designs from HTML" | any role on the project (viewer is enough) | n/a (takes `designId`, writes nothing) |
 | `list_design_revisions` | Read-only: the saved versions of a design (number, kind, note, who, when, pinned) — see its entry in Tools Reference | any role on the project (viewer is enough) | n/a (takes `designId`, writes nothing) |
 | `diff_design_revisions` | Read-only: what changed between two versions of a design, element by element — see its entry in Tools Reference | any role on the project (viewer is enough) | n/a (takes `designId`, writes nothing) |
-| `export_spec_files` | Read-only: the project's spec as repository Markdown files (`README.md`, `_shared.md`, one file per screen) — see its entry in Tools Reference. Agents should run `canonspec sync` instead of writing these files by hand | any role on the project (viewer is enough) | n/a (takes `projectId`, writes nothing) |
+| `export_spec_files` | Read-only: the project's spec as repository Markdown files (`README.md`, `_shared.md`, one file per screen, `changes/CR-<n>.md` per change request) — see its entry in Tools Reference. Agents should run `canonspec sync` instead of writing these files by hand | any role on the project (viewer is enough) | n/a (takes `projectId`, writes nothing) |
 | `replace_design_html` | Replace existing HTML designs with a new version of their file, keeping anchors (reported in `reconcile`). Refused on an approved screen; renders are rate limited — see "Designs from HTML" | project `editor` | n/a (returns `newFingerprint` to chain the next write) |
 | `preview_design_html` | Render HTML as create or replace would and return images and the planned anchoring, writing nothing. `maxImages` caps the images (`0` = JSON only). Costs a render (same rate limit), `maxImages: 0` included — see "Designs from HTML" | project `editor` | n/a (writes nothing) |
 | `add_node_comment` | Comment on a spec item | any role on the project (viewer is enough) | n/a (comments aren't hashed) |
@@ -726,12 +726,23 @@ An agent whose API key belongs to a user holding the **`editor` role on a projec
 | `submit_screen_for_review` | Review-gate transition draft → review. Refused unless every item on the screen is complete — see below | project `editor` | required |
 | `reopen_screen` | Reopen an approved screen: approved → draft, with a required `note`; recorded in the review history as made by an agent. Call only after the person confirmed this exact reopen. Refused unless the project allows agents to reopen (`list_projects` `allowAgentReopen`; always allowed on a local install). Refused on a draft or review screen | project `maintainer` **and** `editor` | required |
 | `approve_screen` | **Local install only** (absent on a team server). Draft → review → approved as two agent events in the review history. Call only after the person agreed to re-approve this screen. Refused when nothing is written; an incomplete screen needs `acknowledgeIncomplete: true`, which only the person's agreement justifies. If approving fails after the submit, the screen stays in review | project `reviewer` **and** `editor` (a local admin holds every role) | required |
+| `list_change_requests` | Read-only: a project's change requests (`id`, `code`, `title`, `status`, `kind`, `memberCount`, `createdAt`), newest first; optional `status` filter | any role on the project (viewer is enough) | n/a |
+| `get_change_request` | Read-only: one change request in full (reason, members and what changed, `acToReview`, event log) and `reviewUrl`, the CR page for the person to look at. Name it by `changeRequestId`, or `projectId` plus `code` | any role on the project (viewer is enough) | n/a |
+| `create_change_request` | Propose a change request: `title`, `reason`, `members` (screens, flows, the overview, shared specs). A shared spec pulls in its approved consumer screens (`pulledIn: true`). Call only after the person confirmed the scope. Nothing is reopened yet | project `editor` | n/a |
+| `add_change_request_members` | Add members to a proposed or open change request (on an open one the new members wait for scope approval: `pending`) | project `editor` | n/a |
+| `remove_change_request_member` | Remove a member. Removing one the change request reopened approves it again, which needs `maintainer` **and** `editor` and the project's `allowAgentReopen` switch | project `editor` (see left) | n/a |
+| `approve_change_request_scope` | Approve the scope: `proposed` -> `open`, which reopens the approved members. Call only after the person agreed. Refused unless the project allows agents to reopen (`allowAgentReopen`; always allowed on a local install) | project `maintainer` **and** `editor` | n/a |
+| `submit_change_request` | Submit every member for review (`open` -> `in_review`) | project `editor` | n/a |
+| `cancel_change_request` | Cancel a change request and approve its unchanged members again. Refused when a member that was approved has changed. Needs the `allowAgentReopen` switch | project `maintainer` **and** `editor` | n/a |
+| `approve_change_request` | Approve every member at once. On every server, only after the person confirmed this exact approval in the conversation. Refused unless every member is in review | project `reviewer` | n/a |
+| `reject_change_request` | Reject: every member goes back to draft. Needs a `note`, with optional per-member notes. On every server, only after the person confirmed in the conversation. Refused unless every member is in review | project `reviewer` | n/a |
+| `update_change_request` | Change the `title` and/or `reason` of an open change request | project `editor` | n/a |
 | `create_shared_spec` | Create a project-level SharedSpec (a business rule reusable across items) | project `editor` | n/a (nothing to hash yet) |
 | `link_shared_spec` | Point an item's `logic` at a SharedSpec, copying its current text onto the item | project `editor` | n/a (single-item write, not `logic`-content-shaped) |
 | `update_shared_spec` | Patch a SharedSpec's `name`/`logic`, fanning out to every item linked to it | project `editor` | n/a — uses `expectedSharedSpecVersion` instead, see below |
 | `diff_screen_spec` | Read-only: what changed on a screen since a fingerprint or the last approval (see its entry in Tools Reference) | any role on the project (viewer is enough) | n/a (takes `sinceFingerprint`, writes nothing) |
 
-There is no reject tool (`approve_screen` exists only in local mode) and no `delete_shared_spec` tool (deleting one stays a UI-only, human action) — see "Safety model" below.
+A single screen has no reject tool (`approve_screen` exists only in local mode; a person reviews a single screen in the app). Change requests are the exception: `approve_change_request` and `reject_change_request` exist on every server. There is no `delete_shared_spec` tool (deleting one stays a UI-only, human action) — see "Safety model" below.
 
 ### The fingerprint chaining protocol
 
@@ -824,12 +835,22 @@ So the two publish gates are:
 
 **Neither gate is one you open on your own say.** An anchor becomes `confirmed` through a person, or through `confirm_anchors` only after a reviewer in a fresh context checked it (and only where the project allows it), and `update_spec_item` refuses to move a business-logic item off `draft`. Write the content; leave the gate to a person. A human can confirm a whole screenful of your suggested anchors in one action on the authoring board, so a large batch of suggestions is not a burden you need to avoid creating — re-read with `get_screen_spec` afterward and you will see them as `confirmed`.
 
+### Change requests
+
+Every change to an approved screen, flow, the project overview or a shared spec goes through a change request (CR, code `CR-<n>`): a reasoned group of members that is scoped, edited, submitted and reviewed as one. Reopening one screen creates a one-member CR (`reopen_screen` returns `changeRequestCode`). Statuses: `proposed`, `open`, `in_review`, `approved`, `cancelled`; the first three are "open". An object can be in only one open CR at a time.
+
+Typical run: `create_change_request` (after the person confirms the scope), `approve_change_request_scope` (reopens the approved members), edit as usual, `submit_change_request`, then a reviewer calls `approve_change_request` or `reject_change_request` after the person confirmed in the conversation. `get_change_request` returns `reviewUrl`, the CR page for the person to look at; the web pages are view-only, so every action on a CR goes through the agent. `create_screen`, `create_flow` and `create_shared_spec` take an optional `changeRequestId`: the new object joins that CR as a member in the same call.
+
+Reads (`get_screen_spec`, `get_flow` and the like) carry a `changeRequest` annotation `{ code, status, title, planned? }` while an open CR holds the target. With `planned: true` the change is only planned and the content is still approved; without it, the target is being changed and is not approved yet.
+
+`canonspec sync` writes `changes/CR-<n>.md` for every CR into the spec folder (`.canonspec/spec/[<project>/]changes/`); an object held by a CR gets an "In CR-n" line: a screen file at its top, and the overview and flows in `README.md` and the shared specs in `_shared.md` next to the held object.
+
 ### Safety model
 
 - **Role gate**: access is per project. Content-write and submit tools require the API key owner to hold the `editor` role on that project (global `admin` holds every role everywhere). A key whose user can see the project but lacks the role gets `forbidden: this API key's user lacks the <role> role on this project`; a project the user has no grant on answers exactly like an unknown id. Comment tools are the deliberate exception (see below).
 - **A Figma link is never dropped by accident**: `anchor_spec_item` on an item that currently carries a `figmaNodeId` is **rejected** unless the call passes a `figmaNodeId` of its own. Dropping a link is a real decision — it means the item stops following its Figma layer through resyncs — so MCP makes you say it, with `unanchor_spec_item` first, or by naming a different layer. (The UI has no such guard, and correctly so: a person dragging a fresh box over an anchored item can see exactly what they did.)
 - **Suggested-only anchors**: every anchor an agent creates lands with `anchorStatus: "suggested"` — the same confidence tier as an Excel auto-match, shown in the UI's "Needs review" group. Only a person, or `confirm_anchors` after a fresh-context review in a project that allows it (`allowAgentAnchorConfirm`), moves an anchor to `confirmed`; a person can still accept or reject an agent's confirmation.
-- **Review gate**: `submit_screen_for_review` and `reopen_screen` are the review-gate transitions exposed to MCP. Reject stays a UI-only, human action, and approve exists only in local mode. `reopen_screen` needs `maintainer` and `editor`, a `note`, the person's confirmation in the conversation, and the project's agent-reopen switch turned on by a maintainer in the app (always on in a local install).
+- **Review gate**: `submit_screen_for_review` and `reopen_screen` are the review-gate transitions exposed to MCP for a single screen. A single screen is rejected only in the app, and `approve_screen` exists only in local mode. A change request is different: `approve_change_request` and `reject_change_request` exist on every server, need the `reviewer` role, and are called only after the person confirmed in the conversation. `reopen_screen` needs `maintainer` and `editor`, a `note`, the person's confirmation in the conversation, and the project's agent-reopen switch turned on by a maintainer in the app (always on in a local install).
 - **Submit is readiness-gated**: `submit_screen_for_review` always refuses to submit an incomplete screen — it never acknowledges a partial submission the way a human can from the UI. Only local-only `approve_screen` accepts `acknowledgeIncomplete`. See "The fingerprint chaining protocol" above for the two exact error messages.
 - **Screen lock**: an approved (locked) screen rejects every content write. An MCP client gets `"This screen is approved and locked. Do not reopen it on your own: ask the person first (reopen_screen needs their yes, the maintainer and editor roles, and a project that allows agents to reopen: list_projects `allowAgentReopen`, which a maintainer turns on in the project settings); otherwise leave a comment with add_node_comment."` (the UI says "This screen is approved -- reopen it to make changes."). It must be reopened first (a person in the UI, or `reopen_screen` for a key with `maintainer` and `editor`, after the person confirmed, in a project whose `allowAgentReopen` is on). Comments are the exception: they work on an approved screen too (comments are discussion, not spec content). `update_shared_spec` extends this across every screen a shared spec's consumers live on: one approved screen among them blocks the whole update, not just that screen's own share (see "Shared specs" above).
 - **Attribution**: every write goes into `SpecRevision`/`ReviewEvent`/`NodeComment` rows with the real API key owner's user ID, exactly like the UI — revision history shows agent writes attributed to the key owner, not a generic "agent" identity. A review transition an agent makes (`submit_screen_for_review`, `reopen_screen`, `approve_screen`) also records `via: "agent"` on its `ReviewEvent`, and the app labels it "(via agent)" in the review history and the home activity feed.
@@ -859,7 +880,7 @@ Access is granted per project (Project → Settings → Access), not by the user
 
 - `viewer`: read the project's screens, specs, designs and comments.
 - `editor`: author spec content, anchor items, and submit a screen for review.
-- `reviewer`: approve and reject screens, and resolve other people's comments.
+- `reviewer`: approve and reject screens and change requests, and resolve other people's comments.
 - `maintainer`: manage who has access, project settings (languages) and reopen an approved screen.
 
 A project the user has no grant on is invisible: every tool answers for its id exactly as it does for an id that does not exist, and `list_projects` returns only the projects the key's user can access. Having access but lacking a role returns `forbidden: this API key's user lacks the <role> role on this project`. The only global gate left is `create_project`, which needs a global `admin` or a team lead (pass `teamId` if you lead several teams) and grants the creator `editor` + `maintainer` on the new project.
@@ -874,9 +895,13 @@ A project the user has no grant on is invisible: every tool answers for its id e
 | `submit_screen_for_review` | ❌ forbidden | ✅ | ❌ forbidden | ❌ forbidden | ✅ |
 | `reopen_screen` | ❌ forbidden | ❌ forbidden | ❌ forbidden | ✅ only together with `editor` | ✅ |
 | `approve_screen` (local install only) | ❌ forbidden | ❌ forbidden | ✅ only together with `editor` | ❌ forbidden | ✅ |
-| Approve (team server) / reject | UI only | UI only | UI only | UI only | UI only |
+| `list_change_requests` / `get_change_request` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `create_change_request`, `add_change_request_members`, `submit_change_request`, `update_change_request`, `remove_change_request_member` (a member that was not reopened) | ❌ forbidden | ✅ | ❌ forbidden | ❌ forbidden | ✅ |
+| `approve_change_request_scope`, `cancel_change_request`, `remove_change_request_member` (a member the CR reopened) | ❌ forbidden | ❌ forbidden | ❌ forbidden | ✅ only together with `editor`, and the `allowAgentReopen` switch | ✅ |
+| `approve_change_request` / `reject_change_request` | ❌ forbidden | ❌ forbidden | ✅ | ❌ forbidden | ✅ |
+| Approve / reject a single screen (team server) | UI only | UI only | UI only | UI only | UI only |
 
-Roles are additive, so a user holding `editor` and `reviewer` has both columns. Approve and reject are held in the real UI by `reviewer`. MCP never exposes reject, and exposes approve only on a local install as `approve_screen` -- a deliberate scope limit (see "Safety model"), not a role bug. Reopen is held by `maintainer`; MCP exposes it as `reopen_screen` to a key that also holds `editor`.
+Roles are additive, so a user holding `editor` and `reviewer` has both columns. Approve and reject are held in the real UI by `reviewer`. For a single screen, MCP never exposes reject and exposes approve only on a local install as `approve_screen` -- a deliberate scope limit (see "Safety model"), not a role bug. For a change request, `reviewer` alone can approve or reject through MCP on any server. Reopen is held by `maintainer`; MCP exposes it as `reopen_screen` to a key that also holds `editor`.
 
 ### Worked example transcript
 

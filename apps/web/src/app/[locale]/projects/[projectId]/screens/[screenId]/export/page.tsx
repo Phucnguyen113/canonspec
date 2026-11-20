@@ -1,9 +1,11 @@
+import { exportAcLabels, loadExportAcSection } from '@/lib/export/acceptance-criteria';
 import { notFound } from 'next/navigation';
 import { ScreenTabs } from '@/components/screen-tabs';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { Link } from '@/i18n/navigation';
 import { requireProjectPage } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';
+import { screenChangeRequestBanner } from '@/lib/export/change-request-banner';
 import { buildExportHtml, customerRefs } from '@/lib/export/build-html';
 import { loadExportCoverage } from '@/lib/export/export-coverage';
 import type { UiLocale } from '@canonspec/shared';
@@ -31,6 +33,7 @@ export default async function ExportScreenPage({ params }: Props) {
   const { access } = await requireProjectPage(projectId);
   await recordPageView('screen-export', { projectId, screenId });
   const t = await getTranslations('ExportPage');
+  const navT = await getTranslations('ExportNav');
 
   const screen = await prisma.screen.findUnique({
     where: { id: screenId },
@@ -46,7 +49,12 @@ export default async function ExportScreenPage({ params }: Props) {
   // No catch: a screen with no design builds fine now (business logic only), so a failure here is
   // a real fault and belongs to the error boundary -- not to a "not imported yet" message.
   const refs = await customerRefs(projectId, () => undefined);
-  const result = await buildExportHtml(screenId, locale as UiLocale, undefined, refs);
+  const banner = await screenChangeRequestBanner(screenId, navT.raw('changeRequestBanner'));
+  const acceptanceCriteria = await loadExportAcSection(screenId, refs, locale, exportAcLabels(navT));
+  const result = await buildExportHtml(screenId, locale as UiLocale, undefined, refs, {
+    ...(banner ? { changeRequestBanner: banner } : {}),
+    ...(acceptanceCriteria ? { acceptanceCriteria } : {}),
+  });
   const coverage = await loadExportCoverage(screenId);
 
   return (

@@ -1,13 +1,13 @@
 // Change request tools over MCP (2026-11-20-change-request-mcp). The read side
 // (`list_change_requests`, `get_change_request`) and the lifecycle: create, add / remove members,
-// approve scope (or a scope expansion), submit, cancel, and on a local install approve.
+// approve scope (or a scope expansion), submit, cancel, edit the text, and the review: approve and reject.
 // Titles and reasons are written by people or agents: the descriptions say they are data.
 //
 // Gates (the cores check the CR-level role again): create / add / submit need editor; remove needs
 // editor, unless it approves again a member this CR reopened -- then it is gated like cancel;
 // approve scope and cancel need maintainer AND editor and the project's agent-reopen switch, exactly
-// like reopen_screen (they reopen or re-approve members); approve needs reviewer AND editor and is
-// registered only where localModeEnabled(), like approve_screen.
+// like reopen_screen (they reopen or re-approve members); approve and reject need the reviewer role
+// only (on every server, local or team); update_change_request needs editor.
 import 'server-only';
 import { revalidatePath } from 'next/cache';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
@@ -18,12 +18,12 @@ import { AGENT_REOPEN_REFUSED_MESSAGE, effectiveAllowAgentReopen } from '@/lib/a
 import { appUrlBase } from '@/lib/app-url';
 import {
   addChangeRequestMembersCore, approveChangeRequestCore, approveChangeRequestExpansionCore, approveChangeRequestScopeCore,
-  cancelChangeRequestCore, createChangeRequestCore, memberRemovalReapproves, removeChangeRequestMemberCore, submitChangeRequestCore,
+  cancelChangeRequestCore, createChangeRequestCore, memberRemovalReapproves, rejectChangeRequestCore, removeChangeRequestMemberCore, submitChangeRequestCore,
+  updateChangeRequestTextCore,
   type ChangeRequestDTO,
 } from '@/lib/change-request/core';
 import { changeRequestDetail } from '@/lib/change-request/read';
 import { routing } from '@/i18n/routing';
-import { localModeEnabled } from '@/lib/local-mode-core';
 import { mcpAuthorize } from '@/lib/mcp/authorize';
 import { makeToolGuard } from '@/lib/mcp/tool-guard';
 import { businessError } from '@/lib/mcp/write-guards';
@@ -222,12 +222,12 @@ function lite(cr: ChangeRequestDTO, pulledIn?: { asked: Set<string>; before: Set
   };
 }
 
-/** The agent-reopen refusal on a change request tool: a person can still do it in the app. */
-const AGENT_REOPEN_CR_REFUSAL = `${AGENT_REOPEN_REFUSED_MESSAGE} Ask a person to do it on the change request page (\`get_change_request\` → \`reviewUrl\`).`;
+/** The agent-reopen refusal on a change request tool: a maintainer can turn the switch on. */
+const AGENT_REOPEN_CR_REFUSAL = `${AGENT_REOPEN_REFUSED_MESSAGE} A maintainer can turn it on in the project settings (list_projects \`settingsUrl\`).`;
 
 /** A core's answer as a tool result. Core errors (a ChangeRequestSubmitError naming the members
  * that block included) go through mapCoreError, which passes business text through unchanged; the
- * agent-reopen refusal (re-checked under the locks) gains where a person can do it instead. */
+ * agent-reopen refusal (re-checked under the locks) gains where a maintainer can turn the switch on. */
 function respond(result: ActionResult<ChangeRequestDTO>, pulledIn?: { asked: Set<string>; before: Set<string> }): CallToolResult {
   if (!result.success) return result.error === AGENT_REOPEN_REFUSED_MESSAGE ? businessError(AGENT_REOPEN_CR_REFUSAL) : mapCoreError(result.error);
   revalidatePath('/', 'layout');
@@ -260,7 +260,7 @@ function registerLifecycleTools(server: McpServer, actor: SessionUser): void {
         'Use it when one request from the person changes more than one approved screen, flow or shared spec, or changes a business flow. ' +
         'Before calling, show the person ONE confirmation block listing every member and the reason, and call only after they agreed. ' +
         'A shared spec in `members` pulls in its approved consumer screens automatically; they come back marked `pulledIn: true` -- tell the person they were added. ' +
-        'The change request starts `proposed`: nothing is reopened until its scope is approved (approve_change_request_scope, or a maintainer in the app). ' +
+        'The change request starts `proposed`: nothing is reopened until its scope is approved (approve_change_request_scope). ' +
         'Refused for a target in review or one already held by another open change request. Requires the editor role. ' +
         RETRY_NOTE,
       inputSchema: z.object({
@@ -441,17 +441,15 @@ function registerLifecycleTools(server: McpServer, actor: SessionUser): void {
       }),
   );
 
-  if (!localModeEnabled()) return;
-
   server.registerTool(
     'approve_change_request',
     {
-      title: 'Approve a change request (local install only)',
+      title: 'Approve a change request',
       description:
-        'Local single-user install only. Approves a change request in review: every member moves to approved together, recorded as made by an agent, ' +
+        'Approves a change request in review: every member moves to approved together, recorded as made by an agent, ' +
         'and the change request closes. ' +
         CONFIRMED_NOTE('approval') + ' ' +
-        'Requires the reviewer role AND the editor role on this project. Refused unless every member is in review. ' +
+        'Requires the reviewer role on this project. Refused unless every member is in review. ' +
         RETRY_NOTE,
       inputSchema: z.object({ changeRequestId: changeRequestIdSchema }),
       outputSchema: liteSchema,
@@ -462,8 +460,60 @@ function registerLifecycleTools(server: McpServer, actor: SessionUser): void {
         if (!projectId) return businessError(NOT_FOUND);
         const gate = await mcpAuthorize(actor, { projectId }, ['reviewer'], NOT_FOUND);
         if (!gate.ok) return gate.result;
-        if (!gate.access.roles.has('editor')) return LACKS_EDITOR('approving is only for a key that also writes, as with approve_screen');
         return respond(await approveChangeRequestCore(actor, input.changeRequestId, { via: 'agent' }));
+      }),
+  );
+
+  server.registerTool(
+    'reject_change_request',
+    {
+      title: 'Reject a change request',
+      description:
+        'Rejects a change request in review: every member goes back to draft so it can be fixed, and the change request is open again. ' +
+        'The `note` is recorded on the change request and on every member; `memberNotes` (member id from members[].id to text) gives a member its own note instead. ' +
+        CONFIRMED_NOTE('rejection and its reason') + ' ' +
+        'Requires the reviewer role on this project. Refused unless every member is in review. ' +
+        RETRY_NOTE,
+      inputSchema: z.object({
+        changeRequestId: changeRequestIdSchema,
+        note: confirmedNoteSchema('why it is rejected'),
+        memberNotes: z.record(idSchema, z.string().trim().max(PROSE_FIELD_MAX_LENGTH)).optional()
+          .describe('Optional per-member notes: member id (members[].id) to the note that member gets instead of `note`.'),
+      }),
+      outputSchema: liteSchema,
+    },
+    async (input) =>
+      guard('reject_change_request', input, async () => {
+        const projectId = await projectOfChangeRequest(input.changeRequestId);
+        if (!projectId) return businessError(NOT_FOUND);
+        const gate = await mcpAuthorize(actor, { projectId }, ['reviewer'], NOT_FOUND);
+        if (!gate.ok) return gate.result;
+        return respond(await rejectChangeRequestCore(actor, input.changeRequestId, { note: input.note, memberNotes: input.memberNotes }, { via: 'agent' }));
+      }),
+  );
+
+  server.registerTool(
+    'update_change_request',
+    {
+      title: 'Update a change request\'s title or reason',
+      description:
+        'Changes the title and/or reason of a change request that is still open (proposed, open or in review). Members and status do not change; the edit is logged with the old and new text. ' +
+        'Pass at least one of `title`, `reason`. Requires the editor role on this project. ' +
+        RETRY_NOTE,
+      inputSchema: z.object({
+        changeRequestId: changeRequestIdSchema,
+        title: z.string().trim().min(1).max(200).optional().describe('A short title.'),
+        reason: z.string().trim().min(1).max(PROSE_FIELD_MAX_LENGTH).optional().describe('Why the change is made.'),
+      }),
+      outputSchema: liteSchema,
+    },
+    async (input) =>
+      guard('update_change_request', input, async () => {
+        const projectId = await projectOfChangeRequest(input.changeRequestId);
+        if (!projectId) return businessError(NOT_FOUND);
+        const gate = await mcpAuthorize(actor, { projectId }, ['editor'], NOT_FOUND);
+        if (!gate.ok) return gate.result;
+        return respond(await updateChangeRequestTextCore(actor, input.changeRequestId, { title: input.title, reason: input.reason }, { via: 'agent' }));
       }),
   );
 }
