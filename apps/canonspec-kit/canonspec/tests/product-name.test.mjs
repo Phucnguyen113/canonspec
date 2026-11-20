@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { writeLocalRepoConfig, writeMcpConfigs } from "../../skills/canonspec-setup/scripts/config.mjs";
+import { writeLocalRepoConfig, writeMcpConfigs } from "../../plugins/canonspec/skills/canonspec-setup/scripts/config.mjs";
 import { loadAddendum, renderAddendumParts } from "../lib/addendum.mjs";
 
 const kitRoot = fileURLToPath(new URL("../..", import.meta.url));
@@ -31,7 +31,7 @@ test("the MCP registration name is still spec-tool", () => {
 
 // The fork's canonspec:begin/end markers went with the upstream skills; the add-on's parts are tagged instead.
 test("the kit's addendum parts are tagged canonspec-addendum", () => {
-  const parts = renderAddendumParts(loadAddendum(path.join(kitRoot, "addendum")));
+  const parts = renderAddendumParts(loadAddendum(path.join(kitRoot, "plugins", "canonspec-dev", "addendum")));
   for (const part of parts) assert.ok(part.startsWith("<canonspec-addendum "));
 });
 

@@ -19,7 +19,7 @@ import { CHECKS, runCheck, toolCallsOf } from '../evals/lifecycle/checks.mjs';
 import { ADDENDUM_MARKER, addendumSeen } from '../evals/run.mjs';
 import { judgeTranscript } from '../evals/lib/judge.mjs';
 import { installCodexHook, CODEX_HOOK_MARKER } from '../bin/install.mjs';
-import { writeLocalMcpConfigs } from '../../skills/canonspec-setup/scripts/config.mjs';
+import { writeLocalMcpConfigs } from '../../plugins/canonspec/skills/canonspec-setup/scripts/config.mjs';
 
 const tmp = (p) => realpathSync(mkdtempSync(join(tmpdir(), `lifecycle-codex-${p}-`)));
 const THREAD = '01a1c9bb-dc4a-7912-a3e8-cb5fde816ace';

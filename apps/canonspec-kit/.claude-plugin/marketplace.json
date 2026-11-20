@@ -1,14 +1,25 @@
 {
   "name": "canonspec-kit",
-  "description": "Marketplace for Canonspec Kit",
+  "description": "Marketplace for Canonspec",
   "owner": {
     "name": "Canonspec"
   },
   "plugins": [
     {
-      "name": "canonspec-kit",
-      "description": "Canonspec for coding agents: ground plans in the spec, stop on drift, audit before merge. Adds Canonspec steps to the superpowers skills, which it needs installed beside it.",
-      "source": "./",
+      "name": "canonspec",
+      "description": "Canonspec for coding agents: set up the connection, keep the screen specs in front of the agent, write and adopt specs, design in HTML, and build and run QA checklists.",
+      "source": "./plugins/canonspec",
+      "author": {
+        "name": "Canonspec"
+      },
+      "homepage": "https://github.com/Phucnguyen113/canonspec-kit",
+      "repository": "https://github.com/Phucnguyen113/canonspec-kit",
+      "license": "MIT"
+    },
+    {
+      "name": "canonspec-dev",
+      "description": "Canonspec for coding agents that write code: ground plans in the spec, stop on drift, audit before merge. Adds Canonspec steps to the superpowers skills, which it needs installed beside it.",
+      "source": "./plugins/canonspec-dev",
       "author": {
         "name": "Canonspec"
       },

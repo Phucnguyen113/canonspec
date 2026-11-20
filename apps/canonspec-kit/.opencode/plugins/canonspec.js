@@ -23,7 +23,8 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const skillsDir = path.resolve(__dirname, '../../skills');
+// Both plugins' skills load here for now; a plugin missing from a partial build has no dir.
+const skillsDirs = ['canonspec', 'canonspec-dev'].map((name) => path.resolve(__dirname, '../../plugins', name, 'skills'));
 
 let ADDENDUM = null;
 try {
@@ -113,7 +114,7 @@ export const CanonspecKitPlugin = async ({ client, directory } = {}) => {
       if (Array.isArray(config.skills)) return; // V2 shape: setup() registers the skills
       config.skills = config.skills || {};
       config.skills.paths = config.skills.paths || [];
-      if (!config.skills.paths.includes(skillsDir)) config.skills.paths.push(skillsDir);
+      for (const dir of skillsDirs) if (fs.existsSync(dir) && !config.skills.paths.includes(dir)) config.skills.paths.push(dir);
     },
 
     'experimental.chat.messages.transform': async (_input, output) => {
@@ -139,18 +140,20 @@ async function setup(ctx) {
 
   try {
     const skills = [];
-    for (const entry of fs.existsSync(skillsDir) ? fs.readdirSync(skillsDir, { withFileTypes: true }) : []) {
-      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
-      const file = path.join(skillsDir, entry.name, 'SKILL.md');
-      if (!fs.existsSync(file)) continue;
-      const { frontmatter, content } = splitFrontmatter(fs.readFileSync(file, 'utf8'));
-      skills.push({
-        id: entry.name,
-        name: frontmatter.name || entry.name,
-        ...(frontmatter.description ? { description: frontmatter.description } : {}),
-        path: file,
-        content,
-      });
+    for (const skillsDir of skillsDirs) {
+      for (const entry of fs.existsSync(skillsDir) ? fs.readdirSync(skillsDir, { withFileTypes: true }) : []) {
+        if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+        const file = path.join(skillsDir, entry.name, 'SKILL.md');
+        if (!fs.existsSync(file)) continue;
+        const { frontmatter, content } = splitFrontmatter(fs.readFileSync(file, 'utf8'));
+        skills.push({
+          id: entry.name,
+          name: frontmatter.name || entry.name,
+          ...(frontmatter.description ? { description: frontmatter.description } : {}),
+          path: file,
+          content,
+        });
+      }
     }
     await ctx.skill.transform((draft) => {
       for (const skill of skills) {

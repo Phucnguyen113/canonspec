@@ -16,9 +16,9 @@ import {
   findRepo,
   isAppFile,
   workInProgress,
-} from '../../hooks/spec-update-check.mjs';
+} from '../../plugins/canonspec-dev/hooks/spec-update-check.mjs';
 
-const HOOK = fileURLToPath(new URL('../../hooks/spec-update-check.mjs', import.meta.url));
+const HOOK = fileURLToPath(new URL('../../plugins/canonspec-dev/hooks/spec-update-check.mjs', import.meta.url));
 const tmp = (label) => mkdtempSync(join(tmpdir(), `canonspec-kit-stop-${label}-`));
 
 // Session start: an hour ago, so every fixture time below is in the past and

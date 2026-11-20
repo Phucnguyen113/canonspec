@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 import {
   FIELDS, HEADERS, parseCsv, toCsv, stripRefs, acVersion, rowFromAc,
   columnsFromHeader, mergeChecklist, setResult, summarize, VIEWPOINTS,
-} from '../../skills/qa-checklist/scripts/checklist-core.mjs';
-import { readChecklist, writeChecklist, checklistPath } from '../../skills/qa-checklist/scripts/checklist.mjs';
+} from '../../plugins/canonspec/skills/qa-checklist/scripts/checklist-core.mjs';
+import { readChecklist, writeChecklist, checklistPath } from '../../plugins/canonspec/skills/qa-checklist/scripts/checklist.mjs';
 
 const fixture = JSON.parse(readFileSync(fileURLToPath(new URL('../evals/fixture.json', import.meta.url)), 'utf8'));
 const cartAc1 = fixture.acceptanceCriteria.scr_cart01[0];
@@ -198,7 +198,7 @@ test('merge: a hand-typed AC code is normalised so setResult finds it', () => {
 });
 
 // ---- command line ----
-const CLI = fileURLToPath(new URL('../../skills/qa-checklist/scripts/checklist.mjs', import.meta.url));
+const CLI = fileURLToPath(new URL('../../plugins/canonspec/skills/qa-checklist/scripts/checklist.mjs', import.meta.url));
 const teamCfg = { version: 1, server: 'https://canonspec.example.com', keyEnv: 'SPEC_TOOL_KEY', projects: ['p1'] };
 const repo = (cfg = teamCfg) => {
   const d = mkdtempSync(join(tmpdir(), 'cl-'));

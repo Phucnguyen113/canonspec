@@ -1,4 +1,4 @@
-// The OpenCode plugin (.opencode/plugins/canonspec-kit.js), loaded from a built dist the way
+// The OpenCode plugin (.opencode/plugins/canonspec.js), loaded from a built dist the way
 // OpenCode loads it, with fake V1 and V2 hosts. No OpenCode process, no model call.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,11 +8,12 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildDist } from '../release/build-dist.mjs';
 import { loadAddendum, renderAddendumParts } from '../lib/addendum.mjs';
+import { pluginOf } from '../lib/layout.mjs';
 
 const srcDir = fileURLToPath(new URL('../../', import.meta.url));
 const realConfig = JSON.parse(readFileSync(join(srcDir, 'canonspec/kit.config.json'), 'utf8'));
 const config = { ...realConfig, distRepo: 'https://github.com/acme/canonspec-kit' };
-const ADDENDUM = renderAddendumParts(loadAddendum(join(srcDir, 'addendum'))).join('\n\n');
+const ADDENDUM = renderAddendumParts(loadAddendum(join(srcDir, 'plugins/canonspec-dev/addendum'))).join('\n\n');
 const CANONSPEC_SKILLS = [
   'canonspec-server',
   'canonspec-setup',
@@ -30,8 +31,10 @@ const CANONSPEC_SKILLS = [
 let dist;
 let root;
 let generation = 0;
+// Both plugins' skill dirs, in the order the plugin registers them.
+const SKILL_DIRS = (root) => ['canonspec', 'canonspec-dev'].map((n) => join(root, 'plugins', n, 'skills'));
 const load = async (file) => import(`${pathToFileURL(file).href}?t=${++generation}`);
-const distPlugin = () => load(join(dist, '.opencode/plugins/canonspec-kit.js'));
+const distPlugin = () => load(join(dist, '.opencode/plugins/canonspec.js'));
 
 /** Create files under root. Keys ending in "/" are dirs. Returns the absolute path of `at`. */
 function tree(entries, at) {
@@ -81,9 +84,9 @@ async function v2Host(mod, sessions = {}, extra = {}) {
 }
 
 test('dist ships the plugin, its generated addendum and package.json main', () => {
-  assert.ok(existsSync(join(dist, '.opencode/plugins/canonspec-kit.js')));
+  assert.ok(existsSync(join(dist, '.opencode/plugins/canonspec.js')));
   assert.ok(existsSync(join(dist, '.opencode/plugins/addendum.generated.js')));
-  assert.equal(JSON.parse(readFileSync(join(dist, 'package.json'), 'utf8')).main, '.opencode/plugins/canonspec-kit.js');
+  assert.equal(JSON.parse(readFileSync(join(dist, 'package.json'), 'utf8')).main, '.opencode/plugins/canonspec.js');
 });
 
 test('opencode plugin has the V1 named export and the V2 default export', async () => {
@@ -100,10 +103,10 @@ test('opencode plugin registers the skills dir', async () => {
   const cfg = { skills: { paths: ['/other'] } };
   await hooks.config(cfg);
   await hooks.config(cfg);
-  assert.deepEqual(cfg.skills.paths, ['/other', join(dist, 'skills')]);
+  assert.deepEqual(cfg.skills.paths, ['/other', ...SKILL_DIRS(dist)]);
   const empty = {};
   await hooks.config(empty);
-  assert.deepEqual(empty.skills.paths, [join(dist, 'skills')]);
+  assert.deepEqual(empty.skills.paths, SKILL_DIRS(dist));
   // V1 config with a V2-shaped skills array is left to setup().
   const v2cfg = { skills: [] };
   await hooks.config(v2cfg);
@@ -114,7 +117,7 @@ test('opencode plugin registers the skills dir', async () => {
   assert.deepEqual(added.map((s) => s.id).sort(), CANONSPEC_SKILLS);
   for (const s of added) {
     assert.equal(s.name, s.id);
-    assert.equal(s.path, join(dist, 'skills', s.id, 'SKILL.md'));
+    assert.equal(s.path, join(dist, 'plugins', pluginOf(s.id), 'skills', s.id, 'SKILL.md'));
     assert.equal(typeof s.description, 'string');
     assert.ok(s.description.length > 0, s.id);
     assert.ok(!s.content.startsWith('---'), `${s.id}: frontmatter stripped`);
@@ -168,12 +171,12 @@ test('opencode plugin skips task subagent (child) sessions', async () => {
 
 test('opencode plugin from a source checkout (no generated addendum) registers skills and injects nothing', async () => {
   assert.equal(existsSync(join(srcDir, '.opencode/plugins/addendum.generated.js')), false, 'only buildDist writes it');
-  const mod = await load(join(srcDir, '.opencode/plugins/canonspec-kit.js'));
+  const mod = await load(join(srcDir, '.opencode/plugins/canonspec.js'));
   const inRepo = tree({ '.git/': '', '.canonspec.json': '{}' }, '.');
   const hooks = await mod.CanonspecKitPlugin({ client: v1Host(), directory: inRepo });
   const cfg = {};
   await hooks.config(cfg);
-  assert.deepEqual(cfg.skills.paths, [join(srcDir, 'skills')]);
+  assert.deepEqual(cfg.skills.paths, SKILL_DIRS(srcDir));
   const output = { messages: [v1Message('s1')] };
   await hooks['experimental.chat.messages.transform']({}, output);
   assert.deepEqual(texts(output.messages[0].parts), ['hello']);

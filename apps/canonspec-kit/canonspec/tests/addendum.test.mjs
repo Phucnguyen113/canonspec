@@ -12,7 +12,7 @@ import {
   renderAddendumParts,
 } from '../lib/addendum.mjs';
 
-const addendumDir = fileURLToPath(new URL('../../addendum/', import.meta.url));
+const addendumDir = fileURLToPath(new URL('../../plugins/canonspec-dev/addendum/', import.meta.url));
 const fixture = (name) =>
   readFileSync(new URL(`fixtures/fork-blocks-0914ea7/${name}.md`, import.meta.url), 'utf8');
 
@@ -180,8 +180,8 @@ test('loadAddendum reads a CRLF checkout as LF', async () => {
 
 test('addenda name get_design_image, not readScreenSpec, for the design image', async () => {
   const { readFileSync } = await import('node:fs');
-  const sdd = readFileSync(new URL('../../addendum/subagent-driven-development.md', import.meta.url), 'utf8');
-  const ep = readFileSync(new URL('../../addendum/executing-plans.md', import.meta.url), 'utf8');
+  const sdd = readFileSync(new URL('../../plugins/canonspec-dev/addendum/subagent-driven-development.md', import.meta.url), 'utf8');
+  const ep = readFileSync(new URL('../../plugins/canonspec-dev/addendum/executing-plans.md', import.meta.url), 'utf8');
   assert.ok(sdd.includes('(`get_design_image`, its design id from `readScreenSpec`)'));
   assert.ok(ep.includes('(`get_design_image`, its design id from `readScreenSpec`)'));
   assert.ok(!ep.includes('`readScreenSpec` gives it'));

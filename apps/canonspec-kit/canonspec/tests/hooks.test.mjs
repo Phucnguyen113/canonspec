@@ -20,7 +20,10 @@ import { fileURLToPath } from 'node:url';
 import { TARGET_SKILLS, loadAddendum, renderAddendumParts } from '../lib/addendum.mjs';
 
 const kitHooks = fileURLToPath(new URL('../../hooks/', import.meta.url));
-const addendumDir = fileURLToPath(new URL('../../addendum/', import.meta.url));
+const devHooks = fileURLToPath(new URL('../../plugins/canonspec-dev/hooks/', import.meta.url));
+// The shared scripts live in hooks/, canonspec-dev's own in plugins/canonspec-dev/hooks/; the build puts both in the plugin's hooks/.
+const hookSource = (name) => [kitHooks, devHooks].map((d) => join(d, name)).find((f) => existsSync(f));
+const addendumDir = fileURLToPath(new URL('../../plugins/canonspec-dev/addendum/', import.meta.url));
 const SCRIPTS = ['session-start', 'skill-reminder'];
 const isWindows = process.platform === 'win32';
 
@@ -36,7 +39,7 @@ function makePlugin(parts = {}) {
   const hooks = join(tmp('plugin'), 'plug in é', 'hooks');
   mkdirSync(hooks, { recursive: true });
   for (const name of SCRIPTS) {
-    if (existsSync(join(kitHooks, name))) copyFileSync(join(kitHooks, name), join(hooks, name));
+    if (hookSource(name)) copyFileSync(hookSource(name), join(hooks, name));
   }
   for (const [n, text] of Object.entries(parts)) {
     writeFileSync(join(hooks, `addendum-${n}.md`), text);
@@ -339,7 +342,7 @@ test('skill-reminder: fires for superpowers:writing-plans only in a canonspec re
     'spaced JSON',
   );
   // The script's skill list is exactly TARGET_SKILLS, and each fires with its own name.
-  const source = readFileSync(join(kitHooks, 'skill-reminder'), 'utf8');
+  const source = readFileSync(hookSource('skill-reminder'), 'utf8');
   const alternation = source.match(/"superpowers:\(([^)]*)\)"/);
   assert.ok(alternation, 'skill-reminder: skill regex not found');
   assert.deepEqual(alternation[1].split('|'), TARGET_SKILLS);
@@ -378,7 +381,7 @@ test('skill-reminder: silent for other skills and for canonspec-kit:* skills', (
 
 test('hooks contain no $( , backticks or pipes', () => {
   for (const name of SCRIPTS) {
-    const code = readFileSync(join(kitHooks, name), 'utf8')
+    const code = readFileSync(hookSource(name), 'utf8')
       .split('\n')
       .filter((line) => !/^\s*#/.test(line)) // comments may name what the code avoids
       .join('\n');
@@ -469,7 +472,7 @@ test('hooks run under zsh with the same output as bash', { skip: !hasZsh && 'zsh
 // run with a broken PATH and may not source a sibling file safely under run-hook.cmd). They must not
 // drift apart.
 test('session-start and skill-reminder share the same project-dir lookup and walk', () => {
-  const read = (f) => readFileSync(new URL(`../../hooks/${f}`, import.meta.url), 'utf8');
+  const read = (f) => readFileSync(hookSource(f), 'utf8');
   const fn = (src, name) => {
     const m = src.match(new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?^\\}$`, 'm'));
     assert.ok(m, `${name} not found`);

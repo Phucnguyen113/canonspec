@@ -10,7 +10,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFi
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectFiles } from '../../../../cli/lib/sync.mjs';
-import { writeLocalRepoConfig } from '../../../skills/canonspec-setup/scripts/config.mjs';
+import { writeLocalRepoConfig } from '../../../plugins/canonspec/skills/canonspec-setup/scripts/config.mjs';
 import { approveScreens, callAction, mcpCall, serverInfo } from '../lifecycle/server.mjs';
 import { WORKFLOW_ARMS } from './arms.mjs';
 

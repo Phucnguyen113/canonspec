@@ -1,11 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { pluginOf, PLUGINS } from '../lib/layout.mjs';
 import { superpowersInstallCommand, superpowersFallbackCommands } from '../bin/install.mjs';
 
 const kitRoot = new URL('../../', import.meta.url);
 const repoRoot = new URL('../../../../', import.meta.url);
-const read = (p) => readFileSync(new URL(p, kitRoot), 'utf8');
+// Tests name a file as skills/<skill>/... or addendum/...; the source tree keeps each under its plugin.
+const at = (p) => p.replace(/^skills\/([^/]+)/, (_, skill) => `plugins/${pluginOf(skill)}/skills/${skill}`).replace(/^addendum\//, 'plugins/canonspec-dev/addendum/');
+const read = (p) => readFileSync(new URL(at(p), kitRoot), 'utf8');
 
 function registryNames() {
   const mcpDir = new URL('apps/web/src/lib/mcp/', repoRoot);
@@ -20,13 +23,10 @@ function registryNames() {
 }
 
 function ourSkillFiles() {
-  const skillsDir = new URL('skills/', kitRoot);
-  const dirs = readdirSync(skillsDir).filter(
-    (d) => d.startsWith('spec-') || d.startsWith('qa-') || d === 'canonspec-setup' || d === 'canonspec-server',
-  );
-  return dirs
+  return Object.values(PLUGINS)
+    .flat()
     .map((d) => `skills/${d}/SKILL.md`)
-    .filter((p) => existsSync(new URL(p, kitRoot)));
+    .filter((p) => existsSync(new URL(at(p), kitRoot)));
 }
 
 test('registry scan finds known MCP tools and prompts', () => {
@@ -86,7 +86,7 @@ test('spec-driver mentions submit_screen_for_review only to forbid it', () => {
 
 test('spec-grounding uses spec-driver and encodes the grounding rules', () => {
   const path = 'skills/spec-grounding/SKILL.md';
-  assert.ok(existsSync(new URL(path, kitRoot)), 'spec-grounding skill missing');
+  assert.ok(existsSync(new URL(at(path), kitRoot)), 'spec-grounding skill missing');
   const text = read(path);
   assert.match(text, /^---\nname: spec-grounding\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill or bring up Canonspec yourself\. Use when/);
   assert.ok(text.includes('spec-driver'), 'spec-grounding must defer to spec-driver');
@@ -97,7 +97,7 @@ test('spec-grounding uses spec-driver and encodes the grounding rules', () => {
 
 test('spec-drift-guard stops before code, asks with the three options, marks drift', () => {
   const path = 'skills/spec-drift-guard/SKILL.md';
-  assert.ok(existsSync(new URL(path, kitRoot)), 'spec-drift-guard skill missing');
+  assert.ok(existsSync(new URL(at(path), kitRoot)), 'spec-drift-guard skill missing');
   const text = read(path);
   assert.match(text, /^---\nname: spec-drift-guard\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill or bring up Canonspec yourself\. Use when/);
   assert.ok(text.includes('spec-driver'), 'spec-drift-guard must defer to spec-driver');
@@ -134,7 +134,7 @@ test('spec-drift-guard stops before code, asks with the three options, marks dri
 
 test('spec-audit is advisory, skips accepted drift, routes findings through spec-drift-guard', () => {
   const path = 'skills/spec-audit/SKILL.md';
-  assert.ok(existsSync(new URL(path, kitRoot)), 'spec-audit skill missing');
+  assert.ok(existsSync(new URL(at(path), kitRoot)), 'spec-audit skill missing');
   const text = read(path);
   assert.match(text, /^---\nname: spec-audit\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill or bring up Canonspec yourself\. Use when/);
   for (const phrase of [
@@ -156,7 +156,7 @@ test('spec-audit is advisory, skips accepted drift, routes findings through spec
 
 test('canonspec-setup runs the config script, has a local branch, verifies with list_projects, never handles the key', () => {
   const path = 'skills/canonspec-setup/SKILL.md';
-  assert.ok(existsSync(new URL(path, kitRoot)), 'canonspec-setup skill missing');
+  assert.ok(existsSync(new URL(at(path), kitRoot)), 'canonspec-setup skill missing');
   const text = read(path);
   assert.match(text, /^---\nname: canonspec-setup\ndescription: Use when/);
   for (const phrase of [
@@ -193,7 +193,7 @@ test('canonspec-setup upgrades an older install with canonspec upgrade, npm inst
 
 test('canonspec-server confirms every server command, leaves the secret to the wizard, offers --behind-proxy', () => {
   const path = 'skills/canonspec-server/SKILL.md';
-  assert.ok(existsSync(new URL(path, kitRoot)), 'canonspec-server skill missing');
+  assert.ok(existsSync(new URL(at(path), kitRoot)), 'canonspec-server skill missing');
   const text = read(path);
   assert.match(text, /^---\nname: canonspec-server\ndescription: Use when/);
   for (const phrase of [
@@ -232,7 +232,7 @@ test('spec-driver understands the local config and points local failures at the 
 
 test('spec-design writes annotated HTML, pushes only after approval to draft, anchors stay suggested', () => {
   const path = 'skills/spec-design/SKILL.md';
-  assert.ok(existsSync(new URL(path, kitRoot)), 'spec-design skill missing');
+  assert.ok(existsSync(new URL(at(path), kitRoot)), 'spec-design skill missing');
   const text = read(path);
   assert.match(text, /^---\nname: spec-design\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill or bring up Canonspec yourself\. Use when/);
   for (const phrase of [
@@ -264,7 +264,7 @@ test('spec-design writes annotated HTML, pushes only after approval to draft, an
 
 test('spec-design html-design-rules reference holds the server limits and item types', () => {
   const path = 'skills/spec-design/references/html-design-rules.md';
-  assert.ok(existsSync(new URL(path, kitRoot)), 'html-design-rules reference missing');
+  assert.ok(existsSync(new URL(at(path), kitRoot)), 'html-design-rules reference missing');
   const text = read(path);
   for (const phrase of ['5MB', '20', '8,000', '500', '320', '2560', 'data-width', 'data-spec-ignore']) {
     assert.ok(text.includes(phrase), `html-design-rules is missing "${phrase}"`);
@@ -422,7 +422,7 @@ test('spec-authoring reads back every screen at once and writes without a turn p
 
 test('qa-checklist: read-back before writeAC, script export, editor fallback, open questions', () => {
   const file = 'skills/qa-checklist/SKILL.md';
-  assert.ok(existsSync(new URL(file, kitRoot)), 'qa-checklist skill missing');
+  assert.ok(existsSync(new URL(at(file), kitRoot)), 'qa-checklist skill missing');
   const text = read(file);
   assert.match(text, /^---\nname: qa-checklist\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill or bring up Canonspec yourself\. Use when writing, updating or exporting a test checklist \(CL\) or test cases for one or more screens, or when asked what QA should test on a screen/);
   const readBack = text.indexOf('### 5. Read back');
@@ -527,7 +527,7 @@ test('qa-checklist: template question before the first export, viewpoint per AC,
 
 test('qa-run: environment before the first row, never a pass without the browser', () => {
   const file = 'skills/qa-run/SKILL.md';
-  assert.ok(existsSync(new URL(file, kitRoot)), 'qa-run skill missing');
+  assert.ok(existsSync(new URL(at(file), kitRoot)), 'qa-run skill missing');
   const text = read(file);
   assert.match(text, /^---\nname: qa-run\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill or bring up Canonspec yourself\. Use when testing screens in a browser, running or re-running a test checklist \(CL\), or recording test results someone reports/);
   for (const phrase of [
@@ -735,7 +735,7 @@ test('spec-driver: AC and the fixture are writable at any screen status', () => 
 
 test('browser-setup.md mentions every harness and pins a version', () => {
   const file = 'skills/qa-run/browser-setup.md';
-  assert.ok(existsSync(new URL(file, kitRoot)), 'browser-setup.md missing');
+  assert.ok(existsSync(new URL(at(file), kitRoot)), 'browser-setup.md missing');
   const text = read(file);
   for (const phrase of ['claude mcp add', 'codex mcp add', 'opencode.json', 'Chrome DevTools MCP', 'Claude in Chrome']) {
     assert.ok(text.includes(phrase), `browser-setup.md is missing "${phrase}"`);

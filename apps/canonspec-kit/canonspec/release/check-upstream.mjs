@@ -111,7 +111,7 @@ function main(argv) {
     process.stderr.write('usage: node canonspec/release/check-upstream.mjs <superpowers-checkout>\n');
     return 2;
   }
-  const addendumDir = fileURLToPath(new URL('../../addendum/', import.meta.url));
+  const addendumDir = fileURLToPath(new URL('../../plugins/canonspec-dev/addendum/', import.meta.url));
   const { ok, problems } = checkUpstream(resolve(dir), loadAddendum(addendumDir));
   if (ok) {
     process.stdout.write(

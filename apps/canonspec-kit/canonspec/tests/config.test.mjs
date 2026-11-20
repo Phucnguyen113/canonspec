@@ -18,7 +18,7 @@ import {
   qaProblem,
   setQaEnvironment,
   setQaAccount,
-} from "../../skills/canonspec-setup/scripts/config.mjs";
+} from "../../plugins/canonspec/skills/canonspec-setup/scripts/config.mjs";
 
 const SERVER = "https://spec.example.com";
 
@@ -208,7 +208,7 @@ test("readRepoConfig validates keyEnv, server and projects without echoing keyEn
 
 test("CLI works when invoked through a symlink", async () => {
   const dir = await tmp();
-  const script = fileURLToPath(new URL("../../skills/canonspec-setup/scripts/config.mjs", import.meta.url));
+  const script = fileURLToPath(new URL("../../plugins/canonspec/skills/canonspec-setup/scripts/config.mjs", import.meta.url));
   const link = path.join(dir, "link.mjs");
   await fs.symlink(script, link);
   const repo = path.join(dir, "repo");
@@ -230,7 +230,7 @@ test("codex: other-spec-tool is a different key and does not block", async () =>
 });
 
 test("importing the module with a nonexistent argv[1] does not throw", () => {
-  const script = fileURLToPath(new URL("../../skills/canonspec-setup/scripts/config.mjs", import.meta.url));
+  const script = fileURLToPath(new URL("../../plugins/canonspec/skills/canonspec-setup/scripts/config.mjs", import.meta.url));
   execFileSync(process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(script)})`, "/nonexistent/x"]);
 });
 
@@ -302,7 +302,7 @@ test("writeRepoConfig refuses to rewrite over an invalid designDir instead of dr
   assert.equal(await read(dir, ".canonspec.json"), before);
 });
 
-const CONFIG_SCRIPT = fileURLToPath(new URL("../../skills/canonspec-setup/scripts/config.mjs", import.meta.url));
+const CONFIG_SCRIPT = fileURLToPath(new URL("../../plugins/canonspec/skills/canonspec-setup/scripts/config.mjs", import.meta.url));
 const runConfig = (cwd, args) => execFileSync(process.execPath, [CONFIG_SCRIPT, ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
 test("sync: init --sync yes writes true, a rerun without --sync keeps it, --sync no flips it", async () => {
@@ -503,7 +503,7 @@ test("readRepoConfig accepts the local shape and rejects mode local with no proj
 test("init-local writes config and MCP entries from the command line", async () => {
   const dir = await gitRepo();
   const home = await tmp();
-  const script = fileURLToPath(new URL("../../skills/canonspec-setup/scripts/config.mjs", import.meta.url));
+  const script = fileURLToPath(new URL("../../plugins/canonspec/skills/canonspec-setup/scripts/config.mjs", import.meta.url));
   const out = execFileSync(process.execPath, [script, "init-local", "--cli", CLI, "--project", "p1", "--project", "p2", "--harness", "codex"], {
     cwd: dir, encoding: "utf8", env: { ...process.env, HOME: home },
   });
@@ -618,7 +618,7 @@ test("keyEnvLine on Windows is a user-level PowerShell line that prompts for the
 
 // ---- list-projects: the key stays in the environment, never in the agent's output ----
 
-const SCRIPT = fileURLToPath(new URL("../../skills/canonspec-setup/scripts/config.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../plugins/canonspec/skills/canonspec-setup/scripts/config.mjs", import.meta.url));
 const KEY = "ssk_live_SECRET_test_key_value_9f3a";
 const KEY_ENV = "SS_LIST_TEST_KEY";
 

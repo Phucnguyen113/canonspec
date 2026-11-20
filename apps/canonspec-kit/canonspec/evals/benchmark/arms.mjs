@@ -14,6 +14,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { buildDist } from '../../release/build-dist.mjs';
+import { PLUGINS } from '../../lib/layout.mjs';
 
 const run = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
@@ -110,7 +111,9 @@ export async function buildForkArm(commit, outDir) {
 export async function buildAddonArm(outDir, superpowersDir, { reminder, omitSkills = [] }) {
   const config = JSON.parse(readFileSync(join(KIT_ROOT, 'canonspec', 'kit.config.json'), 'utf8'));
   await buildDist(KIT_ROOT, outDir, config, { allowPlaceholder: true, reminder, omitSkills });
-  return { pluginDirs: [superpowersDir, outDir], expectPlugins: ['superpowers@inline', `${config.name}@inline`] };
+  // Both plugins load, as resolveKit({ distDir }) does (run.mjs imports this file, so no import back).
+  const plugins = Object.keys(PLUGINS);
+  return { pluginDirs: [superpowersDir, ...plugins.map((n) => join(outDir, 'plugins', n))], expectPlugins: ['superpowers@inline', ...plugins.map((n) => `${n}@inline`)] };
 }
 
 // root: the directory the arms are built in (<root>/fork, <root>/A, <root>/AB, and the superpowers
