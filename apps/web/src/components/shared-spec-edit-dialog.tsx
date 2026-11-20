@@ -60,6 +60,7 @@ export function SharedSpecEditDialog({
   onUpdated,
   onUnlinkedAll,
   onDeleted,
+  editedScreenId,
 }: {
   // Only what this dialog actually needs to seed its editable state -- a caller opening it
   // from a SpecDetailDTO's `sharedSpec` field has neither `projectId` nor `updatedAt` handy
@@ -76,6 +77,9 @@ export function SharedSpecEditDialog({
   onUpdated: (result: { sharedSpec: SharedSpecDTO; updatedNodeIds: string[] }) => void;
   onUnlinkedAll: (unlinkedNodeIds: string[]) => void;
   onDeleted: (id: string) => void;
+  // The screen this dialog was opened from (a spec form). Its version records the edit as the
+  // person's own; the other consumer screens record it as `shared`. Unset on the shared spec list.
+  editedScreenId?: string;
 }) {
   const refsT = useTranslations('SpecRefs');
   const locale = useLocale() as UiLocale;
@@ -138,10 +142,14 @@ export function SharedSpecEditDialog({
   async function handleSave() {
     setSaving(true);
     setSaveError(null);
-    const result = await updateSharedSpec(sharedSpec.id, {
-      ...(nameChanged ? { name: name.trim() } : {}),
-      ...(logicChanged ? { logic } : {}),
-    });
+    const result = await updateSharedSpec(
+      sharedSpec.id,
+      {
+        ...(nameChanged ? { name: name.trim() } : {}),
+        ...(logicChanged ? { logic } : {}),
+      },
+      editedScreenId,
+    );
     setSaving(false);
     if (!result.success) {
       setSaveError(result.error);

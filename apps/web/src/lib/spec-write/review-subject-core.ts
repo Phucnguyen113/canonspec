@@ -14,7 +14,7 @@ import { resolveReviewTransition, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, 
 import type { ReviewEventDTO } from '@/lib/review-dto';
 import type { ActionResult } from './action-result';
 import { classifySpecWriteError } from './errors';
-import { recordScreenStatusEventInTx, type ScreenStatusEventKind } from '@/lib/screen-versions/record';
+import { ensureScreenBaselineInTx, recordScreenStatusEventInTx, type ScreenStatusEventKind } from '@/lib/screen-versions/record';
 
 export interface ReviewSubject {
   projectId: string;
@@ -65,6 +65,11 @@ export async function transitionReviewSubject(
     if (rule.noteRequired && !trimmedNote) return { success: false, error: 'A note is required to reject.' };
 
     const { data, newFingerprint } = await prisma.$transaction(async (tx): Promise<{ data: { status: string; event: ReviewEventDTO }; newFingerprint?: string }> => {
+      // Screens: take the Screen row FOR UPDATE first (with the version baseline), so setStatus's
+      // UPDATE below never has to upgrade a weaker row lock, and the lock order is Screen first
+      // on every path (subject.lock may take a Project share lock).
+      const now = new Date();
+      if (subject.screenId) await ensureScreenBaselineInTx(tx, subject.screenId, now);
       if (subject.lock) await subject.lock(tx);
       const body = async () => {
         if (action === 'submit') {
@@ -84,10 +89,9 @@ export async function transitionReviewSubject(
       };
       const result = subject.wrap ? await subject.wrap(tx, body) : { data: await body() };
       // Screens only: the status move closes the screen's latest version (no new version -- a
-      // status is not spec content). setStatus already holds the Screen row, so the helper's
-      // lock is a re-lock.
+      // status is not spec content). The Screen row is already locked above.
       if (subject.screenId) {
-        await recordScreenStatusEventInTx(tx, subject.screenId, { kind: statusEventKind(rule.from, rule.to), actorId: actor.id, note: trimmedNote });
+        await recordScreenStatusEventInTx(tx, subject.screenId, { kind: statusEventKind(rule.from, rule.to), actorId: actor.id, note: trimmedNote, now });
       }
       return result;
     }, subject.transactionTimeoutMs !== undefined ? { timeout: subject.transactionTimeoutMs } : undefined);

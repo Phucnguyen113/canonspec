@@ -39,11 +39,15 @@ export const createSharedSpec = withUsage('createSharedSpec', async (projectId: 
 export const updateSharedSpec = withUsage('updateSharedSpec', async (
   sharedSpecId: string,
   patch: { name?: string; logic?: LocMap },
+  // The screen whose spec form the edit came from, if any. Only a label for that screen's version
+  // source: the core uses it just when it names one of this shared spec's consumer screens (same
+  // project, already authorized above), and ignores it otherwise.
+  editedScreenId?: string,
 ): Promise<ActionResult<{ sharedSpec: SharedSpecDTO; updatedNodeIds: string[] }>> => {
   const auth = await tryAuthorize({ sharedSpecId }, ['editor']);
   if (!auth.ok) return { success: false, error: auth.error };
   const actor = auth.user;
-  const result = await updateSharedSpecCore(actor, sharedSpecId, patch);
+  const result = await updateSharedSpecCore(actor, sharedSpecId, patch, { editedScreenId: editedScreenId ?? null });
   if (!result.success) return result;
   revalidatePath('/', 'layout');
   return { success: true, data: result.data };

@@ -2178,6 +2178,7 @@ export function AuthoringBoard({
         onRevisionRestored={handleRevisionRestored}
         historyLabels={historyLabels}
         projectId={projectId}
+        screenId={screenId}
         sharedSpecLabels={sharedSpecLabels}
         onSharedSpecLinkChanged={handleSharedSpecLinkChanged}
         onSharedSpecUpdated={handleSharedSpecUpdated}

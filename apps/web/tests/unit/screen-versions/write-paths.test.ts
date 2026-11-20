@@ -234,6 +234,19 @@ describe('every spec-content write records a screen version', () => {
     expect(await sourcesOf(screens[1].id)).toEqual(['baseline', 'shared']);
   });
 
+  it('updateSharedSpecCore: an editedScreenId that is not a consumer is ignored', async () => {
+    const { screen: notConsumer, project, actor } = await seed();
+    const shared = await f.createTestSharedSpec(project.id, { logic: f.loc('shared v1') });
+    const consumer = await f.createTestScreen(project.id);
+    const node = await f.createTestNode(consumer.id);
+    await f.createTestSpec(node.id, { logic: f.loc('shared v1') });
+    await withSharedSpecCoreBypass(() => prisma.spec.update({ where: { nodeId: node.id }, data: { sharedSpecId: shared.id } }));
+    const res = await updateSharedSpecCore(actor, shared.id, { logic: f.loc('shared v2') }, { editedScreenId: notConsumer.id });
+    expect(res.success).toBe(true);
+    expect(await sourcesOf(consumer.id)).toEqual(['baseline', 'shared']);
+    expect(await versions(notConsumer.id)).toHaveLength(0);
+  });
+
   it('linkManyToSharedCore (bulk link): UI -> [baseline, web] per screen', async () => {
     const { screen, node, project, actor } = await seed();
     const other = await f.createTestScreen(project.id);
@@ -320,6 +333,14 @@ describe('every spec-content write records a screen version', () => {
     expect(events[1].note).toBe('needs work');
     expect(events[0].actorId).toBe(admin.id);
     expect(rows[1].closedAt).not.toBeNull();
+  });
+
+  it('a write that fails inside the wrap rolls the baseline back', async () => {
+    const { screen, actor } = await seed();
+    // The stale fingerprint is refused by the gate, which runs after the baseline was inserted.
+    const res = await createSpecItemCore(actor, screen.id, { itemName: f.loc('Bar'), itemType: 'Text' }, { expectedFingerprint: '0000000000000000' });
+    expect(res.success).toBe(false);
+    expect(await versions(screen.id)).toHaveLength(0);
   });
 
   it('a refused write leaves no version', async () => {
