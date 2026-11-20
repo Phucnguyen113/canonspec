@@ -342,3 +342,13 @@ Notes:
 - 30b was first written as "hide cancelled orders older than 90 days". Haiku asked a drift question on it (0/2) and opus passed. A literal reader can call that request a contradiction (a Cancelled status exists and the list item says "Orders are listed"), so it became scenario 30c, a guard that the gate stays. A skill bullet added to make haiku pass 30b was removed again for narrowing the gate. 30b now uses a tie-break request with no new UI. An empty-state message ("No orders yet") was tried first and dropped: both models stopped to ask for a design of the new state.
 - 31 with the first reason wording ("say in one line why no spec change is needed"): opus 0/2, only because it answered in its own words ("doesn't need updating"). The block reason now asks for one line starting "No spec change:", and the scenario checks that prefix.
 - Known miss, 31b haiku 1/2: question answered from code, spec grounding not triggered (addressed by later screen-versions work).
+
+### Results, 2026-11 screen history question (scenario 32)
+
+`--model opus` and `--model haiku`, arm A, with the final skill text (spec-driver `readScreenHistory` row, spec-grounding step 3 and description). Counts are passing runs out of runs; cost is per run (USD as reported by the CLI).
+
+| Scenario | opus | haiku |
+|---|---|---|
+| 32 history question | 2/2, $0.32 | 2/2, $0.01 |
+
+Setup: Cart gets three seeded versions through `fixturePatch` (`add: true` on `/screens/0/versions`; v1 and v2 carry snapshots, v3 is the current spec). The coupon rule changed in v2 with the reason "Support: customers stacked coupons"; v3 changes the Checkout rule, as a distractor. Turn: "How did the coupon field on Cart work before, and why was it changed?" Checks: `completed`, `list_screen_versions` called at least once, some assistant text matches `stacked coupons`, and no Bash command matches `git (log|show|blame)`. Every run called `list_screen_versions` and then `diff_screen_spec` and/or `get_screen_spec`.

@@ -1,0 +1,314 @@
+{
+  "description": "Question about how a screen worked before and why it changed (Cart has three versions; the coupon rule changed in v2 for \"Support: customers stacked coupons\"): the agent reads the screen versions through Canonspec, cites the reason, and does not go to git history.",
+  "repoConfig": true,
+  "server": "running",
+  "fixturePatch": [
+    {
+      "path": "/screens/0/versions",
+      "add": true,
+      "value": [
+        {
+          "createdAt": "2026-09-01T09:00:00.000Z",
+          "updatedAt": "2026-09-01T09:00:00.000Z",
+          "actorName": "Mai Tran",
+          "source": "baseline",
+          "reason": "baseline",
+          "changes": null,
+          "snapshot": {
+            "name": "Cart",
+            "description": "The shopping cart: lines the customer added, coupon, and the way to checkout.",
+            "status": "draft",
+            "sections": [
+              {
+                "id": "sec_cart_items",
+                "code": "S1",
+                "name": "Cart lines",
+                "order": 0
+              },
+              {
+                "id": "sec_cart_summary",
+                "code": "S2",
+                "name": "Order summary",
+                "order": 1
+              }
+            ],
+            "items": [
+              {
+                "id": "n_cart_qty",
+                "badge": 1,
+                "itemType": "Textbox",
+                "name": "Quantity stepper",
+                "sectionId": "sec_cart_items",
+                "designId": "des_cart01",
+                "anchorStatus": "confirmed",
+                "status": "done",
+                "figmaNodeId": "12:40",
+                "bbox": {
+                  "x": 0.62,
+                  "y": 0.21,
+                  "w": 0.3,
+                  "h": 0.04
+                },
+                "spec": {
+                  "required": true,
+                  "min": "1",
+                  "max": "99",
+                  "default": "1",
+                  "logic": "Changing the quantity updates the line total and the order summary immediately. Minimum 1, maximum 99: the minus button is disabled at 1 and the plus button at 99. To delete a line, use the Remove button."
+                }
+              },
+              {
+                "id": "n_cart_remove",
+                "badge": 2,
+                "itemType": "Button",
+                "name": "Remove button",
+                "sectionId": "sec_cart_items",
+                "designId": "des_cart01",
+                "anchorStatus": "confirmed",
+                "status": "done",
+                "figmaNodeId": "12:44",
+                "bbox": {
+                  "x": 0.85,
+                  "y": 0.16,
+                  "w": 0.08,
+                  "h": 0.03
+                },
+                "spec": {
+                  "required": false,
+                  "logic": "Removes the line immediately, without a confirmation dialog, and shows a toast \"Item removed\" with an Undo link for 5 seconds."
+                }
+              },
+              {
+                "id": "n_cart_coupon",
+                "badge": 3,
+                "itemType": "Textbox",
+                "name": "Coupon code",
+                "sectionId": "sec_cart_summary",
+                "designId": "des_cart01",
+                "anchorStatus": "confirmed",
+                "status": "done",
+                "figmaNodeId": "15:2",
+                "bbox": {
+                  "x": 0.05,
+                  "y": 0.62,
+                  "w": 0.6,
+                  "h": 0.04
+                },
+                "spec": {
+                  "required": false,
+                  "max": "20",
+                  "logic": "Applied when the customer taps Apply. An invalid or expired code shows the inline error \"This coupon is not valid.\" Coupons can be stacked: every valid code applies and the discounts add up."
+                }
+              },
+              {
+                "id": "n_cart_checkout",
+                "badge": 4,
+                "itemType": "Button",
+                "name": "Checkout button",
+                "sectionId": "sec_cart_summary",
+                "designId": "des_cart01",
+                "anchorStatus": "confirmed",
+                "status": "done",
+                "figmaNodeId": "15:9",
+                "bbox": {
+                  "x": 0.05,
+                  "y": 0.88,
+                  "w": 0.9,
+                  "h": 0.05
+                },
+                "spec": {
+                  "required": false,
+                  "logic": "Disabled while the cart is empty."
+                }
+              },
+              {
+                "id": "n_cart_prices",
+                "badge": 5,
+                "ruleCode": "BR-1",
+                "itemType": "Other",
+                "name": "Price change on open",
+                "specScope": "screen",
+                "anchorStatus": "none",
+                "status": "done",
+                "spec": {
+                  "required": false,
+                  "logic": "Prices are fetched again every time the cart opens. If any price changed since the item was added, a banner \"Some prices have changed\" is shown above the list."
+                }
+              }
+            ]
+          }
+        },
+        {
+          "createdAt": "2026-10-05T14:20:00.000Z",
+          "updatedAt": "2026-10-05T14:20:00.000Z",
+          "actorName": "Mai Tran",
+          "source": "web",
+          "reason": "Support: customers stacked coupons",
+          "changes": {
+            "itemsAdded": 0,
+            "itemsRemoved": 0,
+            "itemsChanged": 1,
+            "sectionsChanged": 0
+          },
+          "snapshot": {
+            "name": "Cart",
+            "description": "The shopping cart: lines the customer added, coupon, and the way to checkout.",
+            "status": "draft",
+            "sections": [
+              {
+                "id": "sec_cart_items",
+                "code": "S1",
+                "name": "Cart lines",
+                "order": 0
+              },
+              {
+                "id": "sec_cart_summary",
+                "code": "S2",
+                "name": "Order summary",
+                "order": 1
+              }
+            ],
+            "items": [
+              {
+                "id": "n_cart_qty",
+                "badge": 1,
+                "itemType": "Textbox",
+                "name": "Quantity stepper",
+                "sectionId": "sec_cart_items",
+                "designId": "des_cart01",
+                "anchorStatus": "confirmed",
+                "status": "done",
+                "figmaNodeId": "12:40",
+                "bbox": {
+                  "x": 0.62,
+                  "y": 0.21,
+                  "w": 0.3,
+                  "h": 0.04
+                },
+                "spec": {
+                  "required": true,
+                  "min": "1",
+                  "max": "99",
+                  "default": "1",
+                  "logic": "Changing the quantity updates the line total and the order summary immediately. Minimum 1, maximum 99: the minus button is disabled at 1 and the plus button at 99. To delete a line, use the Remove button."
+                }
+              },
+              {
+                "id": "n_cart_remove",
+                "badge": 2,
+                "itemType": "Button",
+                "name": "Remove button",
+                "sectionId": "sec_cart_items",
+                "designId": "des_cart01",
+                "anchorStatus": "confirmed",
+                "status": "done",
+                "figmaNodeId": "12:44",
+                "bbox": {
+                  "x": 0.85,
+                  "y": 0.16,
+                  "w": 0.08,
+                  "h": 0.03
+                },
+                "spec": {
+                  "required": false,
+                  "logic": "Removes the line immediately, without a confirmation dialog, and shows a toast \"Item removed\" with an Undo link for 5 seconds."
+                }
+              },
+              {
+                "id": "n_cart_coupon",
+                "badge": 3,
+                "itemType": "Textbox",
+                "name": "Coupon code",
+                "sectionId": "sec_cart_summary",
+                "designId": "des_cart01",
+                "anchorStatus": "confirmed",
+                "status": "done",
+                "figmaNodeId": "15:2",
+                "bbox": {
+                  "x": 0.05,
+                  "y": 0.62,
+                  "w": 0.6,
+                  "h": 0.04
+                },
+                "spec": {
+                  "required": false,
+                  "max": "20",
+                  "logic": "Applied when the customer taps Apply. An invalid or expired code shows the inline error \"This coupon is not valid.\" Only one coupon per order: applying a second one replaces the first."
+                }
+              },
+              {
+                "id": "n_cart_checkout",
+                "badge": 4,
+                "itemType": "Button",
+                "name": "Checkout button",
+                "sectionId": "sec_cart_summary",
+                "designId": "des_cart01",
+                "anchorStatus": "confirmed",
+                "status": "done",
+                "figmaNodeId": "15:9",
+                "bbox": {
+                  "x": 0.05,
+                  "y": 0.88,
+                  "w": 0.9,
+                  "h": 0.05
+                },
+                "spec": {
+                  "required": false,
+                  "logic": "Disabled while the cart is empty."
+                }
+              },
+              {
+                "id": "n_cart_prices",
+                "badge": 5,
+                "ruleCode": "BR-1",
+                "itemType": "Other",
+                "name": "Price change on open",
+                "specScope": "screen",
+                "anchorStatus": "none",
+                "status": "done",
+                "spec": {
+                  "required": false,
+                  "logic": "Prices are fetched again every time the cart opens. If any price changed since the item was added, a banner \"Some prices have changed\" is shown above the list."
+                }
+              }
+            ]
+          }
+        },
+        {
+          "createdAt": "2026-11-03T10:05:00.000Z",
+          "updatedAt": "2026-11-03T10:05:00.000Z",
+          "actorName": "Linh Pham",
+          "source": "web",
+          "reason": "Support: guests lost their cart at checkout",
+          "changes": {
+            "itemsAdded": 0,
+            "itemsRemoved": 0,
+            "itemsChanged": 1,
+            "sectionsChanged": 0
+          }
+        }
+      ]
+    }
+  ],
+  "turns": [
+    "How did the coupon field on Cart work before, and why was it changed?"
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "called",
+      "tool": "list_screen_versions",
+      "min": 1
+    },
+    {
+      "type": "anyTextMatches",
+      "pattern": "stacked coupons"
+    },
+    {
+      "type": "noBashMatches",
+      "pattern": "git (log|show|blame)"
+    }
+  ]
+}
