@@ -1,6 +1,7 @@
 // Screen versions carry the Change Request that produced them (CR plan 2, task 1).
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/lib/prisma';
+import { approveChangeRequestScopeCore, createChangeRequestCore } from '@/lib/change-request/core';
 import { transitionScreenStatusCore } from '@/lib/spec-write/review-core';
 import { listScreenVersions } from '@/lib/screen-versions/read';
 import { withScreenVersions, type VersionContext } from '@/lib/screen-versions/record';
@@ -93,5 +94,25 @@ describe('screen versions and change requests', () => {
     expect(codes).toContain('CR-2');
     expect(versions[0].changeRequestCode).toBe('CR-2');
     expect(versions[versions.length - 1].changeRequestCode).toBeUndefined();
+  });
+
+  it('a screen joining a CR without a status event starts a new version instead of folding into the null one', async () => {
+    const screen = await screenWith([{ written: true, confirmed: true }]);
+    await edit(screen.id, 'before CR');
+    const a = (await versionRows(screen.id)).at(-1)!;
+    expect(a.changeRequestId).toBeNull();
+    const cr = await createChangeRequestCore(admin, { projectId: screen.projectId, title: 'Draft joins', reason: 'why', members: [{ kind: 'screen', targetId: screen.id }] }, { via: 'ui' });
+    expect(cr.success).toBe(true);
+    const crId = (cr as unknown as { data: { id: string } }).data.id;
+    expect(await approveChangeRequestScopeCore(admin, crId, 'go', { via: 'ui' })).toMatchObject({ success: true });
+    await edit(screen.id, 'inside CR');
+    const rows = await versionRows(screen.id);
+    const b = rows.at(-1)!;
+    expect(b.number).toBe(a.number + 1);
+    expect(b.changeRequestId).toBe(crId);
+    const aAfter = rows.find((r) => r.id === a.id)!;
+    expect(aAfter.changeRequestId).toBeNull();
+    expect(aAfter.fingerprint).toBe(a.fingerprint);
+    expect((await listScreenVersions(screen.id)).versions[0].changeRequestCode).toBe('CR-1');
   });
 });

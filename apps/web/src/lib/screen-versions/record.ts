@@ -133,6 +133,8 @@ export async function recordScreenVersionInTx(
   const latest = await latestVersion(tx, screenId);
 
   if (latest && latest.fingerprint === current.fingerprint) return null;
+  // Resolved once: the fold check and a new row's stamp must agree.
+  const changeRequestId = await resolveOpenChangeRequestId(tx, { kind: 'screen', targetId: screenId });
 
   const mergeable =
     latest !== null &&
@@ -140,7 +142,9 @@ export async function recordScreenVersionInTx(
     latest.actorId === ctx.actorId &&
     (ctx.reason == null || ctx.reason === latest.reason) &&
     now.getTime() - latest.updatedAt.getTime() < VERSION_MERGE_MS &&
-    latest.closedAt === null;
+    latest.closedAt === null &&
+    // A screen can join a CR without a status event: edits then start a version of their own.
+    latest.changeRequestId === changeRequestId;
   if (latest && mergeable) {
     // The write undid everything this open version changed (A -> B -> A): a version that
     // changes nothing is noise, so drop it. Safe: a mergeable version has no events and
@@ -169,7 +173,7 @@ export async function recordScreenVersionInTx(
       actorName: await actorNameOf(tx, ctx.actorId),
       source: ctx.source,
       reason: ctx.reason ?? null,
-      changeRequestId: await resolveOpenChangeRequestId(tx, { kind: 'screen', targetId: screenId }),
+      changeRequestId,
       createdAt: now,
       updatedAt: now,
     },
