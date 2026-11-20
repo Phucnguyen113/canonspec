@@ -88,6 +88,7 @@ export async function changedSinceBaseline(
   member: { kind: string; targetId: string; baseline: unknown },
 ): Promise<boolean> {
   const baseline = member.baseline as { contentKey?: string } | null;
-  if (!baseline?.contentKey) return false;
+  // Unknown baseline (rollout-backfilled members) = treat as changed, so unreviewed content is never re-approved.
+  if (!baseline?.contentKey) return true;
   return (await contentKeyFor(tx, member.kind as ChangeRequestMemberKind, member.targetId)) !== baseline.contentKey;
 }

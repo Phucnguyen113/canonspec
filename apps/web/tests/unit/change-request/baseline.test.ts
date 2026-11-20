@@ -45,6 +45,12 @@ describe('change request baselines', () => {
     expect(await contentKeyFor(prisma, 'flow', flow.id)).not.toBe(before);
   });
 
+  it('changedSinceBaseline is true when the baseline is missing', async () => {
+    const project = await createTestProject();
+    const spec = await createTestSharedSpec(project.id);
+    expect(await changedSinceBaseline(prisma, { kind: 'shared_spec', targetId: spec.id, baseline: null })).toBe(true);
+  });
+
   it('changedSinceBaseline is false after capture, true after a shared spec edit', async () => {
     const project = await createTestProject();
     const spec = await createTestSharedSpec(project.id);
