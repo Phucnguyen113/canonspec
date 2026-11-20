@@ -24,7 +24,7 @@ import { appUrlBase } from '@/lib/app-url';
 import { effectiveAllowAgentReopen } from '@/lib/agent-reopen';
 import type { SessionUser } from '@/lib/auth-guard';
 import { routing } from '@/i18n/routing';
-import { idSchema, resolveReadLanguage } from '@/lib/mcp/read-shared';
+import { changeRequestAnnotationSchema, idSchema, resolveReadLanguage } from '@/lib/mcp/read-shared';
 import { loadProjectSpecGraph } from '@/lib/spec-graph/load-graph';
 import { registerRelatedSpecs } from '@/lib/mcp/related-tools';
 import { registerSearchSpec } from '@/lib/mcp/search-tools';
@@ -41,6 +41,7 @@ import { registerDiffTools } from '@/lib/mcp/diff-tools';
 import { findScreenVersionForMcp, HISTORY_STARTS_NOTE, registerHistoryTools } from '@/lib/mcp/history-tools';
 import { registerAcTools } from '@/lib/mcp/ac-tools';
 import { registerChangeRequestTools } from '@/lib/mcp/change-request-tools';
+import { changeRequestAnnotation, changeRequestAnnotations } from '@/lib/change-request/read';
 import { registerSyncTools } from '@/lib/mcp/sync-tools';
 import { registerDesignTools } from '@/lib/mcp/design-tools';
 import { acSummaryForScreen } from '@/lib/ac/ac-read-core';
@@ -168,6 +169,7 @@ const listScreensOutputSchema = z.object({
         total: z.number(),
         complete: z.number(),
       }),
+      changeRequest: changeRequestAnnotationSchema.optional(),
     }),
   ),
 });
@@ -180,6 +182,7 @@ function registerListScreens(server: McpServer, guard: ToolGuard, actor: Session
       description:
         'Lists every screen in a project. `id` is the opaque database id -- pass it as ' +
         '`screenDbId` to get_screen_spec, or pass `screenCode` there instead (unique within the project). ' +
+        '`changeRequest` on a row = that screen is being changed in an open change request and its content is not approved yet. ' +
         "This tool does not return design ids.",
       inputSchema: listScreensInputSchema,
       outputSchema: listScreensOutputSchema,
@@ -210,6 +213,7 @@ function registerListScreens(server: McpServer, guard: ToolGuard, actor: Session
         });
         if (!project) return businessError('unknown project id');
 
+        const held = await changeRequestAnnotations(prisma, 'screen', project.screens.map((s) => s.id));
         const screens = project.screens.map((screen) => {
           const stats = screenCompleteness(
             screen.nodes.map((node) => ({
@@ -231,6 +235,7 @@ function registerListScreens(server: McpServer, guard: ToolGuard, actor: Session
             status: screen.status,
             percentComplete: stats.percentComplete,
             itemCounts: { total: stats.totalItems, complete: stats.completeItems },
+            ...(held.has(screen.id) ? { changeRequest: held.get(screen.id) } : {}),
           };
         });
 
@@ -398,6 +403,8 @@ const getScreenSpecOutputSchema = z.object({
   historical: z
     .object({ version: z.number(), createdAt: z.string(), updatedAt: z.string(), reason: z.string().nullable(), actorName: z.string().nullable() })
     .optional(),
+  // Only on the current spec of a screen held by an open change request; never on a past version.
+  changeRequest: changeRequestAnnotationSchema.optional(),
 });
 
 function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: SessionUser) {
@@ -440,6 +447,8 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
         ' Pass `version` (from list_screen_versions) or `at` (a time) to read an earlier version instead: the response then carries ' +
         '`historical` and leaves out flows, acceptance criteria, references and anchor provenance; its `contentFingerprint` names that version ' +
         'and is not a baseline to write against. ' +
+        '`changeRequest` present = this screen is being changed in that change request and its content is not approved yet; ' +
+        'to implement only approved behaviour, read it with `version` from before the change request (see `list_screen_versions`). ' +
         HISTORY_STARTS_NOTE,
       inputSchema: getScreenSpecInputSchema,
       outputSchema: getScreenSpecOutputSchema,
@@ -514,6 +523,7 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
         // Luồng: after the fingerprint too -- a flow is the project's narrative, not this screen's content.
         const flows = historical ? undefined : await screenFlowsFor(screenDbId, resolvedLocale, agentInput.project.primaryLanguage);
         // Tiêu chí nghiệm thu: outside the fingerprint -- AC do not lock with the screen.
+        const changeRequest = historical ? undefined : await changeRequestAnnotation(prisma, { kind: 'screen', targetId: screenDbId });
         const acSummary = historical ? null : await acSummaryForScreen(screenDbId);
         const primaryLanguage = agentInput.project.primaryLanguage;
         const acceptanceCriteria = acSummary
@@ -568,11 +578,15 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
           ...(flows ? { flows } : {}),
           ...(acceptanceCriteria ? { acceptanceCriteria } : {}),
           ...(historical ? { historical } : {}),
+          ...(changeRequest ? { changeRequest } : {}),
         };
 
         const flowsMarkdown = flows ? renderScreenFlowsMarkdown(flows) : '';
         const markdown = () => {
           const spec = renderAgentSpecMarkdown(agentInput, resolvedLocale, { itemUrls, itemRefs, view, agentConfirmedIds, screenUrl });
+          if (changeRequest) {
+            return `> In ${changeRequest.code} (${changeRequest.status}) "${changeRequest.title}": this screen is being changed and its content is not approved yet.\n\n${spec}` + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + (acceptanceCriteria ? `\n\nTiêu chí nghiệm thu: ${acceptanceCriteria.total} (${acceptanceCriteria.suggested} chờ xác nhận) — dùng \`list_acceptance_criteria\`` : '');
+          }
           if (historical) {
             return `> Version ${historical.version} of ${agentInput.screen.screenCode} (${historical.updatedAt}): historical, not the current spec.\n\n${spec}`;
           }
@@ -1063,6 +1077,7 @@ const listSharedSpecsOutputSchema = z.object({
       logicPreview: z.string(),
       logicPreviewLocaleUsed: specLocSchema.optional(),
       logicPreviewTruncated: z.boolean(),
+      changeRequest: changeRequestAnnotationSchema.optional(),
     }),
   ),
 });
@@ -1079,7 +1094,8 @@ function registerListSharedSpecs(server: McpServer, guard: ToolGuard, actor: Ses
         'rule -- enough to recognise a match; call get_shared_spec for the full text before ' +
         'concluding two rules are the same. `consumerCount` is how many spec items currently ' +
         'copy this rule (the blast radius of an update_shared_spec). `updatedAt` is exactly ' +
-        'the value update_shared_spec wants as `expectedSharedSpecVersion`.',
+        'the value update_shared_spec wants as `expectedSharedSpecVersion`. ' +
+        '`changeRequest` on a row = that rule is being changed in an open change request and is not approved yet.',
       inputSchema: listSharedSpecsInputSchema,
       outputSchema: listSharedSpecsOutputSchema,
     },
@@ -1101,6 +1117,7 @@ function registerListSharedSpecs(server: McpServer, guard: ToolGuard, actor: Ses
           include: { _count: { select: { specs: true } } },
         });
 
+        const held = await changeRequestAnnotations(prisma, 'shared_spec', sharedSpecs.map((s) => s.id));
         const structuredContent = {
           sharedSpecs: sharedSpecs.map((sharedSpec) => {
             // Padded for the same reason get_shared_spec is, plus one of its own: resolveLoc
@@ -1116,6 +1133,7 @@ function registerListSharedSpecs(server: McpServer, guard: ToolGuard, actor: Ses
               logicPreview: preview.text,
               ...(preview.localeUsed ? { logicPreviewLocaleUsed: preview.localeUsed } : {}),
               logicPreviewTruncated: preview.truncated,
+              ...(held.has(sharedSpec.id) ? { changeRequest: held.get(sharedSpec.id) } : {}),
             };
           }),
         };
@@ -1161,6 +1179,7 @@ const getSharedSpecOutputSchema = z.object({
     }),
   ),
   consumersTruncated: z.boolean(),
+  changeRequest: changeRequestAnnotationSchema.optional(),
 });
 
 function registerGetSharedSpec(server: McpServer, guard: ToolGuard, actor: SessionUser) {
@@ -1176,7 +1195,8 @@ function registerGetSharedSpec(server: McpServer, guard: ToolGuard, actor: Sessi
         'The consumer list deliberately includes items whose node is `include: false` (marked ' +
         '`included: false`) -- an update fans out to those rows too, so hiding them would ' +
         'understate the blast radius. `screenStatus: "approved"` on ANY consumer means an ' +
-        'update_shared_spec will be rejected outright until a human reopens that screen.',
+        'update_shared_spec will be rejected outright until a human reopens that screen. ' +
+        '`changeRequest` present = this rule is being changed in that open change request and is not approved yet.',
       inputSchema: getSharedSpecInputSchema,
       outputSchema: getSharedSpecOutputSchema,
     },
@@ -1231,6 +1251,7 @@ function registerGetSharedSpec(server: McpServer, guard: ToolGuard, actor: Sessi
           };
         });
 
+        const changeRequest = await changeRequestAnnotation(prisma, { kind: 'shared_spec', targetId: sharedSpec.id });
         const structuredContent = {
           id: sharedSpec.id,
           code: sharedSpec.code,
@@ -1241,6 +1262,7 @@ function registerGetSharedSpec(server: McpServer, guard: ToolGuard, actor: Sessi
           consumerCount: sharedSpec._count.specs,
           consumers,
           consumersTruncated: sharedSpec._count.specs > consumers.length,
+          ...(changeRequest ? { changeRequest } : {}),
         };
         return {
           content: [{ type: 'text', text: JSON.stringify(structuredContent) }],

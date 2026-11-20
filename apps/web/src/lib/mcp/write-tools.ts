@@ -22,6 +22,7 @@ import { createSectionCore } from '@/lib/spec-write/sections-core';
 import { BATCH_MAX_ITEMS, BATCH_MAX_SECTIONS, writeScreenSpecCore, type ScreenSpecBatchResult } from '@/lib/spec-write/screen-spec-batch-core';
 import { languageConfigFor, type LanguageScope } from '@/lib/spec-write/project-language';
 import { prisma } from '@/lib/prisma';
+import { changeRequestAnnotation } from '@/lib/change-request/read';
 import { createProjectCore } from '@/lib/spec-write/projects-core';
 import { createScreenCore } from '@/lib/spec-write/screens-core';
 import { createCommentCore, resolveCommentCore } from '@/lib/spec-write/comments-core';
@@ -1275,7 +1276,12 @@ const reopenScreenInputSchema = z.object({
     .max(PROSE_FIELD_MAX_LENGTH)
     .describe('Why the screen is reopened. Required; recorded on the review history.'),
 });
-const reopenScreenOutputSchema = z.object({ screenDbId: z.string(), status: z.string(), newFingerprint: z.string() });
+const reopenScreenOutputSchema = z.object({
+  screenDbId: z.string(),
+  status: z.string(),
+  newFingerprint: z.string(),
+  changeRequestCode: z.string().optional().describe('The one-member change request the reopen opened.'),
+});
 
 function registerReopenScreen(server: McpServer, actor: SessionUser, guard: ToolGuard) {
   server.registerTool(
@@ -1287,7 +1293,7 @@ function registerReopenScreen(server: McpServer, actor: SessionUser, guard: Tool
         'AND the editor role on this project, plus expectedFingerprint and a note saying why. ' +
         'Call only after the person confirmed this exact reopen in the conversation. ' +
         'Refused unless the project allows agents to reopen (list_projects `allowAgentReopen`). ' +
-        'Fails if the screen is not currently approved. The reopen is recorded in the review history as made by an agent. ' +
+        'Fails if the screen is not currently approved. The reopen is recorded in the review history as made by an agent, and opens a one-member change request (`changeRequestCode`). ' +
         RETRY_RULE,
       inputSchema: reopenScreenInputSchema,
       outputSchema: reopenScreenOutputSchema,
@@ -1326,7 +1332,14 @@ function registerReopenScreen(server: McpServer, actor: SessionUser, guard: Tool
         if (!result.data.newFingerprint) return businessError('internal error');
 
         revalidatePath('/', 'layout');
-        const structuredContent = { screenDbId: input.screenDbId, status: result.data.status, newFingerprint: result.data.newFingerprint };
+        // The reopen opens a one-member change request: read it after the transition.
+        const held = await changeRequestAnnotation(prisma, { kind: 'screen', targetId: input.screenDbId });
+        const structuredContent = {
+          screenDbId: input.screenDbId,
+          status: result.data.status,
+          newFingerprint: result.data.newFingerprint,
+          ...(held ? { changeRequestCode: held.code } : {}),
+        };
         return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
       }),
   );

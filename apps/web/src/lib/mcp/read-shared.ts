@@ -1,5 +1,16 @@
 import 'server-only';
 import { z } from 'zod';
+import { CHANGE_REQUEST_STATUSES } from '@canonspec/shared';
+
+/** `changeRequest` on a read: present only while an open change request holds the subject, so its
+ * content is not approved yet. Omitted otherwise, never null. */
+export const changeRequestAnnotationSchema = z
+  .object({
+    code: z.string().describe('e.g. CR-3.'),
+    status: z.enum(CHANGE_REQUEST_STATUSES),
+    title: z.string(),
+  })
+  .describe('Present = this is being changed in that open change request and its content is not approved yet.');
 
 // Shared by every read-tool registrar file (tools.ts, search-tools.ts) -- moved out of tools.ts
 // when a second file needed them, so the two cannot drift on id limits or language errors.

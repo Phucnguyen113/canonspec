@@ -401,3 +401,85 @@ test('cancel is refused naming an edited approved member; an unchanged member ca
   expect(shrunk.members.map((m) => m.targetCode)).toEqual([ids.codeA]);
   expect(await statusOf('Screen', ids.screenB)).toBe('approved');
 });
+
+// ---- "In CR-n" on the existing read tools (Task 5) --------------------------------------------------
+
+test('reads annotate a screen, flow, overview and shared spec held by an open CR; a past version and a released target carry nothing', async () => {
+  const ids = await lifecycleProject('ann');
+  const sharedId = await sharedSpecOn(ids);
+  const overviewId = `${ids.projectId}-ov`;
+  const c = await createTestDbClient();
+  try {
+    await c.query(`INSERT INTO "ProjectOverview" (id, "projectId", body, status) VALUES ($1, $2, $3::jsonb, 'approved')`, [overviewId, ids.projectId, JSON.stringify({ en: 'What it is.' })]);
+  } finally {
+    await c.end();
+  }
+  // Read once before the CR so a version exists to read back later.
+  const before = await call(editor, 'get_screen_spec', { screenDbId: ids.screenA });
+  expect(before.isError, text(before)).toBeFalsy();
+  const created = liteOf(
+    await call(editor, 'create_change_request', {
+      projectId: ids.projectId,
+      title: 'Rework sign in',
+      reason: 'r',
+      members: [
+        { kind: 'screen', id: ids.screenA },
+        { kind: 'flow', id: ids.flow },
+        { kind: 'overview', id: overviewId },
+        { kind: 'shared_spec', id: sharedId },
+      ],
+    }),
+  );
+  const expected = { code: created.code, status: created.status, title: 'Rework sign in' };
+  const sc = async (name: string, args: Json) => {
+    const r = await call(editor, name, args);
+    expect(r.isError, text(r)).toBeFalsy();
+    return r.structuredContent as Json;
+  };
+
+  const screens = (await sc('list_screens', { projectId: ids.projectId })).screens as Json[];
+  expect(screens.find((s) => s.id === ids.screenA)!.changeRequest).toEqual(expected);
+  // The shared spec pulled the other screen in: it is held too.
+  expect(screens.find((s) => s.id === ids.screenB)!.changeRequest).toEqual(expected);
+  const spec = await sc('get_screen_spec', { screenDbId: ids.screenA });
+  expect(spec.changeRequest).toEqual(expected);
+  const json = await call(editor, 'get_screen_spec', { screenDbId: ids.screenA, format: 'json' });
+  expect(JSON.parse(text(json)).changeRequest).toEqual(expected);
+  expect(text(await call(editor, 'get_screen_spec', { screenDbId: ids.screenA }))).toContain(created.code);
+
+  const flows = (await sc('list_flows', { projectId: ids.projectId })).flows as Json[];
+  expect(flows[0].changeRequest).toEqual(expected);
+  expect((await sc('get_flow', { flowId: ids.flow })).changeRequest).toEqual(expected);
+  const overview = await sc('get_project_overview', { projectId: ids.projectId });
+  expect(overview.overviewChangeRequest).toEqual(expected);
+  expect((overview.flows as Json[])[0].changeRequest).toEqual(expected);
+  expect(((await sc('list_shared_specs', { projectId: ids.projectId })).sharedSpecs as Json[])[0].changeRequest).toEqual(expected);
+  expect((await sc('get_shared_spec', { sharedSpecId: sharedId })).changeRequest).toEqual(expected);
+
+  // A past version is not what the CR changes: never annotated.
+  const past = await call(editor, 'get_screen_spec', { screenDbId: ids.screenA, version: 1 });
+  expect(past.isError, text(past)).toBeFalsy();
+  expect((past.structuredContent as Json).historical).toBeTruthy();
+  expect('changeRequest' in (past.structuredContent as Json)).toBe(false);
+
+  // Released: the key is absent, not null.
+  liteOf(await call(editor, 'cancel_change_request', { changeRequestId: created.id, note: 'Dropped' }));
+  expect('changeRequest' in (await sc('get_screen_spec', { screenDbId: ids.screenA }))).toBe(false);
+  const listed = (await sc('list_screens', { projectId: ids.projectId })).screens as Json[];
+  expect(listed.every((s) => !('changeRequest' in s))).toBe(true);
+  expect('changeRequest' in (await sc('get_flow', { flowId: ids.flow }))).toBe(false);
+  expect('overviewChangeRequest' in (await sc('get_project_overview', { projectId: ids.projectId }))).toBe(false);
+  expect('changeRequest' in (await sc('get_shared_spec', { sharedSpecId: sharedId }))).toBe(false);
+});
+
+test('reopen_screen opens a one-member CR and returns its code; the screen then reads as in that CR', async () => {
+  const ids = await lifecycleProject('reo');
+  const spec = await call(editor, 'get_screen_spec', { screenDbId: ids.screenA });
+  const fingerprint = (spec.structuredContent as Json).contentFingerprint;
+  const r = await call(editor, 'reopen_screen', { screenDbId: ids.screenA, expectedFingerprint: fingerprint, note: 'Wording change' });
+  expect(r.isError, text(r)).toBeFalsy();
+  const code = (r.structuredContent as Json).changeRequestCode;
+  expect(code).toMatch(/^CR-\d+$/);
+  const after = await call(editor, 'get_screen_spec', { screenDbId: ids.screenA });
+  expect((after.structuredContent as Json).changeRequest).toMatchObject({ code, status: 'open' });
+});
