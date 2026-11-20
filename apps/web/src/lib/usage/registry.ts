@@ -73,6 +73,8 @@ export const MCP_TOOL_NAMES = [
   'submit_change_request',
   'cancel_change_request',
   'approve_change_request',
+  'reject_change_request',
+  'update_change_request',
 ] as const;
 
 export const MCP_PROMPT_NAMES = [
