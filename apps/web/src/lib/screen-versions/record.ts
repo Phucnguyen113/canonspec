@@ -73,8 +73,10 @@ function latestVersion(tx: PrismaTx, screenId: string) {
 }
 
 /** A screen with no versions gets version 1 (`baseline`) from its current state. Call before
- * the write changes anything. No-op for an unknown screen or one that already has versions. */
-export async function ensureScreenBaselineInTx(tx: PrismaTx, screenId: string): Promise<void> {
+ * the write changes anything. No-op for an unknown screen or one that already has versions.
+ * `now` is the triggering write's time (app clock, like every other version), so createdAt
+ * rises with number even when the caller injects a time. */
+export async function ensureScreenBaselineInTx(tx: PrismaTx, screenId: string, now: Date = new Date()): Promise<void> {
   if (!(await lockScreenRow(tx, screenId))) return;
   if (await tx.screenVersion.findFirst({ where: { screenId }, select: { id: true } })) return;
   const current = await currentContent(tx, screenId);
@@ -90,13 +92,16 @@ export async function ensureScreenBaselineInTx(tx: PrismaTx, screenId: string): 
       actorName: null,
       source: 'baseline',
       reason: 'baseline',
+      createdAt: now,
+      updatedAt: now,
     },
   });
 }
 
 /** Records the screen's current spec as a version after a write. Null when the screen is
- * unknown or its spec equals the latest version; `merged` when it folded into the latest one.
- * A screen with no versions (created in this transaction) gets version 1 from this write. */
+ * unknown, its spec equals the latest version, or the write undid the open latest version
+ * (that version is deleted); `merged` when it folded into the latest one. A screen with no
+ * versions (created in this transaction) gets version 1 from this write. */
 export async function recordScreenVersionInTx(
   tx: PrismaTx,
   screenId: string,
@@ -119,6 +124,13 @@ export async function recordScreenVersionInTx(
     now.getTime() - latest.updatedAt.getTime() < VERSION_MERGE_MS &&
     latest.closedAt === null;
   if (latest && mergeable) {
+    // The write undid everything this open version changed (A -> B -> A): a version that
+    // changes nothing is noise, so drop it. Safe: a mergeable version has no events and
+    // nothing newer.
+    if (current.fingerprint === latest.startedFromFingerprint) {
+      await tx.screenVersion.delete({ where: { id: latest.id } });
+      return null;
+    }
     // Keeps reason and startedFromFingerprint: the version still starts where it started.
     await tx.screenVersion.update({
       where: { id: latest.id },
@@ -149,10 +161,10 @@ export async function recordScreenVersionInTx(
 /** Appends a status change (submit/approve/reopen/reject) to the latest version and closes it,
  * so the next write starts a new version. Creates the baseline first when there is none. */
 export async function recordScreenStatusEventInTx(tx: PrismaTx, screenId: string, event: ScreenStatusEvent): Promise<void> {
-  await ensureScreenBaselineInTx(tx, screenId);
+  const now = event.now ?? new Date();
+  await ensureScreenBaselineInTx(tx, screenId, now);
   const latest = await latestVersion(tx, screenId);
   if (!latest) return;
-  const now = event.now ?? new Date();
   const entry: StoredStatusEvent = {
     kind: event.kind,
     at: now.toISOString(),
@@ -183,7 +195,7 @@ export async function withScreenVersions<T>(
   const contextOf = typeof ctx === 'function' ? ctx : () => ctx;
   const contexts = new Map(ids.map((id) => [id, contextOf(id)]));
   for (const c of contexts.values()) checkReason(c.reason);
-  for (const id of ids) await ensureScreenBaselineInTx(tx, id);
+  for (const id of ids) await ensureScreenBaselineInTx(tx, id, contexts.get(id)!.now);
   const result = await fn();
   for (const id of ids) await recordScreenVersionInTx(tx, id, contexts.get(id)!);
   return result;

@@ -62,6 +62,10 @@ describe('screen versions record helper', () => {
     expect(rows[1].actorName).toBe('Test User');
     expect(rows[1].createdAt).toEqual(T0);
     expect(rows[1].updatedAt).toEqual(T0);
+    // The baseline takes the write's injected time, so createdAt rises with number.
+    expect(rows[0].createdAt).toEqual(T0);
+    expect(rows[0].updatedAt).toEqual(T0);
+    expect(rows[0].createdAt.getTime()).toBeLessThanOrEqual(rows[1].createdAt.getTime());
   });
 
   it('no content change -> no version', async () => {
@@ -87,6 +91,46 @@ describe('screen versions record helper', () => {
     expect(rows[1].createdAt).toEqual(at(0));
     expect(rows[1].updatedAt).toEqual(at(3));
     expect(rows[1].startedFromFingerprint).toBe(rows[0].fingerprint);
+  });
+
+  it('a write in the past still keeps the baseline first in time', async () => {
+    const user = await createTestUser();
+    const { screen, node } = await screenWithOneItem();
+    const past = new Date('2020-01-01T00:00:00.000Z');
+    await write(screen.id, node.id, 'one', { actorId: user.id, source: 'web', now: past });
+    const rows = await versions(screen.id);
+    expect(rows.map((r) => r.createdAt)).toEqual([past, past]);
+  });
+
+  it('an edit undone within the merge window leaves no version', async () => {
+    const user = await createTestUser();
+    const { screen, node } = await screenWithOneItem();
+    await write(screen.id, node.id, 'changed', { actorId: user.id, source: 'web', now: at(0) });
+    expect((await versions(screen.id)).map((r) => r.number)).toEqual([1, 2]);
+    let undone: unknown = 'unset';
+    await prisma.$transaction(async (tx) => {
+      await setLogic(tx, node.id, 'old logic');
+      undone = await recordScreenVersionInTx(tx, screen.id, { actorId: user.id, source: 'web', now: at(2) });
+    });
+    expect(undone).toBeNull();
+    expect((await versions(screen.id)).map((r) => r.source)).toEqual(['baseline']);
+    await write(screen.id, node.id, 'again', { actorId: user.id, source: 'web', now: at(3) });
+    const rows = await versions(screen.id);
+    expect(rows.map((r) => [r.number, r.source])).toEqual([
+      [1, 'baseline'],
+      [2, 'web'],
+    ]);
+    expect(logicOf(rows[1].data)).toBe('again');
+    expect(rows[1].createdAt).toEqual(at(3));
+  });
+
+  it('an undo after the version was closed is a new version', async () => {
+    const user = await createTestUser();
+    const { screen, node } = await screenWithOneItem();
+    await write(screen.id, node.id, 'changed', { actorId: user.id, source: 'web', now: at(0) });
+    await prisma.$transaction((tx) => recordScreenStatusEventInTx(tx, screen.id, { kind: 'submitted', actorId: user.id, now: at(1) }));
+    await write(screen.id, node.id, 'old logic', { actorId: user.id, source: 'web', now: at(2) });
+    expect((await versions(screen.id)).map((r) => r.number)).toEqual([1, 2, 3]);
   });
 
   it('no merge after 10 minutes', async () => {
@@ -183,6 +227,8 @@ describe('screen versions record helper', () => {
     expect(rows.map((r) => r.source)).toEqual(['baseline']);
     expect((rows[0].events as Array<{ kind: string }>).map((e) => e.kind)).toEqual(['submitted']);
     expect(rows[0].closedAt).toEqual(T0);
+    expect(rows[0].createdAt).toEqual(T0);
+    expect(rows[0].createdAt.getTime()).toBeLessThanOrEqual(rows[0].closedAt!.getTime());
   });
 
   it('screen created in the transaction', async () => {
