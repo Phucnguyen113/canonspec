@@ -36,12 +36,23 @@ export function ProgressBar({ percent }: { percent: number }) {
 
 // One chip per non-zero dimension -- a screen with nothing missing renders no chips at all,
 // same "quiet when clean" posture as the drift-check badge in design-manager.tsx.
-function CompletenessChips({ stats, openQuestions = 0, answeredQuestions = 0 }: { stats: ScreenCompletenessCounts; openQuestions?: number; answeredQuestions?: number }) {
+function CompletenessChips({
+  stats,
+  openQuestions = 0,
+  answeredQuestions = 0,
+  failingTests = 0,
+}: {
+  stats: ScreenCompletenessCounts;
+  openQuestions?: number;
+  answeredQuestions?: number;
+  failingTests?: number;
+}) {
   const t = useTranslations('ScreensPage');
   const chips: React.ReactNode[] = [];
   // Not a completeness gap the author can fix alone: the client has to answer. Shown first,
   // because it is what a PM chases.
   if (openQuestions > 0) chips.push(<span key="qa" className="tag tag-warning">{t('openQuestionsChip', { count: openQuestions })}</span>);
+  if (failingTests > 0) chips.push(<span key="ng" className="tag tag-danger">{t('failingTestsChip', { count: failingTests })}</span>);
   if (answeredQuestions > 0) chips.push(<span key="qa-answered" className="tag tag-accent">{t('answeredQuestionsChip', { count: answeredQuestions })}</span>);
   if (stats.notWritten > 0) chips.push(<span key="spec" className="tag tag-warning">{t('notWrittenChip', { count: stats.notWritten })}</span>);
   if (stats.unassignedSection > 0) chips.push(<span key="section" className="tag tag-warning">{t('noSectionChip', { count: stats.unassignedSection })}</span>);
@@ -261,7 +272,7 @@ export function ScreenList({ projectId, rows, canEdit }: { projectId: string; ro
                     <span className="text-xs tabular-nums text-ink-muted">
                       {t('completeFraction', { complete: row.stats.completeItems, total: row.stats.totalItems, percent: row.stats.percentComplete })}
                     </span>
-                    <CompletenessChips stats={row.stats} openQuestions={row.openQuestions} answeredQuestions={row.answeredQuestions} />
+                    <CompletenessChips stats={row.stats} openQuestions={row.openQuestions} answeredQuestions={row.answeredQuestions} failingTests={row.failingTests} />
                     {row.coverage.languages.map((language) => (
                       <span key={language.language} className="text-xs tabular-nums text-ink-faint">
                         {specLanguageLabel(language.language)} {language.percent}%

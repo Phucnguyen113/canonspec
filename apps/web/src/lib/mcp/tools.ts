@@ -401,6 +401,8 @@ const getScreenSpecOutputSchema = z.object({
       total: z.number(),
       suggested: z.number(),
       uncoveredRules: z.array(z.object({ id: z.string(), code: z.string(), name: z.string() })),
+      // Criteria whose latest imported QA result is NG (テスト仕様書): failing tests to fix.
+      failing: z.array(z.object({ id: z.string(), code: z.string() })).optional(),
     })
     .optional(),
   // Only with `version`/`at`: which stored version this is. Such a read leaves out what is not
@@ -537,6 +539,7 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
           ? {
               total: acSummary.total,
               suggested: acSummary.suggested,
+              ...(acSummary.failing.length ? { failing: acSummary.failing } : {}),
               uncoveredRules: acSummary.uncoveredRules.map((r) => ({
                 id: r.id,
                 code: r.code,
@@ -594,15 +597,21 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
         const questionsMarkdown = openQuestions.length
           ? `\n\n## Open questions to the client\n\nNot decided yet -- do not build these points as if they were settled (list_questions has the details):\n\n${openQuestions.map((q) => `- ${q}`).join('\n')}`
           : '';
+        const acMarkdown = acceptanceCriteria
+          ? `\n\nTiêu chí nghiệm thu: ${acceptanceCriteria.total} (${acceptanceCriteria.suggested} chờ xác nhận) — dùng \`list_acceptance_criteria\`` +
+            (acceptanceCriteria.failing?.length
+              ? `\nNG in the latest QA run (test specification): ${acceptanceCriteria.failing.map((f) => f.code).join(', ')} -- these behave differently from the spec; list_acceptance_criteria has each one's lastResult (bug id, note).`
+              : '')
+          : '';
         const markdown = () => {
           const spec = renderAgentSpecMarkdown(agentInput, resolvedLocale, { itemUrls, itemRefs, view, agentConfirmedIds, screenUrl });
           if (changeRequest) {
-            return `${changeRequestBanner(changeRequest, 'this screen')}\n\n${spec}` + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + (acceptanceCriteria ? `\n\nTiêu chí nghiệm thu: ${acceptanceCriteria.total} (${acceptanceCriteria.suggested} chờ xác nhận) — dùng \`list_acceptance_criteria\`` : '') + questionsMarkdown;
+            return `${changeRequestBanner(changeRequest, 'this screen')}\n\n${spec}` + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + acMarkdown + questionsMarkdown;
           }
           if (historical) {
             return `> Version ${historical.version} of ${agentInput.screen.screenCode} (${historical.updatedAt}): historical, not the current spec.\n\n${spec}`;
           }
-          return spec + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + (acceptanceCriteria ? `\n\nTiêu chí nghiệm thu: ${acceptanceCriteria.total} (${acceptanceCriteria.suggested} chờ xác nhận) — dùng \`list_acceptance_criteria\`` : '') + questionsMarkdown;
+          return spec + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + acMarkdown + questionsMarkdown;
         };
         const text = resolvedFormat === 'json' ? JSON.stringify(structuredContent) : markdown();
 

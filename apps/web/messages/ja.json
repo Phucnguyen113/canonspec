@@ -132,7 +132,8 @@
     "noDesign": "デザインなし",
     "guideBanner": "プロジェクトに参加したばかり？ここから始める →",
     "openQuestionsChip": "Q&A 未回答 {count} 件",
-    "answeredQuestionsChip": "回答済・未反映 {count} 件"
+    "answeredQuestionsChip": "回答済・未反映 {count} 件",
+    "failingTestsChip": "テスト NG {count} 件"
   },
   "ProjectSettingsPage": {
     "backToScreens": "画面一覧に戻る",
@@ -802,7 +803,12 @@
     "excelSpecButton": "画面設計書 (.xlsx)",
     "excelSpecNote": "画面一覧、画面ごとのシート（番号付き画面イメージ・仕様の全項目〔作成中・画像に未配置のものも含む〕・業務ルール）、変更履歴。項目定義の列は Excel 取り込みと同じ形式なので、そのまま取り込み直せます。",
     "excelTestButton": "テスト仕様書 (.xlsx)",
-    "excelTestNote": "受入基準から作るテストケース表。結果（OK/NG/保留/対象外）・実施日・実施者・バグID を記入でき、サマリーの消化率は自動で集計されます。"
+    "excelTestNote": "受入基準から作るテストケース表。結果（OK/NG/保留/対象外）・実施日・実施者・バグID を記入でき、サマリーの消化率は自動で集計されます。",
+    "testImportLabel": "QA が結果を記入したテスト仕様書",
+    "testImportButton": "テスト結果を取り込む",
+    "testImportNoFile": "結果を記入したテスト仕様書を選択してください。",
+    "testImportResult": "取り込み: 更新 {updated} 件、変更なし {unchanged} 件。現在 OK {ok}・NG {ng}・保留 {hold}・対象外 {na}。",
+    "testImportInvalid": "結果として読めない行: {rows}"
   },
   "ExportIndex": {
     "heading": "画面一覧",
@@ -1259,7 +1265,11 @@
     "errInvalid": "入力が無効です。",
     "errGeneric": "保存できませんでした。もう一度お試しください。",
     "reorderHint": "並べ替えるにはフィルターを解除",
-    "targetSearch": "ルールまたは項目を検索"
+    "targetSearch": "ルールまたは項目を検索",
+    "resultOk": "テスト OK",
+    "resultNg": "テスト NG",
+    "resultHold": "テスト保留",
+    "resultNa": "対象外"
   },
   "DesignSource": {
     "tabFigma": "Figma",

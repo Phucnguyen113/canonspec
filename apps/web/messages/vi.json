@@ -132,7 +132,8 @@
     "noDesign": "Chưa có design",
     "guideBanner": "Mới vào dự án? Bắt đầu từ đây →",
     "openQuestionsChip": "{count} câu hỏi chờ khách",
-    "answeredQuestionsChip": "{count} câu đã trả lời, chưa cập nhật spec"
+    "answeredQuestionsChip": "{count} câu đã trả lời, chưa cập nhật spec",
+    "failingTestsChip": "{count} test NG"
   },
   "ProjectSettingsPage": {
     "backToScreens": "Về danh sách màn",
@@ -802,7 +803,12 @@
     "excelSpecButton": "Tài liệu đặc tả màn hình (.xlsx)",
     "excelSpecNote": "Danh sách màn, mỗi màn một sheet (ảnh thiết kế có đánh số, mọi mục của spec kể cả nháp và mục chưa gắn vào ảnh, quy tắc nghiệp vụ) và lịch sử thay đổi. Bảng mục spec dùng đúng cột của chức năng import Excel, nên import lại được.",
     "excelTestButton": "Đặc tả kiểm thử (.xlsx)",
-    "excelTestNote": "Bảng test case lấy từ tiêu chí nghiệm thu, có cột kết quả (OK/NG/Tạm hoãn/Không áp dụng), ngày test, người test, mã bug; sheet tổng hợp tự tính tiến độ."
+    "excelTestNote": "Bảng test case lấy từ tiêu chí nghiệm thu, có cột kết quả (OK/NG/Tạm hoãn/Không áp dụng), ngày test, người test, mã bug; sheet tổng hợp tự tính tiến độ.",
+    "testImportLabel": "File đặc tả kiểm thử QA đã điền kết quả",
+    "testImportButton": "Nhập kết quả test",
+    "testImportNoFile": "Chọn file đặc tả kiểm thử đã điền kết quả.",
+    "testImportResult": "Đã nhập: cập nhật {updated}, không đổi {unchanged}. Hiện tại OK {ok} · NG {ng} · tạm hoãn {hold} · không áp dụng {na}.",
+    "testImportInvalid": "Dòng không đọc được kết quả: {rows}"
   },
   "ExportIndex": {
     "heading": "Danh sách màn hình",
@@ -1259,7 +1265,11 @@
     "errInvalid": "Dữ liệu không hợp lệ.",
     "errGeneric": "Không lưu được. Thử lại.",
     "reorderHint": "Bỏ lọc để đổi thứ tự",
-    "targetSearch": "Tìm quy tắc hoặc item"
+    "targetSearch": "Tìm quy tắc hoặc item",
+    "resultOk": "Test OK",
+    "resultNg": "Test NG",
+    "resultHold": "Test tạm hoãn",
+    "resultNa": "Không áp dụng"
   },
   "DesignSource": {
     "tabFigma": "Figma",

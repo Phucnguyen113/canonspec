@@ -109,8 +109,8 @@ describe('Excel deliverables: layout', () => {
             name: '経費申請登録',
             fixture: '申請者: 田中',
             cases: [
-              { code: 'AC-1', targets: ['#1 申請日'], given: 'g', when: 'w', then: 't', verify: 'manual', suggested: false },
-              { code: 'AC-2', targets: [], given: 'g2', when: 'w2', then: 't2', verify: 'auto', suggested: true },
+              { id: 'ac1', code: 'AC-1', targets: ['#1 申請日'], given: 'g', when: 'w', then: 't', verify: 'manual', suggested: false },
+              { id: 'ac2', code: 'AC-2', targets: [], given: 'g2', when: 'w2', then: 't2', verify: 'auto', suggested: true },
             ],
           },
         ],
@@ -180,8 +180,8 @@ describe('Excel deliverables: loading a project', () => {
     const data = await loadTestWorkbookData(project);
     const [screen] = data.screens;
     expect(screen!.fixture).toBe('申請者: 田中');
-    expect(screen!.cases).toEqual([
-      { code: 'AC-1', area: undefined, targets: ['#1 金額', 'BR-1 重複警告'], given: CUSTOMER_SHARED_REF_LABEL, when: '申請する', then: 'エラー', verify: 'auto', suggested: true },
+    expect(screen!.cases).toMatchObject([
+      { code: 'AC-1', area: undefined, last: null, targets: ['#1 金額', 'BR-1 重複警告'], given: CUSTOMER_SHARED_REF_LABEL, when: '申請する', then: 'エラー', verify: 'auto', suggested: true },
     ]);
   });
 

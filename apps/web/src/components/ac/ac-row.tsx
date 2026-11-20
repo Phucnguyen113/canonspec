@@ -71,6 +71,15 @@ export function AcRow({
         )}
         <span className="tag tag-neutral">{row.verify === 'auto' ? labels.verifyAuto : labels.verifyManual}</span>
         {row.status === 'suggested' && <span className="tag tag-warning">{labels.suggestedBadge}</span>}
+        {row.lastResult && (
+          <span
+            className={`tag ${row.lastResult.result === 'ng' ? 'tag-danger' : row.lastResult.result === 'ok' ? 'tag-accent' : 'tag-neutral'}`}
+            title={[row.lastResult.testedAt?.slice(0, 10), row.lastResult.tester, row.lastResult.bugId, row.lastResult.note].filter(Boolean).join(' · ')}
+          >
+            {labels.result[row.lastResult.result] ?? row.lastResult.result}
+            {row.lastResult.bugId ? ` ${row.lastResult.bugId}` : ''}
+          </span>
+        )}
         {edit && (
           <span className="ml-auto inline-flex flex-wrap items-center gap-1">
             {row.status === 'suggested' && (

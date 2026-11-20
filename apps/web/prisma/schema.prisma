@@ -716,22 +716,29 @@ model ProjectTeamGrant {
 }
 
 model AcceptanceCriterion {
-  id        String                      @id @default(cuid())
-  screenId  String
-  number    Int // AC-n: lớn nhất của màn + 1, cấp dưới khoá Screen; không đổi khi kéo thả
-  sectionId String? // nhóm theo khu vực màn
-  given     String // ngôn ngữ chính, plain text có thể chứa @ref (markdown inline của spec)
-  when      String
-  then      String
-  verify    String                      @default("manual") // 'auto' | 'manual'
-  status    String                      @default("confirmed") // 'suggested' | 'confirmed'
-  order     Int // thứ tự hiển thị trong màn
-  createdAt DateTime                    @default(now())
-  updatedAt DateTime                    @updatedAt
-  screen    Screen                      @relation(fields: [screenId], references: [id], onDelete: Cascade)
-  section   Section?                    @relation(fields: [sectionId], references: [id], onDelete: SetNull)
-  targets   AcceptanceCriterionTarget[]
-  revisions AcRevision[]
+  id           String                      @id @default(cuid())
+  screenId     String
+  number       Int // AC-n: lớn nhất của màn + 1, cấp dưới khoá Screen; không đổi khi kéo thả
+  sectionId    String? // nhóm theo khu vực màn
+  given        String // ngôn ngữ chính, plain text có thể chứa @ref (markdown inline của spec)
+  when         String
+  then         String
+  verify       String                      @default("manual") // 'auto' | 'manual'
+  status       String                      @default("confirmed") // 'suggested' | 'confirmed'
+  order        Int // thứ tự hiển thị trong màn
+  // Latest result QA recorded in the test spec workbook (テスト仕様書) and imported back
+  // (lib/ac/import-test-results.ts): ok | ng | hold | na, null = never run.
+  lastResult   String?
+  lastTestedAt DateTime?
+  lastTester   String?
+  lastBugId    String?
+  lastNote     String?
+  createdAt    DateTime                    @default(now())
+  updatedAt    DateTime                    @updatedAt
+  screen       Screen                      @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  section      Section?                    @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  targets      AcceptanceCriterionTarget[]
+  revisions    AcRevision[]
 
   @@unique([screenId, number])
   @@index([screenId, order])

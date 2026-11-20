@@ -180,6 +180,7 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
     then: acT('then'),
     noTarget: acT('noTarget'),
     suggestedBadge: acT('suggestedBadge'),
+    result: { ok: acT('resultOk'), ng: acT('resultNg'), hold: acT('resultHold'), na: acT('resultNa') },
     copyForQa: acT('copyForQa'),
     copied: acT('copied'),
     copyFailed: acT('copyFailed'),

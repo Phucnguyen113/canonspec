@@ -14,6 +14,8 @@ export type AcRowData = {
   updatedAt: string;
   targetIds: string[];
   targets: AcRuleRef[];
+  /** Latest QA result imported from the test specification workbook. */
+  lastResult?: { result: string; testedAt: string | null; tester: string | null; bugId: string | null; note: string | null } | null;
 };
 
 export type AcLabels = {
@@ -39,6 +41,9 @@ export type AcLabels = {
   then: string;
   noTarget: string;
   suggestedBadge: string;
+  /** Labels of a QA result: ok, ng, hold, na. */
+  result: Record<string, string>;
+
   copyForQa: string;
   copied: string;
   copyFailed: string;

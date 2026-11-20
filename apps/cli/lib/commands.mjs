@@ -15,7 +15,7 @@ import { callMcpTool } from './mcp-http.mjs';
 import { homePaths, canonspecHome } from './paths.mjs';
 import { npmCommand } from './npm.mjs';
 import { runSync, teamConnection } from './sync.mjs';
-import { parseKinds, runExcel, runQaImport } from './excel.mjs';
+import { parseKinds, runExcel, runQaImport, runTestImport } from './excel.mjs';
 import { selfInstallForInit } from './self-install.mjs';
 import { serverStatus, stopServer } from './server-control.mjs';
 import { linkCommands, linkMessages } from './shortcuts.mjs';
@@ -44,6 +44,7 @@ const USAGE = `Usage: canonspec <command>
       [--out <dir>] [--open-only]       Q&A sheet) of the linked projects (default: this directory;
                                         --open-only: Q&A sheet with only the questions still open)
   qa-import <file> [--project <id>]   Record the answers in a Q&A sheet the client sent back
+  test-import <file> [--project <id>] Record the results QA filled in the test specification
   agents-md [--dir <path>]            Add Canonspec guidance for coding agents to CLAUDE.md and AGENTS.md
       [--check | --remove]              (--check: exit 1 if missing or outdated; --remove: take it out)
   upgrade                             Install the latest canonspec
@@ -189,9 +190,9 @@ export async function runExcelCommand({ paths, flags, version, cwd = process.cwd
   });
 }
 
-/** `canonspec qa-import <file>`: same connection rule as sync. Returns the exit code. */
-export async function runQaImportCommand({ paths, flags, file, version, cwd = process.cwd(), env = process.env, ensure = ensureServer, call, print = console.log }) {
-  return runQaImport({
+/** `canonspec qa-import <file>` and `test-import <file>`: same connection rule as sync. Returns the exit code. */
+export async function runQaImportCommand({ paths, flags, file, version, cwd = process.cwd(), env = process.env, ensure = ensureServer, call, print = console.log, run = runQaImport }) {
+  return run({
     cwd,
     file,
     project: flags.project,
@@ -424,6 +425,13 @@ const commands = {
     const unknown = Object.keys(flags).find((name) => name !== 'project');
     if (unknown !== undefined) throw new UsageError(`unknown option --${unknown} for qa-import`);
     process.exitCode = await runQaImportCommand({ paths, flags, file: args[0], version });
+  },
+
+  async 'test-import'({ paths, flags, args, version }) {
+    if (args.length !== 1) throw new UsageError('test-import needs the test specification QA filled in');
+    const unknown = Object.keys(flags).find((name) => name !== 'project');
+    if (unknown !== undefined) throw new UsageError(`unknown option --${unknown} for test-import`);
+    process.exitCode = await runQaImportCommand({ paths, flags, file: args[0], version, run: runTestImport });
   },
 
   async upgrade({ paths, version }) {

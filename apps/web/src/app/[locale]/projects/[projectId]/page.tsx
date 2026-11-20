@@ -99,6 +99,8 @@ export default async function ScreensPage({ params }: Props) {
   // nothing on the client reads.
   // Q&A per screen: open = waiting for the client, answered = waiting for the team to act on it.
   const questionCounts = await prisma.question.groupBy({ by: ['screenId', 'status'], where: { projectId: project.id, status: { in: ['open', 'answered'] } }, _count: { _all: true } });
+  const failing = await prisma.acceptanceCriterion.groupBy({ by: ['screenId'], where: { screen: { projectId: project.id }, lastResult: 'ng' }, _count: { _all: true } });
+  const failingByScreen = new Map(failing.map((g) => [g.screenId, g._count._all]));
   const questionCount = (screenId: string, status: string) => questionCounts.find((g) => g.screenId === screenId && g.status === status)?._count._all ?? 0;
   const rows: ScreenListRow[] = screenStats.map(({ screen, stats, coverage }) => ({
     id: screen.id,
@@ -112,6 +114,7 @@ export default async function ScreensPage({ params }: Props) {
     coverage,
     openQuestions: questionCount(screen.id, 'open'),
     answeredQuestions: questionCount(screen.id, 'answered'),
+    failingTests: failingByScreen.get(screen.id) ?? 0,
   }));
 
   const canEdit = access.roles.has('editor');

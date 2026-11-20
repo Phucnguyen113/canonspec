@@ -132,7 +132,8 @@
     "noDesign": "No design yet",
     "guideBanner": "New to the project? Start here →",
     "openQuestionsChip": "{count} open questions",
-    "answeredQuestionsChip": "{count} answered, not applied"
+    "answeredQuestionsChip": "{count} answered, not applied",
+    "failingTestsChip": "{count} failing tests"
   },
   "ProjectSettingsPage": {
     "backToScreens": "Back to screens",
@@ -802,7 +803,12 @@
     "excelSpecButton": "Screen specification (.xlsx)",
     "excelSpecNote": "Screen list, one sheet per screen (numbered design image, every item of the spec, drafts and unplaced items included, business rules) and the change history. The item table uses the Excel import's columns, so it imports back.",
     "excelTestButton": "Test specification (.xlsx)",
-    "excelTestNote": "Test cases from the acceptance criteria, with result (OK/NG/On hold/N/A), date, tester and bug ID columns; the summary computes progress by itself."
+    "excelTestNote": "Test cases from the acceptance criteria, with result (OK/NG/On hold/N/A), date, tester and bug ID columns; the summary computes progress by itself.",
+    "testImportLabel": "Test specification with QA's results",
+    "testImportButton": "Import test results",
+    "testImportNoFile": "Choose the test specification QA filled in.",
+    "testImportResult": "Imported: {updated} updated, {unchanged} unchanged. Now OK {ok} · NG {ng} · on hold {hold} · N/A {na}.",
+    "testImportInvalid": "Rows whose result could not be read: {rows}"
   },
   "ExportIndex": {
     "heading": "Screen list",
@@ -1259,7 +1265,11 @@
     "errInvalid": "Invalid input.",
     "errGeneric": "Could not save. Try again.",
     "reorderHint": "Clear filters to reorder",
-    "targetSearch": "Search rules or items"
+    "targetSearch": "Search rules or items",
+    "resultOk": "Test OK",
+    "resultNg": "Test NG",
+    "resultHold": "Test on hold",
+    "resultNa": "N/A"
   },
   "DesignSource": {
     "tabFigma": "Figma",

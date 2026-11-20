@@ -6,7 +6,12 @@ import type { WorkbookLabels } from './labels';
 import { BORDER, HEADER_FILL, LANDSCAPE_FIT, TITLE_FONT, sheetNamer, styleHeaderCell } from './sheet-style';
 import { formatDateTime } from './compose-spec-workbook';
 
+export const TEST_RESULTS = ['ok', 'ng', 'hold', 'na'] as const;
+export type TestResult = (typeof TEST_RESULTS)[number];
+
 export interface TestCase {
+  /** The criterion's id: written in a hidden column so results import back to the right row. */
+  id: string;
   /** "AC-3" */
   code: string;
   area?: string;
@@ -17,6 +22,8 @@ export interface TestCase {
   then: string;
   verify: 'auto' | 'manual';
   suggested: boolean;
+  /** The latest result imported back, prefilled so QA carries on where they left off. */
+  last?: { result: TestResult; testedAt: Date | null; tester: string | null; bugId: string | null; note: string | null } | null;
 }
 
 export interface TestScreen {
@@ -34,6 +41,9 @@ export interface TestWorkbookData {
 
 export const SUMMARY_SHEET = 'Summary';
 const HEADER_ROW = 6;
+export const TEST_KEY_ROW = 5;
+/** Column keys of the hidden row above the header (lib/ac/import-test-results.ts finds columns by them). */
+export const TEST_KEYS = ['tc:no', 'tc:area', 'tc:targets', 'tc:given', 'tc:when', 'tc:then', 'tc:verify', 'tc:result', 'tc:testedOn', 'tc:tester', 'tc:bug', 'tc:note', 'tc:id'] as const;
 // Column letters of the case table; RESULT is what the summary counts.
 const COLS = ['No', 'Area', 'Targets', 'Given', 'When', 'Then', 'Verify', 'Result', 'TestedOn', 'Tester', 'Bug', 'Note'] as const;
 const RESULT_COL = 'H';
@@ -123,6 +133,9 @@ function addCaseSheet(wb: ExcelJS.Workbook, name: string, screen: TestScreen, la
     labels.colNote,
   ];
   header.forEach((h, i) => styleHeaderCell(ws.getRow(HEADER_ROW).getCell(i + 1), h));
+  TEST_KEYS.forEach((key, i) => (ws.getRow(TEST_KEY_ROW).getCell(i + 1).value = key));
+  ws.getRow(TEST_KEY_ROW).hidden = true;
+  ws.getColumn(TEST_KEYS.length).hidden = true;
   if (screen.cases.length === 0) ws.getCell(HEADER_ROW + 1, 1).value = labels.noCases;
   screen.cases.forEach((tc, i) => {
     const r = ws.getRow(HEADER_ROW + 1 + i);
@@ -140,6 +153,14 @@ function addCaseSheet(wb: ExcelJS.Workbook, name: string, screen: TestScreen, la
       showErrorMessage: true,
     };
     r.getCell(9).numFmt = 'yyyy/mm/dd';
+    if (tc.last) {
+      r.getCell(8).value = labels.results[TEST_RESULTS.indexOf(tc.last.result)] ?? '';
+      if (tc.last.testedAt) r.getCell(9).value = tc.last.testedAt;
+      r.getCell(10).value = tc.last.tester ?? '';
+      r.getCell(11).value = tc.last.bugId ?? '';
+      r.getCell(12).value = tc.last.note ?? '';
+    }
+    r.getCell(TEST_KEYS.length).value = tc.id;
     for (let c = 1; c <= COLS.length; c++) {
       r.getCell(c).border = BORDER;
       r.getCell(c).alignment = { vertical: 'top', wrapText: true };

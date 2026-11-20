@@ -74,13 +74,16 @@ export async function listAcCore(
   };
 }
 
-export async function acSummaryForScreen(screenId: string): Promise<{ total: number; suggested: number; uncoveredRules: RuleRef[] }> {
-  const [total, suggested, unc] = await Promise.all([
+export async function acSummaryForScreen(
+  screenId: string,
+): Promise<{ total: number; suggested: number; uncoveredRules: RuleRef[]; failing: { id: string; code: string }[] }> {
+  const [total, suggested, unc, failing] = await Promise.all([
     prisma.acceptanceCriterion.count({ where: { screenId } }),
     prisma.acceptanceCriterion.count({ where: { screenId, status: 'suggested' } }),
     uncovered(screenId),
+    prisma.acceptanceCriterion.findMany({ where: { screenId, lastResult: 'ng' }, select: { id: true, number: true }, orderBy: { number: 'asc' } }),
   ]);
-  return { total, suggested, uncoveredRules: unc };
+  return { total, suggested, uncoveredRules: unc, failing: failing.map((a) => ({ id: a.id, code: acCode(a.number) })) };
 }
 
 export async function acCountsByNode(screenId: string): Promise<Map<string, number>> {

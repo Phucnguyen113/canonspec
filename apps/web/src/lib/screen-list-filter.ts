@@ -35,6 +35,8 @@ export type ScreenListRow = {
   openQuestions: number;
   /** Answered by the client, not yet acted on (the spec may still have to change). */
   answeredQuestions: number;
+  /** Acceptance criteria whose latest imported QA result is NG. */
+  failingTests: number;
 };
 
 export type ScreenFilterState = {

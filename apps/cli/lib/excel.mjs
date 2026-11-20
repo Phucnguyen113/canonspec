@@ -63,9 +63,10 @@ export async function runExcel({ cwd, kinds, out, openOnly = false, connect, cal
   return failed ? 2 : 0;
 }
 
-/** `canonspec qa-import <file>`: records the answers in the Q&A sheet the client sent back. The
- * repository must link exactly one project, or `--project <id>` names it. Returns the exit code. */
-export async function runQaImport({ cwd, file, project, connect, call = callMcpTool, print, printError = print }) {
+/** Reads a returned workbook and sends it to `tool` for the repository's one linked project (or
+ * `--project <id>`). `command` names the command in messages; `report` turns the result into the
+ * line to print. Returns the exit code. */
+async function runFileImport({ command, tool, report, cwd, file, project, connect, call = callMcpTool, print, printError = print }) {
   let found;
   let connection;
   let bytes;
@@ -86,17 +87,43 @@ export async function runQaImport({ cwd, file, project, connect, call = callMcpT
     connection = await connect(found.config);
   } catch (err) {
     if (!(err instanceof SyncError)) throw err;
-    printError(`canonspec qa-import: ${err.message}`);
+    printError(`canonspec ${command}: ${err.message}`);
     return 2;
   }
   const projectId = project ?? found.config.projects[0];
   try {
-    const r = await call(connection, 'import_question_answers', { projectId, fileBase64: bytes.toString('base64') }, fetch, { timeoutMs: EXPORT_TIMEOUT_MS });
-    print(`Answers recorded: ${r.updated.length} updated${r.updated.length ? ` (${r.updated.join(', ')})` : ''}, ${r.unchanged.length} unchanged, ${r.unknown.length} not found${r.unknown.length ? ` (${r.unknown.join(', ')})` : ''}`);
+    const r = await call(connection, tool, { projectId, fileBase64: bytes.toString('base64') }, fetch, { timeoutMs: EXPORT_TIMEOUT_MS });
+    for (const line of report(r)) print(line);
     return 0;
   } catch (err) {
     if (!(err instanceof McpHttpError)) throw err;
-    printError(`canonspec qa-import: ${err.message}`);
+    printError(`canonspec ${command}: ${err.message}`);
     return 2;
   }
+}
+
+/** `canonspec qa-import <file>`: records the answers in the Q&A sheet the client sent back. */
+export function runQaImport(options) {
+  return runFileImport({
+    ...options,
+    command: 'qa-import',
+    tool: 'import_question_answers',
+    report: (r) => [
+      `Answers recorded: ${r.updated.length} updated${r.updated.length ? ` (${r.updated.join(', ')})` : ''}, ${r.unchanged.length} unchanged, ${r.unknown.length} not found${r.unknown.length ? ` (${r.unknown.join(', ')})` : ''}`,
+    ],
+  });
+}
+
+/** `canonspec test-import <file>`: stores the results QA filled in the test specification. */
+export function runTestImport(options) {
+  return runFileImport({
+    ...options,
+    command: 'test-import',
+    tool: 'import_test_results',
+    report: (r) => [
+      `Test results recorded: ${r.updated.length} updated, ${r.unchanged} unchanged, ${r.unknown} no longer in the project`,
+      `Now: OK ${r.totals.ok}, NG ${r.totals.ng}, on hold ${r.totals.hold}, n/a ${r.totals.na}`,
+      ...(r.invalid.length ? [`Not a result, skipped: ${r.invalid.join('; ')}`] : []),
+    ],
+  });
 }

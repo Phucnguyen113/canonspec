@@ -16,7 +16,7 @@ import { customerRefs } from '@/lib/export/build-html';
 import { customerRefLabel } from '@/lib/export/customer-ref-label';
 import { specMarkdownToText } from '@/lib/export/render-flow-html';
 import type { SpecWorkbookData, WorkbookDesign, WorkbookHistoryRow, WorkbookScreen } from './compose-spec-workbook';
-import type { TestWorkbookData } from './compose-test-workbook';
+import { TEST_RESULTS, type TestResult, type TestWorkbookData } from './compose-test-workbook';
 import type { QaWorkbookData } from './compose-qa-workbook';
 import { listQuestionsCore } from '@/lib/questions/core';
 
@@ -193,12 +193,18 @@ export async function loadTestWorkbookData(project: WorkbookProject, now = new D
       acceptanceCriteria: {
         orderBy: [{ order: 'asc' }, { number: 'asc' }],
         select: {
+          id: true,
           number: true,
           given: true,
           when: true,
           then: true,
           verify: true,
           status: true,
+          lastResult: true,
+          lastTestedAt: true,
+          lastTester: true,
+          lastBugId: true,
+          lastNote: true,
           section: { select: { name: true } },
           targets: { select: { node: { select: { specScope: true, badgeNumber: true, ruleNumber: true, itemName: true } } } },
         },
@@ -217,6 +223,7 @@ export async function loadTestWorkbookData(project: WorkbookProject, now = new D
       name: s.name,
       fixture: s.fixture?.body ?? null,
       cases: s.acceptanceCriteria.map((ac) => ({
+        id: ac.id,
         code: acCode(ac.number),
         area: ac.section ? inLang(ac.section.name) : undefined,
         targets: ac.targets
@@ -227,6 +234,9 @@ export async function loadTestWorkbookData(project: WorkbookProject, now = new D
         then: text(ac.then),
         verify: ac.verify === 'auto' ? 'auto' : 'manual',
         suggested: ac.status === 'suggested',
+        last: (TEST_RESULTS as readonly string[]).includes(ac.lastResult ?? '')
+          ? { result: ac.lastResult as TestResult, testedAt: ac.lastTestedAt, tester: ac.lastTester, bugId: ac.lastBugId, note: ac.lastNote }
+          : null,
       })),
     })),
   };

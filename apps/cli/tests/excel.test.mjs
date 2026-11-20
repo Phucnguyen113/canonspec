@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { parseKinds, runExcel, runQaImport, safeFileName } from '../lib/excel.mjs';
+import { parseKinds, runExcel, runQaImport, runTestImport, safeFileName } from '../lib/excel.mjs';
 import { McpHttpError } from '../lib/mcp-http.mjs';
 import { systemEnv } from '../lib/app-env.mjs';
 import { startFakeMcp, runAsync } from './helpers/fake-mcp.mjs';
@@ -180,6 +180,34 @@ test('runQaImport needs --project when several projects are linked, and a readab
     assert.match(errors[0], /several projects; name one with --project/);
     assert.match(errors[1], /p9 is not one of the projects/);
     assert.match(errors[2], /cannot read .*missing\.xlsx/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('runTestImport sends the workbook to import_test_results and prints the totals', async () => {
+  const root = repo({ server: 'http://x', projects: ['p1'] });
+  writeFileSync(join(root, 'tests.xlsx'), 'bytes');
+  const lines = [];
+  let sent;
+  try {
+    const code = await runTestImport({
+      cwd: root,
+      file: 'tests.xlsx',
+      connect: async () => ({}),
+      call: async (_c, name, args) => {
+        sent = { name, projectId: args.projectId };
+        return { updated: ['EXP_001 AC-1'], unchanged: 2, unknown: 0, invalid: ['EXP_001 AC-4: "maybe"'], totals: { ok: 2, ng: 1, hold: 0, na: 0 } };
+      },
+      print: (l) => lines.push(l),
+    });
+    assert.equal(code, 0);
+    assert.deepEqual(sent, { name: 'import_test_results', projectId: 'p1' });
+    assert.deepEqual(lines, [
+      'Test results recorded: 1 updated, 2 unchanged, 0 no longer in the project',
+      'Now: OK 2, NG 1, on hold 0, n/a 0',
+      'Not a result, skipped: EXP_001 AC-4: "maybe"',
+    ]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

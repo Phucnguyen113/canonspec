@@ -51,6 +51,7 @@ function row(overrides: Partial<ScreenListRow> = {}): ScreenListRow {
     coverage: coverage(),
     openQuestions: 0,
     answeredQuestions: 0,
+    failingTests: 0,
     ...overrides,
   };
 }

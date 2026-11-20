@@ -13,6 +13,7 @@ import { makeToolGuard } from '@/lib/mcp/tool-guard';
 import { businessError } from '@/lib/mcp/write-guards';
 import { idSchema } from '@/lib/mcp/write-schemas';
 import { buildWorkbook, WORKBOOK_KINDS } from '@/lib/export/excel/build-workbook';
+import { importTestResultsCore, TestImportError } from '@/lib/ac/import-test-results';
 
 export function registerExcelTools(server: McpServer, actor: SessionUser): void {
   const guard = makeToolGuard(actor);
@@ -63,6 +64,42 @@ export function registerExcelTools(server: McpServer, actor: SessionUser): void 
         // The text part never carries the file: a client that shows only `content` to a model must
         // not flood it with base64.
         return { content: [{ type: 'text', text: JSON.stringify(summary) }], structuredContent: sc };
+      }),
+  );
+
+  registerTestResultImport(server, actor);
+}
+
+function registerTestResultImport(server: McpServer, actor: SessionUser): void {
+  const guard = makeToolGuard(actor, 'write');
+  server.registerTool(
+    'import_test_results',
+    {
+      title: 'Import QA results from the test specification',
+      description:
+        'For the canonspec CLI: `canonspec test-import <file>` reads the test specification workbook QA filled in and calls this tool. Do not call it ' +
+        'yourself with a file you encoded. Stores each criterion\'s latest result (ok / ng / hold / na, date, tester, bug id, note); list_acceptance_criteria ' +
+        'and get_screen_spec then show them.',
+      inputSchema: z.object({ projectId: idSchema, fileBase64: z.string().max(14_000_000) }),
+      outputSchema: z.object({
+        updated: z.array(z.string()),
+        unchanged: z.number(),
+        unknown: z.number(),
+        invalid: z.array(z.string()),
+        totals: z.object({ ok: z.number(), ng: z.number(), hold: z.number(), na: z.number() }),
+      }),
+    },
+    async (input) =>
+      guard('import_test_results', { projectId: input.projectId }, async () => {
+        const gate = await mcpAuthorize(actor, { projectId: input.projectId }, ['editor'], 'unknown project id');
+        if (!gate.ok) return gate.result;
+        try {
+          const sc = { ...(await importTestResultsCore(input.projectId, Buffer.from(input.fileBase64, 'base64'))) };
+          return { content: [{ type: 'text', text: JSON.stringify(sc) }], structuredContent: sc };
+        } catch (e) {
+          if (e instanceof TestImportError) return businessError(e.message);
+          throw e;
+        }
       }),
   );
 }

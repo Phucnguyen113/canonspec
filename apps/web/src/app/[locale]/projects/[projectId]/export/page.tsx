@@ -7,6 +7,8 @@ import { withBasePath } from '@/lib/base-path';
 import { recordPageView } from '@/lib/usage/record';
 import { ProjectBreadcrumbs } from '@/components/project-breadcrumbs';
 import { specLanguageLabel } from '@canonspec/shared';
+import { QuestionActionForm } from '@/components/question-action-form';
+import { importTestResults } from '@/lib/actions/test-results';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +26,8 @@ export default async function ProjectExportPage({ params }: Props) {
 
   // Gate at the data source, not in layout.tsx (a layout does not re-render on client-side
   // navigation). No access to this project is a 404, exactly like a project that does not exist.
-  await requireProjectPage(projectId);
+  const { access } = await requireProjectPage(projectId);
+  const canEdit = access.roles.has('editor');
   await recordPageView('project-export', { projectId });
   const t = await getTranslations('ProjectExportPage');
   const nav = await getTranslations('Nav');
@@ -91,6 +94,14 @@ export default async function ProjectExportPage({ params }: Props) {
               <p className="text-xs text-ink-faint">{t(kind === 'spec' ? 'excelSpecNote' : 'excelTestNote')}</p>
             </div>
           ))}
+          {canEdit && (
+            <QuestionActionForm action={importTestResults.bind(null, projectId)} submitLabel={t('testImportButton')} buttonClassName="btn btn-outline btn-sm">
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="text-ink-muted">{t('testImportLabel')}</span>
+                <input type="file" name="file" accept=".xlsx" required className="text-sm" />
+              </label>
+            </QuestionActionForm>
+          )}
         </section>
 
         {/* One row per screen that needs a look, each with a way to fix it. These used to be a
