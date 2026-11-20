@@ -31,6 +31,19 @@ test('canonspec agents-md', async () => {
     assert.equal(extra.status, 1);
     assert.match(extra.stderr, /Usage: canonspec/);
 
+    const typo = mkdtempSync(join(tmpdir(), 'cs-amtypo-'));
+    try {
+      mkdirSync(join(typo, '.git'));
+      const unknown = await cli(typo, home, ['agents-md', '--chek']);
+      assert.equal(unknown.status, 1);
+      assert.match(unknown.stderr, /canonspec: unknown option --chek for agents-md/);
+      assert.match(unknown.stderr, /Usage: canonspec/);
+      assert.equal(existsSync(join(typo, 'CLAUDE.md')), false);
+      assert.equal(existsSync(join(typo, 'AGENTS.md')), false);
+    } finally {
+      rmSync(typo, { recursive: true, force: true });
+    }
+
     const nogit = await cli(outside, home, ['agents-md']);
     assert.equal(nogit.status, 2);
     assert.match(nogit.stderr, /canonspec: not inside a git repository: /);

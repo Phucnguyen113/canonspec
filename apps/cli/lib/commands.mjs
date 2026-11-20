@@ -253,6 +253,8 @@ export async function runUpgrade({
 const commands = {
   'agents-md'({ flags, args }) {
     if (args.length) throw new UsageError('');
+    const unknown = Object.keys(flags).find((name) => !['dir', 'check', 'remove'].includes(name));
+    if (unknown !== undefined) throw new UsageError(`unknown option --${unknown} for agents-md`);
     process.exitCode = runAgentsMd({
       cwd: process.cwd(), dir: flags.dir, check: flags.check, remove: flags.remove, print: console.log,
     });

@@ -17,7 +17,7 @@ Canonspec holds the spec of each screen in this app: what it shows, its rules, a
 
 - **Questions** about what a screen does, its rules, or how it worked before and why it changed: read the spec first (\`get_screen_spec\`; for history, \`list_screen_versions\` and \`diff_screen_spec\` when the server has them). Use code and git only for what the spec does not answer, and say which source each part of the answer came from.
 - **Before changing behaviour** on a screen: read its spec.
-- **After changing behaviour**: update that screen's spec in the same session, with a \`reason\` taken from the request when the write tool accepts one. This includes behaviour the spec never mentioned. If no spec change is needed, say why in one line.
+- **After changing behaviour**: update that screen's spec in the same session, with a \`reason\` taken from the request when the write tool accepts one. This includes behaviour the spec never mentioned. If no spec change is needed, reply with one line starting \`No spec change:\` and why.
 - \`.canonspec/spec/\`, if present, is a generated read-only copy: never edit it.
 - If the canonspec-kit skills are installed, they cover the details (\`spec-grounding\`, \`spec-drift-guard\`, \`spec-audit\`).
 

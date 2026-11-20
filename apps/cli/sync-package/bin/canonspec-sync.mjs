@@ -11,8 +11,15 @@ if (major < 22 || (major === 22 && minor < 12)) {
 const SYNC_USAGE = 'Usage: canonspec-sync [--check] [--json] | canonspec-sync agents-md [--dir <path>] [--check] [--remove]';
 const AGENTS_USAGE = 'Usage: canonspec-sync agents-md [--dir <path>] [--check] [--remove]';
 
+// No process.exit() after output in either branch: on a pipe stdout is written asynchronously,
+// and exiting at once can cut it off. process.exitCode lets Node exit once it is written.
 if (process.argv[2] === 'agents-md') {
-  const rest = process.argv.slice(3);
+  await agentsMd(process.argv.slice(3));
+} else {
+  await sync(process.argv.slice(2));
+}
+
+async function agentsMd(rest) {
   const opts = { check: false, remove: false, dir: undefined };
   let bad = null;
   for (let i = 0; i < rest.length && !bad; i++) {
@@ -27,7 +34,8 @@ if (process.argv[2] === 'agents-md') {
   }
   if (bad) {
     process.stderr.write(`canonspec-sync: ${bad}\n${AGENTS_USAGE}\n`);
-    process.exit(2);
+    process.exitCode = 2;
+    return;
   }
   const { AgentsMdError, runAgentsMd } = await import('../lib/agents-md.mjs');
   try {
@@ -37,29 +45,28 @@ if (process.argv[2] === 'agents-md') {
     process.stderr.write(`canonspec-sync: ${err.message}\n`);
     process.exitCode = err.exitCode;
   }
-  process.exit();
 }
 
-const { SyncError, runSync, teamConnection } = await import('../lib/sync.mjs');
+async function sync(args) {
+  const { SyncError, runSync, teamConnection } = await import('../lib/sync.mjs');
+  const known = new Set(['--check', '--json']);
+  const unknown = args.find((a) => !known.has(a));
+  if (unknown) {
+    process.stderr.write(`canonspec-sync: unknown argument ${unknown}\n${SYNC_USAGE}\n`);
+    process.exit(2);
+  }
 
-const args = process.argv.slice(2);
-const known = new Set(['--check', '--json']);
-const unknown = args.find((a) => !known.has(a));
-if (unknown) {
-  process.stderr.write(`canonspec-sync: unknown argument ${unknown}\n${SYNC_USAGE}\n`);
-  process.exit(2);
+  process.exitCode = await runSync({
+    cwd: process.cwd(),
+    env: process.env,
+    check: args.includes('--check'),
+    json: args.includes('--json'),
+    connect: async (config) => {
+      if (config.mode === 'local') {
+        throw new SyncError('this repository uses Canonspec in local mode; run canonspec sync instead');
+      }
+      return teamConnection(config, process.env);
+    },
+    print: (line) => console.log(line),
+  });
 }
-
-process.exitCode = await runSync({
-  cwd: process.cwd(),
-  env: process.env,
-  check: args.includes('--check'),
-  json: args.includes('--json'),
-  connect: async (config) => {
-    if (config.mode === 'local') {
-      throw new SyncError('this repository uses Canonspec in local mode; run canonspec sync instead');
-    }
-    return teamConnection(config, process.env);
-  },
-  print: (line) => console.log(line),
-});
