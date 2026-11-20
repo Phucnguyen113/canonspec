@@ -1604,3 +1604,29 @@ test('canonspec-dev skills point at the installer, which handles every harness, 
     assert.doesNotMatch(lines[0], /claude plugin install/, skill);
   }
 });
+
+test('offshore documents: the skills agree on where test results live and match the CLI', () => {
+  const checklist = read('skills/qa-checklist/SKILL.md');
+  const run = read('skills/qa-run/SKILL.md');
+  const driver = read('skills/spec-driver/SKILL.md');
+  const authoring = read('skills/spec-authoring/SKILL.md');
+  // The CL keeps its results in the file; the Excel test specification brings them back into Canonspec.
+  assert.doesNotMatch(checklist, /never in Canonspec/, 'qa-checklist must not say results never reach Canonspec: test-import stores them');
+  assert.match(checklist, /CL or test specification/);
+  assert.match(checklist, /canonspec excel --kind test/);
+  assert.match(checklist, /canonspec test-import/);
+  assert.match(run, /test specification[^\n]*canonspec test-import/);
+  // What the code does now: answered questions in the spec read, resolution needed to close, --lang, older rows, retest.
+  assert.match(driver, /Answered by the client, not yet applied/);
+  assert.match(driver, /`resolution` \(required to close\)/);
+  assert.match(authoring, /the `resolution` is required/);
+  assert.match(driver, /--lang ja/);
+  assert.match(driver, /listed as older/);
+  assert.match(driver, /要再テスト/);
+  // Every CLI command and flag the offshore sections name is in the CLI's usage.
+  const usage = readFileSync(new URL('apps/cli/lib/commands.mjs', repoRoot), 'utf8');
+  for (const command of ['excel', 'qa-import', 'test-import']) assert.match(usage, new RegExp(`^  ${command} `, 'm'), `canonspec ${command} in the CLI usage`);
+  for (const flag of ['--kind', '--out', '--open-only', '--lang', '--project']) assert.ok(usage.includes(flag), `${flag} in the CLI usage`);
+  const syncBin = readFileSync(new URL('apps/cli/sync-package/bin/canonspec-sync.mjs', repoRoot), 'utf8');
+  for (const flag of ['--open-only', '--lang']) assert.ok(syncBin.includes(flag), `canonspec-sync excel takes ${flag}`);
+});

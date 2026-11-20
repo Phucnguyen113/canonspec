@@ -9,7 +9,9 @@ description: Only in a repository whose root has a .canonspec.json file; without
 
 Acceptance criteria (AC) are the test cases Canonspec keeps for a screen: Given / When / Then, coded `AC-1`, `AC-2`…, each linked to the items and rules it checks, plus one shared test fixture (the test data the AC refer to). A QA checklist (CL) is a CSV file in the repository with one row per AC and columns for the result.
 
-**The AC in Canonspec are the source; the CL file is an export.** You write the missing checks as AC, then export the CL with this skill's script. Test results live only in the file, never in Canonspec. Operation names and write rules come from **canonspec:spec-driver**; screen resolution from **canonspec:spec-driver**'s "Resolve the screens". This skill does not repeat them.
+**The AC in Canonspec are the source; the CL file is an export.** You write the missing checks as AC, then export the CL with this skill's script. Results written in the CL stay in the file; they do not reach Canonspec.
+
+**CL or test specification.** Two files come from the same AC. The CL (this skill) is a CSV in the repository that canonspec:qa-run runs in a browser. The test specification (テスト仕様書) is the Excel workbook a QA team or the client receives: canonspec:spec-driver's "Excel deliverables" (`canonspec excel --kind test`), and the results QA fills in it import back into Canonspec (`canonspec test-import`), where the coding agent and the screen list see the NG cases. The person asks for the Excel test specification, or test cases for a QA team or the client → write the missing AC with steps 1–6 here, then export the test specification instead of step 7. Not said which → the CL, and mention the other in one line. Operation names and write rules come from **canonspec:spec-driver**; screen resolution from **canonspec:spec-driver**'s "Resolve the screens". This skill does not repeat them.
 
 Several screens → one screen at a time, in the order the person gave, unless they ask for a batch. A batch still gets one read-back per screen before any write.
 

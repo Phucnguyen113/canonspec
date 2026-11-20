@@ -151,7 +151,7 @@ A Fail where the app looks right and the AC looks wrong → say so in the report
 
 ## Results the person reports
 
-They tested by hand and tell you results → write those rows only, one `set-result` each, with `--by "<their name>"` (or `--by manual` when they give none), `--env` when they name the environment, and their words as `--note`. No browser, no other rows touched. A code that is not in the CL → the script says so; tell them. Then run `summary` and report as above.
+They send back the Excel test specification (テスト仕様書) with the results filled in → not a CL: import it with `canonspec test-import <file>` (canonspec:spec-driver's "Excel deliverables") and report its totals and NG cases. Otherwise, they tested by hand and tell you results → write those rows only, one `set-result` each, with `--by "<their name>"` (or `--by manual` when they give none), `--env` when they name the environment, and their words as `--note`. No browser, no other rows touched. A code that is not in the CL → the script says so; tell them. Then run `summary` and report as above.
 
 ## Red flags
 
