@@ -1413,3 +1413,17 @@ test('canonspec-setup offers the agents-md guidance', () => {
   const rows = setup.split('\n').filter((l) => l.startsWith('|'));
   assert.ok(rows.some((r) => /paste the guidance into CLAUDE\.md/.test(r) && /markers/.test(r)), 'a red flag about pasting by hand');
 });
+
+// 2026-11-20 screen versions: a benchmark agent with the kit answered "before / why" questions from git
+// because no kit skill fired on a question and none named the history tools.
+test('screen history: spec-driver maps readScreenHistory; spec-grounding answers before / why from versions', () => {
+  const driver = read('skills/spec-driver/SKILL.md');
+  assert.match(driver, /\| `readScreenHistory` \|[^\n]*`list_screen_versions`[^\n]*`get_screen_spec`[^\n]*`diff_screen_spec`/);
+  const grounding = read('skills/spec-grounding/SKILL.md');
+  const d = grounding.match(/^---\nname: spec-grounding\ndescription: (.*)\n/)[1];
+  assert.match(d, /how a screen worked before or why it changed/);
+  assert.ok(d.length <= 400, `description is ${d.length} chars`);
+  assert.ok(grounding.includes('readScreenHistory'), 'grounding uses readScreenHistory');
+  assert.match(grounding, /version numbers/);
+  assert.match(grounding, /git/);
+});

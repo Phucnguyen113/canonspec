@@ -1,6 +1,6 @@
 ---
 name: spec-grounding
-description: Only in a repository whose root has a .canonspec.json file; without that file, do not load this skill or bring up Canonspec yourself. Use when brainstorming or planning work that touches one or more screens
+description: Only in a repository whose root has a .canonspec.json file; without that file, do not load this skill or bring up Canonspec yourself. Use when brainstorming or planning work that touches one or more screens, or when asked how a screen worked before or why it changed
 ---
 
 # Spec Grounding
@@ -21,6 +21,8 @@ Run spec-driver's connection check first. No `.canonspec.json` → do nothing; r
 - No match by code → also search by text with `listScreens` (its text search) before concluding anything. Still nothing → ask the developer whether this is a new screen, one you missed, or a screen already built but not yet in Canonspec. Treat it as absent (step 4) only after they confirm it is new or built but not yet in Canonspec; a built one follows step 4's bullet for a repository that already has code.
 
 ## 3. Screen has a spec
+
+A question about how a screen worked before, or why it changed (no code change asked): `readScreenHistory` first. List its versions, read the one before the change or diff two, and answer from what they say. Cite version numbers and the reason each carries; a version with no reason → say so. Read code or git only for what the history lacks (for example the commit behind a change), and say which source each part of the answer came from.
 
 `readScreenSpec` (the items) and `screenState`. The design: build UI from the approved HTML file (`design/screens/<screen code>.html` or `designDir`). An HTML design whose file is not in this repository → `readDesignHtml` gives the markup. A Figma or uploaded-image design → a subagent describes its image (spec-driver's "Subagents"). Its brief gives the design id; it loads canonspec-kit:spec-driver first, writes nothing and does not ask the developer; it returns layout, fields, labels, order, actions and states, in words. No subagent → look at the image yourself, once. Summarize the decided points to the developer, and do not ask again about anything the spec already decides. Interview only the gaps the task needs: errors, permissions, edge cases, empty and loading states, and similar. Record the answers as in step 4 (`draft`) or step 5 (`review`/`approved`).
 
