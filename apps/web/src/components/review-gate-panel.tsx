@@ -216,7 +216,7 @@ export function ReviewGatePanel({
             >
               {labels.rejectButton}
             </button>
-          ) : action === 'reopen' ? (
+          ) : action === 'reopen' && reopenNote === 'required' ? (
             <button
               key={action}
               type="button"
@@ -280,7 +280,7 @@ export function ReviewGatePanel({
         </div>
       )}
 
-      {reopening && (
+      {reopening && reopenNote === 'required' && (
         <div className="flex flex-col gap-2 rounded-md border border-line bg-surface-2/50 p-3">
           <textarea
             value={reopenText}

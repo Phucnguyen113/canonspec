@@ -89,7 +89,7 @@ describe('review gate under project access', () => {
   it('a maintainer may reopen an approved screen; an editor may not', async () => {
     const w = await world('approved');
     await userWith(w.project.id, ['editor']);
-    expect((await review.transitionScreenStatus(w.screen.id, 'reopen')).success).toBe(false);
+    expect(await review.transitionScreenStatus(w.screen.id, 'reopen', 'Pricing changed')).toEqual({ success: false, error: 'Your role does not allow this transition.' });
     await userWith(w.project.id, ['maintainer']);
     expect((await review.transitionScreenStatus(w.screen.id, 'reopen', 'Pricing changed')).success).toBe(true);
   });
