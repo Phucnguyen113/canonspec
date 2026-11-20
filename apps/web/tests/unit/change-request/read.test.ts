@@ -7,7 +7,9 @@ import { prisma } from '@/lib/prisma';
 import { transitionScreenStatusCore } from '@/lib/spec-write/review-core';
 import { saveSpecDetailCore } from '@/lib/spec-write/spec-detail-core';
 import { createAcCore, updateAcCore } from '@/lib/ac/ac-write-core';
-import { approveChangeRequestCore, approveChangeRequestScopeCore, createChangeRequestCore, submitChangeRequestCore } from '@/lib/change-request/core';
+import {
+  addChangeRequestMembersCore, approveChangeRequestCore, approveChangeRequestExpansionCore, approveChangeRequestScopeCore, createChangeRequestCore, submitChangeRequestCore,
+} from '@/lib/change-request/core';
 import { changeRequestAnnotation, changeRequestAnnotations, changeRequestDetail } from '@/lib/change-request/read';
 import { actorFor, createTestNode, createTestProject, createTestScreen, createTestUser, loc } from '../support/fixtures';
 import { resetUnitTestDb } from '../support/reset-db';
@@ -73,6 +75,27 @@ describe('annotations', () => {
   });
 });
 
+describe('annotations: planned', () => {
+  it('planned while the CR is proposed or the member is pending; absent once it is reopened', async () => {
+    const project = await createTestProject();
+    const a = await approvedScreen(project.id, 'A');
+    const b = await approvedScreen(project.id, 'B');
+    const cr = ok(await createChangeRequestCore(admin, { projectId: project.id, title: 'Plan', reason: 'why', members: [{ kind: 'screen', targetId: a.id }] }, ui));
+
+    expect(await changeRequestAnnotation(prisma, { kind: 'screen', targetId: a.id })).toEqual({ code: 'CR-1', status: 'proposed', title: 'Plan', planned: true });
+
+    ok(await approveChangeRequestScopeCore(admin, cr.id, 'go', ui));
+    const grown = ok(await addChangeRequestMembersCore(admin, cr.id, [{ kind: 'screen', targetId: b.id }], ui));
+    const batch = await changeRequestAnnotations(prisma, 'screen', [a.id, b.id]);
+    // A was reopened: being changed. B waits for its scope expansion: still approved.
+    expect(batch.get(a.id)).toEqual({ code: 'CR-1', status: 'open', title: 'Plan' });
+    expect(batch.get(b.id)).toEqual({ code: 'CR-1', status: 'open', title: 'Plan', planned: true });
+
+    ok(await approveChangeRequestExpansionCore(admin, cr.id, [grown.members.find((m) => m.targetId === b.id)!.id], { via: 'ui' }));
+    expect(await changeRequestAnnotation(prisma, { kind: 'screen', targetId: b.id })).toEqual({ code: 'CR-1', status: 'open', title: 'Plan' });
+  });
+});
+
 describe('detail', () => {
   it('lists the changed item and the AC to review; revisedInCr flips after the AC is edited', async () => {
     const project = await createTestProject();
@@ -95,6 +118,36 @@ describe('detail', () => {
     const row = await prisma.acceptanceCriterion.findFirstOrThrow({ where: { screenId: screen.id } });
     ok(await updateAcCore(author, row.id, { then: 't2' }, row.updatedAt.toISOString()));
     expect((await changeRequestDetail(cr.id))!.acToReview[0].revisedInCr).toBe(true);
+  });
+
+  it('lists an AC whose target was deleted in the CR (targetRemoved), from its pre-CR revision or, with none, by having no target left', async () => {
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id, { status: 'draft', name: 'S' });
+    const section = await prisma.section.create({ data: { screenId: screen.id, code: 'S1', name: loc('S') as unknown as object, order: 0 } });
+    const keep = await createTestNode(screen.id, { badgeNumber: 1, sectionId: section.id, anchorStatus: 'confirmed' });
+    const gone = await createTestNode(screen.id, { badgeNumber: 2, sectionId: section.id, anchorStatus: 'confirmed' });
+    for (const n of [keep, gone]) await prisma.spec.create({ data: { nodeId: n.id, required: false, logic: loc('rule') as unknown as object } });
+    expect(await transitionScreenStatusCore(admin, screen.id, 'submit', undefined)).toMatchObject({ success: true });
+    expect(await transitionScreenStatusCore(admin, screen.id, 'approve', undefined)).toMatchObject({ success: true });
+    const author = { actorId: adminId, via: 'ui' as const };
+    ok(await createAcCore(author, screen.id, [
+      { given: 'g1', when: 'w', then: 't', targetIds: [gone.id] },
+      { given: 'g2', when: 'w', then: 't', targetIds: [gone.id] },
+      { given: 'g3', when: 'w', then: 't', targetIds: [keep.id] },
+    ]));
+    // AC-2 predates AC revisions: nothing records its targets.
+    const ac2 = await prisma.acceptanceCriterion.findFirstOrThrow({ where: { screenId: screen.id, number: 2 } });
+    await prisma.acRevision.deleteMany({ where: { acId: ac2.id } });
+    const cr = await openCr(project.id, screen.id);
+
+    await prisma.node.delete({ where: { id: gone.id } });
+
+    const detail = (await changeRequestDetail(cr.id))!;
+    expect(detail.members[0].screenDiff?.removed).toEqual(['#2']);
+    expect(detail.acToReview).toEqual([
+      { screenCode: screen.screenId, acCode: 'AC-1', targetItemCodes: ['#2'], revisedInCr: false, targetRemoved: true },
+      { screenCode: screen.screenId, acCode: 'AC-2', targetItemCodes: [], revisedInCr: false, targetRemoved: true },
+    ]);
   });
 
   it('a backfilled member (baseline null) has baseline none and no screenDiff', async () => {

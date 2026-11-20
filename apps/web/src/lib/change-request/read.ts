@@ -3,16 +3,18 @@
 // baseline, acceptance criteria to review, events). No access check: callers authorize first.
 import 'server-only';
 import {
-  acCode, changeRequestCode, diffAgentSpecInputs, itemCodeLabel,
+  acCode, changeRequestCode, diffAgentSpecInputs, itemCodeLabel, OPEN_CHANGE_REQUEST_STATUSES,
   type AgentSpecContent, type ChangeRequestMemberKind, type ChangeRequestStatus,
 } from '@canonspec/shared';
 import { prisma } from '@/lib/prisma';
 import { buildAgentSpecInput, type PrismaClientOrTx } from '@/lib/agent-spec/build-input';
 import { snapshotContentOf } from '@/lib/agent-spec/snapshots';
 import { getChangeRequestCore, type ChangeRequestDTO } from './core';
-import { resolveOpenChangeRequestIds, type MemberTarget } from './members';
+import type { MemberTarget } from './members';
 
-export type ChangeRequestAnnotation = { code: string; status: ChangeRequestStatus; title: string };
+/** `planned`: the CR is still proposed, or this member waits for its scope expansion -- nothing
+ * was reopened, the current content is still the approved one. Present only when true. */
+export type ChangeRequestAnnotation = { code: string; status: ChangeRequestStatus; title: string; planned?: true };
 
 export async function changeRequestAnnotations(
   client: PrismaClientOrTx,
@@ -21,17 +23,19 @@ export async function changeRequestAnnotations(
 ): Promise<Map<string, ChangeRequestAnnotation>> {
   const out = new Map<string, ChangeRequestAnnotation>();
   if (targetIds.length === 0) return out;
-  const held = await resolveOpenChangeRequestIds(client as never, kind, targetIds);
-  const crIds = [...new Set([...held.values()].filter((v): v is string => !!v))];
-  if (crIds.length === 0) return out;
-  const crs = await client.changeRequest.findMany({
-    where: { id: { in: crIds } },
-    select: { id: true, number: true, status: true, title: true },
+  // The held rows: openLockKey is set while the CR is open (as resolveOpenChangeRequestIds reads it).
+  const rows = await client.changeRequestMember.findMany({
+    where: { kind, targetId: { in: targetIds }, openLockKey: { not: null }, changeRequest: { status: { in: [...OPEN_CHANGE_REQUEST_STATUSES] } } },
+    select: { targetId: true, pending: true, changeRequest: { select: { number: true, status: true, title: true } } },
   });
-  const byId = new Map(crs.map((c) => [c.id, c]));
-  for (const [targetId, crId] of held) {
-    const cr = crId ? byId.get(crId) : undefined;
-    if (cr) out.set(targetId, { code: changeRequestCode(cr.number), status: cr.status as ChangeRequestStatus, title: cr.title });
+  for (const { targetId, pending, changeRequest: cr } of rows) {
+    const status = cr.status as ChangeRequestStatus;
+    out.set(targetId, {
+      code: changeRequestCode(cr.number),
+      status,
+      title: cr.title,
+      ...(status === 'proposed' || pending ? { planned: true as const } : {}),
+    });
   }
   return out;
 }
@@ -49,7 +53,9 @@ export type ChangeRequestMemberDetail = {
 export type ChangeRequestDetail = ChangeRequestDTO & {
   createdAt: string; createdVia: string;
   members: ChangeRequestMemberDetail[];
-  acToReview: { screenCode: string; acCode: string; targetItemCodes: string[]; revisedInCr: boolean }[];
+  /** `targetItemCodes`: the AC's targets revised in the CR, then those removed in it.
+   * `targetRemoved`: a target the AC had before the CR was deleted in it (present only when true). */
+  acToReview: { screenCode: string; acCode: string; targetItemCodes: string[]; revisedInCr: boolean; targetRemoved?: true }[];
   events: { action: string; note: string | null; actorName: string | null; via: string; createdAt: string; data: unknown }[];
 };
 
@@ -80,43 +86,51 @@ async function screenDiffFor(screenId: string, before: AgentSpecContent) {
   };
 }
 
-export async function changeRequestDetail(crId: string): Promise<ChangeRequestDetail | null> {
-  const cr = await prisma.changeRequest.findUnique({
-    where: { id: crId },
-    include: { members: true, events: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } },
-  });
-  if (!cr) return null;
-  const dtoRes = await getChangeRequestCore(crId);
-  if (!dtoRes.success) return null;
-  const dto = dtoRes.data;
-  const rowById = new Map(cr.members.map((m) => [m.id, m]));
+/** Baseline items whose node no longer exists (deleted since the member joined), id -> item code. */
+async function deletedBaselineItems(before: AgentSpecContent): Promise<Map<string, string>> {
+  const ids = before.items.map((i) => i.id);
+  if (ids.length === 0) return new Map();
+  const alive = new Set((await prisma.node.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((n) => n.id));
+  return new Map(
+    before.items
+      .filter((i) => !alive.has(i.id))
+      .map((i) => [i.id, itemCodeLabel({ specScope: i.specScope ?? 'node', badge: i.badge, ruleNumber: i.ruleNumber })]),
+  );
+}
 
-  const members: ChangeRequestMemberDetail[] = [];
-  for (const m of dto.members) {
-    const baseline = (rowById.get(m.id)?.baseline ?? null) as Baseline;
-    const detail: ChangeRequestMemberDetail = {
-      ...m,
-      baseline: !baseline ? 'none' : baseline.kind === 'screen' ? 'snapshot' : 'inline',
-    };
-    if (m.kind === 'screen' && baseline) {
-      const before = await baselineContent(baseline);
-      if (before) {
-        const diff = await screenDiffFor(m.targetId, before);
-        if (diff) detail.screenDiff = diff;
-      }
-    }
-    members.push(detail);
-  }
+type AcRevisionData = { targetIds?: unknown };
 
-  // Acceptance criteria on member screens aimed at an item revised in this CR.
-  const screens = await prisma.screen.findMany({
-    where: { id: { in: dto.members.filter((m) => m.kind === 'screen').map((m) => m.targetId) } },
-    select: { id: true, screenId: true },
-  });
-  const acs = screens.length === 0 ? [] : await prisma.acceptanceCriterion.findMany({
+/** The AC's targets before the CR: those of its latest revision written before the CR's first
+ * revision of it (its latest revision, when the CR never revised it). Null with no such revision. */
+function targetsBeforeChangeRequest(crId: string, revisions: { changeRequestId: string | null; data: unknown }[]): string[] | null {
+  const firstOwn = revisions.findIndex((r) => r.changeRequestId === crId);
+  const before = (firstOwn === -1 ? revisions : revisions.slice(0, firstOwn)).at(-1);
+  if (!before) return null;
+  const ids = (before.data as AcRevisionData | null)?.targetIds;
+  return Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string') : null;
+}
+
+/** Acceptance criteria on member screens a reviewer should re-check: those aimed at an item revised
+ * in this CR, and those that were aimed at an item deleted in it (the target link cascaded away,
+ * so the pre-CR targets come from the AC's revisions; an AC older than the CR with no revision to
+ * go by counts when it has no target left on a screen that lost items). */
+async function acceptanceCriteriaToReview(
+  crId: string,
+  crCreatedAt: Date,
+  screenIds: string[],
+  removedByScreen: Map<string, Map<string, string>>,
+): Promise<ChangeRequestDetail['acToReview']> {
+  if (screenIds.length === 0) return [];
+  const screens = await prisma.screen.findMany({ where: { id: { in: screenIds } }, select: { id: true, screenId: true } });
+  const screenCode = new Map(screens.map((s) => [s.id, s.screenId]));
+  const lostItems = screens.filter((s) => removedByScreen.has(s.id)).map((s) => s.id);
+  const acs = await prisma.acceptanceCriterion.findMany({
     where: {
       screenId: { in: screens.map((s) => s.id) },
-      targets: { some: { node: { revisions: { some: { changeRequestId: crId } } } } },
+      OR: [
+        { targets: { some: { node: { revisions: { some: { changeRequestId: crId } } } } } },
+        ...(lostItems.length > 0 ? [{ screenId: { in: lostItems } }] : []),
+      ],
     },
     orderBy: [{ screenId: 'asc' }, { number: 'asc' }],
     include: {
@@ -130,18 +144,72 @@ export async function changeRequestDetail(crId: string): Promise<ChangeRequestDe
           },
         },
       },
-      revisions: { where: { changeRequestId: crId }, select: { id: true }, take: 1 },
+      revisions: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { changeRequestId: true, data: true } },
     },
   });
-  const screenCode = new Map(screens.map((s) => [s.id, s.screenId]));
-  const acToReview = acs.map((ac) => ({
-    screenCode: screenCode.get(ac.screenId) ?? '',
-    acCode: acCode(ac.number),
-    targetItemCodes: ac.targets
+  const out: ChangeRequestDetail['acToReview'] = [];
+  for (const ac of acs) {
+    const revisedTargets = ac.targets
       .filter((t) => t.node.revisions.length > 0)
-      .map((t) => itemCodeLabel({ specScope: t.node.specScope, badge: t.node.badgeNumber, ruleNumber: t.node.ruleNumber })),
-    revisedInCr: ac.revisions.length > 0,
-  }));
+      .map((t) => itemCodeLabel({ specScope: t.node.specScope, badge: t.node.badgeNumber, ruleNumber: t.node.ruleNumber }));
+    const removed = removedByScreen.get(ac.screenId);
+    let removedCodes: string[] = [];
+    let targetRemoved = false;
+    if (removed) {
+      const before = targetsBeforeChangeRequest(crId, ac.revisions);
+      if (before) {
+        removedCodes = before.filter((id) => removed.has(id)).map((id) => removed.get(id)!);
+        targetRemoved = removedCodes.length > 0;
+      } else if (ac.createdAt < crCreatedAt) {
+        // Nothing records its earlier targets: it lost every target while the screen lost items.
+        targetRemoved = ac.targets.length === 0;
+      }
+    }
+    if (revisedTargets.length === 0 && !targetRemoved) continue;
+    out.push({
+      screenCode: screenCode.get(ac.screenId) ?? '',
+      acCode: acCode(ac.number),
+      targetItemCodes: [...revisedTargets, ...removedCodes],
+      revisedInCr: ac.revisions.some((r) => r.changeRequestId === crId),
+      ...(targetRemoved ? { targetRemoved: true as const } : {}),
+    });
+  }
+  return out;
+}
+
+export async function changeRequestDetail(crId: string): Promise<ChangeRequestDetail | null> {
+  const cr = await prisma.changeRequest.findUnique({
+    where: { id: crId },
+    include: { members: true, events: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } },
+  });
+  if (!cr) return null;
+  const dtoRes = await getChangeRequestCore(crId);
+  if (!dtoRes.success) return null;
+  const dto = dtoRes.data;
+  const rowById = new Map(cr.members.map((m) => [m.id, m]));
+
+  const members: ChangeRequestMemberDetail[] = [];
+  /** Per member screen: the baseline's items whose node is gone (deleted in the CR), id -> code. */
+  const removedByScreen = new Map<string, Map<string, string>>();
+  for (const m of dto.members) {
+    const baseline = (rowById.get(m.id)?.baseline ?? null) as Baseline;
+    const detail: ChangeRequestMemberDetail = {
+      ...m,
+      baseline: !baseline ? 'none' : baseline.kind === 'screen' ? 'snapshot' : 'inline',
+    };
+    if (m.kind === 'screen' && baseline) {
+      const before = await baselineContent(baseline);
+      if (before) {
+        const diff = await screenDiffFor(m.targetId, before);
+        if (diff) detail.screenDiff = diff;
+        const removed = await deletedBaselineItems(before);
+        if (removed.size > 0) removedByScreen.set(m.targetId, removed);
+      }
+    }
+    members.push(detail);
+  }
+
+  const acToReview = await acceptanceCriteriaToReview(crId, cr.createdAt, dto.members.filter((m) => m.kind === 'screen').map((m) => m.targetId), removedByScreen);
 
   const actorIds = [...new Set(cr.events.map((e) => e.actorId))];
   const users = await prisma.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, name: true } });

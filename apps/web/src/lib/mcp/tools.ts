@@ -24,7 +24,7 @@ import { appUrlBase } from '@/lib/app-url';
 import { effectiveAllowAgentReopen } from '@/lib/agent-reopen';
 import type { SessionUser } from '@/lib/auth-guard';
 import { routing } from '@/i18n/routing';
-import { changeRequestAnnotationSchema, idSchema, resolveReadLanguage } from '@/lib/mcp/read-shared';
+import { CHANGE_REQUEST_ANNOTATION_MEANING, changeRequestAnnotationSchema, changeRequestBanner, idSchema, resolveReadLanguage } from '@/lib/mcp/read-shared';
 import { loadProjectSpecGraph } from '@/lib/spec-graph/load-graph';
 import { registerRelatedSpecs } from '@/lib/mcp/related-tools';
 import { registerSearchSpec } from '@/lib/mcp/search-tools';
@@ -182,7 +182,7 @@ function registerListScreens(server: McpServer, guard: ToolGuard, actor: Session
       description:
         'Lists every screen in a project. `id` is the opaque database id -- pass it as ' +
         '`screenDbId` to get_screen_spec, or pass `screenCode` there instead (unique within the project). ' +
-        '`changeRequest` on a row = that screen is being changed in an open change request and its content is not approved yet. ' +
+        `\`changeRequest\` on a row: ${CHANGE_REQUEST_ANNOTATION_MEANING}. ` +
         "This tool does not return design ids.",
       inputSchema: listScreensInputSchema,
       outputSchema: listScreensOutputSchema,
@@ -447,8 +447,8 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
         ' Pass `version` (from list_screen_versions) or `at` (a time) to read an earlier version instead: the response then carries ' +
         '`historical` and leaves out flows, acceptance criteria, references and anchor provenance; its `contentFingerprint` names that version ' +
         'and is not a baseline to write against. ' +
-        '`changeRequest` present = this screen is being changed in that change request and its content is not approved yet; ' +
-        'to implement only approved behaviour, read it with `version` from before the change request (see `list_screen_versions`). ' +
+        `\`changeRequest\` ${CHANGE_REQUEST_ANNOTATION_MEANING}; ` +
+        'while it is being changed, to implement only approved behaviour, read it with `version` from before the change request (see `list_screen_versions`). ' +
         HISTORY_STARTS_NOTE,
       inputSchema: getScreenSpecInputSchema,
       outputSchema: getScreenSpecOutputSchema,
@@ -585,7 +585,7 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
         const markdown = () => {
           const spec = renderAgentSpecMarkdown(agentInput, resolvedLocale, { itemUrls, itemRefs, view, agentConfirmedIds, screenUrl });
           if (changeRequest) {
-            return `> In ${changeRequest.code} (${changeRequest.status}) "${changeRequest.title}": this screen is being changed and its content is not approved yet.\n\n${spec}` + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + (acceptanceCriteria ? `\n\nTiêu chí nghiệm thu: ${acceptanceCriteria.total} (${acceptanceCriteria.suggested} chờ xác nhận) — dùng \`list_acceptance_criteria\`` : '');
+            return `${changeRequestBanner(changeRequest, 'this screen')}\n\n${spec}` + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + (acceptanceCriteria ? `\n\nTiêu chí nghiệm thu: ${acceptanceCriteria.total} (${acceptanceCriteria.suggested} chờ xác nhận) — dùng \`list_acceptance_criteria\`` : '');
           }
           if (historical) {
             return `> Version ${historical.version} of ${agentInput.screen.screenCode} (${historical.updatedAt}): historical, not the current spec.\n\n${spec}`;
@@ -1095,7 +1095,7 @@ function registerListSharedSpecs(server: McpServer, guard: ToolGuard, actor: Ses
         'concluding two rules are the same. `consumerCount` is how many spec items currently ' +
         'copy this rule (the blast radius of an update_shared_spec). `updatedAt` is exactly ' +
         'the value update_shared_spec wants as `expectedSharedSpecVersion`. ' +
-        '`changeRequest` on a row = that rule is being changed in an open change request and is not approved yet.',
+        `\`changeRequest\` on a row: ${CHANGE_REQUEST_ANNOTATION_MEANING}.`,
       inputSchema: listSharedSpecsInputSchema,
       outputSchema: listSharedSpecsOutputSchema,
     },
@@ -1196,7 +1196,7 @@ function registerGetSharedSpec(server: McpServer, guard: ToolGuard, actor: Sessi
         '`included: false`) -- an update fans out to those rows too, so hiding them would ' +
         'understate the blast radius. `screenStatus: "approved"` on ANY consumer means an ' +
         'update_shared_spec will be rejected outright until a human reopens that screen. ' +
-        '`changeRequest` present = this rule is being changed in that open change request and is not approved yet.',
+        `\`changeRequest\` ${CHANGE_REQUEST_ANNOTATION_MEANING}.`,
       inputSchema: getSharedSpecInputSchema,
       outputSchema: getSharedSpecOutputSchema,
     },

@@ -2,15 +2,30 @@ import 'server-only';
 import { z } from 'zod';
 import { CHANGE_REQUEST_STATUSES } from '@canonspec/shared';
 
-/** `changeRequest` on a read: present only while an open change request holds the subject, so its
- * content is not approved yet. Omitted otherwise, never null. */
+/** What a `changeRequest` annotation on a read means, worded once for every read tool. */
+export const CHANGE_REQUEST_ANNOTATION_MEANING =
+  'present = it is in that open change request: with `planned: true` a change is planned there and the current content is still approved; ' +
+  'without it, it is being changed there and its content is not approved yet';
+
+/** `changeRequest` on a read: present only while an open change request holds the subject. Omitted
+ * otherwise, never null. `planned` only when true (CR proposed, or the member pending). */
 export const changeRequestAnnotationSchema = z
   .object({
     code: z.string().describe('e.g. CR-3.'),
     status: z.enum(CHANGE_REQUEST_STATUSES),
     title: z.string(),
+    planned: z
+      .literal(true)
+      .optional()
+      .describe('A change is planned in that change request (it is proposed, or this member waits for its scope expansion): nothing was reopened, the current content is still approved.'),
   })
-  .describe('Present = this is being changed in that open change request and its content is not approved yet.');
+  .describe(`changeRequest ${CHANGE_REQUEST_ANNOTATION_MEANING}.`);
+
+/** The one-line Markdown note a read puts above a held subject. `subject` e.g. "this screen". */
+export function changeRequestBanner(cr: { code: string; status: string; title: string; planned?: true }, subject: string): string {
+  const head = `> ${subject.charAt(0).toUpperCase()}${subject.slice(1)} is in ${cr.code} (${cr.status}) "${cr.title}"`;
+  return cr.planned ? `${head}: a change is planned; the current content is still approved.` : `${head}: being changed, not approved yet.`;
+}
 
 // Shared by every read-tool registrar file (tools.ts, search-tools.ts) -- moved out of tools.ts
 // when a second file needed them, so the two cannot drift on id limits or language errors.

@@ -21,7 +21,7 @@ import { loadFlowPage } from '@/lib/flows/load-flow';
 import { loadGuide, type GuideData } from '@/lib/flows/load-guide';
 import { loadScreenFlows, type ScreenFlowStep } from '@/lib/flows/screen-flows';
 import { mcpAuthorize } from '@/lib/mcp/authorize';
-import { changeRequestAnnotationSchema, idSchema, resolveReadLanguage } from '@/lib/mcp/read-shared';
+import { CHANGE_REQUEST_ANNOTATION_MEANING, changeRequestAnnotationSchema, changeRequestBanner, idSchema, resolveReadLanguage } from '@/lib/mcp/read-shared';
 import { changeRequestAnnotation, changeRequestAnnotations } from '@/lib/change-request/read';
 import { prisma } from '@/lib/prisma';
 import type { ToolGuard } from '@/lib/mcp/tool-guard';
@@ -147,7 +147,9 @@ function renderFlowList(flows: FlowSummary[], actorName: (id: string) => string)
   return flows.map((f) => {
     const users = f.actorIds.length ? ` · users: ${f.actorIds.map(actorName).join(', ')}` : '';
     const purpose = f.purpose ? `\n  ${f.purpose.replace(/\n/g, '\n  ')}` : '';
-    const inCr = f.changeRequest ? ` · in ${f.changeRequest.code} (${f.changeRequest.status}), not approved yet` : '';
+    const inCr = f.changeRequest
+      ? ` · in ${f.changeRequest.code} (${f.changeRequest.status}), ${f.changeRequest.planned ? 'change planned, still approved' : 'not approved yet'}`
+      : '';
     return `- ${f.code} ${f.name} [${f.status}] -- ${f.stepCount} step(s)${users}${inCr} \`flowId: ${f.id}\`${purpose}`;
   });
 }
@@ -177,7 +179,7 @@ const overviewOutputSchema = z.object({
   screensWithoutFlow: z.array(z.object({ id: z.string(), screenCode: z.string(), name: z.string() })),
   overviewChangeRequest: changeRequestAnnotationSchema
     .optional()
-    .describe('Present = the overview text (`overview`, `actors`) is being changed in that open change request and is not approved yet.'),
+    .describe(`For the overview text (\`overview\`, \`actors\`): ${CHANGE_REQUEST_ANNOTATION_MEANING}.`),
 });
 
 const listFlowsInput = projectInput.extend({
@@ -194,7 +196,8 @@ function registerProjectOverview(server: McpServer, guard: ToolGuard, actor: Ses
         'The place to start in an unfamiliar project: what the product is (`overview.body`, Markdown), who uses it ' +
         '(`actors`), the business flows through it (`flows`, in the team\'s order) and which screens no flow covers ' +
         'yet. ' + USERS_ARE_ROLES + ' Read one flow step by step with get_flow({ flowId }); a screen\'s own flows ' +
-        'also come back on get_screen_spec as `flows`. `overviewChangeRequest` / `flows[].changeRequest` = being changed in an open change request, not approved yet.',
+        'also come back on get_screen_spec as `flows`. ' +
+        `\`overviewChangeRequest\` / \`flows[].changeRequest\` ${CHANGE_REQUEST_ANNOTATION_MEANING}.`,
       inputSchema: projectInput,
       outputSchema: overviewOutputSchema,
     },
@@ -228,7 +231,7 @@ function registerProjectOverview(server: McpServer, guard: ToolGuard, actor: Ses
 
         const nameOf = new Map(actors.map((a) => [a.id, a.name]));
         const lines = [`# ${guide.project.name} -- project overview (${lang})`, ''];
-        if (overviewCr) lines.push(`> Overview in ${overviewCr.code} (${overviewCr.status}) "${overviewCr.title}": being changed, not approved yet.`, '');
+        if (overviewCr) lines.push(changeRequestBanner(overviewCr, 'the overview'), '');
         if (structuredContent.overview) lines.push(`Status: ${structuredContent.overview.status}`, '', structuredContent.overview.body || '(empty)');
         else lines.push('(no overview written yet)');
         lines.push(
@@ -323,7 +326,7 @@ function registerGetFlow(server: McpServer, guard: ToolGuard, actor: SessionUser
         ' Notes and titles are Markdown and may contain spec refs `[@label](spec:<kind>/<id>)`, same as item logic. Read in ' +
         'another `locale`, a text with no translation comes back in the primary language and is named in that step\'s ' +
         '`untranslated` -- never write such a fallback back as the translation. Step ids (`steps[].id`) are what set_flow_steps ' +
-        'takes as `stepId`. `changeRequest` present = this flow is being changed in that open change request and is not approved yet.',
+        `takes as \`stepId\`. \`changeRequest\` ${CHANGE_REQUEST_ANNOTATION_MEANING}.`,
       inputSchema: getFlowInput,
       outputSchema: getFlowOutputSchema,
     },
@@ -360,7 +363,7 @@ function registerGetFlow(server: McpServer, guard: ToolGuard, actor: SessionUser
         };
 
         const lines = [`# ${flow.code} ${structuredContent.flow.name} [${flow.status}] (${lang})`, ''];
-        if (changeRequest) lines.push(`> In ${changeRequest.code} (${changeRequest.status}) "${changeRequest.title}": being changed, not approved yet.`, '');
+        if (changeRequest) lines.push(changeRequestBanner(changeRequest, 'this flow'), '');
         if (structuredContent.flow.purpose) lines.push(structuredContent.flow.purpose, '');
         if (structuredContent.steps.length === 0) lines.push('(no steps yet)');
         for (const s of structuredContent.steps) {
