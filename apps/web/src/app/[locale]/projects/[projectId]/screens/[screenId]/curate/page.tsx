@@ -11,6 +11,8 @@ import { toNodeCommentDTO, toReviewEventDTO, type NodeCommentDTO } from '@/lib/r
 import { buildReviewGateLabels } from '@/lib/review-gate-labels';
 import { loadSubmitReadiness } from '@/lib/spec-write/submit-readiness';
 import { AuthoringBoard } from '@/components/authoring-board';
+import { ChangeRequestBanner, changeRequestPath } from '@/components/change-request-banner';
+import { changeRequestAnnotation } from '@/lib/change-request/read';
 import { ReviewGatePanel } from '@/components/review-gate-panel';
 import { DesignChangesBanner } from '@/components/design-changes-banner';
 import { itemCodeLabel, locTextOrAny, refKeysIn, type LocMap, type UiLocale } from '@canonspec/shared';
@@ -123,6 +125,8 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
         include: { candidates: { orderBy: { badge: 'asc' } } },
       })
     : null;
+  const crAnnotation = await changeRequestAnnotation(prisma, { kind: 'screen', targetId: screen.id });
+  const crHref = crAnnotation ? changeRequestPath(projectId, crAnnotation.code) : undefined;
   const submitReadiness = isBoard ? await loadSubmitReadiness(screen.id) : null;
   const brokenRefCount = isBoard ? await countBrokenRefsOnScreen(screen.id) : 0;
   // Chip labels for every ref already written on this screen, in one targeted query per kind --
@@ -267,6 +271,8 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
         </div>
       </div>
 
+      {crAnnotation && crHref && <ChangeRequestBanner annotation={crAnnotation} href={crHref} />}
+
       {isBoard && submitReadiness && (
       <div className="mb-6">
         <ReviewGatePanel
@@ -277,6 +283,7 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
           labels={buildReviewGateLabels(reviewGateT)}
           submitReadiness={submitReadiness}
           brokenRefCount={brokenRefCount}
+          changeRequestHref={crHref}
         />
         {screen.status === 'review' && (
           <div className="mt-3">

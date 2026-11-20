@@ -510,7 +510,9 @@
     "flowBlocked": "提出する前に、ステップを1つ以上追加し、名前・目的・全ステップのメモを主言語で記入してください。",
     "narrativeAckLabel": "理解した上で提出します",
     "narrativeErrorBlocked": "まだ提出できません：主言語の内容が不足しています。",
-    "designsChangedNote": "前回の承認以降に {count} 件のデザインが変更されています。レビュアーには比較付きの警告が表示されます。提出はできます。"
+    "designsChangedNote": "前回の承認以降に {count} 件のデザインが変更されています。レビュアーには比較付きの警告が表示されます。提出はできます。",
+    "memberOfChangeRequest": "これは {code} の一部です。エージェントに変更リクエストを進めるよう依頼してください。",
+    "openChangeRequest": "{code} を開く"
   },
   "Comments": {
     "title": "コメント",
@@ -1458,6 +1460,13 @@
       "approved": "承認",
       "rejected": "却下",
       "cancelled": "キャンセル"
+    },
+    "banner": {
+      "held": "{code}「{title}」（{status}）に含まれています: 変更中で、まだ承認されていません。",
+      "planned": "{code}「{title}」（{status}）に含まれています: 変更が予定されています。内容は承認済みのままです。"
+    },
+    "history": {
+      "title": "変更リクエスト"
     }
   }
 }

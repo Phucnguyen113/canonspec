@@ -10,6 +10,8 @@ import { refKeysIn, type UiLocale } from '@canonspec/shared';
 import { loadRefTargets } from '@/lib/spec-graph/load-graph';
 import { SpecRefProvider } from '@/components/spec-ref-context';
 import { recordPageView } from '@/lib/usage/record';
+import { changeRequestAnnotations } from '@/lib/change-request/read';
+import { changeRequestPath } from '@/components/change-request-banner';
 import { ProjectBreadcrumbs } from '@/components/project-breadcrumbs';
 
 type Props = {
@@ -49,6 +51,12 @@ export default async function SharedSpecsPage({ params }: Props) {
   }
 
   const result = await listSharedSpecsWithUsageCore(projectId);
+  const heldAnnotations = result.success ? await changeRequestAnnotations(prisma, 'shared_spec', result.data.sharedSpecs.map((s) => s.id)) : new Map();
+  const heldBy: Record<string, { code: string; href: string }> = {};
+  for (const [id, a] of heldAnnotations) {
+    const href = changeRequestPath(projectId, a.code);
+    if (href) heldBy[id] = { code: a.code, href };
+  }
   const refKeys = refKeysIn(result.success ? result.data.sharedSpecs.map((s) => s.logic) : []);
   const contentLanguage = project.languages.includes(locale) ? locale : project.primaryLanguage;
   const refTargets = await loadRefTargets(projectId, refKeys, contentLanguage);
@@ -98,6 +106,7 @@ export default async function SharedSpecsPage({ params }: Props) {
         ) : (
           <SharedSpecList
             rows={result.data.sharedSpecs}
+            changeRequestByRow={heldBy}
             locale={locale as UiLocale}
             primaryLanguage={project.primaryLanguage}
             locPreviewLabels={locPreviewLabels}

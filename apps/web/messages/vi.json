@@ -510,7 +510,9 @@
     "flowBlocked": "Cần ít nhất một bước, và tên, mục đích, ghi chú mọi bước ở ngôn ngữ chính trước khi gửi duyệt.",
     "narrativeAckLabel": "Tôi hiểu và vẫn muốn gửi duyệt",
     "narrativeErrorBlocked": "Chưa thể gửi duyệt: nội dung còn thiếu ở ngôn ngữ chính.",
-    "designsChangedNote": "{count} design đã đổi so với lần duyệt trước — reviewer sẽ thấy cảnh báo kèm so sánh. Vẫn gửi duyệt được."
+    "designsChangedNote": "{count} design đã đổi so với lần duyệt trước — reviewer sẽ thấy cảnh báo kèm so sánh. Vẫn gửi duyệt được.",
+    "memberOfChangeRequest": "Mục này thuộc {code}. Hãy nhờ agent của bạn đưa yêu cầu thay đổi tiến lên.",
+    "openChangeRequest": "Mở {code}"
   },
   "Comments": {
     "title": "Bình luận",
@@ -1458,6 +1460,13 @@
       "approved": "Đã duyệt",
       "rejected": "Đã từ chối",
       "cancelled": "Đã hủy"
+    },
+    "banner": {
+      "held": "Trong {code} “{title}” ({status}): đang được thay đổi, chưa được duyệt.",
+      "planned": "Trong {code} “{title}” ({status}): đã lên kế hoạch thay đổi; nội dung vẫn là bản đã duyệt."
+    },
+    "history": {
+      "title": "Yêu cầu thay đổi"
     }
   }
 }

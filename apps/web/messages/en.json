@@ -510,7 +510,9 @@
     "flowBlocked": "Add at least one step and write the name, purpose and every step note in the primary language before submitting.",
     "narrativeAckLabel": "I understand and want to submit anyway",
     "narrativeErrorBlocked": "Cannot submit yet: content is missing in the primary language.",
-    "designsChangedNote": "Designs changed since the last approval: {count}. Reviewers will see a warning with a comparison; you can still submit."
+    "designsChangedNote": "Designs changed since the last approval: {count}. Reviewers will see a warning with a comparison; you can still submit.",
+    "memberOfChangeRequest": "This is part of {code}. Ask your agent to move the change request forward.",
+    "openChangeRequest": "Open {code}"
   },
   "Comments": {
     "title": "Comments",
@@ -1458,6 +1460,13 @@
       "approved": "Approved",
       "rejected": "Rejected",
       "cancelled": "Cancelled"
+    },
+    "banner": {
+      "held": "In {code} \"{title}\" ({status}): being changed, not approved yet.",
+      "planned": "In {code} \"{title}\" ({status}): a change is planned; the content is still the approved one."
+    },
+    "history": {
+      "title": "Change requests"
     }
   }
 }

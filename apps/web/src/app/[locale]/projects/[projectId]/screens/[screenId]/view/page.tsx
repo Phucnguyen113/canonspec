@@ -9,6 +9,9 @@ import { toReviewEventDTO } from '@/lib/review-dto';
 import { buildReviewGateLabels } from '@/lib/review-gate-labels';
 import { loadSubmitReadiness } from '@/lib/spec-write/submit-readiness';
 import { countBrokenRefsOnScreen, loadProjectSpecGraph } from '@/lib/spec-graph/load-graph';
+import { ChangeRequestBanner, changeRequestPath } from '@/components/change-request-banner';
+import { changeRequestAnnotation, changeRequestsForTarget } from '@/lib/change-request/read';
+import { ChangeRequestHistory } from '@/components/change-request-history';
 import { ViewerMount } from '@/components/viewer-mount';
 import { ReviewGatePanel } from '@/components/review-gate-panel';
 import { DesignChangesBanner } from '@/components/design-changes-banner';
@@ -65,6 +68,9 @@ export default async function ViewScreenPage({ params, searchParams }: Props) {
     : undefined;
   // A screen with no design still has a bundle: its business logic, with `designs: []`.
   const bundle = await buildBundle(screenId, { lang: locale as UiLocale, mode: 'explore', refs });
+  const crAnnotation = await changeRequestAnnotation(prisma, { kind: 'screen', targetId: screen.id });
+  const crHistory = await changeRequestsForTarget('screen', screen.id);
+  const crHref = crAnnotation ? changeRequestPath(projectId, crAnnotation.code) : undefined;
   const submitReadiness = await loadSubmitReadiness(screen.id);
   const brokenRefCount = await countBrokenRefsOnScreen(screen.id);
   // `?flow=&step=` comes from the flow reader: which flow the reader is walking, and which
@@ -111,6 +117,8 @@ export default async function ViewScreenPage({ params, searchParams }: Props) {
         </div>
       </div>
 
+      {crAnnotation && crHref && <ChangeRequestBanner annotation={crAnnotation} href={crHref} />}
+
       {screenFlows.focused && (
         <ScreenFlowNav
           focused={screenFlows.focused}
@@ -130,6 +138,7 @@ export default async function ViewScreenPage({ params, searchParams }: Props) {
           labels={buildReviewGateLabels(reviewGateT)}
           submitReadiness={submitReadiness}
           brokenRefCount={brokenRefCount}
+          changeRequestHref={crHref}
         />
         {screen.status === 'review' && (
           <div className="mt-3">
@@ -147,6 +156,8 @@ export default async function ViewScreenPage({ params, searchParams }: Props) {
       />
 
       <ViewerMount bundle={bundle} initialNodeId={initialNodeId} />
+
+      <ChangeRequestHistory rows={crHistory} projectId={projectId} locale={locale} />
     </div>
   );
 }

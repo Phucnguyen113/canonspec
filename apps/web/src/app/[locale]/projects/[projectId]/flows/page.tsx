@@ -5,6 +5,9 @@ import { requireProjectPage } from '@/lib/project-access';
 import { recordPageView } from '@/lib/usage/record';
 import { ProjectBreadcrumbs } from '@/components/project-breadcrumbs';
 import { SpecRefProvider } from '@/components/spec-ref-context';
+import { ChangeRequestBanner, changeRequestPath } from '@/components/change-request-banner';
+import { changeRequestAnnotation } from '@/lib/change-request/read';
+import { prisma } from '@/lib/prisma';
 import { OverviewReview } from '@/components/flows/overview-review';
 import { OverviewEditor } from '@/components/flows/overview-editor';
 import { FlowList } from '@/components/flows/flow-list';
@@ -27,6 +30,8 @@ export default async function FlowsPage({ params }: Props) {
 
   const data = await loadFlowsPage(projectId);
   if (!data) notFound();
+  const crAnnotation = data.overview ? await changeRequestAnnotation(prisma, { kind: 'overview', targetId: data.overview.id }) : undefined;
+  const crHref = crAnnotation ? changeRequestPath(projectId, crAnnotation.code) : undefined;
   const t = await getTranslations('FlowsPage');
   const eyebrow = await getTranslations('Eyebrow');
   const nav = await getTranslations('Nav');
@@ -49,6 +54,7 @@ export default async function FlowsPage({ params }: Props) {
         </div>
         <section className="mb-10 flex flex-col gap-4">
           <h2 className="section-head">{t('tabOverview')}</h2>
+          {crAnnotation && crHref && <ChangeRequestBanner annotation={crAnnotation} href={crHref} />}
           {data.overview && (
             <OverviewReview
               projectId={projectId}
@@ -60,6 +66,7 @@ export default async function FlowsPage({ params }: Props) {
               blockedText={reviewT('overviewBlocked')}
               ackLabel={reviewT('narrativeAckLabel')}
               blockedError={reviewT('narrativeErrorBlocked')}
+              changeRequestHref={crHref}
             />
           )}
           <OverviewEditor projectId={projectId} languages={data.project.languages} primaryLanguage={data.project.primaryLanguage} initial={data.overview} canEdit={canEdit} labels={labels} />

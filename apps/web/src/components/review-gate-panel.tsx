@@ -6,11 +6,12 @@
 // buttons a given role/status combination could actually use, same "UI hides what the
 // server would reject anyway" posture as AuthoringBoard's canMutate.
 import { useState, type ReactNode } from 'react';
-import { resolveReviewTransition, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, type ProjectRole, type ReviewAction, type SubmitReadiness, type SubmitVerdict } from '@canonspec/shared';
+import { MEMBER_OF_CHANGE_REQUEST_PATTERN, resolveReviewTransition, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, type ProjectRole, type ReviewAction, type SubmitReadiness, type SubmitVerdict } from '@canonspec/shared';
 import { transitionScreenStatus } from '@/lib/actions/review';
 import type { ReviewEventDTO } from '@/lib/review-dto';
 import { formatMessage } from '@/lib/format-message';
 import { useLocale } from 'next-intl';
+import { Link } from '@/i18n/navigation';
 import { formatDateTime } from '@/lib/format-date';
 
 const REVIEW_ACTIONS: ReviewAction[] = ['submit', 'approve', 'reject', 'reopen'];
@@ -43,7 +44,9 @@ export type ReviewGateLabels = Record<
   | 'errorSubmitNeedsAck'
   | 'brokenRefsWarning'
   | 'agentConfirmedNote'
-  | 'designsChangedNote',
+  | 'designsChangedNote'
+  | 'memberOfChangeRequest'
+  | 'openChangeRequest',
   string
 >;
 
@@ -62,6 +65,26 @@ const BUTTON_LABEL_KEY: Record<ReviewAction, keyof ReviewGateLabels> = {
   reopen: 'reopenButton',
 };
 
+/** A refusal because the subject belongs to a change request reads as a localized sentence with a
+ * link to the CR; any other error stays the server's text. */
+function ErrorLine({ error, labels, changeRequestHref }: { error: string; labels: ReviewGateLabels; changeRequestHref?: string }) {
+  const code = error.match(MEMBER_OF_CHANGE_REQUEST_PATTERN)?.[1];
+  if (!code) return <p className="text-sm text-danger-text">{error}</p>;
+  return (
+    <p className="text-sm text-danger-text">
+      {formatMessage(labels.memberOfChangeRequest, { code })}
+      {changeRequestHref && (
+        <>
+          {' '}
+          <Link href={changeRequestHref} className="link">
+            {formatMessage(labels.openChangeRequest, { code })}
+          </Link>
+        </>
+      )}
+    </p>
+  );
+}
+
 function actorLabel(event: Pick<ReviewEventDTO, 'actorName' | 'actorGithubLogin' | 'actorId'>): string {
   return event.actorGithubLogin ?? event.actorName ?? event.actorId;
 }
@@ -76,6 +99,7 @@ export function ReviewGatePanel({
   labels,
   submitReadiness,
   brokenRefCount,
+  changeRequestHref,
 }: {
   /** Required unless `transition` is given (screen callers). */
   screenId?: string;
@@ -105,6 +129,8 @@ export function ReviewGatePanel({
   submitReadiness: SubmitReadiness | null;
   /** Broken spec references on the screen: a warning next to Submit, never a block. */
   brokenRefCount?: number;
+  /** The CR page of the change request holding this subject: the refusal "this is part of CR-n" links to it. */
+  changeRequestHref?: string;
 }) {
   const appLocale = useLocale();
   const [status, setStatus] = useState(initialStatus);
@@ -293,7 +319,7 @@ export function ReviewGatePanel({
         </div>
       )}
 
-      {error && <p className="text-sm text-danger-text">{error}</p>}
+      {error && <ErrorLine error={error} labels={labels} changeRequestHref={changeRequestHref} />}
 
       {showTimeline &&
         (events.length === 0 ? (
