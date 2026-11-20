@@ -189,7 +189,8 @@ export async function screenFingerprint(
 // canonicalizeAgentSpecInput) rather than raw DB row order -- otherwise re-seeding identical
 // content in a different row order would produce a different fingerprint, which would make the
 // fingerprint useless as a "did the content actually change" signal for agents polling it.
-function computeContentFingerprint(input: AgentSpecInput): string {
+// Exported for stored screen versions (mcp/history-tools.ts), whose data is hashed the same way.
+export function computeContentFingerprint(input: AgentSpecInput): string {
   const canon = canonicalizeAgentSpecInput(input);
   // generatedAt is a fetch timestamp, not content; contentFingerprint can't hash itself.
   // Excluding both (by listing only the content fields, rather than destructuring them away)

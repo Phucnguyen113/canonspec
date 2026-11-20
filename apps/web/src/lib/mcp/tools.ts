@@ -38,6 +38,7 @@ import { accessibleProjectIds, getProjectAccess, projectWhere } from '@/lib/proj
 import { localModeEnabled } from '@/lib/local-mode';
 import { registerWriteTools } from '@/lib/mcp/write-tools';
 import { registerDiffTools } from '@/lib/mcp/diff-tools';
+import { findScreenVersionForMcp, HISTORY_STARTS_NOTE, registerHistoryTools } from '@/lib/mcp/history-tools';
 import { registerAcTools } from '@/lib/mcp/ac-tools';
 import { registerSyncTools } from '@/lib/mcp/sync-tools';
 import { registerDesignTools } from '@/lib/mcp/design-tools';
@@ -270,6 +271,17 @@ const getScreenSpecInputSchema = z.object({
         'Use list_projects to see what a project writes in.',
     ),
   format: formatSchema.optional().describe('"markdown" (default, human/agent-readable) or "json" (structured).'),
+  version: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe('Read this version of the screen (a number from list_screen_versions) instead of the current spec. Pass this OR `at`, not both.'),
+  at: z
+    .string()
+    .datetime({ offset: true })
+    .optional()
+    .describe('Read the screen as it was at this time (ISO 8601, e.g. 2026-11-20T09:00:00Z): the latest version at or before it. Pass this OR `version`, not both.'),
 });
 
 // Mirrors packages/shared/render-agent-spec.ts's AgentSpecJson exactly -- registering this as
@@ -380,6 +392,11 @@ const getScreenSpecOutputSchema = z.object({
       uncoveredRules: z.array(z.object({ id: z.string(), code: z.string(), name: z.string() })),
     })
     .optional(),
+  // Only with `version`/`at`: which stored version this is. Such a read leaves out what is not
+  // stored with it (flows, acceptance criteria, references, anchor provenance).
+  historical: z
+    .object({ version: z.number(), createdAt: z.string(), updatedAt: z.string(), reason: z.string().nullable(), actorName: z.string().nullable() })
+    .optional(),
 });
 
 function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: SessionUser) {
@@ -418,7 +435,11 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
         '`broken: true` = the target was deleted) and `referencedBy` (other items whose logic points here, with the sentence ' +
         'around the reference). Call get_related_specs with a key to read those items without reading their whole screens.' +
         ' `flows` lists the business flows this screen is a step of (its position, and the steps just before and after) -- ' +
-        'read them with get_flow before implementing the screen, so you know where the user comes from and goes next.',
+        'read them with get_flow before implementing the screen, so you know where the user comes from and goes next.' +
+        ' Pass `version` (from list_screen_versions) or `at` (a time) to read an earlier version instead: the response then carries ' +
+        '`historical` and leaves out flows, acceptance criteria, references and anchor provenance; its `contentFingerprint` names that version ' +
+        'and is not a baseline to write against. ' +
+        HISTORY_STARTS_NOTE,
       inputSchema: getScreenSpecInputSchema,
       outputSchema: getScreenSpecOutputSchema,
     },
@@ -431,11 +452,30 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
         if (!gate.ok) return gate.result;
 
         const { locale, format } = input;
+        if (input.version !== undefined && input.at !== undefined) return businessError('pass at most one of version or at');
+        // A stored version (`version`/`at`) renders like the live spec, minus what is not stored
+        // with it: flows, AC, references and anchor provenance are today's, not that version's.
+        let historical: { version: number; createdAt: string; updatedAt: string; reason: string | null; actorName: string | null } | null = null;
         // Named `agentInput`, not `input` -- this scope's `input` is now the tool's own
         // arguments (captured above for `guard`); shadowing it with a same-named `const` would
         // put every read of the outer `input` above this line into the temporal dead zone.
-        const agentInput = await buildAgentSpecInput(screenDbId);
-        if (!agentInput) return businessError('unknown screen id');
+        let agentInput;
+        if (input.version !== undefined || input.at !== undefined) {
+          const lookup = await findScreenVersionForMcp(screenDbId, input.version !== undefined ? { number: input.version } : { at: input.at! });
+          if (!lookup.ok) return lookup.result;
+          const { version } = lookup.found;
+          agentInput = lookup.found.input;
+          historical = {
+            version: version.number,
+            createdAt: version.createdAt.toISOString(),
+            updatedAt: version.updatedAt.toISOString(),
+            reason: version.reason,
+            actorName: version.actorName,
+          };
+        } else {
+          agentInput = await buildAgentSpecInput(screenDbId);
+          if (!agentInput) return businessError('unknown screen id');
+        }
 
         const language = resolveReadLanguage(locale, agentInput.project);
         if (!language.ok) return businessError(language.error);
@@ -445,7 +485,8 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
         if (!viewResult.ok) return businessError(viewResult.error);
         const view = viewResult.view;
         // Fire-and-forget: remember what the agent was shown so diff_screen_spec can compare later.
-        void recordScreenSnapshot(prisma, agentInput).catch((e) => console.error('[get_screen_spec] snapshot', e));
+        // Not for an old version: its status could pin it as the "approved" baseline.
+        if (!historical) void recordScreenSnapshot(prisma, agentInput).catch((e) => console.error('[get_screen_spec] snapshot', e));
         const json = buildAgentSpecJson(agentInput, resolvedLocale);
 
         // Added after buildAgentSpecJson on purpose: the fingerprint is already computed from
@@ -466,26 +507,29 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
         // Tham chiếu spec, added after the fingerprint for the same reason `url` is: they are not
         // this screen's content. `referencedBy` moves when OTHER screens change; `references` is
         // already hashed, as the refs inside `logic`.
-        const loaded = await loadProjectSpecGraph(agentInput.project.id);
+        const loaded = historical ? null : await loadProjectSpecGraph(agentInput.project.id);
         const itemRefs: Record<string, AgentItemRefs> = {};
         if (loaded) for (const item of agentInput.items) itemRefs[item.id] = agentItemRefs(loaded.graph, item.id, resolvedLocale);
         // Luồng: after the fingerprint too -- a flow is the project's narrative, not this screen's content.
-        const flows = await screenFlowsFor(screenDbId, resolvedLocale, agentInput.project.primaryLanguage);
+        const flows = historical ? undefined : await screenFlowsFor(screenDbId, resolvedLocale, agentInput.project.primaryLanguage);
         // Tiêu chí nghiệm thu: outside the fingerprint -- AC do not lock with the screen.
-        const acSummary = await acSummaryForScreen(screenDbId);
-        const acceptanceCriteria = {
-          total: acSummary.total,
-          suggested: acSummary.suggested,
-          uncoveredRules: acSummary.uncoveredRules.map((r) => ({
-            id: r.id,
-            code: r.code,
-            name: locTextOrAny(r.name, agentInput.project.primaryLanguage),
-          })),
-        };
+        const acSummary = historical ? null : await acSummaryForScreen(screenDbId);
+        const primaryLanguage = agentInput.project.primaryLanguage;
+        const acceptanceCriteria = acSummary
+          ? {
+              total: acSummary.total,
+              suggested: acSummary.suggested,
+              uncoveredRules: acSummary.uncoveredRules.map((r) => ({
+                id: r.id,
+                code: r.code,
+                name: locTextOrAny(r.name, primaryLanguage),
+              })),
+            }
+          : undefined;
         // Who confirmed each anchor + the note: not content, so outside the fingerprint too.
         // Read only when something will show it: markdown marks agent-confirmed anchors in both
         // views; the JSON outline drops the provenance fields, so it skips the query.
-        const needsConfirmInfo = resolvedFormat !== 'json' || !view.outline;
+        const needsConfirmInfo = !historical && (resolvedFormat !== 'json' || !view.outline);
         const confirmRows = needsConfirmInfo
           ? await prisma.node.findMany({
               where: { screenId: screenDbId },
@@ -520,15 +564,20 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
           screenUrl,
           items: view.outline ? shown.map(toOutlineItem) : shown,
           view: { partial: view.itemIds !== null, outline: view.outline, shownItems: shown.length, totalItems: fullItems.length },
-          flows,
-          acceptanceCriteria,
+          ...(flows ? { flows } : {}),
+          ...(acceptanceCriteria ? { acceptanceCriteria } : {}),
+          ...(historical ? { historical } : {}),
         };
 
-        const flowsMarkdown = renderScreenFlowsMarkdown(flows);
-        const text =
-          resolvedFormat === 'json'
-            ? JSON.stringify(structuredContent)
-            : renderAgentSpecMarkdown(agentInput, resolvedLocale, { itemUrls, itemRefs, view, agentConfirmedIds, screenUrl }) + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + `\n\nTiêu chí nghiệm thu: ${acceptanceCriteria.total} (${acceptanceCriteria.suggested} chờ xác nhận) — dùng \`list_acceptance_criteria\``;
+        const flowsMarkdown = flows ? renderScreenFlowsMarkdown(flows) : '';
+        const markdown = () => {
+          const spec = renderAgentSpecMarkdown(agentInput, resolvedLocale, { itemUrls, itemRefs, view, agentConfirmedIds, screenUrl });
+          if (historical) {
+            return `> Version ${historical.version} of ${agentInput.screen.screenCode} (${historical.updatedAt}): historical, not the current spec.\n\n${spec}`;
+          }
+          return spec + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + (acceptanceCriteria ? `\n\nTiêu chí nghiệm thu: ${acceptanceCriteria.total} (${acceptanceCriteria.suggested} chờ xác nhận) — dùng \`list_acceptance_criteria\`` : '');
+        };
+        const text = resolvedFormat === 'json' ? JSON.stringify(structuredContent) : markdown();
 
         return {
           content: [{ type: 'text', text }],
@@ -1333,6 +1382,7 @@ export function registerMcpTools(server: McpServer, actor: SessionUser): void {
   registerListScreens(server, guard, actor);
   registerGetScreenSpec(server, guard, actor);
   registerDiffTools(server, guard, actor);
+  registerHistoryTools(server, guard, actor);
   registerGetDesignImage(server, guard, actor);
   registerGetDesignImageAnnotated(server, guard, actor);
   registerListNodeComments(server, guard, actor);

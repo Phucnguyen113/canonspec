@@ -43,15 +43,21 @@ function eventsOf(value: unknown): ScreenVersionSummary['events'] {
   }));
 }
 
+/** A screen with no versions gets its baseline, in its own transaction. Reading history is not
+ * a spec write, so no editability check: an approved screen gets one too. */
+export async function ensureScreenHistory(screenId: string): Promise<void> {
+  if ((await prisma.screenVersion.count({ where: { screenId } })) === 0) {
+    await prisma.$transaction((tx) => ensureScreenBaselineInTx(tx, screenId));
+  }
+}
+
 /** Versions newest first (at most `limit`) and the total count. A screen with none gets its
- * baseline first; that is history, not a spec write, so no editability check. */
+ * baseline first (ensureScreenHistory). */
 export async function listScreenVersions(
   screenId: string,
   { limit = 20 }: { limit?: number } = {},
 ): Promise<{ versions: ScreenVersionSummary[]; total: number }> {
-  if ((await prisma.screenVersion.count({ where: { screenId } })) === 0) {
-    await prisma.$transaction((tx) => ensureScreenBaselineInTx(tx, screenId));
-  }
+  await ensureScreenHistory(screenId);
   const [total, rows] = await Promise.all([
     prisma.screenVersion.count({ where: { screenId } }),
     // One extra row: the oldest shown version is diffed against the one before it.
