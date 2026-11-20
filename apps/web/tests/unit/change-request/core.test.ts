@@ -541,3 +541,47 @@ describe('edit text', () => {
     expect((await crEvents(cr.id)).map((e) => e.action)).toEqual(['created', 'text_edited']);
   });
 });
+
+describe('agent reopen switch (requireAgentReopenAllowed)', () => {
+  const agent = { via: 'agent' as const, requireAgentReopenAllowed: true };
+  beforeEach(() => {
+    vi.stubEnv('CANONSPEC_LOCAL', '');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('approve scope and expansion are refused under the lock while the switch is off: nothing reopened, CR unchanged', async () => {
+    const project = await createTestProject();
+    const a = await approvedScreen(project.id, 'A');
+    const b = await approvedScreen(project.id, 'B');
+    const cr = expectOk(await createChangeRequestCore(admin, { projectId: project.id, title: 't', reason: 'r', members: [screen(a.id)] }, ui));
+
+    expect(expectError(await approveChangeRequestScopeCore(admin, cr.id, 'go', agent))).toMatch(/agents/);
+    expect(await statusOf(a.id)).toBe('approved');
+    expect((await crRow(cr.id)).status).toBe('proposed');
+    expect((await crEvents(cr.id)).map((e) => e.action)).toEqual(['created']);
+
+    await prisma.project.update({ where: { id: project.id }, data: { allowAgentReopen: true } });
+    expectOk(await approveChangeRequestScopeCore(admin, cr.id, 'go', agent));
+    const added = expectOk(await addChangeRequestMembersCore(admin, cr.id, [screen(b.id)], ui));
+    await prisma.project.update({ where: { id: project.id }, data: { allowAgentReopen: false } });
+
+    expect(expectError(await approveChangeRequestExpansionCore(admin, cr.id, [memberFor(added, b.id).id], agent))).toMatch(/agents/);
+    expect(await statusOf(b.id)).toBe('approved');
+    expect(memberFor(expectOk(await getChangeRequestCore(cr.id)), b.id).pending).toBe(true);
+  });
+
+  it('cancel is refused under the lock while the switch is off; the same call without the option goes through', async () => {
+    const project = await createTestProject();
+    const a = await approvedScreen(project.id, 'A');
+    const cr = await openCr(project.id, [screen(a.id)]);
+
+    expect(expectError(await cancelChangeRequestCore(admin, cr.id, 'stop', agent))).toMatch(/agents/);
+    expect((await crRow(cr.id)).status).toBe('open');
+    expect(await statusOf(a.id)).toBe('draft');
+
+    expectOk(await cancelChangeRequestCore(admin, cr.id, 'stop', ui));
+    expect((await crRow(cr.id)).status).toBe('cancelled');
+  });
+});

@@ -21,6 +21,7 @@ import {
   type ChangeRequestAction, type ChangeRequestMemberKind, type ChangeRequestStatus, type ReviewAction,
 } from '@canonspec/shared';
 import { prisma, type PrismaTx } from '@/lib/prisma';
+import { AGENT_REOPEN_REFUSED_MESSAGE, effectiveAllowAgentReopen } from '@/lib/agent-reopen';
 import type { SessionUser } from '@/lib/auth-guard';
 import { getProjectAccess, ProjectNotFoundError } from '@/lib/project-access';
 import type { ActionResult } from '@/lib/spec-write/action-result';
@@ -36,7 +37,12 @@ import { claimMembers, everApproved, releaseMembers, type MemberTarget } from '.
 import { allocateChangeRequestNumber } from './subject-hook';
 
 type Via = 'ui' | 'agent';
-export type ChangeRequestOptions = { via?: Via };
+export type ChangeRequestOptions = {
+  via?: Via;
+  /** Re-read the project's agent-reopen switch under the locks (an agent approving a scope or
+   * cancelling): a maintainer turning it off while the call is in flight must win. */
+  requireAgentReopenAllowed?: boolean;
+};
 
 export type ChangeRequestMemberDTO = {
   id: string;
@@ -130,12 +136,13 @@ const screenCountOf = (targets: { kind: string; targetId: string }[]) => new Set
 async function assertTargetsInProject(tx: Db, projectId: string, targets: MemberTarget[]): Promise<void> {
   const idsOf = (kind: ChangeRequestMemberKind) => [...new Set(targets.filter((t) => t.kind === kind).map((t) => t.targetId))];
   const where = (ids: string[]) => ({ id: { in: ids }, projectId });
-  const counts = await Promise.all([
-    tx.screen.count({ where: where(idsOf('screen')) }),
-    tx.flow.count({ where: where(idsOf('flow')) }),
-    tx.projectOverview.count({ where: where(idsOf('overview')) }),
-    tx.sharedSpec.count({ where: where(idsOf('shared_spec')) }),
-  ]);
+  // One at a time: `tx` may be an interactive transaction, which runs one query at a time.
+  const counts = [
+    await tx.screen.count({ where: where(idsOf('screen')) }),
+    await tx.flow.count({ where: where(idsOf('flow')) }),
+    await tx.projectOverview.count({ where: where(idsOf('overview')) }),
+    await tx.sharedSpec.count({ where: where(idsOf('shared_spec')) }),
+  ];
   const wanted = (['screen', 'flow', 'overview', 'shared_spec'] as const).map((k) => idsOf(k).length);
   if (counts.some((c, i) => c !== wanted[i])) throw new BusinessError(NOT_FOUND_ERROR);
 }
@@ -280,6 +287,15 @@ async function runChangeRequestAction(actor: SessionUser, crId: string, opts: Ch
         await tx.$queryRaw`SELECT id FROM "ChangeRequest" WHERE id = ${crId} FOR UPDATE`;
         const cr = await loadChangeRequest(tx, crId);
         if (!cr) throw new ChangeRequestNotFoundError();
+        // Lock order targets -> CR -> Project. NO KEY UPDATE, not SHARE: a reopen in the same
+        // transaction may allocate a CR number on this row, and two share-lockers upgrading would
+        // deadlock (as in review-core.ts).
+        if (opts.requireAgentReopenAllowed) {
+          const project = await tx.$queryRaw<{ allowAgentReopen: boolean }[]>`SELECT "allowAgentReopen" FROM "Project" WHERE id = ${cr.projectId} FOR NO KEY UPDATE`;
+          if (!project[0] || !effectiveAllowAgentReopen({ allowAgentReopen: project[0].allowAgentReopen })) {
+            throw new BusinessError(AGENT_REOPEN_REFUSED_MESSAGE);
+          }
+        }
         assertAllowed(plan.action, access.roles, cr);
         // What was staged and locked was planned from `before`: a concurrent add/remove or status
         // change (e.g. proposed -> open under a cancel that staged nothing) voids it.

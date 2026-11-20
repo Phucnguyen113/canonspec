@@ -325,6 +325,54 @@ test('expansion: a member added while open waits for scope approval; submit name
   expect(liteOf(await call(editor, 'submit_change_request', { changeRequestId: created.id })).status).toBe('in_review');
 });
 
+/** A shared spec used by both screens of a lifecycle project (one more item on each). */
+async function sharedSpecOn(ids: Awaited<ReturnType<typeof lifecycleProject>>): Promise<string> {
+  const sharedId = `${ids.projectId}-cs`;
+  const logic = JSON.stringify({ en: 'Dates use the user time zone.' });
+  const c = await createTestDbClient();
+  try {
+    await c.query(`INSERT INTO "SharedSpec" (id, "projectId", code, name, logic, "updatedAt") VALUES ($1, $2, 'CS-01', 'Time zone', $3::jsonb, now())`, [sharedId, ids.projectId, logic]);
+    for (const screenId of [ids.screenA, ids.screenB]) {
+      await c.query(
+        `INSERT INTO "Node" (id, "screenId", "sectionId", "zOrder", "badgeNumber", "itemName", "itemType", include, "anchorStatus")
+         VALUES ($1, $2, $3, 2, 2, $4::jsonb, 'Text', true, 'confirmed')`,
+        [`${screenId}-n2`, screenId, `${screenId}-sec`, JSON.stringify({ en: 'Date' })],
+      );
+      await c.query(`INSERT INTO "Spec" (id, "nodeId", required, logic, "sharedSpecId") VALUES ($1, $2, false, $3::jsonb, $4)`, [`${screenId}-n2-spec`, `${screenId}-n2`, logic, sharedId]);
+    }
+  } finally {
+    await c.end();
+  }
+  return sharedId;
+}
+
+test('create / add: approved consumers a shared spec pulled in are marked pulledIn; asked-for and earlier members are not', async () => {
+  const ids = await lifecycleProject('pull');
+  const sharedId = await sharedSpecOn(ids);
+  const created = liteOf(
+    await call(editor, 'create_change_request', {
+      projectId: ids.projectId,
+      title: 'Time zone wording',
+      reason: 'r',
+      members: [
+        { kind: 'screen', id: ids.screenA },
+        { kind: 'shared_spec', id: sharedId },
+      ],
+    }),
+  );
+  const byCode = (cr: Lite) => Object.fromEntries(cr.members.map((m) => [m.targetCode, m.pulledIn]));
+  expect(byCode(created)).toEqual({ [ids.codeA]: undefined, [ids.codeB]: true, 'CS-01': undefined });
+
+  const ids2 = await lifecycleProject('pulladd');
+  const shared2 = await sharedSpecOn(ids2);
+  const started = liteOf(
+    await call(editor, 'create_change_request', { projectId: ids2.projectId, title: 'Grow by shared', reason: 'r', members: [{ kind: 'screen', id: ids2.screenA }] }),
+  );
+  expect(started.members.every((m) => m.pulledIn === undefined)).toBe(true);
+  const grown = liteOf(await call(editor, 'add_change_request_members', { changeRequestId: started.id, members: [{ kind: 'shared_spec', id: shared2 }] }));
+  expect(byCode(grown)).toEqual({ [ids2.codeA]: undefined, [ids2.codeB]: true, 'CS-01': undefined });
+});
+
 test('cancel is refused naming an edited approved member; an unchanged member can be removed and is approved again', async () => {
   const ids = await lifecycleProject('cancel');
   const created = liteOf(

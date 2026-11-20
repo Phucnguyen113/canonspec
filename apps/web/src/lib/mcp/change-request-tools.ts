@@ -188,6 +188,7 @@ const liteSchema = z.object({
         status: z.string().nullable(),
         pending: z.boolean(),
         isNew: z.boolean(),
+        pulledIn: z.literal(true).optional(),
       }),
     ),
   }),
@@ -197,7 +198,12 @@ const RETRY_NOTE = 'If the transport fails after this call, the change may have 
 const CONFIRMED_NOTE = (what: string) => `Call only after the person confirmed this exact ${what} in the conversation.`;
 const AGENT_REOPEN_NOTE = 'Refused unless the project allows agents to reopen (list_projects `allowAgentReopen`).';
 
-function lite(cr: ChangeRequestDTO): z.infer<typeof liteSchema> {
+const keyOf = (m: { kind: string; targetId: string }) => `${m.kind}:${m.targetId}`;
+
+/** `pulledIn` marks a member that joined without being asked for: a shared spec's approved consumer
+ * screen, pulled in by create / add (spec §7.8), so the agent can tell the person. It is set only on
+ * members that are neither in `asked` nor in `before` (the members the CR already had). */
+function lite(cr: ChangeRequestDTO, pulledIn?: { asked: Set<string>; before: Set<string> }): z.infer<typeof liteSchema> {
   return {
     changeRequest: {
       id: cr.id,
@@ -205,6 +211,7 @@ function lite(cr: ChangeRequestDTO): z.infer<typeof liteSchema> {
       status: cr.status,
       members: cr.members.map((m) => ({
         id: m.id, kind: m.kind, targetCode: m.targetCode, targetName: m.targetName, status: m.status, pending: m.pending, isNew: m.isNew,
+        ...(pulledIn && !pulledIn.asked.has(keyOf(m)) && !pulledIn.before.has(keyOf(m)) ? { pulledIn: true as const } : {}),
       })),
     },
   };
@@ -212,16 +219,17 @@ function lite(cr: ChangeRequestDTO): z.infer<typeof liteSchema> {
 
 /** A core's answer as a tool result. Core errors (a ChangeRequestSubmitError naming the members
  * that block included) go through mapCoreError, which passes business text through unchanged. */
-function respond(result: ActionResult<ChangeRequestDTO>): CallToolResult {
+function respond(result: ActionResult<ChangeRequestDTO>, pulledIn?: { asked: Set<string>; before: Set<string> }): CallToolResult {
   if (!result.success) return mapCoreError(result.error);
   revalidatePath('/', 'layout');
-  const sc = lite(result.data);
+  const sc = lite(result.data, pulledIn);
   return { content: [{ type: 'text', text: JSON.stringify(sc) }], structuredContent: sc };
 }
 
 const LACKS_EDITOR = (why: string) => businessError(`forbidden: this API key's user lacks the editor role on this project -- ${why}`);
 
-/** The project switch reopen_screen obeys: approving a scope reopens members, cancelling re-approves them. */
+/** The project switch reopen_screen obeys: approving a scope reopens members, cancelling re-approves
+ * them. A fast refusal only: the cores re-read it under the locks (requireAgentReopenAllowed). */
 async function agentReopenRefusal(projectId: string): Promise<CallToolResult | null> {
   const project = await prisma.project.findUnique({ where: { id: projectId }, select: { allowAgentReopen: true } });
   if (!project) return businessError(NOT_FOUND);
@@ -231,6 +239,7 @@ async function agentReopenRefusal(projectId: string): Promise<CallToolResult | n
 function registerLifecycleTools(server: McpServer, actor: SessionUser): void {
   const guard = makeToolGuard(actor, 'write');
   const toTargets = (members: z.infer<typeof membersInputSchema>) => members.map((m) => ({ kind: m.kind, targetId: m.id }));
+  const askedKeys = (members: z.infer<typeof membersInputSchema>) => new Set(toTargets(members).map(keyOf));
 
   server.registerTool(
     'create_change_request',
@@ -240,7 +249,7 @@ function registerLifecycleTools(server: McpServer, actor: SessionUser): void {
         'Proposes a change request: a reasoned group of screens, flows, the project overview and shared specs that change together and are reviewed together. ' +
         'Use it when one request from the person changes more than one approved screen, flow or shared spec, or changes a business flow. ' +
         'Before calling, show the person ONE confirmation block listing every member and the reason, and call only after they agreed. ' +
-        'A shared spec in `members` pulls in its approved consumer screens automatically. ' +
+        'A shared spec in `members` pulls in its approved consumer screens automatically; they come back marked `pulledIn: true` -- tell the person they were added. ' +
         'The change request starts `proposed`: nothing is reopened until its scope is approved (approve_change_request_scope, or a maintainer in the app). ' +
         'Refused for a target in review or one already held by another open change request. Requires the editor role. ' +
         RETRY_NOTE,
@@ -258,6 +267,7 @@ function registerLifecycleTools(server: McpServer, actor: SessionUser): void {
         if (!gate.ok) return gate.result;
         return respond(
           await createChangeRequestCore(actor, { projectId: input.projectId, title: input.title, reason: input.reason, members: toTargets(input.members) }, { via: 'agent' }),
+          { asked: askedKeys(input.members), before: new Set() },
         );
       }),
   );
@@ -270,7 +280,7 @@ function registerLifecycleTools(server: McpServer, actor: SessionUser): void {
         'Adds targets to a change request that is proposed or open. On a proposed one they simply join the scope. On an open one they join as ' +
         '`pending: true` and stay as they are until their scope expansion is approved (approve_change_request_scope with `memberIds`); ' +
         'submit is refused while any member is pending. Confirm the additions with the person first. ' +
-        'A shared spec pulls in its approved consumer screens. Requires the editor role. ' +
+        'A shared spec pulls in its approved consumer screens, marked `pulledIn: true` in the response -- tell the person. Requires the editor role. ' +
         RETRY_NOTE,
       inputSchema: z.object({ changeRequestId: changeRequestIdSchema, members: membersInputSchema }),
       outputSchema: liteSchema,
@@ -281,7 +291,12 @@ function registerLifecycleTools(server: McpServer, actor: SessionUser): void {
         if (!projectId) return businessError(NOT_FOUND);
         const gate = await mcpAuthorize(actor, { projectId }, ['editor'], NOT_FOUND);
         if (!gate.ok) return gate.result;
-        return respond(await addChangeRequestMembersCore(actor, input.changeRequestId, toTargets(input.members), { via: 'agent' }));
+        // Only to mark what the shared specs pulled in: a member that joined meanwhile may read as pulled in.
+        const before = await prisma.changeRequestMember.findMany({ where: { changeRequestId: input.changeRequestId }, select: { kind: true, targetId: true } });
+        return respond(await addChangeRequestMembersCore(actor, input.changeRequestId, toTargets(input.members), { via: 'agent' }), {
+          asked: askedKeys(input.members),
+          before: new Set(before.map(keyOf)),
+        });
       }),
   );
 
@@ -335,8 +350,8 @@ function registerLifecycleTools(server: McpServer, actor: SessionUser): void {
         const refusal = await agentReopenRefusal(projectId);
         if (refusal) return refusal;
         const result = input.memberIds
-          ? await approveChangeRequestExpansionCore(actor, input.changeRequestId, input.memberIds, { via: 'agent', note: input.note })
-          : await approveChangeRequestScopeCore(actor, input.changeRequestId, input.note, { via: 'agent' });
+          ? await approveChangeRequestExpansionCore(actor, input.changeRequestId, input.memberIds, { via: 'agent', note: input.note, requireAgentReopenAllowed: true })
+          : await approveChangeRequestScopeCore(actor, input.changeRequestId, input.note, { via: 'agent', requireAgentReopenAllowed: true });
         return respond(result);
       }),
   );
@@ -387,10 +402,10 @@ function registerLifecycleTools(server: McpServer, actor: SessionUser): void {
         if (!projectId) return businessError(NOT_FOUND);
         const gate = await mcpAuthorize(actor, { projectId }, ['maintainer'], NOT_FOUND);
         if (!gate.ok) return gate.result;
-        if (!gate.access.roles.has('editor')) return LACKS_EDITOR('cancelling re-approves members, which goes through submit');
+        if (!gate.access.roles.has('editor')) return LACKS_EDITOR('cancelling releases and re-approves members, which needs a key that can write to them');
         const refusal = await agentReopenRefusal(projectId);
         if (refusal) return refusal;
-        return respond(await cancelChangeRequestCore(actor, input.changeRequestId, input.note, { via: 'agent' }));
+        return respond(await cancelChangeRequestCore(actor, input.changeRequestId, input.note, { via: 'agent', requireAgentReopenAllowed: true }));
       }),
   );
 
