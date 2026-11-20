@@ -59,13 +59,13 @@ export default async function ChangeRequestPage({ params }: Props) {
 
       <section className="mb-6">
         <h2 className="mb-2 text-base font-bold">{t('reasonHeading')}</h2>
-        <p className="whitespace-pre-wrap text-sm">{cr.displayReason}</p>
+        <p className="whitespace-pre-wrap text-sm">{cr.reason.trim() ? cr.reason : t('reopenedReason', { code: cr.code })}</p>
       </section>
 
       <p role="status" className="mb-4 rounded-lg border border-line bg-surface-2 px-4 py-3 text-sm">
         {t('viewOnlyNotice', { code: cr.code })}
       </p>
-      {cr.isBackfill && (
+      {cr.isBackfill && isOpen && (
         <p role="status" className="mb-4 rounded-lg border border-line bg-warning-soft px-4 py-3 text-sm">{t('backfillNote')}</p>
       )}
 
@@ -77,7 +77,7 @@ export default async function ChangeRequestPage({ params }: Props) {
               <tr className="border-b border-line text-ink-faint">
                 <th className="py-2 pr-4 font-medium">{t('colKind')}</th>
                 <th className="py-2 pr-4 font-medium">{t('colTarget')}</th>
-                <th className="py-2 pr-4 font-medium">{t('colReviewStatus')}</th>
+                {isOpen && <th className="py-2 pr-4 font-medium">{t('colReviewStatus')}</th>}
                 <th className="py-2 font-medium">{t('colMarkers')}</th>
               </tr>
             </thead>
@@ -109,12 +109,12 @@ export default async function ChangeRequestPage({ params }: Props) {
                         <p className="mt-1 text-xs text-ink-muted">{t('changedSinceJoined', { answer: m.changed ? t('yes') : t('no') })}</p>
                       )}
                     </td>
-                    <td className="py-2 pr-4">{m.status !== null && <StatusBadge status={m.status} />}</td>
+                    {isOpen && <td className="py-2 pr-4">{m.status !== null && <StatusBadge status={m.status} />}</td>}
                     <td className="py-2">
                       <span className="flex flex-wrap gap-1.5">
                         {m.changed && isOpen && m.kind === 'screen' && <span className="tag tag-accent">{t('markerChanged')}</span>}
                         {m.isNew && <span className="tag tag-neutral">{t('markerNew')}</span>}
-                        {m.pending && <span className="tag tag-warning">{t('markerPending')}</span>}
+                        {m.pending && isOpen && <span className="tag tag-warning">{t('markerPending')}</span>}
                       </span>
                     </td>
                   </tr>

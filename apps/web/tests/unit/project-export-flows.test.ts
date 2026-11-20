@@ -31,7 +31,7 @@ const labels: ProjectExportLabels = {
     flowColStatus: 'Status',
   },
   flow: { stepN: 'Step {n}', external: 'External', broken: 'Screen deleted', backToIndex: 'Index', purpose: 'Purpose' },
-  nav: { indexLabel: 'Index', position: 'Screen {current} / {total}', inFlows: 'In flows', changeRequestBanner: 'held by {code} "{title}"' },
+  nav: { indexLabel: 'Index', position: 'Screen {current} / {total}', inFlows: 'In flows', changeRequestBanner: 'held by {code}' },
   acceptanceCriteria: { heading: 'Acceptance criteria', given: 'Given', when: 'When', then: 'Then', verify: 'Verify', targets: 'Checks' },
 };
 

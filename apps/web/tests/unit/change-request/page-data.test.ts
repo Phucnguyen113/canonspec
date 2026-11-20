@@ -52,7 +52,7 @@ describe('loadChangeRequestPage', () => {
     expect(await loadChangeRequestPage(project.id, '4')).toBeNull();
   });
 
-  it('empty reason reads "Reopened CR-n"; backfilled CR flagged; deleted member has no href', async () => {
+  it('empty reason stays empty (the page words the fallback); backfilled CR flagged; deleted member has no href', async () => {
     const project = await createTestProject();
     const ann = await createTestUser({ name: 'Ann' });
     const cr = await makeCr(project.id, ann.id, 5, 'open');
@@ -70,7 +70,7 @@ describe('loadChangeRequestPage', () => {
 
     const page = await loadChangeRequestPage(project.id, '5');
     expect(page).not.toBeNull();
-    expect(page!.displayReason).toBe('Reopened CR-5');
+    expect(page!.reason).toBe('');
     expect(page!.isBackfill).toBe(true);
     const p = `/projects/${project.id}`;
     expect(page!.memberHrefs[ms.id]).toBe(`${p}/screens/${screen.id}/view`);
@@ -81,7 +81,7 @@ describe('loadChangeRequestPage', () => {
 
     await prisma.changeRequest.update({ where: { id: cr.id }, data: { reason: 'Because' } });
     const again = await loadChangeRequestPage(project.id, '5');
-    expect(again!.displayReason).toBe('Because');
+    expect(again!.reason).toBe('Because');
   });
 
   it('a CR without a backfill event is not flagged', async () => {

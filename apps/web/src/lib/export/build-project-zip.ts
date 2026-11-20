@@ -85,7 +85,7 @@ export interface ProjectExportLabels {
     position: string;
     /** Heading of the "this screen is a step of" block. */
     inFlows: string;
-    /** Carries {code} and {title}: "This screen is being changed in {code} \"{title}\" ...". */
+    /** Carries {code} only (never the CR title): "This screen is being changed in {code} and ...". */
     changeRequestBanner: string;
   };
   acceptanceCriteria: ExportAcLabels;

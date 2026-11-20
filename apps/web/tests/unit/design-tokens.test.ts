@@ -129,7 +129,7 @@ describe('viewer and export palette', () => {
 
 // The mono `// screens` labels above page titles (docs/design-system.md, component classes).
 it('every locale has the same Eyebrow labels', () => {
-  const keys = ['flows', 'guide', 'projects', 'screens', 'settings', 'sharedSpecs', 'teams'];
+  const keys = ['changeRequests', 'flows', 'guide', 'projects', 'screens', 'settings', 'sharedSpecs', 'teams'];
   for (const locale of ['en', 'vi', 'ja']) {
     const messages = JSON.parse(fs.readFileSync(path.join(WEB, `messages/${locale}.json`), 'utf8'));
     expect(Object.keys(messages.Eyebrow ?? {}).sort(), locale).toEqual(keys);

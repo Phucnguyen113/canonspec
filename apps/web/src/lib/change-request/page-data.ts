@@ -41,7 +41,6 @@ export type ChangeRequestPageData = Omit<ChangeRequestDetail, 'members'> & {
   members: ChangeRequestMemberDetail[];
   /** Locale-less link per member id; null when the target no longer exists. */
   memberHrefs: Record<string, string | null>;
-  displayReason: string;
   isBackfill: boolean;
 };
 
@@ -84,5 +83,5 @@ export async function loadChangeRequestPage(projectId: string, numberParam: stri
 
   const created = detail.events.find((e) => e.action === 'created');
   const isBackfill = (created?.data as { backfill?: unknown } | null | undefined)?.backfill === true;
-  return { ...detail, memberHrefs, displayReason: detail.reason.trim() ? detail.reason : `Reopened ${detail.code}`, isBackfill };
+  return { ...detail, memberHrefs, isBackfill };
 }
