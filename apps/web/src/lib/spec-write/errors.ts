@@ -43,11 +43,14 @@ export class ExcludedNodeError extends Error {
 /** Thrown by shared-spec-core.ts's updateSharedSpecCore when any consumer's screen is
  * approved -- names every approved screen (not just the first found) so the caller doesn't
  * have to retry once per screen to discover the full list. `.message` is caller-safe, same
- * posture as ScreenLockedError. */
+ * posture as ScreenLockedError. `suggestChangeRequest`: only where the write then joins the
+ * consumers' change request (a shared spec content edit); bulk-link never does, so no hint there. */
 export class SharedSpecLockedError extends Error {
-  constructor(approvedScreenNames: string[]) {
+  constructor(approvedScreenNames: string[], opts: { suggestChangeRequest?: boolean } = {}) {
     super(
-      `Cannot edit -- the following approved screen(s) use this shared spec and must be reopened first: ${approvedScreenNames.join(', ')} -- or put them in one change request.`,
+      `Cannot edit -- the following approved screen(s) use this shared spec and must be reopened first: ${approvedScreenNames.join(', ')}${
+        opts.suggestChangeRequest ? ' -- or put them in one change request.' : ''
+      }`,
     );
     this.name = 'SharedSpecLockedError';
   }

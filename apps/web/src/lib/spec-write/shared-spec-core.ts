@@ -7,11 +7,16 @@ import 'server-only';
 import { prisma, withSharedSpecCoreBypass, type PrismaTx } from '@/lib/prisma';
 import { claimMembers, describeTarget, openMembershipFor, resolveOpenChangeRequestId, resolveOpenChangeRequestIds } from '@/lib/change-request/members';
 import { ChangeRequestConflictError } from '@/lib/change-request/errors';
+import { recordChangeRequestEvents } from '@/lib/change-request/events';
+import { mergeReopenChangeRequests } from '@/lib/change-request/merge';
 import { Prisma } from '@/generated/prisma/client';
 import type { SessionUser } from '@/lib/auth-guard';
 import { assertScreenEditable, ScreenLockedError } from '@/lib/screen-editable';
 import { toNodeDTO, toSpecDetailDTO, type NodeDTO, type SpecDetailDTO } from '@/lib/node-dto';
-import { changeRequestCode, locHasText, mergeLoc, specLanguageLabel, type Loc, type SpecRevisionSnapshot, type LocMap } from '@canonspec/shared';
+import {
+  changeRequestCode, locHasText, mergeLoc, resolveChangeRequestAction, specLanguageLabel,
+  type ChangeRequestStatus, type Loc, type SpecRevisionSnapshot, type LocMap,
+} from '@canonspec/shared';
 import { primaryLanguageFor } from '@/lib/spec-write/project-language';
 import type { ActionResult } from './action-result';
 import { StaleSharedSpecVersionError } from '@/lib/mcp/write-guards';
@@ -320,6 +325,35 @@ export async function deleteSharedSpecCore(actor: SessionUser, sharedSpecId: str
 
 // ---- updateSharedSpecCore -------------------------------------------------------------------
 
+/** The shared spec joins its consumers' CR on its first content edit (§7.4), under the same status
+ * rule as adding a member by hand (add_members: proposed / open only) and with the same event.
+ * Lock order: the caller holds the consumer screens; the CR row comes next. */
+async function autoJoinChangeRequest(
+  tx: PrismaTx,
+  actor: SessionUser,
+  crId: string,
+  target: { kind: 'shared_spec'; targetId: string },
+  via: 'ui' | 'agent',
+): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM "ChangeRequest" WHERE id = ${crId} FOR UPDATE`;
+  const cr = await tx.changeRequest.findUniqueOrThrow({ where: { id: crId }, select: { number: true, status: true } });
+  const verdict = resolveChangeRequestAction('add_members', ['editor', 'reviewer', 'maintainer'], cr.status as ChangeRequestStatus);
+  if (!verdict.allowed) {
+    const code = changeRequestCode(cr.number);
+    throw new BusinessError(`${code} is ${cr.status.replace('_', ' ')}: this shared spec cannot join it now -- approve or reject ${code} first.`);
+  }
+  const inserted = await claimMembers(tx, crId, [target], { actorId: actor.id, via, pending: false });
+  if (inserted.length === 0) return;
+  await recordChangeRequestEvents(tx, crId, [
+    {
+      action: 'members_added',
+      data: { auto: true, members: inserted.map((m) => ({ id: m.id, kind: m.kind, targetId: m.targetId, pending: m.pending })) },
+      actorId: actor.id,
+      via,
+    },
+  ]);
+}
+
 export interface UpdateSharedSpecInput {
   name?: string;
   logic?: LocMap;
@@ -425,24 +459,33 @@ export async function updateSharedSpecCore(
           }
         }
         if (approvedScreenNames.length > 0) {
-          throw new SharedSpecLockedError(approvedScreenNames);
+          // The CR suggestion fits here: putting the consumers in one CR is what lets this edit
+          // through (the shared spec then joins it below).
+          throw new SharedSpecLockedError(approvedScreenNames, { suggestChangeRequest: true });
         }
 
         // Change requests: a logic edit follows the consumers' CR, so the fan-out history rows
         // below carry its id. Must happen before any fan-out write.
         if (input.logic && screenIds.length > 0) {
+          const via = options.via ?? 'ui';
           const crByScreen = await resolveOpenChangeRequestIds(tx, 'screen', screenIds);
           const distinct = new Set([...crByScreen.values()].filter((v): v is string => v !== null));
+          let crId: string | undefined;
           if (distinct.size > 1) {
-            const numbers = await tx.changeRequest.findMany({ where: { id: { in: [...distinct] } }, select: { id: true, number: true } });
-            const codeOf = new Map(numbers.map((n) => [n.id, changeRequestCode(n.number)]));
-            throw new ChangeRequestConflictError(
-              screenIds
-                .filter((id) => crByScreen.get(id))
-                .map((id) => ({ targetName: screenIdToConsumer.get(id)?.node.screen.name ?? id, code: codeOf.get(crByScreen.get(id)!)! })),
-            );
+            // Several plain reopen CRs fold into the oldest (ruling R10); anything else is refused.
+            crId = (await mergeReopenChangeRequests(tx, actor, [...distinct], via)) ?? undefined;
+            if (!crId) {
+              const numbers = await tx.changeRequest.findMany({ where: { id: { in: [...distinct] } }, select: { id: true, number: true } });
+              const codeOf = new Map(numbers.map((n) => [n.id, changeRequestCode(n.number)]));
+              throw new ChangeRequestConflictError(
+                screenIds
+                  .filter((id) => crByScreen.get(id))
+                  .map((id) => ({ targetName: screenIdToConsumer.get(id)?.node.screen.name ?? id, code: codeOf.get(crByScreen.get(id)!)! })),
+              );
+            }
+          } else {
+            [crId] = [...distinct];
           }
-          const [crId] = [...distinct];
           if (crId) {
             const target = { kind: 'shared_spec' as const, targetId: sharedSpecId };
             const held = await openMembershipFor(tx, target);
@@ -450,7 +493,7 @@ export async function updateSharedSpecCore(
               const { name: sharedName } = await describeTarget(tx, 'shared_spec', sharedSpecId);
               throw new ChangeRequestConflictError([{ targetName: sharedName, code: held.code }]);
             }
-            if (!held) await claimMembers(tx, crId, [target], { actorId: actor.id, via: options.via ?? 'ui', pending: false });
+            if (!held) await autoJoinChangeRequest(tx, actor, crId, target, via);
           }
         }
 
