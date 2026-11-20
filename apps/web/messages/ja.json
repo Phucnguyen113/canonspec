@@ -486,6 +486,8 @@
     "rejectNotePlaceholder": "却下の理由を入力してください(必須)",
     "rejectConfirmButton": "却下を確定",
     "rejectCancelButton": "キャンセル",
+    "reopenNotePlaceholder": "再オープンする理由を入力してください。このメモが変更リクエストの理由になります。",
+    "reopenConfirmButton": "再オープンを確定",
     "submitting": "処理中...",
     "timelineShow": "履歴を表示",
     "timelineHide": "履歴を隠す",

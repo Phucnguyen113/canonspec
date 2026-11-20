@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { localModeEnabled } from '@/lib/local-mode-core';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import type { UiLocale } from '@canonspec/shared';
 import { requireProjectPage } from '@/lib/project-access';
@@ -67,6 +68,7 @@ export default async function FlowsPage({ params }: Props) {
               ackLabel={reviewT('narrativeAckLabel')}
               blockedError={reviewT('narrativeErrorBlocked')}
               changeRequestHref={crHref}
+              reopenNote={localModeEnabled() ? 'optional' : 'required'}
             />
           )}
           <OverviewEditor projectId={projectId} languages={data.project.languages} primaryLanguage={data.project.primaryLanguage} initial={data.overview} canEdit={canEdit} labels={labels} />

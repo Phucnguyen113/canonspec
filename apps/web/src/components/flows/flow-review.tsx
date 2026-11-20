@@ -20,6 +20,7 @@ export function FlowReview({
   ackLabel,
   blockedError,
   changeRequestHref,
+  reopenNote,
 }: {
   flowId: string;
   projectRoles: ProjectRole[];
@@ -35,6 +36,7 @@ export function FlowReview({
   blockedError: string;
   /** Set when a change request holds this subject (the refusal links to it). */
   changeRequestHref?: string;
+  reopenNote?: 'required' | 'optional';
 }) {
   const router = useRouter();
   // Refresh after a transition so the sibling editor sees the new status (locks on approve).
@@ -53,6 +55,7 @@ export function FlowReview({
       labels={labels}
       submitReadiness={null}
       changeRequestHref={changeRequestHref}
+      reopenNote={reopenNote}
     />
   );
 }

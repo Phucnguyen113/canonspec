@@ -91,6 +91,6 @@ describe('review gate under project access', () => {
     await userWith(w.project.id, ['editor']);
     expect((await review.transitionScreenStatus(w.screen.id, 'reopen')).success).toBe(false);
     await userWith(w.project.id, ['maintainer']);
-    expect((await review.transitionScreenStatus(w.screen.id, 'reopen')).success).toBe(true);
+    expect((await review.transitionScreenStatus(w.screen.id, 'reopen', 'Pricing changed')).success).toBe(true);
   });
 });

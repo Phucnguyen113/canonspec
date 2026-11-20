@@ -27,6 +27,8 @@ export type ReviewGateLabels = Record<
   | 'rejectNotePlaceholder'
   | 'rejectConfirmButton'
   | 'rejectCancelButton'
+  | 'reopenNotePlaceholder'
+  | 'reopenConfirmButton'
   | 'submitting'
   | 'timelineShow'
   | 'timelineHide'
@@ -100,6 +102,7 @@ export function ReviewGatePanel({
   submitReadiness,
   brokenRefCount,
   changeRequestHref,
+  reopenNote = 'optional',
 }: {
   /** Required unless `transition` is given (screen callers). */
   screenId?: string;
@@ -131,6 +134,8 @@ export function ReviewGatePanel({
   brokenRefCount?: number;
   /** The CR page of the change request holding this subject: the refusal "this is part of CR-n" links to it. */
   changeRequestHref?: string;
+  /** Reopening makes a change request whose reason is the note: required on a team server. */
+  reopenNote?: 'required' | 'optional';
 }) {
   const appLocale = useLocale();
   const [status, setStatus] = useState(initialStatus);
@@ -139,6 +144,8 @@ export function ReviewGatePanel({
   const [error, setError] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState(false);
   const [rejectNote, setRejectNote] = useState('');
+  const [reopening, setReopening] = useState(false);
+  const [reopenText, setReopenText] = useState('');
   const [showTimeline, setShowTimeline] = useState(false);
   const [confirmingSubmit, setConfirmingSubmit] = useState(false);
   const [ack, setAck] = useState(false);
@@ -170,6 +177,8 @@ export function ReviewGatePanel({
     setEvents((prev) => [result.data.event, ...prev]);
     setRejecting(false);
     setRejectNote('');
+    setReopening(false);
+    setReopenText('');
     setConfirmingSubmit(false);
     setAck(false);
   }
@@ -206,6 +215,19 @@ export function ReviewGatePanel({
               className="btn btn-sm btn-danger"
             >
               {labels.rejectButton}
+            </button>
+          ) : action === 'reopen' ? (
+            <button
+              key={action}
+              type="button"
+              disabled={pending != null}
+              onClick={() => {
+                setError(null);
+                setReopening(true);
+              }}
+              className="btn btn-sm btn-outline"
+            >
+              {labels.reopenButton}
             </button>
           ) : (
             <button
@@ -249,6 +271,39 @@ export function ReviewGatePanel({
               onClick={() => {
                 setRejecting(false);
                 setRejectNote('');
+              }}
+              className="btn btn-sm btn-ghost"
+            >
+              {labels.rejectCancelButton}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {reopening && (
+        <div className="flex flex-col gap-2 rounded-md border border-line bg-surface-2/50 p-3">
+          <textarea
+            value={reopenText}
+            onChange={(e) => setReopenText(e.target.value)}
+            placeholder={labels.reopenNotePlaceholder}
+            rows={2}
+            autoFocus
+            className="input"
+          />
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={pending != null || (reopenNote === 'required' && !reopenText.trim())}
+              onClick={() => runTransition('reopen', reopenText.trim() || undefined)}
+              className="btn btn-sm btn-primary"
+            >
+              {pending === 'reopen' ? labels.submitting : labels.reopenConfirmButton}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setReopening(false);
+                setReopenText('');
               }}
               className="btn btn-sm btn-ghost"
             >

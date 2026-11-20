@@ -17,6 +17,7 @@ export function OverviewReview({
   ackLabel,
   blockedError,
   changeRequestHref,
+  reopenNote,
 }: {
   projectId: string;
   projectRoles: ProjectRole[];
@@ -29,6 +30,7 @@ export function OverviewReview({
   blockedError: string;
   /** Set when a change request holds this subject (the refusal links to it). */
   changeRequestHref?: string;
+  reopenNote?: 'required' | 'optional';
 }) {
   const router = useRouter();
   // Refresh after a transition so the sibling editor sees the new status (locks on approve).
@@ -47,6 +49,7 @@ export function OverviewReview({
       labels={labels}
       submitReadiness={null}
       changeRequestHref={changeRequestHref}
+      reopenNote={reopenNote}
     />
   );
 }

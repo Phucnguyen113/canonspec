@@ -15,6 +15,8 @@ export function buildReviewGateLabels(t: Awaited<ReturnType<typeof getTranslatio
     rejectNotePlaceholder: t('rejectNotePlaceholder'),
     rejectConfirmButton: t('rejectConfirmButton'),
     rejectCancelButton: t('rejectCancelButton'),
+    reopenNotePlaceholder: t('reopenNotePlaceholder'),
+    reopenConfirmButton: t('reopenConfirmButton'),
     submitting: t('submitting'),
     timelineShow: t('timelineShow'),
     timelineHide: t('timelineHide'),

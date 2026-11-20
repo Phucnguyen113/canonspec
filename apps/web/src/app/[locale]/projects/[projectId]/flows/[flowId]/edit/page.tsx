@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { localModeEnabled } from '@/lib/local-mode-core';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import type { UiLocale } from '@canonspec/shared';
 import { Link } from '@/i18n/navigation';
@@ -106,6 +107,7 @@ export default async function FlowEditPage({ params }: Props) {
             ackLabel={reviewT('narrativeAckLabel')}
             blockedError={reviewT('narrativeErrorBlocked')}
             changeRequestHref={crHref}
+            reopenNote={localModeEnabled() ? 'optional' : 'required'}
           />
         </div>
         <FlowEditor projectId={projectId} data={data} canEdit={access.roles.has('editor')} labels={labels} />

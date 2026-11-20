@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { localModeEnabled } from '@/lib/local-mode-core';
 import { ScreenTabs } from '@/components/screen-tabs';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { Link } from '@/i18n/navigation';
@@ -139,6 +140,7 @@ export default async function ViewScreenPage({ params, searchParams }: Props) {
           submitReadiness={submitReadiness}
           brokenRefCount={brokenRefCount}
           changeRequestHref={crHref}
+          reopenNote={localModeEnabled() ? 'optional' : 'required'}
         />
         {screen.status === 'review' && (
           <div className="mt-3">

@@ -486,6 +486,8 @@
     "rejectNotePlaceholder": "Why are you rejecting this? (required)",
     "rejectConfirmButton": "Confirm reject",
     "rejectCancelButton": "Cancel",
+    "reopenNotePlaceholder": "Why are you reopening this? The note becomes the reason of the change request.",
+    "reopenConfirmButton": "Confirm reopen",
     "submitting": "Working...",
     "timelineShow": "Show history",
     "timelineHide": "Hide history",

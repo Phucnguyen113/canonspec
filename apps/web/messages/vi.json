@@ -486,6 +486,8 @@
     "rejectNotePlaceholder": "Vì sao bạn từ chối? (bắt buộc)",
     "rejectConfirmButton": "Xác nhận từ chối",
     "rejectCancelButton": "Hủy",
+    "reopenNotePlaceholder": "Vì sao bạn mở lại? Ghi chú này trở thành lý do của yêu cầu thay đổi.",
+    "reopenConfirmButton": "Xác nhận mở lại",
     "submitting": "Đang xử lý...",
     "timelineShow": "Xem lịch sử",
     "timelineHide": "Ẩn lịch sử",
