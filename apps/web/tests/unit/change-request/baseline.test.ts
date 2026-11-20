@@ -22,14 +22,39 @@ describe('change request baselines', () => {
     expect(await contentKeyFor(prisma, 'screen', screen.id)).not.toBe(before);
   });
 
-  it('screen baseline pins a snapshot', async () => {
+  it('an approved screen baseline pins a snapshot', async () => {
     const project = await createTestProject();
-    const screen = await createTestScreen(project.id);
+    const screen = await createTestScreen(project.id, { status: 'approved' });
     await createTestNode(screen.id, { badgeNumber: 1 });
     const b = await captureBaseline(prisma, 'screen', screen.id);
-    if (b.kind !== 'screen') throw new Error('kind');
+    if (b.kind !== 'screen' || !('snapshotId' in b)) throw new Error('expected a pinned snapshot baseline');
     const row = await prisma.screenSnapshot.findUniqueOrThrow({ where: { id: b.snapshotId } });
     expect(row.pinned).toBe(true);
+  });
+
+  it('a never-approved draft screen keeps its content inline: no snapshot, nothing reads as approved', async () => {
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id, { status: 'draft' });
+    await createTestNode(screen.id, { badgeNumber: 1 });
+    const b = await captureBaseline(prisma, 'screen', screen.id);
+    expect(b).toMatchObject({ kind: 'screen', contentKey: expect.any(String), content: expect.anything() });
+    expect('snapshotId' in b).toBe(false);
+    // diff_screen_spec's sinceApproved / hasApproval read the latest pinned row.
+    expect(await prisma.screenSnapshot.count({ where: { screenId: screen.id, pinned: true } })).toBe(0);
+    expect(await changedSinceBaseline(prisma, { kind: 'screen', targetId: screen.id, baseline: b })).toBe(false);
+  });
+
+  it('changedSinceBaseline is true, not a crash, when the target was deleted', async () => {
+    const project = await createTestProject();
+    const spec = await createTestSharedSpec(project.id);
+    const flow = await createTestFlow(project.id);
+    const specBaseline = await captureBaseline(prisma, 'shared_spec', spec.id);
+    const flowBaseline = await captureBaseline(prisma, 'flow', flow.id);
+    await prisma.sharedSpec.delete({ where: { id: spec.id } });
+    await prisma.flow.delete({ where: { id: flow.id } });
+    expect(await changedSinceBaseline(prisma, { kind: 'shared_spec', targetId: spec.id, baseline: specBaseline })).toBe(true);
+    expect(await changedSinceBaseline(prisma, { kind: 'flow', targetId: flow.id, baseline: flowBaseline })).toBe(true);
+    await expect(captureBaseline(prisma, 'shared_spec', spec.id)).rejects.toThrow(/no longer exists/);
   });
 
   it('flow key changes when steps are reordered', async () => {

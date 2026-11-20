@@ -9,6 +9,7 @@ import {
 } from '@canonspec/shared';
 import { prisma, type PrismaTx } from '@/lib/prisma';
 import { captureBaseline } from './baseline';
+import { BusinessError } from '@/lib/spec-write/errors';
 import { ChangeRequestConflictError } from './errors';
 
 export type MemberTarget = { kind: ChangeRequestMemberKind; targetId: string };
@@ -98,6 +99,39 @@ async function conflictsFor(db: PrismaTx | typeof prisma, lockKeys: string[]): P
   return holders.map((h) => ({ targetName: h.targetName, code: changeRequestCode(h.changeRequest.number) }));
 }
 
+async function subjectStatus(tx: PrismaTx, t: MemberTarget): Promise<string | null> {
+  const where = { where: { id: t.targetId }, select: { status: true } } as const;
+  if (t.kind === 'screen') return (await tx.screen.findUnique(where))?.status ?? null;
+  if (t.kind === 'flow') return (await tx.flow.findUnique(where))?.status ?? null;
+  if (t.kind === 'overview') return (await tx.projectOverview.findUnique(where))?.status ?? null;
+  return null;
+}
+
+/** Refuses, naming every offender: a target in review (spec §7.2 -- its review is settled first,
+ * while it is not held yet and still can be), and `isNew` on a target that is not a never-approved
+ * draft (isNew members are never reopened nor re-approved, so the flag must be true). */
+async function assertClaimable(tx: PrismaTx, targets: (MemberTarget & { isNew?: boolean })[]): Promise<void> {
+  const inReview: string[] = [];
+  const notNew: string[] = [];
+  for (const t of targets) {
+    if (t.kind === 'shared_spec') continue;
+    const status = await subjectStatus(tx, t);
+    if (status === null) continue; // a missing target fails on describeTarget below
+    const label = async () => {
+      const { code, name } = await describeTarget(tx, t.kind, t.targetId);
+      return `${name} (${code})`;
+    };
+    if (status === 'review') inReview.push(await label());
+    else if (t.isNew && (status !== 'draft' || (await everApproved(tx, t)))) notNew.push(await label());
+  }
+  if (inReview.length > 0) {
+    throw new BusinessError(`Still in review -- approve or reject that review first, then add it: ${inReview.join(', ')}`);
+  }
+  if (notNew.length > 0) {
+    throw new BusinessError(`Not new -- approved before or not a draft; add it without isNew: ${notNew.join(', ')}`);
+  }
+}
+
 /** Inserts member rows (with baseline + openLockKey). A shared_spec target also claims every
  *  consumer screen whose status is 'approved' (those screens are locked here). Screen/flow/overview
  *  targets passed directly are expected to be locked by the caller already. Rows are inserted in
@@ -124,6 +158,8 @@ export async function claimMembers(
   });
   for (const e of existing) wanted.delete(memberLockKey(e.kind as ChangeRequestMemberKind, e.targetId));
   if (wanted.size === 0) return [];
+
+  await assertClaimable(tx, [...wanted.values()]);
 
   // One query up front so the error names every conflicting target, not just the first.
   const conflicts = await conflictsFor(tx, [...wanted.keys()]);

@@ -331,15 +331,16 @@ async function runChangeRequestAction(actor: SessionUser, crId: string, opts: Ch
 const screenIdsOf = (members: MemberRow[]) => members.filter((m) => m.kind === 'screen').map((m) => m.targetId);
 const targetOf = (m: MemberRow): MemberTarget => ({ kind: m.kind as ChangeRequestMemberKind, targetId: m.targetId });
 
-/** Scope approve / expansion approve: every approved member reopens; one in review refuses the
- * whole step (naming it); a draft is left as it is. */
+/** Scope approve / expansion approve: every approved member reopens; a draft is left as it is. A
+ * target in review is refused when it is claimed (claimMembers); one found here anyway refuses the
+ * whole step, naming it. */
 async function reopenApproved(ctx: ActionContext, members: MemberRow[], note: string | null): Promise<void> {
   const subjects = members.filter(isTransitionable);
   const statuses = new Map<string, string | null>();
   for (const m of subjects) statuses.set(m.id, await statusOf(ctx.tx, m));
   const inReview = subjects.filter((m) => statuses.get(m.id) === 'review');
   if (inReview.length > 0) {
-    throw new BusinessError(`In review -- approve or reject it on its own first: ${inReview.map(label).join(', ')}`);
+    throw new BusinessError(`Still in review -- remove it from ${ctx.code} to settle that review first: ${inReview.map(label).join(', ')}`);
   }
   for (const m of subjects) if (statuses.get(m.id) === 'approved') await ctx.transition(m, 'reopen', note);
 }

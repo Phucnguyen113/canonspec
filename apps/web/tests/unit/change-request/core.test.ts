@@ -161,15 +161,44 @@ describe('approve scope', () => {
     expect(await prisma.changeRequest.count()).toBe(1);
   });
 
-  it('refuses while a member is in review, naming it', async () => {
+});
+
+describe('claim-time checks', () => {
+  it('a target in review is refused when the CR is created or a member is added (spec §7.2), naming it', async () => {
     const project = await createTestProject();
     const a = await approvedScreen(project.id, 'Approved one');
     const r = await readyScreen(project.id, 'Under review');
     expectOk(await transitionScreenStatusCore(admin, r.id, 'submit', undefined));
-    const cr = expectOk(await createChangeRequestCore(admin, { projectId: project.id, title: 'T', reason: '', members: [screen(a.id), screen(r.id)] }, ui));
-    expect(expectError(await approveChangeRequestScopeCore(admin, cr.id, undefined, ui))).toContain('Under review');
-    expect(await statusOf(a.id)).toBe('approved');
-    expect((await crRow(cr.id)).status).toBe('proposed');
+
+    const refused = expectError(await createChangeRequestCore(admin, { projectId: project.id, title: 'T', reason: '', members: [screen(a.id), screen(r.id)] }, ui));
+    expect(refused).toContain('in review');
+    expect(refused).toContain('Under review');
+    expect(await prisma.changeRequest.count()).toBe(0);
+
+    const cr = expectOk(await createChangeRequestCore(admin, { projectId: project.id, title: 'T', reason: '', members: [screen(a.id)] }, ui));
+    expect(expectError(await addChangeRequestMembersCore(admin, cr.id, [screen(r.id)], ui))).toContain('Under review');
+    expect(expectOk(await getChangeRequestCore(cr.id)).members).toHaveLength(1);
+    // The screen is not held by anything: it can still be approved or rejected on its own.
+    expectOk(await transitionScreenStatusCore(admin, r.id, 'approve', undefined));
+  });
+
+  it('isNew is accepted only for a draft that was never approved', async () => {
+    const project = await createTestProject();
+    const a = await approvedScreen(project.id, 'Approved before');
+    const reopened = await approvedScreen(project.id, 'Reopened draft');
+    // A draft that was approved once (reopened before change requests: no CR holds it).
+    await prisma.screen.update({ where: { id: reopened.id }, data: { status: 'draft' } });
+    const fresh = await readyScreen(project.id, 'Fresh draft');
+    const cr = expectOk(await createChangeRequestCore(admin, { projectId: project.id, title: 'T', reason: '', members: [screen(fresh.id)] }, ui));
+
+    for (const s of [a, reopened]) {
+      const error = expectError(await addChangeRequestMembersCore(admin, cr.id, [{ ...screen(s.id), isNew: true }], ui));
+      expect(error).toContain(s.name);
+      expect(error).toContain('new');
+    }
+    expect(expectOk(await getChangeRequestCore(cr.id)).members.map((m) => m.targetId)).toEqual([fresh.id]);
+    const other = await readyScreen(project.id, 'Another fresh draft');
+    expect(memberFor(expectOk(await addChangeRequestMembersCore(admin, cr.id, [{ ...screen(other.id), isNew: true }], ui)), other.id).isNew).toBe(true);
   });
 });
 
