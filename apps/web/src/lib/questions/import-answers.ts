@@ -79,6 +79,9 @@ export interface ImportAnswersResult {
   unchanged: string[];
   /** Codes in the file that are not questions of this project. */
   unknown: string[];
+  /** Codes that were closed and whose answer the client changed: back to answered, since what the
+   * team did with the old answer may no longer hold. Also listed in `updated`. */
+  reopened: string[];
 }
 
 /** Records every answer in the file in the project's primary language. Callers authorize (editor) first. */
@@ -89,10 +92,10 @@ export async function importAnswersCore(projectId: string, buffer: Buffer): Prom
   const lang = project.primaryLanguage;
   const questions = await prisma.question.findMany({
     where: { projectId, number: { in: parsed.map((p) => p.number) } },
-    select: { id: true, number: true, answer: true, answeredBy: true },
+    select: { id: true, number: true, answer: true, answeredBy: true, status: true },
   });
   const byNumber = new Map(questions.map((q) => [q.number, q]));
-  const result: ImportAnswersResult = { updated: [], unchanged: [], unknown: [] };
+  const result: ImportAnswersResult = { updated: [], unchanged: [], unknown: [], reopened: [] };
   for (const p of parsed) {
     const q = byNumber.get(p.number);
     const code = questionCode(p.number);
@@ -107,6 +110,12 @@ export async function importAnswersCore(projectId: string, buffer: Buffer): Prom
     }
     await answerQuestionCore(projectId, q.id, { answer: { [lang]: p.answer }, answeredBy: p.answeredBy, answeredAt: p.answeredAt });
     result.updated.push(code);
+    // answerQuestionCore keeps a closed question closed (a correction typed by the team). A client
+    // who changes an answer the team already acted on is different: the resolution may be wrong now.
+    if (q.status === 'closed' && current !== p.answer) {
+      await prisma.question.update({ where: { id: q.id }, data: { status: 'answered' } });
+      result.reopened.push(code);
+    }
   }
   return result;
 }

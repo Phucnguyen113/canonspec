@@ -1544,7 +1544,7 @@
     "download": "Bảng hỏi đáp (tất cả)",
     "importLabel": "File hỏi đáp khách gửi lại",
     "import": "Nhập câu trả lời",
-    "importResult": "Đã nhập: cập nhật {updated}, không đổi {unchanged}, không khớp {unknown}",
+    "importResult": "Đã nhập: cập nhật {updated}, không đổi {unchanged}, không khớp {unknown}, mở lại {reopened} câu đã đóng vì câu trả lời đổi",
     "askedBy": "Người hỏi: {name}",
     "askedByAgent": "agent",
     "answerBy": "{name} · {date}",

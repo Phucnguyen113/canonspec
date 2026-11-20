@@ -32,8 +32,12 @@ export function QuestionActionForm({ action, submitLabel, okText, children, clas
   if (state.status === 'error') message = state.message;
   if (state.status === 'ok') {
     if (importTemplate) {
-      const r = JSON.parse(state.message) as { updated: string[]; unchanged: string[]; unknown: string[] };
-      message = fill(importTemplate, { updated: r.updated.length, unchanged: r.unchanged.length, unknown: r.unknown.length }) + (r.updated.length ? ` (${r.updated.join(', ')})` : '');
+      const r = JSON.parse(state.message) as { updated: string[]; unchanged: string[]; unknown: string[]; reopened?: string[] };
+      const reopened = r.reopened ?? [];
+      message =
+        fill(importTemplate, { updated: r.updated.length, unchanged: r.unchanged.length, unknown: r.unknown.length, reopened: reopened.length }) +
+        (r.updated.length ? ` (${r.updated.join(', ')})` : '') +
+        (reopened.length ? ` ⟲ ${reopened.join(', ')}` : '');
     } else {
       message = okText?.template ? fill(okText.template, { code: state.message }) : state.message;
     }

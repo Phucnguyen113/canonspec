@@ -110,6 +110,9 @@ export function runQaImport(options) {
     tool: 'import_question_answers',
     report: (r) => [
       `Answers recorded: ${r.updated.length} updated${r.updated.length ? ` (${r.updated.join(', ')})` : ''}, ${r.unchanged.length} unchanged, ${r.unknown.length} not found${r.unknown.length ? ` (${r.unknown.join(', ')})` : ''}`,
+      ...(r.reopened?.length
+        ? [`Reopened (closed, but the client changed the answer; check what was done with the old one): ${r.reopened.join(', ')}`]
+        : []),
     ],
   });
 }

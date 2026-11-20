@@ -169,6 +169,28 @@ test('runQaImport sends the file of the only linked project and prints the resul
   }
 });
 
+test('runQaImport names the closed questions the client changed the answer of', async () => {
+  const root = repo({ server: 'http://x', projects: ['p1'] });
+  writeFileSync(join(root, 'answers.xlsx'), 'xlsx-bytes');
+  const lines = [];
+  try {
+    const code = await runQaImport({
+      cwd: root,
+      file: 'answers.xlsx',
+      connect: async () => ({ endpoint: 'e', key: 'k' }),
+      call: async () => ({ updated: ['Q-4'], unchanged: [], unknown: [], reopened: ['Q-4'] }),
+      print: (l) => lines.push(l),
+    });
+    assert.equal(code, 0);
+    assert.deepEqual(lines, [
+      'Answers recorded: 1 updated (Q-4), 0 unchanged, 0 not found',
+      'Reopened (closed, but the client changed the answer; check what was done with the old one): Q-4',
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('runQaImport needs --project when several projects are linked, and a readable file', async () => {
   const root = repo({ server: 'http://x', projects: ['p1', 'p2'] });
   const errors = [];

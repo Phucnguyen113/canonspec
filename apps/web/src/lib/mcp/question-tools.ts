@@ -199,7 +199,8 @@ function registerQuestionWrites(server: McpServer, actor: SessionUser): void {
     {
       title: 'Close or reopen a question',
       description:
-        'Closes a question once the team has acted on the answer (`resolution`: what was done, e.g. "Spec #3 max updated to 500,000"; ' +
+        'Closes a question once the team has acted on the answer (`resolution`, required to close: what was done, e.g. "Spec #3 max updated to 500,000 (AC-4)", ' +
+        'or "no spec change: confirms #3"; ' +
         '`changeRequestId` when the change went through a change request), or reopens it (`status: "open"`; it comes back as answered when it has ' +
         'an answer). Needs the editor role.',
       inputSchema: z.object({
@@ -228,12 +229,13 @@ function registerQuestionWrites(server: McpServer, actor: SessionUser): void {
       title: 'Import the client\'s answered Q&A sheet',
       description:
         'For the canonspec CLI: `canonspec qa-import <file>` reads the Excel file and calls this tool. Do not call it yourself with a file you ' +
-        'encoded. Records every answer in the returned Q&A sheet (in the project\'s primary language) and reports which questions changed.',
+        'encoded. Records every answer in the returned Q&A sheet (in the project\'s primary language) and reports which questions changed; ' +
+        '`reopened` = closed questions whose answer the client changed, back to answered: check the spec change made for the old answer.',
       inputSchema: z.object({
         projectId: idSchema,
         fileBase64: z.string().max(14_000_000),
       }),
-      outputSchema: z.object({ updated: z.array(z.string()), unchanged: z.array(z.string()), unknown: z.array(z.string()) }),
+      outputSchema: z.object({ updated: z.array(z.string()), unchanged: z.array(z.string()), unknown: z.array(z.string()), reopened: z.array(z.string()) }),
     },
     async (input) =>
       guard('import_question_answers', { projectId: input.projectId }, () =>

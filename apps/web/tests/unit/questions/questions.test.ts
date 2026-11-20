@@ -8,6 +8,7 @@ import {
   createQuestionsCore,
   listQuestionsCore,
   openQuestionLines,
+  screenQuestionLines,
   parseQuestionCode,
   QuestionError,
   setQuestionStatusCore,
@@ -90,8 +91,21 @@ describe('questions core', () => {
     expect((await answerQuestionCore(project.id, q!.id, { answer: { ja: '訂正' } })).status).toBe('closed');
     expect((await setQuestionStatusCore(project.id, q!.id, { status: 'open' })).status).toBe('answered');
     const [unanswered] = await createQuestionsCore(author(user.id), project.id, [{ body: { ja: 'q2' } }]);
-    await setQuestionStatusCore(project.id, unanswered!.id, { status: 'closed' });
+    await setQuestionStatusCore(project.id, unanswered!.id, { status: 'closed', resolution: 'withdrawn' });
     expect((await setQuestionStatusCore(project.id, unanswered!.id, { status: 'open' })).status).toBe('open');
+  });
+
+  it('closing needs a resolution, given now or kept from an earlier close', async () => {
+    const { user, project } = await seed();
+    const [q] = await createQuestionsCore(author(user.id), project.id, [{ body: { ja: 'q' } }]);
+    await answerQuestionCore(project.id, q!.id, { answer: { ja: 'はい' } });
+    await expect(setQuestionStatusCore(project.id, q!.id, { status: 'closed' })).rejects.toThrow(/needs a resolution/);
+    await expect(setQuestionStatusCore(project.id, q!.id, { status: 'closed', resolution: '   ' })).rejects.toThrow(/needs a resolution/);
+    expect((await listQuestionsCore(project.id))[0]!.status).toBe('answered');
+    await setQuestionStatusCore(project.id, q!.id, { status: 'closed', resolution: 'no spec change: confirms #3' });
+    await setQuestionStatusCore(project.id, q!.id, { status: 'open' });
+    const again = await setQuestionStatusCore(project.id, q!.id, { status: 'closed' });
+    expect([again.status, again.resolution]).toEqual(['closed', 'no spec change: confirms #3']);
   });
 
   it('a question id of another project is unknown here', async () => {
@@ -107,10 +121,24 @@ describe('questions core', () => {
       { body: { ja: '上限は\n税込？' }, nodeId: node.id },
       { body: { ja: '画面全体' }, screenId: screen.id },
     ]);
-    await setQuestionStatusCore(project.id, q1!.id, { status: 'closed' });
+    await setQuestionStatusCore(project.id, q1!.id, { status: 'closed', resolution: 'x' });
     expect(await openQuestionLines(screen.id, 'ja')).toEqual(['Q-2: 画面全体']);
     await setQuestionStatusCore(project.id, q1!.id, { status: 'open' });
     expect(await openQuestionLines(screen.id, 'ja')).toEqual(['Q-1 (#3 金額): 上限は 税込？', 'Q-2: 画面全体']);
+  });
+
+  it('a spec read also lists the questions answered but not applied yet, with the answer', async () => {
+    const { user, project, screen, node } = await seed();
+    const [q1, q2] = await createQuestionsCore(author(user.id), project.id, [
+      { body: { ja: '上限は税込？', vi: 'Giới hạn gồm thuế?' }, nodeId: node.id },
+      { body: { ja: '画面全体' }, screenId: screen.id },
+      { body: { ja: 'まだ' }, screenId: screen.id },
+    ]);
+    await answerQuestionCore(project.id, q1!.id, { answer: { ja: '税込\nです', vi: 'Gồm thuế' } });
+    await answerQuestionCore(project.id, q2!.id, { answer: { ja: '不要' } });
+    await setQuestionStatusCore(project.id, q2!.id, { status: 'closed', resolution: 'no change' });
+    expect(await screenQuestionLines(screen.id, 'ja')).toEqual({ open: ['Q-3: まだ'], answered: ['Q-1 (#3 金額): 上限は税込？ → 税込 です'] });
+    expect((await screenQuestionLines(screen.id, 'vi')).answered).toEqual(['Q-1 (#3 Số tiền): Giới hạn gồm thuế? → Gồm thuế']);
   });
 
   it('parses Q codes leniently', () => {
@@ -135,8 +163,8 @@ describe('Q&A sheet round trip', () => {
       [2, '不要です。', 'ABC 佐藤', 25],
     ]);
 
-    expect(await importAnswersCore(project.id, returned)).toEqual({ updated: ['Q-1', 'Q-2'], unchanged: [], unknown: [] });
-    expect(await importAnswersCore(project.id, returned)).toEqual({ updated: [], unchanged: ['Q-1', 'Q-2'], unknown: [] });
+    expect(await importAnswersCore(project.id, returned)).toEqual({ updated: ['Q-1', 'Q-2'], unchanged: [], unknown: [], reopened: [] });
+    expect(await importAnswersCore(project.id, returned)).toEqual({ updated: [], unchanged: ['Q-1', 'Q-2'], unknown: [], reopened: [] });
     const list = await listQuestionsCore(project.id);
     expect(list.map((q) => [q.status, q.answer])).toEqual([
       ['answered', { ja: '税込です。' }],
@@ -144,7 +172,25 @@ describe('Q&A sheet round trip', () => {
     ]);
 
     const other = await createTestProject();
-    expect(await importAnswersCore(other.id, returned)).toEqual({ updated: [], unchanged: [], unknown: ['Q-1', 'Q-2'] });
+    expect(await importAnswersCore(other.id, returned)).toEqual({ updated: [], unchanged: [], unknown: ['Q-1', 'Q-2'], reopened: [] });
+  });
+
+  it('a closed question whose answer the client changed comes back as answered; one re-sent unchanged stays closed', async () => {
+    const { user, project } = await seed();
+    const [q1, q2] = await createQuestionsCore(author(user.id), project.id, [{ body: { ja: '税込？' } }, { body: { ja: '二つ目' } }]);
+    for (const q of [q1!, q2!]) {
+      await answerQuestionCore(project.id, q.id, { answer: { ja: 'はい' }, answeredBy: '佐藤' });
+      await setQuestionStatusCore(project.id, q.id, { status: 'closed', resolution: 'applied' });
+    }
+    const built = await buildWorkbook(project.id, 'qa');
+    const returned = await clientFills(built!.buffer, { 'Q-1': ['いいえ、税抜です', '佐藤', '2026/11/26'], 'Q-2': ['はい', '佐藤', '2026/11/26'] });
+    const r = await importAnswersCore(project.id, returned);
+    expect(r).toMatchObject({ updated: ['Q-1'], reopened: ['Q-1'] });
+    const list = await listQuestionsCore(project.id);
+    expect(list.map((q) => [q.code, q.status, q.answer.ja, q.resolution])).toEqual([
+      ['Q-1', 'answered', 'いいえ、税抜です', 'applied'],
+      ['Q-2', 'closed', 'はい', 'applied'],
+    ]);
   });
 
   it('the sheet to send holds only the questions still open', async () => {

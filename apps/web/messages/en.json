@@ -1544,7 +1544,7 @@
     "download": "Full Q&A sheet",
     "importLabel": "Q&A sheet returned by the client",
     "import": "Import answers",
-    "importResult": "Imported: {updated} updated, {unchanged} unchanged, {unknown} not found",
+    "importResult": "Imported: {updated} updated, {unchanged} unchanged, {unknown} not found, {reopened} closed questions reopened because the answer changed",
     "askedBy": "Asked by {name}",
     "askedByAgent": "agent",
     "answerBy": "{name} · {date}",

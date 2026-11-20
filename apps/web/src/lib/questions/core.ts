@@ -208,7 +208,7 @@ export async function listQuestionsCore(projectId: string, filter: QuestionFilte
 
 /** The question by id, checked to belong to the project the caller was authorized for. */
 async function loadOwned(projectId: string, questionId: string) {
-  const row = await prisma.question.findUnique({ where: { id: questionId }, select: { id: true, projectId: true, status: true, answer: true } });
+  const row = await prisma.question.findUnique({ where: { id: questionId }, select: { id: true, projectId: true, status: true, answer: true, resolution: true } });
   if (!row || row.projectId !== projectId) throw new QuestionError('unknown question id');
   return row;
 }
@@ -249,9 +249,16 @@ export interface StatusInput {
   changeRequestId?: string | null;
 }
 
-/** Closes a question (with what was done about it) or reopens it. */
+/** Closes a question (with what was done about it) or reopens it. Closing needs a resolution, given
+ * now or kept from an earlier close: a closed question with no note of what became of the answer is
+ * exactly the gap the Q&A log exists to close ("which spec change did Q-7 lead to?"). */
 export async function setQuestionStatusCore(projectId: string, questionId: string, input: StatusInput): Promise<QuestionView> {
   const row = await loadOwned(projectId, questionId);
+  if (input.status === 'closed' && !input.resolution?.trim() && !row.resolution?.trim()) {
+    throw new QuestionError(
+      'Closing a question needs a resolution: what was done with the answer (e.g. "#3 max updated to 500,000 (AC-4)", "no spec change: confirms #3", "withdrawn: same as Q-2").',
+    );
+  }
   if (input.changeRequestId) {
     const cr = await prisma.changeRequest.findUnique({ where: { id: input.changeRequestId }, select: { projectId: true } });
     if (!cr || cr.projectId !== projectId) throw new QuestionError('changeRequestId is not a change request of this project.');
@@ -289,15 +296,29 @@ export async function updateQuestionCore(projectId: string, questionId: string, 
   return toView(updated);
 }
 
-/** One line per open question for a screen's spec read: "Q-3 (#2 金額): 上限は税込？". */
-export async function openQuestionLines(screenId: string, language: string): Promise<string[]> {
+/** The questions on a screen a spec read must mention, one line each:
+ * `open` = waiting for the client ("Q-3 (#2 金額): 上限は税込？"), not decided yet;
+ * `answered` = the client answered and the team has not applied it yet ("Q-4 (#5 承認者): 誰が？ → 課長"),
+ * so the spec may still say the old thing. */
+export async function screenQuestionLines(screenId: string, language: string): Promise<{ open: string[]; answered: string[] }> {
   const rows = await prisma.question.findMany({
-    where: { screenId, status: 'open' },
+    where: { screenId, status: { in: ['open', 'answered'] } },
     select: VIEW_SELECT,
     orderBy: { number: 'asc' },
   });
-  return rows.map(toView).map((q) => {
+  const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
+  const line = (q: QuestionView) => {
     const target = q.item ? ` (${q.item.code} ${locTextOrAny(q.item.name, language)})` : '';
-    return `${q.code}${target}: ${locTextOrAny(q.body, language).replace(/\s+/g, ' ')}`;
-  });
+    return `${q.code}${target}: ${oneLine(locTextOrAny(q.body, language))}`;
+  };
+  const views = rows.map(toView);
+  return {
+    open: views.filter((q) => q.status === 'open').map(line),
+    answered: views.filter((q) => q.status === 'answered').map((q) => `${line(q)} → ${oneLine(locTextOrAny(q.answer, language))}`),
+  };
+}
+
+/** One line per open question for a screen's spec read: "Q-3 (#2 金額): 上限は税込？". */
+export async function openQuestionLines(screenId: string, language: string): Promise<string[]> {
+  return (await screenQuestionLines(screenId, language)).open;
 }

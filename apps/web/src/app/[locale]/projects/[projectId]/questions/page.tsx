@@ -205,7 +205,7 @@ export default async function QuestionsPage({ params, searchParams }: Props) {
                         <input type="hidden" name="status" value="closed" />
                         <label className="flex flex-col gap-1">
                           <span className="text-ink-muted">{t('resolution')}</span>
-                          <input name="resolution" className="input" />
+                          <input name="resolution" className="input" required />
                         </label>
                       </QuestionActionForm>
                     )}

@@ -45,7 +45,7 @@ import { changeRequestAnnotation, changeRequestAnnotations } from '@/lib/change-
 import { registerSyncTools } from '@/lib/mcp/sync-tools';
 import { registerExcelTools } from '@/lib/mcp/excel-tools';
 import { registerQuestionTools } from '@/lib/mcp/question-tools';
-import { openQuestionLines } from '@/lib/questions/core';
+import { screenQuestionLines } from '@/lib/questions/core';
 import { registerDesignTools } from '@/lib/mcp/design-tools';
 import { acSummaryForScreen } from '@/lib/ac/ac-read-core';
 import {
@@ -416,6 +416,9 @@ const getScreenSpecOutputSchema = z.object({
   changeRequest: changeRequestAnnotationSchema.optional(),
   // Open questions to the client about this screen ("Q-3 (#2 金額): …"); never on a past version.
   openQuestions: z.array(z.string()).optional(),
+  // Answered by the client, not yet applied by the team ("Q-4 (#5 承認者): 誰が？ → 課長"): the spec
+  // may still say the old thing on these points. Never on a past version.
+  answeredQuestions: z.array(z.string()).optional(),
 });
 
 function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: SessionUser) {
@@ -583,7 +586,9 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
           };
         });
         const shown = view.itemIds ? fullItems.filter((item) => view.itemIds!.has(item.id)) : fullItems;
-        const openQuestions = historical ? [] : await openQuestionLines(screenDbId, resolvedLocale);
+        const { open: openQuestions, answered: answeredQuestions } = historical
+          ? { open: [], answered: [] }
+          : await screenQuestionLines(screenDbId, resolvedLocale);
         const structuredContent = {
           ...json,
           screenUrl,
@@ -594,11 +599,15 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
           ...(historical ? { historical } : {}),
           ...(changeRequest ? { changeRequest } : {}),
           ...(openQuestions.length ? { openQuestions } : {}),
+          ...(answeredQuestions.length ? { answeredQuestions } : {}),
         };
 
         const flowsMarkdown = flows ? renderScreenFlowsMarkdown(flows) : '';
         const questionsMarkdown = openQuestions.length
           ? `\n\n## Open questions to the client\n\nNot decided yet -- do not build these points as if they were settled (list_questions has the details):\n\n${openQuestions.map((q) => `- ${q}`).join('\n')}`
+          : '';
+        const answeredMarkdown = answeredQuestions.length
+          ? `\n\n## Answered by the client, not yet applied\n\nThe spec may still say the old thing here: apply the answer to the spec (and its acceptance criteria) before building on it, then close the question (set_question_status):\n\n${answeredQuestions.map((q) => `- ${q}`).join('\n')}`
           : '';
         const acMarkdown = acceptanceCriteria
           ? `\n\nTiêu chí nghiệm thu: ${acceptanceCriteria.total} (${acceptanceCriteria.suggested} chờ xác nhận) — dùng \`list_acceptance_criteria\`` +
@@ -612,12 +621,12 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
         const markdown = () => {
           const spec = renderAgentSpecMarkdown(agentInput, resolvedLocale, { itemUrls, itemRefs, view, agentConfirmedIds, screenUrl });
           if (changeRequest) {
-            return `${changeRequestBanner(changeRequest, 'this screen')}\n\n${spec}` + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + acMarkdown + questionsMarkdown;
+            return `${changeRequestBanner(changeRequest, 'this screen')}\n\n${spec}` + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + acMarkdown + questionsMarkdown + answeredMarkdown;
           }
           if (historical) {
             return `> Version ${historical.version} of ${agentInput.screen.screenCode} (${historical.updatedAt}): historical, not the current spec.\n\n${spec}`;
           }
-          return spec + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + acMarkdown + questionsMarkdown;
+          return spec + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + acMarkdown + questionsMarkdown + answeredMarkdown;
         };
         const text = resolvedFormat === 'json' ? JSON.stringify(structuredContent) : markdown();
 

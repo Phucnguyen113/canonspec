@@ -1544,7 +1544,7 @@
     "download": "質問管理表（全件）",
     "importLabel": "お客様から戻った質問管理表",
     "import": "回答を取り込む",
-    "importResult": "取り込み: 更新 {updated} 件、変更なし {unchanged} 件、該当なし {unknown} 件",
+    "importResult": "取り込み: 更新 {updated} 件、変更なし {unchanged} 件、該当なし {unknown} 件、回答が変わったためクローズ済み {reopened} 件を再オープン",
     "askedBy": "起票: {name}",
     "askedByAgent": "エージェント",
     "answerBy": "{name}・{date}",
