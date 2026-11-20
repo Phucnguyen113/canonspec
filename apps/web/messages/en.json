@@ -18,6 +18,7 @@
     "projects": "Projects",
     "screens": "Screens",
     "sharedSpecs": "Shared specs",
+    "changeRequests": "Change requests",
     "exportAll": "Export all",
     "projectSettings": "Settings",
     "sectionAccount": "Account",
@@ -1386,6 +1387,28 @@
     "guide": "overview",
     "flows": "flows",
     "sharedSpecs": "shared specs",
+    "changeRequests": "change requests",
     "settings": "settings"
+  },
+  "ChangeRequests": {
+    "title": "Change requests",
+    "filterAll": "All",
+    "colCode": "Change request",
+    "colTitle": "Title",
+    "colStatus": "Status",
+    "colMembers": "Members",
+    "colCreatedBy": "Created by",
+    "colCreated": "Created",
+    "empty": "No change requests yet. Your agent creates one when a request changes approved screens.",
+    "emptyFiltered": "No change requests with this status.",
+    "filterLabel": "Filter by status",
+    "unknownUser": "Unknown",
+    "status": {
+      "proposed": "Proposed",
+      "open": "Open",
+      "in_review": "In review",
+      "approved": "Approved",
+      "cancelled": "Cancelled"
+    }
   }
 }

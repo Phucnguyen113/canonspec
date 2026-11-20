@@ -18,6 +18,7 @@
     "projects": "Dự án",
     "screens": "Màn hình",
     "sharedSpecs": "Spec dùng chung",
+    "changeRequests": "Yêu cầu thay đổi",
     "exportAll": "Xuất toàn bộ",
     "projectSettings": "Cấu hình",
     "sectionAccount": "Tài khoản",
@@ -1386,6 +1387,28 @@
     "guide": "tổng quan",
     "flows": "luồng",
     "sharedSpecs": "spec dùng chung",
+    "changeRequests": "yêu cầu thay đổi",
     "settings": "cài đặt"
+  },
+  "ChangeRequests": {
+    "title": "Yêu cầu thay đổi",
+    "filterAll": "Tất cả",
+    "colCode": "Yêu cầu thay đổi",
+    "colTitle": "Tiêu đề",
+    "colStatus": "Trạng thái",
+    "colMembers": "Thành phần",
+    "colCreatedBy": "Người tạo",
+    "colCreated": "Ngày tạo",
+    "empty": "Chưa có yêu cầu thay đổi nào. Agent của bạn sẽ tạo khi một yêu cầu làm thay đổi các màn hình đã duyệt.",
+    "emptyFiltered": "Không có yêu cầu thay đổi nào ở trạng thái này.",
+    "filterLabel": "Lọc theo trạng thái",
+    "unknownUser": "Không rõ",
+    "status": {
+      "proposed": "Đề xuất",
+      "open": "Đang mở",
+      "in_review": "Đang xem xét",
+      "approved": "Đã duyệt",
+      "cancelled": "Đã hủy"
+    }
   }
 }

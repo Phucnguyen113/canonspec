@@ -18,6 +18,7 @@
     "projects": "プロジェクト",
     "screens": "画面",
     "sharedSpecs": "共通スペック",
+    "changeRequests": "変更リクエスト",
     "exportAll": "一括エクスポート",
     "projectSettings": "設定",
     "sectionAccount": "アカウント",
@@ -1386,6 +1387,28 @@
     "guide": "概要",
     "flows": "フロー",
     "sharedSpecs": "共有スペック",
+    "changeRequests": "変更リクエスト",
     "settings": "設定"
+  },
+  "ChangeRequests": {
+    "title": "変更リクエスト",
+    "filterAll": "すべて",
+    "colCode": "変更リクエスト",
+    "colTitle": "タイトル",
+    "colStatus": "ステータス",
+    "colMembers": "対象",
+    "colCreatedBy": "作成者",
+    "colCreated": "作成日",
+    "empty": "変更リクエストはまだありません。承認済みの画面を変更する依頼があると、エージェントが作成します。",
+    "emptyFiltered": "このステータスの変更リクエストはありません。",
+    "filterLabel": "ステータスで絞り込み",
+    "unknownUser": "不明",
+    "status": {
+      "proposed": "提案中",
+      "open": "進行中",
+      "in_review": "レビュー中",
+      "approved": "承認済み",
+      "cancelled": "キャンセル"
+    }
   }
 }

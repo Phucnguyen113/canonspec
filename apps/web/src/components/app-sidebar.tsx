@@ -208,6 +208,7 @@ function SidebarBody({ nav, pathname, activeProjectId, rail, onClose }: BodyProp
                       <NavItem href={base} label={t('screens')} active={pathname === base || pathname.startsWith(`${base}/screens`)} rail={false} compact />
                       <NavItem href={`${base}/flows`} label={t('flows')} active={pathname.startsWith(`${base}/flows`)} rail={false} compact />
                       <NavItem href={`${base}/shared-specs`} label={t('sharedSpecs')} active={pathname.startsWith(`${base}/shared-specs`)} rail={false} compact />
+                      <NavItem href={`${base}/change-requests`} label={t('changeRequests')} active={pathname.startsWith(`${base}/change-requests`)} rail={false} compact />
                       <NavItem href={`${base}/export`} label={t('exportAll')} active={pathname.startsWith(`${base}/export`)} rail={false} compact />
                       {nav.activeProject?.id === project.id && nav.activeProject.canMaintain && (
                         <NavItem href={`${base}/settings`} label={t('projectSettings')} active={pathname.startsWith(`${base}/settings`)} rail={false} compact />
