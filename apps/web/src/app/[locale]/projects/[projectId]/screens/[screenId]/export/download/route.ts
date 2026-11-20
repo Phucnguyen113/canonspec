@@ -2,8 +2,10 @@ import { hasLocale } from 'next-intl';
 import { routing } from '@/i18n/routing';
 import { getOptionalSession } from '@/lib/auth-guard';
 import { authorizeFor, ProjectNotFoundError } from '@/lib/project-access';
+import { getTranslations } from 'next-intl/server';
 import { prisma } from '@/lib/prisma';
 import { buildExportHtml, customerRefs } from '@/lib/export/build-html';
+import { screenChangeRequestBanner } from '@/lib/export/change-request-banner';
 import { screenExportFilename } from '@/lib/export/screen-slug';
 
 export async function GET(
@@ -41,7 +43,9 @@ export async function GET(
 
   try {
     const refs = await customerRefs(projectId, () => undefined);
-    const { html } = await buildExportHtml(screenId, locale, undefined, refs);
+    const nav = await getTranslations({ locale, namespace: 'ExportNav' });
+    const banner = await screenChangeRequestBanner(screenId, nav.raw('changeRequestBanner'));
+    const { html } = await buildExportHtml(screenId, locale, undefined, refs, banner ? { changeRequestBanner: banner } : undefined);
     return new Response(html, {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',

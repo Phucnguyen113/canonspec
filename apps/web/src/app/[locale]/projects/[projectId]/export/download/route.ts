@@ -42,7 +42,7 @@ async function loadLabels(locale: UiLocale): Promise<ProjectExportLabels> {
       backToIndex: index('backToIndex'),
       purpose: index('flowColPurpose'),
     },
-    nav: { indexLabel: nav('indexLabel'), position: nav.raw('position'), inFlows: nav('inFlows') },
+    nav: { indexLabel: nav('indexLabel'), position: nav.raw('position'), inFlows: nav('inFlows'), changeRequestBanner: nav.raw('changeRequestBanner') },
   };
 }
 

@@ -13,6 +13,9 @@ import {
   type UiLocale,
 } from '@canonspec/shared';
 import { prisma } from '@/lib/prisma';
+import { changeRequestAnnotations } from '@/lib/change-request/read';
+import { formatMessage } from './format-message';
+import { changeRequestBannerText } from './change-request-banner';
 import { STEP_ACTORS_SELECT } from '@/lib/flow-dto';
 import { toExportCoverageInput } from './export-inclusion-input';
 import { buildExportHtml, customerRefs } from './build-html';
@@ -83,11 +86,9 @@ export interface ProjectExportLabels {
     position: string;
     /** Heading of the "this screen is a step of" block. */
     inFlows: string;
+    /** Carries {code} and {title}: "This screen is being changed in {code} \"{title}\" ...". */
+    changeRequestBanner: string;
   };
-}
-
-function formatMessage(template: string, values: Record<string, string | number>): string {
-  return Object.entries(values).reduce((acc, [key, value]) => acc.replaceAll(`{${key}}`, String(value)), template);
 }
 
 /**
@@ -279,6 +280,8 @@ export function buildProjectZipStream(
     const refs = await customerRefs(preflight.projectId, (target) => exportRefHref(slugByScreenId, target, flowSlugById));
     const { language, text } = contentReader(preflight, lang);
     const flowName = (f: ExportFlowSource) => text(f.name);
+    // One query for every screen held by an open CR; a `planned` one is skipped by the banner helper.
+    const heldByCr = await changeRequestAnnotations(prisma, 'screen', preflight.screens.map((s) => s.id));
     const exported: IndexScreenRow[] = [];
     const skipped: IndexSkippedRow[] = [];
     // Screens whose file is actually in the archive -- what flow pages and the index may link to.
@@ -287,7 +290,9 @@ export function buildProjectZipStream(
     for (const [index, screen] of preflight.screens.entries()) {
       try {
         const nav = navFor(preflight.screens, index, labels, flowLinksFor(screen.id, preflight.flows, flowSlugById, flowName));
-        const { html } = await buildExportHtml(screen.id, lang, nav, refs);
+        const held = heldByCr.get(screen.id);
+        const banner = changeRequestBannerText(held, labels.nav.changeRequestBanner);
+        const { html } = await buildExportHtml(screen.id, lang, nav, refs, banner ? { changeRequestBanner: banner } : undefined);
         yield { name: `screens/${screen.slug}.html`, content: html };
         builtSlugById.set(screen.id, screen.slug);
         exported.push({
@@ -296,6 +301,7 @@ export function buildProjectZipStream(
           name: screen.name,
           status: screen.status,
           itemCount: screen.itemCount,
+          ...(banner && held ? { changeRequest: held.code } : {}),
         });
       } catch (err) {
         // One screen failing (a design PNG missing from disk while the row still exists in

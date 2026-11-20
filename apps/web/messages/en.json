@@ -823,7 +823,8 @@
   "ExportNav": {
     "indexLabel": "Screen list",
     "position": "Screen {current} / {total}",
-    "inFlows": "In flows"
+    "inFlows": "In flows",
+    "changeRequestBanner": "This screen is being changed in {code} \"{title}\" and is not approved yet."
   },
   "SharedSpecsPage": {
     "title": "Shared specs",

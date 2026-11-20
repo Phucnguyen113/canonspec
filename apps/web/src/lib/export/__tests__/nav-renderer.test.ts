@@ -189,6 +189,24 @@ test.describe('renderExportHtml with nav', () => {
   });
 });
 
+test.describe('change request banner', () => {
+  test('banner renders escaped above the viewer when given', () => {
+    const html = renderExportHtml(makeBundle(), '/*viewer*/', undefined, {
+      changeRequestBanner: 'This screen is being changed in CR-3 "<b>x</b> & y" and is not approved yet.',
+    });
+    expect(html).toContain('class="sv-export-cr-banner"');
+    expect(html).toContain('CR-3 "&lt;b&gt;x&lt;/b&gt; &amp; y"');
+    expect(html).not.toContain('<b>x</b>');
+    expect(html.indexOf('sv-export-cr-banner"')).toBeLessThan(html.indexOf('<div id="root">'));
+  });
+
+  test('also shows with nav, and empty extras leave the document untouched', () => {
+    const withNav = renderExportHtml(makeBundle(), '/*viewer*/', fullNav(), { changeRequestBanner: 'held' });
+    expect(withNav).toContain('class="sv-export-cr-banner"');
+    expect(renderExportHtml(makeBundle(), '/*viewer*/', undefined, {})).toBe(renderExportHtml(makeBundle(), '/*viewer*/'));
+  });
+});
+
 test.describe('nav in a real browser', () => {
   test('stays offline and leaves the viewer stage geometry untouched', async () => {
     const viewerScript = await readFile(VIEWER_IIFE_PATH, 'utf-8');

@@ -823,7 +823,8 @@
   "ExportNav": {
     "indexLabel": "Danh sách màn hình",
     "position": "Màn {current} / {total}",
-    "inFlows": "Thuộc luồng"
+    "inFlows": "Thuộc luồng",
+    "changeRequestBanner": "Màn hình này đang được thay đổi trong {code} \"{title}\" và chưa được duyệt."
   },
   "SharedSpecsPage": {
     "title": "Spec dùng chung",

@@ -111,11 +111,24 @@ function renderNav(nav: ExportNav): string {
   return `<nav class="sv-export-nav">${parts.join('')}</nav>\n`;
 }
 
+/** Optional additions to a screen page. Without them the document is byte-identical to before. */
+export interface ExportExtras {
+  /** Already formatted text (CR code and title filled in) -- escaped here, never pre-escaped. */
+  changeRequestBanner?: string;
+}
+
+const CR_BANNER_CSS = `<style>
+.sv-export-cr-banner{margin:0 0 12px;padding:8px 12px;border:1px solid #92400e;border-radius:8px;background:rgba(245,158,11,.14);color:#fbbf24;font:14px/1.4 -apple-system,"Segoe UI",Roboto,sans-serif}
+@media print{.sv-export-cr-banner{background:#fdf1dd;border-color:#d97706;color:#8a5a11}}
+</style>
+`;
+
 // Only a project-bundle page can be the target of a ref (exportRefHref links `./x.html?item=`),
 // so only it reads the query -- the single-screen file stays byte-identical (nav-renderer test).
 const MOUNT_WITH_ITEM = ", {initialNodeId:new URLSearchParams(location.search).get('item')||undefined}";
 
-export function renderExportHtml(bundle: SpecBundle, viewerScript: string, nav?: ExportNav): string {
+export function renderExportHtml(bundle: SpecBundle, viewerScript: string, nav?: ExportNav, extras?: ExportExtras): string {
+  const banner = extras?.changeRequestBanner;
   const title = `${bundle.screen.name} — Spec`.replace(/</g, '&lt;');
   // A spec field's free text could contain "</script>" -- escape it so it can't terminate the
   // inline script early. This file is meant to be shared outside the app's trust boundary
@@ -127,9 +140,9 @@ export function renderExportHtml(bundle: SpecBundle, viewerScript: string, nav?:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title>
-${PAGE_CSS}${nav ? NAV_CSS : ''}</head>
+${PAGE_CSS}${nav ? NAV_CSS : ''}${banner ? CR_BANNER_CSS : ''}</head>
 <body>
-${nav ? renderNav(nav) : ''}<div id="root"></div>
+${nav ? renderNav(nav) : ''}${banner ? `<div class="sv-export-cr-banner" role="note">${escapeText(banner)}</div>\n` : ''}<div id="root"></div>
 <script>${viewerScript}</script>
 <script>window.__BUNDLE__=${bundleJson};SpecViewer.mountSpecViewer(document.getElementById('root'), window.__BUNDLE__${nav ? MOUNT_WITH_ITEM : ''});</script>
 </body>
