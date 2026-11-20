@@ -29,7 +29,8 @@
     "sidebarExpand": "サイドバーを展開",
     "noProjects": "プロジェクトはまだありません",
     "guide": "ここから始める",
-    "flows": "フロー"
+    "flows": "フロー",
+    "questions": "Q&A（質問）"
   },
   "SignInPage": {
     "tagline": "Figma → インタラクティブ仕様 → 自己完結型 HTML。画面デザインと仕様の唯一の情報源。",
@@ -1404,7 +1405,8 @@
     "flows": "フロー",
     "sharedSpecs": "共有スペック",
     "changeRequests": "変更リクエスト",
-    "settings": "設定"
+    "settings": "設定",
+    "questions": "Q&A（質問）"
   },
   "ChangeRequests": {
     "title": "変更リクエスト",
@@ -1483,5 +1485,56 @@
     "history": {
       "title": "変更リクエスト"
     }
+  },
+  "Questions": {
+    "title": "Q&A（質問管理）",
+    "intro": "お客様への質問と回答の記録です。エージェントは仕様を書くときに不明点をここへ質問として起票します。Excel で送付し、回答済みのファイルを取り込めます。",
+    "filterAll": "すべて",
+    "status": {
+      "open": "未回答",
+      "answered": "回答済（未対応）",
+      "closed": "クローズ"
+    },
+    "priority": {
+      "high": "高",
+      "normal": "中",
+      "low": "低"
+    },
+    "colCode": "No",
+    "colTarget": "対象",
+    "colQuestion": "質問",
+    "colAnswer": "回答",
+    "colPriority": "優先度",
+    "colStatus": "ステータス",
+    "projectWide": "全体",
+    "empty": "まだ質問はありません。",
+    "emptyFiltered": "この条件の質問はありません。",
+    "newTitle": "質問を追加",
+    "bodyLabel": "質問（{language}）",
+    "targetLabel": "対象",
+    "priorityLabel": "優先度",
+    "create": "追加",
+    "created": "{code} を追加しました。",
+    "answerTitle": "回答を記録",
+    "answerLabel": "回答（{language}）",
+    "answeredBy": "回答者",
+    "answeredAt": "回答日",
+    "saveAnswer": "回答を保存",
+    "answered": "{code} の回答を保存しました。",
+    "closeTitle": "クローズ",
+    "resolution": "対応内容（例: #3 の上限を 500,000 に変更）",
+    "close": "クローズする",
+    "reopen": "再オープン",
+    "statusSaved": "{code} を更新しました。",
+    "excelTitle": "Excel でやり取り",
+    "download": "質問管理表をダウンロード (.xlsx)",
+    "importLabel": "お客様から戻った質問管理表",
+    "import": "回答を取り込む",
+    "importResult": "取り込み: 更新 {updated} 件、変更なし {unchanged} 件、該当なし {unknown} 件",
+    "askedBy": "起票: {name}",
+    "askedByAgent": "エージェント",
+    "answerBy": "{name}・{date}",
+    "readOnly": "編集には editor 権限が必要です。",
+    "counts": "未回答 {open}・回答済 {answered}・クローズ {closed}"
   }
 }

@@ -15,6 +15,8 @@ import { customerRefLabel } from '@/lib/export/customer-ref-label';
 import { specMarkdownToText } from '@/lib/export/render-flow-html';
 import type { SpecWorkbookData, WorkbookDesign, WorkbookHistoryRow, WorkbookScreen } from './compose-spec-workbook';
 import type { TestWorkbookData } from './compose-test-workbook';
+import type { QaWorkbookData } from './compose-qa-workbook';
+import { listQuestionsCore } from '@/lib/questions/core';
 
 /** Long edge of a design image in the sheet, in pixels: wide enough to read, small enough to print. */
 const IMAGE_MAX_WIDTH = 960;
@@ -203,6 +205,34 @@ export async function loadTestWorkbookData(project: WorkbookProject, now = new D
         verify: ac.verify === 'auto' ? 'auto' : 'manual',
         suggested: ac.status === 'suggested',
       })),
+    })),
+  };
+}
+
+/** Every question of the project, oldest first. Internal wording (shared-spec codes) never appears
+ * here: questions are free text the team wrote for the client. */
+export async function loadQaWorkbookData(project: WorkbookProject, now = new Date()): Promise<QaWorkbookData> {
+  const lang = project.primaryLanguage;
+  const pick = (loc: LocMap) => (loc as Record<string, string>)[lang] || Object.values(loc as Record<string, string>).find((v) => v) || '';
+  const questions = await listQuestionsCore(project.id);
+  return {
+    projectName: project.name,
+    languages: project.languages,
+    primaryLanguage: project.primaryLanguage,
+    exportedAt: now,
+    rows: questions.map((q) => ({
+      code: q.code,
+      screenCode: q.screen?.code ?? null,
+      screenName: q.screen?.name ?? null,
+      item: q.item ? `${q.item.code} ${pick(q.item.name)}`.trim() : null,
+      priority: q.priority,
+      status: q.status,
+      askedAt: q.createdAt,
+      question: Object.fromEntries(project.languages.map((l) => [l, (q.body as Record<string, string>)[l] ?? ''])),
+      answer: pick(q.answer),
+      answeredBy: q.answeredBy,
+      answeredAt: q.answeredAt,
+      resolution: q.resolution,
     })),
   };
 }

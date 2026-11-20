@@ -1,10 +1,11 @@
 import { composeSpecWorkbook } from './compose-spec-workbook';
 import { composeTestWorkbook } from './compose-test-workbook';
+import { composeQaWorkbook } from './compose-qa-workbook';
 import { workbookLabels } from './labels';
-import { loadSpecWorkbookData, loadTestWorkbookData, loadWorkbookProject } from './load-workbook-data';
+import { loadQaWorkbookData, loadSpecWorkbookData, loadTestWorkbookData, loadWorkbookProject } from './load-workbook-data';
 
-export type WorkbookKind = 'spec' | 'test';
-export const WORKBOOK_KINDS: WorkbookKind[] = ['spec', 'test'];
+export type WorkbookKind = 'spec' | 'test' | 'qa';
+export const WORKBOOK_KINDS: WorkbookKind[] = ['spec', 'test', 'qa'];
 
 export interface BuiltWorkbook {
   buffer: Buffer;
@@ -35,6 +36,16 @@ export async function buildWorkbook(projectId: string, kind: WorkbookKind, now =
       fileName: workbookFileName(project.name, labels.specBookTitle, now),
       screens: data.screens.length,
       rows: data.screens.reduce((n, s) => n + s.items.length + s.rules.length, 0),
+    };
+  }
+  if (kind === 'qa') {
+    const data = await loadQaWorkbookData(project, now);
+    const wb = composeQaWorkbook(data, labels);
+    return {
+      buffer: Buffer.from(await wb.xlsx.writeBuffer()),
+      fileName: workbookFileName(project.name, labels.qaBookTitle, now),
+      screens: new Set(data.rows.map((r) => r.screenCode)).size,
+      rows: data.rows.length,
     };
   }
   const data = await loadTestWorkbookData(project, now);

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { parseKinds, runExcel, safeFileName } from '../lib/excel.mjs';
+import { parseKinds, runExcel, runQaImport, safeFileName } from '../lib/excel.mjs';
 import { McpHttpError } from '../lib/mcp-http.mjs';
 import { systemEnv } from '../lib/app-env.mjs';
 import { startFakeMcp, runAsync } from './helpers/fake-mcp.mjs';
@@ -17,9 +17,9 @@ function repo(config) {
   return root;
 }
 
-test('parseKinds: default and all give both books, one kind gives one, anything else is refused', () => {
-  assert.deepEqual(parseKinds(undefined), ['spec', 'test']);
-  assert.deepEqual(parseKinds('all'), ['spec', 'test']);
+test('parseKinds: default and all give every book, one kind gives one, anything else is refused', () => {
+  assert.deepEqual(parseKinds(undefined), ['spec', 'test', 'qa']);
+  assert.deepEqual(parseKinds('all'), ['spec', 'test', 'qa']);
   assert.deepEqual(parseKinds('test'), ['test']);
   assert.equal(parseKinds('pdf'), null);
 });
@@ -121,5 +121,45 @@ test('canonspec excel --kind spec in a team repo writes the workbook the server 
     await server.close();
     rmSync(root, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('runQaImport sends the file of the only linked project and prints the result', async () => {
+  const root = repo({ server: 'http://x', projects: ['p1'] });
+  writeFileSync(join(root, 'answers.xlsx'), 'xlsx-bytes');
+  const lines = [];
+  let sent;
+  try {
+    const code = await runQaImport({
+      cwd: root,
+      file: 'answers.xlsx',
+      connect: async () => ({ endpoint: 'e', key: 'k' }),
+      call: async (_c, name, args) => {
+        sent = { name, args };
+        return { updated: ['Q-1', 'Q-3'], unchanged: ['Q-2'], unknown: ['Q-9'] };
+      },
+      print: (l) => lines.push(l),
+    });
+    assert.equal(code, 0);
+    assert.deepEqual(sent, { name: 'import_question_answers', args: { projectId: 'p1', fileBase64: Buffer.from('xlsx-bytes').toString('base64') } });
+    assert.deepEqual(lines, ['Answers recorded: 2 updated (Q-1, Q-3), 1 unchanged, 1 not found (Q-9)']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('runQaImport needs --project when several projects are linked, and a readable file', async () => {
+  const root = repo({ server: 'http://x', projects: ['p1', 'p2'] });
+  const errors = [];
+  const base = { cwd: root, connect: async () => ({}), call: async () => assert.fail('no call'), print: () => {}, printError: (l) => errors.push(l) };
+  try {
+    assert.equal(await runQaImport({ ...base, file: 'a.xlsx' }), 2);
+    assert.equal(await runQaImport({ ...base, file: 'a.xlsx', project: 'p9' }), 2);
+    assert.equal(await runQaImport({ ...base, file: 'missing.xlsx', project: 'p2' }), 2);
+    assert.match(errors[0], /several projects; name one with --project/);
+    assert.match(errors[1], /p9 is not one of the projects/);
+    assert.match(errors[2], /cannot read .*missing\.xlsx/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

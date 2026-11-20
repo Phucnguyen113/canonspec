@@ -29,7 +29,8 @@
     "sidebarExpand": "Mở rộng thanh bên",
     "noProjects": "Chưa có dự án nào",
     "guide": "Bắt đầu từ đây",
-    "flows": "Luồng"
+    "flows": "Luồng",
+    "questions": "Hỏi đáp (Q&A)"
   },
   "SignInPage": {
     "tagline": "Figma → spec tương tác → HTML tự chứa. Một nguồn sự thật duy nhất cho thiết kế và đặc tả màn hình.",
@@ -1404,7 +1405,8 @@
     "flows": "luồng",
     "sharedSpecs": "spec dùng chung",
     "changeRequests": "yêu cầu thay đổi",
-    "settings": "cài đặt"
+    "settings": "cài đặt",
+    "questions": "Hỏi đáp (Q&A)"
   },
   "ChangeRequests": {
     "title": "Yêu cầu thay đổi",
@@ -1483,5 +1485,56 @@
     "history": {
       "title": "Yêu cầu thay đổi"
     }
+  },
+  "Questions": {
+    "title": "Hỏi đáp (Q&A)",
+    "intro": "Câu hỏi gửi khách hàng và câu trả lời. Agent ghi chỗ chưa rõ vào đây khi viết spec thay vì tự đoán. Gửi khách bằng Excel và nhập lại file khách đã trả lời.",
+    "filterAll": "Tất cả",
+    "status": {
+      "open": "Chưa trả lời",
+      "answered": "Đã trả lời (chưa xử lý)",
+      "closed": "Đã đóng"
+    },
+    "priority": {
+      "high": "Cao",
+      "normal": "Trung bình",
+      "low": "Thấp"
+    },
+    "colCode": "Mã",
+    "colTarget": "Liên quan",
+    "colQuestion": "Câu hỏi",
+    "colAnswer": "Trả lời",
+    "colPriority": "Ưu tiên",
+    "colStatus": "Trạng thái",
+    "projectWide": "Toàn dự án",
+    "empty": "Chưa có câu hỏi nào.",
+    "emptyFiltered": "Không có câu hỏi nào theo bộ lọc này.",
+    "newTitle": "Thêm câu hỏi",
+    "bodyLabel": "Câu hỏi ({language})",
+    "targetLabel": "Liên quan tới",
+    "priorityLabel": "Ưu tiên",
+    "create": "Thêm",
+    "created": "Đã thêm {code}.",
+    "answerTitle": "Ghi câu trả lời",
+    "answerLabel": "Trả lời ({language})",
+    "answeredBy": "Người trả lời",
+    "answeredAt": "Ngày trả lời",
+    "saveAnswer": "Lưu câu trả lời",
+    "answered": "Đã lưu câu trả lời cho {code}.",
+    "closeTitle": "Đóng",
+    "resolution": "Đã xử lý thế nào (vd: sửa max của #3 thành 500.000)",
+    "close": "Đóng câu hỏi",
+    "reopen": "Mở lại",
+    "statusSaved": "Đã cập nhật {code}.",
+    "excelTitle": "Trao đổi bằng Excel",
+    "download": "Tải bảng hỏi đáp (.xlsx)",
+    "importLabel": "File hỏi đáp khách gửi lại",
+    "import": "Nhập câu trả lời",
+    "importResult": "Đã nhập: cập nhật {updated}, không đổi {unchanged}, không khớp {unknown}",
+    "askedBy": "Người hỏi: {name}",
+    "askedByAgent": "agent",
+    "answerBy": "{name} · {date}",
+    "readOnly": "Cần quyền editor để sửa.",
+    "counts": "Chưa trả lời {open} · Đã trả lời {answered} · Đã đóng {closed}"
   }
 }

@@ -29,7 +29,8 @@
     "sidebarExpand": "Expand sidebar",
     "noProjects": "No projects yet",
     "guide": "Start here",
-    "flows": "Flows"
+    "flows": "Flows",
+    "questions": "Q&A"
   },
   "SignInPage": {
     "tagline": "Figma → interactive spec → self-contained HTML. One source of truth for screen designs and their specifications.",
@@ -1404,7 +1405,8 @@
     "flows": "flows",
     "sharedSpecs": "shared specs",
     "changeRequests": "change requests",
-    "settings": "settings"
+    "settings": "settings",
+    "questions": "Q&A"
   },
   "ChangeRequests": {
     "title": "Change requests",
@@ -1483,5 +1485,56 @@
     "history": {
       "title": "Change requests"
     }
+  },
+  "Questions": {
+    "title": "Q&A",
+    "intro": "Questions to the client and their answers. While writing the spec, the agent files what is unclear here instead of guessing. Send them as Excel and import the file the client returns.",
+    "filterAll": "All",
+    "status": {
+      "open": "Open",
+      "answered": "Answered (to act on)",
+      "closed": "Closed"
+    },
+    "priority": {
+      "high": "High",
+      "normal": "Normal",
+      "low": "Low"
+    },
+    "colCode": "No",
+    "colTarget": "About",
+    "colQuestion": "Question",
+    "colAnswer": "Answer",
+    "colPriority": "Priority",
+    "colStatus": "Status",
+    "projectWide": "Whole project",
+    "empty": "No questions yet.",
+    "emptyFiltered": "No questions match this filter.",
+    "newTitle": "Add a question",
+    "bodyLabel": "Question ({language})",
+    "targetLabel": "About",
+    "priorityLabel": "Priority",
+    "create": "Add",
+    "created": "Added {code}.",
+    "answerTitle": "Record the answer",
+    "answerLabel": "Answer ({language})",
+    "answeredBy": "Answered by",
+    "answeredAt": "Answered on",
+    "saveAnswer": "Save answer",
+    "answered": "Saved the answer to {code}.",
+    "closeTitle": "Close",
+    "resolution": "What was done (e.g. #3 max changed to 500,000)",
+    "close": "Close question",
+    "reopen": "Reopen",
+    "statusSaved": "Updated {code}.",
+    "excelTitle": "Exchange by Excel",
+    "download": "Download the Q&A sheet (.xlsx)",
+    "importLabel": "Q&A sheet returned by the client",
+    "import": "Import answers",
+    "importResult": "Imported: {updated} updated, {unchanged} unchanged, {unknown} not found",
+    "askedBy": "Asked by {name}",
+    "askedByAgent": "agent",
+    "answerBy": "{name} · {date}",
+    "readOnly": "You need the editor role to change these.",
+    "counts": "Open {open} · Answered {answered} · Closed {closed}"
   }
 }

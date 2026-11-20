@@ -68,6 +68,21 @@ export interface WorkbookLabels {
   suggested: string;
   noCases: string;
   results: [string, string, string, string];
+  // Q&A book
+  qaBookTitle: string;
+  qaNote: string;
+  colTarget: string;
+  colPriority: string;
+  colAsked: string;
+  colQuestion: string;
+  colAnswer: string;
+  colAnsweredBy: string;
+  colAnsweredAt: string;
+  colResolution: string;
+  projectWide: string;
+  priority: Record<string, string>;
+  questionStatus: Record<string, string>;
+  noQuestions: string;
 }
 
 const ja: WorkbookLabels = {
@@ -129,6 +144,20 @@ const ja: WorkbookLabels = {
   suggested: '未確定',
   noCases: '（受入基準なし）',
   results: ['OK', 'NG', '保留', '対象外'],
+  qaBookTitle: '質問管理表',
+  qaNote: '黄色の欄（回答・回答者・回答日）にご記入のうえ、ご返送ください。',
+  colTarget: '対象項目',
+  colPriority: '優先度',
+  colAsked: '起票日',
+  colQuestion: '質問',
+  colAnswer: '回答',
+  colAnsweredBy: '回答者',
+  colAnsweredAt: '回答日',
+  colResolution: '対応内容',
+  projectWide: '（全体）',
+  priority: { high: '高', normal: '中', low: '低' },
+  questionStatus: { open: '未回答', answered: '回答済', closed: 'クローズ' },
+  noQuestions: '（質問なし）',
 };
 
 const vi: WorkbookLabels = {
@@ -190,6 +219,20 @@ const vi: WorkbookLabels = {
   suggested: 'chưa xác nhận',
   noCases: '(chưa có tiêu chí nghiệm thu)',
   results: ['OK', 'NG', 'Tạm hoãn', 'Không áp dụng'],
+  qaBookTitle: 'Bảng hỏi đáp (Q&A)',
+  qaNote: 'Vui lòng điền vào các ô màu vàng (trả lời, người trả lời, ngày trả lời) rồi gửi lại.',
+  colTarget: 'Mục liên quan',
+  colPriority: 'Ưu tiên',
+  colAsked: 'Ngày hỏi',
+  colQuestion: 'Câu hỏi',
+  colAnswer: 'Trả lời',
+  colAnsweredBy: 'Người trả lời',
+  colAnsweredAt: 'Ngày trả lời',
+  colResolution: 'Xử lý',
+  projectWide: '(toàn dự án)',
+  priority: { high: 'Cao', normal: 'Trung bình', low: 'Thấp' },
+  questionStatus: { open: 'Chưa trả lời', answered: 'Đã trả lời', closed: 'Đã đóng' },
+  noQuestions: '(chưa có câu hỏi)',
 };
 
 const en: WorkbookLabels = {
@@ -251,6 +294,20 @@ const en: WorkbookLabels = {
   suggested: 'not confirmed',
   noCases: '(no acceptance criteria)',
   results: ['OK', 'NG', 'On hold', 'N/A'],
+  qaBookTitle: 'Q&A sheet',
+  qaNote: 'Please fill in the yellow cells (answer, answered by, date) and send the file back.',
+  colTarget: 'Item',
+  colPriority: 'Priority',
+  colAsked: 'Asked on',
+  colQuestion: 'Question',
+  colAnswer: 'Answer',
+  colAnsweredBy: 'Answered by',
+  colAnsweredAt: 'Answered on',
+  colResolution: 'Resolution',
+  projectWide: '(whole project)',
+  priority: { high: 'High', normal: 'Normal', low: 'Low' },
+  questionStatus: { open: 'Open', answered: 'Answered', closed: 'Closed' },
+  noQuestions: '(no questions)',
 };
 
 const BY_LANGUAGE: Record<string, WorkbookLabels> = { ja, vi, en };
@@ -260,8 +317,13 @@ export function workbookLabels(language: string): WorkbookLabels {
   return BY_LANGUAGE[language] ?? en;
 }
 
+/** The short tag the customer template uses for a language: VN, JP, EN, … */
+export function languageTag(language: string): string {
+  const short: Record<string, string> = { vi: 'VN', ja: 'JP', en: 'EN', ko: 'KR', zh: 'CN' };
+  return short[language] ?? language.toUpperCase();
+}
+
 /** `Logic (VN)` / `Logic (JP)` are the importer's own column names; other languages follow the same shape. */
 export function logicColumnLabel(language: string): string {
-  const short: Record<string, string> = { vi: 'VN', ja: 'JP', en: 'EN', ko: 'KR', zh: 'CN' };
-  return `Logic (${short[language] ?? language.toUpperCase()})`;
+  return `Logic (${languageTag(language)})`;
 }

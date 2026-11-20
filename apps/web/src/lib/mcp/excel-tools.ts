@@ -24,13 +24,14 @@ export function registerExcelTools(server: McpServer, actor: SessionUser): void 
         'Builds one of the project\'s Excel deliverables, in the project\'s primary language: `kind: "spec"` = the screen specification book ' +
         '(screen list, one sheet per screen with the numbered design image, item table and business rules, change history; the same items and ' +
         'audience rules as the HTML export, shared spec codes never shown) or `kind: "test"` = the test specification book (one row per acceptance ' +
-        'criterion with empty result/date/tester/bug columns, summary with live progress formulas). ' +
+        'criterion with empty result/date/tester/bug columns, summary with live progress formulas) or `kind: "qa"` = the Q&A sheet (質問管理表) to send the ' +
+        'client, with yellow answer cells; the client\'s filled-in copy imports back with `canonspec qa-import <file>`. ' +
         'To save the file into the repository or a folder, run `canonspec excel` (or `npx canonspec-sync excel`) in a shell -- it calls this tool ' +
         'with `includeFile` and writes the .xlsx; do not pass `includeFile` yourself (the file is base64 and can be megabytes). ' +
         'Without it the tool returns the file name, counts and `downloadUrl`, the page where a person downloads it.',
       inputSchema: z.object({
         projectId: idSchema.describe('A project id from list_projects[].id.'),
-        kind: z.enum(WORKBOOK_KINDS as ['spec', 'test']).describe('"spec" = screen specification book, "test" = test specification book.'),
+        kind: z.enum(WORKBOOK_KINDS as ['spec', 'test', 'qa']).describe('"spec" = screen specification book, "test" = test specification book, "qa" = Q&A sheet for the client.'),
         includeFile: z.boolean().optional().describe('For the canonspec CLI only: also return the file as base64.'),
       }),
       outputSchema: z.object({

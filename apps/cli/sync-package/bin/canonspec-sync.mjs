@@ -9,7 +9,8 @@ if (major < 22 || (major === 22 && minor < 12)) {
 }
 
 const SYNC_USAGE = 'Usage: canonspec-sync [--check] [--json] | canonspec-sync agents-md [--dir <path>] [--check] [--remove]';
-const EXCEL_USAGE = 'Usage: canonspec-sync excel [--kind spec|test|all] [--out <dir>]';
+const EXCEL_USAGE = 'Usage: canonspec-sync excel [--kind spec|test|qa|all] [--out <dir>]';
+const QA_USAGE = 'Usage: canonspec-sync qa-import <file> [--project <id>]';
 const AGENTS_USAGE = 'Usage: canonspec-sync agents-md [--dir <path>] [--check] [--remove]';
 
 // No process.exit() after output in either branch: on a pipe stdout is written asynchronously,
@@ -18,6 +19,8 @@ if (process.argv[2] === 'agents-md') {
   await agentsMd(process.argv.slice(3));
 } else if (process.argv[2] === 'excel') {
   await excel(process.argv.slice(3));
+} else if (process.argv[2] === 'qa-import') {
+  await qaImport(process.argv.slice(3));
 } else {
   await sync(process.argv.slice(2));
 }
@@ -104,6 +107,43 @@ async function excel(rest) {
     connect: async (config) => {
       if (config.mode === 'local') {
         throw new SyncError('this repository uses Canonspec in local mode; run canonspec excel instead');
+      }
+      return teamConnection(config, process.env);
+    },
+    print: (line) => console.log(line),
+    printError: (line) => console.error(line),
+  });
+}
+
+async function qaImport(rest) {
+  let file;
+  let project;
+  let bad = null;
+  for (let i = 0; i < rest.length && !bad; i++) {
+    const a = rest[i];
+    if (a === '--project' || a.startsWith('--project=')) {
+      const value = a === '--project' ? rest[++i] : a.slice(10);
+      if (!value || value.startsWith('--')) bad = '--project needs a value';
+      else project = value;
+    } else if (a.startsWith('--')) bad = `unknown argument ${a}`;
+    else if (file) bad = `unexpected argument ${a}`;
+    else file = a;
+  }
+  if (!bad && !file) bad = 'name the Excel file the client sent back';
+  if (bad) {
+    process.stderr.write(`canonspec-sync: ${bad}\n${QA_USAGE}\n`);
+    process.exitCode = 2;
+    return;
+  }
+  const { runQaImport } = await import('../lib/excel.mjs');
+  const { SyncError, teamConnection } = await import('../lib/sync.mjs');
+  process.exitCode = await runQaImport({
+    cwd: process.cwd(),
+    file,
+    project,
+    connect: async (config) => {
+      if (config.mode === 'local') {
+        throw new SyncError('this repository uses Canonspec in local mode; run canonspec qa-import instead');
       }
       return teamConnection(config, process.env);
     },

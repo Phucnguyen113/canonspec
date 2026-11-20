@@ -49,6 +49,7 @@ model Project {
   flows                   Flow[]
   nextChangeRequestNumber Int                  @default(1)
   changeRequests          ChangeRequest[]
+  questions               Question[]
 }
 
 // A user's direct access to one project (2026-10-02-organization-teams-design, phase 1).
@@ -211,6 +212,7 @@ model Screen {
   snapshots          ScreenSnapshot[]
   screenVersions     ScreenVersion[]
   designRevisions    DesignRevision[]
+  questions          Question[]
 
   @@unique([projectId, screenId])
 }
@@ -421,6 +423,7 @@ model Node {
   comments  NodeComment[]
   revisions SpecRevision[]
   acTargets AcceptanceCriterionTarget[]
+  questions Question[]
 
   // No longer the double-import guard (that's now FigmaSnapshot.designId @unique) --
   // Node is a spec item, not a Figma-tree mirror, since the candidate-pool pivot. Kept as
@@ -538,6 +541,7 @@ model User {
   projectGrants         ProjectMemberGrant[]
   teamMemberships       TeamMember[]
   narrativeReviewEvents NarrativeReviewEvent[]
+  questionsAsked        Question[]             @relation("QuestionAskedBy")
 }
 
 // Per-user API key for machine clients (MCP server, Phase 3), verify-only -- see
@@ -876,6 +880,7 @@ model ChangeRequest {
   reviewEvents      ReviewEvent[]
   narrativeEvents   NarrativeReviewEvent[]
   screenVersions    ScreenVersion[]
+  questions         Question[]
 
   @@unique([projectId, number])
   @@index([projectId, status])
@@ -913,4 +918,39 @@ model ChangeRequestEvent {
   changeRequest   ChangeRequest @relation(fields: [changeRequestId], references: [id], onDelete: Cascade)
 
   @@index([changeRequestId, createdAt])
+}
+
+// Q&A with the client (質問管理表, 2026-11-20-offshore-pivot-design): a question the team asks the
+// client about the spec, the client's answer, and what became of it. Q-n per project ("max + 1",
+// under an advisory lock). Text is a Loc in the project's languages -- the BrSE asks in the
+// client's language and the dev team reads it in theirs. The answer usually arrives in the client's
+// Excel copy of the Q&A sheet and is imported back (lib/questions/import-answers.ts).
+model Question {
+  id              String         @id @default(cuid())
+  projectId       String
+  number          Int
+  screenId        String?
+  nodeId          String?
+  body            Json // Loc
+  answer          Json           @default("{}") // Loc
+  answeredBy      String? // free text: who answered on the client side
+  answeredAt      DateTime?
+  status          String         @default("open") // open | answered | closed
+  priority        String         @default("normal") // high | normal | low
+  resolution      String? // closing note: what was done with the answer
+  changeRequestId String?
+  createdById     String?
+  createdVia      String         @default("ui") // ui | agent
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  project         Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  screen          Screen?        @relation(fields: [screenId], references: [id], onDelete: SetNull)
+  node            Node?          @relation(fields: [nodeId], references: [id], onDelete: SetNull)
+  changeRequest   ChangeRequest? @relation(fields: [changeRequestId], references: [id], onDelete: SetNull)
+  createdBy       User?          @relation("QuestionAskedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([projectId, number])
+  @@index([projectId, status])
+  @@index([screenId])
+  @@index([nodeId])
 }

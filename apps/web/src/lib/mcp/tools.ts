@@ -44,6 +44,8 @@ import { registerChangeRequestTools } from '@/lib/mcp/change-request-tools';
 import { changeRequestAnnotation, changeRequestAnnotations } from '@/lib/change-request/read';
 import { registerSyncTools } from '@/lib/mcp/sync-tools';
 import { registerExcelTools } from '@/lib/mcp/excel-tools';
+import { registerQuestionTools } from '@/lib/mcp/question-tools';
+import { openQuestionLines } from '@/lib/questions/core';
 import { registerDesignTools } from '@/lib/mcp/design-tools';
 import { acSummaryForScreen } from '@/lib/ac/ac-read-core';
 import {
@@ -406,6 +408,8 @@ const getScreenSpecOutputSchema = z.object({
     .optional(),
   // Only on the current spec of a screen held by an open change request; never on a past version.
   changeRequest: changeRequestAnnotationSchema.optional(),
+  // Open questions to the client about this screen ("Q-3 (#2 金額): …"); never on a past version.
+  openQuestions: z.array(z.string()).optional(),
 });
 
 function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: SessionUser) {
@@ -571,6 +575,7 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
           };
         });
         const shown = view.itemIds ? fullItems.filter((item) => view.itemIds!.has(item.id)) : fullItems;
+        const openQuestions = historical ? [] : await openQuestionLines(screenDbId, resolvedLocale);
         const structuredContent = {
           ...json,
           screenUrl,
@@ -580,18 +585,22 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
           ...(acceptanceCriteria ? { acceptanceCriteria } : {}),
           ...(historical ? { historical } : {}),
           ...(changeRequest ? { changeRequest } : {}),
+          ...(openQuestions.length ? { openQuestions } : {}),
         };
 
         const flowsMarkdown = flows ? renderScreenFlowsMarkdown(flows) : '';
+        const questionsMarkdown = openQuestions.length
+          ? `\n\n## Open questions to the client\n\nNot decided yet -- do not build these points as if they were settled (list_questions has the details):\n\n${openQuestions.map((q) => `- ${q}`).join('\n')}`
+          : '';
         const markdown = () => {
           const spec = renderAgentSpecMarkdown(agentInput, resolvedLocale, { itemUrls, itemRefs, view, agentConfirmedIds, screenUrl });
           if (changeRequest) {
-            return `${changeRequestBanner(changeRequest, 'this screen')}\n\n${spec}` + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + (acceptanceCriteria ? `\n\nTiêu chí nghiệm thu: ${acceptanceCriteria.total} (${acceptanceCriteria.suggested} chờ xác nhận) — dùng \`list_acceptance_criteria\`` : '');
+            return `${changeRequestBanner(changeRequest, 'this screen')}\n\n${spec}` + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + (acceptanceCriteria ? `\n\nTiêu chí nghiệm thu: ${acceptanceCriteria.total} (${acceptanceCriteria.suggested} chờ xác nhận) — dùng \`list_acceptance_criteria\`` : '') + questionsMarkdown;
           }
           if (historical) {
             return `> Version ${historical.version} of ${agentInput.screen.screenCode} (${historical.updatedAt}): historical, not the current spec.\n\n${spec}`;
           }
-          return spec + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + (acceptanceCriteria ? `\n\nTiêu chí nghiệm thu: ${acceptanceCriteria.total} (${acceptanceCriteria.suggested} chờ xác nhận) — dùng \`list_acceptance_criteria\`` : '');
+          return spec + (flowsMarkdown ? `\n\n${flowsMarkdown}` : '') + (acceptanceCriteria ? `\n\nTiêu chí nghiệm thu: ${acceptanceCriteria.total} (${acceptanceCriteria.suggested} chờ xác nhận) — dùng \`list_acceptance_criteria\`` : '') + questionsMarkdown;
         };
         const text = resolvedFormat === 'json' ? JSON.stringify(structuredContent) : markdown();
 
@@ -1420,6 +1429,7 @@ export function registerMcpTools(server: McpServer, actor: SessionUser): void {
   registerAcTools(server, actor);
   registerSyncTools(server, actor);
   registerExcelTools(server, actor);
+  registerQuestionTools(server, actor);
   registerChangeRequestTools(server, actor);
   registerDesignTools(server, actor);
   registerNarrativeWriteTools(server, makeToolGuard(actor, 'write'), actor);

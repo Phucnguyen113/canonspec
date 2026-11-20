@@ -4,12 +4,13 @@
 //
 // Shipped on its own in the canonspec-sync package, so it may import only node: built-ins,
 // mcp-http.mjs and sync.mjs, never anything else from the CLI.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { McpHttpError, callMcpTool } from './mcp-http.mjs';
 import { SyncError, findRepoConfig } from './sync.mjs';
 
-export const EXCEL_KINDS = ['spec', 'test'];
+export const EXCEL_KINDS = ['spec', 'test', 'qa'];
+const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
 // Rendering design images for a large project takes a while.
 const EXPORT_TIMEOUT_MS = 300_000;
 
@@ -48,7 +49,8 @@ export async function runExcel({ cwd, kinds, out, connect, call = callMcpTool, p
         if (!name || typeof result.base64 !== 'string') throw new McpHttpError('server', 'export_excel returned no file');
         const path = join(dir, name);
         writeFileSync(path, Buffer.from(result.base64, 'base64'));
-        const what = kind === 'spec' ? `${result.screens} screens, ${result.rows} items and rules` : `${result.screens} screens, ${result.rows} test cases`;
+        const what =
+          kind === 'spec' ? `${result.screens} screens, ${result.rows} items and rules` : kind === 'test' ? `${result.screens} screens, ${result.rows} test cases` : `${result.rows} questions`;
         print(`Wrote ${path} (${what})`);
       } catch (err) {
         if (!(err instanceof McpHttpError)) throw err;
@@ -58,4 +60,42 @@ export async function runExcel({ cwd, kinds, out, connect, call = callMcpTool, p
     }
   }
   return failed ? 2 : 0;
+}
+
+/** `canonspec qa-import <file>`: records the answers in the Q&A sheet the client sent back. The
+ * repository must link exactly one project, or `--project <id>` names it. Returns the exit code. */
+export async function runQaImport({ cwd, file, project, connect, call = callMcpTool, print, printError = print }) {
+  let found;
+  let connection;
+  let bytes;
+  try {
+    found = findRepoConfig(cwd);
+    const projects = found.config.projects;
+    if (project && !projects.includes(project)) throw new SyncError(`${project} is not one of the projects in .canonspec.json`);
+    if (!project && projects.length !== 1) throw new SyncError('.canonspec.json links several projects; name one with --project <id>');
+    const path = resolve(cwd, file);
+    let size;
+    try {
+      size = statSync(path).size;
+    } catch {
+      throw new SyncError(`cannot read ${path}`);
+    }
+    if (size > MAX_IMPORT_BYTES) throw new SyncError(`${path} is larger than 10 MB`);
+    bytes = readFileSync(path);
+    connection = await connect(found.config);
+  } catch (err) {
+    if (!(err instanceof SyncError)) throw err;
+    printError(`canonspec qa-import: ${err.message}`);
+    return 2;
+  }
+  const projectId = project ?? found.config.projects[0];
+  try {
+    const r = await call(connection, 'import_question_answers', { projectId, fileBase64: bytes.toString('base64') }, fetch, { timeoutMs: EXPORT_TIMEOUT_MS });
+    print(`Answers recorded: ${r.updated.length} updated${r.updated.length ? ` (${r.updated.join(', ')})` : ''}, ${r.unchanged.length} unchanged, ${r.unknown.length} not found${r.unknown.length ? ` (${r.unknown.join(', ')})` : ''}`);
+    return 0;
+  } catch (err) {
+    if (!(err instanceof McpHttpError)) throw err;
+    printError(`canonspec qa-import: ${err.message}`);
+    return 2;
+  }
 }

@@ -15,7 +15,7 @@ import { callMcpTool } from './mcp-http.mjs';
 import { homePaths, canonspecHome } from './paths.mjs';
 import { npmCommand } from './npm.mjs';
 import { runSync, teamConnection } from './sync.mjs';
-import { parseKinds, runExcel } from './excel.mjs';
+import { parseKinds, runExcel, runQaImport } from './excel.mjs';
 import { selfInstallForInit } from './self-install.mjs';
 import { serverStatus, stopServer } from './server-control.mjs';
 import { linkCommands, linkMessages } from './shortcuts.mjs';
@@ -40,8 +40,9 @@ const USAGE = `Usage: canonspec <command>
   project list [--json]               List projects
   project create <name> [--json]      Create a project
   sync [--check] [--json]             Write the spec to .canonspec/spec (--check: only compare; exit 1 if behind)
-  excel [--kind spec|test|all]        Write the Excel deliverables (screen spec book, test spec book)
-      [--out <dir>]                     of the linked projects (default: this directory)
+  excel [--kind spec|test|qa|all]     Write the Excel deliverables (screen spec book, test spec book,
+      [--out <dir>]                     Q&A sheet) of the linked projects (default: this directory)
+  qa-import <file> [--project <id>]   Record the answers in a Q&A sheet the client sent back
   agents-md [--dir <path>]            Add Canonspec guidance for coding agents to CLAUDE.md and AGENTS.md
       [--check | --remove]              (--check: exit 1 if missing or outdated; --remove: take it out)
   upgrade                             Install the latest canonspec
@@ -170,11 +171,28 @@ export async function runStart({ paths, flags, version, command = 'start', ensur
  * server with the key from the environment). Returns the exit code. */
 export async function runExcelCommand({ paths, flags, version, cwd = process.cwd(), env = process.env, ensure = ensureServer, call, print = console.log }) {
   const kinds = parseKinds(flags.kind);
-  if (!kinds) throw new UsageError(`unknown --kind ${flags.kind} (spec, test or all)`);
+  if (!kinds) throw new UsageError(`unknown --kind ${flags.kind} (spec, test, qa or all)`);
   return runExcel({
     cwd,
     kinds,
     out: flags.out,
+    connect: async (config) => {
+      if (config.mode !== 'local') return teamConnection(config, env);
+      const { port, key } = await ensure(paths, { version });
+      return { endpoint: `http://${LOOPBACK}:${port}/api/mcp`, key };
+    },
+    ...(call && { call }),
+    print,
+    printError: (line) => console.error(line),
+  });
+}
+
+/** `canonspec qa-import <file>`: same connection rule as sync. Returns the exit code. */
+export async function runQaImportCommand({ paths, flags, file, version, cwd = process.cwd(), env = process.env, ensure = ensureServer, call, print = console.log }) {
+  return runQaImport({
+    cwd,
+    file,
+    project: flags.project,
     connect: async (config) => {
       if (config.mode !== 'local') return teamConnection(config, env);
       const { port, key } = await ensure(paths, { version });
@@ -399,6 +417,13 @@ const commands = {
     process.exitCode = await runExcelCommand({ paths, flags, version });
   },
 
+  async 'qa-import'({ paths, flags, args, version }) {
+    if (args.length !== 1) throw new UsageError('qa-import needs the Excel file the client sent back');
+    const unknown = Object.keys(flags).find((name) => name !== 'project');
+    if (unknown !== undefined) throw new UsageError(`unknown option --${unknown} for qa-import`);
+    process.exitCode = await runQaImportCommand({ paths, flags, file: args[0], version });
+  },
+
   async upgrade({ paths, version }) {
     const code = await runUpgrade({ paths, version });
     if (code) process.exitCode = code;
@@ -448,7 +473,7 @@ export class UsageError extends Error {}
 
 // Flags that take a value, as `--name value` or `--name=value`. Every other flag is a boolean.
 const VALUE_FLAGS = [
-  'out', 'kind', 'domain', 'admin', 'github-client-id', 'github-client-secret-file', 'database-url', 'database-url-file', 'port', 'to', 'dir',
+  'out', 'kind', 'project', 'domain', 'admin', 'github-client-id', 'github-client-secret-file', 'database-url', 'database-url-file', 'port', 'to', 'dir',
 ];
 
 export function parseArgs(argv) {
