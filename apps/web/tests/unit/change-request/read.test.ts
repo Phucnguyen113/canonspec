@@ -5,12 +5,13 @@ import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/lib/prisma';
 import { transitionScreenStatusCore } from '@/lib/spec-write/review-core';
+import { createSpecItemCore } from '@/lib/spec-write/spec-items-core';
 import { saveSpecDetailCore } from '@/lib/spec-write/spec-detail-core';
 import { createAcCore, updateAcCore } from '@/lib/ac/ac-write-core';
 import {
   addChangeRequestMembersCore, approveChangeRequestCore, approveChangeRequestExpansionCore, approveChangeRequestScopeCore, createChangeRequestCore, submitChangeRequestCore,
 } from '@/lib/change-request/core';
-import { changeRequestAnnotation, changeRequestAnnotations, changeRequestDetail } from '@/lib/change-request/read';
+import { changeRequestAnnotation, changeRequestAnnotations, changeRequestDetail, changeRequestsForTarget } from '@/lib/change-request/read';
 import { actorFor, createTestNode, createTestProject, createTestScreen, createTestUser, loc } from '../support/fixtures';
 import { resetUnitTestDb } from '../support/reset-db';
 
@@ -169,5 +170,49 @@ describe('detail', () => {
     expect(member).toMatchObject({ status: null, changed: true });
     expect(member.screenDiff).toBeUndefined();
     expect(await changeRequestDetail('nope')).toBeNull();
+  });
+});
+
+describe('closed CR summaries and CRs per object', () => {
+  it('closed CR keeps its own screen diff after a later CR edits the same screen', async () => {
+    const project = await createTestProject();
+    const screen = await approvedScreen(project.id, 'S');
+    const cr1 = await openCr(project.id, screen.id);
+    const added = ok(await createSpecItemCore(admin, screen.id, { itemName: loc('new'), itemType: 'Text' }));
+    ok(await submitChangeRequestCore(admin, cr1.id, { ...ui, acknowledgeIncomplete: true }));
+    ok(await approveChangeRequestCore(admin, cr1.id, ui));
+    const addedCode = `#${added.node.badgeNumber}`;
+    const expected = { added: [addedCode], removed: [], changed: [] };
+    expect((await changeRequestDetail(cr1.id))!.members[0].screenDiff).toEqual(expected);
+
+    const cr2 = ok(await createChangeRequestCore(admin, { projectId: project.id, title: 'Two', reason: 'why', members: [{ kind: 'screen', targetId: screen.id }] }, ui));
+    ok(await approveChangeRequestScopeCore(admin, cr2.id, 'go', ui));
+    expect(ok(await saveSpecDetailCore(admin, screen.nodeId, { spec: { logic: loc('other rule') } })).valueOf()).toBeTruthy();
+    expect((await changeRequestDetail(cr2.id))!.members[0].screenDiff).toMatchObject({ changed: ['#1'] });
+    expect((await changeRequestDetail(cr1.id))!.members[0].screenDiff).toEqual(expected);
+  });
+
+  it('closed CR with no stamped version has an empty screen diff', async () => {
+    const project = await createTestProject();
+    const screen = await approvedScreen(project.id, 'S');
+    const cr = await openCr(project.id, screen.id);
+    ok(await submitChangeRequestCore(admin, cr.id, ui));
+    ok(await approveChangeRequestCore(admin, cr.id, ui));
+    expect((await changeRequestDetail(cr.id))!.members[0].screenDiff).toEqual({ added: [], removed: [], changed: [] });
+  });
+
+  it('changeRequestsForTarget lists every CR the screen was in, newest first, including closed ones; nothing for an untouched screen', async () => {
+    const project = await createTestProject();
+    const screen = await approvedScreen(project.id, 'S');
+    const other = await approvedScreen(project.id, 'Other');
+    const cr1 = await openCr(project.id, screen.id);
+    ok(await submitChangeRequestCore(admin, cr1.id, ui));
+    ok(await approveChangeRequestCore(admin, cr1.id, ui));
+    await openCr(project.id, screen.id);
+    expect(await changeRequestsForTarget('screen', screen.id)).toEqual([
+      { number: 2, code: 'CR-2', title: 'Reword', status: 'open' },
+      { number: 1, code: 'CR-1', title: 'Reword', status: 'approved' },
+    ]);
+    expect(await changeRequestsForTarget('screen', other.id)).toEqual([]);
   });
 });

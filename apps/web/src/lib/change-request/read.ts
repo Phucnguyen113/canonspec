@@ -70,11 +70,31 @@ async function baselineContent(baseline: Baseline): Promise<AgentSpecContent | n
   return baseline.content ? (baseline.content as AgentSpecContent) : null;
 }
 
-async function screenDiffFor(screenId: string, before: AgentSpecContent) {
-  const current = await buildAgentSpecInput(screenId);
-  if (!current) return undefined;
-  const after = snapshotContentOf(current);
-  const diff = diffAgentSpecInputs(before, after, current.project.primaryLanguage);
+const EMPTY_SCREEN_DIFF = { added: [], removed: [], changed: [] };
+
+/** Baseline -> the screen's current content (open CR), or -> the last version stamped with the CR
+ * (closed CR: later CRs must not change its summary). A version's `data` is snapshot content. */
+async function screenDiffFor(screenId: string, before: AgentSpecContent, closedCrId: string | null) {
+  let after: AgentSpecContent;
+  let primaryLanguage: string;
+  if (closedCrId) {
+    const version = await prisma.screenVersion.findFirst({
+      where: { screenId, changeRequestId: closedCrId },
+      orderBy: { number: 'desc' },
+      select: { data: true },
+    });
+    if (!version) return EMPTY_SCREEN_DIFF;
+    const screen = await prisma.screen.findUnique({ where: { id: screenId }, select: { project: { select: { primaryLanguage: true } } } });
+    if (!screen) return undefined;
+    after = version.data as unknown as AgentSpecContent;
+    primaryLanguage = screen.project.primaryLanguage;
+  } else {
+    const current = await buildAgentSpecInput(screenId);
+    if (!current) return undefined;
+    after = snapshotContentOf(current);
+    primaryLanguage = current.project.primaryLanguage;
+  }
+  const diff = diffAgentSpecInputs(before, after, primaryLanguage);
   const code = (items: AgentSpecContent['items'], id: string, badge: number) => {
     const it = items.find((i) => i.id === id);
     return itemCodeLabel({ specScope: it?.specScope ?? 'node', badge: it?.badge ?? badge, ruleNumber: it?.ruleNumber });
@@ -186,6 +206,7 @@ export async function changeRequestDetail(crId: string): Promise<ChangeRequestDe
   const dtoRes = await getChangeRequestCore(crId);
   if (!dtoRes.success) return null;
   const dto = dtoRes.data;
+  const closed = cr.status === 'approved' || cr.status === 'cancelled';
   const rowById = new Map(cr.members.map((m) => [m.id, m]));
 
   const members: ChangeRequestMemberDetail[] = [];
@@ -200,7 +221,7 @@ export async function changeRequestDetail(crId: string): Promise<ChangeRequestDe
     if (m.kind === 'screen' && baseline) {
       const before = await baselineContent(baseline);
       if (before) {
-        const diff = await screenDiffFor(m.targetId, before);
+        const diff = await screenDiffFor(m.targetId, before, closed ? crId : null);
         if (diff) detail.screenDiff = diff;
         const removed = await deletedBaselineItems(before);
         if (removed.size > 0) removedByScreen.set(m.targetId, removed);
@@ -225,4 +246,19 @@ export async function changeRequestDetail(crId: string): Promise<ChangeRequestDe
       action: e.action, note: e.note, actorName: names.get(e.actorId) ?? null, via: e.via, createdAt: e.createdAt.toISOString(), data: e.data,
     })),
   };
+}
+
+/** Every CR the target was a member of (member rows survive close), newest number first. */
+export async function changeRequestsForTarget(
+  kind: ChangeRequestMemberKind,
+  targetId: string,
+): Promise<{ number: number; code: string; title: string; status: ChangeRequestStatus }[]> {
+  const rows = await prisma.changeRequestMember.findMany({
+    where: { kind, targetId },
+    select: { changeRequest: { select: { number: true, title: true, status: true } } },
+  });
+  return rows
+    .map((r) => r.changeRequest)
+    .sort((a, b) => b.number - a.number)
+    .map((cr) => ({ number: cr.number, code: changeRequestCode(cr.number), title: cr.title, status: cr.status as ChangeRequestStatus }));
 }
