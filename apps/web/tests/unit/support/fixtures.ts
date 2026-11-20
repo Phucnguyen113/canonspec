@@ -250,6 +250,8 @@ export async function createTestFlowStep(
 export async function screenWith(items: Array<{ written: boolean; confirmed: boolean }>) {
   const project = await createTestProject();
   const screen = await createTestScreen(project.id, { status: 'draft' });
+  // A design, so anchors count: on a screen with none (code-first) no anchor is owed.
+  await createTestDesign(screen.id);
   const section = await prisma.section.create({
     data: { screenId: screen.id, code: 'S1', name: loc('S') as unknown as object, order: 0 },
   });
