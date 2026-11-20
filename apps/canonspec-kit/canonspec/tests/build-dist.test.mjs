@@ -2,7 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readFileSync, readdirSync, existsSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, basename, dirname, extname, sep } from 'node:path';
+import { join, resolve, basename, dirname, extname, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildDist } from '../release/build-dist.mjs';
 import { loadAddendum, loadCoreRouting, renderAddendumParts, renderCoreParts } from '../lib/addendum.mjs';
@@ -82,13 +82,23 @@ test('dist holds the two plugins, the shared tooling and nothing from the upstre
   const expected = ['.agents', '.claude-plugin', '.opencode', 'LICENSE', 'LICENSE.superpowers', 'README.md', 'canonspec', 'package.json', 'plugins'];
   assert.deepEqual(readdirSync(out).sort(), expected.sort());
   assert.deepEqual(readdirSync(join(out, 'plugins')).sort(), ['canonspec', 'canonspec-dev']);
-  assert.deepEqual(readdirSync(join(out, CORE)).sort(), ['.claude-plugin', '.codex-plugin', 'hooks', 'skills']);
+  assert.deepEqual(readdirSync(join(out, CORE)).sort(), ['.claude-plugin', '.codex-plugin', 'hooks', 'kit.config.json', 'skills']);
   assert.deepEqual(readdirSync(join(out, DEV)).sort(), ['.claude-plugin', '.codex-plugin', 'addendum', 'hooks', 'skills']);
   assert.deepEqual(readdirSync(join(out, 'canonspec')).sort(), ['bin', 'docs', 'kit.config.json']);
   assert.deepEqual(readdirSync(join(out, 'canonspec/docs')), ['harness-install.md']);
   assert.deepEqual(readdirSync(join(out, 'canonspec/bin')), ['install.mjs']);
   assert.ok(statSync(join(out, 'canonspec/kit.config.json')).isFile());
   assert.deepEqual(readdirSync(join(out, DEV, 'addendum')).sort(), readdirSync(join(srcDir, DEV, 'addendum')).sort());
+});
+
+test('every canonspec skill folder resolves ../../kit.config.json inside the built plugin alone', () => {
+  // Claude Code and Codex cache only plugins/canonspec/, so the skills' cliVersion lookup must not leave it.
+  const plugin = join(out, CORE);
+  for (const skill of readdirSync(join(plugin, 'skills'))) {
+    const file = resolve(plugin, 'skills', skill, '..', '..', 'kit.config.json');
+    assert.ok(file.startsWith(plugin + sep), `${skill}: ${file} is outside the plugin`);
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).cliVersion, realConfig.cliVersion, skill);
+  }
 });
 
 test('hooks.json has one SessionStart entry per addendum part and a Stop entry', () => {

@@ -165,6 +165,8 @@ export async function buildDist(
     for (const s of SHARED_HOOKS) await cp(join(src, 'hooks', s), join(to, 'hooks', s));
     for (const [i, part] of parts[name].entries()) await writeFile(join(to, 'hooks', `addendum-${i + 1}.md`), `${part}\n`);
     if (name === 'canonspec') {
+      // The skills read cliVersion from here (`../../kit.config.json`): the plugin is cached alone, without the kit root.
+      await cp(join(src, 'canonspec', 'kit.config.json'), join(to, 'kit.config.json'));
       await writeFile(join(to, 'hooks', 'hooks.json'), JSON.stringify(coreHooksJson(parts[name].length), null, 2) + '\n');
       continue;
     }

@@ -46,11 +46,11 @@ The command is usually not on `PATH`. Run it by its full path, `~/.canonspec/run
 
 ### 1. Install or upgrade the command
 
-Needs Node 22.12 or newer. On Windows, follow `windows.md` (in this skill's directory) alongside each step, including the command paths below. Check what is installed, and the minimum version this kit needs (`cliVersion` in the kit's `canonspec/kit.config.json`, two levels above this skill's directory):
+Needs Node 22.12 or newer. On Windows, follow `windows.md` (in this skill's directory) alongside each step, including the command paths below. Check what is installed, and the minimum version this kit needs (`cliVersion` in the `canonspec` plugin's `kit.config.json`, two levels above this skill's directory):
 
 ```bash
 ~/.canonspec/runtime/node_modules/.bin/canonspec version
-node -p "require('<this skill's directory>/../../canonspec/kit.config.json').cliVersion"
+node -p "require('<this skill's directory>/../../kit.config.json').cliVersion"
 ```
 
 If `version` prints a message starting with "canonspec needs Node 22.12 or newer", the command is installed but this Node is too old. Show the message, do not reinstall, and stop (Windows: `windows.md`, Node step).
@@ -243,7 +243,7 @@ Run `listProjects`. Every id in `.canonspec.json` must be in the result.
 | A configured id is missing | Wrong id, or the key's user has no access to that project | Rerun step 5 with the right ids, or ask a project maintainer for access |
 | `spec-tool` fails to start | Node missing or too old | Run `node --version` (Windows: also `where.exe node`). Below 22.12 → the developer switches versions and restarts the harness. Not found → the harness was started before Node was on PATH: quit it fully, then reopen it |
 
-All ids present → step 9. Do not say setup is done yet. With `"sync": true` in `.canonspec.json`, first write the first copy of the spec: now, not at step 5, because only now is the key's env var set in this session. From the repository root, run `npx -y canonspec-sync@<cliVersion>` (`cliVersion` as in Local step 1: the kit's `canonspec/kit.config.json`, two levels above this skill's directory). Exit 0 → tell the developer the spec is now in `.canonspec/spec/` for them to commit. Exit 2 (or any other failure) → tell them in one line that the first sync failed and why (its output says), and that the agent writes the copy at its next spec write; setup still succeeds. Never retry it in a loop. Then tell the developer once that the team may also check the copy in CI, which is optional and theirs to add: `npx -y canonspec-sync --check` on pull requests only (not on tags or release branches), with an API key stored as a CI secret under the env var named in `.canonspec.json`. It fails when the files under `.canonspec/spec/` are behind the server. Do not add it to their CI yourself.
+All ids present → step 9. Do not say setup is done yet. With `"sync": true` in `.canonspec.json`, first write the first copy of the spec: now, not at step 5, because only now is the key's env var set in this session. From the repository root, run `npx -y canonspec-sync@<cliVersion>` (`cliVersion` as in Local step 1: the `canonspec` plugin's `kit.config.json`, two levels above this skill's directory). Exit 0 → tell the developer the spec is now in `.canonspec/spec/` for them to commit. Exit 2 (or any other failure) → tell them in one line that the first sync failed and why (its output says), and that the agent writes the copy at its next spec write; setup still succeeds. Never retry it in a loop. Then tell the developer once that the team may also check the copy in CI, which is optional and theirs to add: `npx -y canonspec-sync --check` on pull requests only (not on tags or release branches), with an API key stored as a CI secret under the env var named in `.canonspec.json`. It fails when the files under `.canonspec/spec/` are behind the server. Do not add it to their CI yourself.
 
 Answered yes to the agent guidance (and it did not run at step 5) → from the repository root, run `npx -y canonspec-sync@<cliVersion> agents-md`. It needs no key. Show the `created:` / `updated:` / `unchanged:` lines and tell the developer to commit the files. Exit 2 → show the message in one line; setup goes on. To remove the guidance later, run the same command with `--remove`.
 

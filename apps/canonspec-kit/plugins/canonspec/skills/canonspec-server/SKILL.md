@@ -92,7 +92,7 @@ ssh <host> 'npm install --prefix ~/.canonspec/runtime canonspec@latest'
 ssh <host> '~/.canonspec/runtime/node_modules/.bin/canonspec version'
 ```
 
-The version must be at least `cliVersion` in this kit's `canonspec/kit.config.json` (two levels above this skill's directory).
+The version must be at least `cliVersion` in the `canonspec` plugin's `kit.config.json` (two levels above this skill's directory).
 
 Then **they** run the wizard in their own terminal, because it asks for the client secret (hidden) and sudo may ask for their password. Give them the exact command, with `--behind-proxy` if they chose it in step 4:
 
