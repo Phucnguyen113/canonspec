@@ -483,9 +483,10 @@ export async function approveChangeRequestExpansionCore(
   actor: SessionUser,
   crId: string,
   memberIds: string[],
-  opts: ChangeRequestOptions = {},
+  opts: ChangeRequestOptions & { note?: string } = {},
 ): Promise<ActionResult<ChangeRequestDTO>> {
   if (memberIds.length === 0) return { success: false, error: 'No members to approve.' };
+  const note = opts.note?.trim() || null;
   const wanted = new Set(memberIds);
   const chosen = (cr: CrWithMembers) => cr.members.filter((m) => wanted.has(m.id));
   return runChangeRequestAction(actor, crId, opts, {
@@ -498,9 +499,9 @@ export async function approveChangeRequestExpansionCore(
       if (members.length !== wanted.size || members.some((m) => !m.pending)) {
         throw new BusinessError(`Only members waiting for scope approval in ${ctx.code} can be approved.`);
       }
-      await reopenApproved(ctx, members, null);
+      await reopenApproved(ctx, members, note);
       await ctx.tx.changeRequestMember.updateMany({ where: { id: { in: members.map((m) => m.id) } }, data: { pending: false } });
-      await ctx.event('expansion_approved', null, { members: members.map((m) => ({ id: m.id, kind: m.kind, targetId: m.targetId })) });
+      await ctx.event('expansion_approved', note, { members: members.map((m) => ({ id: m.id, kind: m.kind, targetId: m.targetId })) });
     },
   });
 }

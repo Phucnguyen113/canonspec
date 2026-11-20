@@ -1,9 +1,10 @@
-// Integration tests for the change request read tools over MCP (2026-11-20-change-request-mcp,
-// Task 3), run via `pnpm test:mcp`. Seeds a project with two CRs straight in pg.
+// Integration tests for the change request tools over MCP (2026-11-20-change-request-mcp,
+// Tasks 3-4), run via `pnpm test:mcp`. The read tools run on a project with two CRs seeded straight
+// in pg; the lifecycle tools each get a fresh project with approved screens and a flow.
 import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { FIXTURE_HANDOFF_PATH, MCP_ENDPOINT_URL, createTestDbClient, type FixtureHandoff } from './fixtures';
+import { FIXTURE, FIXTURE_HANDOFF_PATH, MCP_ENDPOINT_URL, createTestDbClient, type FixtureHandoff } from './fixtures';
 import { grantLegacyRoles } from './global-setup';
 
 const F = {
@@ -15,10 +16,13 @@ const F = {
 
 let editor: Client;
 let outsider: Client;
+let editorOnly: Client;
 
 async function seed(): Promise<void> {
   const c = await createTestDbClient();
   try {
+    // A failed test restarts the worker, which runs beforeAll again: start from a clean project.
+    await c.query(`DELETE FROM "Project" WHERE id = $1`, [F.projectId]);
     await c.query(`INSERT INTO "Project" (id, name, languages, "primaryLanguage") VALUES ($1, 'MCP CR Read', ARRAY['en'], 'en')`, [F.projectId]);
     await grantLegacyRoles(c, F.projectId);
     await c.query(`INSERT INTO "Screen" (id, "projectId", "screenId", name, status) VALUES ($1, $2, 'CRR_A', 'Login', 'draft')`, [F.screenId, F.projectId]);
@@ -48,11 +52,13 @@ test.beforeAll(async () => {
   await seed();
   editor = await connect(handoff.editorKeyPlaintext, 'cr-read-editor');
   outsider = await connect(handoff.outsiderKeyPlaintext, 'cr-read-outsider');
+  editorOnly = await connect(handoff.allowedKeyPlaintext, 'cr-editor-only');
 });
 
 test.afterAll(async () => {
   await editor.close();
   await outsider.close();
+  await editorOnly.close();
 });
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -109,4 +115,241 @@ test('get_change_request: unknown code or id, bad input, and an outsider all rea
   expect(o2.isError).toBe(true);
   const none = await editor.callTool({ name: 'get_change_request', arguments: {} });
   expect(none.isError).toBe(true);
+});
+
+// ---- lifecycle tools (Task 4) ---------------------------------------------------------------------
+
+type Lite = { id: string; code: string; status: string; members: Json[] };
+
+/** A fresh project: two approved screens, each with one complete item, and an approved flow through
+ * the first. The editor key's user holds editor + maintainer; the allowed key's user editor only. */
+async function lifecycleProject(tag: string, allowAgentReopen = true) {
+  const p = `mcp-cr-life-${tag}`;
+  const ids = {
+    projectId: p,
+    screenA: `${p}-sa`,
+    screenB: `${p}-sb`,
+    flow: `${p}-fl`,
+    nodeA: `${p}-sa-n`,
+    nodeB: `${p}-sb-n`,
+    codeA: `CRL_${tag.toUpperCase()}_A`,
+    codeB: `CRL_${tag.toUpperCase()}_B`,
+  };
+  const loc = (en: string) => JSON.stringify({ en });
+  const c = await createTestDbClient();
+  try {
+    await c.query(`DELETE FROM "Project" WHERE id = $1`, [p]);
+    await c.query(`INSERT INTO "Project" (id, name, languages, "primaryLanguage", "allowAgentReopen") VALUES ($1, $2, ARRAY['en'], 'en', $3)`, [
+      p,
+      `MCP CR ${tag}`,
+      allowAgentReopen,
+    ]);
+    await grantLegacyRoles(c, p);
+    await c.query(`UPDATE "ProjectMemberGrant" SET roles = ARRAY['editor','maintainer']::TEXT[] WHERE "projectId" = $1 AND "userId" = $2`, [p, FIXTURE.editorUserId]);
+    for (const [screenId, code, name, nodeId] of [
+      [ids.screenA, ids.codeA, 'Login', ids.nodeA],
+      [ids.screenB, ids.codeB, 'Signup', ids.nodeB],
+    ]) {
+      await c.query(`INSERT INTO "Screen" (id, "projectId", "screenId", name, status) VALUES ($1, $2, $3, $4, 'approved')`, [screenId, p, code, name]);
+      await c.query(`INSERT INTO "Section" (id, "screenId", code, name, "order") VALUES ($1, $2, 'S1', $3::jsonb, 0)`, [`${screenId}-sec`, screenId, loc('Main')]);
+      await c.query(
+        `INSERT INTO "Node" (id, "screenId", "sectionId", "zOrder", "badgeNumber", "itemName", "itemType", include, "anchorStatus")
+         VALUES ($1, $2, $3, 1, 1, $4::jsonb, 'Text', true, 'confirmed')`,
+        [nodeId, screenId, `${screenId}-sec`, loc('Title')],
+      );
+      await c.query(`INSERT INTO "Spec" (id, "nodeId", required, logic) VALUES ($1, $2, false, $3::jsonb)`, [`${nodeId}-spec`, nodeId, loc('Shows the title.')]);
+      await c.query(`INSERT INTO "ReviewEvent" (id, "screenId", "actorId", action) VALUES ($1, $2, $3, 'approve')`, [`${screenId}-ok`, screenId, FIXTURE.reviewerUserId]);
+    }
+    await c.query(`INSERT INTO "Flow" (id, "projectId", code, name, purpose, status, "order") VALUES ($1, $2, 'FL-01', $3::jsonb, $4::jsonb, 'approved', 0)`, [
+      ids.flow,
+      p,
+      loc('Sign in'),
+      loc('A user signs in'),
+    ]);
+    await c.query(`INSERT INTO "FlowStep" (id, "flowId", "order", "screenId", note) VALUES ($1, $2, 0, $3, $4::jsonb)`, [`${ids.flow}-s1`, ids.flow, ids.screenA, loc('Open login')]);
+    await c.query(`INSERT INTO "NarrativeReviewEvent" (id, "flowId", "actorId", action) VALUES ($1, $2, $3, 'approve')`, [`${ids.flow}-ok`, ids.flow, FIXTURE.reviewerUserId]);
+  } finally {
+    await c.end();
+  }
+  return ids;
+}
+
+async function statusOf(table: 'Screen' | 'Flow', id: string): Promise<string> {
+  const c = await createTestDbClient();
+  try {
+    return (await c.query(`SELECT status FROM "${table}" WHERE id = $1`, [id])).rows[0].status;
+  } finally {
+    await c.end();
+  }
+}
+
+const call = (client: Client, name: string, args: Json) => client.callTool({ name, arguments: args });
+
+function liteOf(r: Awaited<ReturnType<Client['callTool']>>): Lite {
+  expect(r.isError, text(r)).toBeFalsy();
+  return (r.structuredContent as { changeRequest: Lite }).changeRequest;
+}
+
+/** Writes to a screen through update_spec_item with the fingerprint get_screen_spec hands out. */
+async function editItem(screenDbId: string, nodeId: string, logic: string) {
+  const spec = await call(editor, 'get_screen_spec', { screenDbId });
+  expect(spec.isError, text(spec)).toBeFalsy();
+  const sc = spec.structuredContent as Json;
+  expect(sc.screen.writable).toBe(true);
+  return call(editor, 'update_spec_item', { nodeId, expectedFingerprint: sc.contentFingerprint, spec: { logic: { en: logic } } });
+}
+
+test('lifecycle tools are listed with output schemas; approve_change_request is not on a team server', async () => {
+  const { tools } = await editor.listTools();
+  for (const name of [
+    'create_change_request',
+    'add_change_request_members',
+    'remove_change_request_member',
+    'approve_change_request_scope',
+    'submit_change_request',
+    'cancel_change_request',
+  ]) {
+    const t = tools.find((x) => x.name === name);
+    expect(t, name).toBeTruthy();
+    expect(t!.outputSchema, name).toBeTruthy();
+  }
+  expect(tools.find((x) => x.name === 'approve_change_request')).toBeUndefined();
+});
+
+test('create -> approve scope -> write to a member -> submit: in review, every step stamped as the agent', async () => {
+  const ids = await lifecycleProject('full');
+  const members = [
+    { kind: 'screen', id: ids.screenA },
+    { kind: 'screen', id: ids.screenB },
+    { kind: 'flow', id: ids.flow },
+  ];
+
+  const created = liteOf(await call(editor, 'create_change_request', { projectId: ids.projectId, title: 'Rename the title', reason: 'Owner asked', members }));
+  expect(created.status).toBe('proposed');
+  expect(created.code).toMatch(/^CR-\d+$/);
+  expect(created.members.map((m) => m.targetCode).sort()).toEqual([ids.codeA, ids.codeB, 'FL-01'].sort());
+  expect(created.members.every((m) => m.pending === false && m.isNew === false && m.status === 'approved')).toBe(true);
+  expect(await statusOf('Screen', ids.screenA)).toBe('approved');
+
+  const opened = liteOf(await call(editor, 'approve_change_request_scope', { changeRequestId: created.id, note: 'Owner confirmed the scope in chat' }));
+  expect(opened.status).toBe('open');
+  expect(opened.members.every((m) => m.status === 'draft')).toBe(true);
+  expect(await statusOf('Flow', ids.flow)).toBe('draft');
+
+  // No reopen_screen: the CR reopened it, so the write goes straight through.
+  const write = await editItem(ids.screenA, ids.nodeA, 'Shows the new title.');
+  expect(write.isError, text(write)).toBeFalsy();
+
+  const submitted = liteOf(await call(editor, 'submit_change_request', { changeRequestId: created.id }));
+  expect(submitted.status).toBe('in_review');
+  expect(await statusOf('Screen', ids.screenA)).toBe('review');
+  expect(await statusOf('Flow', ids.flow)).toBe('review');
+
+  const c = await createTestDbClient();
+  try {
+    const events = await c.query(`SELECT action, via, note FROM "ChangeRequestEvent" WHERE "changeRequestId" = $1 ORDER BY "createdAt", id`, [created.id]);
+    expect(events.rows.map((e) => e.action)).toEqual(['created', 'scope_approved', 'submitted']);
+    expect(events.rows.every((e) => e.via === 'agent')).toBe(true);
+    expect(events.rows[1].note).toBe('Owner confirmed the scope in chat');
+    const reopens = await c.query(`SELECT via, "changeRequestId" FROM "ReviewEvent" WHERE "screenId" = ANY($1::text[]) AND action = 'reopen'`, [[ids.screenA, ids.screenB]]);
+    expect(reopens.rows).toHaveLength(2);
+    expect(reopens.rows.every((r) => r.via === 'agent' && r.changeRequestId === created.id)).toBe(true);
+  } finally {
+    await c.end();
+  }
+});
+
+test('approve scope and cancel are refused while the project does not let agents reopen; nothing reopens', async () => {
+  const ids = await lifecycleProject('off', false);
+  const created = liteOf(
+    await call(editor, 'create_change_request', { projectId: ids.projectId, title: 'Blocked', reason: 'r', members: [{ kind: 'screen', id: ids.screenA }] }),
+  );
+  for (const name of ['approve_change_request_scope', 'cancel_change_request']) {
+    const r = await call(editor, name, { changeRequestId: created.id, note: 'confirmed' });
+    expect(r.isError, name).toBe(true);
+    expect(text(r), name).not.toContain('forbidden');
+    expect(text(r), name).toMatch(/agents/);
+  }
+  expect(await statusOf('Screen', ids.screenA)).toBe('approved');
+  const after = await call(editor, 'get_change_request', { changeRequestId: created.id });
+  expect((after.structuredContent as Json).status).toBe('proposed');
+});
+
+test('approve scope and cancel need the maintainer role: an editor-only key is forbidden', async () => {
+  const ids = await lifecycleProject('roles');
+  const created = liteOf(
+    await call(editorOnly, 'create_change_request', { projectId: ids.projectId, title: 'Editor made', reason: 'r', members: [{ kind: 'screen', id: ids.screenA }] }),
+  );
+  for (const name of ['approve_change_request_scope', 'cancel_change_request']) {
+    const r = await call(editorOnly, name, { changeRequestId: created.id, note: 'confirmed' });
+    expect(r.isError, name).toBe(true);
+    expect(text(r), name).toContain('forbidden');
+  }
+  expect(await statusOf('Screen', ids.screenA)).toBe('approved');
+  // An outsider cannot reach the CR at all.
+  const o = await call(outsider, 'submit_change_request', { changeRequestId: created.id });
+  expect(o.isError).toBe(true);
+  expect(text(o)).toContain('Change request not found');
+});
+
+test('expansion: a member added while open waits for scope approval; submit names it; approving it reopens it', async () => {
+  const ids = await lifecycleProject('grow');
+  const created = liteOf(
+    await call(editor, 'create_change_request', { projectId: ids.projectId, title: 'Grow', reason: 'r', members: [{ kind: 'screen', id: ids.screenA }] }),
+  );
+  liteOf(await call(editor, 'approve_change_request_scope', { changeRequestId: created.id, note: 'confirmed' }));
+
+  const grown = liteOf(await call(editor, 'add_change_request_members', { changeRequestId: created.id, members: [{ kind: 'screen', id: ids.screenB }] }));
+  const added = grown.members.find((m) => m.targetCode === ids.codeB)!;
+  expect(added).toMatchObject({ pending: true, status: 'approved' });
+  expect(await statusOf('Screen', ids.screenB)).toBe('approved');
+
+  const refused = await call(editor, 'submit_change_request', { changeRequestId: created.id });
+  expect(refused.isError).toBe(true);
+  expect(text(refused)).toContain(ids.codeB);
+  expect(text(refused)).toContain('pending');
+
+  const approved = liteOf(
+    await call(editor, 'approve_change_request_scope', { changeRequestId: created.id, note: 'Owner confirmed adding Signup', memberIds: [added.id] }),
+  );
+  expect(approved.members.find((m) => m.targetCode === ids.codeB)).toMatchObject({ pending: false, status: 'draft' });
+  expect(await statusOf('Screen', ids.screenB)).toBe('draft');
+  const c = await createTestDbClient();
+  try {
+    const ev = await c.query(`SELECT note, via FROM "ChangeRequestEvent" WHERE "changeRequestId" = $1 AND action = 'expansion_approved'`, [created.id]);
+    expect(ev.rows).toEqual([{ note: 'Owner confirmed adding Signup', via: 'agent' }]);
+  } finally {
+    await c.end();
+  }
+
+  expect(liteOf(await call(editor, 'submit_change_request', { changeRequestId: created.id })).status).toBe('in_review');
+});
+
+test('cancel is refused naming an edited approved member; an unchanged member can be removed and is approved again', async () => {
+  const ids = await lifecycleProject('cancel');
+  const created = liteOf(
+    await call(editor, 'create_change_request', {
+      projectId: ids.projectId,
+      title: 'Cancel me',
+      reason: 'r',
+      members: [
+        { kind: 'screen', id: ids.screenA },
+        { kind: 'screen', id: ids.screenB },
+      ],
+    }),
+  );
+  liteOf(await call(editor, 'approve_change_request_scope', { changeRequestId: created.id, note: 'confirmed' }));
+  const write = await editItem(ids.screenA, ids.nodeA, 'Edited inside the CR.');
+  expect(write.isError, text(write)).toBeFalsy();
+
+  const refused = await call(editor, 'cancel_change_request', { changeRequestId: created.id, note: 'Owner changed their mind' });
+  expect(refused.isError).toBe(true);
+  expect(text(refused)).toContain(ids.codeA);
+  expect(text(refused)).not.toContain(ids.codeB);
+
+  const memberB = created.members.find((m) => m.targetCode === ids.codeB)!;
+  const shrunk = liteOf(await call(editor, 'remove_change_request_member', { changeRequestId: created.id, memberId: memberB.id }));
+  expect(shrunk.status).toBe('open');
+  expect(shrunk.members.map((m) => m.targetCode)).toEqual([ids.codeA]);
+  expect(await statusOf('Screen', ids.screenB)).toBe('approved');
 });
