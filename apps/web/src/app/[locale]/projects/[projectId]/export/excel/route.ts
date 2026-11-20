@@ -1,4 +1,5 @@
-// Excel deliverables: GET ?kind=spec (画面設計書) or ?kind=test (テスト仕様書). Same access rule
+// Excel deliverables: GET ?kind=spec (画面設計書), ?kind=test (テスト仕様書) or ?kind=qa (質問管理表;
+// &scope=open for only the questions still waiting for the client). Same access rule
 // as the ZIP export next to it: a signed-in member of the project, NDA content as a file.
 import { getOptionalSession } from '@/lib/auth-guard';
 import { authorizeFor, ProjectNotFoundError } from '@/lib/project-access';
@@ -16,12 +17,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ loca
     throw error;
   }
 
-  const kind = new URL(request.url).searchParams.get('kind') ?? 'spec';
+  const query = new URL(request.url).searchParams;
+  const kind = query.get('kind') ?? 'spec';
   if (!WORKBOOK_KINDS.includes(kind as WorkbookKind)) return new Response('Unknown kind', { status: 400 });
 
   let built;
   try {
-    built = await buildWorkbook(projectId, kind as WorkbookKind);
+    built = await buildWorkbook(projectId, kind as WorkbookKind, new Date(), { openOnly: query.get('scope') === 'open' });
   } catch (err) {
     console.error(`[export/excel] failed for project ${projectId}:`, err);
     return new Response('Failed to build the workbook', { status: 500 });

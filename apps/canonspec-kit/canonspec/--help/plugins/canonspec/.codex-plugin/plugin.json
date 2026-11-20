@@ -1,0 +1,41 @@
+{
+  "name": "canonspec",
+  "version": "0.1.0",
+  "description": "Canonspec for coding agents: set up the connection, keep the screen specs in front of the agent, write and adopt specs, design in HTML, and build and run QA checklists.",
+  "author": {
+    "name": "Canonspec"
+  },
+  "homepage": "https://github.com/Phucnguyen113/canonspec-kit",
+  "repository": "https://github.com/Phucnguyen113/canonspec-kit",
+  "license": "MIT",
+  "keywords": [
+    "canonspec",
+    "spec",
+    "planning",
+    "drift",
+    "workflow"
+  ],
+  "skills": "./skills/",
+  "hooks": {},
+  "interface": {
+    "displayName": "Canonspec",
+    "shortDescription": "Connect a repository to Canonspec and work from its screen specs",
+    "longDescription": "Use Canonspec to connect a repository to the spec, resolve the screen you are working on, write or adopt specs, write HTML designs, and build and run QA checklists, in repositories that have .canonspec.json.",
+    "developerName": "Canonspec",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Connect this repository to Canonspec.",
+      "Let's add a feature to this screen."
+    ],
+    "websiteURL": "https://github.com/Phucnguyen113/canonspec-kit",
+    "privacyPolicyURL": "https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement",
+    "termsOfServiceURL": "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service",
+    "brandColor": "#10B981",
+    "screenshots": []
+  }
+}

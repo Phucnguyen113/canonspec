@@ -1,0 +1,22 @@
+{
+  "name": "canonspec",
+  "version": "0.1.0",
+  "description": "Canonspec skills for coding agents, and Canonspec's extensions to the superpowers skills",
+  "type": "module",
+  "keywords": [
+    "canonspec",
+    "spec",
+    "skills",
+    "superpowers",
+    "workflow"
+  ],
+  "author": {
+    "name": "Canonspec"
+  },
+  "homepage": "https://github.com/Phucnguyen113/canonspec-kit",
+  "repository": "https://github.com/Phucnguyen113/canonspec-kit",
+  "main": ".opencode/plugins/canonspec.js",
+  "bin": {
+    "canonspec-kit": "canonspec/bin/install.mjs"
+  }
+}

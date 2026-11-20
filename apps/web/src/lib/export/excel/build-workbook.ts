@@ -24,7 +24,12 @@ export function workbookFileName(projectName: string, title: string, at: Date): 
 }
 
 /** null when the project does not exist. */
-export async function buildWorkbook(projectId: string, kind: WorkbookKind, now = new Date()): Promise<BuiltWorkbook | null> {
+export interface BuildWorkbookOptions {
+  /** Q&A sheet only: just the questions still waiting for the client (status open). */
+  openOnly?: boolean;
+}
+
+export async function buildWorkbook(projectId: string, kind: WorkbookKind, now = new Date(), options: BuildWorkbookOptions = {}): Promise<BuiltWorkbook | null> {
   const project = await loadWorkbookProject(projectId);
   if (!project) return null;
   const labels = workbookLabels(project.primaryLanguage);
@@ -39,7 +44,7 @@ export async function buildWorkbook(projectId: string, kind: WorkbookKind, now =
     };
   }
   if (kind === 'qa') {
-    const data = await loadQaWorkbookData(project, now);
+    const data = await loadQaWorkbookData(project, now, options.openOnly ?? false);
     const wb = composeQaWorkbook(data, labels);
     return {
       buffer: Buffer.from(await wb.xlsx.writeBuffer()),

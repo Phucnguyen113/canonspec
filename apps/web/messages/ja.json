@@ -798,7 +798,7 @@
     "excelTitle": "Excel 納品物",
     "excelNote": "お客様・QA チームにそのまま渡せる Excel ブックです。文言はプロジェクトの主言語（{language}）で出力されます。",
     "excelSpecButton": "画面設計書 (.xlsx)",
-    "excelSpecNote": "画面一覧、画面ごとのシート（番号付き画面イメージ・項目定義・業務ルール）、変更履歴。項目定義の列は Excel 取り込みと同じ形式なので、そのまま取り込み直せます。",
+    "excelSpecNote": "画面一覧、画面ごとのシート（番号付き画面イメージ・仕様の全項目〔作成中・画像に未配置のものも含む〕・業務ルール）、変更履歴。項目定義の列は Excel 取り込みと同じ形式なので、そのまま取り込み直せます。",
     "excelTestButton": "テスト仕様書 (.xlsx)",
     "excelTestNote": "受入基準から作るテストケース表。結果（OK/NG/保留/対象外）・実施日・実施者・バグID を記入でき、サマリーの消化率は自動で集計されます。"
   },
@@ -1527,7 +1527,7 @@
     "reopen": "再オープン",
     "statusSaved": "{code} を更新しました。",
     "excelTitle": "Excel でやり取り",
-    "download": "質問管理表をダウンロード (.xlsx)",
+    "download": "質問管理表（全件）",
     "importLabel": "お客様から戻った質問管理表",
     "import": "回答を取り込む",
     "importResult": "取り込み: 更新 {updated} 件、変更なし {unchanged} 件、該当なし {unknown} 件",
@@ -1535,6 +1535,7 @@
     "askedByAgent": "エージェント",
     "answerBy": "{name}・{date}",
     "readOnly": "編集には editor 権限が必要です。",
-    "counts": "未回答 {open}・回答済 {answered}・クローズ {closed}"
+    "counts": "未回答 {open}・回答済 {answered}・クローズ {closed}",
+    "downloadOpen": "未回答のみ（{count} 件・送付用）"
   }
 }

@@ -144,10 +144,10 @@ When a hand-off asks the developer to look at something on Canonspec (a design y
 
 Offshore teams hand the client and QA Excel files, not links. When the person asks for the screen spec (画面設計書, "spec file for the client"), the test spec (テスト仕様書, test cases for QA) or the Q&A sheet (質問管理表), produce the file instead of describing how to download it.
 
-- **How.** Local mode → `canonspec excel --kind <spec|test|qa|all> --out <folder>` (full path and Windows form as in "Repository copy"). Team server → `npx -y canonspec-sync@<cliVersion> excel --kind … --out <folder>`. Run it from the repository root. It prints one `Wrote <path> (…)` line per file.
+- **How.** Local mode → `canonspec excel --kind <spec|test|qa|all> --out <folder>` (add `--open-only` for a Q&A sheet to send the client: only the questions waiting for them; without it the sheet is the full log) (full path and Windows form as in "Repository copy"). Team server → `npx -y canonspec-sync@<cliVersion> excel --kind … --out <folder>`. Run it from the repository root. It prints one `Wrote <path> (…)` line per file.
 - **Where.** The folder the person names; none named → ask once, suggesting `deliverables/`, and say whether it is ignored by git (client documents usually stay out of the code repository: offer to add it to `.git/info/exclude`).
 - **The client's answers.** A Q&A sheet came back → `canonspec qa-import <file>` (team: `npx -y canonspec-sync@<cliVersion> qa-import <file>`), then canonspec:spec-authoring's "Questions for the client" for what to do with the answers.
-- **Before sending.** The spec file follows the same rules as the HTML export: only anchored items, business rules out of draft, no shared-spec codes. Tell the person in one line when `readScreenSpec` showed items that will be missing (unanchored, draft rules).
+- **Before sending.** The spec file lists every item of the spec, drafts included, and never shows shared-spec codes; the design images number only the anchored items. Say in one line when the screens are still `draft`, so the person knows they send a working version.
 - **Failure.** Exit 2 → one line saying why, then carry on. An older CLI prints its usage instead: canonspec-setup step 1 upgrades it.
 
 ## Snapshots

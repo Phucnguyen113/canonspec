@@ -63,6 +63,27 @@ test('runExcel writes one file per project and kind, asking for the file itself'
   }
 });
 
+test('runExcel --open-only asks for open questions on the Q&A sheet only', async () => {
+  const root = repo({ server: 'http://x', projects: ['p1'] });
+  const calls = [];
+  try {
+    await runExcel({
+      cwd: root,
+      kinds: ['spec', 'qa'],
+      openOnly: true,
+      connect: async () => ({}),
+      call: async (_c, _n, args) => (calls.push(args), { fileName: `${args.kind}.xlsx`, base64: 'AA==', screens: 1, rows: 1 }),
+      print: () => {},
+    });
+    assert.deepEqual(calls, [
+      { projectId: 'p1', kind: 'spec', includeFile: true },
+      { projectId: 'p1', kind: 'qa', includeFile: true, openOnly: true },
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('runExcel: a failing project is reported and the others are still written (exit 2)', async () => {
   const root = repo({ server: 'http://x', projects: ['bad', 'good'] });
   const errors = [];

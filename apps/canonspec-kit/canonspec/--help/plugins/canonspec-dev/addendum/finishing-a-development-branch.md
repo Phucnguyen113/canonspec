@@ -1,0 +1,2 @@
+- Once the tests pass, run canonspec-dev:spec-audit on the screens the branch touched, before presenting the options. Skip it if spec-audit already ran on this branch (e.g. before code review) and nothing changed since; reuse that result. With "sync": true in .canonspec.json, then run canonspec sync (canonspec:spec-driver, Repository copy) and commit the changed files under .canonspec/spec/ with the branch.
+- It never blocks the menu. Findings your human partner leaves open go with the work: into the PR description, or into the summary when the branch is merged or kept.

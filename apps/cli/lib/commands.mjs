@@ -41,7 +41,8 @@ const USAGE = `Usage: canonspec <command>
   project create <name> [--json]      Create a project
   sync [--check] [--json]             Write the spec to .canonspec/spec (--check: only compare; exit 1 if behind)
   excel [--kind spec|test|qa|all]     Write the Excel deliverables (screen spec book, test spec book,
-      [--out <dir>]                     Q&A sheet) of the linked projects (default: this directory)
+      [--out <dir>] [--open-only]       Q&A sheet) of the linked projects (default: this directory;
+                                        --open-only: Q&A sheet with only the questions still open)
   qa-import <file> [--project <id>]   Record the answers in a Q&A sheet the client sent back
   agents-md [--dir <path>]            Add Canonspec guidance for coding agents to CLAUDE.md and AGENTS.md
       [--check | --remove]              (--check: exit 1 if missing or outdated; --remove: take it out)
@@ -176,6 +177,7 @@ export async function runExcelCommand({ paths, flags, version, cwd = process.cwd
     cwd,
     kinds,
     out: flags.out,
+    openOnly: Boolean(flags['open-only']),
     connect: async (config) => {
       if (config.mode !== 'local') return teamConnection(config, env);
       const { port, key } = await ensure(paths, { version });
@@ -412,7 +414,7 @@ const commands = {
 
   async excel({ paths, flags, args, version }) {
     if (args.length) throw new UsageError();
-    const unknown = Object.keys(flags).find((name) => !['kind', 'out'].includes(name));
+    const unknown = Object.keys(flags).find((name) => !['kind', 'out', 'open-only'].includes(name));
     if (unknown !== undefined) throw new UsageError(`unknown option --${unknown} for excel`);
     process.exitCode = await runExcelCommand({ paths, flags, version });
   },

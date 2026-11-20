@@ -1,9 +1,11 @@
 // The Prisma/disk half of the Excel deliverables: reads a project into the plain shapes
-// compose-spec-workbook.ts / compose-test-workbook.ts lay out.
+// compose-spec-workbook.ts / compose-test-workbook.ts / compose-qa-workbook.ts lay out.
 //
-// Same audience rules as the HTML export: built through buildBundle with customer refs, so only
-// exported items (anchored and confirmed, rules out of draft) appear, and a shared spec's code or
-// name never reaches the file.
+// The spec book is the working document a BrSE and the client review together, so its table
+// lists every item in the spec (include=true), drafts and unanchored items too -- a code-first
+// screen has no design to anchor to and would otherwise come out empty. Only the design images
+// follow the HTML export's rule: numbers are drawn for the items anchored and confirmed there.
+// Text goes through the customer ref labels, so a shared spec's code or name never reaches a file.
 import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import { acCode, buildDesignOverlaySvg, changeRequestCode, itemCodeLabel, type DesignOverlayItem, type LocMap } from '@canonspec/shared';
@@ -81,14 +83,33 @@ export async function loadSpecWorkbookData(project: WorkbookProject, now = new D
 
   const out: WorkbookScreen[] = [];
   for (const screen of screens) {
+    // The bundle only for the images: its nodes are the items anchored to a design and confirmed,
+    // the ones a number can be drawn for. The table lists every item in the spec (below).
     const bundle = await buildBundle(screen.id, { lang: project.primaryLanguage, refs });
-    const sectionIndex = new Map(bundle.sections.map((s, i) => [s.id, i]));
     const designs: WorkbookDesign[] = [];
     for (const design of bundle.designs) {
       const overlay = bundle.nodes.filter((n) => n.designId === design.id).map((n) => ({ badge: n.badge, bbox: n.bbox }));
       const annotated = await annotatedDesign(screen.id, design, overlay);
       if (annotated) designs.push(annotated);
     }
+    const [sections, nodes] = await Promise.all([
+      prisma.section.findMany({ where: { screenId: screen.id }, orderBy: { order: 'asc' }, select: { id: true, code: true, name: true } }),
+      prisma.node.findMany({
+        where: { screenId: screen.id, include: true },
+        orderBy: [{ badgeNumber: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          specScope: true,
+          badgeNumber: true,
+          ruleNumber: true,
+          sectionId: true,
+          itemName: true,
+          itemType: true,
+          spec: { select: { required: true, min: true, max: true, default: true, formatPlaceholder: true, logic: true } },
+        },
+      }),
+    ]);
+    const sectionIndex = new Map(sections.map((s, i) => [s.id, i]));
     const latest = screen.screenVersions[0];
     out.push({
       code: screen.screenId,
@@ -97,27 +118,29 @@ export async function loadSpecWorkbookData(project: WorkbookProject, now = new D
       version: latest?.number ?? null,
       updatedAt: latest?.updatedAt ?? null,
       designs,
-      sections: bundle.sections.map((s) => ({ code: s.code, name: plainNames(s.name) })),
-      items: bundle.nodes.map((node) => {
-        const spec = bundle.specs[node.id];
-        return {
-          badge: node.badge,
+      sections: sections.map((s) => ({ code: s.code, name: plainNames(s.name) })),
+      items: nodes
+        .filter((node) => node.specScope !== 'screen')
+        .map((node) => ({
+          badge: node.badgeNumber,
           sectionIndex: node.sectionId != null ? (sectionIndex.get(node.sectionId) ?? null) : null,
-          name: plainNames(node.name),
+          name: plainNames(node.itemName),
           type: node.itemType,
-          required: spec?.required ?? false,
-          min: spec?.min,
-          max: spec?.max,
-          default: spec?.default,
-          format: spec?.formatPlaceholder,
-          logic: perLanguage(spec?.logic as LocMap | undefined),
-        };
-      }),
-      rules: (bundle.logic ?? []).map((rule) => ({
-        code: itemCodeLabel({ specScope: 'screen', badge: rule.badge, ruleNumber: rule.ruleNumber ?? null }),
-        name: plainNames(rule.name),
-        logic: perLanguage(rule.logic as LocMap),
-      })),
+          required: node.spec?.required ?? false,
+          min: node.spec?.min ?? undefined,
+          max: node.spec?.max ?? undefined,
+          default: node.spec?.default ?? undefined,
+          format: node.spec?.formatPlaceholder ?? undefined,
+          logic: perLanguage(node.spec?.logic as LocMap | undefined),
+        })),
+      rules: nodes
+        .filter((node) => node.specScope === 'screen')
+        .sort((a, b) => (a.ruleNumber ?? Number.MAX_SAFE_INTEGER) - (b.ruleNumber ?? Number.MAX_SAFE_INTEGER))
+        .map((node) => ({
+          code: itemCodeLabel({ specScope: 'screen', badge: node.badgeNumber, ruleNumber: node.ruleNumber }),
+          name: plainNames(node.itemName),
+          logic: perLanguage(node.spec?.logic as LocMap | undefined),
+        })),
     });
   }
 
@@ -211,10 +234,10 @@ export async function loadTestWorkbookData(project: WorkbookProject, now = new D
 
 /** Every question of the project, oldest first. Internal wording (shared-spec codes) never appears
  * here: questions are free text the team wrote for the client. */
-export async function loadQaWorkbookData(project: WorkbookProject, now = new Date()): Promise<QaWorkbookData> {
+export async function loadQaWorkbookData(project: WorkbookProject, now = new Date(), openOnly = false): Promise<QaWorkbookData> {
   const lang = project.primaryLanguage;
   const pick = (loc: LocMap) => (loc as Record<string, string>)[lang] || Object.values(loc as Record<string, string>).find((v) => v) || '';
-  const questions = await listQuestionsCore(project.id);
+  const questions = await listQuestionsCore(project.id, openOnly ? { status: 'open' } : {});
   return {
     projectName: project.name,
     languages: project.languages,

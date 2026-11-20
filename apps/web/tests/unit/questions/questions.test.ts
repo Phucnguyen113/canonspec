@@ -147,6 +147,14 @@ describe('Q&A sheet round trip', () => {
     expect(await importAnswersCore(other.id, returned)).toEqual({ updated: [], unchanged: [], unknown: ['Q-1', 'Q-2'] });
   });
 
+  it('the sheet to send holds only the questions still open', async () => {
+    const { user, project } = await seed();
+    const [a] = await createQuestionsCore(author(user.id), project.id, [{ body: { ja: 'a' } }, { body: { ja: 'b' } }, { body: { ja: 'c' } }]);
+    await answerQuestionCore(project.id, a!.id, { answer: { ja: 'ok' } });
+    expect((await buildWorkbook(project.id, 'qa'))!.rows).toBe(3);
+    expect((await buildWorkbook(project.id, 'qa', new Date(), { openOnly: true }))!.rows).toBe(2);
+  });
+
   it('refuses a file that is not a Q&A sheet', async () => {
     const wb = new ExcelJS.Workbook();
     wb.addWorksheet('Sheet1').getCell('A1').value = 'hello';

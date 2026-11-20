@@ -143,10 +143,12 @@ describe('Excel deliverables: loading a project', () => {
     const design = await createTestDesign(screen.id);
     const anchored = await createTestNode(screen.id, { sectionId: section.id, designId: design.id, bbox: BBOX, anchorStatus: 'confirmed', badgeNumber: 1, itemName: { ja: '金額', vi: 'Số tiền' }, itemType: 'Textbox' });
     await createTestSpec(anchored.id, { required: true, max: '1000000', logic: { ja: `[@CS-07 Internal secret rule](spec:shared/${shared.id})に従う`, vi: 'Theo quy tắc', en: '' } });
-    // Not exported: never anchored.
+    // Never anchored (a code-first screen has nothing to anchor to): still listed in the book.
     const loose = await createTestNode(screen.id, { badgeNumber: 2, itemName: { ja: '未配置', vi: 'Chưa đặt' } });
     await createTestSpec(loose.id, { logic: { ja: 'x', vi: 'x', en: '' } });
-    const rule = await createTestNode(screen.id, { specScope: 'screen', status: 'review', badgeNumber: 3, ruleNumber: 1, itemName: { ja: '重複警告', vi: 'Trùng' }, itemType: 'Other' });
+    const rule = await createTestNode(screen.id, { specScope: 'screen', status: 'draft', badgeNumber: 3, ruleNumber: 1, itemName: { ja: '重複警告', vi: 'Trùng' }, itemType: 'Other' });
+    // Curated out of the spec: never listed.
+    await createTestNode(screen.id, { include: false, badgeNumber: 4, itemName: { ja: '除外', vi: 'Loại' } });
     await createTestSpec(rule.id, { logic: { ja: '確認', vi: 'Hỏi', en: '' } });
     await prisma.acceptanceCriterion.create({
       data: {
@@ -159,11 +161,11 @@ describe('Excel deliverables: loading a project', () => {
     return project;
   }
 
-  it('spec book: only exported items, rules with their code, logic per language with the shared spec hidden', async () => {
+  it('spec book: every item of the spec (unanchored and draft too), rules with their code, logic per language with the shared spec hidden', async () => {
     const project = (await loadWorkbookProject((await seed()).id))!;
     const data = await loadSpecWorkbookData(project);
     const [screen] = data.screens;
-    expect(screen!.items.map((i) => i.badge)).toEqual([1]);
+    expect(screen!.items.map((i) => i.badge)).toEqual([1, 2]);
     expect(screen!.items[0]).toMatchObject({ sectionIndex: 0, required: true, max: '1000000', name: { ja: '金額', vi: 'Số tiền' } });
     expect(screen!.items[0]!.logic.ja).toBe(`${CUSTOMER_SHARED_REF_LABEL}に従う`);
     expect(JSON.stringify(data)).not.toContain('CS-07');
@@ -187,7 +189,7 @@ describe('Excel deliverables: loading a project', () => {
     const project = await seed();
     const spec = await buildWorkbook(project.id, 'spec', new Date('2026-11-20T10:00:00'));
     const test = await buildWorkbook(project.id, 'test', new Date('2026-11-20T10:00:00'));
-    expect(spec).toMatchObject({ fileName: '経費精算_画面設計書_20261120.xlsx', screens: 1, rows: 2 });
+    expect(spec).toMatchObject({ fileName: '経費精算_画面設計書_20261120.xlsx', screens: 1, rows: 3 });
     expect(test).toMatchObject({ fileName: '経費精算_テスト仕様書_20261120.xlsx', screens: 1, rows: 1 });
     expect(XLSX.read(spec!.buffer, { type: 'buffer' }).SheetNames).toEqual([SCREEN_LIST_SHEET, 'EXP_001', HISTORY_SHEET]);
     expect(await buildWorkbook('missing', 'spec')).toBeNull();

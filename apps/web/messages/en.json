@@ -798,7 +798,7 @@
     "excelTitle": "Excel deliverables",
     "excelNote": "Workbooks you can hand to the client or the QA team as they are. Their wording follows the project's primary language ({language}).",
     "excelSpecButton": "Screen specification (.xlsx)",
-    "excelSpecNote": "Screen list, one sheet per screen (numbered design image, item table, business rules) and the change history. The item table uses the Excel import's columns, so it imports back.",
+    "excelSpecNote": "Screen list, one sheet per screen (numbered design image, every item of the spec, drafts and unplaced items included, business rules) and the change history. The item table uses the Excel import's columns, so it imports back.",
     "excelTestButton": "Test specification (.xlsx)",
     "excelTestNote": "Test cases from the acceptance criteria, with result (OK/NG/On hold/N/A), date, tester and bug ID columns; the summary computes progress by itself."
   },
@@ -1527,7 +1527,7 @@
     "reopen": "Reopen",
     "statusSaved": "Updated {code}.",
     "excelTitle": "Exchange by Excel",
-    "download": "Download the Q&A sheet (.xlsx)",
+    "download": "Full Q&A sheet",
     "importLabel": "Q&A sheet returned by the client",
     "import": "Import answers",
     "importResult": "Imported: {updated} updated, {unchanged} unchanged, {unknown} not found",
@@ -1535,6 +1535,7 @@
     "askedByAgent": "agent",
     "answerBy": "{name} · {date}",
     "readOnly": "You need the editor role to change these.",
-    "counts": "Open {open} · Answered {answered} · Closed {closed}"
+    "counts": "Open {open} · Answered {answered} · Closed {closed}",
+    "downloadOpen": "Open questions only ({count}, to send)"
   }
 }

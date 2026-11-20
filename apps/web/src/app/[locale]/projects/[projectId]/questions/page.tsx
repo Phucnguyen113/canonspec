@@ -90,9 +90,14 @@ export default async function QuestionsPage({ params, searchParams }: Props) {
 
       <section className="card mb-6 flex flex-col gap-3 p-4" data-testid="questions-excel">
         <h2 className="text-sm font-semibold">{t('excelTitle')}</h2>
-        <a href={withBasePath(`/${locale}/projects/${projectId}/export/excel?kind=qa`)} className="btn btn-outline btn-sm self-start">
-          {t('download')}
-        </a>
+        <div className="flex flex-wrap gap-2">
+          <a href={withBasePath(`/${locale}/projects/${projectId}/export/excel?kind=qa&scope=open`)} className="btn btn-outline btn-sm">
+            {t('downloadOpen', { count: counts.open })}
+          </a>
+          <a href={withBasePath(`/${locale}/projects/${projectId}/export/excel?kind=qa`)} className="btn btn-ghost btn-sm">
+            {t('download')}
+          </a>
+        </div>
         {canEdit && (
           <QuestionActionForm action={importQuestionAnswers.bind(null, projectId)} submitLabel={t('import')} importTemplate={t.raw('importResult') as string} buttonClassName="btn btn-outline btn-sm">
             <label className="flex flex-col gap-1 text-sm">

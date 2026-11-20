@@ -27,7 +27,7 @@ export function safeFileName(name) {
 }
 
 /** Returns the exit code: 0 written, 2 nothing could be written (message printed). */
-export async function runExcel({ cwd, kinds, out, connect, call = callMcpTool, print, printError = print }) {
+export async function runExcel({ cwd, kinds, out, openOnly = false, connect, call = callMcpTool, print, printError = print }) {
   let found;
   let connection;
   try {
@@ -44,7 +44,8 @@ export async function runExcel({ cwd, kinds, out, connect, call = callMcpTool, p
   for (const projectId of found.config.projects) {
     for (const kind of kinds) {
       try {
-        const result = await call(connection, 'export_excel', { projectId, kind, includeFile: true }, fetch, { timeoutMs: EXPORT_TIMEOUT_MS });
+        const args = { projectId, kind, includeFile: true, ...(openOnly && kind === 'qa' ? { openOnly: true } : {}) };
+        const result = await call(connection, 'export_excel', args, fetch, { timeoutMs: EXPORT_TIMEOUT_MS });
         const name = safeFileName(result?.fileName);
         if (!name || typeof result.base64 !== 'string') throw new McpHttpError('server', 'export_excel returned no file');
         const path = join(dir, name);

@@ -798,7 +798,7 @@
     "excelTitle": "Tài liệu Excel",
     "excelNote": "Workbook Excel gửi thẳng cho khách hàng hoặc đội QA. Chữ trong file theo ngôn ngữ chính của dự án ({language}).",
     "excelSpecButton": "Tài liệu đặc tả màn hình (.xlsx)",
-    "excelSpecNote": "Danh sách màn, mỗi màn một sheet (ảnh thiết kế có đánh số, bảng mục spec, quy tắc nghiệp vụ) và lịch sử thay đổi. Bảng mục spec dùng đúng cột của chức năng import Excel, nên import lại được.",
+    "excelSpecNote": "Danh sách màn, mỗi màn một sheet (ảnh thiết kế có đánh số, mọi mục của spec kể cả nháp và mục chưa gắn vào ảnh, quy tắc nghiệp vụ) và lịch sử thay đổi. Bảng mục spec dùng đúng cột của chức năng import Excel, nên import lại được.",
     "excelTestButton": "Đặc tả kiểm thử (.xlsx)",
     "excelTestNote": "Bảng test case lấy từ tiêu chí nghiệm thu, có cột kết quả (OK/NG/Tạm hoãn/Không áp dụng), ngày test, người test, mã bug; sheet tổng hợp tự tính tiến độ."
   },
@@ -1527,7 +1527,7 @@
     "reopen": "Mở lại",
     "statusSaved": "Đã cập nhật {code}.",
     "excelTitle": "Trao đổi bằng Excel",
-    "download": "Tải bảng hỏi đáp (.xlsx)",
+    "download": "Bảng hỏi đáp (tất cả)",
     "importLabel": "File hỏi đáp khách gửi lại",
     "import": "Nhập câu trả lời",
     "importResult": "Đã nhập: cập nhật {updated}, không đổi {unchanged}, không khớp {unknown}",
@@ -1535,6 +1535,7 @@
     "askedByAgent": "agent",
     "answerBy": "{name} · {date}",
     "readOnly": "Cần quyền editor để sửa.",
-    "counts": "Chưa trả lời {open} · Đã trả lời {answered} · Đã đóng {closed}"
+    "counts": "Chưa trả lời {open} · Đã trả lời {answered} · Đã đóng {closed}",
+    "downloadOpen": "Chỉ câu chưa trả lời ({count}, để gửi khách)"
   }
 }
