@@ -459,7 +459,7 @@ Returns the project's whole spec as repository Markdown files, the same files `c
 **Parameters:**
 - `projectId` (string, required): From `list_projects`.
 
-**Response:** `{ projectName, folderName, files }`, where `files` is a list of `{ path, content }` (`README.md`, `_shared.md` and one `<screen>.md` per screen, sorted by path). Deterministic: the same spec gives the same bytes. Do not write these files by hand; run `canonspec sync` so the copy stays in step with the server.
+**Response:** `{ projectName, folderName, files }`, where `files` is a list of `{ path, content }` (`README.md`, `_shared.md`, one `<screen>.md` per screen and one `changes/CR-<n>.md` per change request, sorted by path). Deterministic: the same spec gives the same bytes. Do not write these files by hand; run `canonspec sync` so the copy stays in step with the server.
 
 ### `get_design_html(designId, revision?)`
 
@@ -718,7 +718,7 @@ An agent whose API key belongs to a user holding the **`editor` role on a projec
 | `get_design_html` | Read-only: the exact HTML an HTML design was rendered from, plus `sourceHash` and the sibling designs of the same file — see "Designs from HTML" | any role on the project (viewer is enough) | n/a (takes `designId`, writes nothing) |
 | `list_design_revisions` | Read-only: the saved versions of a design (number, kind, note, who, when, pinned) — see its entry in Tools Reference | any role on the project (viewer is enough) | n/a (takes `designId`, writes nothing) |
 | `diff_design_revisions` | Read-only: what changed between two versions of a design, element by element — see its entry in Tools Reference | any role on the project (viewer is enough) | n/a (takes `designId`, writes nothing) |
-| `export_spec_files` | Read-only: the project's spec as repository Markdown files (`README.md`, `_shared.md`, one file per screen) — see its entry in Tools Reference. Agents should run `canonspec sync` instead of writing these files by hand | any role on the project (viewer is enough) | n/a (takes `projectId`, writes nothing) |
+| `export_spec_files` | Read-only: the project's spec as repository Markdown files (`README.md`, `_shared.md`, one file per screen, `changes/CR-<n>.md` per change request) — see its entry in Tools Reference. Agents should run `canonspec sync` instead of writing these files by hand | any role on the project (viewer is enough) | n/a (takes `projectId`, writes nothing) |
 | `replace_design_html` | Replace existing HTML designs with a new version of their file, keeping anchors (reported in `reconcile`). Refused on an approved screen; renders are rate limited — see "Designs from HTML" | project `editor` | n/a (returns `newFingerprint` to chain the next write) |
 | `preview_design_html` | Render HTML as create or replace would and return images and the planned anchoring, writing nothing. `maxImages` caps the images (`0` = JSON only). Costs a render (same rate limit), `maxImages: 0` included — see "Designs from HTML" | project `editor` | n/a (writes nothing) |
 | `add_node_comment` | Comment on a spec item | any role on the project (viewer is enough) | n/a (comments aren't hashed) |
@@ -729,7 +729,7 @@ An agent whose API key belongs to a user holding the **`editor` role on a projec
 | `list_change_requests` | Read-only: a project's change requests (`id`, `code`, `title`, `status`, `kind`, `memberCount`, `createdAt`), newest first; optional `status` filter | any role on the project (viewer is enough) | n/a |
 | `get_change_request` | Read-only: one change request in full (reason, members and what changed, `acToReview`, event log) and `reviewUrl`, the CR page for the person to look at. Name it by `changeRequestId`, or `projectId` plus `code` | any role on the project (viewer is enough) | n/a |
 | `create_change_request` | Propose a change request: `title`, `reason`, `members` (screens, flows, the overview, shared specs). A shared spec pulls in its approved consumer screens (`pulledIn: true`). Call only after the person confirmed the scope. Nothing is reopened yet | project `editor` | n/a |
-| `add_change_request_members` | Add members to an open change request | project `editor` | n/a |
+| `add_change_request_members` | Add members to a proposed or open change request (on an open one the new members wait for scope approval: `pending`) | project `editor` | n/a |
 | `remove_change_request_member` | Remove a member. Removing one the change request reopened approves it again, which needs `maintainer` **and** `editor` and the project's `allowAgentReopen` switch | project `editor` (see left) | n/a |
 | `approve_change_request_scope` | Approve the scope: `proposed` -> `open`, which reopens the approved members. Call only after the person agreed. Refused unless the project allows agents to reopen (`allowAgentReopen`; always allowed on a local install) | project `maintainer` **and** `editor` | n/a |
 | `submit_change_request` | Submit every member for review (`open` -> `in_review`) | project `editor` | n/a |
@@ -843,7 +843,7 @@ Typical run: `create_change_request` (after the person confirms the scope), `app
 
 Reads (`get_screen_spec`, `get_flow` and the like) carry a `changeRequest` annotation `{ code, status, title, planned? }` while an open CR holds the target. With `planned: true` the change is only planned and the content is still approved; without it, the target is being changed and is not approved yet.
 
-`canonspec sync` writes `changes/CR-<n>.md` for every CR into the spec folder (`.canonspec/spec/[<project>/]changes/`); a screen file held by a CR starts with an "In CR-n" line.
+`canonspec sync` writes `changes/CR-<n>.md` for every CR into the spec folder (`.canonspec/spec/[<project>/]changes/`); an object held by a CR gets an "In CR-n" line: a screen file at its top, and the overview and flows in `README.md` and the shared specs in `_shared.md` next to the held object.
 
 ### Safety model
 
