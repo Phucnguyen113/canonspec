@@ -125,6 +125,10 @@ test('spec-drift-guard stops before code, asks with the three options, marks dri
   }
   assert.ok(text.includes('The spec says nothing about it → no drift, but the spec must learn it.'), 'spec-drift-guard must write behaviour the spec never mentioned');
   assert.ok(text.includes('## 3a. New behaviour the spec does not mention'), 'spec-drift-guard is missing section 3a');
+  for (const phrase of ['Never reopen for this', "| \"It's only an addition\" |", 'no part of the change contradicts']) {
+    assert.ok(text.includes(phrase), `spec-drift-guard is missing "${phrase}"`);
+  }
+  assert.ok(text.indexOf('- Contradicts any item') < text.indexOf('- The spec says nothing about it'), 'the contradiction bullet must come before the says-nothing bullet');
   assert.ok(!text.includes('or the spec says nothing about it → go ahead'), 'spec-drift-guard still lets unmentioned behaviour go unwritten');
 });
 
