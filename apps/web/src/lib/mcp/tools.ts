@@ -40,6 +40,7 @@ import { registerWriteTools } from '@/lib/mcp/write-tools';
 import { registerDiffTools } from '@/lib/mcp/diff-tools';
 import { findScreenVersionForMcp, HISTORY_STARTS_NOTE, registerHistoryTools } from '@/lib/mcp/history-tools';
 import { registerAcTools } from '@/lib/mcp/ac-tools';
+import { registerChangeRequestTools } from '@/lib/mcp/change-request-tools';
 import { registerSyncTools } from '@/lib/mcp/sync-tools';
 import { registerDesignTools } from '@/lib/mcp/design-tools';
 import { acSummaryForScreen } from '@/lib/ac/ac-read-core';
@@ -1395,6 +1396,7 @@ export function registerMcpTools(server: McpServer, actor: SessionUser): void {
   registerWriteTools(server, actor);
   registerAcTools(server, actor);
   registerSyncTools(server, actor);
+  registerChangeRequestTools(server, actor);
   registerDesignTools(server, actor);
   registerNarrativeWriteTools(server, makeToolGuard(actor, 'write'), actor);
 }
