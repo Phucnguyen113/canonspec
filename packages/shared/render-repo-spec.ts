@@ -100,9 +100,9 @@ function literal(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 }
 
-/** A line's leading Markdown syntax (heading, list, quote, fence, numbered list) escaped so the text cannot change the structure. */
+/** A line's leading Markdown syntax (heading, list, quote, fence, numbered list, table row, setext underline) escaped so the text cannot change the structure. */
 function escapeLine(line: string): string {
-  return line.replace(/^(\s*)(#|>|[-+*]|`|~)/, '$1\\$2').replace(/^(\s*\d+)([.)])/, '$1\\$2');
+  return line.replace(/^(\s*)(#|>|[-+*]|`|~|\||=)/, '$1\\$2').replace(/^(\s*\d+)([.)])/, '$1\\$2');
 }
 
 /** A reason as a blockquote: every line is prefixed, with its leading syntax escaped. */

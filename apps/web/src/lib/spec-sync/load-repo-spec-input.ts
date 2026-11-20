@@ -32,7 +32,7 @@ export async function loadRepoSpecInput(
   projectId: string,
   client: PrismaClientExtended = prisma,
 ): Promise<{ input: RepoSpecInput; folderName: string } | null> {
-  return client.$transaction(
+  const snapshot = await client.$transaction(
     async (tx) => {
       const project = await tx.project.findUnique({
         where: { id: projectId },
@@ -117,44 +117,6 @@ export async function loadRepoSpecInput(
       }
       screens.sort((a, b) => cmp(a.spec.screen.screenCode, b.spec.screen.screenCode));
 
-      // Every CR of the project, in any status. changeRequestDetail reads through the global client,
-      // so these rows sit outside this transaction's snapshot; that is acceptable: a CR that moves
-      // during the sync only makes the files reflect it a moment later, and the next sync fixes it.
-      const crRows = await tx.changeRequest.findMany({
-        where: { projectId },
-        orderBy: { number: 'asc' },
-        select: { id: true, number: true, createdById: true, scopeApprovedById: true, scopeApprovedAt: true, closedById: true, closedAt: true, createdAt: true },
-      });
-      const userIds = [...new Set(crRows.flatMap((r) => [r.createdById, r.scopeApprovedById, r.closedById]).filter((id): id is string => !!id))];
-      const users = await tx.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } });
-      const userName = (id: string | null) => (id ? (users.find((u) => u.id === id)?.name ?? null) : null);
-      const changeRequests: RepoChangeRequest[] = [];
-      for (const row of crRows) {
-        const detail = await changeRequestDetail(row.id);
-        if (!detail) continue;
-        changeRequests.push({
-          number: row.number,
-          code: detail.code,
-          title: detail.title,
-          reason: detail.reason,
-          status: detail.status,
-          kind: detail.kind,
-          createdByName: userName(row.createdById),
-          createdAt: row.createdAt.toISOString(),
-          scopeApprovedByName: userName(row.scopeApprovedById),
-          scopeApprovedAt: row.scopeApprovedAt?.toISOString() ?? null,
-          closedByName: userName(row.closedById),
-          closedAt: row.closedAt?.toISOString() ?? null,
-          members: (detail.members as ChangeRequestMemberDetail[]).map((m) => ({
-            kind: m.kind,
-            code: m.targetCode,
-            name: m.targetName,
-            isNew: m.isNew,
-            ...(m.screenDiff ? { diff: { added: m.screenDiff.added, changed: m.screenDiff.changed, removed: m.screenDiff.removed } } : {}),
-          })),
-          events: detail.events.map((e) => ({ action: e.action, actorName: e.actorName, via: e.via, at: e.createdAt, note: e.note })),
-        });
-      }
       // The marks on the subjects an open CR holds, read inside the snapshot.
       const [screenMarks, flowMarks, sharedMarks, overviewMarks] = await Promise.all([
         changeRequestAnnotations(tx, 'screen', project.screens.map((s) => s.id)),
@@ -173,7 +135,6 @@ export async function loadRepoSpecInput(
 
       return {
         input: {
-          changeRequests,
           project: { name: project.name, primaryLanguage: project.primaryLanguage, languages: project.languages },
           overview,
           sharedSpecs,
@@ -185,4 +146,46 @@ export async function loadRepoSpecInput(
     },
     { isolationLevel: 'RepeatableRead', timeout: 60_000 },
   );
+  if (!snapshot) return null;
+
+  // Every CR of the project, in any status. Loaded after the snapshot transaction: the CR timeline
+  // and diffs are read through the global client (changeRequestDetail), so they were never part of
+  // the snapshot, and a long CR history must not count against the transaction's timeout. A CR that
+  // moves during the sync only makes the files reflect it a moment later; the next sync fixes it.
+  const crRows = await client.changeRequest.findMany({
+    where: { projectId },
+    orderBy: { number: 'asc' },
+    select: { id: true, number: true, createdById: true, scopeApprovedById: true, scopeApprovedAt: true, closedById: true, closedAt: true, createdAt: true },
+  });
+  const userIds = [...new Set(crRows.flatMap((r) => [r.createdById, r.scopeApprovedById, r.closedById]).filter((id): id is string => !!id))];
+  const users = await client.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } });
+  const userName = (id: string | null) => (id ? (users.find((u) => u.id === id)?.name ?? null) : null);
+  const changeRequests: RepoChangeRequest[] = [];
+  for (const row of crRows) {
+    const detail = await changeRequestDetail(row.id);
+    if (!detail) continue;
+    changeRequests.push({
+      number: row.number,
+      code: detail.code,
+      title: detail.title,
+      reason: detail.reason,
+      status: detail.status,
+      kind: detail.kind,
+      createdByName: userName(row.createdById),
+      createdAt: row.createdAt.toISOString(),
+      scopeApprovedByName: userName(row.scopeApprovedById),
+      scopeApprovedAt: row.scopeApprovedAt?.toISOString() ?? null,
+      closedByName: userName(row.closedById),
+      closedAt: row.closedAt?.toISOString() ?? null,
+      members: (detail.members as ChangeRequestMemberDetail[]).map((m) => ({
+        kind: m.kind,
+        code: m.targetCode,
+        name: m.targetName,
+        isNew: m.isNew,
+        ...(m.screenDiff ? { diff: { added: m.screenDiff.added, changed: m.screenDiff.changed, removed: m.screenDiff.removed } } : {}),
+      })),
+      events: detail.events.map((e) => ({ action: e.action, actorName: e.actorName, via: e.via, at: e.createdAt, note: e.note })),
+    });
+  }
+  return { input: { changeRequests, ...snapshot.input }, folderName: snapshot.folderName };
 }

@@ -397,6 +397,18 @@ describe('change requests in the repository copy', () => {
     expect(quote).toContain('> \\> deep');
   });
 
+  it('escapes a leading | (table) and = (setext heading) in reason and note lines', () => {
+    const file = renderRepoSpecFiles(
+      withCrs([cr({ reason: 'Title\n=====\n| a | b |\n|---|---|', events: [{ action: 'approved', actorName: 'A', via: 'web', at: '2026-11-20T00:00:00.000Z', note: 'x\n=== \n| t |' }] })]),
+    ).find((f) => f.path === 'changes/CR-2.md')!.content;
+    expect(file).toContain('> \\=====');
+    expect(file).toContain('> \\| a | b |');
+    expect(file).toContain('> \\|---|---|');
+    expect(file).toContain('\\=== ');
+    expect(file).toContain('\\| t |');
+    expect(file).not.toMatch(/^> =/m);
+  });
+
   it('escapes structure and HTML in event notes and in the README list', () => {
     const note = 'ok\n# Big\n```\nmore <b>x</b> & y';
     const out = renderRepoSpecFiles(withCrs([cr({ title: '<b>t</b>', events: [{ action: 'approve', actorName: 'Minh', via: 'agent', at: '2026-11-02T10:00:00.000Z', note }] })]));
