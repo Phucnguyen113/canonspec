@@ -39,9 +39,9 @@ installer installs both explicitly everywhere.
 
 | Harness | superpowers (coding, when missing) | canonspec | canonspec-dev (coding) |
 | --- | --- | --- | --- |
-| Claude Code | `claude plugin install superpowers@anthropic-plugin-directory`; if that fails, `claude plugin install superpowers@claude-plugins-official` | `claude plugin install canonspec --marketplace <repo>` | `claude plugin install canonspec-dev --marketplace <repo>` |
-| Codex | `codex plugin add superpowers@openai-curated`; if that fails, `codex plugin marketplace add obra/superpowers` then `codex plugin add superpowers@superpowers-dev` | `codex plugin marketplace add <repo>`, `codex plugin add canonspec@<marketplace>`, then its SessionStart hook (below) | `codex plugin add canonspec-dev@<marketplace>`, then its SessionStart hook |
-| OpenCode | add `superpowers@git+https://github.com/obra/superpowers.git` to `plugin` (or `plugins`, see below) in the config, before the Canonspec entry | add `"canonspec@git+<repo>.git"` to `plugin` (or `plugins`) in the config | the same entry with the dev option instead: `["canonspec@git+<repo>.git", { "canonspecDev": true }]` |
+| Claude Code | `claude plugin install superpowers@anthropic-plugin-directory`; if that fails, `claude plugin install superpowers@claude-plugins-official` | `claude plugin marketplace update <marketplace>` (best effort, refreshes a cached marketplace), then `claude plugin install canonspec --marketplace <repo>` | `claude plugin install canonspec-dev --marketplace <repo>` |
+| Codex | `codex plugin add superpowers@openai-curated`; if that fails, `codex plugin marketplace add obra/superpowers` then `codex plugin add superpowers@superpowers-dev` | `codex plugin marketplace add <repo>`, `codex plugin marketplace upgrade <marketplace>` (best effort), `codex plugin add canonspec@<marketplace>`, then its SessionStart hook (below) | `codex plugin add canonspec-dev@<marketplace>`, then its SessionStart hook |
+| OpenCode | add `superpowers@git+https://github.com/obra/superpowers.git` to `plugin` (or `plugins`, see below) in the config, before the Canonspec entry | add `"canonspec@git+<repo>.git"` to `plugin` (or `plugins`) in the config | the same entry with the dev option instead: `["canonspec@git+<repo>.git", { "canonspecDev": true }]` in `plugin`, `{ "package": "canonspec@git+<repo>.git", "options": { "canonspecDev": true } }` in `plugins` |
 
 Where the superpowers commands come from:
 
@@ -80,8 +80,10 @@ snippet instead of editing it. A git-installed plugin loads through `main` in th
 `package.json` (`.opencode/plugins/canonspec.js`). OpenCode installs one package for both
 plugins: the core part always loads, the dev part when the entry carries `"canonspecDev":
 true` ("Two plugins", check 4). So the installer writes one entry, a plain string for a
-core-only install and the `[spec, { "canonspecDev": true }]` tuple for a coding install;
-switching between the two replaces the entry (an entry of the same spec under either key,
+core-only install and, for a coding install, the `[spec, { "canonspecDev": true }]` tuple in
+`plugin` or the `{ "package": spec, "options": { "canonspecDev": true } }` object in `plugins`
+(OpenCode 2.3.2 drops the tuple from `plugins` as a "malformed recognized value", "Two plugins,
+installs" below; the installer reads both forms); switching between the two replaces the entry (an entry of the same spec under either key,
 or pinned to a `#ref`, is replaced, never doubled).
 
 ### Codex SessionStart hook
@@ -319,3 +321,65 @@ it installs nothing.
    a cache directory keyed by the git URL. It does not touch or reuse the `canonspec` npm
    CLI package. **Decision: no name collision;** the OpenCode plugin can be named
    `canonspec` beside the CLI.
+
+## Two plugins (2026-11-20, installs)
+
+Real installs of the built dist (`buildDist` with the real `kit.config.json`, `git init` + commit),
+with the installer from that dist, per harness in throwaway `HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`
+and `XDG_CONFIG_HOME` dirs. Claude Code 2.1.329, Codex CLI 0.170.0, OpenCode v2.3.2. Claude and Codex
+took the dist as a local path (`--repo <dir>`; `file://` is refused by both: "Invalid marketplace source
+format"); OpenCode took `file://<dir>`; the migration case used `https://example.test/canonspec-kit.git`
+redirected to a local bare repo by `url.<path>.insteadOf` in the temp home's `.gitconfig`, so both
+harnesses cloned (and cached) the marketplace as they do from GitHub. `superpowers` came from the
+network. OpenCode loading was checked with `opencode run --standalone` and the free `big-pickle`
+model (one short question per check; the plugin id appears in OpenCode's log, the skills and addendum
+blocks were listed by the model); the Claude and Codex hooks were run directly with the stdin JSON
+(`cwd`, `source: startup`) in a repo with `.canonspec.json` and in one without.
+
+1. **Core only** (`--no-dev --yes`). Claude: `canonspec@canonspec-kit` the only plugin, no
+   superpowers; Codex: `canonspec` installed, `canonspec-dev` "not installed", no superpowers; hooks.json
+   has the `canonspec` entry only; OpenCode: one plain-string entry. Hooks: the core part
+   (`<canonspec-addendum plugin="canonspec" part="1/1">`, 2,311 bytes) in the repo, nothing outside it,
+   from both the Claude plugin cache and the Codex user-level hook. OpenCode: the model saw the 8
+   skills of canonspec (setup, server, spec-adopt/authoring/design/driver, qa-checklist, qa-run), one
+   `canonspec` addendum block in the repo, none outside, no `canonspec-dev` block. **Pass.**
+2. **Dev** (`--dev --yes`). Claude: superpowers (`anthropic-plugin-directory`), `canonspec`,
+   `canonspec-dev` all enabled. Codex: `openai-curated` did not have superpowers (as before), the
+   fallback `superpowers-dev` installed 7.0.2; `canonspec` and `canonspec-dev` installed; hooks.json has
+   both entries. OpenCode: superpowers before the Canonspec entry. Hooks: core part, dev parts 1/2 and 2/2
+   (8,965 and 996 bytes), and `canonspec-dev`'s Stop hook (`spec-update-check.mjs`, timeout 15; run
+   directly, exit 0, no output = stop allowed). OpenCode: the model listed the 3 dev skills
+   (spec-grounding, spec-drift-guard, spec-audit) beside the 8 and the three blocks (canonspec,
+   canonspec-dev 1/2, 2/2). **Pass after two fixes (below).**
+3. **Dev, then core only** (`--no-dev --yes` on the same home). Codex: the `canonspec-dev` hook entry and
+   `~/.canonspec/kit/canonspec-dev/` removed; the `canonspec-dev` Codex plugin stays installed (skills
+   only). OpenCode: the tuple entry replaced by the plain string, the dev skills and addendum gone
+   (model check). **Claude Code: `canonspec-dev` stays installed and keeps injecting**: the installer
+   never uninstalls a plugin it installed, so going from Yes to No leaves the Claude (and Codex) plugin;
+   `claude plugin uninstall canonspec-dev@canonspec-kit` / `codex plugin remove canonspec-dev@canonspec-kit`
+   ("Uninstall" above) is the way. Open for the controller: say so in the installer's No output?
+4. **Migration from the single-plugin `canonspec-kit`** (old dist built from `2a521f0d`, installed
+   with its own installer into Claude, Codex and OpenCode; then the new installer with
+   `--yes --remove-old-kit`). The old kit was found in all three harnesses, the code question defaulted
+   to yes "since the canonspec-dev kit is installed"; after the run Claude listed `canonspec`,
+   `canonspec-dev`, superpowers (old kit uninstalled), Codex the same two plus superpowers (old plugin
+   removed, its hook folder `~/.canonspec/kit/canonspec-kit/` deleted, hooks.json holds the two new
+   entries), OpenCode the `{ package, options }` entry with `canonspec-kit@git+...` removed. The hooks
+   and an OpenCode model check were as in case 2. A stale `canonspec-kit` directory stays in Claude's
+   plugin cache (not listed, not loaded). **Pass after the R11 fix.** The interactive removal prompt
+   was not driven (no TTY here); unit tests cover it.
+5. **R11: cached marketplace.** With the old kit installed from a git marketplace, `claude plugin
+   install canonspec --marketplace <same repo>` failed with `Plugin "canonspec" not found in
+   marketplace "canonspec-kit"` ("Marketplace 'canonspec-kit' is already added"), and `codex plugin add
+   canonspec@canonspec-kit` with ``plugin `canonspec` was not found in marketplace `canonspec-kit` ``
+   (`codex plugin marketplace add` reports "already added" and keeps the old snapshot). So a refresh is
+   needed. `claude plugin marketplace update <name>` and `codex plugin marketplace upgrade <name>` fix it
+   (verified); Codex refuses a local-path marketplace ("not configured as a Git marketplace", exit 1),
+   Claude accepts it. **The installer now runs both before the plugin installs as a best-effort step:** a
+   failure is not an error (a new or local marketplace has nothing to refresh) and its output is hidden.
+   After that the migration above passed.
+
+Bugs the run found, fixed with a test each: the OpenCode V2 plugin never injected the addendum on
+2.3.2, because the session record carries the directory as `location.directory`, not `directory`
+(`6e422144`); the installer wrote the `[spec, options]` tuple into `plugins`, which 2.3.2 drops
+(`dddfddad`); and the R11 refresh above (`17e2f607`).
