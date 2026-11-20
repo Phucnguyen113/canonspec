@@ -793,7 +793,13 @@
     "goToImport": "デザインをインポート",
     "attentionTitle": "送付前の確認",
     "attentionIntro": "ダウンロードは可能です。作成中の仕様とファイルで異なる点は次のとおりです。",
-    "fixInCurate": "キュレートで対応"
+    "fixInCurate": "キュレートで対応",
+    "excelTitle": "Excel 納品物",
+    "excelNote": "お客様・QA チームにそのまま渡せる Excel ブックです。文言はプロジェクトの主言語（{language}）で出力されます。",
+    "excelSpecButton": "画面設計書 (.xlsx)",
+    "excelSpecNote": "画面一覧、画面ごとのシート（番号付き画面イメージ・項目定義・業務ルール）、変更履歴。項目定義の列は Excel 取り込みと同じ形式なので、そのまま取り込み直せます。",
+    "excelTestButton": "テスト仕様書 (.xlsx)",
+    "excelTestNote": "受入基準から作るテストケース表。結果（OK/NG/保留/対象外）・実施日・実施者・バグID を記入でき、サマリーの消化率は自動で集計されます。"
   },
   "ExportIndex": {
     "heading": "画面一覧",

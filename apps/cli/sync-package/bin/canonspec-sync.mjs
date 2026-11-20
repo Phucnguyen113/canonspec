@@ -9,12 +9,15 @@ if (major < 22 || (major === 22 && minor < 12)) {
 }
 
 const SYNC_USAGE = 'Usage: canonspec-sync [--check] [--json] | canonspec-sync agents-md [--dir <path>] [--check] [--remove]';
+const EXCEL_USAGE = 'Usage: canonspec-sync excel [--kind spec|test|all] [--out <dir>]';
 const AGENTS_USAGE = 'Usage: canonspec-sync agents-md [--dir <path>] [--check] [--remove]';
 
 // No process.exit() after output in either branch: on a pipe stdout is written asynchronously,
 // and exiting at once can cut it off. process.exitCode lets Node exit once it is written.
 if (process.argv[2] === 'agents-md') {
   await agentsMd(process.argv.slice(3));
+} else if (process.argv[2] === 'excel') {
+  await excel(process.argv.slice(3));
 } else {
   await sync(process.argv.slice(2));
 }
@@ -69,5 +72,42 @@ async function sync(args) {
       return teamConnection(config, process.env);
     },
     print: (line) => console.log(line),
+  });
+}
+
+async function excel(rest) {
+  const opts = { kind: undefined, out: undefined };
+  let bad = null;
+  for (let i = 0; i < rest.length && !bad; i++) {
+    const a = rest[i];
+    const m = /^--(kind|out)(?:=(.*))?$/.exec(a);
+    if (!m) {
+      bad = `unknown argument ${a}`;
+      break;
+    }
+    const value = m[2] ?? rest[++i];
+    if (!value || value.startsWith('--')) bad = `--${m[1]} needs a value`;
+    else opts[m[1]] = value;
+  }
+  const { parseKinds, runExcel } = await import('../lib/excel.mjs');
+  const kinds = bad ? null : parseKinds(opts.kind);
+  if (!kinds) {
+    process.stderr.write(`canonspec-sync: ${bad ?? `unknown --kind ${opts.kind}`}\n${EXCEL_USAGE}\n`);
+    process.exitCode = 2;
+    return;
+  }
+  const { SyncError, teamConnection } = await import('../lib/sync.mjs');
+  process.exitCode = await runExcel({
+    cwd: process.cwd(),
+    kinds,
+    out: opts.out,
+    connect: async (config) => {
+      if (config.mode === 'local') {
+        throw new SyncError('this repository uses Canonspec in local mode; run canonspec excel instead');
+      }
+      return teamConnection(config, process.env);
+    },
+    print: (line) => console.log(line),
+    printError: (line) => console.error(line),
   });
 }

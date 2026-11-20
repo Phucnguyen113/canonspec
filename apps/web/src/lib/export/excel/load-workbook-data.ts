@@ -1,0 +1,208 @@
+// The Prisma/disk half of the Excel deliverables: reads a project into the plain shapes
+// compose-spec-workbook.ts / compose-test-workbook.ts lay out.
+//
+// Same audience rules as the HTML export: built through buildBundle with customer refs, so only
+// exported items (anchored and confirmed, rules out of draft) appear, and a shared spec's code or
+// name never reaches the file.
+import { readFile } from 'node:fs/promises';
+import sharp from 'sharp';
+import { acCode, buildDesignOverlaySvg, changeRequestCode, itemCodeLabel, type DesignOverlayItem, type LocMap } from '@canonspec/shared';
+import { prisma } from '@/lib/prisma';
+import { buildBundle } from '@/lib/build-bundle';
+import { designImagePath } from '@/lib/uploads-path';
+import { customerRefs } from '@/lib/export/build-html';
+import { customerRefLabel } from '@/lib/export/customer-ref-label';
+import { specMarkdownToText } from '@/lib/export/render-flow-html';
+import type { SpecWorkbookData, WorkbookDesign, WorkbookHistoryRow, WorkbookScreen } from './compose-spec-workbook';
+import type { TestWorkbookData } from './compose-test-workbook';
+
+/** Long edge of a design image in the sheet, in pixels: wide enough to read, small enough to print. */
+const IMAGE_MAX_WIDTH = 960;
+const HISTORY_LIMIT = 1000;
+
+export interface WorkbookProject {
+  id: string;
+  name: string;
+  languages: string[];
+  primaryLanguage: string;
+}
+
+export async function loadWorkbookProject(projectId: string): Promise<WorkbookProject | null> {
+  return prisma.project.findUnique({ where: { id: projectId }, select: { id: true, name: true, languages: true, primaryLanguage: true } });
+}
+
+async function annotatedDesign(screenDbId: string, design: { id: string; label: string }, items: DesignOverlayItem[]): Promise<WorkbookDesign | null> {
+  let raw: Buffer;
+  try {
+    raw = await readFile(designImagePath(screenDbId, design.id));
+  } catch {
+    return null; // a design whose image is missing on disk is left out, not fatal
+  }
+  const { data: resized, info } = await sharp(raw)
+    .resize({ width: IMAGE_MAX_WIDTH, withoutEnlargement: true })
+    .png()
+    .toBuffer({ resolveWithObject: true });
+  const png =
+    items.length > 0
+      ? await sharp(resized)
+          .composite([{ input: Buffer.from(buildDesignOverlaySvg({ width: info.width, height: info.height, items })) }])
+          .png()
+          .toBuffer()
+      : resized;
+  return { label: design.label, png, width: info.width, height: info.height };
+}
+
+export async function loadSpecWorkbookData(project: WorkbookProject, now = new Date()): Promise<SpecWorkbookData> {
+  const refs = await customerRefs(project.id, () => undefined);
+  const screens = await prisma.screen.findMany({
+    where: { projectId: project.id },
+    orderBy: { screenId: 'asc' },
+    select: {
+      id: true,
+      screenId: true,
+      name: true,
+      status: true,
+      screenVersions: { orderBy: { number: 'desc' }, take: 1, select: { number: true, updatedAt: true } },
+    },
+  });
+  const textIn = (lang: string) => {
+    const labelFor = customerRefLabel(refs.graph, lang);
+    return (markdown: string | undefined) => (markdown ? specMarkdownToText(markdown, labelFor) : '');
+  };
+  const converters = Object.fromEntries(project.languages.map((lang) => [lang, textIn(lang)]));
+  const perLanguage = (loc: LocMap | undefined): Record<string, string> =>
+    Object.fromEntries(project.languages.map((lang) => [lang, converters[lang]!((loc as Record<string, string> | undefined)?.[lang])]));
+  const plainNames = (loc: unknown): Record<string, string> => {
+    const map = (loc ?? {}) as Record<string, string>;
+    return Object.fromEntries(project.languages.map((lang) => [lang, map[lang] ?? '']));
+  };
+
+  const out: WorkbookScreen[] = [];
+  for (const screen of screens) {
+    const bundle = await buildBundle(screen.id, { lang: project.primaryLanguage, refs });
+    const sectionIndex = new Map(bundle.sections.map((s, i) => [s.id, i]));
+    const designs: WorkbookDesign[] = [];
+    for (const design of bundle.designs) {
+      const overlay = bundle.nodes.filter((n) => n.designId === design.id).map((n) => ({ badge: n.badge, bbox: n.bbox }));
+      const annotated = await annotatedDesign(screen.id, design, overlay);
+      if (annotated) designs.push(annotated);
+    }
+    const latest = screen.screenVersions[0];
+    out.push({
+      code: screen.screenId,
+      name: screen.name,
+      status: screen.status,
+      version: latest?.number ?? null,
+      updatedAt: latest?.updatedAt ?? null,
+      designs,
+      sections: bundle.sections.map((s) => ({ code: s.code, name: plainNames(s.name) })),
+      items: bundle.nodes.map((node) => {
+        const spec = bundle.specs[node.id];
+        return {
+          badge: node.badge,
+          sectionIndex: node.sectionId != null ? (sectionIndex.get(node.sectionId) ?? null) : null,
+          name: plainNames(node.name),
+          type: node.itemType,
+          required: spec?.required ?? false,
+          min: spec?.min,
+          max: spec?.max,
+          default: spec?.default,
+          format: spec?.formatPlaceholder,
+          logic: perLanguage(spec?.logic as LocMap | undefined),
+        };
+      }),
+      rules: (bundle.logic ?? []).map((rule) => ({
+        code: itemCodeLabel({ specScope: 'screen', badge: rule.badge, ruleNumber: rule.ruleNumber ?? null }),
+        name: plainNames(rule.name),
+        logic: perLanguage(rule.logic as LocMap),
+      })),
+    });
+  }
+
+  const versions = await prisma.screenVersion.findMany({
+    where: { screen: { projectId: project.id } },
+    orderBy: [{ createdAt: 'desc' }, { number: 'desc' }],
+    take: HISTORY_LIMIT,
+    select: {
+      number: true,
+      createdAt: true,
+      actorName: true,
+      source: true,
+      reason: true,
+      screen: { select: { screenId: true, name: true } },
+      changeRequest: { select: { number: true, title: true } },
+    },
+  });
+  const history: WorkbookHistoryRow[] = versions.map((v) => ({
+    date: v.createdAt,
+    screenCode: v.screen.screenId,
+    screenName: v.screen.name,
+    version: v.number,
+    author: v.actorName ?? '',
+    reason: v.reason?.trim() || (v.changeRequest ? v.changeRequest.title : ''),
+    changeRequest: v.changeRequest ? changeRequestCode(v.changeRequest.number) : undefined,
+  }));
+
+  return {
+    projectName: project.name,
+    languages: project.languages,
+    primaryLanguage: project.primaryLanguage,
+    exportedAt: now,
+    screens: out,
+    history,
+  };
+}
+
+export async function loadTestWorkbookData(project: WorkbookProject, now = new Date()): Promise<TestWorkbookData> {
+  const refs = await customerRefs(project.id, () => undefined);
+  const lang = project.primaryLanguage;
+  const labelFor = customerRefLabel(refs.graph, lang);
+  const text = (markdown: string) => specMarkdownToText(markdown, labelFor);
+  const screens = await prisma.screen.findMany({
+    where: { projectId: project.id },
+    orderBy: { screenId: 'asc' },
+    select: {
+      screenId: true,
+      name: true,
+      fixture: { select: { body: true } },
+      acceptanceCriteria: {
+        orderBy: [{ order: 'asc' }, { number: 'asc' }],
+        select: {
+          number: true,
+          given: true,
+          when: true,
+          then: true,
+          verify: true,
+          status: true,
+          section: { select: { name: true } },
+          targets: { select: { node: { select: { specScope: true, badgeNumber: true, ruleNumber: true, itemName: true } } } },
+        },
+      },
+    },
+  });
+  const inLang = (loc: unknown): string => {
+    const map = (loc ?? {}) as Record<string, string>;
+    return map[lang] || Object.values(map).find((v) => v) || '';
+  };
+  return {
+    projectName: project.name,
+    exportedAt: now,
+    screens: screens.map((s) => ({
+      code: s.screenId,
+      name: s.name,
+      fixture: s.fixture?.body ?? null,
+      cases: s.acceptanceCriteria.map((ac) => ({
+        code: acCode(ac.number),
+        area: ac.section ? inLang(ac.section.name) : undefined,
+        targets: ac.targets
+          .map(({ node }) => `${itemCodeLabel({ specScope: node.specScope, badge: node.badgeNumber, ruleNumber: node.ruleNumber })} ${inLang(node.itemName)}`.trim())
+          .sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+        given: text(ac.given),
+        when: text(ac.when),
+        then: text(ac.then),
+        verify: ac.verify === 'auto' ? 'auto' : 'manual',
+        suggested: ac.status === 'suggested',
+      })),
+    })),
+  };
+}

@@ -1,0 +1,66 @@
+// `export_excel` (2026-11-20-offshore-pivot-design): the Excel deliverables (画面設計書 /
+// テスト仕様書) the client and the QA team receive. The workbook is binary and can be megabytes,
+// so the file itself only travels when `includeFile` is set -- the `canonspec excel` command sets
+// it and writes the file; an agent calling the tool directly gets the summary and the page where a
+// person downloads it, never a base64 blob in its context.
+import 'server-only';
+import type { McpServer } from '@modelcontextprotocol/server';
+import { z } from 'zod';
+import type { SessionUser } from '@/lib/auth-guard';
+import { appUrlBase } from '@/lib/app-url';
+import { mcpAuthorize } from '@/lib/mcp/authorize';
+import { makeToolGuard } from '@/lib/mcp/tool-guard';
+import { businessError } from '@/lib/mcp/write-guards';
+import { idSchema } from '@/lib/mcp/write-schemas';
+import { buildWorkbook, WORKBOOK_KINDS } from '@/lib/export/excel/build-workbook';
+
+export function registerExcelTools(server: McpServer, actor: SessionUser): void {
+  const guard = makeToolGuard(actor);
+  server.registerTool(
+    'export_excel',
+    {
+      title: 'Export the Excel deliverables',
+      description:
+        'Builds one of the project\'s Excel deliverables, in the project\'s primary language: `kind: "spec"` = the screen specification book ' +
+        '(screen list, one sheet per screen with the numbered design image, item table and business rules, change history; the same items and ' +
+        'audience rules as the HTML export, shared spec codes never shown) or `kind: "test"` = the test specification book (one row per acceptance ' +
+        'criterion with empty result/date/tester/bug columns, summary with live progress formulas). ' +
+        'To save the file into the repository or a folder, run `canonspec excel` (or `npx canonspec-sync excel`) in a shell -- it calls this tool ' +
+        'with `includeFile` and writes the .xlsx; do not pass `includeFile` yourself (the file is base64 and can be megabytes). ' +
+        'Without it the tool returns the file name, counts and `downloadUrl`, the page where a person downloads it.',
+      inputSchema: z.object({
+        projectId: idSchema.describe('A project id from list_projects[].id.'),
+        kind: z.enum(WORKBOOK_KINDS as ['spec', 'test']).describe('"spec" = screen specification book, "test" = test specification book.'),
+        includeFile: z.boolean().optional().describe('For the canonspec CLI only: also return the file as base64.'),
+      }),
+      outputSchema: z.object({
+        fileName: z.string(),
+        bytes: z.number(),
+        screens: z.number(),
+        rows: z.number(),
+        downloadUrl: z.string(),
+        base64: z.string().optional(),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async (input) =>
+      guard('export_excel', input, async () => {
+        const gate = await mcpAuthorize(actor, { projectId: input.projectId }, [], 'unknown project id');
+        if (!gate.ok) return gate.result;
+        const built = await buildWorkbook(input.projectId, input.kind);
+        if (!built) return businessError('unknown project id');
+        const base = appUrlBase();
+        const summary = {
+          fileName: built.fileName,
+          bytes: built.buffer.length,
+          screens: built.screens,
+          rows: built.rows,
+          downloadUrl: `${base.origin}${base.basePath}/en/projects/${encodeURIComponent(input.projectId)}/export`,
+        };
+        const sc = input.includeFile ? { ...summary, base64: built.buffer.toString('base64') } : summary;
+        // The text part never carries the file: a client that shows only `content` to a model must
+        // not flood it with base64.
+        return { content: [{ type: 'text', text: JSON.stringify(summary) }], structuredContent: sc };
+      }),
+  );
+}

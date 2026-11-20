@@ -9,7 +9,7 @@ import { systemEnv } from '../lib/app-env.mjs';
 import { startFakeMcp, runAsync } from './helpers/fake-mcp.mjs';
 
 const cli = join(dirname(fileURLToPath(import.meta.url)), '..');
-const PACKAGE_FILES = new Set(['sync.mjs', 'mcp-http.mjs', 'agents-md.mjs']);
+const PACKAGE_FILES = new Set(['sync.mjs', 'mcp-http.mjs', 'agents-md.mjs', 'excel.mjs']);
 
 test('sync.mjs and mcp-http.mjs import only node: built-ins and each other', () => {
   for (const file of PACKAGE_FILES) {
@@ -53,7 +53,7 @@ test('the package carries the right files and version', () => {
   assert.equal(pkg.name, 'canonspec-sync');
   assert.equal(pkg.version, JSON.parse(readFileSync(join(cli, 'package.json'), 'utf8')).version);
   assert.equal(pkg.dependencies, undefined);
-  for (const f of ['bin/canonspec-sync.mjs', 'lib/sync.mjs', 'lib/mcp-http.mjs', 'lib/agents-md.mjs', 'README.md', 'LICENSE']) {
+  for (const f of ['bin/canonspec-sync.mjs', 'lib/sync.mjs', 'lib/mcp-http.mjs', 'lib/agents-md.mjs', 'lib/excel.mjs', 'README.md', 'LICENSE']) {
     assert.ok(existsSync(join(installed, f)), f);
   }
   assert.equal(existsSync(join(installed, 'lib', 'commands.mjs')), false);

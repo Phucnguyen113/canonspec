@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+import { parseKinds, runExcel, safeFileName } from '../lib/excel.mjs';
+import { McpHttpError } from '../lib/mcp-http.mjs';
+import { systemEnv } from '../lib/app-env.mjs';
+import { startFakeMcp, runAsync } from './helpers/fake-mcp.mjs';
+
+const bin = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'canonspec.mjs');
+
+function repo(config) {
+  const root = mkdtempSync(join(tmpdir(), 'cs-excel-'));
+  writeFileSync(join(root, '.canonspec.json'), JSON.stringify(config));
+  return root;
+}
+
+test('parseKinds: default and all give both books, one kind gives one, anything else is refused', () => {
+  assert.deepEqual(parseKinds(undefined), ['spec', 'test']);
+  assert.deepEqual(parseKinds('all'), ['spec', 'test']);
+  assert.deepEqual(parseKinds('test'), ['test']);
+  assert.equal(parseKinds('pdf'), null);
+});
+
+test('safeFileName keeps a Japanese name and refuses paths or other extensions', () => {
+  assert.equal(safeFileName('経費精算_画面設計書_20261120.xlsx'), '経費精算_画面設計書_20261120.xlsx');
+  assert.equal(safeFileName('../../etc/evil.xlsx'), 'evil.xlsx');
+  assert.equal(safeFileName('a:b.xlsx'), 'a_b.xlsx');
+  assert.equal(safeFileName('run.sh'), null);
+  assert.equal(safeFileName(undefined), null);
+});
+
+test('runExcel writes one file per project and kind, asking for the file itself', async () => {
+  const root = repo({ server: 'http://x', projects: ['p1', 'p2'] });
+  const calls = [];
+  const lines = [];
+  try {
+    const code = await runExcel({
+      cwd: root,
+      kinds: ['spec', 'test'],
+      out: 'out',
+      connect: async () => ({ endpoint: 'e', key: 'k' }),
+      call: async (_c, name, args) => {
+        calls.push({ name, args });
+        return { fileName: `${args.projectId}_${args.kind}.xlsx`, base64: Buffer.from(`${args.projectId}-${args.kind}`).toString('base64'), screens: 2, rows: 5 };
+      },
+      print: (l) => lines.push(l),
+    });
+    assert.equal(code, 0);
+    assert.deepEqual(calls.map((c) => c.args), [
+      { projectId: 'p1', kind: 'spec', includeFile: true },
+      { projectId: 'p1', kind: 'test', includeFile: true },
+      { projectId: 'p2', kind: 'spec', includeFile: true },
+      { projectId: 'p2', kind: 'test', includeFile: true },
+    ]);
+    assert.equal(readFileSync(join(root, 'out', 'p2_test.xlsx'), 'utf8'), 'p2-test');
+    assert.match(lines[0], /Wrote .*p1_spec\.xlsx \(2 screens, 5 items and rules\)/);
+    assert.match(lines[1], /p1_test\.xlsx \(2 screens, 5 test cases\)/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('runExcel: a failing project is reported and the others are still written (exit 2)', async () => {
+  const root = repo({ server: 'http://x', projects: ['bad', 'good'] });
+  const errors = [];
+  try {
+    const code = await runExcel({
+      cwd: root,
+      kinds: ['spec'],
+      connect: async () => ({ endpoint: 'e', key: 'k' }),
+      call: async (_c, _n, args) => {
+        if (args.projectId === 'bad') throw new McpHttpError('tool', 'unknown project id');
+        return { fileName: 'good.xlsx', base64: 'AA==', screens: 1, rows: 1 };
+      },
+      print: () => {},
+      printError: (l) => errors.push(l),
+    });
+    assert.equal(code, 2);
+    assert.deepEqual(errors, ['canonspec excel: project bad (spec): unknown project id']);
+    assert.ok(existsSync(join(root, 'good.xlsx')));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('runExcel without a .canonspec.json says so and writes nothing', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cs-excel-none-'));
+  const errors = [];
+  try {
+    const code = await runExcel({ cwd: dir, kinds: ['spec'], connect: async () => ({}), print: () => {}, printError: (l) => errors.push(l) });
+    assert.equal(code, 2);
+    assert.match(errors[0], /no \.canonspec\.json/);
+    assert.deepEqual(readdirSync(dir), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('canonspec excel --kind spec in a team repo writes the workbook the server returns', async () => {
+  const server = await startFakeMcp({ fileName: 'Demo_画面設計書_20261120.xlsx', base64: Buffer.from('xlsx').toString('base64'), screens: 1, rows: 3 });
+  const home = mkdtempSync(join(tmpdir(), 'cs-excelhome-'));
+  const root = repo({ server: server.url, projects: ['p1'] });
+  try {
+    const run = await runAsync(process.execPath, [bin, 'excel', '--kind', 'spec', '--out', 'docs'], {
+      cwd: root,
+      env: { ...systemEnv(), CANONSPEC_HOME: home, SPEC_TOOL_KEY: 'secret-key' },
+      encoding: 'utf8',
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(readFileSync(join(root, 'docs', 'Demo_画面設計書_20261120.xlsx'), 'utf8'), 'xlsx');
+    assert.equal(server.requests[0].body.params.name, 'export_excel');
+    assert.deepEqual(server.requests[0].body.params.arguments, { projectId: 'p1', kind: 'spec', includeFile: true });
+    assert.equal(server.requests[0].auth, 'Bearer secret-key');
+    const bad = await runAsync(process.execPath, [bin, 'excel', '--kind', 'pdf'], { cwd: root, env: { ...systemEnv(), CANONSPEC_HOME: home }, encoding: 'utf8' });
+    assert.notEqual(bad.status, 0);
+    assert.match(bad.stderr, /unknown --kind pdf/);
+  } finally {
+    await server.close();
+    rmSync(root, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
+});

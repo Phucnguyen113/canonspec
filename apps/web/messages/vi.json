@@ -793,7 +793,13 @@
     "goToImport": "Import design",
     "attentionTitle": "Cần lưu ý trước khi gửi",
     "attentionIntro": "Vẫn tải được. Đây là những gì khách hàng sẽ thấy khác với spec đang soạn.",
-    "fixInCurate": "Xử lý ở Curate"
+    "fixInCurate": "Xử lý ở Curate",
+    "excelTitle": "Tài liệu Excel",
+    "excelNote": "Workbook Excel gửi thẳng cho khách hàng hoặc đội QA. Chữ trong file theo ngôn ngữ chính của dự án ({language}).",
+    "excelSpecButton": "Tài liệu đặc tả màn hình (.xlsx)",
+    "excelSpecNote": "Danh sách màn, mỗi màn một sheet (ảnh thiết kế có đánh số, bảng mục spec, quy tắc nghiệp vụ) và lịch sử thay đổi. Bảng mục spec dùng đúng cột của chức năng import Excel, nên import lại được.",
+    "excelTestButton": "Đặc tả kiểm thử (.xlsx)",
+    "excelTestNote": "Bảng test case lấy từ tiêu chí nghiệm thu, có cột kết quả (OK/NG/Tạm hoãn/Không áp dụng), ngày test, người test, mã bug; sheet tổng hợp tự tính tiến độ."
   },
   "ExportIndex": {
     "heading": "Danh sách màn hình",

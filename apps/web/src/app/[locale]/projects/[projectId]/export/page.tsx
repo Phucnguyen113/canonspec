@@ -6,6 +6,7 @@ import { preflightProjectExport } from '@/lib/export/build-project-zip';
 import { withBasePath } from '@/lib/base-path';
 import { recordPageView } from '@/lib/usage/record';
 import { ProjectBreadcrumbs } from '@/components/project-breadcrumbs';
+import { specLanguageLabel } from '@canonspec/shared';
 
 export const dynamic = 'force-dynamic';
 
@@ -74,6 +75,23 @@ export default async function ProjectExportPage({ params }: Props) {
             <p className="text-xs text-ink-faint">{t('offlineNote')}</p>
           </div>
         )}
+
+        {/* The deliverables offshore teams actually send: the client and QA live in Excel. Built
+            from the same data and audience rules as the ZIP above (lib/export/excel/). */}
+        <section className="card mb-8 flex flex-col gap-4 p-5" data-testid="excel-export">
+          <div>
+            <h2 className="text-base font-medium">{t('excelTitle')}</h2>
+            <p className="text-sm text-ink-muted">{formatMessage(t.raw('excelNote'), { language: specLanguageLabel(preflight.primaryLanguage) })}</p>
+          </div>
+          {(['spec', 'test'] as const).map((kind) => (
+            <div key={kind} className="flex flex-col gap-1">
+              <a href={withBasePath(`/${locale}/projects/${projectId}/export/excel?kind=${kind}`)} className="btn btn-outline self-start">
+                {t(kind === 'spec' ? 'excelSpecButton' : 'excelTestButton')}
+              </a>
+              <p className="text-xs text-ink-faint">{t(kind === 'spec' ? 'excelSpecNote' : 'excelTestNote')}</p>
+            </div>
+          ))}
+        </section>
 
         {/* One row per screen that needs a look, each with a way to fix it. These used to be a
             single wall of amber sentences with only a screen code above each group -- loud, and
