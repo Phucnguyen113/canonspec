@@ -147,7 +147,7 @@ Report in the chat, in this order:
 - A team server and you do not know whether the person builds or tests (unknown) → give the bug list, and add one line: if they are the app's developer and want the Fails fixed, you can do that here (only when the app's source code is in this repository).
 - The repository has no app source code (a QA-only repository) → the bug list only; no fix offered.
 
-A Fail where the app looks right and the AC looks wrong → say so in the report. The row stays `Fail`. The AC changes only through **canonspec-dev:spec-drift-guard** or by a person, never to make the run pass.
+A Fail where the app looks right and the AC looks wrong → say so in the report. The row stays `Fail`. The AC changes only through **canonspec:spec-authoring** after the person says yes (its "Changing an approved screen" when the screen is `approved`), or by a person, never to make the run pass.
 
 ## Results the person reports
 
@@ -159,7 +159,7 @@ They tested by hand and tell you results → write those rows only, one `set-res
 |---|---|
 | "The code clearly handles it, mark Pass" | A result is only what the browser showed. Run it, or it is `Blocked`. |
 | "No browser tool, I'll review the code instead" | Stop and offer the browser setup (`browser-setup.md`). No result without a browser. |
-| "The AC is wrong, I'll update it so the run passes" | Never. The row stays `Fail`; the AC changes through spec-drift-guard or a person. |
+| "The AC is wrong, I'll update it so the run passes" | Never. The row stays `Fail`; the AC changes through spec-authoring after the person's yes, or by a person. |
 | "I can't set today's date, I'll test with the real date" | `Blocked`, Note says what was missing. Never run a Given under other conditions. |
 | "Staging URL looks fine, skip asking about destructive rows" | Ask before any row that deletes, pays, sends or changes real data. |
 | "The URL isn't localhost but it's probably fine" | Unless the host is `localhost`, `127.0.0.1` or `[::1]`, or a hostname label (split on `.` and `-`, TLD dropped) is exactly `dev`, `stg`, `staging`, `test`, `preview` or `qa`, it may be production. An environment named `prod`, `production` or `live` too. Ask first. |

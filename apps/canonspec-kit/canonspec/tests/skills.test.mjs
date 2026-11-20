@@ -951,70 +951,10 @@ test('spec-driver maps the reopen operations', () => {
   assert.ok(text.includes('Never call `submit_screen_for_review`'), 'spec-driver dropped the submit ban');
 });
 
-test('spec-drift-guard offers a reopen only with maintainer and editor, and asks again before re-approving locally', () => {
-  const text = read('skills/spec-drift-guard/SKILL.md');
-  for (const line of [
-    'To do this, the approved screen <SCREEN_CODE> (<screen name>) has to be reopened and its spec changed:',
-    '  Change [',
-    '  Add [',
-    '  AC [',
-    'Reason: <reason>',
-    'After the change: ',
-    '→ Reopen and change the spec? (yes / no)',
-    'You are using Canonspec locally.',
-    'Still open: ',
-    '→ Re-approve the screen and resolve the comment now? (yes / no)',
-  ]) {
-    assert.ok(text.includes(line), `spec-drift-guard is missing the reopen line "${line}"`);
-  }
-  for (const phrase of ['reopenScreen', 'approveScreen', 'resolveDriftNote', '`maintainer`', '`editor`', '`review`', 'shared spec', 'localMode', 'acknowledgeIncomplete']) {
-    assert.ok(text.includes(phrase), `spec-drift-guard is missing "${phrase}"`);
-  }
-  assert.match(text, /someone with the `maintainer` role can reopen/);
-  // The re-approval question comes after the spec writes, never inside the reopen block.
-  const reopenBlock = text.slice(text.indexOf('To do this, the approved screen'), text.indexOf('→ Reopen and change the spec?'));
-  assert.doesNotMatch(reopenBlock, /Re-approve the screen/);
-  assert.ok(text.indexOf('You are using Canonspec locally.') > text.indexOf('→ Reopen and change the spec?'));
-  // The three red flags from the design.
-  assert.match(text, /\| "They chose \(1\), so I can reopen the screen now"/);
-  assert.match(text, /\| "The screen is open now, I'll fix this other item too"/);
-  assert.match(text, /\| "They agreed to reopen, so I'll re-approve it too"/);
-});
-
-test('the reopen block is gated on maintainer + editor; without them the agent does not offer it', () => {
-  const guard = read('skills/spec-drift-guard/SKILL.md');
-  const section = guard.slice(guard.indexOf('**Reopening an approved screen**'), guard.indexOf('Option (1) is not yet a yes to reopen.'));
-  assert.ok(
-    section.includes('Only when check 4 above sent you here (`approved`, `myRoles` has both `maintainer` and `editor`, and the project\'s `allowAgentReopen` is `true`). Otherwise there is no reopen block.'),
-    `the reopen section opens without its gate: ${section}`,
-  );
-  assert.ok(guard.includes('only someone with the `maintainer` role can reopen it, in the Canonspec app; do not offer to reopen it yourself.'));
-  assert.match(guard, /\| "They chose \(1\), so I can reopen the screen now" \| Only with `maintainer` and `editor` in `myRoles` and `allowAgentReopen: true`/);
-  assert.match(guard, /\| "I'll offer the reopen; the server will refuse if the key can't" \| No `maintainer` \+ `editor` in `myRoles` means no reopen block\. Comment, and give the role line/);
-  assert.doesNotMatch(guard, /until a reviewer approves it/);
-  const driver = read('skills/spec-driver/SKILL.md');
-  assert.ok(driver.includes("except an `approved` screen spec-drift-guard reopens, which needs both `maintainer` and `editor` in `myRoles` and the project's `allowAgentReopen` true."));
-});
-
 test('spec-grounding points locked screens at the drift guard reopen', () => {
   const text = read('skills/spec-grounding/SKILL.md');
   assert.match(text, /- Screen in `review` or `approved` → do not write, unless spec-drift-guard's reopen applies\./);
   assert.match(text, /Locked screens are comment-only, unless spec-drift-guard's reopen applies\./);
-});
-
-test('reopen review fixes: a new drift goes back to the drift block; shared-spec notes are written and never resolved', () => {
-  const guard = read('skills/spec-drift-guard/SKILL.md');
-  assert.match(guard, /Anything else is a new drift: back to section 4 \(Drift: stop and ask\): show a new drift block\./);
-  assert.doesNotMatch(guard, /back to step 4/);
-  assert.match(guard, /also `noteDrift` on each drifting shared-spec item; do not keep these `commentId`s/);
-  assert.match(guard, /as in section 4/);
-  assert.match(guard, /resolve the \[spec-drift\] comment\(s\) I wrote/);
-  const driver = read('skills/spec-driver/SKILL.md');
-  const row = driver.split('\n').find((l) => l.startsWith('| `resolveDriftNote`'));
-  assert.match(row, /never a comment on a shared-spec item/);
-  const approve = driver.split('\n').find((l) => l.startsWith('| `approveScreen`'));
-  assert.match(approve, /`expectedFingerprint`/);
-  assert.match(approve, /`reviewer` and `editor`/);
 });
 
 test('review pages: spec-driver says how to open one, spec-design and spec-authoring use it', () => {
@@ -1052,47 +992,161 @@ test('review pages: the link in the message alone does not count as opening it, 
 });
 
 // Agent reopen switch (2026-11-18): a team project lets agents reopen approved screens only when a maintainer
-// turned it on in the app. The kit reads `allowAgentReopen` and `settingsUrl` from list_projects; no tool turns it on.
-test('the reopen follows the project switch: driver and drift guard read allowAgentReopen; switched off gives the settings link', () => {
-  const driver = read('skills/spec-driver/SKILL.md');
-  const check = driver.slice(driver.indexOf('## Connection check'), driver.indexOf('## Failures mid-session'));
-  for (const token of ['`allowAgentReopen`', '`settingsUrl`']) assert.ok(check.includes(token), `the connection check does not keep ${token}`);
-  const reopenRow = driver.split('\n').find((l) => l.startsWith('| `reopenScreen`'));
-  assert.match(reopenRow, /`allowAgentReopen`/);
-  assert.match(reopenRow, /no tool turns it on/);
+// Plugin split (2026-11-20, design §5.4): changing an approved screen is one flow in spec-authoring (the
+// `canonspec` plugin), with two callers: spec-drift-guard option (1) with `[spec-drift]` notes, and a person
+// changing the spec directly (BrSE, QA, qa-run's wrong AC) without them.
+const approvedSection = () => {
+  const authoring = read('skills/spec-authoring/SKILL.md');
+  const start = authoring.indexOf('## Changing an approved screen');
+  assert.ok(start >= 0, 'spec-authoring has no "## Changing an approved screen" section');
+  return authoring.slice(start, authoring.indexOf('\n## ', start + 1));
+};
 
-  const guard = read('skills/spec-drift-guard/SKILL.md');
-  // An approved screen is checked in order: all items shared, then roles, then the switch, then the reopen.
-  const lines = guard.split('\n');
+test('spec-authoring holds the approved-screen flow', () => {
+  const text = approvedSection();
+  for (const line of [
+    'To do this, the approved screen <SCREEN_CODE> (<screen name>) has to be reopened and its spec changed:',
+    '  Change [',
+    '  Add [',
+    '  AC [',
+    'Reason: <reason>',
+    'After the change: ',
+    '→ Reopen and change the spec? (yes / no)',
+    'You are using Canonspec locally.',
+    'Still open: ',
+    '→ Re-approve the screen and resolve the comment now? (yes / no)',
+  ]) {
+    assert.ok(text.includes(line), `spec-authoring is missing the reopen line "${line}"`);
+  }
+  for (const phrase of ['reopenScreen', 'approveScreen', 'resolveDriftNote', '`maintainer`', '`editor`', 'shared spec', 'localMode', 'acknowledgeIncomplete']) {
+    assert.ok(text.includes(phrase), `spec-authoring's approved-screen section is missing "${phrase}"`);
+  }
+  // The opening says what a caller passes.
+  const opening = text.slice(0, text.indexOf('Check these in order'));
+  for (const token of ['`Change`', '`Add`', '`AC`', '`Reason`', '`[spec-drift]`']) assert.ok(opening.includes(token), `the opening does not name ${token}`);
+  assert.match(opening, /spec-drift-guard/);
+  assert.match(opening, /A person changing the spec directly[^\n]*no `\[spec-drift\]` notes/);
+  assert.match(opening, /the reopen note and the screen version record/i);
+  // The ordered checks: all items shared, then roles, then the switch, then the reopen.
+  const lines = text.split('\n');
   const at = (prefix) => lines.findIndex((l) => l.startsWith(prefix));
-  const order = ['- Screen in `approved` → check these in order', '  1. Every drifting item is linked to a shared spec', '  2. The project\'s `myRoles` (spec-driver) lacks `maintainer` or `editor`', '  3. The key has both roles, but the project\'s `allowAgentReopen` is `false`', '  4. Otherwise (both roles, `allowAgentReopen` is `true`, at least one drifting item not linked to a shared spec)'].map(at);
+  const order = ['Check these in order and stop at the first that matches:', '1. Every item to change is linked to a shared spec', '2. The project\'s `myRoles` (spec-driver) lacks `maintainer` or `editor`', '3. The key has both roles, but the project\'s `allowAgentReopen` is `false`', '4. Otherwise (both roles, `allowAgentReopen` is `true`, at least one item to change not linked to a shared spec)'].map(at);
   assert.ok(order.every((i, n) => i >= 0 && (n === 0 || i === order[n - 1] + 1)), `approved-screen checks missing or out of order: ${order}`);
-  // Missing role: the role line, never the settings link.
   const role = lines[order[2]];
   assert.ok(role.includes('only someone with the `maintainer` role can reopen it, in the Canonspec app; do not offer to reopen it yourself.'));
   assert.match(role, /Say nothing about `allowAgentReopen`, the switch or the settings link, in any message/);
-  // The notes under the drift block (turn 1) follow the same order: a missing role hears nothing about the switch.
-  const block = guard.slice(guard.indexOf('## 4. Drift'), guard.indexOf('## 5.'));
-  assert.match(block, /a key without `maintainer` \+ `editor` hears only that a maintainer can reopen the screen in the app, with nothing about the switch or the settings link/);
-  assert.match(guard, /\| "I'll mention the switch too, to be complete" \| With a role missing, the switch is not the reason\./);
-  assert.match(driver, /give it to the developer only where spec-drift-guard or canonspec-setup says to/);
-  assert.match(lines[order[4]], /Follow "Reopening an approved screen"/);
-  // Roles but the switch off: the comment, plus one line with the settings link, and no reopen offer.
   const off = lines[order[3]];
-  assert.ok(off, 'spec-drift-guard has no branch for the switch being off');
-  assert.match(off, /`settingsUrl`/);
+  assert.ok(off.includes('"This project does not let agents reopen approved screens. A maintainer can turn that on at <settingsUrl>, or reopen the screen in the Canonspec app."'));
   assert.match(off, /never turn it on yourself/);
   assert.match(off, /do not offer to reopen/i);
-  // The server gives `settingsUrl` only to a maintainer key: no link → the role line, never a made-up URL.
   assert.match(off, /No `settingsUrl` for the project → give the role line of check 2 instead/);
+  assert.match(lines[order[4]], /Follow "Reopening an approved screen" below/);
+  // The listProjects refresh rule moved with the checks.
+  assert.match(text, /a missing `myRoles` means no roles, and a missing `allowAgentReopen` means `false` \(`true` when `localMode` is true\)/);
+  assert.match(text, /turned agent reopen on[^\n]*call `listProjects` again before you decide/);
+  // The reopen is gated on check 4.
+  assert.ok(text.includes('Only when check 4 above sent you here (`approved`, `myRoles` has both `maintainer` and `editor`, and the project\'s `allowAgentReopen` is `true`). Otherwise there is no reopen block.'));
+  // A person who cannot be asked: the block goes back unanswered.
+  assert.match(text, /If you cannot ask the person \(for example, you are a subagent\), stop and hand the block, unanswered, to whoever dispatched you\./);
+  // The re-approval question comes after the spec writes, never inside the reopen block.
+  const reopenBlock = text.slice(text.indexOf('To do this, the approved screen'), text.indexOf('→ Reopen and change the spec?'));
+  assert.doesNotMatch(reopenBlock, /Re-approve the screen/);
+  assert.ok(text.indexOf('You are using Canonspec locally.') > text.indexOf('→ Reopen and change the spec?'));
+  // Notes: drift-guard keeps the shared-spec notes unresolved; a direct change writes none.
+  assert.match(text, /also `noteDrift` on each shared-spec item to change; do not keep these `commentId`s/);
+  assert.match(text, /resolve the \[spec-drift\] comment\(s\) I wrote/);
+  assert.match(text, /a direct change writes no `\[spec-drift\]` note/i);
+  // The final report never tells a QA/BrSE that code was changed.
+  const report = text.slice(text.indexOf('\n7. '));
+  assert.doesNotMatch(report, /Make the code change/);
+  assert.match(report, /spec-drift-guard makes its code change/);
+  // An AC-only direct change needs no reopen: AC is writable at any status.
+  assert.match(opening, /only `AC` lines[^\n]*no reopen/i);
+
+  const authoring = read('skills/spec-authoring/SKILL.md');
+  for (const flag of [
+    /\| "They asked for the change, so I can reopen the screen now" \| Only with `maintainer` and `editor` in `myRoles` and `allowAgentReopen: true`/,
+    /\| "I'll offer the reopen; the server will refuse if the key can't" \| No `maintainer` \+ `editor` in `myRoles` means no reopen block\. Comment only, and give the role line/,
+    /\| "The key lacks a role and the switch is off, so I'll give the settings link" \| Roles come first\./,
+    /\| "I'll mention the switch too, to be complete" \| With a role missing, the switch is not the reason\./,
+    /\| "I have the roles, so I'll offer the reopen" \| The project must also have `allowAgentReopen: true`\./,
+    /\| "They want it, I'll turn the switch on for them" \| No tool turns it on\./,
+    /\| "The screen is open now, I'll fix this other item too" \|/,
+    /\| "They agreed to reopen, so I'll re-approve it too" \|/,
+  ]) {
+    assert.match(authoring, flag);
+  }
+  assert.match(authoring, /^---\nname: spec-authoring\ndescription: [^\n]*changing an approved screen,/);
+});
+
+test('drift-guard delegates the reopen to spec-authoring', () => {
+  const guard = read('skills/spec-drift-guard/SKILL.md');
+  assert.match(guard, /canonspec:spec-authoring\*\*'s "Changing an approved screen"/);
+  for (const line of [
+    '[spec-drift] Changed per dev request: <reason>. Needs review.',
+    'Spec: <what the spec says>. Code now: <new behavior>.',
+    '→ (1) Do the request and update the spec',
+    '  (2) Follow the spec, drop the request',
+    '  (3) Stop and ask BrSE/PM first',
+  ]) {
+    assert.ok(guard.includes(line), `spec-drift-guard is missing "${line}"`);
+  }
+  assert.ok(!guard.includes('→ Reopen and change the spec?'), 'the reopen block still lives in spec-drift-guard');
+  assert.ok(!guard.includes('**Reopening an approved screen**'), 'the reopen steps still live in spec-drift-guard');
+  assert.doesNotMatch(guard, /its step 7/);
+  const one = guard.slice(guard.indexOf('**(1) Do the request and update the spec**'), guard.indexOf('**(2) Follow the spec'));
+  // On an approved screen: the section with `[spec-drift]` notes, then the code change whatever the answers.
+  const approved = one.split('\n').find((l) => l.startsWith('- Screen in `approved`'));
+  assert.ok(approved, 'option (1) has no approved-screen bullet');
+  assert.match(approved, /with `\[spec-drift\]` notes/);
+  assert.match(approved, /make the code change, whatever the answers/);
+  // The drift block notes still follow the checks in their order, now in spec-authoring.
+  const block = guard.slice(guard.indexOf('## 4. Drift'), guard.indexOf('## 5.'));
+  assert.match(block, /follows the checks of canonspec:spec-authoring's "Changing an approved screen" in their order/);
+  assert.match(block, /a key without `maintainer` \+ `editor` hears only that a maintainer can reopen the screen in the app, with nothing about the switch or the settings link/);
+  assert.match(block, /If you cannot ask the developer \(for example, you are a subagent\), stop and hand the block, unanswered, to whoever dispatched you\./);
+  // Red flags kept in drift-guard: option (1) is not a yes to reopen; a new drift goes back to the drift block.
+  assert.match(guard, /\| "They chose \(1\), so I can reopen the screen now" \| Only with `maintainer` and `editor` in `myRoles` and `allowAgentReopen: true`/);
+  assert.match(guard, /Anything else is a new drift: back to section 4 \(Drift: stop and ask\): show a new drift block\./);
+  assert.doesNotMatch(guard, /back to step 4/);
+  assert.doesNotMatch(guard, /until a reviewer approves it/);
+});
+
+test('spec-driver reopen rows point at spec-authoring', () => {
+  const driver = read('skills/spec-driver/SKILL.md');
+  const row = (op) => driver.split('\n').find((l) => l.startsWith(`| \`${op}\``));
+  for (const op of ['reopenScreen', 'approveScreen', 'resolveDriftNote', 'screenState']) {
+    assert.match(row(op), /canonspec:spec-authoring's "Changing an approved screen"/, `${op} row does not point at spec-authoring`);
+    assert.doesNotMatch(row(op), /spec-drift-guard/, `${op} row still points at spec-drift-guard`);
+  }
+  assert.ok(row('screenState').includes("which needs both `maintainer` and `editor` in `myRoles` and the project's `allowAgentReopen` true."));
+  const exception = driver.split('\n').find((l) => l.startsWith('- The one exception:'));
+  assert.match(exception, /canonspec:spec-authoring's "Changing an approved screen"/);
+  assert.match(row('reopenScreen'), /`allowAgentReopen`/);
+  assert.match(row('reopenScreen'), /no tool turns it on/);
+  assert.match(row('resolveDriftNote'), /never a comment on a shared-spec item/);
+  assert.match(row('approveScreen'), /`expectedFingerprint`/);
+  assert.match(row('approveScreen'), /`reviewer` and `editor`/);
+  const check = driver.slice(driver.indexOf('## Connection check'), driver.indexOf('## Failures mid-session'));
+  for (const token of ['`allowAgentReopen`', '`settingsUrl`']) assert.ok(check.includes(token), `the connection check does not keep ${token}`);
+  assert.match(check, /give it to the person only where canonspec:spec-authoring's "Changing an approved screen" or canonspec-setup says to/);
   assert.match(check, /`settingsUrl`[^\n]*only present when the key has `maintainer`/);
   assert.match(check, /no `settingsUrl` → no link to give/);
-  assert.match(guard, /\| "I have the roles, so I'll offer the reopen" \| The project must also have `allowAgentReopen: true`\./);
-  assert.match(guard, /\| "They want it, I'll turn the switch on for them" \| No tool turns it on\./);
-  assert.match(guard, /\| "The key lacks a role and the switch is off, so I'll give the settings link" \| Roles come first\./);
-  // A switch turned on after the first listProjects: read it again before deciding.
-  assert.match(guard, /turned agent reopen on[^\n]*call `listProjects` again before you decide/);
   assert.match(driver, /turned agent reopen on[^\n]*call `listProjects` again before deciding/);
+});
+
+test('qa-run sends a wrong AC through spec-authoring', () => {
+  const qa = read('skills/qa-run/SKILL.md');
+  const paragraph = qa.split('\n').find((l) => l.startsWith('A Fail where the app looks right and the AC looks wrong'));
+  assert.ok(paragraph, 'qa-run has no AC-looks-wrong paragraph');
+  assert.match(paragraph, /The row stays `Fail`\./);
+  assert.match(paragraph, /canonspec:spec-authoring/);
+  assert.match(paragraph, /after the person says yes/);
+  assert.match(paragraph, /never to make the run pass/);
+  assert.doesNotMatch(paragraph, /spec-drift-guard/);
+  const flag = qa.split('\n').find((l) => l.startsWith('| "The AC is wrong, I\'ll update it so the run passes"'));
+  assert.match(flag, /spec-authoring/);
+  assert.doesNotMatch(flag, /spec-drift-guard/);
 });
 
 test('team setup asks a maintainer about agent reopen after verify and hands over the settings link; local setup does not', () => {
