@@ -269,6 +269,7 @@ test('approve scope and cancel are refused while the project does not let agents
     expect(r.isError, name).toBe(true);
     expect(text(r), name).not.toContain('forbidden');
     expect(text(r), name).toMatch(/agents/);
+    expect(text(r), name).toContain('Ask a person to do it on the change request page (`get_change_request` → `reviewUrl`).');
   }
   expect(await statusOf('Screen', ids.screenA)).toBe('approved');
   const after = await call(editor, 'get_change_request', { changeRequestId: created.id });
@@ -323,6 +324,100 @@ test('expansion: a member added while open waits for scope approval; submit name
   }
 
   expect(liteOf(await call(editor, 'submit_change_request', { changeRequestId: created.id })).status).toBe('in_review');
+});
+
+test('approve scope on an open change request without memberIds says to pass them', async () => {
+  const ids = await lifecycleProject('openscope');
+  const created = liteOf(
+    await call(editor, 'create_change_request', { projectId: ids.projectId, title: 'Open', reason: 'r', members: [{ kind: 'screen', id: ids.screenA }] }),
+  );
+  liteOf(await call(editor, 'approve_change_request_scope', { changeRequestId: created.id, note: 'confirmed' }));
+  const again = await call(editor, 'approve_change_request_scope', { changeRequestId: created.id, note: 'confirmed' });
+  expect(again.isError).toBe(true);
+  expect(text(again)).toContain(`${created.code} is open: pass memberIds to approve pending members`);
+});
+
+test('remove: a member the CR reopened is gated like cancel (maintainer + editor + switch); one it did not reopen needs only editor', async () => {
+  const ids = await lifecycleProject('rmgate');
+  const members = [
+    { kind: 'screen', id: ids.screenA },
+    { kind: 'screen', id: ids.screenB },
+  ];
+  // Proposed: nothing reopened, so an editor-only key removes a member even with the switch off.
+  const setSwitch = async (on: boolean) => {
+    const c = await createTestDbClient();
+    try {
+      await c.query(`UPDATE "Project" SET "allowAgentReopen" = $2 WHERE id = $1`, [ids.projectId, on]);
+    } finally {
+      await c.end();
+    }
+  };
+  await setSwitch(false);
+  const proposed = liteOf(await call(editorOnly, 'create_change_request', { projectId: ids.projectId, title: 'Proposed', reason: 'r', members }));
+  const shrunk = liteOf(
+    await call(editorOnly, 'remove_change_request_member', { changeRequestId: proposed.id, memberId: proposed.members.find((m) => m.targetCode === ids.codeB)!.id }),
+  );
+  expect(shrunk.members.map((m) => m.targetCode)).toEqual([ids.codeA]);
+  await setSwitch(true);
+  liteOf(await call(editor, 'cancel_change_request', { changeRequestId: proposed.id, note: 'Dropped' }));
+
+  // Open: B was reopened by the CR, so removing it approves it again.
+  const created = liteOf(await call(editor, 'create_change_request', { projectId: ids.projectId, title: 'Open', reason: 'r', members }));
+  liteOf(await call(editor, 'approve_change_request_scope', { changeRequestId: created.id, note: 'confirmed' }));
+  const memberB = created.members.find((m) => m.targetCode === ids.codeB)!.id;
+
+  const forbidden = await call(editorOnly, 'remove_change_request_member', { changeRequestId: created.id, memberId: memberB });
+  expect(forbidden.isError).toBe(true);
+  expect(text(forbidden)).toContain('forbidden');
+  expect(text(forbidden)).toContain('maintainer');
+
+  await setSwitch(false);
+  const off = await call(editor, 'remove_change_request_member', { changeRequestId: created.id, memberId: memberB });
+  expect(off.isError).toBe(true);
+  expect(text(off)).toMatch(/agents/);
+  expect(text(off)).toContain('`get_change_request` → `reviewUrl`');
+  expect(await statusOf('Screen', ids.screenB)).toBe('draft');
+
+  await setSwitch(true);
+  const removed = liteOf(await call(editor, 'remove_change_request_member', { changeRequestId: created.id, memberId: memberB }));
+  expect(removed.members.map((m) => m.targetCode)).toEqual([ids.codeA]);
+  expect(await statusOf('Screen', ids.screenB)).toBe('approved');
+
+  const { tools } = await editor.listTools();
+  expect(tools.find((t) => t.name === 'remove_change_request_member')!.description).toContain('Call only after the person confirmed this exact removal');
+});
+
+test('get_change_request lists an AC whose target item was deleted in the CR as targetRemoved', async () => {
+  const ids = await lifecycleProject('acgone');
+  const gone = `${ids.screenA}-n2`;
+  const acId = `${ids.screenA}-ac1`;
+  const c = await createTestDbClient();
+  try {
+    await c.query(
+      `INSERT INTO "Node" (id, "screenId", "sectionId", "zOrder", "badgeNumber", "itemName", "itemType", include, "anchorStatus")
+       VALUES ($1, $2, $3, 2, 2, $4::jsonb, 'Text', true, 'confirmed')`,
+      [gone, ids.screenA, `${ids.screenA}-sec`, JSON.stringify({ en: 'Hint' })],
+    );
+    await c.query(`INSERT INTO "Spec" (id, "nodeId", required, logic) VALUES ($1, $2, false, $3::jsonb)`, [`${gone}-spec`, gone, JSON.stringify({ en: 'Shows a hint.' })]);
+    await c.query(`INSERT INTO "AcceptanceCriterion" (id, "screenId", number, given, "when", "then", "order", "updatedAt") VALUES ($1, $2, 1, 'g', 'w', 't', 0, now())`, [acId, ids.screenA]);
+    await c.query(`INSERT INTO "AcceptanceCriterionTarget" ("acId", "nodeId") VALUES ($1, $2)`, [acId, gone]);
+    await c.query(`INSERT INTO "AcRevision" (id, "acId", "actorId", data) VALUES ($1, $2, $3, $4::jsonb)`, [
+      `${acId}-r1`, acId, FIXTURE.reviewerUserId, JSON.stringify({ given: 'g', when: 'w', then: 't', verify: 'manual', status: 'confirmed', sectionId: null, targetIds: [gone] }),
+    ]);
+  } finally {
+    await c.end();
+  }
+  const created = liteOf(await call(editor, 'create_change_request', { projectId: ids.projectId, title: 'Drop the hint', reason: 'r', members: [{ kind: 'screen', id: ids.screenA }] }));
+  liteOf(await call(editor, 'approve_change_request_scope', { changeRequestId: created.id, note: 'confirmed' }));
+  const c2 = await createTestDbClient();
+  try {
+    await c2.query(`DELETE FROM "Node" WHERE id = $1`, [gone]);
+  } finally {
+    await c2.end();
+  }
+  const r = await call(editor, 'get_change_request', { changeRequestId: created.id });
+  expect(r.isError, text(r)).toBeFalsy();
+  expect((r.structuredContent as Json).acToReview).toEqual([{ screenCode: ids.codeA, acCode: 'AC-1', targetItemCodes: ['#2'], revisedInCr: false, targetRemoved: true }]);
 });
 
 /** A shared spec used by both screens of a lifecycle project (one more item on each). */
@@ -430,7 +525,9 @@ test('reads annotate a screen, flow, overview and shared spec held by an open CR
       ],
     }),
   );
-  const expected = { code: created.code, status: created.status, title: 'Rework sign in' };
+  // Proposed: nothing reopened yet, so every annotation says the change is only planned.
+  expect(created.status).toBe('proposed');
+  const expected = { code: created.code, status: created.status, title: 'Rework sign in', planned: true };
   const sc = async (name: string, args: Json) => {
     const r = await call(editor, name, args);
     expect(r.isError, text(r)).toBeFalsy();
@@ -445,7 +542,9 @@ test('reads annotate a screen, flow, overview and shared spec held by an open CR
   expect(spec.changeRequest).toEqual(expected);
   const json = await call(editor, 'get_screen_spec', { screenDbId: ids.screenA, format: 'json' });
   expect(JSON.parse(text(json)).changeRequest).toEqual(expected);
-  expect(text(await call(editor, 'get_screen_spec', { screenDbId: ids.screenA }))).toContain(created.code);
+  const plannedText = text(await call(editor, 'get_screen_spec', { screenDbId: ids.screenA }));
+  expect(plannedText).toContain(created.code);
+  expect(plannedText).toContain('a change is planned; the current content is still approved');
 
   const flows = (await sc('list_flows', { projectId: ids.projectId })).flows as Json[];
   expect(flows[0].changeRequest).toEqual(expected);
@@ -461,6 +560,13 @@ test('reads annotate a screen, flow, overview and shared spec held by an open CR
   expect(past.isError, text(past)).toBeFalsy();
   expect((past.structuredContent as Json).historical).toBeTruthy();
   expect('changeRequest' in (past.structuredContent as Json)).toBe(false);
+
+  // Scope approved: reopened, so being changed -- `planned` is gone, the banner says so.
+  liteOf(await call(editor, 'approve_change_request_scope', { changeRequestId: created.id, note: 'confirmed' }));
+  const open = await sc('get_screen_spec', { screenDbId: ids.screenA });
+  expect(open.changeRequest).toEqual({ code: created.code, status: 'open', title: 'Rework sign in' });
+  expect(text(await call(editor, 'get_screen_spec', { screenDbId: ids.screenA }))).toContain('being changed, not approved yet');
+  expect((await sc('get_flow', { flowId: ids.flow })).changeRequest).toEqual({ code: created.code, status: 'open', title: 'Rework sign in' });
 
   // Released: the key is absent, not null.
   liteOf(await call(editor, 'cancel_change_request', { changeRequestId: created.id, note: 'Dropped' }));

@@ -3,7 +3,8 @@
 // approve scope (or a scope expansion), submit, cancel, and on a local install approve.
 // Titles and reasons are written by people or agents: the descriptions say they are data.
 //
-// Gates (the cores check the CR-level role again): create / add / remove / submit need editor;
+// Gates (the cores check the CR-level role again): create / add / submit need editor; remove needs
+// editor, unless it approves again a member this CR reopened -- then it is gated like cancel;
 // approve scope and cancel need maintainer AND editor and the project's agent-reopen switch, exactly
 // like reopen_screen (they reopen or re-approve members); approve needs reviewer AND editor and is
 // registered only where localModeEnabled(), like approve_screen.
@@ -17,7 +18,8 @@ import { AGENT_REOPEN_REFUSED_MESSAGE, effectiveAllowAgentReopen } from '@/lib/a
 import { appUrlBase } from '@/lib/app-url';
 import {
   addChangeRequestMembersCore, approveChangeRequestCore, approveChangeRequestExpansionCore, approveChangeRequestScopeCore,
-  cancelChangeRequestCore, createChangeRequestCore, removeChangeRequestMemberCore, submitChangeRequestCore, type ChangeRequestDTO,
+  cancelChangeRequestCore, createChangeRequestCore, memberRemovalReapproves, removeChangeRequestMemberCore, submitChangeRequestCore,
+  type ChangeRequestDTO,
 } from '@/lib/change-request/core';
 import { changeRequestDetail } from '@/lib/change-request/read';
 import { routing } from '@/i18n/routing';
@@ -45,7 +47,10 @@ const detailSchema = z.object({
   status: z.enum(CHANGE_REQUEST_STATUSES), kind: z.string(),
   createdAt: z.string(), createdVia: z.string(),
   members: z.array(memberSchema),
-  acToReview: z.array(z.object({ screenCode: z.string(), acCode: z.string(), targetItemCodes: z.array(z.string()), revisedInCr: z.boolean() })),
+  acToReview: z.array(z.object({
+    screenCode: z.string(), acCode: z.string(), targetItemCodes: z.array(z.string()), revisedInCr: z.boolean(),
+    targetRemoved: z.literal(true).optional(),
+  })),
   events: z.array(z.object({
     action: z.string(), note: z.string().nullable(), actorName: z.string().nullable(), via: z.string(), createdAt: z.string(), data: z.unknown(),
   })),
@@ -106,7 +111,7 @@ export function registerChangeRequestTools(server: McpServer, actor: SessionUser
     {
       title: 'Get a change request',
       description:
-        'Returns one change request in full: reason, status, members (with their review status, whether they changed since joining, and for screens what changed), `acToReview` (acceptance criteria a reviewer should check), the event log, and `reviewUrl` for the person. ' +
+        'Returns one change request in full: reason, status, members (with their review status, whether they changed since joining, and for screens what changed), `acToReview` (acceptance criteria a reviewer should check: aimed at an item revised in the change request, or `targetRemoved: true` when an item it checked was deleted in it), the event log, and `reviewUrl` for the person. ' +
         'Name it by `changeRequestId`, or by `projectId` plus `code` (e.g. "CR-3"). ' + DATA_NOTE,
       inputSchema: z.object({
         changeRequestId: idSchema.optional().describe('A change request id from list_change_requests[].id.'),
@@ -217,10 +222,14 @@ function lite(cr: ChangeRequestDTO, pulledIn?: { asked: Set<string>; before: Set
   };
 }
 
+/** The agent-reopen refusal on a change request tool: a person can still do it in the app. */
+const AGENT_REOPEN_CR_REFUSAL = `${AGENT_REOPEN_REFUSED_MESSAGE} Ask a person to do it on the change request page (\`get_change_request\` → \`reviewUrl\`).`;
+
 /** A core's answer as a tool result. Core errors (a ChangeRequestSubmitError naming the members
- * that block included) go through mapCoreError, which passes business text through unchanged. */
+ * that block included) go through mapCoreError, which passes business text through unchanged; the
+ * agent-reopen refusal (re-checked under the locks) gains where a person can do it instead. */
 function respond(result: ActionResult<ChangeRequestDTO>, pulledIn?: { asked: Set<string>; before: Set<string> }): CallToolResult {
-  if (!result.success) return mapCoreError(result.error);
+  if (!result.success) return result.error === AGENT_REOPEN_REFUSED_MESSAGE ? businessError(AGENT_REOPEN_CR_REFUSAL) : mapCoreError(result.error);
   revalidatePath('/', 'layout');
   const sc = lite(result.data, pulledIn);
   return { content: [{ type: 'text', text: JSON.stringify(sc) }], structuredContent: sc };
@@ -228,12 +237,13 @@ function respond(result: ActionResult<ChangeRequestDTO>, pulledIn?: { asked: Set
 
 const LACKS_EDITOR = (why: string) => businessError(`forbidden: this API key's user lacks the editor role on this project -- ${why}`);
 
-/** The project switch reopen_screen obeys: approving a scope reopens members, cancelling re-approves
- * them. A fast refusal only: the cores re-read it under the locks (requireAgentReopenAllowed). */
+/** The project switch reopen_screen obeys: approving a scope reopens members, cancelling (or
+ * removing a reopened member) re-approves them. A fast refusal only: the cores re-read it under the
+ * locks (requireAgentReopenAllowed). */
 async function agentReopenRefusal(projectId: string): Promise<CallToolResult | null> {
   const project = await prisma.project.findUnique({ where: { id: projectId }, select: { allowAgentReopen: true } });
   if (!project) return businessError(NOT_FOUND);
-  return effectiveAllowAgentReopen(project) ? null : businessError(AGENT_REOPEN_REFUSED_MESSAGE);
+  return effectiveAllowAgentReopen(project) ? null : businessError(AGENT_REOPEN_CR_REFUSAL);
 }
 
 function registerLifecycleTools(server: McpServer, actor: SessionUser): void {
@@ -306,8 +316,11 @@ function registerLifecycleTools(server: McpServer, actor: SessionUser): void {
       title: 'Remove a member from a change request',
       description:
         'Removes one member (`memberId` from this tool family\'s `members[].id` or get_change_request) from a proposed or open change request, ' +
-        'e.g. to correct a scope you proposed. Only a member that has not changed since it joined can leave; one this change request reopened ' +
-        'is approved again on the way out. The last member cannot be removed: cancel the change request instead. Requires the editor role. ' +
+        'e.g. to correct a scope you proposed. Only a member that has not changed since it joined can leave (for a screen: no design edited in the change request either). ' +
+        'The last member cannot be removed: cancel the change request instead. ' +
+        CONFIRMED_NOTE('removal') + ' ' +
+        'Requires the editor role. A member this change request reopened is approved again on the way out: that removal requires the maintainer role AND the editor role, ' +
+        'like cancel_change_request, and is refused unless the project allows agents to reopen (list_projects `allowAgentReopen`). ' +
         RETRY_NOTE,
       inputSchema: z.object({ changeRequestId: changeRequestIdSchema, memberId: idSchema.describe('A member id from members[].id.') }),
       outputSchema: liteSchema,
@@ -318,7 +331,18 @@ function registerLifecycleTools(server: McpServer, actor: SessionUser): void {
         if (!projectId) return businessError(NOT_FOUND);
         const gate = await mcpAuthorize(actor, { projectId }, ['editor'], NOT_FOUND);
         if (!gate.ok) return gate.result;
-        return respond(await removeChangeRequestMemberCore(actor, input.changeRequestId, input.memberId, { via: 'agent' }));
+        // Approving a reopened member again is a cancel for that member: same gate. The core re-checks
+        // it under the locks (requireAgentReopenAllowed applies to a removal only when it re-approves).
+        if (await memberRemovalReapproves(input.changeRequestId, input.memberId)) {
+          if (!gate.access.roles.has('maintainer')) {
+            return businessError(
+              'forbidden: this API key\'s user lacks the maintainer role on this project -- removing a member this change request reopened approves it again, like cancel_change_request',
+            );
+          }
+          const refusal = await agentReopenRefusal(projectId);
+          if (refusal) return refusal;
+        }
+        return respond(await removeChangeRequestMemberCore(actor, input.changeRequestId, input.memberId, { via: 'agent', requireAgentReopenAllowed: true }));
       }),
   );
 
@@ -329,7 +353,8 @@ function registerLifecycleTools(server: McpServer, actor: SessionUser): void {
       description:
         'On a proposed change request: approves its scope, so every approved member reopens (back to draft) and can be written to; the change request becomes open. ' +
         'On an open one, pass `memberIds`: approves those pending members (a scope expansion) and reopens them. ' +
-        CONFIRMED_NOTE('scope') + ' ' +
+        'Before calling, show the person ONE confirmation block listing every member it reopens (for an expansion: each pending member in `memberIds`) and the change request\'s reason, ' +
+        'and call only after they agreed. ' +
         'Requires the maintainer role AND the editor role on this project. ' + AGENT_REOPEN_NOTE + ' ' +
         'Each reopen is recorded as made by an agent for this change request. ' +
         RETRY_NOTE,
@@ -347,6 +372,13 @@ function registerLifecycleTools(server: McpServer, actor: SessionUser): void {
         const gate = await mcpAuthorize(actor, { projectId }, ['maintainer'], NOT_FOUND);
         if (!gate.ok) return gate.result;
         if (!gate.access.roles.has('editor')) return LACKS_EDITOR('approving a scope is only useful to a key that can then write');
+        if (!input.memberIds) {
+          // An open CR's scope was approved already: what is left to approve is its pending members.
+          const cr = await prisma.changeRequest.findUnique({ where: { id: input.changeRequestId }, select: { number: true, status: true } });
+          if (cr?.status === 'open') {
+            return businessError(`${changeRequestCode(cr.number)} is open: pass memberIds to approve pending members (members[].id where pending is true).`);
+          }
+        }
         const refusal = await agentReopenRefusal(projectId);
         if (refusal) return refusal;
         const result = input.memberIds
