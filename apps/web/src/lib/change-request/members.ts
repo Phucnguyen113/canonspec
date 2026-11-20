@@ -110,10 +110,9 @@ async function subjectStatus(tx: PrismaTx, t: MemberTarget): Promise<string | nu
 /** A shared spec is new only while nothing uses it and it was created after the CR. */
 async function sharedSpecNotNew(tx: PrismaTx, changeRequestId: string, sharedSpecId: string): Promise<boolean> {
   if ((await tx.spec.count({ where: { sharedSpecId } })) > 0) return true;
-  const [spec, cr] = await Promise.all([
-    tx.sharedSpec.findUnique({ where: { id: sharedSpecId }, select: { createdAt: true } }),
-    tx.changeRequest.findUnique({ where: { id: changeRequestId }, select: { createdAt: true } }),
-  ]);
+  // One at a time: `tx` is an interactive transaction, which runs one query at a time.
+  const spec = await tx.sharedSpec.findUnique({ where: { id: sharedSpecId }, select: { createdAt: true } });
+  const cr = await tx.changeRequest.findUnique({ where: { id: changeRequestId }, select: { createdAt: true } });
   return !!spec && !!cr && spec.createdAt < cr.createdAt;
 }
 
