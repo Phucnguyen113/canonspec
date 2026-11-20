@@ -182,11 +182,11 @@ export const ADDON_CHANGES = [
     name: 'core-routing-ui-decision',
     skill: 'using-superpowers',
     reason:
-      'Plugin split, 2026-11-20: the routing block is split, and the canonspec plugin runs without superpowers, so its routing cannot send the UI decision to brainstorming. The dev line stays as it was in canonspec-dev; the core routing gains this line, which has the agent ask the UI decision itself when brainstorming is not installed (design 2026-11-20-plugin-split §5.5).',
+      'Plugin split, 2026-11-20: the routing block is split, and the canonspec plugin runs without superpowers, so its routing cannot send the UI decision to brainstorming. The dev line stays as it was in canonspec-dev and owns the UI decision whenever canonspec-dev is loaded; the core routing gains this line, which has the agent ask the UI decision itself when canonspec-dev is not installed (superpowers alone included), so the decision always has an owner (design 2026-11-20-plugin-split §5.5; controller ruling R9).',
     edits: [
       [
         '- New or changed screens with no design → ask the UI decision (brainstorming), then canonspec:spec-design before UI code.',
-        '- New or changed screens with no design → ask the UI decision (brainstorming), then canonspec:spec-design before UI code.\n- New or changed screens with no design, when brainstorming is not installed → ask the UI decision yourself (a design on Canonspec, or code-first; recommend the design path), then canonspec:spec-design before UI code if they choose design.',
+        '- New or changed screens with no design → ask the UI decision (brainstorming), then canonspec:spec-design before UI code.\n- New or changed screens with no design, when canonspec-dev is not installed → ask the UI decision yourself (a design on Canonspec, or code-first; recommend the design path), then canonspec:spec-design before UI code if they choose design.',
       ],
     ],
   },

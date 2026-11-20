@@ -68,8 +68,12 @@ test('core routing names only canonspec: skills', () => {
   const refs = [...core.matchAll(/\bcanonspec:([a-z][a-z0-9-]*)/g)].map((m) => m[1]);
   assert.ok(refs.length >= 4, refs.join());
   for (const name of refs) assert.ok(PLUGINS.canonspec.includes(name), `core routing names canonspec:${name}`);
-  // brainstorming is a superpowers skill: the core may name it only as absent.
-  for (const line of lines(core).filter((l) => /brainstorming/.test(l))) assert.match(line, /when brainstorming is not installed/, line);
+  // The UI decision always has an owner: the dev line (brainstorming) when canonspec-dev is loaded,
+  // the core line otherwise. The core names no superpowers skill.
+  assert.doesNotMatch(core, /brainstorming/);
+  const uiLines = lines(core).filter((l) => l.startsWith('- ') && /UI decision/.test(l));
+  assert.equal(uiLines.length, 1, uiLines.join('\n'));
+  assert.match(uiLines[0], /when canonspec-dev is not installed →/, uiLines[0]);
 });
 
 test('core routing keeps the design path, spec writing, QA and image rules; dev routing keeps the coding gates', () => {
