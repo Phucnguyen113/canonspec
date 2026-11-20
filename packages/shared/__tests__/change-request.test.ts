@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   changeRequestCode,
+  MEMBER_OF_CHANGE_REQUEST_PATTERN,
   memberLockKey,
   OPEN_CHANGE_REQUEST_STATUSES,
   parseChangeRequestCode,
@@ -52,5 +53,14 @@ describe('resolveChangeRequestAction', () => {
     expect(resolveChangeRequestAction('add_members', ['editor'], 'proposed')).toEqual({ allowed: true });
     expect(resolveChangeRequestAction('approve_expansion', ['maintainer'], 'open')).toEqual({ allowed: true });
     expect(resolveChangeRequestAction('create', ['editor'], 'approved')).toEqual({ allowed: true });
+  });
+});
+
+describe('MEMBER_OF_CHANGE_REQUEST_PATTERN', () => {
+  it('matches the MemberOfChangeRequestError text and captures the code', () => {
+    const text = 'This is part of CR-12 -- change its status from the change request.';
+    expect(text.match(MEMBER_OF_CHANGE_REQUEST_PATTERN)?.[1]).toBe('CR-12');
+    expect(`create[3]: ${text}`.match(MEMBER_OF_CHANGE_REQUEST_PATTERN)?.[1]).toBe('CR-12');
+    expect('something else.').not.toMatch(MEMBER_OF_CHANGE_REQUEST_PATTERN);
   });
 });

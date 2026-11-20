@@ -18,6 +18,7 @@
     "projects": "プロジェクト",
     "screens": "画面",
     "sharedSpecs": "共通スペック",
+    "changeRequests": "変更リクエスト",
     "exportAll": "一括エクスポート",
     "projectSettings": "設定",
     "sectionAccount": "アカウント",
@@ -485,6 +486,8 @@
     "rejectNotePlaceholder": "却下の理由を入力してください(必須)",
     "rejectConfirmButton": "却下を確定",
     "rejectCancelButton": "キャンセル",
+    "reopenNotePlaceholder": "再オープンする理由を入力してください。このメモが変更リクエストの理由になります。",
+    "reopenConfirmButton": "再オープンを確定",
     "submitting": "処理中...",
     "timelineShow": "履歴を表示",
     "timelineHide": "履歴を隠す",
@@ -509,7 +512,9 @@
     "flowBlocked": "提出する前に、ステップを1つ以上追加し、名前・目的・全ステップのメモを主言語で記入してください。",
     "narrativeAckLabel": "理解した上で提出します",
     "narrativeErrorBlocked": "まだ提出できません：主言語の内容が不足しています。",
-    "designsChangedNote": "前回の承認以降に {count} 件のデザインが変更されています。レビュアーには比較付きの警告が表示されます。提出はできます。"
+    "designsChangedNote": "前回の承認以降に {count} 件のデザインが変更されています。レビュアーには比較付きの警告が表示されます。提出はできます。",
+    "memberOfChangeRequest": "これは {code} の一部です。エージェントに変更リクエストを進めるよう依頼してください。",
+    "openChangeRequest": "{code} を開く"
   },
   "Comments": {
     "title": "コメント",
@@ -818,7 +823,13 @@
   "ExportNav": {
     "indexLabel": "画面一覧",
     "position": "画面 {current} / {total}",
-    "inFlows": "所属フロー"
+    "inFlows": "所属フロー",
+    "changeRequestBanner": "この画面は {code} で変更中のため、まだ承認されていません。",
+    "acHeading": "受け入れ基準",
+    "acGiven": "前提",
+    "acWhen": "操作",
+    "acThen": "結果",
+    "acTargets": "対象"
   },
   "SharedSpecsPage": {
     "title": "共通スペック",
@@ -1386,6 +1397,85 @@
     "guide": "概要",
     "flows": "フロー",
     "sharedSpecs": "共有スペック",
+    "changeRequests": "変更リクエスト",
     "settings": "設定"
+  },
+  "ChangeRequests": {
+    "title": "変更リクエスト",
+    "filterAll": "すべて",
+    "colCode": "変更リクエスト",
+    "colTitle": "タイトル",
+    "colStatus": "ステータス",
+    "colMembers": "対象",
+    "colCreatedBy": "作成者",
+    "colCreated": "作成日",
+    "empty": "変更リクエストはまだありません。承認済みの画面を変更する依頼があると、エージェントが作成します。",
+    "emptyFiltered": "このステータスの変更リクエストはありません。",
+    "filterLabel": "ステータスで絞り込み",
+    "unknownUser": "不明",
+    "status": {
+      "proposed": "提案中",
+      "open": "進行中",
+      "in_review": "レビュー中",
+      "approved": "承認済み",
+      "cancelled": "キャンセル"
+    },
+    "kind": {
+      "explicit": "計画された変更",
+      "reopen": "再オープン"
+    },
+    "createdLine": "{user} が {date} に作成",
+    "viaAgent": "(エージェント経由)",
+    "reasonHeading": "理由",
+    "viewOnlyNotice": "変更リクエストの操作はエージェントが行います。{code} の承認、却下、提出、キャンセルはエージェントに依頼してください。",
+    "reopenedReason": "{code} を再オープン",
+    "backfillNote": "この変更リクエストは、変更リクエスト導入前に行われた再オープンをまとめたものです。完了のみ可能で、キャンセルはできません。",
+    "membersHeading": "メンバー",
+    "colKind": "種類",
+    "colTarget": "項目",
+    "colReviewStatus": "レビュー状態",
+    "colMarkers": "マーカー",
+    "memberKind": {
+      "screen": "画面",
+      "flow": "フロー",
+      "overview": "概要",
+      "shared_spec": "共有スペック"
+    },
+    "targetGone": "削除済み",
+    "diff": {
+      "added": "追加",
+      "changed": "変更",
+      "removed": "削除"
+    },
+    "diffNone": "なし",
+    "changedSinceJoined": "参加後の変更: {answer}",
+    "yes": "あり",
+    "no": "なし",
+    "markerChanged": "変更あり",
+    "markerNew": "新規",
+    "markerPending": "範囲の承認待ち",
+    "acHeading": "レビュー対象の受け入れ基準",
+    "acRevised": "この変更リクエストで改訂",
+    "acTargetRemoved": "対象が削除済み",
+    "timelineHeading": "タイムライン",
+    "event": {
+      "created": "作成",
+      "members_added": "メンバー追加",
+      "scope_approved": "範囲を承認",
+      "expansion_approved": "範囲の拡大を承認",
+      "member_removed": "メンバー削除",
+      "text_edited": "テキスト編集",
+      "submitted": "レビューに提出",
+      "approved": "承認",
+      "rejected": "却下",
+      "cancelled": "キャンセル"
+    },
+    "banner": {
+      "held": "{code}「{title}」（{status}）に含まれています: 変更中で、まだ承認されていません。",
+      "planned": "{code}「{title}」（{status}）に含まれています: 変更が予定されています。内容は承認済みのままです。"
+    },
+    "history": {
+      "title": "変更リクエスト"
+    }
   }
 }

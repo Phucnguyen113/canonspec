@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { localModeEnabled } from '@/lib/local-mode-core';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import type { UiLocale } from '@canonspec/shared';
 import { Link } from '@/i18n/navigation';
@@ -6,6 +7,9 @@ import { requireProjectPage } from '@/lib/project-access';
 import { recordPageView } from '@/lib/usage/record';
 import { ProjectBreadcrumbs } from '@/components/project-breadcrumbs';
 import { SpecRefProvider } from '@/components/spec-ref-context';
+import { ChangeRequestBanner, changeRequestPath } from '@/components/change-request-banner';
+import { changeRequestAnnotation } from '@/lib/change-request/read';
+import { prisma } from '@/lib/prisma';
 import { FlowEditor } from '@/components/flows/flow-editor';
 import { FlowReview } from '@/components/flows/flow-review';
 import { loadFlowPage } from '@/lib/flows/load-flow';
@@ -28,6 +32,8 @@ export default async function FlowEditPage({ params }: Props) {
 
   const data = await loadFlowPage(projectId, flowId);
   if (!data) notFound();
+  const crAnnotation = await changeRequestAnnotation(prisma, { kind: 'flow', targetId: data.flow.id });
+  const crHref = crAnnotation ? changeRequestPath(projectId, crAnnotation.code) : undefined;
   const t = await getTranslations('FlowEditor');
   const nav = await getTranslations('Nav');
   const reviewT = await getTranslations('ReviewGate');
@@ -86,6 +92,7 @@ export default async function FlowEditPage({ params }: Props) {
             </Link>
           </div>
         </div>
+        {crAnnotation && crHref && <ChangeRequestBanner annotation={crAnnotation} href={crHref} />}
         <div className="mb-6">
           <FlowReview
             flowId={flowId}
@@ -99,6 +106,8 @@ export default async function FlowEditPage({ params }: Props) {
             blockedText={reviewT('flowBlocked')}
             ackLabel={reviewT('narrativeAckLabel')}
             blockedError={reviewT('narrativeErrorBlocked')}
+            changeRequestHref={crHref}
+            reopenNote={localModeEnabled() ? 'optional' : 'required'}
           />
         </div>
         <FlowEditor projectId={projectId} data={data} canEdit={access.roles.has('editor')} labels={labels} />

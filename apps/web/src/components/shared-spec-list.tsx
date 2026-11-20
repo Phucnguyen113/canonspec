@@ -16,6 +16,7 @@ import {
   isSharedSpecFilterActive,
   type SharedSpecFilterState,
 } from '@/lib/shared-spec-list-filter';
+import { Link } from '@/i18n/navigation';
 import { formatMessage } from '@/lib/format-message';
 
 export type SharedSpecListLabels = {
@@ -58,6 +59,7 @@ export function SharedSpecList({
   languages,
   logicLabel,
   canWrite,
+  changeRequestByRow = {},
 }: {
   rows: SharedSpecUsageDTO[];
   locale: UiLocale;
@@ -68,6 +70,8 @@ export function SharedSpecList({
   languages: string[];
   logicLabel: string;
   canWrite: boolean;
+  /** Shared spec id -> the open change request holding it (a chip next to its code). */
+  changeRequestByRow?: Record<string, { code: string; href: string }>;
 }) {
   const router = useRouter();
   const refsT = useTranslations('SpecRefs');
@@ -157,7 +161,14 @@ export function SharedSpecList({
         <tbody className="divide-y divide-line">
           {visible.map((row) => (
             <tr key={row.id} className="align-top">
-              <td className="px-3 py-2 font-mono text-xs whitespace-nowrap">{row.code}</td>
+              <td className="px-3 py-2 font-mono text-xs whitespace-nowrap">
+                {row.code}
+                {changeRequestByRow[row.id] && (
+                  <Link href={changeRequestByRow[row.id].href} className="tag tag-warning ml-2">
+                    {changeRequestByRow[row.id].code}
+                  </Link>
+                )}
+              </td>
               <td className="px-3 py-2 font-medium">{row.name}</td>
               {/* Through resolveLoc, not `row.logic[locale]`: a shared spec whose text for THIS
                   locale is missing falls back to one that exists instead of rendering a blank

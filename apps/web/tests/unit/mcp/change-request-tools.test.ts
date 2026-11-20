@@ -1,6 +1,5 @@
-// Which change request tools a server registers (2026-11-20-change-request-mcp, Task 4):
-// approving a CR is a reviewer's act in the app on a team server, so approve_change_request
-// exists only on a local install. Mirrors local-tools.test.ts (approve_screen).
+// Which change request tools a server registers: the review tools (approve, reject) and
+// update_change_request exist on every server, local or team.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/usage/record', () => ({ recordUsage: vi.fn() }));
@@ -26,19 +25,12 @@ function registeredNames(): string[] {
 describe('change request tool registration', () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it('registers approve_change_request on a local install, with the six lifecycle tools', () => {
-    vi.stubEnv('CANONSPEC_LOCAL', '1');
-    vi.stubEnv('NEXTAUTH_URL', 'http://127.0.0.1:3000');
-    const names = registeredNames();
-    expect(names).toContain('approve_change_request');
-    for (const name of ALWAYS) expect(names).toContain(name);
-  });
-
-  it('leaves approve_change_request out without CANONSPEC_LOCAL; the six are still there', () => {
-    vi.stubEnv('CANONSPEC_LOCAL', '');
-    vi.stubEnv('NEXTAUTH_URL', 'http://127.0.0.1:3000');
-    const names = registeredNames();
-    expect(names).not.toContain('approve_change_request');
-    for (const name of ALWAYS) expect(names).toContain(name);
+  it('registers approve_change_request, reject_change_request and update_change_request with and without CANONSPEC_LOCAL', () => {
+    for (const local of ['1', '']) {
+      vi.stubEnv('CANONSPEC_LOCAL', local);
+      vi.stubEnv('NEXTAUTH_URL', 'http://127.0.0.1:3000');
+      const names = registeredNames();
+      for (const name of ['approve_change_request', 'reject_change_request', 'update_change_request', ...ALWAYS]) expect(names, `${name} local=${local}`).toContain(name);
+    }
   });
 });

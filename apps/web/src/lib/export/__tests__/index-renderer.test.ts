@@ -119,6 +119,13 @@ test.describe('renderIndexHtml', () => {
     expect(html).not.toContain(LABELS.skippedHeading);
   });
 
+  test('index row shows the CR code tag and escapes it', () => {
+    const base = makeModel();
+    const html = renderIndexHtml(makeModel({ screens: [{ ...base.screens[0], changeRequest: 'CR-<7>' }, ...base.screens.slice(1)] }));
+    expect(html).toContain('<span class="tag cr">CR-&lt;7&gt;</span>');
+    expect(renderIndexHtml(base)).not.toContain('tag cr');
+  });
+
   test('reports skipped screens with their reason and no link', () => {
     const html = renderIndexHtml(
       makeModel({

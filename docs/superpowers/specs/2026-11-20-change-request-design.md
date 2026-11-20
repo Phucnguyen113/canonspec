@@ -286,3 +286,24 @@ agent-spec, không đủ để dựng lại anchor/bbox/design). Vì vậy:
 - Cấu trúc file `.canonspec/changes/CR-<n>.md` và cách giữ byte ổn định.
 - UI chi tiết của trang CR, miễn có đủ phần ở 7.7.
 - Chia giai đoạn triển khai (gợi ý: dữ liệu + gắn mã + vòng đời → MCP → UI → sync/export → kit).
+
+## 9. Sửa đổi 2026-11-20 (trước kế hoạch 3–4)
+
+Người dùng chọn hướng **A** sau khi chốt nguyên tắc "người dùng ở lại harness, agent làm trọn mọi bước và xác
+nhận trong phiên; web chỉ để xem". Các điểm sau thay cho phần tương ứng ở 7.2, 7.6, 7.7, 7.8:
+
+- **Web chỉ để xem.** Trang danh sách CR và trang CR không có nút thao tác (không duyệt phạm vi, submit, duyệt, từ
+  chối, huỷ, sửa tiêu đề/lý do). Trang CR nói rõ: mọi thao tác trên CR làm qua agent. Nút submit/duyệt/từ
+  chối/mở lại sẵn có trên trang màn, flow, tổng quan vẫn giữ (CR một thành viên đi thẳng như 7.3).
+- **MCP thêm**: `approve_change_request` đăng ký ở cả team mode; `reject_change_request` (ghi chú chung bắt buộc,
+  ghi chú theo thành viên tuỳ chọn); `update_change_request` (tiêu đề / lý do). Duyệt và từ chối cần vai trò
+  `reviewer` của key (bỏ yêu cầu thêm `editor` khi duyệt); sửa chữ cần `editor`. Không thêm công tắc dự án: vai
+  trò reviewer do maintainer cấp là chốt chặn, cộng lời xác nhận của chính người đó trong phiên.
+- **Khi công tắc `allowAgentReopen` tắt**, duyệt phạm vi / huỷ / bỏ thành viên đã mở lại bị từ chối với hướng
+  dẫn: maintainer bật công tắc trong cài đặt dự án (`list_projects` → `settingsUrl`). Không còn trỏ về trang CR.
+- **Ghi chú khi mở lại trên web**: bắt buộc ở team mode, tuỳ chọn ở local (như 7.3), kiểm cả ở server action.
+- **Sync**: file CR nằm ở `.canonspec/spec/changes/CR-<n>.md` (trong thư mục spec, mỗi project một thư mục như
+  phần còn lại) thay cho `.canonspec/changes/`, để CLI `canonspec sync` / gói `canonspec-sync` không phải đổi.
+- **Tóm tắt thay đổi của CR đã đóng** lấy từ phiên bản màn mang mã CR (bất biến), không so baseline với nội dung
+  hiện tại (nội dung hiện tại có thể đã đổi tiếp trong CR sau). CR đang mở vẫn so baseline → hiện tại.
+- **Kit (7.9)** làm sau khi tách plugin (`canonspec` / `canonspec-dev`) xong, không nằm trong kế hoạch 3–4.

@@ -1,4 +1,4 @@
-import { SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR } from '@canonspec/shared';
+import { MEMBER_OF_CHANGE_REQUEST_PATTERN, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR } from '@canonspec/shared';
 import { BusinessError } from '@/lib/spec-write/errors';
 
 export class ChangeRequestConflictError extends BusinessError {
@@ -9,8 +9,8 @@ export class ChangeRequestConflictError extends BusinessError {
 }
 
 const MEMBER_OF_CHANGE_REQUEST_TAIL = ' -- change its status from the change request.';
-/** Matches the MemberOfChangeRequestError text (also behind a batch entry's `create[3]: ` prefix). */
-export const MEMBER_OF_CHANGE_REQUEST_PATTERN = /This is part of CR-\d+ -- change its status from the change request\.$/;
+// The pattern lives in shared (client components use it); re-exported so existing imports keep working.
+export { MEMBER_OF_CHANGE_REQUEST_PATTERN };
 
 /** UI-neutral: the app shows it too. mapCoreError adds the MCP tool to look at. */
 export class MemberOfChangeRequestError extends BusinessError {

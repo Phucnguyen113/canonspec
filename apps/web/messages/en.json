@@ -18,6 +18,7 @@
     "projects": "Projects",
     "screens": "Screens",
     "sharedSpecs": "Shared specs",
+    "changeRequests": "Change requests",
     "exportAll": "Export all",
     "projectSettings": "Settings",
     "sectionAccount": "Account",
@@ -485,6 +486,8 @@
     "rejectNotePlaceholder": "Why are you rejecting this? (required)",
     "rejectConfirmButton": "Confirm reject",
     "rejectCancelButton": "Cancel",
+    "reopenNotePlaceholder": "Why are you reopening this? The note becomes the reason of the change request.",
+    "reopenConfirmButton": "Confirm reopen",
     "submitting": "Working...",
     "timelineShow": "Show history",
     "timelineHide": "Hide history",
@@ -509,7 +512,9 @@
     "flowBlocked": "Add at least one step and write the name, purpose and every step note in the primary language before submitting.",
     "narrativeAckLabel": "I understand and want to submit anyway",
     "narrativeErrorBlocked": "Cannot submit yet: content is missing in the primary language.",
-    "designsChangedNote": "Designs changed since the last approval: {count}. Reviewers will see a warning with a comparison; you can still submit."
+    "designsChangedNote": "Designs changed since the last approval: {count}. Reviewers will see a warning with a comparison; you can still submit.",
+    "memberOfChangeRequest": "This is part of {code}. Ask your agent to move the change request forward.",
+    "openChangeRequest": "Open {code}"
   },
   "Comments": {
     "title": "Comments",
@@ -818,7 +823,13 @@
   "ExportNav": {
     "indexLabel": "Screen list",
     "position": "Screen {current} / {total}",
-    "inFlows": "In flows"
+    "inFlows": "In flows",
+    "changeRequestBanner": "This screen is being changed in {code} and is not approved yet.",
+    "acHeading": "Acceptance criteria",
+    "acGiven": "Given",
+    "acWhen": "When",
+    "acThen": "Then",
+    "acTargets": "Checks"
   },
   "SharedSpecsPage": {
     "title": "Shared specs",
@@ -1386,6 +1397,85 @@
     "guide": "overview",
     "flows": "flows",
     "sharedSpecs": "shared specs",
+    "changeRequests": "change requests",
     "settings": "settings"
+  },
+  "ChangeRequests": {
+    "title": "Change requests",
+    "filterAll": "All",
+    "colCode": "Change request",
+    "colTitle": "Title",
+    "colStatus": "Status",
+    "colMembers": "Members",
+    "colCreatedBy": "Created by",
+    "colCreated": "Created",
+    "empty": "No change requests yet. Your agent creates one when a request changes approved screens.",
+    "emptyFiltered": "No change requests with this status.",
+    "filterLabel": "Filter by status",
+    "unknownUser": "Unknown",
+    "status": {
+      "proposed": "Proposed",
+      "open": "Open",
+      "in_review": "In review",
+      "approved": "Approved",
+      "cancelled": "Cancelled"
+    },
+    "kind": {
+      "explicit": "Planned change",
+      "reopen": "Reopen"
+    },
+    "createdLine": "Created by {user} on {date}",
+    "viaAgent": "(via agent)",
+    "reasonHeading": "Reason",
+    "viewOnlyNotice": "Changes to a change request are made by your agent: ask it to approve, reject, submit or cancel {code}.",
+    "reopenedReason": "Reopened {code}",
+    "backfillNote": "This change request wraps a reopen made before change requests existed, so it can only be finished, not cancelled.",
+    "membersHeading": "Members",
+    "colKind": "Kind",
+    "colTarget": "Item",
+    "colReviewStatus": "Review status",
+    "colMarkers": "Markers",
+    "memberKind": {
+      "screen": "Screen",
+      "flow": "Flow",
+      "overview": "Overview",
+      "shared_spec": "Shared spec"
+    },
+    "targetGone": "deleted",
+    "diff": {
+      "added": "Added",
+      "changed": "Changed",
+      "removed": "Removed"
+    },
+    "diffNone": "none",
+    "changedSinceJoined": "Changed since it joined: {answer}",
+    "yes": "yes",
+    "no": "no",
+    "markerChanged": "Changed",
+    "markerNew": "New",
+    "markerPending": "Waiting for scope approval",
+    "acHeading": "Acceptance criteria to review",
+    "acRevised": "Revised in this change request",
+    "acTargetRemoved": "Target removed",
+    "timelineHeading": "Timeline",
+    "event": {
+      "created": "Created",
+      "members_added": "Members added",
+      "scope_approved": "Scope approved",
+      "expansion_approved": "Scope expansion approved",
+      "member_removed": "Member removed",
+      "text_edited": "Text edited",
+      "submitted": "Submitted for review",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "cancelled": "Cancelled"
+    },
+    "banner": {
+      "held": "In {code} \"{title}\" ({status}): being changed, not approved yet.",
+      "planned": "In {code} \"{title}\" ({status}): a change is planned; the content is still the approved one."
+    },
+    "history": {
+      "title": "Change requests"
+    }
   }
 }

@@ -18,6 +18,7 @@
     "projects": "Dự án",
     "screens": "Màn hình",
     "sharedSpecs": "Spec dùng chung",
+    "changeRequests": "Yêu cầu thay đổi",
     "exportAll": "Xuất toàn bộ",
     "projectSettings": "Cấu hình",
     "sectionAccount": "Tài khoản",
@@ -485,6 +486,8 @@
     "rejectNotePlaceholder": "Vì sao bạn từ chối? (bắt buộc)",
     "rejectConfirmButton": "Xác nhận từ chối",
     "rejectCancelButton": "Hủy",
+    "reopenNotePlaceholder": "Vì sao bạn mở lại? Ghi chú này trở thành lý do của yêu cầu thay đổi.",
+    "reopenConfirmButton": "Xác nhận mở lại",
     "submitting": "Đang xử lý...",
     "timelineShow": "Xem lịch sử",
     "timelineHide": "Ẩn lịch sử",
@@ -509,7 +512,9 @@
     "flowBlocked": "Cần ít nhất một bước, và tên, mục đích, ghi chú mọi bước ở ngôn ngữ chính trước khi gửi duyệt.",
     "narrativeAckLabel": "Tôi hiểu và vẫn muốn gửi duyệt",
     "narrativeErrorBlocked": "Chưa thể gửi duyệt: nội dung còn thiếu ở ngôn ngữ chính.",
-    "designsChangedNote": "{count} design đã đổi so với lần duyệt trước — reviewer sẽ thấy cảnh báo kèm so sánh. Vẫn gửi duyệt được."
+    "designsChangedNote": "{count} design đã đổi so với lần duyệt trước — reviewer sẽ thấy cảnh báo kèm so sánh. Vẫn gửi duyệt được.",
+    "memberOfChangeRequest": "Mục này thuộc {code}. Hãy nhờ agent của bạn đưa yêu cầu thay đổi tiến lên.",
+    "openChangeRequest": "Mở {code}"
   },
   "Comments": {
     "title": "Bình luận",
@@ -818,7 +823,13 @@
   "ExportNav": {
     "indexLabel": "Danh sách màn hình",
     "position": "Màn {current} / {total}",
-    "inFlows": "Thuộc luồng"
+    "inFlows": "Thuộc luồng",
+    "changeRequestBanner": "Màn hình này đang được thay đổi trong {code} và chưa được duyệt.",
+    "acHeading": "Tiêu chí nghiệm thu",
+    "acGiven": "Cho trước",
+    "acWhen": "Khi",
+    "acThen": "Thì",
+    "acTargets": "Kiểm tra mục"
   },
   "SharedSpecsPage": {
     "title": "Spec dùng chung",
@@ -1386,6 +1397,85 @@
     "guide": "tổng quan",
     "flows": "luồng",
     "sharedSpecs": "spec dùng chung",
+    "changeRequests": "yêu cầu thay đổi",
     "settings": "cài đặt"
+  },
+  "ChangeRequests": {
+    "title": "Yêu cầu thay đổi",
+    "filterAll": "Tất cả",
+    "colCode": "Yêu cầu thay đổi",
+    "colTitle": "Tiêu đề",
+    "colStatus": "Trạng thái",
+    "colMembers": "Thành phần",
+    "colCreatedBy": "Người tạo",
+    "colCreated": "Ngày tạo",
+    "empty": "Chưa có yêu cầu thay đổi nào. Agent của bạn sẽ tạo khi một yêu cầu làm thay đổi các màn hình đã duyệt.",
+    "emptyFiltered": "Không có yêu cầu thay đổi nào ở trạng thái này.",
+    "filterLabel": "Lọc theo trạng thái",
+    "unknownUser": "Không rõ",
+    "status": {
+      "proposed": "Đề xuất",
+      "open": "Đang mở",
+      "in_review": "Đang xem xét",
+      "approved": "Đã duyệt",
+      "cancelled": "Đã hủy"
+    },
+    "kind": {
+      "explicit": "Thay đổi có kế hoạch",
+      "reopen": "Mở lại"
+    },
+    "createdLine": "Tạo bởi {user} ngày {date}",
+    "viaAgent": "(qua agent)",
+    "reasonHeading": "Lý do",
+    "viewOnlyNotice": "Agent của bạn thực hiện các thay đổi đối với yêu cầu thay đổi: hãy nhờ agent duyệt, từ chối, gửi duyệt hoặc hủy {code}.",
+    "reopenedReason": "Mở lại {code}",
+    "backfillNote": "Yêu cầu thay đổi này bao bọc một lần mở lại được thực hiện trước khi có yêu cầu thay đổi, nên chỉ có thể hoàn tất, không thể hủy.",
+    "membersHeading": "Thành phần",
+    "colKind": "Loại",
+    "colTarget": "Mục",
+    "colReviewStatus": "Trạng thái duyệt",
+    "colMarkers": "Dấu hiệu",
+    "memberKind": {
+      "screen": "Màn hình",
+      "flow": "Luồng",
+      "overview": "Tổng quan",
+      "shared_spec": "Spec dùng chung"
+    },
+    "targetGone": "đã xóa",
+    "diff": {
+      "added": "Thêm",
+      "changed": "Đổi",
+      "removed": "Xóa"
+    },
+    "diffNone": "không có",
+    "changedSinceJoined": "Đã thay đổi kể từ khi tham gia: {answer}",
+    "yes": "có",
+    "no": "không",
+    "markerChanged": "Đã đổi",
+    "markerNew": "Mới",
+    "markerPending": "Chờ duyệt phạm vi",
+    "acHeading": "Tiêu chí chấp nhận cần xem lại",
+    "acRevised": "Đã sửa trong yêu cầu thay đổi này",
+    "acTargetRemoved": "Đối tượng đã bị xóa",
+    "timelineHeading": "Dòng thời gian",
+    "event": {
+      "created": "Đã tạo",
+      "members_added": "Đã thêm thành phần",
+      "scope_approved": "Đã duyệt phạm vi",
+      "expansion_approved": "Đã duyệt mở rộng phạm vi",
+      "member_removed": "Đã gỡ thành phần",
+      "text_edited": "Đã sửa nội dung",
+      "submitted": "Đã gửi duyệt",
+      "approved": "Đã duyệt",
+      "rejected": "Đã từ chối",
+      "cancelled": "Đã hủy"
+    },
+    "banner": {
+      "held": "Trong {code} “{title}” ({status}): đang được thay đổi, chưa được duyệt.",
+      "planned": "Trong {code} “{title}” ({status}): đã lên kế hoạch thay đổi; nội dung vẫn là bản đã duyệt."
+    },
+    "history": {
+      "title": "Yêu cầu thay đổi"
+    }
   }
 }

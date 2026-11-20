@@ -9,6 +9,7 @@ import type { ReviewAction } from '@canonspec/shared';
 import { tryAuthorize } from '@/lib/project-access';
 import { transitionScreenStatusCore } from '@/lib/spec-write/review-core';
 import type { ReviewEventDTO } from '@/lib/review-dto';
+import { reopenNoteError } from '@/lib/reopen-note';
 import { withUsage } from '@/lib/usage/with-usage';
 
 type ActionResult<T> = { success: true; data: T } | { success: false; error: string };
@@ -21,6 +22,8 @@ export const transitionScreenStatus = withUsage('transitionScreenStatus', async 
 ): Promise<ActionResult<{ status: string; event: ReviewEventDTO }>> => {
   const auth = await tryAuthorize({ screenId });
   if (!auth.ok) return { success: false, error: auth.error };
+  const noteError = reopenNoteError(action, note);
+  if (noteError) return { success: false, error: noteError };
   const result = await transitionScreenStatusCore(auth.user, screenId, action, note, { acknowledgeIncomplete });
   if (!result.success) return result;
   revalidatePath('/', 'layout');

@@ -19,7 +19,7 @@ export function registerSyncTools(server: McpServer, actor: SessionUser): void {
     {
       title: 'Export a project spec as repository files',
       description:
-        'Returns a project\'s whole spec as Markdown files (`README.md`, `_shared.md`, one file per screen), as `{ path, content }` with paths relative to the spec folder. ' +
+        'Returns a project\'s whole spec as Markdown files (`README.md`, `_shared.md`, one file per screen, `changes/CR-<n>.md` per change request), as `{ path, content }` with paths relative to the spec folder. ' +
         'The files are a read-only copy for the repository: to put them in the repo, run `canonspec sync` instead of writing them by hand. ' +
         'The output is deterministic: the same spec gives the same files.',
       inputSchema: z.object({ projectId: idSchema.describe('A project id from list_projects[].id.') }),

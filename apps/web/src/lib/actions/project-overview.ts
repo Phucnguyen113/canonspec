@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import type { LocMap, ReviewAction } from '@canonspec/shared';
 import { tryAuthorize } from '@/lib/project-access';
+import { reopenNoteError } from '@/lib/reopen-note';
 import { withUsage } from '@/lib/usage/with-usage';
 import { createActorCore, deleteActorCore, ensureOverviewCore, moveActorCore, updateActorCore, updateOverviewCore } from '@/lib/spec-write/overview-core';
 import { transitionOverviewStatusCore } from '@/lib/spec-write/narrative-review-core';
@@ -56,6 +57,8 @@ export const deleteActor = withUsage('deleteActor', async (projectId: string, ac
 export const transitionOverviewStatus = withUsage('transitionOverviewStatus', async (projectId: string, action: ReviewAction, note?: string, acknowledgeIncomplete?: boolean): Promise<ActionResult<{ status: string; event: ReviewEventDTO }>> => {
     const auth = await tryAuthorize({ projectId });
     if (!auth.ok) return { success: false, error: auth.error };
+    const noteError = reopenNoteError(action, note);
+    if (noteError) return { success: false, error: noteError };
     const result = await transitionOverviewStatusCore(auth.user, projectId, action, note, { acknowledgeIncomplete });
     if (!result.success) return result;
     revalidatePath('/', 'layout');
