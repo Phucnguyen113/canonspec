@@ -128,11 +128,17 @@ export function readRepoConfig(repoDir) {
     const problem = syncProblem(cfg.sync);
     if (problem) throw new Error(`invalid .canonspec.json: ${problem}`);
   }
+  if (cfg.specUpdateCheck !== undefined && typeof cfg.specUpdateCheck !== "boolean") {
+    throw new Error(`invalid .canonspec.json: ${SPEC_UPDATE_CHECK_PROBLEM}`);
+  }
   return cfg;
 }
 
-// The designDir, qaDir and qa of the file being rewritten, if it has them. An invalid one stops the
-// rewrite: they are the developer's settings, so they are neither dropped nor carried over unchecked.
+const SPEC_UPDATE_CHECK_PROBLEM = "specUpdateCheck must be true or false";
+
+// The designDir, qaDir, qa and specUpdateCheck (the Stop hook's off switch) of the file being
+// rewritten, if it has them. An invalid one stops the rewrite: they are the developer's settings,
+// so they are neither dropped nor carried over unchecked.
 function existingExtras(repoDir) {
   let cfg;
   try {
@@ -152,6 +158,12 @@ function existingExtras(repoDir) {
     const problem = qaProblem(cfg.qa, { strict: false });
     if (problem) throw new Error(`the existing ${CONFIG_FILE} has an invalid qa (${problem}); fix or remove it, then run this again`);
     out.qa = cfg.qa;
+  }
+  if (cfg.specUpdateCheck !== undefined) {
+    if (typeof cfg.specUpdateCheck !== "boolean") {
+      throw new Error(`the existing ${CONFIG_FILE} has an invalid specUpdateCheck (${SPEC_UPDATE_CHECK_PROBLEM}); fix or remove it, then run this again`);
+    }
+    out.specUpdateCheck = cfg.specUpdateCheck;
   }
   return out;
 }

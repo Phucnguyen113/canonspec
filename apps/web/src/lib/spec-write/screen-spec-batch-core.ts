@@ -30,6 +30,7 @@ import { runFingerprintGatedMutation } from './fingerprint-gate';
 import { createSectionInTx } from './sections-core';
 import { createSpecItemInTx } from './spec-items-core';
 import { applySpecDetailPatchInTx, scanPlainRuleCodes, type SaveSpecDetailPatch } from './spec-detail-core';
+import { versionContextOf, withScreenVersions } from '@/lib/screen-versions/record';
 
 export const BATCH_MAX_SECTIONS = 20;
 /** `create` + `update` together. */
@@ -169,7 +170,7 @@ export async function writeScreenSpecCore(
   actor: SessionUser,
   screenId: string,
   input: ScreenSpecBatch,
-  options: { expectedFingerprint?: string; requireIncluded?: boolean; via: 'ui' | 'agent' },
+  options: { expectedFingerprint?: string; requireIncluded?: boolean; via: 'ui' | 'agent'; versionReason?: string | null },
 ): Promise<ActionResult<ScreenSpecBatchResult>> {
   try {
     const { projectId } = await prisma.screen.findUniqueOrThrow({ where: { id: screenId }, select: { projectId: true } });
@@ -186,80 +187,83 @@ export async function writeScreenSpecCore(
       async (tx) => {
         await assertScreenEditable(tx, screenId);
 
-        return runFingerprintGatedMutation(tx, screenId, options.expectedFingerprint, async () => {
-          const sections: ScreenSpecBatchResult['sections'] = [];
-          const createdCodes = new Map<string, string>();
-          for (const [i, s] of batch.sections.entries()) {
-            const code = checked.codes[i];
-            const section = await entry(`sections[${i}]`, () => createSectionInTx(tx, actor, screenId, { code, name: s.name }, via));
-            createdCodes.set(code, section.id);
-            sections.push({ code, sectionId: section.id });
-          }
+        // One version for the whole call, outside the gate so its fingerprint stays as it is.
+        return withScreenVersions(tx, [screenId], versionContextOf(actor.id, options), () =>
+          runFingerprintGatedMutation(tx, screenId, options.expectedFingerprint, async () => {
+            const sections: ScreenSpecBatchResult['sections'] = [];
+            const createdCodes = new Map<string, string>();
+            for (const [i, s] of batch.sections.entries()) {
+              const code = checked.codes[i];
+              const section = await entry(`sections[${i}]`, () => createSectionInTx(tx, actor, screenId, { code, name: s.name }, via));
+              createdCodes.set(code, section.id);
+              sections.push({ code, sectionId: section.id });
+            }
 
-          const resolveSection = (ref: BatchSectionRef) => resolveSectionRef(tx, screenId, createdCodes, ref);
+            const resolveSection = (ref: BatchSectionRef) => resolveSectionRef(tx, screenId, createdCodes, ref);
 
-          const created: ScreenSpecBatchResult['created'] = [];
-          for (const [i, c] of batch.create.entries()) {
-            created.push(
-              await entry(`create[${i}]`, async () => {
-                const sectionId = c.section ? await resolveSection(c.section) : undefined;
-                const node = await createSpecItemInTx(
-                  tx,
-                  actor,
-                  screenId,
-                  {
-                    itemName: c.itemName,
-                    itemType: c.itemType,
-                    specScope: c.specScope ?? 'node',
-                    figmaNodeId: null,
-                    figmaName: null,
-                    textContent: null,
-                    figmaComponentId: null,
-                    zOrder: 0,
-                  },
-                  via,
-                );
-                if (sectionId !== undefined || c.spec) {
-                  await applySpecDetailPatchInTx(tx, actor, node.id, { sectionId, spec: c.spec }, patchOptions);
-                }
-                return {
-                  nodeId: node.id,
-                  ...(node.specScope === 'screen'
-                    ? { ruleCode: itemCodeLabel({ specScope: 'screen', badge: node.badgeNumber, ruleNumber: node.ruleNumber }) }
-                    : {}),
-                };
-              }),
-            );
-          }
+            const created: ScreenSpecBatchResult['created'] = [];
+            for (const [i, c] of batch.create.entries()) {
+              created.push(
+                await entry(`create[${i}]`, async () => {
+                  const sectionId = c.section ? await resolveSection(c.section) : undefined;
+                  const node = await createSpecItemInTx(
+                    tx,
+                    actor,
+                    screenId,
+                    {
+                      itemName: c.itemName,
+                      itemType: c.itemType,
+                      specScope: c.specScope ?? 'node',
+                      figmaNodeId: null,
+                      figmaName: null,
+                      textContent: null,
+                      figmaComponentId: null,
+                      zOrder: 0,
+                    },
+                    via,
+                  );
+                  if (sectionId !== undefined || c.spec) {
+                    await applySpecDetailPatchInTx(tx, actor, node.id, { sectionId, spec: c.spec }, patchOptions);
+                  }
+                  return {
+                    nodeId: node.id,
+                    ...(node.specScope === 'screen'
+                      ? { ruleCode: itemCodeLabel({ specScope: 'screen', badge: node.badgeNumber, ruleNumber: node.ruleNumber }) }
+                      : {}),
+                  };
+                }),
+              );
+            }
 
-          const updated: ScreenSpecBatchResult['updated'] = [];
-          for (const [i, u] of batch.update.entries()) {
-            updated.push(
-              await entry(`update[${i}]`, async () => {
-                // applySpecDetailPatchInTx takes any node; the lock and fingerprint held here are
-                // this screen's, so a node of another screen must not get through. A node of another
-                // project reads as unknown: the caller was authorized for this project only, so
-                // naming it "another screen" would confirm the id exists.
-                const node = await tx.node.findUnique({ where: { id: u.nodeId }, select: { screenId: true, screen: { select: { projectId: true } } } });
-                if (!node || node.screen.projectId !== projectId) throw new BusinessError(NOT_FOUND_ERROR);
-                if (node.screenId !== screenId) {
-                  throw new BusinessError('that item belongs to another screen -- one call writes one screen');
-                }
-                const sectionId = u.section === undefined ? undefined : u.section === null ? null : await resolveSection(u.section);
-                await applySpecDetailPatchInTx(
-                  tx,
-                  actor,
-                  u.nodeId,
-                  { itemName: u.itemName, itemType: u.itemType, status: u.status, sectionId, spec: u.spec },
-                  patchOptions,
-                );
-                return { nodeId: u.nodeId };
-              }),
-            );
-          }
+            const updated: ScreenSpecBatchResult['updated'] = [];
+            for (const [i, u] of batch.update.entries()) {
+              updated.push(
+                await entry(`update[${i}]`, async () => {
+                  // applySpecDetailPatchInTx takes any node; the lock and fingerprint held here are
+                  // this screen's, so a node of another screen must not get through. A node of another
+                  // project reads as unknown: the caller was authorized for this project only, so
+                  // naming it "another screen" would confirm the id exists.
+                  const node = await tx.node.findUnique({ where: { id: u.nodeId }, select: { screenId: true, screen: { select: { projectId: true } } } });
+                  if (!node || node.screen.projectId !== projectId) throw new BusinessError(NOT_FOUND_ERROR);
+                  if (node.screenId !== screenId) {
+                    throw new BusinessError('that item belongs to another screen -- one call writes one screen');
+                  }
+                  const sectionId = u.section === undefined ? undefined : u.section === null ? null : await resolveSection(u.section);
+                  await applySpecDetailPatchInTx(
+                    tx,
+                    actor,
+                    u.nodeId,
+                    { itemName: u.itemName, itemType: u.itemType, status: u.status, sectionId, spec: u.spec },
+                    patchOptions,
+                  );
+                  return { nodeId: u.nodeId };
+                }),
+              );
+            }
 
-          return { sections, created, updated };
-        });
+            return { sections, created, updated };
+          }),
+        );
       },
       { timeout: BATCH_TX_TIMEOUT_MS },
     );

@@ -34,21 +34,21 @@ async function withServer(opts, fn) {
   }
 }
 
-test('tools/list returns the 41 tools', async () => {
+test('tools/list returns the 43 tools', async () => {
   await withServer({}, async ({ url }) => {
     const init = await rpc(url, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } });
     assert.ok(init.capabilities.tools);
     const { tools } = await rpc(url, 'tools/list', {});
     assert.deepEqual(tools.map((t) => t.name).sort(), TOOL_NAMES.filter((n) => n !== 'approve_screen').sort());
-    assert.equal(tools.length, 41);
-    for (const name of ['get_design_html', 'get_design_image', 'preview_design_html', 'replace_design_html', 'confirm_anchors', 'list_design_revisions', 'diff_design_revisions', 'reopen_screen', 'resolve_node_comment', 'set_screen_fixture', 'update_acceptance_criterion', 'create_shared_spec', 'set_flow_steps', 'write_screen_spec']) assert.ok(TOOL_NAMES.includes(name), name);
+    assert.equal(tools.length, 43);
+    for (const name of ['get_design_html', 'get_design_image', 'preview_design_html', 'replace_design_html', 'confirm_anchors', 'list_design_revisions', 'diff_design_revisions', 'reopen_screen', 'resolve_node_comment', 'set_screen_fixture', 'update_acceptance_criterion', 'create_shared_spec', 'set_flow_steps', 'write_screen_spec', 'list_screen_versions', 'diff_screen_spec']) assert.ok(TOOL_NAMES.includes(name), name);
   });
 });
 
 test('no-design-tool flag drops create_design_from_html', async () => {
   await withServer({ noDesignTool: true }, async ({ url }) => {
     const { tools } = await rpc(url, 'tools/list', {});
-    assert.equal(tools.length, 40);
+    assert.equal(tools.length, 42);
     assert.ok(!tools.some((t) => t.name === 'create_design_from_html'));
   });
 });
@@ -62,7 +62,7 @@ test('local fixture adds approve_screen', async () => {
   const fixture = applyFixturePatch(loadFixture(), [{ path: '/localMode', value: true }]);
   await withServer({ fixture }, async ({ url }) => {
     const { tools } = await rpc(url, 'tools/list', {});
-    assert.equal(tools.length, 42);
+    assert.equal(tools.length, 44);
     assert.ok(tools.some((t) => t.name === 'approve_screen'));
   });
   await withServer({}, async ({ url }) => {
@@ -888,5 +888,59 @@ test('create_spec_item takes sectionId and spec; preview_design_html maxImages 0
     assert.equal(noImg.isError, undefined, noImg.content?.[0]?.text);
     assert.deepEqual(noImg.structuredContent.imagesOmitted, withImg.structuredContent.designs.map((d) => d.label));
     assert.deepEqual(noImg.content.map((c) => c.type), ['text']);
+  });
+});
+
+test('screen versions: a baseline, a write with a reason, historical reads and a version diff', async () => {
+  await withServer({}, async ({ url }) => {
+    const fp0 = await fpOf(url, 'scr_cart01');
+    const w = await call(url, 'update_spec_item', { nodeId: 'n_cart_qty', expectedFingerprint: fp0, itemName: { en: 'Qty' }, reason: 'rename for clarity' });
+    assert.ok(!w.isError, JSON.stringify(w));
+    const list = (await call(url, 'list_screen_versions', { screenCode: 'CART-01', projectId: 'prj_shop01' })).structuredContent;
+    assert.equal(list.total, 2);
+    assert.deepEqual(list.versions.map((v) => v.number), [2, 1]);
+    assert.equal(list.versions[0].reason, 'rename for clarity');
+    assert.equal(list.versions[0].changes.itemsChanged, 1);
+    assert.equal(list.versions[1].changes, null);
+    assert.equal(list.versions[1].source, 'baseline');
+    assert.equal(list.versions[1].reason, 'baseline');
+
+    const old = await call(url, 'get_screen_spec', { screenDbId: 'scr_cart01', version: 1 });
+    assert.match(old.content[0].text, /^> Version 1 of CART-01 \(.+\): historical, not the current spec\./);
+    assert.equal(old.structuredContent.items.find((i) => i.id === 'n_cart_qty').name, 'Quantity stepper');
+    assert.equal(old.structuredContent.historical.version, 1);
+    const now = await call(url, 'get_screen_spec', { screenDbId: 'scr_cart01' });
+    assert.equal(now.structuredContent.items.find((i) => i.id === 'n_cart_qty').name, 'Qty');
+    assert.equal(now.structuredContent.historical, undefined);
+
+    const diff = (await call(url, 'diff_screen_spec', { screenDbId: 'scr_cart01', fromVersion: 1 })).structuredContent;
+    assert.equal(diff.counts.changed, 1);
+    assert.equal(diff.unchanged, false);
+    const missing = await call(url, 'get_screen_spec', { screenDbId: 'scr_cart01', version: 9 });
+    assert.equal(missing.isError, true);
+    assert.match(missing.content[0].text, /latest is 2/);
+
+    // Same tool, no new reason: merges. A new reason: a new version.
+    const fp1 = await fpOf(url, 'scr_cart01');
+    await call(url, 'update_spec_item', { nodeId: 'n_cart_qty', expectedFingerprint: fp1, itemName: { en: 'Quantity' } });
+    assert.equal((await call(url, 'list_screen_versions', { screenDbId: 'scr_cart01' })).structuredContent.total, 2);
+    const fp2 = await fpOf(url, 'scr_cart01');
+    await call(url, 'update_spec_item', { nodeId: 'n_cart_qty', expectedFingerprint: fp2, itemName: { en: 'Qty' }, reason: 'again' });
+    assert.equal((await call(url, 'list_screen_versions', { screenDbId: 'scr_cart01' })).structuredContent.total, 3);
+  });
+});
+
+test('screen versions: a fixture screen can seed its history', async () => {
+  const fixture = applyFixturePatch(loadFixture(), [{ path: '/screens/0/versions', add: true, value: [{ updatedAt: '2026-11-01T09:00:00.000Z', actorName: 'Ann', reason: 'first draft' }, { updatedAt: '2026-11-05T09:00:00.000Z', actorName: 'Bo', reason: null, events: [{ kind: 'approved', at: '2026-11-05T10:00:00.000Z', actorName: 'Cy', note: null }] }] }]);
+  await withServer({ fixture }, async ({ url }) => {
+    const code = fixture.screens[0].screenCode;
+    const list = (await call(url, 'list_screen_versions', { screenCode: code, limit: 1 })).structuredContent;
+    assert.equal(list.total, 2);
+    assert.equal(list.versions.length, 1);
+    assert.equal(list.versions[0].number, 2);
+    assert.equal(list.versions[0].events[0].kind, 'approved');
+    const early = await call(url, 'get_screen_spec', { screenCode: code, at: '2026-10-01T00:00:00Z' });
+    assert.equal(early.isError, true);
+    assert.match(early.content[0].text, /history starts at 2026-11-01/);
   });
 });

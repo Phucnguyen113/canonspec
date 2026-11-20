@@ -41,6 +41,7 @@ export function hooksJson(partCount, { reminder }) {
       matcher: SESSION_MATCHER,
       hooks: [hookCommand(`session-start ${i + 1}`)],
     })),
+    Stop: [{ hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/spec-update-check.mjs"', timeout: 15 }] }],
   };
   if (reminder) hooks.PostToolUse = [{ matcher: 'Skill', hooks: [hookCommand('skill-reminder')] }];
   return { hooks };
@@ -123,7 +124,7 @@ export async function buildDist(srcDir, outDir, config, { allowPlaceholder = fal
 
   // hooks/: the scripts, the rendered addendum parts and the generated hooks.json.
   // codex-session-start.mjs is not in hooks.json: the installer copies it out for Codex.
-  const scripts = ['run-hook.cmd', 'session-start', 'codex-session-start.mjs', ...(reminder ? ['skill-reminder'] : [])];
+  const scripts = ['run-hook.cmd', 'session-start', 'codex-session-start.mjs', 'spec-update-check.mjs', ...(reminder ? ['skill-reminder'] : [])];
   await mkdir(join(out, 'hooks'), { recursive: true });
   for (const s of scripts) await cp(join(src, 'hooks', s), join(out, 'hooks', s));
   for (const [i, part] of parts.entries()) await writeFile(join(out, 'hooks', `addendum-${i + 1}.md`), `${part}\n`);

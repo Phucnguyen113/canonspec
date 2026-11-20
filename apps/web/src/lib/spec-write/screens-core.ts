@@ -15,6 +15,7 @@ import { buildAgentSpecInput } from '@/lib/agent-spec/build-input';
 import { recordScreenSnapshot } from '@/lib/agent-spec/snapshots';
 import { publishScreenEvent, viaOf } from '@/lib/realtime/publish';
 import { assertScreenEditable } from '@/lib/screen-editable';
+import { recordScreenVersionInTx, versionContextOf, withScreenVersions } from '@/lib/screen-versions/record';
 import type { ActionResult } from './action-result';
 import { BusinessError, classifySpecWriteError } from './errors';
 
@@ -54,7 +55,7 @@ export interface CreateScreenCoreData {
 export async function createScreenCore(
   actor: SessionUser,
   input: CreateScreenInput,
-  options: { via?: 'ui' | 'agent' } = {},
+  options: { via?: 'ui' | 'agent'; versionReason?: string | null } = {},
 ): Promise<ActionResult<CreateScreenCoreData>> {
   try {
     const { screenCode, name } = readScreenIdentity(input.screenCode, input.name);
@@ -66,6 +67,8 @@ export async function createScreenCore(
         data: { projectId: input.projectId, screenId: screenCode, name, designUrl: input.designUrl?.trim() || null },
       });
       await publishScreenEvent(tx, { projectId: created.projectId, screenId: created.id, kind: 'screen.changed', actor: { userId: actor.id, via: viaOf(options) } });
+      // A new screen has no "before" to baseline: the create itself is version 1.
+      await recordScreenVersionInTx(tx, created.id, versionContextOf(actor.id, options));
       return created;
     });
 
@@ -116,7 +119,7 @@ export interface UpdateScreenInput {
 export async function updateScreenCore(
   actor: SessionUser,
   input: UpdateScreenInput,
-  options: { via?: 'ui' | 'agent' } = {},
+  options: { via?: 'ui' | 'agent'; versionReason?: string | null } = {},
 ): Promise<ActionResult<{ screenDbId: string }>> {
   try {
     const { screenCode, name } = readScreenIdentity(input.screenCode, input.name);
@@ -130,8 +133,10 @@ export async function updateScreenCore(
 
     await prisma.$transaction(async (tx) => {
       await assertScreenEditable(tx, input.screenDbId);
-      const updated = await tx.screen.update({ where: { id: input.screenDbId }, data: { screenId: screenCode, name } });
-      await publishScreenEvent(tx, { projectId: updated.projectId, screenId: updated.id, kind: 'screen.changed', actor: { userId: actor.id, via: viaOf(options) } });
+      await withScreenVersions(tx, [input.screenDbId], versionContextOf(actor.id, options), async () => {
+        const updated = await tx.screen.update({ where: { id: input.screenDbId }, data: { screenId: screenCode, name } });
+        await publishScreenEvent(tx, { projectId: updated.projectId, screenId: updated.id, kind: 'screen.changed', actor: { userId: actor.id, via: viaOf(options) } });
+      });
     });
 
     return { success: true, data: { screenDbId: input.screenDbId } };

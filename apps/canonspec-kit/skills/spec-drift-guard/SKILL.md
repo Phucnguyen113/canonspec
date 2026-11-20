@@ -35,8 +35,18 @@ Follow spec-grounding step 2: use the name or code if given, otherwise infer fro
 
 Compare against **all** of the screen's spec content: every item and acceptance criterion, on `draft` screens too, including items whose anchor is `suggested` or `stale`. A draft or unconfirmed item is still the spec.
 
-- Matches the spec, or the spec says nothing about it → go ahead.
-- Contradicts any item → drift. Go to step 4.
+- Contradicts any item or acceptance criterion → drift. Go to step 4. Check this first.
+- Matches the spec → go ahead.
+- The spec says nothing about it → no drift, but the spec must learn it. Only when no part of the change contradicts an item or acceptance criterion: a new rule that changes what an existing item or AC says happens is a contradiction. If any part contradicts, go to step 4 for the whole request (the new parts are written if the developer picks (1)). Otherwise make the change and go to section 3a.
+
+## 3a. New behaviour the spec does not mention
+
+No gate, no question. After the code change, in the same turn:
+
+- Screen `draft`, item not linked to a shared spec, key can write → `writeSpecItem` (add an item for the new behaviour, or add the rule to the closest item's logic) **and** `noteDrift` on it, with the two-line comment of section 5. `<reason>` comes from the request (no stated reason → use the request itself; do not ask); `Spec:` reads "nothing about <topic>".
+- Screen `review` or `approved`, a viewer-only key, or the closest item is linked to a shared spec → `noteDrift` only, on the closest related item. The second line says the new behaviour has no item yet. Never reopen for this.
+
+Then tell the developer in one line what you wrote and where.
 
 ## 4. Drift: stop and ask
 
@@ -136,6 +146,8 @@ Stop work on this change: no code edits, no spec writes. Tell the developer to a
 | "It's a small fix, no need to check" | Any change in behavior gets the check, including one-line fixes and chat requests. |
 | "I'll make the change and ask afterwards" | Ask before editing code. A change already made takes the choice away from the developer. |
 | "The dev said 'just do it', so that's option (1)" | Only an answer to the block counts. Show it and wait. |
+| "The spec doesn't mention it, so there's nothing to write" | No drift, but the spec is now missing a rule the app has. Write it (draft) or comment it (locked), section 3a. |
+| "It's only an addition" | If it changes what an item or AC says happens, it is drift: section 4. |
 | "That item is only a draft / its anchor is stale, so it doesn't count" | Every item counts, including draft screens and `suggested`/`stale` anchors. |
 | "Draft screen, I updated the item, the comment is redundant" | Option (1) on `draft` means `writeSpecItem` **and** `noteDrift`. |
 | "They chose (1), so I can reopen the screen now" | Only with `maintainer` and `editor` in `myRoles` and `allowAgentReopen: true` on the project; then the reopen block is its own question. Show it and wait for yes. |

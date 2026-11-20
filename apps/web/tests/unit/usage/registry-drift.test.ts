@@ -55,6 +55,7 @@ describe('usage registry stays in sync with the source', () => {
       ...matchAll(read('lib/mcp/narrative-tools.ts'), /server\.registerTool\(\s*'([a-z0-9_]+)'/g),
       ...matchAll(read('lib/mcp/ac-tools.ts'), /server\.registerTool\(\s*'([a-z0-9_]+)'/g),
       ...matchAll(read('lib/mcp/diff-tools.ts'), /server\.registerTool\(\s*'([a-z0-9_]+)'/g),
+      ...matchAll(read('lib/mcp/history-tools.ts'), /server\.registerTool\(\s*'([a-z0-9_]+)'/g),
       ...matchAll(read('lib/mcp/design-tools.ts'), /server\.registerTool\(\s*'([a-z0-9_]+)'/g),
       ...matchAll(read('lib/mcp/sync-tools.ts'), /server\.registerTool\(\s*'([a-z0-9_]+)'/g),
     ];
@@ -68,7 +69,7 @@ describe('usage registry stays in sync with the source', () => {
   // MCP_TOOL_NAMES -- nhưng sẽ mãi mãi hiện là "chưa ai dùng" trên /admin/usage dù được gọi mỗi
   // ngày. Đây chính là loại số 0 giả mà cả tính năng này sinh ra để chống, nên test riêng.
   it('mỗi tool trong MCP_TOOL_NAMES thật sự được bọc bằng guard với đúng tên của nó', () => {
-    const source = read('lib/mcp/tools.ts') + '\n' + read('lib/mcp/write-tools.ts') + '\n' + read('lib/mcp/search-tools.ts') + '\n' + read('lib/mcp/related-tools.ts') + '\n' + read('lib/mcp/narrative-tools.ts') + '\n' + read('lib/mcp/ac-tools.ts') + '\n' + read('lib/mcp/diff-tools.ts') + '\n' + read('lib/mcp/design-tools.ts') + '\n' + read('lib/mcp/sync-tools.ts');
+    const source = read('lib/mcp/tools.ts') + '\n' + read('lib/mcp/write-tools.ts') + '\n' + read('lib/mcp/search-tools.ts') + '\n' + read('lib/mcp/related-tools.ts') + '\n' + read('lib/mcp/narrative-tools.ts') + '\n' + read('lib/mcp/ac-tools.ts') + '\n' + read('lib/mcp/diff-tools.ts') + '\n' + read('lib/mcp/history-tools.ts') + '\n' + read('lib/mcp/design-tools.ts') + '\n' + read('lib/mcp/sync-tools.ts');
     const missing = MCP_TOOL_NAMES.filter((name) => !source.includes(`guard('${name}'`));
     expect(missing).toEqual([]);
   });

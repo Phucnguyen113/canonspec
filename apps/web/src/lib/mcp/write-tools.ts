@@ -48,6 +48,7 @@ import {
   nodeStatusSchema,
   proseFieldSchema,
   shortFieldSchema,
+  versionReasonSchema,
 } from './write-schemas';
 
 // Every write tool re-reads the node/section it targets INSIDE its core's locked
@@ -139,6 +140,7 @@ const updateSpecItemInputSchema = z.object({
     .describe('Omit to leave unchanged; null to clear; a section id from get_screen_spec\'s sections[].id to assign.'),
   status: nodeStatusSchema.optional(),
   spec: specPatchSchema.optional(),
+  reason: versionReasonSchema,
 });
 
 const writeResultSchema = (idField: string) =>
@@ -225,7 +227,7 @@ function registerUpdateSpecItem(server: McpServer, actor: SessionUser, guard: To
             status: input.status,
             spec: input.spec,
           },
-          { expectedFingerprint: input.expectedFingerprint, requireIncluded: MCP_REQUIRE_INCLUDED, machineWrite: true },
+          { expectedFingerprint: input.expectedFingerprint, requireIncluded: MCP_REQUIRE_INCLUDED, machineWrite: true, versionReason: input.reason },
         );
         if (!result.success) return mapCoreError(result.error);
         if (!result.data.newFingerprint) return businessError('internal error');
@@ -278,6 +280,7 @@ const createSpecItemInputSchema = z.object({
   specScope: specScopeSchema.optional().describe(specScopeDescription),
   sectionId: idSchema.optional().describe("Optional: a section id from get_screen_spec's sections[].id to put the item in."),
   spec: newSpecSchema.optional(),
+  reason: versionReasonSchema,
 });
 
 const createSpecItemOutputSchema = writeResultSchema('nodeId').extend({
@@ -324,7 +327,7 @@ function registerCreateSpecItem(server: McpServer, actor: SessionUser, guard: To
             actor,
             input.screenDbId,
             { itemName: input.itemName, itemType: input.itemType, specScope: input.specScope },
-            { expectedFingerprint: input.expectedFingerprint },
+            { expectedFingerprint: input.expectedFingerprint, versionReason: input.reason },
           );
           if (!result.success) return mapCoreError(result.error);
           if (!result.data.newFingerprint) return businessError('internal error');
@@ -350,7 +353,7 @@ function registerCreateSpecItem(server: McpServer, actor: SessionUser, guard: To
               },
             ],
           },
-          { expectedFingerprint: input.expectedFingerprint, requireIncluded: MCP_REQUIRE_INCLUDED, via: 'agent' },
+          { expectedFingerprint: input.expectedFingerprint, requireIncluded: MCP_REQUIRE_INCLUDED, via: 'agent', versionReason: input.reason },
         );
         // One entry, so the batch's entry label says nothing the caller does not know.
         if (!result.success) return mapCoreError(result.error.replace(/^create\[0\]: /, ''));
@@ -418,6 +421,7 @@ const writeScreenSpecInputSchema = z.object({
     .max(BATCH_MAX_ITEMS)
     .optional()
     .describe(`Edits to existing items, PATCH semantics as update_spec_item. create + update together: at most ${BATCH_MAX_ITEMS}.`),
+  reason: versionReasonSchema,
 });
 
 const batchWarningsSchema = z
@@ -537,7 +541,7 @@ function registerWriteScreenSpec(server: McpServer, actor: SessionUser, guard: T
           actor,
           screenId,
           { sections, create, update },
-          { expectedFingerprint: input.expectedFingerprint, requireIncluded: MCP_REQUIRE_INCLUDED, via: 'agent' },
+          { expectedFingerprint: input.expectedFingerprint, requireIncluded: MCP_REQUIRE_INCLUDED, via: 'agent', versionReason: input.reason },
         );
         if (!result.success) return mapBatchError(result.error);
         if (!result.data.newFingerprint) return businessError('internal error');
@@ -570,6 +574,7 @@ const deleteSpecItemInputSchema = z.object({
     .boolean()
     .optional()
     .describe('Set true to delete an item other specs reference; their references then show as deleted. Omit to be told first.'),
+  reason: versionReasonSchema,
 });
 
 const deleteSpecItemOutputSchema = writeResultSchema('deletedNodeId');
@@ -612,6 +617,7 @@ function registerDeleteSpecItem(server: McpServer, actor: SessionUser, guard: To
         const result = await deleteSpecItemCore(actor, input.nodeId, {
           expectedFingerprint: input.expectedFingerprint,
           requireIncluded: MCP_REQUIRE_INCLUDED,
+          versionReason: input.reason,
         });
         if (!result.success) return mapCoreError(result.error);
         if (!result.data.newFingerprint) return businessError('internal error');
@@ -630,6 +636,7 @@ const createSectionInputSchema = z.object({
   expectedFingerprint: expectedFingerprintSchema,
   code: shortFieldSchema.describe('A short, unique-per-screen code (e.g. "S1"). Rejected if a section with this code already exists on this screen.'),
   name: locSchema.describe('Every language this project writes in, all non-empty -- see list_projects for which those are. Translate; never copy one language into another.'),
+  reason: versionReasonSchema,
 });
 
 const createSectionOutputSchema = writeResultSchema('sectionId');
@@ -659,7 +666,7 @@ function registerCreateSection(server: McpServer, actor: SessionUser, guard: Too
           actor,
           input.screenDbId,
           { code: input.code, name: input.name },
-          { expectedFingerprint: input.expectedFingerprint, via: 'agent' },
+          { expectedFingerprint: input.expectedFingerprint, via: 'agent', versionReason: input.reason },
         );
         if (!result.success) return mapCoreError(result.error);
         if (!result.data.newFingerprint) return businessError('internal error');
@@ -1004,6 +1011,7 @@ const linkSharedSpecInputSchema = z.object({
   sharedSpecId: idSchema.describe(
     'A shared spec id from list_shared_specs[].id, get_screen_spec\'s items[].sharedSpecId, or create_shared_spec\'s response.',
   ),
+  reason: versionReasonSchema,
 });
 const linkSharedSpecOutputSchema = z.object({ nodeId: z.string(), sharedSpecId: z.string() });
 
@@ -1030,7 +1038,11 @@ function registerLinkSharedSpec(server: McpServer, actor: SessionUser, guard: To
         const ss = await mcpAuthorize(actor, { sharedSpecId: input.sharedSpecId }, [], 'Shared spec not found');
         if (!ss.ok) return ss.result;
 
-        const result = await linkSpecToSharedCore(actor, input.nodeId, input.sharedSpecId, { requireIncluded: MCP_REQUIRE_INCLUDED, via: 'agent' });
+        const result = await linkSpecToSharedCore(actor, input.nodeId, input.sharedSpecId, {
+          requireIncluded: MCP_REQUIRE_INCLUDED,
+          via: 'agent',
+          versionReason: input.reason,
+        });
         if (!result.success) return mapCoreError(result.error);
 
         revalidatePath('/', 'layout');
@@ -1051,6 +1063,7 @@ const updateSharedSpecInputSchema = z.object({
   expectedSharedSpecVersion: expectedSharedSpecVersionSchema,
   name: shortFieldSchema.optional().describe('Omit to leave unchanged.'),
   logic: logicLocSchema.optional().describe('Omit to leave unchanged. Only the languages you are changing, keyed by language code -- the rest are left as they are. See list_projects for which languages this project writes in. Fans out to every node currently linked to this shared spec. At least one of `name`/`logic` must be present.'),
+  reason: versionReasonSchema,
 });
 const updateSharedSpecOutputSchema = z.object({
   sharedSpecId: z.string(),
@@ -1092,7 +1105,7 @@ function registerUpdateSharedSpec(server: McpServer, actor: SessionUser, guard: 
           actor,
           input.sharedSpecId,
           { name: input.name, logic: input.logic },
-          { expectedSharedSpecVersion: input.expectedSharedSpecVersion, via: 'agent' },
+          { expectedSharedSpecVersion: input.expectedSharedSpecVersion, via: 'agent', versionReason: input.reason },
         );
         if (!result.success) return mapCoreError(result.error);
 

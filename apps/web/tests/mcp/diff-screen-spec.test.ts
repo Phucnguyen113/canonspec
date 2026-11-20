@@ -146,7 +146,7 @@ test('exactly one baseline', async () => {
   for (const args of [{ sinceFingerprint: fp0, sinceApproved: true }, {}]) {
     const r = await diff(args);
     expect(r.isError).toBe(true);
-    expect(textOf(r)).toContain('exactly one of sinceFingerprint or sinceApproved');
+    expect(textOf(r)).toContain('exactly one of sinceFingerprint, sinceApproved or fromVersion');
   }
 });
 

@@ -18,6 +18,7 @@ import { assertMayPublishScope, assertNodeIncluded, BusinessError, classifySpecW
 import { runFingerprintGatedMutation } from './fingerprint-gate';
 import { publishScreenChange } from '@/lib/realtime/publish-screen';
 import { viaOf } from '@/lib/realtime/publish';
+import { versionContextOf, withScreenVersions } from '@/lib/screen-versions/record';
 
 export interface SaveSpecDetailSpecPatch {
   required?: boolean;
@@ -70,6 +71,8 @@ export interface SaveSpecDetailCoreOptions {
    * after an earlier, separate unlink would leave the node unlinked with nothing restored). No
    * other caller should ever set this -- it exists to serve exactly one call site. */
   unlinkSharedSpec?: boolean;
+  /** Why this write happened, stored on the screen version it lands in (MCP's `reason`). */
+  versionReason?: string | null;
 }
 
 export interface SaveSpecDetailCoreData {
@@ -293,13 +296,16 @@ export async function saveSpecDetailCore(
         throw new SpecConflictError();
       }
 
-      return runFingerprintGatedMutation(tx, existingNode.screenId, options.expectedFingerprint, () =>
-        applySpecDetailPatchInTx(tx, actor, nodeId, patch, {
-          requireIncluded: options.requireIncluded,
-          machineWrite: options.machineWrite,
-          unlinkSharedSpec: options.unlinkSharedSpec,
-          via: viaOf(options),
-        }),
+      // Outside the gate, so the gate's fingerprint and snapshot stay as they are.
+      return withScreenVersions(tx, [existingNode.screenId], versionContextOf(actor.id, options), () =>
+        runFingerprintGatedMutation(tx, existingNode.screenId, options.expectedFingerprint, () =>
+          applySpecDetailPatchInTx(tx, actor, nodeId, patch, {
+            requireIncluded: options.requireIncluded,
+            machineWrite: options.machineWrite,
+            unlinkSharedSpec: options.unlinkSharedSpec,
+            via: viaOf(options),
+          }),
+        ),
       );
     });
 

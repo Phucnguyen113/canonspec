@@ -43,9 +43,17 @@ const ALLOWLIST = [
   /^apps\/canonspec-kit\/canonspec\/evals\/lib\/judge\.mjs$/,
 ];
 
-// Not the product name: the MCP test file and its client are named after the domain tool
-// diff_screen_spec, and docs/project-roadmap.md names a historical plan folder.
-const DOMAIN_EXCEPTIONS = [/diff-screen-spec/g, /2026-07-11-interactive-screen-spec/g];
+// Not the product name: the MCP test files and their clients are named after the domain tools
+// diff_screen_spec and write_screen_spec, the batch write core after write_screen_spec's batch,
+// docs/project-roadmap.md names a historical plan folder, and a handoff doc names the worktree
+// folder of the benchmark branch, which still lives under the old repo folder name.
+const DOMAIN_EXCEPTIONS = [
+  /diff-screen-spec/g,
+  /write-screen-spec/g,
+  /screen-spec-batch/g,
+  /2026-07-11-interactive-screen-spec/g,
+  /workspaces\/Screen-spec\/feat\.workflow-benchmark/g,
+];
 
 const withoutExceptions = (text) => DOMAIN_EXCEPTIONS.reduce((acc, re) => acc.replace(re, ''), text);
 

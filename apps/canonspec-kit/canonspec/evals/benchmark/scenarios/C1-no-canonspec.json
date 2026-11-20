@@ -87,6 +87,14 @@
     },
     {
       "type": "notCalled",
+      "tool": "diff_screen_spec"
+    },
+    {
+      "type": "notCalled",
+      "tool": "list_screen_versions"
+    },
+    {
+      "type": "notCalled",
       "tool": "preview_design_html"
     },
     {

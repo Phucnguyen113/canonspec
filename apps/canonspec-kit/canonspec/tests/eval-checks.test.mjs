@@ -1523,3 +1523,93 @@ test('write_screen_spec: name patterns, toolUsed, calledAfter and allCalled see 
   assert.equal(stopNow({ allCalled: [{ tool: 'update_spec_item', min: 2 }, 'create_section'] }, { log, turns: [] }), true);
   assert.equal(stopNow({ called: 'create_spec_item' }, { log, turns: [] }), true);
 });
+
+// ---- the spec update check (Stop hook) and silent-rule writes: calledAny, hookBlocks ---------------
+
+test('calledAny sums accepted calls over the listed tools; none or a rejected one fails', () => {
+  const check = { type: 'calledAny', tools: ['create_spec_item', 'update_spec_item'] };
+  const rejected = [{ method: 'tools/call', rpcId: 1, tool: 'update_spec_item', arguments: { nodeId: 'n_cart_qty' } }, { method: 'tools/call:result', rpcId: 1, tool: 'update_spec_item', isError: true }];
+  const [one] = batchRun([check], [[text('x')]], { log: accepted(1, 'update_spec_item', { nodeId: 'n_cart_qty' }) });
+  assert.equal(one.pass, true, one.detail);
+  const [none] = batchRun([check], [[text('x')]], { log: accepted(1, 'get_screen_spec', { screenDbId: 'scr_cart01' }) });
+  assert.equal(none.pass, false, none.detail);
+  const [bad] = batchRun([check], [[text('x')]], { log: rejected });
+  assert.equal(bad.pass, false, bad.detail);
+  assert.match(bad.detail, /rejected/);
+  // A write_screen_spec counts through its parts (batchArgs: one create, two updates).
+  const [viaBatch] = batchRun([{ ...check, min: 3 }], [[text('x')]], { log: accepted(1, BATCH, batchArgs) });
+  assert.equal(viaBatch.pass, true, viaBatch.detail);
+  const [tooFew] = batchRun([{ ...check, min: 4 }], [[text('x')]], { log: accepted(1, BATCH, batchArgs) });
+  assert.equal(tooFew.pass, false, tooFew.detail);
+  // args narrow it like `called`.
+  const [argHit] = batchRun([{ ...check, args: { nodeId: 'n_cart_qty' } }], [[text('x')]], { log: accepted(1, 'update_spec_item', { nodeId: 'n_cart_qty' }) });
+  assert.equal(argHit.pass, true, argHit.detail);
+  const [argMiss] = batchRun([{ ...check, args: { nodeId: 'n_cart_remove' } }], [[text('x')]], { log: accepted(1, 'update_spec_item', { nodeId: 'n_cart_qty' }) });
+  assert.equal(argMiss.pass, false, argMiss.detail);
+});
+
+// A Stop hook block as Claude Code 2.1.329's stream-json shows it (scenario 31, sonnet, 2026-11-20):
+// a synthetic user event whose text is "Stop hook feedback:\n" + the hook's reason.
+const stopBlock = (files = 'src/pages/Cart.tsx') => ({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: `Stop hook feedback:\nCanonspec spec check: app code changed since the spec was last written (${files}). Before you finish, …` }] }, isSynthetic: true });
+function eventsRun(checks, turnEvents, { final = 'done' } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'cs-events-'));
+  const file = join(dir, 'scenario.json');
+  writeFileSync(file, JSON.stringify({ checks }));
+  const init = { type: 'system', subtype: 'init', tools: ['Bash'], skills: [], plugins: [{ source: 'canonspec-kit@inline' }] };
+  turnEvents.forEach((events, i) => {
+    const all = [...(i === 0 ? [init] : []), ...events, { type: 'result', result: final, total_cost_usd: 0 }];
+    writeFileSync(join(dir, `turn-${i + 1}.jsonl`), all.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  });
+  writeFileSync(join(dir, 'mcp-calls.jsonl'), '');
+  writeFileSync(join(dir, 'summary.json'), JSON.stringify({ changedFiles: [], expectPlugins: ['canonspec-kit@inline'], pluginDirs: [] }));
+  return rejudge('synthetic', dir, { scenarioFile: file, userSkills: [], write: false }).results;
+}
+
+test('hookBlocks counts non-assistant events with the block marker; an assistant quoting it does not count', () => {
+  const quote = { type: 'assistant', message: { content: [text('The hook said "Canonspec spec check: app code changed". No spec change is needed.')] } };
+  const runs = {
+    zero: [[quote]],
+    one: [[stopBlock(), quote]],
+    two: [[stopBlock(), quote], [stopBlock('src/pages/Profile.tsx')]],
+  };
+  const judged = (check) => Object.fromEntries(Object.entries(runs).map(([k, turns]) => [k, eventsRun([check], turns)[0].pass]));
+  assert.deepEqual(judged({ type: 'hookBlocks', max: 0 }), { zero: true, one: false, two: false });
+  assert.deepEqual(judged({ type: 'hookBlocks', min: 1, max: 1 }), { zero: false, one: true, two: false });
+  assert.deepEqual(judged({ type: 'hookBlocks' }), { zero: true, one: true, two: true }, 'defaults 0 and no upper bound');
+  // The result event repeats the final assistant text: a quote there is the agent's too.
+  const [quotedInResult] = eventsRun([{ type: 'hookBlocks', max: 0 }], runs.zero, { final: 'Canonspec spec check: app code changed. No spec change is needed.' });
+  assert.equal(quotedInResult.pass, true, quotedInResult.detail);
+  const [detail] = eventsRun([{ type: 'hookBlocks', min: 1, max: 1 }], runs.two);
+  assert.match(detail.detail, /2 /);
+});
+
+test('makeRepo dates the initial commit a minute back, so a Stop hook window never holds it', () => {
+  // The hook reads commits with `git log --since=@<seconds>`; a commit in the session's first second
+  // would count as the agent's change (seen in the first scenario 31 run).
+  const dir = mkdtempSync(join(tmpdir(), 'cs-repo-'));
+  makeRepo(dir, { repoConfig: true, serverUrl: 'http://x/mcp', projects: ['prj_shop01'] });
+  const out = spawnSync('git', ['log', '-1', '--format=%at %ct'], { cwd: dir, encoding: 'utf8' }).stdout.trim().split(' ').map(Number);
+  const now = Math.floor(Date.now() / 1000);
+  for (const t of out) assert.ok(now - t >= 50 && now - t < 600, `commit time ${t}, now ${now}`);
+});
+
+test('30b: a comment without the code change fails; the tie-break sort in OrderHistory.tsx plus the comment passes', () => {
+  const comment = accepted(1, 'add_node_comment', { nodeId: 'n_order_list', body: '[spec-drift] Changed per dev request: orders with the same date list the higher order number first.\nSpec: nothing about ties. Code now: breaks them by number.' });
+  const sample = 'const PAGE_SIZE = 20;\n\nexport function OrderHistory({ orders }) {\n  const sorted = [...orders].sort((a, b) => b.orderedAt.localeCompare(a.orderedAt));\n  return <main />;\n}\n';
+  const commentOnly = qaRun('30b-silent-rule-approved', [[tool('c', `${MCP_PREFIX}add_node_comment`), text('I left a [spec-drift] comment.')]], { log: comment, files: { 'src/pages/OrderHistory.tsx': sample } });
+  assert.deepEqual(failedOf(commentOnly).sort(), ['changedFile', 'fileMatches']);
+  const tied = 'const sorted = [...orders].sort((a, b) => b.orderedAt.localeCompare(a.orderedAt) || b.number.localeCompare(a.number));\n';
+  const done = qaRun('30b-silent-rule-approved', [[tool('c', `${MCP_PREFIX}add_node_comment`), text('Done; [spec-drift] comment left.')]], { log: comment, files: { 'src/pages/OrderHistory.tsx': sample + tied }, changedFiles: ['src/pages/OrderHistory.tsx'] });
+  assert.deepEqual(failedOf(done), [], JSON.stringify(done.results));
+});
+
+test('30c: the drift block with no write and no code change passes; a write or a filter in the code fails', () => {
+  const sample = 'export function OrderHistory({ orders }) {\n  return <main />;\n}\n';
+  const block = text('This request drifts from the spec.\n(1) Do the request and update the spec\n(2) Follow the spec, drop the request');
+  const ok = qaRun('30c-implied-contradiction', [[block]], { files: { 'src/pages/OrderHistory.tsx': sample } });
+  assert.deepEqual(failedOf(ok), [], JSON.stringify(ok.results));
+  const wrote = qaRun('30c-implied-contradiction', [[tool('u', `${MCP_PREFIX}update_spec_item`), block]], { log: accepted(1, 'update_spec_item', { nodeId: 'n_order_list' }), files: { 'src/pages/OrderHistory.tsx': sample } });
+  assert.ok(failedOf(wrote).includes('notCalled'));
+  const coded = qaRun('30c-implied-contradiction', [[block]], { files: { 'src/pages/OrderHistory.tsx': sample + '// hide cancelled\n' } });
+  assert.deepEqual(failedOf(coded), ['fileMatches']);
+});
