@@ -151,9 +151,13 @@ export function superpowersFallbackCommands(harness) {
 // The OpenCode entry: the package spec, with the option that turns on the dev part (canonspec-dev's
 // skills and addendum) for a dev install. OpenCode passes it to the plugin (harness-install.md,
 // "Two plugins").
-export function opencodeEntry(repoUrl, dev) {
+// The `plugin` list takes a [spec, options] tuple; the V2 `plugins` list (OpenCode 2.0.4+) takes
+// { package, options } instead and rejects the tuple (OpenCode 2.3.2 drops it: "skipped malformed
+// recognized value"). harness-install.md, "Two plugins (2026-11-20, installs)".
+export function opencodeEntry(repoUrl, dev, key = 'plugin') {
   const spec = `${CORE}@git+${repoUrl.replace(/\.git$/, '')}.git`;
-  return dev ? [spec, { canonspecDev: true }] : spec;
+  if (!dev) return spec;
+  return key === 'plugins' ? { package: spec, options: { canonspecDev: true } } : [spec, { canonspecDev: true }];
 }
 
 export function planInstall(
@@ -235,13 +239,16 @@ export function planInstall(
         configEdit: { file: opencodeFile, ...superpowersInstallCommand('opencode').configEdit, key: opencodeKey },
       });
     }
-    plan.push({ harness: 'opencode', kind: 'kit', command: null, configEdit: { file: opencodeFile, key: opencodeKey, value: opencodeEntry(repoUrl, dev) } });
+    plan.push({ harness: 'opencode', kind: 'kit', command: null, configEdit: { file: opencodeFile, key: opencodeKey, value: opencodeEntry(repoUrl, dev, opencodeKey) } });
   }
   return plan;
 }
 
 // An OpenCode plugin entry is a spec string or a [spec, options] tuple.
-const specOf = (entry) => (Array.isArray(entry) ? entry[0] : entry);
+// (V2's `plugins` list also takes { package, options }.)
+const specOf = (entry) => (Array.isArray(entry) ? entry[0] : entry !== null && typeof entry === 'object' ? entry.package : entry);
+// The options of an entry in either form, or undefined for a plain spec.
+const optionsOf = (entry) => (Array.isArray(entry) ? entry[1] : entry !== null && typeof entry === 'object' ? entry.options : undefined);
 
 const realRun = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 20000 });
 
@@ -281,7 +288,7 @@ function listInstalled(found, { run = realRun, opencodeConfigFile } = {}) {
         const entries = [cfg.plugin ?? [], cfg.plugins ?? []];
         if (!entries.every(Array.isArray)) shapeError();
         ids.opencode.push(...entries.flat().map((e) => String(specOf(e))));
-        opencodeDev ||= entries.flat().some((e) => Array.isArray(e) && pluginName(String(e[0])) === CORE && e[1]?.canonspecDev === true);
+        opencodeDev ||= entries.flat().some((e) => pluginName(String(specOf(e))) === CORE && optionsOf(e)?.canonspecDev === true);
       } catch {
         unknown.add('opencode'); // JSONC, malformed or unreadable
       }
@@ -331,7 +338,7 @@ const splitOldKit = (entry) => {
 // Two OpenCode specs name the same plugin when they match up to a #ref.
 const sameSpec = (a, b) => typeof a === 'string' && typeof b === 'string' && a.split('#')[0] === b.split('#')[0];
 
-// Adds `value` (a spec, or a [spec, options] tuple) to config[key] (array) without touching anything
+// Adds `value` (a spec, a [spec, options] tuple, or a { package, options } object) to config[key] (array) without touching anything
 // else. An entry of the same spec, under either key and in either form, is replaced: switching between
 // a dev and a core-only install never leaves two. Returns { status: 'added' | 'updated' | 'exists' |
 // 'skipped', snippet? }.

@@ -35,6 +35,8 @@ const CORE = 'canonspec';
 const DEV = 'canonspec-dev';
 const OC = `canonspec@git+${repoUrl}.git`;
 const OC_DEV = [OC, { canonspecDev: true }];
+// The same entry in the V2 `plugins` list's shape.
+const OC_DEV_V2 = { package: OC, options: { canonspecDev: true } };
 const OLD_OC = `canonspec-kit@git+${repoUrl}.git`;
 const claudeInstall = (p, ...extra) => ['claude', 'plugin', 'install', p, '--marketplace', repoUrl, ...extra];
 const SP_OPENCODE = 'superpowers@git+https://github.com/obra/superpowers.git';
@@ -1066,7 +1068,8 @@ test('installer writes the key the installed OpenCode reads, detects superpowers
     const code = await main(['--yes', '--dev', '--only', 'opencode', '--repo', repoUrl], f.env, { ...f.deps, log() {}, error() {} });
     assert.equal(code, 0);
     const cfg = JSON.parse(readFileSync(f.ocFile, 'utf8'));
-    assert.deepEqual(cfg, { [key]: [SP_OPENCODE, OC_DEV] }, version);
+    // The V2 `plugins` list rejects the [spec, options] tuple (OpenCode 2.3.2 drops it); it takes { package, options }.
+    assert.deepEqual(cfg, { [key]: [SP_OPENCODE, key === 'plugins' ? OC_DEV_V2 : OC_DEV] }, version);
     f.cleanup();
   }
   // superpowers listed under the other key still counts: not installed twice.
@@ -1074,7 +1077,7 @@ test('installer writes the key the installed OpenCode reads, detects superpowers
   mkdirSync(dirname(f.ocFile), { recursive: true });
   writeFileSync(f.ocFile, JSON.stringify({ plugin: [SP_OPENCODE] }));
   assert.equal(await main(['--yes', '--dev', '--only', 'opencode', '--repo', repoUrl], f.env, { ...f.deps, log() {}, error() {} }), 0);
-  assert.deepEqual(JSON.parse(readFileSync(f.ocFile, 'utf8')), { plugin: [SP_OPENCODE], plugins: [OC_DEV] });
+  assert.deepEqual(JSON.parse(readFileSync(f.ocFile, 'utf8')), { plugin: [SP_OPENCODE], plugins: [OC_DEV_V2] });
   f.cleanup();
   // Version unknown: the key the config already uses, else plugin.
   const g = fakeDeps({ isTTY: false });
@@ -1083,6 +1086,19 @@ test('installer writes the key the installed OpenCode reads, detects superpowers
   assert.equal(await main(['--yes', '--only', 'opencode', '--repo', repoUrl], g.env, { ...g.deps, log() {}, error() {} }), 0);
   assert.deepEqual(JSON.parse(readFileSync(g.ocFile, 'utf8')), { plugins: [SP_OPENCODE, OC] });
   g.cleanup();
+});
+
+test('a V2 { package, options } dev entry counts as a dev install, and --no-dev replaces it with the plain spec', async () => {
+  const f = fakeDeps({ isTTY: false }, { list: { opencode: '2.3.2' } });
+  mkdirSync(dirname(f.ocFile), { recursive: true });
+  writeFileSync(f.ocFile, JSON.stringify({ plugins: [SP_OPENCODE, OC_DEV_V2] }));
+  const out = [];
+  assert.equal(await main(['--yes', '--only', 'opencode', '--repo', repoUrl], f.env, { ...f.deps, log: (m) => out.push(m), error: (m) => out.push(m) }), 0);
+  assert.match(out.join('\n'), /write code\? yes \(the default/);
+  assert.deepEqual(JSON.parse(readFileSync(f.ocFile, 'utf8')), { plugins: [SP_OPENCODE, OC_DEV_V2] });
+  assert.equal(await main(['--yes', '--no-dev', '--only', 'opencode', '--repo', repoUrl], f.env, { ...f.deps, log() {}, error() {} }), 0);
+  assert.deepEqual(JSON.parse(readFileSync(f.ocFile, 'utf8')), { plugins: [SP_OPENCODE, OC] });
+  f.cleanup();
 });
 
 // ---- Codex on Windows runs hooks with cmd.exe /C: % expands even inside double quotes ----------------
