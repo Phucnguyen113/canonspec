@@ -47,7 +47,7 @@ export class ExcludedNodeError extends Error {
 export class SharedSpecLockedError extends Error {
   constructor(approvedScreenNames: string[]) {
     super(
-      `Cannot edit -- the following approved screen(s) use this shared spec and must be reopened first: ${approvedScreenNames.join(', ')}`,
+      `Cannot edit -- the following approved screen(s) use this shared spec and must be reopened first: ${approvedScreenNames.join(', ')} -- or put them in one change request.`,
     );
     this.name = 'SharedSpecLockedError';
   }

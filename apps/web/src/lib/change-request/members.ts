@@ -37,18 +37,23 @@ export async function resolveOpenChangeRequestId(tx: PrismaTx, target: MemberTar
 export async function openMembershipFor(
   tx: PrismaTx,
   target: MemberTarget,
-): Promise<{ changeRequestId: string; code: string; status: ChangeRequestStatus; memberCount: number } | null> {
+): Promise<{ changeRequestId: string; code: string; status: ChangeRequestStatus; memberCount: number; transitionCount: number } | null> {
   const member = await tx.changeRequestMember.findFirst({
     where: { ...target, openLockKey: { not: null }, changeRequest: { status: { in: OPEN } } },
     select: { changeRequest: { select: { id: true, number: true, status: true, _count: { select: { members: true } } } } },
   });
   if (!member) return null;
   const cr = member.changeRequest;
+  // shared_spec members never transition: only screen / flow / overview members count for mirroring.
+  const transitionCount = await tx.changeRequestMember.count({
+    where: { changeRequestId: cr.id, kind: { in: ['screen', 'flow', 'overview'] } },
+  });
   return {
     changeRequestId: cr.id,
     code: changeRequestCode(cr.number),
     status: cr.status as ChangeRequestStatus,
     memberCount: cr._count.members,
+    transitionCount,
   };
 }
 

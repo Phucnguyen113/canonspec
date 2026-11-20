@@ -3,7 +3,8 @@
 // and status check and BEFORE setStatus -- so a reopen captures its baseline while the subject is
 // still approved. Lock order: subject row -> Project row (CR number) -> member row (claimMembers).
 //   reopen                      -> a new one-member CR (kind 'reopen'), straight to 'open'
-//   submit/approve/reject, held -> mirrored onto the CR when it has one member, else refused
+//   submit/approve/reject, held -> mirrored onto the CR when it has one screen/flow/overview member (shared_spec members
+//                                 never transition), else refused
 //   submit, not held, approved before -> refused: such a subject only moves through a CR
 import 'server-only';
 import type { ReviewAction } from '@canonspec/shared';
@@ -85,7 +86,7 @@ export async function beforeSubjectTransition(
     if (action === 'submit' && (await everApproved(tx, target))) throw new NeedsChangeRequestError();
     return null;
   }
-  if (membership.memberCount > 1 || membership.status === 'proposed') throw new MemberOfChangeRequestError(membership.code);
+  if (membership.transitionCount > 1 || membership.status === 'proposed') throw new MemberOfChangeRequestError(membership.code);
   const mirror = MIRROR[action];
   const id = membership.changeRequestId;
   const closing = action === 'approve' ? { closedById: actor.id, closedAt: new Date() } : {};

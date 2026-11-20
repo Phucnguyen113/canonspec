@@ -128,7 +128,7 @@ describe('change request membership', () => {
     expect(map.get(b.id)).toBeNull();
     expect(await resolveOpenChangeRequestId(prisma, { kind: 'screen', targetId: b.id })).toBeNull();
     const m = await openMembershipFor(prisma, { kind: 'screen', targetId: a.id });
-    expect(m).toEqual({ changeRequestId: cr.id, code: 'CR-1', status: 'open', memberCount: 1 });
+    expect(m).toEqual({ changeRequestId: cr.id, code: 'CR-1', status: 'open', memberCount: 1, transitionCount: 1 });
     expect(await openMembershipFor(prisma, { kind: 'screen', targetId: b.id })).toBeNull();
   });
 

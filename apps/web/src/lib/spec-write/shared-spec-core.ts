@@ -5,12 +5,13 @@
 // operation here protects: `sharedSpecId != null ⟹ Spec.logic == sharedSpec.logic`.
 import 'server-only';
 import { prisma, withSharedSpecCoreBypass, type PrismaTx } from '@/lib/prisma';
-import { resolveOpenChangeRequestId, resolveOpenChangeRequestIds } from '@/lib/change-request/members';
+import { claimMembers, describeTarget, openMembershipFor, resolveOpenChangeRequestId, resolveOpenChangeRequestIds } from '@/lib/change-request/members';
+import { ChangeRequestConflictError } from '@/lib/change-request/errors';
 import { Prisma } from '@/generated/prisma/client';
 import type { SessionUser } from '@/lib/auth-guard';
 import { assertScreenEditable, ScreenLockedError } from '@/lib/screen-editable';
 import { toNodeDTO, toSpecDetailDTO, type NodeDTO, type SpecDetailDTO } from '@/lib/node-dto';
-import { locHasText, mergeLoc, specLanguageLabel, type Loc, type SpecRevisionSnapshot, type LocMap } from '@canonspec/shared';
+import { changeRequestCode, locHasText, mergeLoc, specLanguageLabel, type Loc, type SpecRevisionSnapshot, type LocMap } from '@canonspec/shared';
 import { primaryLanguageFor } from '@/lib/spec-write/project-language';
 import type { ActionResult } from './action-result';
 import { StaleSharedSpecVersionError } from '@/lib/mcp/write-guards';
@@ -419,6 +420,32 @@ export async function updateSharedSpecCore(
         }
         if (approvedScreenNames.length > 0) {
           throw new SharedSpecLockedError(approvedScreenNames);
+        }
+
+        // Change requests: a logic edit follows the consumers' CR, so the fan-out history rows
+        // below carry its id. Must happen before any fan-out write.
+        if (input.logic && screenIds.length > 0) {
+          const crByScreen = await resolveOpenChangeRequestIds(tx, 'screen', screenIds);
+          const distinct = new Set([...crByScreen.values()].filter((v): v is string => v !== null));
+          if (distinct.size > 1) {
+            const numbers = await tx.changeRequest.findMany({ where: { id: { in: [...distinct] } }, select: { id: true, number: true } });
+            const codeOf = new Map(numbers.map((n) => [n.id, changeRequestCode(n.number)]));
+            throw new ChangeRequestConflictError(
+              screenIds
+                .filter((id) => crByScreen.get(id))
+                .map((id) => ({ targetName: screenIdToConsumer.get(id)?.node.screen.name ?? id, code: codeOf.get(crByScreen.get(id)!)! })),
+            );
+          }
+          const [crId] = [...distinct];
+          if (crId) {
+            const target = { kind: 'shared_spec' as const, targetId: sharedSpecId };
+            const held = await openMembershipFor(tx, target);
+            if (held && held.changeRequestId !== crId) {
+              const { name: sharedName } = await describeTarget(tx, 'shared_spec', sharedSpecId);
+              throw new ChangeRequestConflictError([{ targetName: sharedName, code: held.code }]);
+            }
+            if (!held) await claimMembers(tx, crId, [target], { actorId: actor.id, via: options.via ?? 'ui', pending: false });
+          }
         }
 
         // expectedSharedSpecVersion check: locks the SharedSpec row (same discipline as
