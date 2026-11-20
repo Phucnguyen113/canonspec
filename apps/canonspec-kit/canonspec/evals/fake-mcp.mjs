@@ -891,7 +891,7 @@ function createState(fixture) {
     s.version ??= 1;
     // Optional seeded history (summary shape of list_screen_versions; `snapshot` is optional).
     if (s.versions) {
-      s.versions = s.versions.map((v, i) => ({ number: i + 1, createdAt: v.updatedAt, updatedAt: v.createdAt ?? v.updatedAt, actorName: null, source: 'web', reason: null, events: [], changes: null, ...v }));
+      s.versions = s.versions.map((v, i) => ({ number: i + 1, createdAt: v.updatedAt, updatedAt: v.createdAt ?? v.updatedAt, actorName: null, ...(i === 0 ? { source: 'baseline', reason: 'baseline' } : { source: 'web', reason: null }), events: [], changes: null, ...v }));
     }
     // A fixture html design carries its file; its pool is extracted from it, and sourceHash is the
     // sha256 of the file, as on the real server.
@@ -1127,7 +1127,7 @@ function makeHandlers(state) {
   const ensureHistory = (s, before = snap(s)) => {
     if (s.versions?.length) return;
     const now = new Date().toISOString();
-    s.versions = [{ number: 1, createdAt: now, updatedAt: now, actorName: null, source: 'web', reason: null, events: [], changes: null, snapshot: before }];
+    s.versions = [{ number: 1, createdAt: now, updatedAt: now, actorName: null, source: 'baseline', reason: 'baseline', events: [], changes: null, snapshot: before }];
   };
   const recordWrite = (s, reason) => {
     const now = new Date().toISOString();

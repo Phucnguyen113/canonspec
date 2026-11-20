@@ -902,6 +902,8 @@ test('screen versions: a baseline, a write with a reason, historical reads and a
     assert.equal(list.versions[0].reason, 'rename for clarity');
     assert.equal(list.versions[0].changes.itemsChanged, 1);
     assert.equal(list.versions[1].changes, null);
+    assert.equal(list.versions[1].source, 'baseline');
+    assert.equal(list.versions[1].reason, 'baseline');
 
     const old = await call(url, 'get_screen_spec', { screenDbId: 'scr_cart01', version: 1 });
     assert.match(old.content[0].text, /^> Version 1 of CART-01 \(.+\): historical, not the current spec\./);

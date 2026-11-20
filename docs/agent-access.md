@@ -477,7 +477,7 @@ Business failures: `unknown design id`, a design that is not an HTML design (Fig
 
 Lists a screen's spec versions, newest first. Any role on the project may read it. `limit`: 1 to 100, default 20.
 
-**Response:** `{ screenCode, name, total, versions: [{ number, createdAt, updatedAt, actorName, source, reason, events, changes }] }`. `source` is `web`, `mcp`, `excel` or `shared`. `changes` counts `itemsAdded`, `itemsRemoved`, `itemsChanged` and `sectionsChanged` against the version before (null for the oldest). `events` are status changes (submitted, approved, reopened, rejected) recorded on that version.
+**Response:** `{ screenCode, name, total, versions: [{ number, createdAt, updatedAt, actorName, source, reason, events, changes }] }`. `source` is `baseline` (the first version of a screen's history), `web`, `mcp`, `excel` or `shared`. `changes` counts `itemsAdded`, `itemsRemoved`, `itemsChanged` and `sectionsChanged` against the version before (null for the oldest). `events` are status changes (submitted, approved, reopened, rejected) recorded on that version.
 
 **How versions are made:** one write is one version. Writes by the same person through the same tool (web editor, MCP, Excel import, shared-spec fan-out) within 10 minutes and with no new `reason` merge into one version. A status change is recorded as an event and closes the version. An edit undone within the window leaves no version. History starts at the screen's first versioned write or first history read, so an earlier time is an error naming where it starts.
 
