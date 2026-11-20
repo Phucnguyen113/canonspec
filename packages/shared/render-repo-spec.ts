@@ -95,17 +95,31 @@ function listValue(text: string): string {
   return text.trim().replace(/\r\n?/g, '\n').replace(/\n/g, '\n  ');
 }
 
-/** A reason as a blockquote: every line is prefixed, and a line's leading Markdown syntax (heading,
- * list, quote, fence, numbered list) is escaped so the text cannot change the structure. */
+/** User or agent text (CR title, reason, notes) as literal text: raw HTML must not render. */
+function literal(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+}
+
+/** A line's leading Markdown syntax (heading, list, quote, fence, numbered list) escaped so the text cannot change the structure. */
+function escapeLine(line: string): string {
+  return line.replace(/^(\s*)(#|>|[-+*]|`|~)/, '$1\\$2').replace(/^(\s*\d+)([.)])/, '$1\\$2');
+}
+
+/** A reason as a blockquote: every line is prefixed, with its leading syntax escaped. */
 function quoteBlock(text: string): string[] {
-  return text
+  return literal(text)
     .trim()
     .replace(/\r\n?/g, '\n')
     .split('\n')
     .map((line) => {
-      const escaped = line.replace(/^(\s*)(#|>|[-+*]|`|~)/, '$1\\$2').replace(/^(\s*\d+)([.)])/, '$1\\$2');
+      const escaped = escapeLine(line);
       return escaped.trim() ? `> ${escaped}` : '>';
     });
+}
+
+/** A note after `- ...: ` keeps its line breaks as indented continuation lines, each escaped. */
+function noteValue(text: string): string {
+  return literal(text).trim().replace(/\r\n?/g, '\n').split('\n').map(escapeLine).join('\n  ');
 }
 
 function inChangeRequestLine(mark: RepoChangeRequestMark | undefined): string[] {
@@ -407,7 +421,7 @@ function renderReadme(ctx: Context, input: RepoSpecInput, screens: SlottedScreen
   const changeRequests = sortedChangeRequests(input);
   if (changeRequests.length > 0) {
     lines.push('## Change requests', '');
-    for (const cr of changeRequests) lines.push(`- [${oneLine(cr.code)}](${changeRequestPath(cr)}) — ${oneLine(cr.title)} (${oneLine(cr.status)})`);
+    for (const cr of changeRequests) lines.push(`- [${oneLine(cr.code)}](${changeRequestPath(cr)}) — ${literal(oneLine(cr.title))} (${oneLine(cr.status)})`);
     lines.push('');
   }
   return lines;
@@ -451,7 +465,7 @@ function memberHref(ctx: Context, member: RepoChangeRequest['members'][number]):
 
 function renderChangeRequestFile(ctx: Context, cr: RepoChangeRequest): string[] {
   const stamp = (name: string | null, at: string | null) => [name ? `by ${oneLine(name)}` : null, at].filter(Boolean).join(', ');
-  const lines = [`# ${oneLine(cr.code)} — ${oneLine(cr.title)}`, '', `- Status: ${oneLine(cr.status)}`, `- Kind: ${oneLine(cr.kind)}`];
+  const lines = [`# ${oneLine(cr.code)} — ${literal(oneLine(cr.title))}`, '', `- Status: ${oneLine(cr.status)}`, `- Kind: ${oneLine(cr.kind)}`];
   lines.push(`- Created: ${stamp(cr.createdByName, cr.createdAt)}`);
   if (cr.scopeApprovedAt) lines.push(`- Scope approved: ${stamp(cr.scopeApprovedByName, cr.scopeApprovedAt)}`);
   if (cr.closedAt) lines.push(`- Closed: ${stamp(cr.closedByName, cr.closedAt)}`);
@@ -472,7 +486,7 @@ function renderChangeRequestFile(ctx: Context, cr: RepoChangeRequest): string[] 
   if (cr.events.length === 0) lines.push('No events.');
   for (const event of cr.events) {
     const who = event.actorName ? ` by ${oneLine(event.actorName)}` : '';
-    lines.push(`- ${event.at} — ${oneLine(event.action)}${who} (${oneLine(event.via)})${event.note?.trim() ? `: ${listValue(event.note)}` : ''}`);
+    lines.push(`- ${event.at} — ${oneLine(event.action)}${who} (${oneLine(event.via)})${event.note?.trim() ? `: ${noteValue(event.note)}` : ''}`);
   }
   lines.push('');
   return lines;

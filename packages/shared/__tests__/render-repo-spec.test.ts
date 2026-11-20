@@ -386,15 +386,26 @@ describe('change requests in the repository copy', () => {
     const file = renderRepoSpecFiles(withCrs([cr({ title: 'A | b # `c`\n<script>x</script>', reason: '# not a heading\n- not a list\n```\n1. no\n<script>alert(1)</script> | `x`\n\n> deep' })])).find(
       (f) => f.path === 'changes/CR-2.md',
     )!.content;
-    expect(file).toContain('# CR-2 — A | b # `c` <script>x</script>');
+    expect(file).toContain('# CR-2 — A | b # `c` &lt;script>x&lt;/script>');
     const quote = file.split('## Reason\n\n')[1].split('\n\n## Members')[0].split('\n');
     expect(quote.every((line) => line === '>' || line.startsWith('> '))).toBe(true);
     expect(quote).toContain('> \\# not a heading');
     expect(quote).toContain('> \\- not a list');
     expect(quote).toContain('> \\```');
     expect(quote).toContain('> 1\\. no');
-    expect(quote).toContain('> <script>alert(1)</script> | `x`');
+    expect(quote).toContain('> &lt;script>alert(1)&lt;/script> | `x`');
     expect(quote).toContain('> \\> deep');
+  });
+
+  it('escapes structure and HTML in event notes and in the README list', () => {
+    const note = 'ok\n# Big\n```\nmore <b>x</b> & y';
+    const out = renderRepoSpecFiles(withCrs([cr({ title: '<b>t</b>', events: [{ action: 'approve', actorName: 'Minh', via: 'agent', at: '2026-11-02T10:00:00.000Z', note }] })]));
+    const file = out.find((f) => f.path === 'changes/CR-2.md')!.content;
+    expect(file).toContain('(agent): ok\n  \\# Big\n  \\```\n  more &lt;b>x&lt;/b> &amp; y');
+    expect(file).not.toMatch(/^\s*#{1} Big/m);
+    expect(file).not.toMatch(/^\s*```/m);
+    expect(file).not.toContain('<b>');
+    expect(out.find((f) => f.path === 'README.md')!.content).toContain('— &lt;b>t&lt;/b> (approved)');
   });
 
   it('same input twice gives identical files, whatever order members and diff codes arrive in', () => {
