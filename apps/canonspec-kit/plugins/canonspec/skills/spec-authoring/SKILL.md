@@ -104,7 +104,7 @@ Asking for the change (or spec-drift-guard's option (1), when canonspec-dev is i
    ```
 
 2. Stop and wait for the answer. Do not reopen, write or edit code before it. If you cannot ask the person (for example, you are a subagent), stop and hand the block, unanswered, to whoever dispatched you.
-3. No → comment only, as on any locked screen. Tell the person what you wrote, if anything. Stop here and return to the caller; spec-drift-guard then makes its code change (when canonspec-dev is installed).
+3. No → comment only, as on any locked screen. Tell the person what you wrote, if anything. Stop here and return to the caller; spec-drift-guard then makes its code change. That caller exists when canonspec-dev is installed.
 4. Yes → `reopenScreen` with `note` = the `Reason` line. Then `writeSpecItem` (its `reason` = the `Reason` line, as spec-driver says) and `writeAC` for exactly the lines in the block, nothing else. With `[spec-drift]` notes: then `noteDrift` on each changed or added item, and keep each returned `commentId`; then also `noteDrift` on each shared-spec item to change; do not keep these `commentId`s (a reviewer resolves them). Without them (a direct change): no note; the shared-spec items to change go in the report as not changed. `reopenScreen` refused → comment only, tell the person why, and go to step 7.
 5. `localMode` false → go to step 7. The screen stays `draft` until someone submits it for review in the app and it is approved.
 6. `localMode` true → the spec is written; now work out what is still open. `listScreens` for the screen: items not complete = `itemCounts.total` minus `itemCounts.complete`. Add each design (from `readScreenSpec`) that still shows the old behavior. Then show the re-approval question:
