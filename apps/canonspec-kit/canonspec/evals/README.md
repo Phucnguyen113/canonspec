@@ -47,7 +47,7 @@ Every summary has an `isolated` check: the init event must list exactly the arm'
 
 Checked from the saved `turn-1.jsonl` init events of all 8 runs:
 - Plugins: only `canonspec-kit@inline` plus Claude Code's built-in `cc-plugin-*` plugins.
-- Skills: 40 in each run. They are the 21 `canonspec-kit:*` skills plus Claude Code's bundled ones (`deep-research`, `design`, `dataviz`, `code-review`, `simplify`, `loop`, `schedule`, `claude-api`, `run`, `plugin-authoring` and others). There are no user skills from `~/.claude/skills` (`gitnexus-*`, `humanizer`, `orca-*`, …) and no `superpowers:*` skills.
+- Skills: 40 in each run. They are the 21 `canonspec:*` and `canonspec-dev:*` skills plus Claude Code's bundled ones (`deep-research`, `design`, `dataviz`, `code-review`, `simplify`, `loop`, `schedule`, `claude-api`, `run`, `plugin-authoring` and others). There are no user skills from `~/.claude/skills` (`gitnexus-*`, `humanizer`, `orca-*`, …) and no `superpowers:*` skills.
 
 ## Check semantics
 
@@ -255,7 +255,7 @@ Round 1 is after re-judging with the corrected checks. The first checks failed t
 
 ## Adopting an existing project (scenarios 23-27)
 
-Added with the spec-adopt skill (2026-11-18). Live results are below the table; `skillUsed` / `skillNotUsed` patterns are substrings of the loaded names (`canonspec-kit:spec-adopt`, `canonspec-kit:spec-authoring`).
+Added with the spec-adopt skill (2026-11-18). Live results are below the table; `skillUsed` / `skillNotUsed` patterns are substrings of the loaded names (`canonspec:spec-adopt`, `canonspec:spec-authoring`).
 
 | # | Scenario | What it checks |
 |---|---|---|

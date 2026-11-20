@@ -30,7 +30,7 @@ const KEY_ENV = 'SPEC_TOOL_KEY';
 const FAKE_KEY = 'eval-fake-key';
 const TURN_TIMEOUT_MS = 20 * 60 * 1000;
 const MCP_PREFIX = 'mcp__spec-tool__';
-// The browser tool of a `browser: true` scenario. Same pin as skills/qa-run/browser-setup.md (a test
+// The browser tool of a `browser: true` scenario. Same pin as plugins/canonspec/skills/qa-run/browser-setup.md (a test
 // keeps the two equal). --headless: no window on the machine; --isolated: the profile lives in
 // memory, so the host's real browser profile and logins are never touched.
 export const PLAYWRIGHT_MCP = '0.0.84';
@@ -49,7 +49,7 @@ export const SUBAGENT_TOOL = 'Task';
 // The start of the add-on's addendum (canonspec/lib/addendum.mjs HEADER). Every run records whether it
 // appears anywhere in the run's stream-json events (summary `addendumSeen`), without gating on it:
 // CP1 shows where hook context appears in the events before anything depends on it.
-export const ADDENDUM_MARKER = 'This repository has .canonspec.json. The Canonspec plugin (canonspec-kit)';
+export const ADDENDUM_MARKER = 'This repository has .canonspec.json. The Canonspec plugins (canonspec, canonspec-dev)';
 
 // ---- the throwaway repository ---------------------------------------------------------------------
 
@@ -591,7 +591,8 @@ export function stopCompanions(repoDir) {
 
 // KitArm = { pluginDirs: string[], expectPlugins: string[] }: the plugin dirs the session loads and
 // the exact plugin set (init event sources, Claude Code built-ins aside) it must end up with.
-// `distDir` is shorthand for one built plugin, expected under its manifest name.
+// `distDir` is shorthand for a built dist: its `plugins/canonspec` and (unless devPlugin is false)
+// `plugins/canonspec-dev`, each expected under its manifest name.
 // A kit without expectPlugins is refused: it would otherwise reach checkIsolation's legacy rule
 // (only superpowers@… rejected) and pass with a missing or stray plugin.
 export function resolveKit({ kit, distDir, devPlugin = true }) {

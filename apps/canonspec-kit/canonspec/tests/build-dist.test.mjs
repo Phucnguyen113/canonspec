@@ -2,7 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readFileSync, readdirSync, existsSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, basename, dirname, extname } from 'node:path';
+import { join, basename, dirname, extname, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildDist } from '../release/build-dist.mjs';
 import { loadAddendum, renderAddendumParts } from '../lib/addendum.mjs';
@@ -139,15 +139,16 @@ test('the core plugin ships no hooks yet', () => {
   assert.equal(existsSync(join(out, CORE, 'hooks')), false);
 });
 
-test('every canonspec-kit:<name> reference in dist resolves to a dist skill', () => {
+test('every canonspec:<name> / canonspec-dev:<name> reference in dist resolves to a dist skill', () => {
   let seen = 0;
-  for (const f of textFiles(out)) {
-    for (const [, name] of readFileSync(f, 'utf8').matchAll(/\bcanonspec-kit:([a-z][a-z0-9-]*)/g)) {
+  // docs/ holds design notes that name hypothetical skills (harness-install.md's canary experiment).
+  for (const f of textFiles(out).filter((x) => !x.includes(`${sep}docs${sep}`))) {
+    for (const [, plugin, name] of readFileSync(f, 'utf8').matchAll(/\b(canonspec(?:-dev)?):([a-z][a-z0-9-]*)/g)) {
       seen++;
-      assert.ok([CORE, DEV].some((d) => existsSync(join(out, d, 'skills', name, 'SKILL.md'))), `${f} names canonspec-kit:${name}, which dist does not ship`);
+      assert.ok(existsSync(join(out, 'plugins', plugin, 'skills', name, 'SKILL.md')), `${f} names ${plugin}:${name}, which dist does not ship`);
     }
   }
-  assert.ok(seen > 0, 'expected canonspec-kit: references in the skills and addendum');
+  assert.ok(seen > 0, 'expected canonspec: references in the skills and addendum');
 });
 
 test('every superpowers:<name> reference is a skill present in superpowers v7.0.2', () => {

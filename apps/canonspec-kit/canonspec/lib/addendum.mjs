@@ -4,6 +4,7 @@
 // (DROPPED_LINES, PHRASES, ADDON_CHANGES); canonspec/tests/addendum.test.mjs enforces it.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pluginOf } from './layout.mjs';
 
 export const TARGET_SKILLS = [
   'brainstorming',
@@ -17,7 +18,7 @@ export const TARGET_SKILLS = [
 ];
 
 export const HEADER =
-  'This repository has .canonspec.json. The Canonspec plugin (canonspec-kit), which the user installed, extends some superpowers skills here. When you use one of the skills named below, its section is part of that skill: follow it as if it were written inside it.';
+  'This repository has .canonspec.json. The Canonspec plugins (canonspec, canonspec-dev), which the user installed, extend some superpowers skills here. When you use one of the skills named below, its section is part of that skill: follow it as if it were written inside it.';
 
 // The only edits allowed between a fork block and its addendum text.
 // Lines dropped whole: HEADER (or the add-on itself) states them.
@@ -45,7 +46,7 @@ const PHRASES = {
 };
 
 // Where the add-on means to differ from the fork, each change named and explained. dropLines go
-// whole; edits replace text (after the canonspec-kit: rename) that must appear exactly once in the
+// whole; edits replace text (after the plugin-prefix rename) that must appear exactly once in the
 // fork block, so normalizeForkBlock throws when the fork text an edit was written against is gone.
 export const ADDON_CHANGES = [
   {
@@ -79,7 +80,7 @@ export const ADDON_CHANGES = [
     edits: [
       [
         'so a subagent cannot run them.',
-        'so a subagent cannot run them. UI decision still open: the plan says so, and before the first task that codes the UI of a screen without a design puts a "main session" step that asks it (canonspec-kit:spec-grounding step 7), then a design task to run if they choose design.',
+        'so a subagent cannot run them. UI decision still open: the plan says so, and before the first task that codes the UI of a screen without a design puts a "main session" step that asks it (canonspec-dev:spec-grounding step 7), then a design task to run if they choose design.',
       ],
     ],
   },
@@ -90,8 +91,8 @@ export const ADDON_CHANGES = [
       'QA skills, 2026-11-18: qa-checklist and qa-run were added after the fork, so the routing block gains their two bullets (design 2026-11-18-qa-checklist-and-run).',
     edits: [
       [
-        '- Before declaring work done → canonspec-kit:spec-audit.',
-        '- Before declaring work done → canonspec-kit:spec-audit.\n- A test checklist or test cases for screens → canonspec-kit:qa-checklist.\n- Testing screens in the browser, or recording test results → canonspec-kit:qa-run.',
+        '- Before declaring work done → canonspec-dev:spec-audit.',
+        '- Before declaring work done → canonspec-dev:spec-audit.\n- A test checklist or test cases for screens → canonspec:qa-checklist.\n- Testing screens in the browser, or recording test results → canonspec:qa-run.',
       ],
     ],
   },
@@ -103,7 +104,7 @@ export const ADDON_CHANGES = [
     edits: [
       [
         '- Before changing how a screen behaves',
-        '- Rebuilding the spec of an app or spec document that already exists (not a feature that is not built yet) → canonspec-kit:spec-adopt.\n- Before changing how a screen behaves',
+        '- Rebuilding the spec of an app or spec document that already exists (not a feature that is not built yet) → canonspec:spec-adopt.\n- Before changing how a screen behaves',
       ],
     ],
   },
@@ -114,8 +115,8 @@ export const ADDON_CHANGES = [
       'Existing-project adoption, 2026-11-18: bringing what is already built (or an existing spec document) into Canonspec goes to spec-adopt; a new feature in an existing app still goes to spec-authoring.',
     edits: [
       [
-        'hand off to canonspec-kit:spec-authoring before writing anything to Canonspec.',
-        'hand off to canonspec-kit:spec-authoring before writing anything to Canonspec; to bring what is already built or an existing spec document into Canonspec, hand off to canonspec-kit:spec-adopt instead.',
+        'hand off to canonspec:spec-authoring before writing anything to Canonspec.',
+        'hand off to canonspec:spec-authoring before writing anything to Canonspec; to bring what is already built or an existing spec document into Canonspec, hand off to canonspec:spec-adopt instead.',
       ],
     ],
   },
@@ -126,7 +127,7 @@ export const ADDON_CHANGES = [
     edits: [
       [
         'reuse that result.',
-        'reuse that result. With "sync": true in .canonspec.json, then run canonspec sync (canonspec-kit:spec-driver, Repository copy) and commit the changed files under .canonspec/spec/ with the branch.',
+        'reuse that result. With "sync": true in .canonspec.json, then run canonspec sync (canonspec:spec-driver, Repository copy) and commit the changed files under .canonspec/spec/ with the branch.',
       ],
     ],
   },
@@ -149,8 +150,8 @@ export const ADDON_CHANGES = [
       'Kit step B, 2026-11-19: spec-design may hand drafting and pushing a screen to subagents, so design tasks no longer read as never in a subagent; approval and the anchor review stay in the main session; UI is built from the approved HTML file, or the markup `readDesignHtml` gives when that file is not in the repository (design 2026-11-19-kit-delegate-design).',
     edits: [
       [
-        "- Design tasks run in the main session with canonspec-kit:spec-design, never in a subagent: they need your human partner's approval.",
-        "- Design tasks run in the main session with canonspec-kit:spec-design: they need your human partner's approval. canonspec-kit:spec-design may hand drafting and pushing a screen to subagents of its own; the approval and the anchor review stay in the main session.",
+        "- Design tasks run in the main session with canonspec:spec-design, never in a subagent: they need your human partner's approval.",
+        "- Design tasks run in the main session with canonspec:spec-design: they need your human partner's approval. canonspec:spec-design may hand drafting and pushing a screen to subagents of its own; the approval and the anchor review stay in the main session.",
       ],
       [
         '"read the design with `readScreenSpec` before writing UI; match layout, fields, labels, order and states; a difference you cannot avoid is a drift"',
@@ -182,7 +183,7 @@ export function normalizeForkBlock(text, skill) {
     .split('\n')
     .filter((line) => !dropped.has(line))
     .join('\n')
-    .replace(SKILL_REF, 'canonspec-kit:$1');
+    .replace(SKILL_REF, (_, skill) => `${pluginOf(skill)}:${skill}`);
   for (const [from, to] of PHRASES[skill] ?? []) out = out.replaceAll(from, to);
   for (const c of changes) {
     for (const [from, to] of c.edits ?? []) {

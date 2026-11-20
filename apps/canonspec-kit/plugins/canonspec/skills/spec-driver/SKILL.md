@@ -88,7 +88,7 @@ Read the server's tool list once. A missing tool disables only the operation tha
 | `diffDesignRevisions` | `diff_design_revisions` | What changed between two versions of a design, element by element; with no `from` / `to`, the approved version against the newest. |
 | `listDesignCandidates` | `list_design_candidates` | Gives each element's `bbox` and `figmaNodeId`. |
 | `anchorItem` | `anchor_spec_item`, `unanchor_spec_item` | Pass `designDbId`, the candidate's `bbox` and `figmaNodeId` (e.g. `html:0.3.1`), and the `poolVersion` returned by `list_design_candidates`. Anchors land `suggested`. Calling it on an anchored item moves the anchor; `unanchor_spec_item({ nodeId })` removes it. |
-| `confirmAnchors` | `confirm_anchors` | Moves `suggested` anchors to confirmed, recorded as confirmed by an agent. Only through the review procedure in canonspec-kit:spec-design §7, never on your own judgment. |
+| `confirmAnchors` | `confirm_anchors` | Moves `suggested` anchors to confirmed, recorded as confirmed by an agent. Only through the review procedure in canonspec:spec-design §7, never on your own judgment. |
 
 ## Write rules
 
@@ -97,14 +97,14 @@ Read the server's tool list once. A missing tool disables only the operation tha
 - The one exception: `approveScreen` on a local install, exactly as its row above says. Never call `approveScreen` in any other case.
 - An item linked to a shared spec (it has `sharedSpecId`) is never edited — editing would spread to every screen using that rule. Use `noteDrift` on it.
 - New items are created unanchored. Put each into an existing section that fits; create a section only when none fits. A rule with no place on the design is business logic (`specScope: "screen"`). No screen yet → `create_screen`.
-- Fill every language the project is configured for, as the write tools require (check the tool schema / project). Never rewrite or re-translate text that already exists, except the same-meaning wording fix in canonspec-kit:spec-design §7.
+- Fill every language the project is configured for, as the write tools require (check the tool schema / project). Never rewrite or re-translate text that already exists, except the same-meaning wording fix in canonspec:spec-design §7.
 - Key with only the `viewer` role (writes fail with `forbidden:`) → `writeSpecItem` is unavailable; use `noteDrift`. This is normal, not an error to report.
 
 ## Subagents
 
 Looking at an image (a design preview with images, a design image, a screenshot of the running app or of any page): dispatch a fresh subagent that looks and reports in words what it saw against what you asked it to check. Do not read images in the main conversation. No subagent available → look yourself, once, at the smallest set you need. spec-design, qa-run and spec-audit say which checks this covers.
 
-A subagent you dispatch does not receive this kit's session context. Its brief names the skills it loads first (canonspec-kit:spec-driver before any Canonspec tool, and the skill whose steps it follows), what it must not do when that is your job (ask the developer, push a design, write spec items, confirm anchors), and the exact return format. Subagents that use the server's HTML renders run one after another, with the render budget and rate-limit handling spec-design gives.
+A subagent you dispatch does not receive this kit's session context. Its brief names the skills it loads first (canonspec:spec-driver before any Canonspec tool, and the skill whose steps it follows), what it must not do when that is your job (ask the developer, push a design, write spec items, confirm anchors), and the exact return format. Subagents that use the server's HTML renders run one after another, with the render budget and rate-limit handling spec-design gives.
 
 ## Designs
 

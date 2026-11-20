@@ -5,10 +5,10 @@ export const CONTEXT = `
 `;
 
 export const RULE_GROUNDING = `
-A screen that already has a design, on the design path, where the change adds or changes something users see that its designs do not show (a field, column, section, state or dialog) → draw that part with **canonspec-kit:spec-design** (a new design for it) and get it approved before its UI is coded. A change to something the approved design already shows differently is a drift: **canonspec-kit:spec-drift-guard**.
+A screen that already has a design, on the design path, where the change adds or changes something users see that its designs do not show (a field, column, section, state or dialog) → draw that part with **canonspec:spec-design** (a new design for it) and get it approved before its UI is coded. A change to something the approved design already shows differently is a drift: **canonspec-dev:spec-drift-guard**.
 `;
 
-export const RULE_BRAINSTORMING = `- On the design path, a change that adds something visible to a screen whose designs do not show it → canonspec-kit:spec-design for that part before its UI is coded (spec-grounding step 7).
+export const RULE_BRAINSTORMING = `- On the design path, a change that adds something visible to a screen whose designs do not show it → canonspec:spec-design for that part before its UI is coded (spec-grounding step 7).
 `;
 
 function patch(text, anchor, insert, where = 'after') {

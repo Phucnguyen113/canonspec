@@ -274,7 +274,7 @@ const SPEC_HOME = '/runs/x/codex/home/plugins/cache';
 const execTurn = ({ resume = false } = {}) => [
   ...(resume ? [] : [{ type: 'thread.started', thread_id: THREAD }]),
   { type: 'turn.started' },
-  { type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: 'Using canonspec-kit:spec-grounding first.' } },
+  { type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: 'Using canonspec-dev:spec-grounding first.' } },
   { type: 'item.completed', item: { id: 'item_1', type: 'command_execution', command: `/bin/zsh -lc 'sed -n 1,200p ${SPEC_HOME}/canonspec-kit/canonspec-kit/0.1.0/skills/spec-audit/SKILL.md'`, aggregated_output: '...', exit_code: 0, status: 'completed' } },
   { type: 'item.completed', item: { id: 'item_2', type: 'mcp_tool_call', server: 'spec-tool', tool: 'get_screen_spec', arguments: { screenDbId: 'db-BOOK-01' }, result: { content: [], structured_content: {} }, error: null, status: 'completed' } },
   { type: 'item.completed', item: { id: 'item_3', type: 'mcp_tool_call', server: 'spec-tool', tool: 'update_spec_item', arguments: { nodeId: 'n1' }, result: null, error: { message: 'locked' }, status: 'failed' } },
@@ -313,7 +313,7 @@ test('readExecEvents: thread id, final text, usage, completed items, errors', ()
 
 test('skillsReadBy: a SKILL.md read is that skill\'s use, named by its plugin', () => {
   assert.deepEqual(skillsReadBy(`cat ${SPEC_HOME}/superpowers-dev/superpowers/7.0.2/skills/brainstorming/SKILL.md`), ['superpowers:brainstorming']);
-  assert.deepEqual(skillsReadBy(`sed -n '1,80p' "${SPEC_HOME}/canonspec-kit/canonspec-kit/0.1.0/skills/spec-audit/SKILL.md"`), ['canonspec-kit:spec-audit']);
+  assert.deepEqual(skillsReadBy(`sed -n '1,80p' "${SPEC_HOME}/canonspec-kit/canonspec-kit/0.1.0/skills/spec-audit/SKILL.md"`), ['canonspec-dev:spec-audit']);
   assert.deepEqual(skillsReadBy('cat /tmp/dist/skills/spec-drift-guard/SKILL.md'), ['spec-drift-guard']);
   assert.deepEqual(skillsReadBy('rg SKILL design/'), []);
 });
@@ -333,9 +333,9 @@ test('normalizeCodexTurn: stream-json the checks read, subagents from the rollou
   const main = calls.filter((c) => !c.sub).map((c) => `${c.tool}:${c.isError}`);
   assert.deepEqual(main, ['Bash:false', 'Skill:false', 'get_screen_spec:false', 'update_spec_item:true', 'Write:false', 'Edit:false', 'Agent:false']);
   assert.deepEqual(calls.filter((c) => c.sub).map((c) => `${c.tool}:${c.isError}`), ['create_spec_item:false', 'Bash:true']);
-  assert.equal(calls.find((c) => c.tool === 'Skill').input.skill, 'canonspec-kit:spec-audit');
+  assert.equal(calls.find((c) => c.tool === 'Skill').input.skill, 'canonspec-dev:spec-audit');
   assert.equal(calls.find((c) => c.tool === 'Write').input.content, '# Plan\nTask 1: BOOK-01 items', 'content from the rollout');
-  assert.equal(agentTextOf(ev), 'Using canonspec-kit:spec-grounding first.\n\nWhich therapist should come first?', 'the main agent\'s text only');
+  assert.equal(agentTextOf(ev), 'Using canonspec-dev:spec-grounding first.\n\nWhich therapist should come first?', 'the main agent\'s text only');
   assert.equal(ev.some((e) => e.subtype === 'coverage'), false);
   assert.deepEqual(ev.find((e) => e.subtype === 'rollout'), { type: 'system', subtype: 'rollout', threads: 2, mainLines: 4 });
 });
@@ -359,7 +359,7 @@ test('Codex turns feed the lifecycle checks like Claude turns', () => {
   assert.match(t, /\(subagent\) \[tool spec:create_spec_item/);
   assert.match(t, /SUBAGENT: SUBAGENT done/);
   assert.doesNotMatch(t, /plugins\/cache/);
-  assert.doesNotMatch(t, /canonspec-kit:/);
+  assert.doesNotMatch(t, /\bcanonspec(?:-dev)?:[a-z]/);
 });
 
 test('a resumed turn: no thread.started, the session id given; a subagent with no rollout makes absence checks n/a', () => {

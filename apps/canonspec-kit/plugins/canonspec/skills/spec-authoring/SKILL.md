@@ -7,14 +7,14 @@ description: Only in a repository whose root has a .canonspec.json file; without
 
 ## Overview
 
-The process for writing the spec, the way brainstorming is the process for building code. Whoever writes it (PM, BrSE, or a developer doing it themselves) goes through the same steps, in order, one at a time. Operation names and write rules come from **canonspec-kit:spec-driver**; screen resolution from **canonspec-kit:spec-grounding** step 2; designs from **canonspec-kit:spec-design**. This skill does not repeat them.
+The process for writing the spec, the way brainstorming is the process for building code. Whoever writes it (PM, BrSE, or a developer doing it themselves) goes through the same steps, in order, one at a time. Operation names and write rules come from **canonspec:spec-driver**; screen resolution from **canonspec-dev:spec-grounding** step 2; designs from **canonspec:spec-design**. This skill does not repeat them.
 
 Use it when:
 - a product or feature has little or no spec yet and the work starts by writing it;
 - the developer asks to write or finish the spec of screens, flows or acceptance criteria;
 - brainstorming hands off here because the work is mainly writing the spec.
 
-Not when the work is to bring what is already built, or an existing spec document, into Canonspec: that is canonspec-kit:spec-adopt. A new feature in an existing app stays here.
+Not when the work is to bring what is already built, or an existing spec document, into Canonspec: that is canonspec:spec-adopt. A new feature in an existing app stays here.
 
 Changing code for a screen that already has a spec is not this skill: that is brainstorming, spec-grounding and spec-drift-guard.
 
@@ -49,9 +49,9 @@ Skip the question only when every screen already has a design, or spec-driver fo
 Recommend the order (usually the order the flows run) and take every screen in scope together: one read-back, one round of writes, one check. The developer asks for one screen at a time → do steps 1–4 for one screen, then the next.
 
 1. **Items, one read-back for all screens in scope (or the one screen).** Draft the sections, items and business rules of every screen (`specScope: "screen"` for rules with no place on the design), with the states, messages and limits. Read them back in one message, grouped by screen, compact: per screen its sections, items (name, type, the rule or limit in a few words) and business rules; then what you decided yourself, each with its reason. The developer may answer per screen ("S03: drop the total column, rest ok"). Changes to some screens → "A yes with changes" (Scope, above), per screen: work them in and read back only those screens' changes; the other screens' yes stands. Write with `writeSpecItem` only after their yes. After a partial yes, write the accepted screens now; the changed ones after their yes. Write the screens one after another, with no user turn between screens: per screen one `writeSpecItem` call, then its AC (step 2).
-2. **Acceptance criteria.** `writeAC` for each screen's business rules, right after its items: the main path, the edges and the failures. They land as suggested; a person confirms them. For full test coverage of items too (what QA tests), canonspec-kit:qa-checklist.
+2. **Acceptance criteria.** `writeAC` for each screen's business rules, right after its items: the main path, the edges and the failures. They land as suggested; a person confirms them. For full test coverage of items too (what QA tests), canonspec:qa-checklist.
 3. **Design** (design path): spec-design for the screens, its "Several screens" procedure; for one screen, its normal steps. The first screen settles the visual system, which goes into the design doc once approved. A business rule added during design (an item a drafting subagent reported missing, for example) gets its `writeAC` too.
-4. **Check, once for all screens in scope (or the one screen).** `readScreenSpec` per screen, or dispatch a fresh subagent: it loads canonspec-kit:spec-driver first, only reads (no writes, no questions to the developer), and returns per screen the report and its `screenUrl`. Then one report: per screen its items, designs, AC, anything left open. Items (step 1) or AC (step 2) were written → open the first screen's `screenUrl` with the report (spec-driver's "Opening a Canonspec page for the developer") and list the other screens' links, so the developer can confirm the suggested AC there. Only a `screenUrl` a result gave; never build a link yourself. A design pushed in step 3 opened its own page then; this is a separate hand-off. One screen at a time → recommend the next screen.
+4. **Check, once for all screens in scope (or the one screen).** `readScreenSpec` per screen, or dispatch a fresh subagent: it loads canonspec:spec-driver first, only reads (no writes, no questions to the developer), and returns per screen the report and its `screenUrl`. Then one report: per screen its items, designs, AC, anything left open. Items (step 1) or AC (step 2) were written → open the first screen's `screenUrl` with the report (spec-driver's "Opening a Canonspec page for the developer") and list the other screens' links, so the developer can confirm the suggested AC there. Only a `screenUrl` a result gave; never build a link yourself. A design pushed in step 3 opened its own page then; this is a separate hand-off. One screen at a time → recommend the next screen.
 
 ### 6. Hand over to building
 

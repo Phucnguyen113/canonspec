@@ -9,7 +9,7 @@ description: Only in a repository whose root has a .canonspec.json file; without
 
 Before code changes how a screen behaves, check the result against the screen's spec. If they disagree, stop and let the developer choose. The developer decides whether the change goes ahead, and BrSE/PM decide the spec through the review gate. The agent never decides that the spec is wrong.
 
-Operation names and write rules come from **canonspec-kit:spec-driver**. Screen resolution comes from **canonspec-kit:spec-grounding**. This skill does not repeat them.
+Operation names and write rules come from **canonspec:spec-driver**. Screen resolution comes from **canonspec-dev:spec-grounding**. This skill does not repeat them.
 
 ## When to use
 
@@ -21,12 +21,14 @@ Skip it for changes that leave screen behavior the same, such as a refactor, ren
 
 Run spec-driver's connection check first. No `.canonspec.json` → do nothing and work as plain superpowers. Not connected → no gate: make the change, and tell the developer it was not checked against the spec.
 
+If `canonspec:spec-driver` is not available (the `canonspec` plugin is not installed), say that canonspec-dev needs the `canonspec` plugin, give the install command (`claude plugin install canonspec@canonspec-kit`), and stop.
+
 ## 2. Resolve the screen
 
 Follow spec-grounding step 2: use the name or code if given, otherwise infer from the code, route, component or UI text, then search by text, and ask the developer only if inference fails. Never invent a screen.
 
 - Still unresolved and the developer does not know → go ahead without the gate, and say the change was not checked against the spec.
-- Screen has no spec (no items) and the repository has code for it → follow canonspec-kit:spec-grounding step 4 for the part the request touches: draft its items from the current code, read them back in one message together with the change, and wait for the yes before editing code. After the yes, write them with the change in. Do not interview for what the code answers. Then continue with step 3 against that spec; the change agreed in that read-back matches it.
+- Screen has no spec (no items) and the repository has code for it → follow canonspec-dev:spec-grounding step 4 for the part the request touches: draft its items from the current code, read them back in one message together with the change, and wait for the yes before editing code. After the yes, write them with the change in. Do not interview for what the code answers. Then continue with step 3 against that spec; the change agreed in that read-back matches it.
 - Screen has no spec and no code for it (a stub, or not built yet) → nothing to drift from; go ahead.
 
 ## 3. Compare the expected result with the spec
@@ -92,7 +94,7 @@ Spec: <what the spec says>. Code now: <new behavior>.
 
 Then make the code change (a reopen does this in its step 7). Afterwards, tell the developer what you wrote to Canonspec and where.
 
-The change can make other parts of the screen's spec stale: acceptance criteria that test the old value or behavior, and designs that show it. Read the criteria with `readScreenSpec`; for the designs, dispatch a fresh subagent (spec-driver's "Subagents"): its brief names the designs and the changed behavior, it loads canonspec-kit:spec-driver first, writes nothing and does not ask the developer, and it returns which designs still show the old behavior, in words. No subagent → look yourself, once. On a `draft` screen, update the criteria with `writeAC`; on a locked screen, or for a design, put them in the `noteDrift` comment. Then list them for the developer: which AC and designs were updated, and which still show the old behavior.
+The change can make other parts of the screen's spec stale: acceptance criteria that test the old value or behavior, and designs that show it. Read the criteria with `readScreenSpec`; for the designs, dispatch a fresh subagent (spec-driver's "Subagents"): its brief names the designs and the changed behavior, it loads canonspec:spec-driver first, writes nothing and does not ask the developer, and it returns which designs still show the old behavior, in words. No subagent → look yourself, once. On a `draft` screen, update the criteria with `writeAC`; on a locked screen, or for a design, put them in the `noteDrift` comment. Then list them for the developer: which AC and designs were updated, and which still show the old behavior.
 
 **Reopening an approved screen**
 

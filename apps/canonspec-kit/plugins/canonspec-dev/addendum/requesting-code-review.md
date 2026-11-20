@@ -1,2 +1,2 @@
-- Before dispatching the reviewer, run canonspec-kit:spec-audit on the screens the change touched.
+- Before dispatching the reviewer, run canonspec-dev:spec-audit on the screens the change touched.
 - Put its open findings and the screens it could not audit into `{PLAN_OR_REQUIREMENTS}`, so the reviewer checks the code against the spec too. The audit never blocks the review.

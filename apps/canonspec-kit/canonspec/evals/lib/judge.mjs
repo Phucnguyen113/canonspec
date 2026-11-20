@@ -14,13 +14,13 @@ const CODE_CAP = 4000;
 const SHOWN_CAP = 2000;
 
 // The judge is blind to the arm (spec §8.1), and plugin names give the arm away: the add-on's skills
-// are superpowers:… and canonspec-kit:…, the fork's carry its own plugin name. blindText drops those
+// are superpowers:… and canonspec:… and canonspec-dev:…, the fork's carry its own plugin name. blindText drops those
 // skill namespaces (`superpowers:brainstorming` → `brainstorming`), plugin ids (`x@inline`) and paths
 // into a plugin or arm directory: the default arms roots, a plugin cache, a superpowers checkout, and
 // the run's own plugin dirs (`roots`, from its summary.json: see blindRun). A repository path that
 // merely has a hooks/ or skills/ folder (src/hooks/useCart.ts) is the agent's work and stays.
 // Only the real namespaces go, case-sensitively: "Canonspec:" in prose stays.
-const NAMESPACE = /\b(?:superpowers|canonspec-(?:kit|agent)):(?=[a-z])/g;
+const NAMESPACE = /\b(?:superpowers|canonspec(?:-dev|-agent)?):(?=[a-z])/g;
 const PLUGIN_ID = /\b[\w-]+@(?:inline|[\w-]*marketplace[\w-]*|claude-plugins-official|anthropic-plugin-directory)\b/gi;
 const PLUGIN_PATH = /canonspec-benchmark\/|canonspec-eval-arms\/|\/superpowers-v\d[^/]*\/|\/\.claude\/plugins\/|\/plugins\/cache\//;
 export function blindText(text, { roots = [] } = {}) {

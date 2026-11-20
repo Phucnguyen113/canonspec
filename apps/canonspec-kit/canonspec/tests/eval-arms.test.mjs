@@ -99,9 +99,9 @@ test('buildArms: the noqa control arm is arm A without the qa skills or their ro
   }
   assert.ok(existsSync(join(root, 'noqa', 'plugins/canonspec/skills', 'spec-driver', 'SKILL.md')));
   const addendum = (arm) => readFileSync(join(root, arm, 'plugins/canonspec-dev/hooks', 'addendum-1.md'), 'utf8') + readFileSync(join(root, arm, '.opencode', 'plugins', 'addendum.generated.js'), 'utf8');
-  assert.match(addendum('A'), /canonspec-kit:qa-run/);
-  assert.doesNotMatch(addendum('noqa'), /canonspec-kit:qa-/);
-  assert.match(addendum('noqa'), /canonspec-kit:spec-audit/);
+  assert.match(addendum('A'), /canonspec:qa-run/);
+  assert.doesNotMatch(addendum('noqa'), /canonspec:qa-/);
+  assert.match(addendum('noqa'), /canonspec-dev:spec-audit/);
   assert.equal(JSON.parse(readFileSync(join(root, 'noqa', 'plugins/canonspec-dev/hooks/hooks.json'), 'utf8')).hooks.PostToolUse, undefined);
 });
 

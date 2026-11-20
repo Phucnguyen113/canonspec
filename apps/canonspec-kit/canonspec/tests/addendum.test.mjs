@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { pluginOf } from '../lib/layout.mjs';
 
 import {
   ADDON_CHANGES,
@@ -50,7 +51,7 @@ test('ADDON_CHANGES are named, explained, and each applies once to its fork bloc
     assert.ok([...TARGET_SKILLS, 'using-superpowers'].includes(c.skill), c.name);
     const fork = fixture(c.skill).split('\n');
     for (const line of c.dropLines ?? []) assert.equal(fork.filter((l) => l === line).length, 1, `${c.name} drops a line the fork has once: ${line}`);
-    for (const [from] of c.edits ?? []) assert.equal(fixture(c.skill).replace(/superpowers:(spec-[a-z-]+)/g, 'canonspec-kit:$1').split(from).length - 1, 1, `${c.name} edits text the fork has once: ${from}`);
+    for (const [from] of c.edits ?? []) assert.equal(fixture(c.skill).replace(/superpowers:(spec-[a-z-]+)/g, (_, s) => `${pluginOf(s)}:${s}`).split(from).length - 1, 1, `${c.name} edits text the fork has once: ${from}`);
   }
 });
 
@@ -67,7 +68,7 @@ test('brainstorming pins when the UI decision is asked, and skips it for screens
 
 test('writing-plans gives an open UI decision an owner before the first UI task', () => {
   const text = loadAddendum(addendumDir).sections.find((s) => s.skill === 'writing-plans').text;
-  assert.ok(text.includes('so a subagent cannot run them. UI decision still open: the plan says so, and before the first task that codes the UI of a screen without a design puts a "main session" step that asks it (canonspec-kit:spec-grounding step 7), then a design task to run if they choose design.'), text);
+  assert.ok(text.includes('so a subagent cannot run them. UI decision still open: the plan says so, and before the first task that codes the UI of a screen without a design puts a "main session" step that asks it (canonspec-dev:spec-grounding step 7), then a design task to run if they choose design.'), text);
 });
 
 test('routing block asks for images to be looked at in a subagent', () => {
@@ -94,11 +95,11 @@ test('executing-plans builds UI from the approved HTML', () => {
 test('normalizeForkBlock applies the allowed edits', () => {
   assert.equal(
     normalizeForkBlock('\nIn a repository with .canonspec.json:\n- run superpowers:spec-audit and superpowers:canonspec-setup.\n'),
-    '- run canonspec-kit:spec-audit and canonspec-kit:canonspec-setup.',
+    '- run canonspec-dev:spec-audit and canonspec:canonspec-setup.',
   );
   assert.equal(
     normalizeForkBlock("- it is a stop besides the four above.\n- Design tasks run in the main session with superpowers:spec-design, never in a subagent: they need your human partner's approval.\n- A task that codes a screen's UI: add to its dispatch the screen code, \"read the design with `readScreenSpec` before writing UI; match layout, fields, labels, order and states; a difference you cannot avoid is a drift\".", 'subagent-driven-development'),
-    "- it is a stop besides the four stops subagent-driven-development lists.\n- Design tasks run in the main session with canonspec-kit:spec-design: they need your human partner's approval. canonspec-kit:spec-design may hand drafting and pushing a screen to subagents of its own; the approval and the anchor review stay in the main session.\n- A task that codes a screen's UI: add to its dispatch the screen code, \"build from the approved HTML file (`design/screens/<screen code>.html` or `designDir`); an HTML design whose file is not in this repository → `readDesignHtml` gives the markup; read the design image (`get_design_image`, its design id from `readScreenSpec`) only when the design has no HTML; match layout, fields, labels, order and states; a difference you cannot avoid is a drift\".",
+    "- it is a stop besides the four stops subagent-driven-development lists.\n- Design tasks run in the main session with canonspec:spec-design: they need your human partner's approval. canonspec:spec-design may hand drafting and pushing a screen to subagents of its own; the approval and the anchor review stay in the main session.\n- A task that codes a screen's UI: add to its dispatch the screen code, \"build from the approved HTML file (`design/screens/<screen code>.html` or `designDir`); an HTML design whose file is not in this repository → `readDesignHtml` gives the markup; read the design image (`get_design_image`, its design id from `readScreenSpec`) only when the design has no HTML; match layout, fields, labels, order and states; a difference you cannot avoid is a drift\".",
   );
 });
 

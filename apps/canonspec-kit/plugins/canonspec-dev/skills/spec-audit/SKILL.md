@@ -7,9 +7,9 @@ description: Only in a repository whose root has a .canonspec.json file; without
 
 ## Overview
 
-Compare the code of every screen the branch touched with that screen's spec, and report where they differ. The audit is advisory: it never blocks verification, review, merge or anything else. Each finding goes back to the developer through **canonspec-kit:spec-drift-guard**'s three options; the audit itself never decides who is right and never writes on its own.
+Compare the code of every screen the branch touched with that screen's spec, and report where they differ. The audit is advisory: it never blocks verification, review, merge or anything else. Each finding goes back to the developer through **canonspec-dev:spec-drift-guard**'s three options; the audit itself never decides who is right and never writes on its own.
 
-Operation names and write rules come from **canonspec-kit:spec-driver**. Screen resolution comes from **canonspec-kit:spec-grounding** step 2. The options and the `[spec-drift]` comment format come from spec-drift-guard. This skill does not repeat them.
+Operation names and write rules come from **canonspec:spec-driver**. Screen resolution comes from **canonspec-dev:spec-grounding** step 2. The options and the `[spec-drift]` comment format come from spec-drift-guard. This skill does not repeat them.
 
 ## When to use
 
@@ -21,6 +21,8 @@ spec-drift-guard catches drift while the agent changes code. The audit catches w
 ## 1. Opt-in and connection check
 
 Run spec-driver's connection check first. No `.canonspec.json` → do nothing; the calling skill carries on as plain superpowers. Not connected → say "spec audit skipped: canonspec not reachable; not checked against spec" and return. The audit never blocks.
+
+If `canonspec:spec-driver` is not available (the `canonspec` plugin is not installed), say that canonspec-dev needs the `canonspec` plugin, give the install command (`claude plugin install canonspec@canonspec-kit`), and stop.
 
 Already audited this branch in this session (e.g. before code review) and nothing changed since, neither the code nor your human partner's decisions on its findings → do not run it again; reuse that result and its open findings.
 
@@ -40,7 +42,7 @@ Follow the approach of the server's `audit_spec` prompt in its codebase mode, ad
 - `readFlows` for the flows the screen belongs to, so you judge the screen in its journey, not on its own.
 - `readSharedSpec` for the shared specs its items link to. A shared rule implemented differently here than the spec says is a finding.
 - Read the implementing files, not only the diff: the question is what the screen does now.
-- The screen has a design → compare the UI the code renders with it too: the fields, labels, order, actions and states the design shows. Here a subagent compares (see spec-driver's "Subagents"); you do not read the design image in the main conversation. Its brief gives it the design id from `readScreenSpec`, the path of a screenshot or of the implementing code, and the list of what to check (fields, labels, order, actions, states); it loads canonspec-kit:spec-driver first, writes and edits nothing, does not ask the developer, and returns the differences in words, one per line. No subagent → look at the image yourself, once. A rendered page or a screenshot helps when you can get one. A visible difference (missing field, other label, missing state, different structure) is a finding, "differs from design". Pixel-level styling is not.
+- The screen has a design → compare the UI the code renders with it too: the fields, labels, order, actions and states the design shows. Here a subagent compares (see spec-driver's "Subagents"); you do not read the design image in the main conversation. Its brief gives it the design id from `readScreenSpec`, the path of a screenshot or of the implementing code, and the list of what to check (fields, labels, order, actions, states); it loads canonspec:spec-driver first, writes and edits nothing, does not ask the developer, and returns the differences in words, one per line. No subagent → look at the image yourself, once. A rendered page or a screenshot helps when you can get one. A visible difference (missing field, other label, missing state, different structure) is a finding, "differs from design". Pixel-level styling is not.
 - Pair each spec item with the code that implements it and label the pairing `certain`, `probable` or `could not pair`. Never present a probable pairing as a fact.
 
 Sort what you find:
@@ -65,7 +67,7 @@ Per screen: its state, the findings (spec says / code does / files / pairing con
 
 No findings → say so in one line and return to the calling skill.
 
-A screen that has a test checklist (CL, `<qaDir>/<code>/checklist.csv`) → name canonspec-kit:qa-run as the next step, in one line, not a menu.
+A screen that has a test checklist (CL, `<qaDir>/<code>/checklist.csv`) → name canonspec:qa-run as the next step, in one line, not a menu.
 
 ## 6. Findings go through spec-drift-guard
 

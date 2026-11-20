@@ -20,6 +20,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSy
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { CODEX_HOOK_MARKER, installCodexHook } from '../../bin/install.mjs';
+import { PLUGINS, pluginOf } from '../../lib/layout.mjs';
 
 export const SPEC_SERVER = 'spec-tool';
 export const KIT_PLUGIN = 'canonspec-kit';
@@ -392,7 +393,9 @@ export function skillsReadBy(command) {
   for (const m of String(command).matchAll(/((?:[^\s'"`;|&<>()]*\/)?([A-Za-z0-9_.-]+)\/SKILL\.md)\b/g)) {
     const path = m[1];
     const plugin = path.match(/\/plugins\/cache\/[^/]+\/([^/]+)\//)?.[1] ?? (/(^|\/)superpowers[^/]*\//.test(path) ? 'superpowers' : new RegExp(`(^|/)${KIT_PLUGIN}/`).test(path) ? KIT_PLUGIN : null);
-    out.push(plugin ? `${plugin}:${m[2]}` : m[2]);
+    // The kit is one marketplace holding two plugins: a kit skill is named by the plugin that ships it.
+    const named = plugin === KIT_PLUGIN && Object.values(PLUGINS).flat().includes(m[2]) ? pluginOf(m[2]) : plugin;
+    out.push(named ? `${named}:${m[2]}` : m[2]);
   }
   return [...new Set(out)];
 }

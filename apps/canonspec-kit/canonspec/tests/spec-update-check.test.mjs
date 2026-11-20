@@ -170,7 +170,7 @@ test('reason has the exact wording', () => {
   const r = decide({ input: input(root, transcript([userText(T)])), now: T + 5000, stateDir: tmp('state') });
   assert.equal(
     r.reason,
-    'Canonspec spec check: app code changed since the spec was last written (src/app.js). Before you finish, update the spec of the screens this changes, with a reason taken from the request (canonspec-kit:spec-drift-guard has the rules), or reply with one line starting "No spec change:" and why.',
+    'Canonspec spec check: app code changed since the spec was last written (src/app.js). Before you finish, update the spec of the screens this changes, with a reason taken from the request (canonspec-dev:spec-drift-guard has the rules), or reply with one line starting "No spec change:" and why.',
   );
 });
 

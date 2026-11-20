@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Stop hook for canonspec-kit: when the agent is about to finish a turn after
+// Stop hook for canonspec-dev: when the agent is about to finish a turn after
 // changing app code, and has not written the Canonspec spec since, block the
 // stop once and ask it to update the spec (or say why no spec change is
 // needed). It runs only in a repository with .canonspec.json, in the same
@@ -419,7 +419,7 @@ export function decide({ input, now = Date.now(), stateDir = defaultStateDir(), 
       reason:
         `${BLOCK_MARKER} app code changed since the spec was last written (${formatFiles(files)}). ` +
         'Before you finish, update the spec of the screens this changes, with a reason taken from the request ' +
-        '(canonspec-kit:spec-drift-guard has the rules), or reply with one line starting "No spec change:" and why.',
+        '(canonspec-dev:spec-drift-guard has the rules), or reply with one line starting "No spec change:" and why.',
     };
   } catch {
     return { ...ALLOW };

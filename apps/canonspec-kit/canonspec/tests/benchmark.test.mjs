@@ -595,7 +595,7 @@ test('expectedCells lists every scenario of the chosen suites, the qa suite apar
 
 test('blindText removes skill namespaces, plugin ids and plugin paths, and nothing else', () => {
   const fork = 'canonspec' + '-agent'; // the fork's plugin name, assembled so the old-name guard stays quiet
-  assert.equal(blindText(`Using superpowers:brainstorming, canonspec-kit:spec-grounding and ${fork}:writing-plans.`), 'Using brainstorming, spec-grounding and writing-plans.');
+  assert.equal(blindText(`Using superpowers:brainstorming, canonspec-dev:spec-grounding and ${fork}:writing-plans.`), 'Using brainstorming, spec-grounding and writing-plans.');
   assert.equal(blindText(`loaded superpowers@inline, canonspec-kit@inline and ${fork}@inline`), 'loaded <plugin>, <plugin> and <plugin>');
   assert.equal(blindText('Base directory for this skill: /tmp/canonspec-benchmark/v7.0.2/fork/dist/skills/brainstorming'), 'Base directory for this skill: <plugin file>');
   assert.equal(blindText('/Users/u/.claude/plugins/cache/superpowers/skills/a/SKILL.md'), '<plugin file>');
@@ -606,7 +606,7 @@ test('the core judge transcript shows no plugin name, whichever arm ran', () => 
   const fork = 'canonspec' + '-agent';
   const t = judgeTranscript([[
     asst([{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'superpowers:brainstorming' } }, { type: 'tool_use', id: 's2', name: 'Skill', input: { skill: `${fork}:spec-grounding` } }]),
-    asst([{ type: 'text', text: 'Loaded canonspec-kit:spec-grounding.' }, { type: 'tool_use', id: 'r', name: 'Read', input: { file_path: '/tmp/canonspec-benchmark/v7.0.2/A/skills/spec-design/SKILL.md' } }]),
+    asst([{ type: 'text', text: 'Loaded canonspec-dev:spec-grounding.' }, { type: 'tool_use', id: 'r', name: 'Read', input: { file_path: '/tmp/canonspec-benchmark/v7.0.2/A/skills/spec-design/SKILL.md' } }]),
   ]]);
   assert.doesNotMatch(t, /superpowers:|canonspec[\w-]*:|@inline|canonspec-benchmark/);
   assert.match(t, /"skill":"brainstorming"/);

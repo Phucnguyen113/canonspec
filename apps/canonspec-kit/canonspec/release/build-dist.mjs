@@ -10,7 +10,7 @@ import { cp, mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import { basename, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadAddendum, renderAddendumParts } from '../lib/addendum.mjs';
-import { PLUGINS, MARKETPLACE, pluginDir } from '../lib/layout.mjs';
+import { PLUGINS, MARKETPLACE, pluginDir, pluginOf } from '../lib/layout.mjs';
 
 // Copied as they are into the dist root, relative to the kit root.
 const COPY = [
@@ -118,7 +118,7 @@ export async function buildDist(
   // Render first: an addendum over the size budget fails the build before outDir is touched.
   const addendum = loadAddendum(join(pluginDir(src, 'canonspec-dev'), 'addendum'));
   if (omitSkills.length) {
-    addendum.routing = addendum.routing.split('\n').filter((l) => !omitSkills.some((s) => l.includes(`canonspec-kit:${s}`))).join('\n');
+    addendum.routing = addendum.routing.split('\n').filter((l) => !omitSkills.some((s) => l.includes(`${pluginOf(s)}:${s}`))).join('\n');
   }
   const parts = renderAddendumParts(addendum);
   await prepareOutDir(src, out, config);

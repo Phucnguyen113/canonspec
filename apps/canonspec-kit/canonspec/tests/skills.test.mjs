@@ -90,7 +90,7 @@ test('spec-grounding uses spec-driver and encodes the grounding rules', () => {
   const text = read(path);
   assert.match(text, /^---\nname: spec-grounding\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill or bring up Canonspec yourself\. Use when/);
   assert.ok(text.includes('spec-driver'), 'spec-grounding must defer to spec-driver');
-  for (const phrase of ['do not ask again', 'shared spec', '`review`', '`approved`', 'create_screen', 'specScope', 'from the code', 'canonspec-kit:spec-adopt']) {
+  for (const phrase of ['do not ask again', 'shared spec', '`review`', '`approved`', 'create_screen', 'specScope', 'from the code', 'canonspec:spec-adopt']) {
     assert.ok(text.includes(phrase), `spec-grounding is missing "${phrase}"`);
   }
 });
@@ -212,7 +212,7 @@ test('canonspec-server confirms every server command, leaves the secret to the w
     'aws ec2 authorize-security-group-ingress',
     'canonspec backup --out',
     'canonspec upgrade',
-    'canonspec-kit:canonspec-setup',
+    'canonspec:canonspec-setup',
     'cliVersion',
   ]) {
     assert.ok(text.includes(phrase), `canonspec-server is missing "${phrase}"`);
@@ -220,7 +220,7 @@ test('canonspec-server confirms every server command, leaves the secret to the w
   // The secret is never a command-line argument: only the file flag may appear.
   assert.doesNotMatch(text, /--github-client-secret(?!-file)/);
   // canonspec-setup sends a team without a server here.
-  assert.ok(read('skills/canonspec-setup/SKILL.md').includes('canonspec-kit:canonspec-server'));
+  assert.ok(read('skills/canonspec-setup/SKILL.md').includes('canonspec:canonspec-server'));
 });
 
 test('spec-driver understands the local config and points local failures at the CLI', () => {
@@ -255,7 +255,7 @@ test('spec-design writes annotated HTML, pushes only after approval to draft, an
     'Rebuilding a screen that already has UI',
     'match the UI the code renders',
     'do not add or improve',
-    'canonspec-kit:spec-adopt',
+    'canonspec:spec-adopt',
   ]) {
     assert.ok(text.includes(phrase), `spec-design is missing "${phrase}"`);
   }
@@ -281,15 +281,15 @@ test('spec-design html-design-rules reference holds the server limits and item t
 // text as addendum sections (addendum.test.mjs proves it equals the fork blocks).
 test('each addendum section names the right canonspec-kit skill', () => {
   const expected = {
-    brainstorming: ['canonspec-kit:spec-adopt', 'canonspec-kit:spec-grounding', 'canonspec-kit:spec-design', '`createDesign`'],
-    'writing-plans': ['canonspec-kit:spec-driver', '`readScreenSpec`', 'spec items', 'AC', 'canonspec-kit:spec-design'],
-    'executing-plans': ['canonspec-kit:spec-drift-guard', 'canonspec-kit:spec-design'],
-    'subagent-driven-development': ['canonspec-kit:spec-drift-guard', 'unanswered'],
-    'systematic-debugging': ['canonspec-kit:spec-drift-guard'],
-    'verification-before-completion': ['canonspec-kit:spec-audit'],
-    'requesting-code-review': ['canonspec-kit:spec-audit'],
-    'finishing-a-development-branch': ['canonspec-kit:spec-audit'],
-    routing: ['canonspec-kit:qa-checklist', 'canonspec-kit:qa-run'],
+    brainstorming: ['canonspec:spec-adopt', 'canonspec-dev:spec-grounding', 'canonspec:spec-design', '`createDesign`'],
+    'writing-plans': ['canonspec:spec-driver', '`readScreenSpec`', 'spec items', 'AC', 'canonspec:spec-design'],
+    'executing-plans': ['canonspec-dev:spec-drift-guard', 'canonspec:spec-design'],
+    'subagent-driven-development': ['canonspec-dev:spec-drift-guard', 'unanswered'],
+    'systematic-debugging': ['canonspec-dev:spec-drift-guard'],
+    'verification-before-completion': ['canonspec-dev:spec-audit'],
+    'requesting-code-review': ['canonspec-dev:spec-audit'],
+    'finishing-a-development-branch': ['canonspec-dev:spec-audit'],
+    routing: ['canonspec:qa-checklist', 'canonspec:qa-run'],
   };
   for (const [skill, names] of Object.entries(expected)) {
     const text = read(`addendum/${skill}.md`);
@@ -299,11 +299,11 @@ test('each addendum section names the right canonspec-kit skill', () => {
 
 test('existing projects are routed to spec-adopt', () => {
   for (const f of ['skills/canonspec-setup/SKILL.md', 'skills/spec-authoring/SKILL.md', 'addendum/routing.md', 'addendum/brainstorming.md']) {
-    assert.ok(read(f).includes('canonspec-kit:spec-adopt'), `${f} does not route to spec-adopt`);
+    assert.ok(read(f).includes('canonspec:spec-adopt'), `${f} does not route to spec-adopt`);
   }
   const setup = read('skills/canonspec-setup/SKILL.md');
-  assert.equal(setup.split('recommend `canonspec-kit:spec-adopt`').length - 1, 2, 'both setup endings recommend spec-adopt');
-  assert.match(read('addendum/brainstorming.md'), /hand off to canonspec-kit:spec-authoring before writing anything to Canonspec/);
+  assert.equal(setup.split('recommend `canonspec:spec-adopt`').length - 1, 2, 'both setup endings recommend spec-adopt');
+  assert.match(read('addendum/brainstorming.md'), /hand off to canonspec:spec-authoring before writing anything to Canonspec/);
 });
 
 test('final-review rules: key never shown, opt-out still serves direct requests, drift fallbacks', () => {
@@ -339,7 +339,7 @@ test('design is a step: UI decision asked, design before UI code, built to and a
   assert.match(brain, /including screens created later in the plan/);
 
   const plans = read('addendum/writing-plans.md');
-  assert.match(plans, /design task \(canonspec-kit:spec-design\) comes after its spec is written and before any task that codes its UI/);
+  assert.match(plans, /design task \(canonspec:spec-design\) comes after its spec is written and before any task that codes its UI/);
   assert.match(plans, /every screen in scope has a design task or already has a design/);
 
   const exec = read('addendum/executing-plans.md');
@@ -362,7 +362,7 @@ test('design is a step: UI decision asked, design before UI code, built to and a
   const audit = read('skills/spec-audit/SKILL.md');
   assert.match(audit, /\*\*UI differs from the design\*\* → finding/);
 
-  assert.match(read('addendum/routing.md'), /ask the UI decision \(brainstorming\), then canonspec-kit:spec-design before UI code/);
+  assert.match(read('addendum/routing.md'), /ask the UI decision \(brainstorming\), then canonspec:spec-design before UI code/);
 });
 
 test('mid-session spec failures stop and ask; spec never moves to a local file silently', () => {
@@ -379,8 +379,8 @@ test('spec-authoring: ordered steps, read-back before writes, UI decision alone,
   const text = read('skills/spec-authoring/SKILL.md');
   assert.match(text, /^---\nname: spec-authoring\ndescription: Only in a repository whose root has a \.canonspec\.json file; without that file, do not load this skill or bring up Canonspec yourself\. Use when building or extending the spec itself/);
   for (const phrase of [
-    'canonspec-kit:spec-driver',
-    'canonspec-kit:spec-design',
+    'canonspec:spec-driver',
+    'canonspec:spec-design',
     '"Just propose it yourself" hands you the content, not the process.',
     'Write nothing to Canonspec before their yes.',
     '### 4. UI decision, right after the screen list is written',
@@ -394,9 +394,9 @@ test('spec-authoring: ordered steps, read-back before writes, UI decision alone,
   }
   const driver = read('skills/spec-driver/SKILL.md');
   for (const op of ['readOverview', 'writeOverview', 'writeFlow', 'writeAC']) assert.ok(driver.includes(`\`${op}\``), `spec-driver does not define ${op}`);
-  assert.match(read('addendum/brainstorming.md'), /hand off to canonspec-kit:spec-authoring before writing anything to Canonspec/);
+  assert.match(read('addendum/brainstorming.md'), /hand off to canonspec:spec-authoring before writing anything to Canonspec/);
   assert.match(read('addendum/brainstorming.md'), /never fold it into a list of next steps/);
-  assert.match(read('addendum/routing.md'), /canonspec-kit:spec-authoring/);
+  assert.match(read('addendum/routing.md'), /canonspec:spec-authoring/);
 });
 
 // Kit step B (2026-11-19): one read-back per screen cost ~6 of 20 user turns in S2; batched by default now.
@@ -413,7 +413,7 @@ test('spec-authoring reads back every screen at once and writes without a turn p
   assert.match(text, /one screen at a time/, 'the developer may still ask for one screen at a time');
   assert.match(text, /write the accepted screens now; the changed ones after their yes/);
   const check = text.slice(text.indexOf('4. **Check'), text.indexOf('### 6.'));
-  assert.match(check, /loads canonspec-kit:spec-driver first/, 'the check subagent brief names the skill it loads');
+  assert.match(check, /loads canonspec:spec-driver first/, 'the check subagent brief names the skill it loads');
   assert.match(check, /only reads/);
   assert.match(check, /never build a link yourself/i);
   assert.doesNotMatch(check, /board when the result gives one/);
@@ -441,7 +441,7 @@ test('qa-checklist: read-back before writeAC, script export, editor fallback, op
   // Hand-off: screenUrl only after a write; the next step is qa-run or testing by hand.
   const handoff = text.slice(text.indexOf('### 8.'), text.indexOf('## QA\'s own column template'));
   assert.match(handoff, /screenUrl[^\n]*only when[^\n]*(wrote|written)/);
-  assert.match(handoff, /canonspec-kit:qa-run/);
+  assert.match(handoff, /canonspec:qa-run/);
   assert.match(handoff, /by hand/);
   assert.match(text, /rows a person added by hand/);
   for (const phrase of [
@@ -450,8 +450,8 @@ test('qa-checklist: read-back before writeAC, script export, editor fallback, op
     'template-columns',
     'editor',
     'screenUrl',
-    'canonspec-kit:spec-driver',
-    'canonspec-kit:spec-grounding',
+    'canonspec:spec-driver',
+    'canonspec-dev:spec-grounding',
     'CSV UTF-8',
   ]) {
     assert.ok(text.includes(phrase), `qa-checklist is missing "${phrase}"`);
@@ -540,8 +540,8 @@ test('qa-run: environment before the first row, never a pass without the browser
     'set-result',
     'summary',
     'unconfirmedFails',
-    'canonspec-kit:qa-checklist',
-    'canonspec-kit:spec-drift-guard',
+    'canonspec:qa-checklist',
+    'canonspec-dev:spec-drift-guard',
     'systematic-debugging',
     'passwordEnv',
     '--env',
@@ -851,7 +851,7 @@ test('agent anchors: confirmed only through a fresh-context review (validated by
   assert.match(design, /\*\*Meaning issue\*\* \([^)]*\) → change nothing\. The item stays `suggested`; add a question for the developer\./);
   assert.match(design, /Unsure whether it is wording or meaning → it is meaning\./);
   // The same-meaning wording fix is the one sanctioned rewrite, and spec-driver says so.
-  assert.match(driver, /Never rewrite or re-translate text that already exists, except the same-meaning wording fix in canonspec-kit:spec-design §7/);
+  assert.match(driver, /Never rewrite or re-translate text that already exists, except the same-meaning wording fix in canonspec:spec-design §7/);
   // After a replace only what the change touched is reviewed: kept anchors are left out.
   assert.match(design, /after a replace the `reconcile` items demoted, rematched or upgraded that are now `suggested`\. Kept anchors were not touched by the change: leave them out\./);
 });
@@ -1125,9 +1125,9 @@ test('the existing skills point at the QA skills', () => {
   const driver = read('skills/spec-driver/SKILL.md');
   for (const t of ['`qaDir`', '`set_screen_fixture`', '`passwordEnv`', 'set-qa-env', 'set-qa-account']) assert.ok(driver.includes(t), `spec-driver is missing ${t}`);
   assert.match(driver, /\| `writeAC` \|[^\n]*`set_screen_fixture`/);
-  assert.match(read('skills/spec-authoring/SKILL.md'), /canonspec-kit:qa-checklist/);
+  assert.match(read('skills/spec-authoring/SKILL.md'), /canonspec:qa-checklist/);
   const audit = read('skills/spec-audit/SKILL.md');
-  assert.match(audit.slice(audit.indexOf('## 5. Report'), audit.indexOf('## 6.')), /canonspec-kit:qa-run/);
+  assert.match(audit.slice(audit.indexOf('## 5. Report'), audit.indexOf('## 6.')), /canonspec:qa-run/);
 });
 
 test('spec-adopt rebuilds in order, reads back before writing, lists differences, marks file-only items', () => {
@@ -1153,11 +1153,11 @@ test('spec-adopt rebuilds in order, reads back before writing, lists differences
     at = i;
   }
   for (const phrase of [
-    'canonspec-kit:spec-driver',
-    'canonspec-kit:spec-grounding',
-    'canonspec-kit:spec-design',
-    'canonspec-kit:spec-audit',
-    'canonspec-kit:spec-authoring',
+    'canonspec:spec-driver',
+    'canonspec-dev:spec-grounding',
+    'canonspec:spec-design',
+    'canonspec-dev:spec-audit',
+    'canonspec:spec-authoring',
     '`[not-in-code]`',
     'scripts/xlsx-to-json.mjs',
     'Write nothing to Canonspec before their yes',
@@ -1218,7 +1218,7 @@ test('spec-adopt reads back one part per message, in order', () => {
 test('spec-drift-guard drafts the spec from the code for a built screen with no items', () => {
   const text = read('skills/spec-drift-guard/SKILL.md');
   const resolve = text.slice(text.indexOf('## 2. Resolve the screen'), text.indexOf('## 3.'));
-  assert.match(resolve, /Screen has no spec \(no items\) and the repository has code for it → follow canonspec-kit:spec-grounding step 4 for the part the request touches/);
+  assert.match(resolve, /Screen has no spec \(no items\) and the repository has code for it → follow canonspec-dev:spec-grounding step 4 for the part the request touches/);
   assert.match(resolve, /Then continue with step 3 against that spec/);
   assert.match(resolve, /Screen has no spec and no code for it \(a stub, or not built yet\) → nothing to drift from; go ahead\./);
   assert.match(resolve, /wait for the yes before editing code/);
@@ -1271,7 +1271,7 @@ test('spec-driver tells how to brief subagents and where images are looked at', 
   const text = read('skills/spec-driver/SKILL.md');
   assert.ok(text.includes('## Subagents'), 'spec-driver has a Subagents section');
   assert.ok(text.includes("does not receive this kit's session context"));
-  assert.ok(text.includes('canonspec-kit:spec-driver before any Canonspec tool'));
+  assert.ok(text.includes('canonspec:spec-driver before any Canonspec tool'));
   assert.ok(text.includes('No subagent available'));
   const row = text.split('\n').find((l) => l.startsWith('| `previewDesign`'));
   assert.ok(row.includes('maxImages: 0'), 'previewDesign keeps maxImages: 0');
@@ -1287,7 +1287,7 @@ test('spec-design drafts the remaining screens in subagents and asks once', () =
   const several = design.slice(start, design.indexOf('\n## ', start));
   for (const phrase of [
     'one after another',
-    'canonspec-kit:spec-driver and canonspec-kit:spec-design before any Canonspec tool',
+    'canonspec:spec-driver and canonspec:spec-design before any Canonspec tool',
     'do not push',
     'do not write spec items',
     'do not ask the developer',
@@ -1372,7 +1372,7 @@ test('image checks go to a subagent in qa-run, spec-audit, spec-grounding and sp
   assert.match(qa, /judged by a subagent/);
   assert.match(qa, /Screenshots are always saved as evidence/);
   assert.match(qa, /\*\*No subagent:\*\* look at the screenshots yourself, once/);
-  assert.match(qa, /load canonspec-kit:spec-driver first/);
+  assert.match(qa, /load canonspec:spec-driver first/);
   assert.match(qa, /no `checklist\.mjs set-result`/);
   assert.match(qa, /CSS hover, focus or active rule with `get_design_html`/);
   assert.match(qa, /the row's Then word for word/);
@@ -1388,7 +1388,7 @@ test('image checks go to a subagent in qa-run, spec-audit, spec-grounding and sp
   assert.match(audit, /No subagent → look at the image yourself, once/);
   const grounding = read('skills/spec-grounding/SKILL.md');
   assert.match(grounding, /approved HTML file/);
-  assert.match(grounding, /canonspec-kit:spec-driver first, writes nothing and does not ask the developer/);
+  assert.match(grounding, /canonspec:spec-driver first, writes nothing and does not ask the developer/);
   assert.match(grounding, /`readDesignHtml` gives the markup/);
   assert.match(grounding, /No subagent → look at the image yourself, once/);
   assert.ok(!grounding.includes('items and design image'));
@@ -1430,4 +1430,38 @@ test('screen history: spec-driver maps readScreenHistory; spec-grounding answers
   assert.match(grounding, /git/);
   assert.match(grounding, /Then stop: this is a read-only answer\. Skip the design reading, the interview and steps 4–5/);
   assert.match(grounding, /No history \(or no history tools on the server\)/);
+});
+
+function filesUnder(dir, out = []) {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = `${dir}/${e.name}`;
+    if (e.isDirectory()) filesUnder(p, out);
+    else out.push(p);
+  }
+  return out;
+}
+
+test('no canonspec-kit: reference remains in plugins/ or canonspec/lib|release|bin|evals (except results)', () => {
+  const root = new URL('.', kitRoot).pathname.replace(/\/$/, '');
+  const dirs = ['plugins', 'canonspec/lib', 'canonspec/release', 'canonspec/bin', 'canonspec/evals'].map((d) => `${root}/${d}`).filter(existsSync);
+  const hits = [];
+  for (const f of dirs.flatMap((d) => filesUnder(d))) {
+    if (/\.jsonl$|(^|\/)(CODEX-)?TRIAL\.md$|\/node_modules\//.test(f)) continue;
+    if (/canonspec-kit:/.test(readFileSync(f, 'utf8'))) hits.push(f.slice(root.length + 1));
+  }
+  assert.deepEqual(hits, []);
+});
+
+test('every canonspec:X / canonspec-dev:X reference names a skill that pluginOf puts in that plugin', () => {
+  const root = new URL('.', kitRoot).pathname.replace(/\/$/, '');
+  const known = Object.values(PLUGINS).flat();
+  let seen = 0;
+  for (const f of filesUnder(`${root}/plugins`).filter((x) => /\.(md|mjs)$|session-start$|skill-reminder$/.test(x))) {
+    for (const [, plugin, name] of readFileSync(f, 'utf8').matchAll(/\b(canonspec(?:-dev)?):([a-z][a-z0-9-]*[a-z0-9])/g)) {
+      if (!known.includes(name)) continue;
+      seen++;
+      assert.equal(pluginOf(name), plugin, `${f.slice(root.length + 1)} names ${plugin}:${name}`);
+    }
+  }
+  assert.ok(seen > 50, `expected many plugin-prefixed skill references, saw ${seen}`);
 });

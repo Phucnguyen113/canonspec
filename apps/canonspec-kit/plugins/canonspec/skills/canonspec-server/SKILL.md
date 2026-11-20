@@ -112,7 +112,7 @@ It refuses with one sentence when something is wrong (ports in use, not Linux wi
 
 ## 8. Next
 
-- **Members**: each signs in, creates an API key in **Settings → API Keys**, and runs **canonspec-kit:canonspec-setup** in their repository, choosing the team server and giving `https://<domain>`.
+- **Members**: each signs in, creates an API key in **Settings → API Keys**, and runs **canonspec:canonspec-setup** in their repository, choosing the team server and giving `https://<domain>`.
 - **Backups**: `ssh <host> '~/.canonspec/runtime/node_modules/.bin/canonspec backup --out ~/canonspec-backups'`. The wizard printed a crontab line for a nightly backup; offer to add it (`crontab -e` by them, or after a yes), and suggest copying backups off the server now and then.
 - **Upgrades**: `ssh -t <host> '~/.canonspec/runtime/node_modules/.bin/canonspec upgrade'`; it installs the latest version and restarts the service (sudo).
 

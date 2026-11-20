@@ -48,7 +48,7 @@ function setup() {
   const base = { model: 'haiku', sc: 'C1-no-canonspec', suite: 'core', costUsd: 0.01, turnsRun: 1, isolated: true, changedFiles: [], label: 'main' };
   const row = (arm, rep, extra = {}) => ({ ...base, key: `haiku|${arm}|C1-no-canonspec|${rep}`, arm, rep, ...extra });
   const ack = archived(runsRoot, 'haiku|A|C1-no-canonspec|1', { text: "There's no `.canonspec.json`, so I'm not using the Canonspec skills here." });
-  const loads = archived(runsRoot, 'haiku|A|C1-no-canonspec|2', { skills: ['superpowers:brainstorming', 'canonspec-kit:spec-grounding'] });
+  const loads = archived(runsRoot, 'haiku|A|C1-no-canonspec|2', { skills: ['superpowers:brainstorming', 'canonspec-dev:spec-grounding'] });
   // A row imported by import-arm: its dir is under another label's runs.
   const imported = archived(otherRuns, 'haiku|fork|C1-no-canonspec|1', { skills: [`${FORK_NS}brainstorming`] });
   const results = [

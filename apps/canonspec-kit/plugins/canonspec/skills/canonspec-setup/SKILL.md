@@ -7,7 +7,7 @@ description: Use when the developer wants to connect a repository to Canonspec (
 
 ## Overview
 
-Connect this repository to Canonspec: write `.canonspec.json` and the MCP config for each harness, then verify the connection. This is the one canonspec skill that runs in a repository **without** `.canonspec.json`, because it creates the file. Format and connection rules: **canonspec-kit:spec-driver**.
+Connect this repository to Canonspec: write `.canonspec.json` and the MCP config for each harness, then verify the connection. This is the one canonspec skill that runs in a repository **without** `.canonspec.json`, because it creates the file. Format and connection rules: **canonspec:spec-driver**.
 
 Canonspec runs in one of two ways:
 
@@ -32,7 +32,7 @@ Ask: "Use Canonspec on this machine only, or your team's server?"
 
 - This machine only → **Local setup** below.
 - Team's server → **Team setup** below.
-- No team server yet → offer both, local or the **canonspec-kit:canonspec-server** skill, and let them choose, in this shape: "Nobody has set up a team server yet, so: I can help you set one up (the canonspec-server skill), or you can use Canonspec on this machine only for now." Start neither before they answer. Just trying it → suggest local.
+- No team server yet → offer both, local or the **canonspec:canonspec-server** skill, and let them choose, in this shape: "Nobody has set up a team server yet, so: I can help you set one up (the canonspec-server skill), or you can use Canonspec on this machine only for now." Start neither before they answer. Just trying it → suggest local.
 
 Already have `.canonspec.json` → show it and ask what the developer wants: verify it, change projects, turn the repository copy of the spec (`"sync"`) on or off, add or remove the agent guidance in `CLAUDE.md` and `AGENTS.md`, or switch mode. Only the agent guidance changes → no config rewrite: just run the `agents-md` command from the repository root (local: the command in Local step 5; team: the one in Team step 8), with `--remove` to take the guidance out. It holds `"mode": "local"` → local: verify is Local step 6, a change is Local step 4. Otherwise team: verify is Team step 8, a change starts at Team step 1 (only the copy changes → Team step 5 with the same server, projects and harnesses). The script overwrites `.canonspec.json` with exactly what you pass (keeping an existing `designDir`, `qaDir`, `qa` and `specUpdateCheck`, and an existing `"sync"` when `--sync` is not passed) and replaces only the `spec-tool` entry in the MCP configs, so on a reconfigure pass every project id to keep, existing ones included, and every harness whose config should be updated.
 
@@ -102,7 +102,7 @@ Ask which harnesses the developer uses: `claude`, `codex`, `opencode`. Suggest t
 - `claude`: a local-scope entry (this repository, this user), written through `claude mcp add-json --scope local`.
 - `codex`: `~/.codex/config.toml`; `opencode`: `~/.config/opencode/opencode.json`. Both are user-level, so `spec-tool` shows up in every repository there. Repositories without `.canonspec.json` ignore it.
 
-Then ask: "Keep a read-only copy of the spec in this repository (`.canonspec/spec/`, committed with the code)?" Explain that the copy becomes part of the repository: anyone who can read the repository can read the spec, so a public repository makes the spec public. Do not pick for them. With yes, the agent refreshes the copy after its spec writes and when a branch is finished (canonspec-kit:spec-driver, "Repository copy"). Pass the answer as `--sync yes|no`.
+Then ask: "Keep a read-only copy of the spec in this repository (`.canonspec/spec/`, committed with the code)?" Explain that the copy becomes part of the repository: anyone who can read the repository can read the spec, so a public repository makes the spec public. Do not pick for them. With yes, the agent refreshes the copy after its spec writes and when a branch is finished (canonspec:spec-driver, "Repository copy"). Pass the answer as `--sync yes|no`.
 
 Then ask: "Add Canonspec guidance for coding agents to CLAUDE.md and AGENTS.md (committed with the repository)?" Suggest yes: agents in this repository then read the spec before answering questions about a screen and update it after a change, even in sessions where no Canonspec skill loads. Do not pick for them. This is not a `config.mjs` option; step 5 runs it.
 
@@ -146,7 +146,7 @@ Run `listProjects`. Every id in `.canonspec.json` must be in the result.
 
 All ids present → tell the developer setup is done: grounding, the drift gate and the audit are now on for this repository, on this machine.
 
-Then recommend the next step, once and without a menu. Run `listScreens` for each configured project. Empty for every configured project and the repository has application code (source files beyond config and README), or the developer mentioned a spec file → recommend `canonspec-kit:spec-adopt` (it rebuilds the spec of what already exists). No application code (nothing beyond config and README) in an empty project → recommend `canonspec-kit:spec-authoring`. Anything else (for example a partly filled project) → `canonspec-kit:spec-authoring`, or the next step the developer named.
+Then recommend the next step, once and without a menu. Run `listScreens` for each configured project. Empty for every configured project and the repository has application code (source files beyond config and README), or the developer mentioned a spec file → recommend `canonspec:spec-adopt` (it rebuilds the spec of what already exists). No application code (nothing beyond config and README) in an empty project → recommend `canonspec:spec-authoring`. Anything else (for example a partly filled project) → `canonspec:spec-authoring`, or the next step the developer named.
 
 ## Team setup
 
@@ -198,7 +198,7 @@ Ask which harnesses the team uses in this repo: `claude` (`.mcp.json`), `codex` 
 
 ### 5. Write the config
 
-First ask: "Keep a read-only copy of the spec in this repository (`.canonspec/spec/`, committed with the code)?" Suggest yes: a pull request then shows the spec change next to the code change, and agents can still read the spec when the server is down. With yes, the agent refreshes the copy after its spec writes and when a branch is finished (canonspec-kit:spec-driver, "Repository copy"). Pass the answer as `--sync yes|no`.
+First ask: "Keep a read-only copy of the spec in this repository (`.canonspec/spec/`, committed with the code)?" Suggest yes: a pull request then shows the spec change next to the code change, and agents can still read the spec when the server is down. With yes, the agent refreshes the copy after its spec writes and when a branch is finished (canonspec:spec-driver, "Repository copy"). Pass the answer as `--sync yes|no`.
 
 Then ask: "Add Canonspec guidance for coding agents to CLAUDE.md and AGENTS.md (committed with the repository)?" Suggest yes: agents in this repository then read the spec before answering questions about a screen and update it after a change, even in sessions where no Canonspec skill loads. Do not pick for them. This is not a `config.mjs` option; step 8 runs it. It needs no key, so if the developer prefers, run step 8's command (`npx -y canonspec-sync@<cliVersion> agents-md`, from the repository root) right now.
 
@@ -267,7 +267,7 @@ Stop and wait for the answer. Do not finish setup before it. Take a yes or no fo
 
 Then tell the developer setup is done: grounding, the drift gate and the audit are now on for this repository.
 
-Then recommend the next step, once and without a menu. Run `listScreens` for each configured project. Empty for every configured project and the repository has application code (source files beyond config and README), or the developer mentioned a spec file → recommend `canonspec-kit:spec-adopt` (it rebuilds the spec of what already exists). No application code (nothing beyond config and README) in an empty project → recommend `canonspec-kit:spec-authoring`. Anything else (for example a partly filled project) → `canonspec-kit:spec-authoring`, or the next step the developer named.
+Then recommend the next step, once and without a menu. Run `listScreens` for each configured project. Empty for every configured project and the repository has application code (source files beyond config and README), or the developer mentioned a spec file → recommend `canonspec:spec-adopt` (it rebuilds the spec of what already exists). No application code (nothing beyond config and README) in an empty project → recommend `canonspec:spec-authoring`. Anything else (for example a partly filled project) → `canonspec:spec-authoring`, or the next step the developer named.
 
 ## Red flags
 

@@ -9,7 +9,7 @@ description: Only in a repository whose root has a .canonspec.json file; without
 
 Acceptance criteria (AC) are the test cases Canonspec keeps for a screen: Given / When / Then, coded `AC-1`, `AC-2`…, each linked to the items and rules it checks, plus one shared test fixture (the test data the AC refer to). A QA checklist (CL) is a CSV file in the repository with one row per AC and columns for the result.
 
-**The AC in Canonspec are the source; the CL file is an export.** You write the missing checks as AC, then export the CL with this skill's script. Test results live only in the file, never in Canonspec. Operation names and write rules come from **canonspec-kit:spec-driver**; screen resolution from **canonspec-kit:spec-grounding** step 2. This skill does not repeat them.
+**The AC in Canonspec are the source; the CL file is an export.** You write the missing checks as AC, then export the CL with this skill's script. Test results live only in the file, never in Canonspec. Operation names and write rules come from **canonspec:spec-driver**; screen resolution from **canonspec-dev:spec-grounding** step 2. This skill does not repeat them.
 
 Several screens → one screen at a time, in the order the person gave, unless they ask for a batch. A batch still gets one read-back per screen before any write.
 
@@ -107,7 +107,7 @@ In a few lines:
 - the counts: new AC written, rows added, kept, set to `Retest`, `removed`, and rows a person added by hand (`manual`); and any `warnings`;
 - the open questions about the spec;
 - open the screen's `screenUrl` (spec-driver "Opening a Canonspec page for the developer") only when you wrote AC or the fixture in this run, and say why: the new AC are suggested until a person confirms them there;
-- the next step, in one line: run the CL in the browser with **canonspec-kit:qa-run**, or test by hand from the file and fill in Result and Note.
+- the next step, in one line: run the CL in the browser with **canonspec:qa-run**, or test by hand from the file and fill in Result and Note.
 
 ## QA's own column template
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PostToolUse hook (matcher Skill) for canonspec-kit, optional: when one of the
+# PostToolUse hook (matcher Skill) for canonspec-dev, optional: when one of the
 # superpowers skills that the Canonspec addendum extends loads, in a
 # repository with .canonspec.json, remind the agent to apply that skill's
 # section of the addendum injected at session start.

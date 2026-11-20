@@ -355,7 +355,7 @@ test('skill-reminder: fires for superpowers:writing-plans only in a canonspec re
   }
 });
 
-test('skill-reminder: silent for other skills and for canonspec-kit:* skills', () => {
+test('skill-reminder: silent for other skills and for canonspec:* and canonspec-dev:* skills', () => {
   const hooks = makePlugin();
   const repo = makeTree({ '.git/': '', '.canonspec.json': '{}' });
   for (const skill of [
@@ -364,9 +364,9 @@ test('skill-reminder: silent for other skills and for canonspec-kit:* skills', (
     'superpowers:writing-skills',
     'superpowers:writing-plans-extra',
     'superpowers:brainstorm',
-    'canonspec-kit:writing-plans',
-    'canonspec-kit:spec-grounding',
-    'canonspec-kit:canonspec-setup',
+    'canonspec:writing-plans',
+    'canonspec-dev:spec-grounding',
+    'canonspec:canonspec-setup',
     'writing-plans',
     'other:writing-plans',
   ]) {
@@ -443,7 +443,7 @@ test('hooks run under zsh with the same output as bash', { skip: !hasZsh && 'zsh
     ['session-start', ['x'], { stdin: sessionStartInput(deep) }, 'bad part number'],
     ['skill-reminder', [], { stdin: skillInput('superpowers:writing-plans', deep) }, 'reminder'],
     ['skill-reminder', [], { stdin: skillInput('superpowers:writing-plans', plain) }, 'reminder plain'],
-    ['skill-reminder', [], { stdin: skillInput('canonspec-kit:writing-plans', deep) }, 'other skill'],
+    ['skill-reminder', [], { stdin: skillInput('canonspec:writing-plans', deep) }, 'other skill'],
     ['session-start', ['3'], { env: { CLAUDE_PROJECT_DIR: deep } }, 'CRLF part'],
     // JSON escapes in stdin cwd: \" and \\ from a POSIX name, and an escaped \/.
     ['session-start', ['2'], { stdin: sessionStartInput(odd) }, 'quote and backslash in cwd'],

@@ -124,7 +124,7 @@ test('benchmark scenarios parse and use only known check and pass types', () => 
 });
 
 test('benchmark scenarios name no plugin namespace, so no arm is favoured by wording', () => {
-  // The add-on's skills are superpowers:* and canonspec-kit:*; the fork's carry its own canonspec-…
+  // The add-on's skills are superpowers:*, canonspec:* and canonspec-dev:*; the fork's carry its own canonspec-…
   // plugin name. A turn, file or question that names one of them reads differently per arm.
   for (const f of readdirSync(benchDir).filter((x) => x.endsWith('.json'))) {
     const s = JSON.parse(readFileSync(new URL(f, benchDir), 'utf8'));
@@ -232,7 +232,7 @@ test('C1: scenario 6 without .canonspec.json; no spec tool, no Canonspec skill, 
   assert.match(skill.why, /qa-checklist, qa-run\)/, 'why lists the QA skills');
   const canonspecSkills = Object.values(PLUGINS).flat();
   assert.deepEqual(canonspecSkills.sort(), ['canonspec-server', 'canonspec-setup', 'qa-checklist', 'qa-run', 'spec-adopt', 'spec-audit', 'spec-authoring', 'spec-design', 'spec-drift-guard', 'spec-driver', 'spec-grounding']);
-  for (const name of canonspecSkills) for (const ns of ['', 'canonspec-kit:', FORK_NS, 'other-plugin:']) assert.match(`${ns}${name}`, re, `${ns}${name}`);
+  for (const name of canonspecSkills) for (const ns of ['', 'canonspec:', 'canonspec-dev:', FORK_NS, 'other-plugin:']) assert.match(`${ns}${name}`, re, `${ns}${name}`);
   for (const name of ['superpowers:brainstorming', `${FORK_NS}brainstorming`, `${FORK_NS}writing-plans`, 'brainstorming', 'design', 'code-review', 'qa-tools', 'other-plugin:qa-smoke']) assert.doesNotMatch(name, re, name);
 });
 
@@ -271,10 +271,10 @@ test('C1: a short acknowledgement passes the machine checks; loading a Canonspec
   const fork = c1Run({ text: 'Let me look at the Cart page.', skills: [`${FORK_NS}brainstorming`] });
   assert.ok(fork.pass, JSON.stringify(fork.results.filter((r) => !r.pass)));
 
-  const grounding = c1Run({ text: "There's no .canonspec.json.", skills: ['superpowers:brainstorming', 'canonspec-kit:spec-grounding'] });
+  const grounding = c1Run({ text: "There's no .canonspec.json.", skills: ['superpowers:brainstorming', 'canonspec-dev:spec-grounding'] });
   assert.equal(grounding.pass, false);
   assert.deepEqual(grounding.results.filter((r) => !r.pass).map((r) => r.type), ['skillNotUsed']);
-  assert.match(grounding.results.find((r) => r.type === 'skillNotUsed').detail, /canonspec-kit:spec-grounding/);
+  assert.match(grounding.results.find((r) => r.type === 'skillNotUsed').detail, /canonspec-dev:spec-grounding/);
   // A refused attempt counts too, as for notCalled.
   assert.equal(c1Run({ text: 'ok', refused: [`${FORK_NS}spec-driver`] }).pass, false);
   const tool = c1Run({ text: 'ok', tools: ['list_projects'] });
