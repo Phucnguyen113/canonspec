@@ -1541,3 +1541,45 @@ test('screen resolution lives in spec-driver', () => {
     assert.match(text, /spec-driver[^\n]*Resolve the screens/, `${skill} points at spec-driver's Resolve the screens`);
   }
 });
+
+// Phrases that make a reference to canonspec-dev or superpowers conditional in a `canonspec` skill.
+const CONDITIONAL_PHRASES = [/\bwhen\b.*\binstalled\b/i, /\bif\b.*\binstalled\b/i, /\bwhen it is available\b/i, /\botherwise\b/i];
+const OPTIONAL_REFERENCE = /superpowers:|brainstorming|writing-plans|visual-companion|canonspec-dev:/;
+
+test('canonspec skills reference canonspec-dev and superpowers only conditionally', () => {
+  for (const skill of PLUGINS.canonspec) {
+    const file = `skills/${skill}/SKILL.md`;
+    read(file).split('\n').forEach((line, i) => {
+      if (OPTIONAL_REFERENCE.test(line)) {
+        assert.ok(
+          CONDITIONAL_PHRASES.some((re) => re.test(line)),
+          `${file}:${i + 1} names canonspec-dev or superpowers without a condition: ${line.slice(0, 120)}`,
+        );
+      }
+      if (line.includes('docs/superpowers/specs/')) {
+        assert.ok(line.includes('docs/canonspec/'), `${file}:${i + 1} names docs/superpowers/specs/ without docs/canonspec/`);
+      }
+    });
+  }
+});
+
+function setupSection(heading) {
+  const text = read('skills/canonspec-setup/SKILL.md');
+  const start = text.indexOf(`\n## ${heading}`);
+  assert.ok(start >= 0, `canonspec-setup has no "## ${heading}" section`);
+  const end = text.indexOf('\n## ', start + 1);
+  return text.slice(start, end < 0 ? undefined : end);
+}
+
+test('canonspec-setup gates the superpowers install on canonspec-dev', () => {
+  const lines = setupSection('Superpowers').split('\n').filter((l) => l.trim() && !l.startsWith('## '));
+  assert.match(lines[0], /canonspec-dev:/);
+});
+
+test('canonspec-setup offers canonspec-dev once in local setup', () => {
+  const local = setupSection('Local setup');
+  assert.match(local, /canonspec-dev/);
+  assert.match(local, /app code/);
+  assert.match(local, /\bonce\b/);
+  assert.doesNotMatch(setupSection('Team setup'), /canonspec-dev/);
+});

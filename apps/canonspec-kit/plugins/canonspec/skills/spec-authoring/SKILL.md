@@ -7,17 +7,17 @@ description: Only in a repository whose root has a .canonspec.json file; without
 
 ## Overview
 
-The process for writing the spec, the way brainstorming is the process for building code. Whoever writes it (PM, BrSE, or a developer doing it themselves) goes through the same steps, in order, one at a time. Operation names and write rules come from **canonspec:spec-driver**; screen resolution from **canonspec:spec-driver**'s "Resolve the screens"; designs from **canonspec:spec-design**. This skill does not repeat them.
+The process for writing the spec, one step at a time, in order (the counterpart of brainstorming for code, when superpowers is installed). Whoever writes it (PM, BrSE, or a developer doing it themselves) goes through the same steps, in order, one at a time. Operation names and write rules come from **canonspec:spec-driver**; screen resolution from **canonspec:spec-driver**'s "Resolve the screens"; designs from **canonspec:spec-design**. This skill does not repeat them.
 
 Use it when:
 - a product or feature has little or no spec yet and the work starts by writing it;
 - the developer asks to write or finish the spec of screens, flows or acceptance criteria;
-- brainstorming hands off here because the work is mainly writing the spec;
+- brainstorming hands off here because the work is mainly writing the spec (when superpowers is installed);
 - an `approved` screen's spec has to change ("Changing an approved screen", below).
 
 Not when the work is to bring what is already built, or an existing spec document, into Canonspec: that is canonspec:spec-adopt. A new feature in an existing app stays here.
 
-Changing code for a screen that already has a spec is not this skill: that is brainstorming, spec-grounding and spec-drift-guard.
+Changing code for a screen that already has a spec is not this skill: that is spec-grounding and spec-drift-guard when canonspec-dev is installed (with brainstorming when superpowers is installed), otherwise ordinary coding.
 
 **"Just propose it yourself" hands you the content, not the process.** Make the calls for them, then still go through the steps below; each read-back is where they correct your calls.
 
@@ -39,9 +39,9 @@ After the yes: `writeOverview` (overview, actors), the screens (`writeSpecItem` 
 
 ### 4. UI decision, right after the screen list is written
 
-Ask it now, alone in its own message, in brainstorming's words: should the UI follow a design on Canonspec (each screen drawn as HTML with spec-design and approved before UI code), or go code-first with no design? Recommend the design path and say why. Never put it into a list of next steps as one option among others: it is a decision about every later step.
+Ask it now, alone in its own message: should the UI follow a design on Canonspec (each screen drawn as HTML with spec-design and approved before UI code), or go code-first with no design? Recommend the design path and say why. Never put it into a list of next steps as one option among others: it is a decision about every later step.
 
-Record the answer in the design doc (`docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`; create it if there is none). The design doc holds what belongs to no screen: the UI decision, the visual system, cross-screen rules, technical choices. Writing it is part of this process: write it and say where; do not ask for permission to write it.
+Record the answer in the design doc (`docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` when that folder exists, otherwise `docs/canonspec/YYYY-MM-DD-<topic>-design.md`; create the file if there is none). The design doc holds what belongs to no screen: the UI decision, the visual system, cross-screen rules, technical choices. Writing it is part of this process: write it and say where; do not ask for permission to write it.
 
 Skip the question only when every screen already has a design, or spec-driver found no `createDesign` (say so instead).
 
@@ -56,7 +56,7 @@ Recommend the order (usually the order the flows run) and take every screen in s
 
 ### 6. Hand over to building
 
-All screens in scope done, or the developer says it is enough → recommend the next phase: superpowers:writing-plans for the code, from the design doc and the screens. Never submit a screen or flow for review; that is a person's call.
+All screens in scope done, or the developer says it is enough → recommend the next phase, the code, from the design doc and the screens: superpowers:writing-plans when superpowers is installed, otherwise a plan written the usual way. Never submit a screen or flow for review; that is a person's call.
 
 ## How every step ends
 

@@ -142,7 +142,7 @@ Report in the chat, in this order:
 
 **Then, for the Fails:**
 
-- Solo owner (local mode, or the person says they build the app) and the app's source code is in this repository → recommend fixing them, and wait for their yes. A fix goes through the normal flow: **superpowers:systematic-debugging**, and **canonspec-dev:spec-drift-guard** when the fix changes behaviour the spec states. After the fix, run only the fixed rows again.
+- Solo owner (local mode, or the person says they build the app) and the app's source code is in this repository → recommend fixing them, and wait for their yes. A fix goes through the normal flow: **superpowers:systematic-debugging** when superpowers is installed, otherwise fix it the usual way; and **canonspec-dev:spec-drift-guard** when canonspec-dev is installed and the fix changes behaviour the spec states. After the fix, run only the fixed rows again.
 - Team QA (tests, does not build), on a team server → the bug list is the hand-off. Do not change app code unless they ask.
 - A team server and you do not know whether the person builds or tests (unknown) → give the bug list, and add one line: if they are the app's developer and want the Fails fixed, you can do that here (only when the app's source code is in this repository).
 - The repository has no app source code (a QA-only repository) → the bug list only; no fix offered.

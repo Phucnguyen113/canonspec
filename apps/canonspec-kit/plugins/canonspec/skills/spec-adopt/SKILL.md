@@ -12,7 +12,7 @@ The process for bringing an app that already exists into Canonspec: its code, a 
 Not this skill:
 - a new product with no code and no spec file → **canonspec:spec-authoring**;
 - a feature not built yet, even in an existing app → canonspec:spec-authoring;
-- a screen that already has a spec, compared with the code → **canonspec-dev:spec-audit**;
+- a screen that already has a spec, compared with the code → **canonspec-dev:spec-audit** when canonspec-dev is installed, otherwise say the comparison needs canonspec-dev;
 - one task on one screen → spec-grounding.
 
 **"Just propose it yourself" hands you the content, not the process.** You still go through every read-back.
@@ -29,7 +29,7 @@ A yes with changes ("ok, but add X") is not yet a yes to write. Work the change 
 
 ## 1. Read what exists
 
-`listProjects`, `readOverview`, `listScreens` and `readFlows` for every project in `.canonspec.json`, `readScreenSpec` for each screen that exists, and the adoption record (below; in a new session, search `docs/superpowers/specs/` for `## Spec adoption`). This is also how an earlier session is resumed: a screen with items, AC or a design has that part done.
+`listProjects`, `readOverview`, `listScreens` and `readFlows` for every project in `.canonspec.json`, `readScreenSpec` for each screen that exists, and the adoption record (below; in a new session, search `docs/superpowers/specs/` for `## Spec adoption`, or `docs/canonspec/` when that folder does not exist). This is also how an earlier session is resumed: a screen with items, AC or a design has that part done.
 
 - Something exists → report progress in a few lines (screens done, screens left, what the record says is out of scope or has no design yet) and recommend the next part.
 - A screen with items that is not among the record's adopted screens had them before this adoption: it is not rebuilt; skip it in step 7. Comparing it with the code is spec-audit's job: say so ("use spec-audit to compare them with the code").
@@ -96,7 +96,7 @@ End with **one** recommended next step and the reason for it. Alternatives get o
 
 ## The adoption record
 
-What Canonspec does not hold goes under `## Spec adoption` in the design doc of this adoption (`docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`; create it if there is none): the agreed order, the modules, the adopted screens (every screen this adoption creates or takes on, in flow order, listed right after step 4's write), the screens done (the progress list), the parts out of scope, the sources used, the default design source and each screen's exception ("no design yet", "draw new later"). Decisions and screen codes only, never spec content. Update it after each step. Writing it is part of the process: write it and say where; do not ask for permission. Step 1 reads it; a screen marked "no design yet" or out of scope is not unfinished.
+What Canonspec does not hold goes under `## Spec adoption` in the design doc of this adoption (`docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` when that folder exists, otherwise `docs/canonspec/YYYY-MM-DD-<topic>-design.md`; create the file if there is none): the agreed order, the modules, the adopted screens (every screen this adoption creates or takes on, in flow order, listed right after step 4's write), the screens done (the progress list), the parts out of scope, the sources used, the default design source and each screen's exception ("no design yet", "draw new later"). Decisions and screen codes only, never spec content. Update it after each step. Writing it is part of the process: write it and say where; do not ask for permission. Step 1 reads it; a screen marked "no design yet" or out of scope is not unfinished.
 
 ## Red flags
 

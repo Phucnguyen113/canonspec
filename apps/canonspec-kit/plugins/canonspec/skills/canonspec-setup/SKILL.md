@@ -18,7 +18,7 @@ Canonspec runs in one of two ways:
 
 ## Superpowers
 
-Canonspec's grounding, drift gate and audit run from inside the superpowers skills (brainstorming, writing-plans, executing-plans and the rest), so the developer needs superpowers installed beside this kit. Check your available skills: `superpowers:brainstorming` among them → it is installed. Otherwise tell the developer that Canonspec needs superpowers, give them the install for their harness (the same route the kit's installer takes; they run it in a terminal), and carry on with setup:
+Skip this section unless `canonspec-dev:` skills are among your available skills. The `canonspec-dev` plugin's grounding, drift gate and audit run from inside the superpowers skills (brainstorming, writing-plans, executing-plans and the rest), so the developer needs superpowers installed beside it. Check your available skills: `superpowers:brainstorming` among them → it is installed. Otherwise tell the developer that `canonspec-dev` needs superpowers, give them the install for their harness (the same route the kit's installer takes; they run it in a terminal), and carry on with setup:
 
 - Claude Code: `claude plugin install superpowers@anthropic-plugin-directory`; if that fails (older Claude Code), `claude plugin install superpowers@claude-plugins-official`. Then restart.
 - Codex: `codex plugin add superpowers@openai-curated`; if that fails, `codex plugin marketplace add obra/superpowers` then `codex plugin add superpowers@superpowers-dev`. Then restart.
@@ -144,7 +144,9 @@ Run `listProjects`. Every id in `.canonspec.json` must be in the result.
 | HTML design tools say the renderer is still downloading | Chromium is still downloading after the first `init` | Wait a few minutes; `canonspec status` shows the renderer state |
 | `spec-tool` fails to start | Node missing or too old | Run `node --version` (Windows: also `where.exe node`). Below 22.12 → the developer switches versions and restarts the harness. Not found → the harness was started before Node was on PATH: quit it fully, then reopen it |
 
-All ids present → tell the developer setup is done: grounding, the drift gate and the audit are now on for this repository, on this machine.
+All ids present → tell the developer setup is done. When `canonspec-dev:` skills are installed, add that grounding, the drift gate and the audit are now on for this repository, on this machine.
+
+No `canonspec-dev:` skill listed and the repository has app code (source files beyond config and README) → say one line, once: if they write code here with the agent, installing `canonspec-dev` makes it read the spec before planning, ask before drifting from it and check the work before done (Claude Code: `claude plugin install canonspec-dev@canonspec-kit`; Codex: `codex plugin add canonspec-dev@canonspec-kit`; OpenCode: it loads with the package once superpowers is installed). It is an offer, never a requirement; do not repeat it if they say no.
 
 Then recommend the next step, once and without a menu. Run `listScreens` for each configured project. Empty for every configured project and the repository has application code (source files beyond config and README), or the developer mentioned a spec file → recommend `canonspec:spec-adopt` (it rebuilds the spec of what already exists). No application code (nothing beyond config and README) in an empty project → recommend `canonspec:spec-authoring`. Anything else (for example a partly filled project) → `canonspec:spec-authoring`, or the next step the developer named.
 
