@@ -3,7 +3,7 @@ import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { Link } from '@/i18n/navigation';
 import { requireProjectPage } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';
-import { screenCompleteness, translationCoverage, type LocMap } from '@canonspec/shared';
+import { screenCompleteness, sumCompleteness, translationCoverage, type LocMap } from '@canonspec/shared';
 import { findDuplicateSpecs } from '@/lib/shared-spec/find-duplicates';
 import { ProgressBar, ScreenList } from '@/components/screen-list';
 import type { ScreenListRow } from '@/lib/screen-list-filter';
@@ -87,16 +87,19 @@ export default async function ScreensPage({ params }: Props) {
     const inputs = screen.nodes.map(toCompletenessInput);
     return {
       screen,
-      stats: screenCompleteness(inputs, project.primaryLanguage),
+      // A screen with no design (code-first) has nothing to anchor to: no anchor is owed there.
+      stats: screenCompleteness(inputs, project.primaryLanguage, { anchorsRequired: screen._count.designs > 0 }),
       coverage: translationCoverage(inputs, project.languages, project.primaryLanguage),
     };
   });
-  const allInputs = project.screens.flatMap((screen) => screen.nodes.map(toCompletenessInput));
-  const rollup = screenCompleteness(allInputs, project.primaryLanguage);
+  const rollup = sumCompleteness(screenStats.map((s) => s.stats));
 
   // Flat projection for the client boundary: the `nodes` loaded above have already done their
   // job here (completeness), and shipping them to the browser would serialize thousands of rows
   // nothing on the client reads.
+  // Q&A per screen: open = waiting for the client, answered = waiting for the team to act on it.
+  const questionCounts = await prisma.question.groupBy({ by: ['screenId', 'status'], where: { projectId: project.id, status: { in: ['open', 'answered'] } }, _count: { _all: true } });
+  const questionCount = (screenId: string, status: string) => questionCounts.find((g) => g.screenId === screenId && g.status === status)?._count._all ?? 0;
   const rows: ScreenListRow[] = screenStats.map(({ screen, stats, coverage }) => ({
     id: screen.id,
     screenId: screen.screenId,
@@ -107,6 +110,8 @@ export default async function ScreensPage({ params }: Props) {
     thumbnail: screen.designs[0] ? withBasePath(screen.designs[0].backgroundImage) : null,
     stats,
     coverage,
+    openQuestions: questionCount(screen.id, 'open'),
+    answeredQuestions: questionCount(screen.id, 'answered'),
   }));
 
   const canEdit = access.roles.has('editor');

@@ -130,7 +130,9 @@
     "screensCount": "{count} screens",
     "itemsComplete": "{complete}/{total} items complete",
     "noDesign": "No design yet",
-    "guideBanner": "New to the project? Start here →"
+    "guideBanner": "New to the project? Start here →",
+    "openQuestionsChip": "{count} open questions",
+    "answeredQuestionsChip": "{count} answered, not applied"
   },
   "ProjectSettingsPage": {
     "backToScreens": "Back to screens",

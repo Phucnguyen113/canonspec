@@ -130,7 +130,9 @@
     "screensCount": "{count} màn",
     "itemsComplete": "{complete}/{total} mục hoàn thành",
     "noDesign": "Chưa có design",
-    "guideBanner": "Mới vào dự án? Bắt đầu từ đây →"
+    "guideBanner": "Mới vào dự án? Bắt đầu từ đây →",
+    "openQuestionsChip": "{count} câu hỏi chờ khách",
+    "answeredQuestionsChip": "{count} câu đã trả lời, chưa cập nhật spec"
   },
   "ProjectSettingsPage": {
     "backToScreens": "Về danh sách màn",

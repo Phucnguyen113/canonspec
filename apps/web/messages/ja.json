@@ -130,7 +130,9 @@
     "screensCount": "{count} 画面",
     "itemsComplete": "{complete}/{total} 項目完了",
     "noDesign": "デザインなし",
-    "guideBanner": "プロジェクトに参加したばかり？ここから始める →"
+    "guideBanner": "プロジェクトに参加したばかり？ここから始める →",
+    "openQuestionsChip": "Q&A 未回答 {count} 件",
+    "answeredQuestionsChip": "回答済・未反映 {count} 件"
   },
   "ProjectSettingsPage": {
     "backToScreens": "画面一覧に戻る",

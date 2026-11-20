@@ -14,6 +14,7 @@ export async function loadSubmitReadiness(
     where: { id: screenId },
     select: {
       project: { select: { primaryLanguage: true } },
+      _count: { select: { designs: true } },
       nodes: {
         where: { include: true },
         select: {
@@ -41,6 +42,7 @@ export async function loadSubmitReadiness(
       spec: node.spec ? { logic: node.spec.logic as unknown as LocMap } : null,
     })),
     screen.project.primaryLanguage,
+    { anchorsRequired: screen._count.designs > 0 },
   );
   // Informational only: counted from the same nodes, kept out of screenCompleteness so its
   // semantics stay as they were.

@@ -206,6 +206,7 @@ function registerListScreens(server: McpServer, guard: ToolGuard, actor: Session
               include: {
                 // Completeness only ever looks at include=true items -- same filter the
                 // project dashboard applies (app/[locale]/projects/[projectId]/page.tsx).
+                _count: { select: { designs: true } },
                 nodes: {
                   where: { include: true },
                   select: { id: true, itemName: true, sectionId: true, anchorStatus: true, specScope: true, spec: { select: { logic: true } } },
@@ -230,6 +231,7 @@ function registerListScreens(server: McpServer, guard: ToolGuard, actor: Session
               spec: node.spec ? { logic: node.spec.logic as unknown as LocMap } : null,
             })),
             project.primaryLanguage,
+            { anchorsRequired: screen._count.designs > 0 },
           );
           return {
             id: screen.id,

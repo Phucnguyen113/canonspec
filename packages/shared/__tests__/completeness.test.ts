@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isWrittenIn, itemCompleteness, screenCompleteness, type CompletenessNodeInput, type CompletenessSpecInput } from '../completeness';
+import { isWrittenIn, itemCompleteness, screenCompleteness, sumCompleteness, type CompletenessNodeInput, type CompletenessSpecInput } from '../completeness';
 
 function node(overrides: Partial<CompletenessNodeInput> = {}): CompletenessNodeInput {
   return { id: 'n1', itemName: { vi: 'Nút gửi', ja: '送信' }, sectionId: 's1', anchorStatus: 'confirmed', specScope: 'node', ...overrides };
@@ -117,5 +117,28 @@ describe('screenCompleteness', () => {
 
   it('rounds the percentage to a whole number', () => {
     expect(screenCompleteness([complete, { node: node(), spec: null }, { node: node(), spec: null }], 'vi').percentComplete).toBe(33);
+  });
+});
+
+describe('screens with no design (code-first)', () => {
+  it('an item needs no anchor when the screen has no design, and needs one again once it has', () => {
+    const unanchored = node({ anchorStatus: 'none' });
+    expect(itemCompleteness(unanchored, spec(), 'vi', { anchorsRequired: false }).isComplete).toBe(true);
+    expect(itemCompleteness(unanchored, spec(), 'vi').isComplete).toBe(false);
+    // Still needs its text and its section.
+    expect(itemCompleteness(node({ anchorStatus: 'none', sectionId: null }), spec(), 'vi', { anchorsRequired: false }).isComplete).toBe(false);
+    expect(itemCompleteness(unanchored, null, 'vi', { anchorsRequired: false }).isComplete).toBe(false);
+  });
+
+  it('counts no item as waiting for an anchor', () => {
+    const counts = screenCompleteness([{ node: node({ anchorStatus: 'none' }), spec: spec() }], 'vi', { anchorsRequired: false });
+    expect(counts).toMatchObject({ completeItems: 1, percentComplete: 100, notAnchorConfirmed: 0 });
+  });
+
+  it('sumCompleteness adds screens computed with their own options', () => {
+    const codeFirst = screenCompleteness([{ node: node({ anchorStatus: 'none' }), spec: spec() }], 'vi', { anchorsRequired: false });
+    const designed = screenCompleteness([{ node: node({ anchorStatus: 'none' }), spec: spec() }], 'vi');
+    expect(sumCompleteness([codeFirst, designed])).toMatchObject({ totalItems: 2, completeItems: 1, percentComplete: 50, notAnchorConfirmed: 1 });
+    expect(sumCompleteness([])).toMatchObject({ totalItems: 0, percentComplete: 0 });
   });
 });

@@ -4,7 +4,7 @@
 // on `Project` unread since before there was any surface to edit it, and stays out until
 // something actually consumes it.
 import { revalidatePath } from 'next/cache';
-import { screenCompleteness, validateProjectLanguages, type LocMap, type ProjectLanguageConfig } from '@canonspec/shared';
+import { screenCompleteness, sumCompleteness, validateProjectLanguages, type LocMap, type ProjectLanguageConfig } from '@canonspec/shared';
 import { localModeEnabled } from '@/lib/local-mode-core';
 import { tryAuthorize } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';
@@ -102,6 +102,7 @@ export const previewPrimaryLanguageChange = withUsage('previewPrimaryLanguageCha
       screens: {
         select: {
           status: true,
+          _count: { select: { designs: true } },
           nodes: {
             where: { include: true },
             select: { id: true, itemName: true, sectionId: true, anchorStatus: true, specScope: true, spec: { select: { logic: true } } },
@@ -128,14 +129,20 @@ export const previewPrimaryLanguageChange = withUsage('previewPrimaryLanguageCha
 
   let screensAffected = 0;
   let approvedScreensAffected = 0;
+  const current = [];
+  const proposed = [];
   for (const screen of project.screens) {
     const inputs = screen.nodes.map(toInput);
-    if (screenCompleteness(inputs, project.primaryLanguage).completeItems === screenCompleteness(inputs, proposedPrimary).completeItems) continue;
+    const options = { anchorsRequired: screen._count.designs > 0 };
+    const now = screenCompleteness(inputs, project.primaryLanguage, options);
+    const then = screenCompleteness(inputs, proposedPrimary, options);
+    current.push(now);
+    proposed.push(then);
+    if (now.completeItems === then.completeItems) continue;
     screensAffected++;
     if (screen.status === 'approved') approvedScreensAffected++;
   }
 
-  const allInputs = project.screens.flatMap((screen) => screen.nodes.map(toInput));
   return {
     success: true,
     data: {
@@ -143,8 +150,8 @@ export const previewPrimaryLanguageChange = withUsage('previewPrimaryLanguageCha
       proposedPrimary,
       screensAffected,
       approvedScreensAffected,
-      currentPercent: screenCompleteness(allInputs, project.primaryLanguage).percentComplete,
-      proposedPercent: screenCompleteness(allInputs, proposedPrimary).percentComplete,
+      currentPercent: sumCompleteness(current).percentComplete,
+      proposedPercent: sumCompleteness(proposed).percentComplete,
     },
   };
 });
