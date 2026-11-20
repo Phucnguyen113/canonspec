@@ -196,8 +196,9 @@ describe('full path', () => {
     const project = await createTestProject();
     const a = await approvedScreen(project.id, 'A');
     const b = await approvedScreen(project.id, 'B');
-    const outside = await approvedScreen(project.id, 'Outside');
-    const flow = await approvedFlow(project.id, outside.id);
+    // The flow walks through A, which is in the same CR: A is approved together with it, so the
+    // flow's submit needs no acknowledgement.
+    const flow = await approvedFlow(project.id, a.id);
     const cr = await openCr(project.id, [screen(a.id), screen(b.id), { kind: 'flow', targetId: flow.id }]);
 
     await editItem(a.nodeId, 'Renamed');
@@ -250,8 +251,10 @@ describe('approve', () => {
       if (screenId === second) throw new Error('injected approve failure');
       return realPin(tx, screenId, event, baselines);
     });
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     expectError(await approveChangeRequestCore(admin, cr.id, ui));
+    expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('approveChangeRequestCore'), expect.objectContaining({ message: 'injected approve failure' }));
 
     expect(staged).toHaveLength(2);
     expect([await statusOf(a.id), await statusOf(b.id)]).toEqual(['review', 'review']);
@@ -294,14 +297,24 @@ describe('scope expansion', () => {
 
     const added = expectOk(await addChangeRequestMembersCore(admin, cr.id, [screen(late.id)], ui));
     expect(memberFor(added, late.id)).toMatchObject({ pending: true, status: 'approved' });
-    expect(expectError(await submitChangeRequestCore(admin, cr.id, ui))).toContain('Late joiner');
+    // A screen created in the CR has nothing to reopen: it joins active, not pending.
+    const created = await readyScreen(project.id, 'Created in the CR');
+    const withNew = expectOk(await addChangeRequestMembersCore(admin, cr.id, [{ ...screen(created.id), isNew: true }], ui));
+    expect(memberFor(withNew, created.id)).toMatchObject({ isNew: true, pending: false, status: 'draft' });
+    // Pending members and readiness failures come back in one error.
+    await prisma.spec.delete({ where: { nodeId: a.nodeId } });
+    const refused = expectError(await submitChangeRequestCore(admin, cr.id, ui));
+    expect(refused).toContain('Late joiner');
+    expect(refused).toContain(SUBMIT_BLOCKED_ERROR);
+    expect(refused).not.toContain('Created in the CR');
+    await prisma.spec.create({ data: { nodeId: a.nodeId, required: false, logic: loc('rule') as unknown as object } });
     expect((await crRow(cr.id)).status).toBe('open');
 
     const expanded = expectOk(await approveChangeRequestExpansionCore(admin, cr.id, [memberFor(added, late.id).id], ui));
     expect(memberFor(expanded, late.id)).toMatchObject({ pending: false, status: 'draft' });
     expect((await prisma.reviewEvent.findFirstOrThrow({ where: { screenId: late.id, action: 'reopen' } })).changeRequestId).toBe(cr.id);
     expect(expectOk(await submitChangeRequestCore(admin, cr.id, ui)).status).toBe('in_review');
-    expect((await crEvents(cr.id)).map((e) => e.action)).toEqual(['created', 'scope_approved', 'members_added', 'expansion_approved', 'submitted']);
+    expect((await crEvents(cr.id)).map((e) => e.action)).toEqual(['created', 'scope_approved', 'members_added', 'members_added', 'expansion_approved', 'submitted']);
   });
 });
 
@@ -310,11 +323,12 @@ describe('remove member', () => {
     const project = await createTestProject();
     const a = await approvedScreen(project.id, 'Edited screen');
     const b = await approvedScreen(project.id, 'Untouched screen');
-    const cr = await openCr(project.id, [screen(a.id), screen(b.id)]);
+    const c = await approvedScreen(project.id, 'Stays screen');
+    const cr = await openCr(project.id, [screen(a.id), screen(b.id), screen(c.id)]);
     const dto = expectOk(await getChangeRequestCore(cr.id));
 
     const after = expectOk(await removeChangeRequestMemberCore(admin, cr.id, memberFor(dto, b.id).id, ui));
-    expect(after.members.map((m) => m.targetId)).toEqual([a.id]);
+    expect(after.members.map((m) => m.targetId).sort()).toEqual([a.id, c.id].sort());
     expect(await statusOf(b.id)).toBe('approved');
     expect(await openMembershipFor(prisma, screen(b.id))).toBeNull();
 
@@ -322,6 +336,17 @@ describe('remove member', () => {
     expect(expectError(await removeChangeRequestMemberCore(admin, cr.id, memberFor(dto, a.id).id, ui))).toContain('Edited screen');
     expect(await statusOf(a.id)).toBe('draft');
     expect((await openMembershipFor(prisma, screen(a.id)))?.changeRequestId).toBe(cr.id);
+  });
+
+  it('the last member cannot be removed: cancel the change request instead', async () => {
+    const project = await createTestProject();
+    const a = await approvedScreen(project.id, 'Only screen');
+    const cr = await openCr(project.id, [screen(a.id)]);
+    const error = expectError(await removeChangeRequestMemberCore(admin, cr.id, expectOk(await getChangeRequestCore(cr.id)).members[0].id, ui));
+    expect(error).toContain('cancel');
+    expect(error).toContain('Only screen');
+    expect(await statusOf(a.id)).toBe('draft');
+    expect(expectOk(await getChangeRequestCore(cr.id)).members).toHaveLength(1);
   });
 });
 
@@ -331,13 +356,18 @@ describe('cancel', () => {
     const a = await approvedScreen(project.id, 'Edited screen');
     const b = await approvedScreen(project.id, 'Untouched screen');
     const fresh = await readyScreen(project.id, 'Brand new screen');
-    const cr = expectOk(await createChangeRequestCore(admin, { projectId: project.id, title: 'T', reason: '', members: [screen(a.id), screen(b.id)] }, ui));
+    // Not created in the CR, but never approved either: its edits never block a cancel.
+    const unapproved = await readyScreen(project.id, 'Never approved screen');
+    const cr = expectOk(
+      await createChangeRequestCore(admin, { projectId: project.id, title: 'T', reason: '', members: [screen(a.id), screen(b.id), screen(unapproved.id)] }, ui),
+    );
     expect(memberFor(expectOk(await addChangeRequestMembersCore(admin, cr.id, [{ ...screen(fresh.id), isNew: true }], ui)), fresh.id)).toMatchObject({
       isNew: true,
       pending: false,
     });
     expectOk(await approveChangeRequestScopeCore(admin, cr.id, undefined, ui));
     await editItem(fresh.nodeId, 'New item text');
+    await editItem(unapproved.nodeId, 'Draft edit');
     await editItem(a.nodeId, 'Changed');
 
     const error = expectError(await cancelChangeRequestCore(admin, cr.id, 'never mind', ui));
@@ -345,12 +375,14 @@ describe('cancel', () => {
     expect(error).toContain('Edited screen');
     expect(error).not.toContain('Untouched screen');
     expect(error).not.toContain('Brand new screen');
+    expect(error).not.toContain('Never approved screen');
     expect((await crRow(cr.id)).status).toBe('open');
 
     await editItem(a.nodeId, 'Item');
     const dto = expectOk(await cancelChangeRequestCore(admin, cr.id, 'never mind', ui));
     expect(dto.status).toBe('cancelled');
-    expect([await statusOf(a.id), await statusOf(b.id), await statusOf(fresh.id)]).toEqual(['approved', 'approved', 'draft']);
+    expect([await statusOf(a.id), await statusOf(b.id), await statusOf(fresh.id), await statusOf(unapproved.id)]).toEqual(['approved', 'approved', 'draft', 'draft']);
+    expect(await openMembershipFor(prisma, screen(unapproved.id))).toBeNull();
     expect((await prisma.changeRequestMember.findMany({ where: { changeRequestId: cr.id } })).every((m) => m.openLockKey === null)).toBe(true);
     expect(await crRow(cr.id)).toMatchObject({ status: 'cancelled', closedById: admin.id });
     expect((await crEvents(cr.id)).at(-1)).toMatchObject({ action: 'cancelled', note: 'never mind' });

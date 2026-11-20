@@ -24,13 +24,17 @@ export function toNarrativeEventDTO(e: { id: string; action: string; note: strin
   return { id: e.id, action: e.action, note: e.note, via: 'ui', createdAt: e.createdAt.toISOString(), actorId: e.actorId, actorName: e.actor.name, actorGithubLogin: e.actor.githubLogin };
 }
 
-export async function loadFlowReadiness(flowId: string, client: Client = prisma): Promise<FlowSubmitReadiness | null> {
+/** `approvedTogether`: screens that count as approved for this check -- a change request submits a
+ * flow together with its sibling screen members, which are approved with it. Empty outside a CR. */
+export async function loadFlowReadiness(flowId: string, client: Client = prisma, approvedTogether: ReadonlySet<string> = new Set()): Promise<FlowSubmitReadiness | null> {
   const flow = await client.flow.findUnique({
     where: { id: flowId },
     include: { project: { select: { primaryLanguage: true } }, steps: { orderBy: [{ order: 'asc' }, { id: 'asc' }], include: { screen: { select: { status: true } }, actors: { select: { actorId: true } } } } },
   });
   if (!flow) return null;
-  const screenStatusById = new Map(flow.steps.filter((s) => s.screenId && s.screen).map((s) => [s.screenId as string, s.screen!.status]));
+  const screenStatusById = new Map(
+    flow.steps.filter((s) => s.screenId && s.screen).map((s) => [s.screenId as string, approvedTogether.has(s.screenId as string) ? 'approved' : s.screen!.status]),
+  );
   return assessFlowSubmitReadiness({
     flow: {
       name: flow.name as LocMap,
@@ -54,8 +58,9 @@ export async function loadOverviewReadiness(projectId: string, client: Client = 
   });
 }
 
-/** The flow as a ReviewSubject. Its row lock comes first: the change request hook may claim it. */
-export function flowReviewSubject(flowId: string, projectId: string): ReviewSubject {
+/** The flow as a ReviewSubject. Its row lock comes first: the change request hook may claim it.
+ * `approvedTogether`: see loadFlowReadiness (set only by the change request core). */
+export function flowReviewSubject(flowId: string, projectId: string, options: { approvedTogether?: ReadonlySet<string> } = {}): ReviewSubject {
   return {
     projectId,
     memberTarget: { kind: 'flow', targetId: flowId },
@@ -66,7 +71,7 @@ export function flowReviewSubject(flowId: string, projectId: string): ReviewSubj
       if (!rows[0]) throw new BusinessError('Flow not found');
     },
     readStatus: async (tx) => (await tx.flow.findUnique({ where: { id: flowId }, select: { status: true } }))?.status ?? null,
-    readinessVerdict: async (tx) => (await loadFlowReadiness(flowId, tx))?.verdict ?? null,
+    readinessVerdict: async (tx) => (await loadFlowReadiness(flowId, tx, options.approvedTogether))?.verdict ?? null,
     setStatus: async (tx, from, to) => (await tx.flow.updateMany({ where: { id: flowId, status: from }, data: { status: to } })).count,
     recordEvent: async (tx, actorId, act, n, changeRequestId) =>
       toNarrativeEventDTO(await tx.narrativeReviewEvent.create({ data: { flowId, actorId, action: act, note: n, changeRequestId }, include: EVENT_INCLUDE })),

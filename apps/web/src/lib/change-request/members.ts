@@ -103,7 +103,7 @@ export async function claimMembers(
   changeRequestId: string,
   targets: (MemberTarget & { isNew?: boolean })[],
   opts: { actorId: string; via: 'ui' | 'agent'; pending: boolean },
-): Promise<{ id: string; kind: string; targetId: string }[]> {
+): Promise<{ id: string; kind: string; targetId: string; pending: boolean }[]> {
   const wanted = new Map<string, MemberTarget & { isNew?: boolean }>();
   const add = (t: MemberTarget & { isNew?: boolean }) => {
     if (!wanted.has(keyOf(t))) wanted.set(keyOf(t), t);
@@ -124,20 +124,21 @@ export async function claimMembers(
   const conflicts = await conflictsFor(tx, [...wanted.keys()]);
   if (conflicts.length > 0) throw new ChangeRequestConflictError(conflicts);
 
-  const inserted: { id: string; kind: string; targetId: string }[] = [];
+  const inserted: { id: string; kind: string; targetId: string; pending: boolean }[] = [];
   for (const [lockKey, t] of [...wanted].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     const { code, name } = await describeTarget(tx, t.kind, t.targetId);
-    let row: { id: string; kind: string; targetId: string };
+    let row: { id: string; kind: string; targetId: string; pending: boolean };
     try {
       // Insert first (taking the unique lock), baseline after: a racing claimer blocks here
       // until the winner commits, so it never reaches the baseline/snapshot writes.
       row = await tx.changeRequestMember.create({
         data: {
           changeRequestId, kind: t.kind, targetId: t.targetId, targetCode: code, targetName: name,
-          isNew: t.isNew ?? false, pending: opts.pending, openLockKey: lockKey,
+          // A new target was never approved: nothing to reopen, so never pending scope expansion.
+          isNew: t.isNew ?? false, pending: opts.pending && !t.isNew, openLockKey: lockKey,
           addedById: opts.actorId, addedVia: opts.via,
         },
-        select: { id: true, kind: true, targetId: true },
+        select: { id: true, kind: true, targetId: true, pending: true },
       });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {

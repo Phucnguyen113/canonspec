@@ -29,13 +29,15 @@ export class ChangeRequestHasChangesError extends BusinessError {
   }
 }
 
-/** A CR submit refused because of member readiness: one part per verdict, each naming its members.
- * Starts with the same tokens as a screen submit (SUBMIT_BLOCKED_ERROR / SUBMIT_NEEDS_ACK_ERROR). */
+/** A CR submit refused: one part per reason, each naming its members. Readiness parts start with the
+ * same tokens as a screen submit (SUBMIT_BLOCKED_ERROR / SUBMIT_NEEDS_ACK_ERROR); pending members
+ * (scope expansion not approved yet) come last. */
 export class ChangeRequestSubmitError extends BusinessError {
-  constructor(blocked: string[], needsAck: string[]) {
+  constructor(blocked: string[], needsAck: string[], pending: string[] = []) {
     const parts: string[] = [];
     if (blocked.length > 0) parts.push(`${SUBMIT_BLOCKED_ERROR}: ${blocked.join(', ')}`);
     if (needsAck.length > 0) parts.push(`${SUBMIT_NEEDS_ACK_ERROR}: ${needsAck.join(', ')}`);
+    if (pending.length > 0) parts.push(`approve or remove pending members first: ${pending.join(', ')}`);
     super(parts.join('; '));
     this.name = 'ChangeRequestSubmitError';
   }

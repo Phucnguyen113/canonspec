@@ -120,8 +120,13 @@ async function lockTargets(tx: PrismaTx, targets: MemberTarget[]): Promise<void>
   if (screens.length > 0) await tx.$queryRaw`SELECT id FROM "Screen" WHERE id IN (${Prisma.join(screens)}) ORDER BY id FOR UPDATE`;
 }
 
+type Db = PrismaTx | typeof prisma;
+
+/** Distinct screens among the targets: the per-screen work that sizes the transaction timeout. */
+const screenCountOf = (targets: { kind: string; targetId: string }[]) => new Set(targets.filter((t) => t.kind === 'screen').map((t) => t.targetId)).size;
+
 /** Every target must exist in the CR's project (no claiming another project's screen). */
-async function assertTargetsInProject(tx: PrismaTx, projectId: string, targets: MemberTarget[]): Promise<void> {
+async function assertTargetsInProject(tx: Db, projectId: string, targets: MemberTarget[]): Promise<void> {
   const idsOf = (kind: ChangeRequestMemberKind) => [...new Set(targets.filter((t) => t.kind === kind).map((t) => t.targetId))];
   const where = (ids: string[]) => ({ id: { in: ids }, projectId });
   const counts = await Promise.all([
@@ -135,7 +140,7 @@ async function assertTargetsInProject(tx: PrismaTx, projectId: string, targets: 
 }
 
 /** The targets claimMembers will lock: the given ones plus each shared spec's consumer screens. */
-async function targetsToLock(tx: PrismaTx, targets: MemberTarget[]): Promise<MemberTarget[]> {
+async function targetsToLock(tx: Db, targets: MemberTarget[]): Promise<MemberTarget[]> {
   const sharedIds = targets.filter((t) => t.kind === 'shared_spec').map((t) => t.targetId);
   if (sharedIds.length === 0) return targets;
   const specs = await tx.spec.findMany({ where: { sharedSpecId: { in: sharedIds } }, select: { node: { select: { screenId: true } } } });
@@ -238,8 +243,9 @@ interface ActionContext {
 interface ActionPlan {
   action: ChangeRequestAction;
   logContext: string;
-  /** Targets to row-lock (before the CR row). Default: every screen/flow/overview member. */
-  lock?(tx: PrismaTx, cr: CrWithMembers): Promise<MemberTarget[]> | MemberTarget[];
+  /** Targets to row-lock (before the CR row). Default: every screen/flow/overview member. Also run
+   * once before the transaction (unlocked) to size its timeout. */
+  lock?(db: Db, cr: CrWithMembers): Promise<MemberTarget[]> | MemberTarget[];
   /** Screen members whose design baselines to stage before the transaction (approve / reopen). */
   stage?(cr: CrWithMembers): string[];
   body(ctx: ActionContext): Promise<void>;
@@ -257,18 +263,22 @@ async function runChangeRequestAction(actor: SessionUser, crId: string, opts: Ch
     if (!access) throw new ChangeRequestNotFoundError();
     assertAllowed(plan.action, access.roles, before);
 
+    const lockSet = (db: Db) => (plan.lock ? plan.lock(db, before) : before.members.filter(isTransitionable).map(targetOf));
+    const screenCount = screenCountOf([...before.members, ...(await lockSet(prisma))]);
     for (const screenId of plan.stage?.(before) ?? []) staged.set(screenId, await stageApprovalBaselines(screenId));
-    const screenCount = before.members.filter((m) => m.kind === 'screen').length;
 
     await prisma.$transaction(
       async (tx) => {
-        await lockTargets(tx, plan.lock ? await plan.lock(tx, before) : before.members.filter(isTransitionable).map((m) => ({ kind: m.kind as ChangeRequestMemberKind, targetId: m.targetId })));
+        await lockTargets(tx, await lockSet(tx));
         await tx.$queryRaw`SELECT id FROM "ChangeRequest" WHERE id = ${crId} FOR UPDATE`;
         const cr = await loadChangeRequest(tx, crId);
         if (!cr) throw new ChangeRequestNotFoundError();
         assertAllowed(plan.action, access.roles, cr);
-        // What was staged and locked was planned from `before`: a concurrent add/remove voids it.
-        if (memberKeys(cr.members) !== memberKeys(before.members)) throw new BusinessError(CHANGED_MEANWHILE);
+        // What was staged and locked was planned from `before`: a concurrent add/remove or status
+        // change (e.g. proposed -> open under a cancel that staged nothing) voids it.
+        if (cr.status !== before.status || memberKeys(cr.members) !== memberKeys(before.members)) throw new BusinessError(CHANGED_MEANWHILE);
+        // A flow submitted with its CR counts the CR's screens as approved: they are approved with it.
+        const approvedTogether = new Set(cr.members.filter((m) => m.kind === 'screen' && !m.pending).map((m) => m.targetId));
 
         const subjects = new Map<string, ReviewSubject>();
         const subjectFor = (m: MemberRow): ReviewSubject => {
@@ -279,7 +289,7 @@ async function runChangeRequestAction(actor: SessionUser, crId: string, opts: Ch
             backfills.push(s.backfilled);
             subject = s.subject;
           } else if (m.kind === 'flow') {
-            subject = flowReviewSubject(m.targetId, cr.projectId);
+            subject = flowReviewSubject(m.targetId, cr.projectId, { approvedTogether });
           } else if (m.kind === 'overview') {
             subject = overviewReviewSubject(m.targetId, cr.projectId);
           } else {
@@ -366,7 +376,8 @@ export async function createChangeRequestCore(
     if (!title) throw new BusinessError('A change request needs a title.');
     if (input.members.length === 0) throw new BusinessError('A change request needs at least one member.');
     const reason = input.reason.trim();
-    const screenCount = input.members.filter((m) => m.kind === 'screen' || m.kind === 'shared_spec').length;
+    // Sized by what will be claimed (a shared spec's consumers included); recomputed under the locks.
+    const screenCount = screenCountOf(await targetsToLock(prisma, input.members));
 
     const id = await prisma.$transaction(
       async (tx) => {
@@ -391,7 +402,8 @@ export async function createChangeRequestCore(
 }
 
 /** Members added while the CR is `open` are pending: a maintainer approves the expansion
- * (approveChangeRequestExpansionCore), which reopens them. */
+ * (approveChangeRequestExpansionCore), which reopens them. `isNew` members are never pending:
+ * nothing to reopen, they are approved with the CR. */
 export async function addChangeRequestMembersCore(
   actor: SessionUser,
   crId: string,
@@ -410,7 +422,7 @@ export async function addChangeRequestMembersCore(
       const pending = ctx.cr.status === 'open';
       const inserted = await claimMembers(ctx.tx, ctx.cr.id, members, { actorId: ctx.actor.id, via: ctx.via, pending });
       if (inserted.length === 0) return;
-      await ctx.event('members_added', null, { pending, members: inserted.map((m) => ({ id: m.id, kind: m.kind, targetId: m.targetId })) });
+      await ctx.event('members_added', null, { members: inserted.map((m) => ({ id: m.id, kind: m.kind, targetId: m.targetId, pending: m.pending })) });
     },
   });
 }
@@ -486,6 +498,9 @@ export async function removeChangeRequestMemberCore(
     body: async (ctx) => {
       const m = memberOf(ctx.cr);
       if (!m) throw new BusinessError(`Not a member of ${ctx.code}.`);
+      if (ctx.cr.members.length === 1) {
+        throw new BusinessError(`${label(m)} is the only member of ${ctx.code} -- cancel the change request instead.`);
+      }
       if (await changedSinceBaseline(ctx.tx, m)) {
         throw new BusinessError(`Cannot remove ${label(m)}: it changed since it joined ${ctx.code} -- restore it to its baseline first.`);
       }
@@ -539,19 +554,19 @@ export async function submitChangeRequestCore(
     action: 'submit',
     logContext: 'submitChangeRequestCore',
     body: async (ctx) => {
-      const pending = ctx.cr.members.filter((m) => m.pending);
-      if (pending.length > 0) throw new BusinessError(`Approve or remove pending members first: ${pending.map(label).join(', ')}`);
+      const pending = ctx.cr.members.filter((m) => m.pending).map(label);
       const drafts: MemberRow[] = [];
       const blocked: string[] = [];
       const needsAck: string[] = [];
       for (const m of ctx.cr.members.filter(isTransitionable)) {
-        if ((await statusOf(ctx.tx, m)) !== 'draft') continue;
+        if (m.pending || (await statusOf(ctx.tx, m)) !== 'draft') continue;
         drafts.push(m);
         const verdict = await ctx.subjectFor(m).readinessVerdict(ctx.tx);
         if (verdict === 'blocked' || verdict === null) blocked.push(label(m));
         else if (verdict === 'needs-ack' && !opts.acknowledgeIncomplete) needsAck.push(label(m));
       }
-      if (blocked.length > 0 || needsAck.length > 0) throw new ChangeRequestSubmitError(blocked, needsAck);
+      // One error for everything in the way: readiness of each draft and pending members.
+      if (blocked.length > 0 || needsAck.length > 0 || pending.length > 0) throw new ChangeRequestSubmitError(blocked, needsAck, pending);
       for (const m of drafts) await ctx.transition(m, 'submit', null, { acknowledgeIncomplete: opts.acknowledgeIncomplete });
       await ctx.tx.changeRequest.update({ where: { id: ctx.cr.id }, data: { status: 'in_review' } });
       await ctx.event('submitted');
@@ -598,9 +613,10 @@ export async function rejectChangeRequestCore(
   });
 }
 
-/** From proposed: release. From open: refused while a member that was there before the CR changed
- * (there is no automatic revert); otherwise every reopened member is approved again, then release.
- * `isNew` members stay draft, like any new screen. */
+/** From proposed: release. From open: refused while a member that was approved before (or a shared
+ * spec, whose consumers would be re-approved on its edited content) changed -- there is no automatic
+ * revert (§7.6); otherwise every reopened member is approved again, then release. `isNew` and
+ * never-approved members stay draft, changed or not, like any unapproved screen. */
 export async function cancelChangeRequestCore(
   actor: SessionUser,
   crId: string,
@@ -615,7 +631,11 @@ export async function cancelChangeRequestCore(
     body: async (ctx) => {
       if (ctx.cr.status === 'open') {
         const changed: string[] = [];
-        for (const m of ctx.cr.members) if (!m.isNew && (await changedSinceBaseline(ctx.tx, m))) changed.push(label(m));
+        for (const m of ctx.cr.members) {
+          if (m.isNew) continue;
+          if (m.kind !== 'shared_spec' && !(await everApproved(ctx.tx, targetOf(m)))) continue;
+          if (await changedSinceBaseline(ctx.tx, m)) changed.push(label(m));
+        }
         if (changed.length > 0) throw new ChangeRequestHasChangesError(changed);
         for (const m of ctx.cr.members.filter(isTransitionable)) {
           if ((await statusOf(ctx.tx, m)) === 'draft' && (await everApproved(ctx.tx, targetOf(m)))) await reapprove(ctx, m);
