@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { loadRepoSpecInput, projectFolderName } from '@/lib/spec-sync/load-repo-spec-input';
 import { prisma } from '@/lib/prisma';
+import { approveChangeRequestScopeCore, createChangeRequestCore } from '@/lib/change-request/core';
 import {
   createTestActor,
   createTestFlow,
@@ -10,6 +11,8 @@ import {
   createTestProject,
   createTestScreen,
   createTestSharedSpec,
+  createTestUser,
+  actorFor,
   loc,
 } from '../support/fixtures';
 import { resetUnitTestDb } from '../support/reset-db';
@@ -77,5 +80,40 @@ describe('loadRepoSpecInput', () => {
     const loaded = (await loadRepoSpecInput(project.id))!;
     expect(loaded.input.overview).toBeNull();
     expect(loaded.input.screens).toEqual([]);
+  });
+
+  it('includes every CR of the project with members and an open CR\'s annotation on its screen', async () => {
+    const project = await createTestProject({ name: 'Shop App' });
+    const other = await createTestProject({ name: 'Other' });
+    const user = await createTestUser({ role: 'admin', name: 'Linh' });
+    const admin = actorFor(user);
+    const held = await createTestScreen(project.id, { screenId: 'A_01', status: 'approved' });
+    const planned = await createTestScreen(project.id, { screenId: 'B_01', status: 'approved' });
+    await createTestScreen(project.id, { screenId: 'C_01', status: 'approved' });
+    const foreign = await createTestScreen(other.id, { screenId: 'X_01', status: 'approved' });
+    const ui = { via: 'ui' as const };
+    const first = await createChangeRequestCore(admin, { projectId: project.id, title: 'Reword', reason: 'why', members: [{ kind: 'screen', targetId: held.id }] }, ui);
+    if (!first.success) throw new Error(first.error);
+    expect(await approveChangeRequestScopeCore(admin, first.data.id, 'go', ui)).toMatchObject({ success: true });
+    const second = await createChangeRequestCore(admin, { projectId: project.id, title: 'Later', reason: '', members: [{ kind: 'screen', targetId: planned.id }] }, ui);
+    if (!second.success) throw new Error(second.error);
+    const third = await createChangeRequestCore(admin, { projectId: other.id, title: 'Foreign', reason: '', members: [{ kind: 'screen', targetId: foreign.id }] }, ui);
+    expect(third.success).toBe(true);
+
+    const { input } = (await loadRepoSpecInput(project.id))!;
+    expect(input.changeRequests.map((c) => [c.number, c.code, c.title, c.status])).toEqual([
+      [1, first.data.code, 'Reword', 'open'],
+      [2, second.data.code, 'Later', 'proposed'],
+    ]);
+    const [cr] = input.changeRequests;
+    expect(cr).toMatchObject({ reason: 'why', kind: 'explicit', createdByName: 'Linh', scopeApprovedByName: 'Linh', closedAt: null });
+    expect(cr.createdAt).toMatch(/^\d{4}-\d\d-\d\dT.*Z$/);
+    expect(cr.members).toMatchObject([{ kind: 'screen', code: 'A_01', isNew: false }]);
+    expect(cr.events.map((e) => e.action)).toEqual(['created', 'scope_approved']);
+    expect(cr.events[0]).toMatchObject({ actorName: 'Linh', via: 'ui' });
+    const byCode = Object.fromEntries(input.screens.map((s) => [s.spec.screen.screenCode, s.changeRequest]));
+    expect(byCode['A_01']).toEqual({ code: first.data.code, status: 'open' });
+    expect(byCode['B_01']).toEqual({ code: second.data.code, status: 'proposed', planned: true });
+    expect(byCode['C_01']).toBeUndefined();
   });
 });

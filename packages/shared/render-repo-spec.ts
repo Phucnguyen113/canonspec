@@ -26,21 +26,49 @@ export interface RepoSpecFile {
   content: string;
 }
 
+/** A change request as it is written to `changes/CR-<n>.md`. Times are the stored ISO strings, never the render time. */
+export interface RepoChangeRequest {
+  number: number;
+  code: string;
+  title: string;
+  reason: string;
+  status: string;
+  kind: string;
+  createdByName: string | null;
+  createdAt: string;
+  scopeApprovedByName: string | null;
+  scopeApprovedAt: string | null;
+  closedByName: string | null;
+  closedAt: string | null;
+  members: { kind: string; code: string; name: string; isNew: boolean; diff?: { added: string[]; changed: string[]; removed: string[] } }[];
+  events: { action: string; actorName: string | null; via: string; at: string; note: string | null }[];
+}
+
+/** Set on a subject an open CR holds. `planned`: nothing was reopened, the content is still the approved one. */
+export interface RepoChangeRequestMark {
+  code: string;
+  status: string;
+  planned?: true;
+}
+
 export interface RepoSpecInput {
+  changeRequests: RepoChangeRequest[];
   project: { name: string; primaryLanguage: string; languages: string[] };
-  overview: { body: LocMap; status: string; actors: { id: string; name: LocMap; description: LocMap }[] } | null;
-  sharedSpecs: { id: string; code: string; name: string; logic: LocMap }[];
+  overview: { body: LocMap; status: string; actors: { id: string; name: LocMap; description: LocMap }[]; changeRequest?: RepoChangeRequestMark } | null;
+  sharedSpecs: { id: string; code: string; name: string; logic: LocMap; changeRequest?: RepoChangeRequestMark }[];
   flows: {
     id: string;
     code: string;
     name: LocMap;
     purpose: LocMap;
     status: string;
+    changeRequest?: RepoChangeRequestMark;
     steps: { screenId: string | null; title: LocMap | null; targetLabel: string | null; note: LocMap; actorIds: string[] }[];
   }[];
   screens: {
     spec: AgentSpecInput;
     fixture: string | null;
+    changeRequest?: RepoChangeRequestMark;
     acceptanceCriteria: { number: number; given: string; when: string; then: string; verify: string; status: string; targetNodeIds: string[] }[];
   }[];
 }
@@ -67,6 +95,25 @@ function listValue(text: string): string {
   return text.trim().replace(/\r\n?/g, '\n').replace(/\n/g, '\n  ');
 }
 
+/** A reason as a blockquote: every line is prefixed, and a line's leading Markdown syntax (heading,
+ * list, quote, fence, numbered list) is escaped so the text cannot change the structure. */
+function quoteBlock(text: string): string[] {
+  return text
+    .trim()
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => {
+      const escaped = line.replace(/^(\s*)(#|>|[-+*]|`|~)/, '$1\\$2').replace(/^(\s*\d+)([.)])/, '$1\\$2');
+      return escaped.trim() ? `> ${escaped}` : '>';
+    });
+}
+
+function inChangeRequestLine(mark: RepoChangeRequestMark | undefined): string[] {
+  if (!mark) return [];
+  const what = mark.planned ? 'a change is planned; the content is still the approved one.' : 'being changed, not approved yet.';
+  return [`> In ${oneLine(mark.code)} (${oneLine(mark.status)}): ${what}`, ''];
+}
+
 function anchorTag(code: string): string {
   return `<a id="${repoAnchorId(code)}"></a>`;
 }
@@ -84,6 +131,7 @@ interface Context {
   lang: string;
   languages: readonly string[];
   screenFileById: Map<string, { file: string; code: string; name: string }>;
+  screenFileByCode: Map<string, string>;
   screenFileBySection: Map<string, string>;
   screenFileByDesign: Map<string, string>;
   nodes: Map<string, NodeTarget>;
@@ -213,6 +261,7 @@ function buildContext(input: RepoSpecInput, screens: SlottedScreen[]): Context {
     lang: input.project.primaryLanguage,
     languages: input.project.languages,
     screenFileById: new Map(),
+    screenFileByCode: new Map(),
     screenFileBySection: new Map(),
     screenFileByDesign: new Map(),
     nodes: new Map(),
@@ -226,6 +275,7 @@ function buildContext(input: RepoSpecInput, screens: SlottedScreen[]): Context {
   for (const screen of screens) {
     const { canon, file } = screen;
     ctx.screenFileById.set(canon.screen.id, { file, code: canon.screen.screenCode, name: canon.screen.name });
+    ctx.screenFileByCode.set(canon.screen.screenCode, file);
     for (const section of canon.sections) ctx.screenFileBySection.set(section.id, file);
     for (const design of canon.designs) ctx.screenFileByDesign.set(design.id, file);
     for (const group of screenItemGroups(ctx, canon)) {
@@ -270,7 +320,7 @@ function flowStepsOf(flow: RepoFlow, screenId: string): string | null {
 
 function renderScreenFile(ctx: Context, screen: SlottedScreen, flows: RepoFlow[]): string[] {
   const { canon } = screen;
-  const lines = [`# ${oneLine(canon.screen.screenCode)} — ${oneLine(canon.screen.name)}`, '', `- Status: ${canon.screen.status}`];
+  const lines = [...inChangeRequestLine(screen.changeRequest), `# ${oneLine(canon.screen.screenCode)} — ${oneLine(canon.screen.name)}`, '', `- Status: ${canon.screen.status}`];
   if (canon.designs.length > 0) lines.push(`- Designs: ${canon.designs.map((d) => oneLine(d.label)).join(', ')}`);
   lines.push('');
   if (canon.screen.description?.trim()) lines.push(specText(ctx, canon.screen.description.trim()), '');
@@ -328,7 +378,7 @@ function renderReadme(ctx: Context, input: RepoSpecInput, screens: SlottedScreen
   const lines = [`# ${oneLine(input.project.name)}`, ''];
   const { overview } = input;
   if (overview) {
-    lines.push('## Overview', '', `- Status: ${overview.status}`, '', specText(ctx, text(ctx, overview.body, '(no overview written yet)')), '');
+    lines.push('## Overview', '', ...inChangeRequestLine(overview.changeRequest), `- Status: ${overview.status}`, '', specText(ctx, text(ctx, overview.body, '(no overview written yet)')), '');
     if (overview.actors.length > 0) {
       lines.push('<a id="actors"></a>', '## Actors', '');
       for (const actor of overview.actors) {
@@ -348,10 +398,17 @@ function renderReadme(ctx: Context, input: RepoSpecInput, screens: SlottedScreen
   if (flows.length > 0) {
     lines.push('## Flows', '');
     for (const flow of flows) {
-      lines.push(anchorTag(flow.code), `### ${flow.code} — ${oneLine(text(ctx, flow.name, '(unnamed flow)'))}`, '', `- Status: ${flow.status}`, '');
+      lines.push(anchorTag(flow.code), `### ${flow.code} — ${oneLine(text(ctx, flow.name, '(unnamed flow)'))}`, '', ...inChangeRequestLine(flow.changeRequest), `- Status: ${flow.status}`, '');
       lines.push(specText(ctx, text(ctx, flow.purpose, '(no purpose written yet)')), '');
       if (flow.steps.length > 0) lines.push(...flow.steps.map((step, i) => renderFlowStep(ctx, step, i)), '');
     }
+  }
+
+  const changeRequests = sortedChangeRequests(input);
+  if (changeRequests.length > 0) {
+    lines.push('## Change requests', '');
+    for (const cr of changeRequests) lines.push(`- [${oneLine(cr.code)}](${changeRequestPath(cr)}) — ${oneLine(cr.title)} (${oneLine(cr.status)})`);
+    lines.push('');
   }
   return lines;
 }
@@ -361,9 +418,68 @@ function renderShared(ctx: Context, input: RepoSpecInput): string[] {
   const shared = [...input.sharedSpecs].sort(compareBy((s) => s.code));
   if (shared.length === 0) lines.push('No shared specs.', '');
   for (const spec of shared) {
-    lines.push(anchorTag(spec.code), `## ${spec.code} — ${oneLine(spec.name)}`, '', specText(ctx, text(ctx, spec.logic, '(no logic written yet)')), '');
+    lines.push(anchorTag(spec.code), `## ${spec.code} — ${oneLine(spec.name)}`, '', ...inChangeRequestLine(spec.changeRequest), specText(ctx, text(ctx, spec.logic, '(no logic written yet)')), '');
   }
   return lines;
+}
+
+function changeRequestPath(cr: RepoChangeRequest): string {
+  return `changes/CR-${cr.number}.md`;
+}
+
+function sortedChangeRequests(input: RepoSpecInput): RepoChangeRequest[] {
+  return [...input.changeRequests].sort(compareBy((cr) => cr.number));
+}
+
+const MEMBER_KIND_LABEL: Record<string, string> = { screen: 'Screen', flow: 'Flow', overview: 'Overview', shared_spec: 'Shared spec' };
+
+/** The member's file, seen from `changes/`. A deleted target has none and stays plain text. */
+function memberHref(ctx: Context, member: RepoChangeRequest['members'][number]): string | null {
+  switch (member.kind) {
+    case 'screen':
+      return ctx.screenFileByCode.get(member.code) ? `../${ctx.screenFileByCode.get(member.code)}` : null;
+    case 'flow':
+      return [...ctx.flowCodeById.values()].includes(member.code) ? `../README.md#${repoAnchorId(member.code)}` : null;
+    case 'shared_spec':
+      return [...ctx.sharedCodeById.values()].includes(member.code) ? `../_shared.md#${repoAnchorId(member.code)}` : null;
+    case 'overview':
+      return '../README.md';
+    default:
+      return null;
+  }
+}
+
+function renderChangeRequestFile(ctx: Context, cr: RepoChangeRequest): string[] {
+  const stamp = (name: string | null, at: string | null) => [name ? `by ${oneLine(name)}` : null, at].filter(Boolean).join(', ');
+  const lines = [`# ${oneLine(cr.code)} — ${oneLine(cr.title)}`, '', `- Status: ${oneLine(cr.status)}`, `- Kind: ${oneLine(cr.kind)}`];
+  lines.push(`- Created: ${stamp(cr.createdByName, cr.createdAt)}`);
+  if (cr.scopeApprovedAt) lines.push(`- Scope approved: ${stamp(cr.scopeApprovedByName, cr.scopeApprovedAt)}`);
+  if (cr.closedAt) lines.push(`- Closed: ${stamp(cr.closedByName, cr.closedAt)}`);
+  lines.push('', '## Reason', '', ...(cr.reason.trim() ? quoteBlock(cr.reason) : ['(no reason given)']), '', '## Members', '');
+  if (cr.members.length === 0) lines.push('No members.');
+  const members = [...cr.members].sort(compareBy((m) => m.kind, (m) => m.code));
+  for (const member of members) {
+    const href = memberHref(ctx, member);
+    const label = `${oneLine(member.code)} — ${oneLine(member.name)}`;
+    lines.push(`- ${MEMBER_KIND_LABEL[member.kind] ?? member.kind}: ${href ? `[${label}](${href})` : label}${member.isNew ? ' (new in this CR)' : ''}`);
+    if (member.diff) {
+      for (const [heading, codes] of [['Added', member.diff.added], ['Changed', member.diff.changed], ['Removed', member.diff.removed]] as const) {
+        if (codes.length > 0) lines.push(`  - ${heading}: ${[...codes].sort(cmpCode).map(oneLine).join(', ')}`);
+      }
+    }
+  }
+  lines.push('', '## Events', '');
+  if (cr.events.length === 0) lines.push('No events.');
+  for (const event of cr.events) {
+    const who = event.actorName ? ` by ${oneLine(event.actorName)}` : '';
+    lines.push(`- ${event.at} — ${oneLine(event.action)}${who} (${oneLine(event.via)})${event.note?.trim() ? `: ${listValue(event.note)}` : ''}`);
+  }
+  lines.push('');
+  return lines;
+}
+
+function cmpCode(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 function finish(path: string, body: string[]): RepoSpecFile {
@@ -387,6 +503,7 @@ export function renderRepoSpecFiles(input: RepoSpecInput): RepoSpecFile[] {
     finish('README.md', renderReadme(ctx, input, screens, flows)),
     finish('_shared.md', renderShared(ctx, input)),
     ...screens.map((screen) => finish(screen.file, renderScreenFile(ctx, screen, flows))),
+    ...sortedChangeRequests(input).map((cr) => finish(changeRequestPath(cr), renderChangeRequestFile(ctx, cr))),
   ];
   return files.sort(compareBy((f) => f.path));
 }
