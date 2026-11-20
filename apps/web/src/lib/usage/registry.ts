@@ -231,11 +231,13 @@ export const PAGE_NAMES = Object.values(PAGE_ROUTES);
  * Trang cố tình KHÔNG tự đo. Danh sách tường minh chứ không phải chỗ ai đó quên: người xem
  * analytics làm nhiễu chính dữ liệu họ đang xem là nhiễu vô ích -- áp cho trang tổng /admin/usage
  * và cả hai trang chi tiết (theo người, theo tính năng) của nó. Route catch-all chỉ gọi notFound()
- * cho URL không khớp route nào: không phải tính năng, không có gì để đo.
+ * cho URL không khớp route nào: không phải tính năng, không có gì để đo. Trang link-preview chỉ
+ * phục vụ bot unfurl (Slack, Facebook...) không có session: không có người dùng nào để ghi nhận.
  */
 export const EXEMPT_PAGE_PATHS = [
   '[locale]/admin/usage/page.tsx',
   '[locale]/admin/usage/users/[userId]/page.tsx',
   '[locale]/admin/usage/features/[surface]/[name]/page.tsx',
   '[locale]/[...rest]/page.tsx',
+  '[locale]/link-preview/[projectId]/[screenId]/page.tsx',
 ];
