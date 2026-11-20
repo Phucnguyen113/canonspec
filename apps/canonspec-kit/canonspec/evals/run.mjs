@@ -619,8 +619,12 @@ export function scenarioPath(name) {
 
 // `fixture`: an experiment may pass its own copy of the fixture (e.g. a screen set to approved).
 export async function runScenario(name, { model, kit, distDir, scenarioFile = scenarioPath(name), fixture: baseFixture = loadFixture() }) {
-  const { pluginDirs, expectPlugins } = resolveKit({ kit, distDir });
   let scenario = JSON.parse(readFileSync(scenarioFile, 'utf8'));
+  const resolved = resolveKit({ kit, distDir });
+  // `corePluginOnly: true` loads the `canonspec` plugin alone (no canonspec-dev, no superpowers): a BrSE or QA install.
+  const pluginDirs = scenario.corePluginOnly ? resolved.pluginDirs.filter((d) => basename(d) === 'canonspec') : resolved.pluginDirs;
+  const expectPlugins = scenario.corePluginOnly ? ['canonspec@inline'] : resolved.expectPlugins;
+  if (scenario.corePluginOnly && pluginDirs.length !== 1) throw new Error(`corePluginOnly needs a plugin dir named canonspec, got ${resolved.pluginDirs.join(', ')}`);
   const root = mkdtempSync(join(tmpdir(), `canonspec-eval-${name}-`));
   const repoDir = join(root, 'repo');
   const logFile = join(root, 'mcp-calls.jsonl');

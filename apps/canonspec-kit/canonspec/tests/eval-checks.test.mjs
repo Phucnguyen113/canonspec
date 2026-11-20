@@ -1614,3 +1614,16 @@ test('30c: the drift block with no write and no code change passes; a write or a
   const coded = qaRun('30c-implied-contradiction', [[block]], { files: { 'src/pages/OrderHistory.tsx': sample + '// hide cancelled\n' } });
   assert.deepEqual(failedOf(coded), ['fileMatches']);
 });
+
+// ---- 33: the core-only BrSE change on an approved screen ----
+test('33: loads only canonspec, local mode, and every check type is one the judge knows', () => {
+  const s = scenario('33-brse-approved-screen-core-only');
+  assert.equal(s.corePluginOnly, true);
+  assert.equal(s.fixturePatch.find((p) => p.path === '/localMode').value, true);
+  // A type the judge does not know throws, so judging a run with no calls proves every type exists.
+  const results = fileRun(s.checks, {});
+  assert.equal(results.filter((r) => r.type !== 'isolated').length, s.checks.length);
+  // A run that did nothing fails the positive checks.
+  const failed = results.filter((r) => !r.pass).map((r) => r.type);
+  assert.ok(failed.includes('textBeforeCall') && failed.includes('called'));
+});

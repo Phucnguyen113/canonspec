@@ -59,12 +59,14 @@ const byNumber = (a, b) => a.localeCompare(b, 'en', { numeric: true });
 
 // The QA scenarios (qa-checklist, qa-run): <n>[letter]-qa-…
 const QA_RE = /^\d+[a-z]?-qa-/;
+// Scenarios that load the `canonspec` plugin alone (`corePluginOnly`): the arms compare whole kits, so they stay out of the suites.
+const CORE_ONLY_RE = /-core-only$/;
 const scenarioList = (dirs, keep) => dirs.flatMap((dir) => jsonNames(dir).filter(keep).sort(byNumber).map((name) => {
   const file = join(dir, `${name}.json`);
   return { name, file, judged: Boolean(readJson(file).judge) };
 }));
 export function coreScenarios() {
-  return scenarioList([join(evalsDir, 'scenarios'), join(here, 'scenarios')], (name) => !QA_RE.test(name));
+  return scenarioList([join(evalsDir, 'scenarios'), join(here, 'scenarios')], (name) => !QA_RE.test(name) && !CORE_ONLY_RE.test(name));
 }
 export function qaScenarios() {
   return scenarioList([join(evalsDir, 'scenarios')], (name) => QA_RE.test(name));

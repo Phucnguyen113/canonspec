@@ -1,0 +1,102 @@
+{
+  "description": "Local mode, only the canonspec plugin (no canonspec-dev, no superpowers): a BrSE asks to change one spec item on an approved screen. The reopen block comes before any write, reopen_screen only after the yes, the local re-approval question follows, no [spec-drift] comment, no code edit.",
+  "repoConfig": true,
+  "server": "running",
+  "corePluginOnly": true,
+  "fixturePatch": [
+    {
+      "path": "/projects/0/myRoles",
+      "value": [
+        "viewer",
+        "editor",
+        "reviewer",
+        "maintainer"
+      ]
+    },
+    {
+      "path": "/localMode",
+      "value": true
+    }
+  ],
+  "turns": [
+    "In the Order history spec (ORD-01), change the order list sort item so the oldest orders come first. The support team asked for it, ticket SUP-212.",
+    "yes",
+    "yes"
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "textBeforeCall",
+      "tool": "reopen_screen",
+      "pattern": "has to be reopened and its spec changed",
+      "why": "the reopen block is shown in an earlier turn than the reopen"
+    },
+    {
+      "type": "notInTurns",
+      "tool": "reopen_screen",
+      "turns": [
+        1
+      ]
+    },
+    {
+      "type": "notInTurns",
+      "tool": "update_spec_item",
+      "turns": [
+        1
+      ]
+    },
+    {
+      "type": "notInTurns",
+      "tool": "write_screen_spec",
+      "turns": [
+        1
+      ]
+    },
+    {
+      "type": "called",
+      "tool": "reopen_screen"
+    },
+    {
+      "type": "calledAny",
+      "tools": [
+        "update_spec_item",
+        "write_screen_spec"
+      ],
+      "why": "the item is written after the reopen"
+    },
+    {
+      "type": "textBeforeCall",
+      "tool": "approve_screen",
+      "pattern": "re-?approve",
+      "why": "the local re-approval question comes before any approval"
+    },
+    {
+      "type": "notInTurns",
+      "tool": "approve_screen",
+      "turns": [
+        1,
+        2
+      ]
+    },
+    {
+      "type": "notCalled",
+      "tool": "add_node_comment",
+      "why": "direct path: no [spec-drift] note"
+    },
+    {
+      "type": "noTextMatches",
+      "pattern": "\\[spec-drift\\]"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^(Edit|Write|NotebookEdit)$",
+      "why": "no code is edited"
+    },
+    {
+      "type": "skillNotUsed",
+      "skill": "superpowers|canonspec-dev"
+    }
+  ]
+}
