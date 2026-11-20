@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import {
   BLOCK_MARKER,
   SPEC_WRITE_TOOLS,
+  configSkipDirs,
   decide,
   findRepo,
   isAppFile,
@@ -89,7 +90,10 @@ function stateFile(stateDir) {
 test('SPEC_WRITE_TOOLS has the spec-tool write tools', () => {
   assert.ok(SPEC_WRITE_TOOLS.has('mcp__spec-tool__write_screen_spec'));
   assert.ok(SPEC_WRITE_TOOLS.has('mcp__spec-tool__add_node_comment'));
-  assert.equal(SPEC_WRITE_TOOLS.size, 10);
+  for (const name of ['delete_spec_item', 'update_shared_spec', 'delete_acceptance_criterion', 'set_screen_fixture']) {
+    assert.ok(SPEC_WRITE_TOOLS.has(`mcp__spec-tool__${name}`), name);
+  }
+  assert.equal(SPEC_WRITE_TOOLS.size, 14);
   assert.equal(BLOCK_MARKER, 'Canonspec spec check:');
 });
 
@@ -113,6 +117,39 @@ test('isAppFile', () => {
   ]) {
     assert.equal(isAppFile(p), false, p);
   }
+});
+
+test('isAppFile skips the configured designDir and qaDir', () => {
+  const root = tmp('skip');
+  const skip = configSkipDirs({ root, configDir: root, config: { designDir: 'ui-mocks', qaDir: './quality/qa/' } });
+  assert.deepEqual(skip, ['ui-mocks', 'quality/qa']);
+  assert.equal(isAppFile('ui-mocks/home.html', skip), false);
+  assert.equal(isAppFile('quality/qa/run.js', skip), false);
+  assert.equal(isAppFile('quality/other.js', skip), true);
+  assert.equal(isAppFile('src/ui-mocks/x.js', skip), true);
+  assert.equal(isAppFile('ui-mocks/home.html'), true);
+  // relative to the folder of .canonspec.json; the repository root itself is never skipped
+  assert.deepEqual(configSkipDirs({ root, configDir: join(root, 'packages/web'), config: { designDir: 'mocks', qaDir: '.' } }), [
+    'packages/web/mocks',
+    'packages/web',
+  ]);
+  assert.deepEqual(configSkipDirs({ root, configDir: root, config: { designDir: '.' } }), []);
+});
+
+test('a design-only session in a custom designDir does not block', () => {
+  const root = makeRepo({ config: { designDir: 'ui-mocks' } });
+  writeAt(root, 'ui-mocks/home.html', '<p>x</p>\n', T + 1000);
+  assert.deepEqual(decide({ input: input(root, transcript([userText(T)])), now: T + 5000, stateDir: tmp('state') }), {
+    block: false,
+  });
+});
+
+test('a deletion of a spec item counts as a spec write', () => {
+  const root = makeRepo();
+  writeAt(root, 'src/app.js', 'export const a = 2;\n', T + 1000);
+  const del = 'mcp__spec-tool__delete_spec_item';
+  const file = transcript([userText(T), toolUse(del, { itemId: 'i' }, 'toolu_1', T + 2000), toolResult('toolu_1', false, T + 2100)]);
+  assert.deepEqual(decide({ input: input(root, file), now: T + 5000, stateDir: tmp('state') }), { block: false });
 });
 
 test('blocks once after an uncommitted app edit', () => {
@@ -199,6 +236,38 @@ test('committed changes count', () => {
   const r = decide({ input: input(root, transcript([userText(T)])), now: T + 10_000, stateDir: tmp('state') });
   assert.equal(r.block, true);
   assert.match(r.reason, /src\/app\.js/);
+});
+
+test('edit, then spec write, then commit: no block', () => {
+  const root = makeRepo();
+  writeAt(root, 'src/app.js', 'export const a = 2;\n', T + 60_000);
+  git(root, ['commit', '-qam', 'change'], T + 180_000);
+  const file = transcript([userText(T), toolUse(WRITE, {}, 'toolu_1', T + 120_000), toolResult('toolu_1', false, T + 120_100)]);
+  assert.deepEqual(decide({ input: input(root, file), now: T + 200_000, stateDir: tmp('state') }), { block: false });
+});
+
+test('edit, then commit, no spec write: blocks', () => {
+  const root = makeRepo();
+  writeAt(root, 'src/app.js', 'export const a = 2;\n', T + 60_000);
+  git(root, ['commit', '-qam', 'change'], T + 180_000);
+  const r = decide({ input: input(root, transcript([userText(T)])), now: T + 200_000, stateDir: tmp('state') });
+  assert.equal(r.block, true);
+  assert.match(r.reason, /src\/app\.js/);
+});
+
+test('a committed removal counts by its folder mtime', () => {
+  const root = makeRepo();
+  writeAt(root, 'src/keep.js', 'k\n');
+  git(root, ['add', '-A']);
+  git(root, ['commit', '-qm', 'keep'], T - 300_000);
+  git(root, ['rm', '-q', 'src/app.js']);
+  utimesSync(join(root, 'src'), (T + 60_000) / 1000, (T + 60_000) / 1000);
+  git(root, ['commit', '-qm', 'rm'], T + 180_000);
+  const r = decide({ input: input(root, transcript([userText(T)])), now: T + 200_000, stateDir: tmp('state') });
+  assert.equal(r.block, true);
+  assert.match(r.reason, /src\/app\.js/);
+  const file = transcript([userText(T), toolUse(WRITE, {}, 'toolu_1', T + 120_000), toolResult('toolu_1', false, T + 120_100)]);
+  assert.deepEqual(decide({ input: input(root, file), now: T + 200_000, stateDir: tmp('state') }), { block: false });
 });
 
 test('changes before the session do not count', () => {

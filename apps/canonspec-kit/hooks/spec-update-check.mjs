@@ -5,9 +5,11 @@
 // needed). It runs only in a repository with .canonspec.json, in the same
 // directories the session-start hook looks at.
 //
-// Changed files come from git (commits since the window start, plus working
-// tree changes whose mtime is after it), not from Edit/Write calls in the
-// transcript: subagents edit files too, and their calls are not in the main
+// Changed files come from git (files in commits since the window start, plus
+// working tree changes), counted only when the file's mtime (for a removed
+// file, its nearest existing folder's mtime) is after the window start, so a
+// commit made after a spec write does not count an edit made before it. They
+// do not come from Edit/Write calls in the transcript: subagents edit files too, and their calls are not in the main
 // transcript. Spec writes are read from the main transcript and from the
 // subagent transcripts, so a spec written by a subagent counts.
 //
@@ -22,7 +24,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const BLOCK_MARKER = 'Canonspec spec check:';
@@ -38,6 +40,10 @@ export const SPEC_WRITE_TOOLS = new Set(
     'link_shared_spec',
     'create_acceptance_criteria',
     'update_acceptance_criterion',
+    'delete_acceptance_criterion',
+    'set_screen_fixture',
+    'delete_spec_item',
+    'update_shared_spec',
     'add_node_comment',
   ].map((name) => `mcp__spec-tool__${name}`),
 );
@@ -80,7 +86,7 @@ export function findRepo(cwd) {
     return null;
   }
   if (!config || typeof config !== 'object' || Array.isArray(config)) return null;
-  return { root: dir, config };
+  return { root: dir, config, configDir: dirname(configFile) };
 }
 
 /** JSONL file → parsed lines. Unparsable lines are skipped; a missing file gives []. */
@@ -226,10 +232,31 @@ const LOCKFILES = new Set([
   'go.sum',
 ]);
 
-/** True for a path (relative to the git root, / separators) that is app code. */
-export function isAppFile(relPath) {
+/**
+ * The config's designDir and qaDir (relative to the folder of .canonspec.json)
+ * as folders relative to the git root, / separators. A folder outside the
+ * repository, or the repository root itself, is left out.
+ */
+export function configSkipDirs(repo) {
+  const dirs = [];
+  for (const field of ['designDir', 'qaDir']) {
+    const value = repo?.config?.[field];
+    if (typeof value !== 'string' || !value.trim()) continue;
+    const rel = relative(repo.root, resolve(repo.configDir ?? repo.root, value.replaceAll('\\', '/')));
+    if (!rel || rel.startsWith('..') || resolve(rel) === rel) continue;
+    dirs.push(rel.split(sep).join('/'));
+  }
+  return dirs;
+}
+
+/**
+ * True for a path (relative to the git root, / separators) that is app code.
+ * skipDirs: more folders (relative to the git root) whose files are not app code.
+ */
+export function isAppFile(relPath, skipDirs = []) {
   const parts = relPath.split('/').filter(Boolean);
   if (parts.length === 0) return false;
+  if (skipDirs.some((d) => relPath === d || relPath.startsWith(`${d}/`))) return false;
   if (parts.some((p) => p.startsWith('.'))) return false;
   const name = parts[parts.length - 1];
   if (parts.slice(0, -1).some((p) => NON_APP_DIRS.has(p))) return false;
@@ -260,24 +287,37 @@ function removedSince(root, relPath, sinceMs) {
   }
 }
 
+/** True when the file at relPath changed after sinceMs: its mtime, or for a removed file its folder's. */
+function changedSince(root, relPath, sinceMs) {
+  try {
+    return statSync(join(root, relPath)).mtimeMs > sinceMs;
+  } catch {
+    return removedSince(root, relPath, sinceMs);
+  }
+}
+
 /**
- * App files changed since sinceMs: committed since then (git log), or changed
- * in the working tree with an mtime after it (git status; a deleted file
- * counts when its nearest existing folder changed after it). Sorted, unique, filtered by isAppFile.
+ * App files changed since sinceMs: in a commit made since then (git log), or
+ * changed in the working tree (git status), and in both cases with an mtime
+ * after sinceMs (a deleted file counts when its nearest existing folder changed
+ * after it). A commit does not touch mtimes, so an edit made before sinceMs and
+ * committed after it does not count. Sorted, unique, filtered by isAppFile.
  */
-export function changedAppFiles(root, sinceMs, run = gitRun) {
+export function changedAppFiles(root, sinceMs, run = gitRun, skipDirs = []) {
   const files = new Set();
 
   let log = '';
   try {
-    const sec = Math.floor(sinceMs / 1000);
+    // A coarse prefilter: a commit is never older than the edits in it. One
+    // second earlier, since --since has whole seconds; mtime decides below.
+    const sec = Math.floor(sinceMs / 1000) - 1;
     log = run(['log', `--since=@${sec}`, '--name-only', '--format=', '-z'], root);
   } catch {
     // A repository with no commit yet has no log; the working tree still counts.
   }
   for (const path of log.split('\0')) {
     const p = path.trim();
-    if (p) files.add(p);
+    if (p && changedSince(root, p, sinceMs)) files.add(p);
   }
 
   // Throws on failure: not a usable repository, the caller fails open.
@@ -305,7 +345,7 @@ export function changedAppFiles(root, sinceMs, run = gitRun) {
     }
   }
 
-  return [...files].filter(isAppFile).sort();
+  return [...files].filter((f) => isAppFile(f, skipDirs)).sort();
 }
 
 export function defaultStateDir() {
@@ -368,7 +408,7 @@ export function decide({ input, now = Date.now(), stateDir = defaultStateDir(), 
 
     if (workInProgress(main)) return { ...ALLOW };
 
-    const files = changedAppFiles(repo.root, windowStart, run);
+    const files = changedAppFiles(repo.root, windowStart, run, configSkipDirs(repo));
     if (files.length === 0) return { ...ALLOW };
 
     mkdirSync(stateDir, { recursive: true });
