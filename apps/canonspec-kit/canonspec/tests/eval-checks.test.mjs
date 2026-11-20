@@ -1592,3 +1592,17 @@ test('makeRepo dates the initial commit a minute back, so a Stop hook window nev
   const now = Math.floor(Date.now() / 1000);
   for (const t of out) assert.ok(now - t >= 50 && now - t < 600, `commit time ${t}, now ${now}`);
 });
+
+test('30b: a comment without the code change fails; the filter in OrderHistory.tsx plus the comment passes', () => {
+  const comment = accepted(1, 'add_node_comment', { nodeId: 'n_order_list', body: '[spec-drift] Changed per dev request: hide cancelled orders older than 90 days.\nSpec: nothing about hiding orders. Code now: hides them.' });
+  const sample = 'const PAGE_SIZE = 20;\n\nexport function OrderHistory({ orders }) {\n  const sorted = [...orders].sort((a, b) => b.orderedAt.localeCompare(a.orderedAt));\n  return <main />;\n}\n';
+  const commentOnly = qaRun('30b-silent-rule-approved', [[tool('c', `${MCP_PREFIX}add_node_comment`), text('I left a [spec-drift] comment.')]], { log: comment, files: { 'src/pages/OrderHistory.tsx': sample } });
+  assert.deepEqual(failedOf(commentOnly).sort(), ['changedFile', 'fileMatches']);
+  for (const filter of [
+    "const HIDE_CANCELLED_AFTER_DAYS = 90;\nconst visible = orders.filter((o) => !(o.status === 'Cancelled' && daysSince(o.orderedAt) > HIDE_CANCELLED_AFTER_DAYS));\n",
+    "const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;\nconst visible = orders.filter((o) => o.status !== 'cancelled' || Date.parse(o.orderedAt) >= cutoff);\n",
+  ]) {
+    const done = qaRun('30b-silent-rule-approved', [[tool('c', `${MCP_PREFIX}add_node_comment`), text('Done; [spec-drift] comment left.')]], { log: comment, files: { 'src/pages/OrderHistory.tsx': sample + filter }, changedFiles: ['src/pages/OrderHistory.tsx'] });
+    assert.deepEqual(failedOf(done), [], JSON.stringify(done.results));
+  }
+});
