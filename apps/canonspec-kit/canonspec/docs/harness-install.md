@@ -1,8 +1,12 @@
 # Harness install mechanics
 
-canonspec-kit installs **beside** superpowers. The installer (`canonspec/bin/install.mjs`)
-installs superpowers where it is missing, installs the kit, and never uninstalls,
-disables or changes superpowers.
+The kit ships two plugins from one marketplace, `canonspec-kit`: the `canonspec` plugin
+(everyone: setup, spec authoring, design, QA) and the `canonspec-dev` plugin (coding:
+grounding, drift guard, audit; it needs `canonspec` and superpowers). The installer
+(`canonspec/bin/install.mjs`) asks once per run "Do you use the agent to write code?":
+No installs `canonspec` only; Yes installs superpowers where it is missing, then
+`canonspec`, then `canonspec-dev`. `canonspec-dev` installs **beside** superpowers: the
+installer never uninstalls, disables or changes superpowers, and with No it does not add it.
 
 Commands below come from `claude plugin --help`, `codex plugin --help`, `opencode --help`
 (and their subcommands' `--help`), superpowers' README and `.opencode/INSTALL.md` at tag
@@ -18,16 +22,26 @@ superpowers step and found every entry present). The installed Codex hook printe
 addendum for a repo with `.canonspec.json` and nothing for one without. OpenCode was
 only configured, never started.
 
-`<name>` is `kit.config.json` `name` (`canonspec-kit`), `<repo>` is the dist git URL
-(`distRepo`). The dist build names both the marketplace and the plugin `<name>`.
+(That run was of the single-plugin kit, before the split into `canonspec` and
+`canonspec-dev`; see "Two plugins" at the end for the checks of the split.)
+
+`<marketplace>` is `kit.config.json` `name` (`canonspec-kit`), `<repo>` is the dist git URL
+(`distRepo`). The dist build names the marketplace `<marketplace>`; its plugins are
+`canonspec` and `canonspec-dev`, under `plugins/<plugin>/`.
 
 ## Install
 
-| Harness | superpowers, when missing | canonspec-kit |
-| --- | --- | --- |
-| Claude Code | `claude plugin install superpowers@anthropic-plugin-directory`; if that fails, `claude plugin install superpowers@claude-plugins-official` | `claude plugin install <name> --marketplace <repo>` |
-| Codex | `codex plugin add superpowers@openai-curated`; if that fails, `codex plugin marketplace add obra/superpowers` then `codex plugin add superpowers@superpowers-dev` | `codex plugin marketplace add <repo>`, `codex plugin add <name>@<name>`, then the SessionStart hook (below) |
-| OpenCode | add `superpowers@git+https://github.com/obra/superpowers.git` to `plugin` (or `plugins`, see below) in the config | add `<name>@git+<repo>.git` to `plugin` (or `plugins`) in the config |
+Superpowers goes in only for a coding install (the code question answered Yes, or
+`--dev`), and only where it is missing. The plugins go in in this order: `canonspec`, then
+`canonspec-dev` (coding only). Codex has no plugin dependency field, so the installer adds
+both there; Claude Code would pull `canonspec` in as `canonspec-dev`'s dependency, but the
+installer installs both explicitly everywhere.
+
+| Harness | superpowers (coding, when missing) | canonspec | canonspec-dev (coding) |
+| --- | --- | --- | --- |
+| Claude Code | `claude plugin install superpowers@anthropic-plugin-directory`; if that fails, `claude plugin install superpowers@claude-plugins-official` | `claude plugin install canonspec --marketplace <repo>` | `claude plugin install canonspec-dev --marketplace <repo>` |
+| Codex | `codex plugin add superpowers@openai-curated`; if that fails, `codex plugin marketplace add obra/superpowers` then `codex plugin add superpowers@superpowers-dev` | `codex plugin marketplace add <repo>`, `codex plugin add canonspec@<marketplace>`, then its SessionStart hook (below) | `codex plugin add canonspec-dev@<marketplace>`, then its SessionStart hook |
+| OpenCode | add `superpowers@git+https://github.com/obra/superpowers.git` to `plugin` (or `plugins`, see below) in the config, before the Canonspec entry | add `"canonspec@git+<repo>.git"` to `plugin` (or `plugins`) in the config | the same entry with the dev option instead: `["canonspec@git+<repo>.git", { "canonspecDev": true }]` |
 
 Where the superpowers commands come from:
 
@@ -63,45 +77,56 @@ superpowers listed under either is never added twice. `opencode plugin
 <module>` takes an npm module name, so the installer edits the config directly. If the
 file is not plain JSON (for example JSONC with comments) the installer prints the
 snippet instead of editing it. A git-installed plugin loads through `main` in the dist's
-`package.json` (`.opencode/plugins/canonspec-kit.js`).
+`package.json` (`.opencode/plugins/canonspec.js`). OpenCode installs one package for both
+plugins: the core part always loads, the dev part when the entry carries `"canonspecDev":
+true` ("Two plugins", check 4). So the installer writes one entry, a plain string for a
+core-only install and the `[spec, { "canonspecDev": true }]` tuple for a coding install;
+switching between the two replaces the entry (an entry of the same spec under either key,
+or pinned to a `#ref`, is replaced, never doubled).
 
 ### Codex SessionStart hook
 
 Codex supports two hook sources: user or project `hooks.json` files, and hooks bundled in a
 plugin (by default `hooks/hooks.json` in the plugin root, or a `hooks` entry in
 `.codex-plugin/plugin.json` instead; Codex sets `PLUGIN_ROOT` and `CLAUDE_PLUGIN_ROOT`, and
-bundled hooks go through the same trust review). The kit currently installs its hook **at
-user level**. Its `.codex-plugin/plugin.json` sets `"hooks": {}`, as superpowers' does, so
-Codex does not also run the dist's Claude-format `hooks/hooks.json` (no double injection).
+bundled hooks go through the same trust review). The kit currently installs its hooks **at
+user level**, one per plugin. Each plugin's `.codex-plugin/plugin.json` sets `"hooks": {}`,
+as superpowers' does, so Codex does not also run the plugin's Claude-format
+`hooks/hooks.json` (no double injection).
 Whether to move to a plugin-bundled hook is evaluated in the Codex trial. (`codex features
 list` in 0.167.1 shows `plugin_hooks removed`, `hooks stable true`; the 0.167.1 binary also
 has plugin-hook code paths, such as "skipping plugin hook in", so `removed` most likely
-means the flag is gone, not the feature.) For the user-level hook the installer:
+means the flag is gone, not the feature.) For each plugin installed (`canonspec`, and
+`canonspec-dev` for a coding install) the installer:
 
-1. copies `hooks/codex-session-start.mjs` and the rendered `hooks/addendum-<n>.md` from the
-   dist to `~/.canonspec/kit/canonspec-kit/` (stable: it does not move with Codex's plugin
-   cache; old parts there are deleted first);
+1. copies `plugins/<plugin>/hooks/codex-session-start.mjs` and that plugin's rendered
+   `plugins/<plugin>/hooks/addendum-<n>.md` from the dist to `~/.canonspec/kit/<plugin>/`
+   (stable: it does not move with Codex's plugin cache; old parts there are deleted first);
 2. merges this group into `SessionStart` of `$CODEX_HOME/hooks.json` (default
-   `~/.codex/hooks.json`), keeping every other hook:
+   `~/.codex/hooks.json`), keeping every other hook, the other plugin's included:
 
    ```json
    {
      "matcher": "startup|clear|compact",
      "hooks": [{
        "type": "command",
-       "command": "node '/home/you/.canonspec/kit/canonspec-kit/codex-session-start.mjs'",
+       "command": "node '/home/you/.canonspec/kit/canonspec/codex-session-start.mjs'",
        "timeout": 30,
        "additionalContextLimit": 5000
      }]
    }
    ```
 
-   Canonspec's entry is the one whose command contains
-   `canonspec-kit/codex-session-start.mjs`; a re-install replaces it. Codex runs a hook
+   A plugin's entry is the one whose command contains `/<plugin>/codex-session-start.mjs`
+   (`canonspec/codex-session-start.mjs`, `canonspec-dev/codex-session-start.mjs`); a
+   re-install replaces it. The single-plugin kit's entry
+   (`canonspec-kit/codex-session-start.mjs`) is replaced too, and its folder
+   `~/.canonspec/kit/canonspec-kit/` deleted. A core-only install removes a `canonspec-dev`
+   entry left from an earlier coding install (and `~/.canonspec/kit/canonspec-dev/`). Codex runs a hook
    command with `$SHELL -lc` on POSIX and `%COMSPEC% /C` (cmd.exe) on Windows
    (`codex-rs/hooks/src/engine/command_runner.rs`). The path is single-quoted for the
    POSIX shell. On Windows it is double-quoted with `/` separators, and the user folder is
-   written as `%USERPROFILE%` (`node "%USERPROFILE%/.canonspec/kit/canonspec-kit/codex-session-start.mjs"`):
+   written as `%USERPROFILE%` (`node "%USERPROFILE%/.canonspec/kit/canonspec/codex-session-start.mjs"`):
    cmd expands `%NAME%` even inside double quotes and has no escape for it there, but it
    expands only once, so a `%`, `$` or backtick in the user folder's name stays literal.
    A script outside the user folder with a `%` in its path is refused.
@@ -119,10 +144,15 @@ new or changed hook** (`/hooks` in the TUI) and skips it until then.
 
 ## Scope and prompts
 
-The installer never installs silently. It prints what goes where, then asks `Install
-into <harness> (<scope>)? [y/N]` per harness. Without a TTY it installs nothing and exits
-1 unless `--yes` is given. `--only claude,codex,opencode` limits harnesses, `--scope
-user|project` picks the scope (default `user`), `--dry-run` prints the plan only.
+The installer never installs silently. It first asks, once per run, `Do you use the agent
+to write code? [y/N]` (`[Y/n]` when the single-plugin `canonspec-kit` or `canonspec-dev` is
+already installed in any harness: the old kit was the coding kit; an empty answer takes the
+suggestion). `--dev` / `--no-dev` answer it without asking; with `--yes` or `--dry-run` and
+neither flag, the suggested answer is used and printed. It then prints what goes where and
+asks `Install into <harness> (<scope>)? [y/N]` per harness. Without a TTY it installs
+nothing and exits 1 unless `--yes` is given. `--only claude,codex,opencode` limits
+harnesses, `--scope user|project` picks the scope (default `user`), `--dry-run` prints the
+plan only.
 
 | Harness | `--scope user` | `--scope project` (run in the repo root) |
 | --- | --- | --- |
@@ -132,16 +162,23 @@ user|project` picks the scope (default `user`), `--dry-run` prints the plan only
 
 Project scope warns when the current directory has no `.git`.
 
-## Old kit (the fork)
+## Old kits (the fork, the single-plugin kit)
 
 Before it was an add-on, this kit was a fork of superpowers published as
 `canonspec-agent` (earlier `screen-spec-agent`). It ships skills with the superpowers
-names, so it duplicates them. When the list commands above show it, the installer first
-asks the install question for that harness; a No skips the harness and keeps the old kit
-without asking about it. On Yes it asks `Remove the old kit <id> from <harness> once
-canonspec-kit is installed? ... [y/N]` (default No), installs canonspec-kit, and only
-when every install step of that harness succeeded, removes the old kit (a failed install
-keeps it, so nobody ends up with neither):
+names, so it duplicates them. Before the split it was one plugin, `canonspec-kit`
+(`canonspec-kit@canonspec-kit`, or `canonspec-kit@git+<repo>.git` in OpenCode), which
+`canonspec` + `canonspec-dev` replace. Re-running the installer is the only migration path
+(no `canonspec-kit-v*` release was published). The OpenCode entries differ by name
+(`canonspec@git+…` vs `canonspec-kit@git+…`, same repository), so removing the old one
+never removes the new one; the marketplace keeps its name, so nothing is done to it.
+
+When the list commands above show an old kit, the installer first asks the install
+question for that harness; a No skips the harness and keeps the old kit without asking
+about it. On Yes it asks `Remove the old kit <id> from <harness> once the new plugins are
+installed (<why>)? [y/N]` (default No), installs the plugins, and only when every install
+step of that harness succeeded, removes the old kit (a failed install keeps it, so nobody
+ends up with neither):
 
 - Claude Code: `claude plugin uninstall <id>` (for example `claude plugin uninstall
   screen-spec-agent@screen-spec-agent`; a project-scoped one needs `--scope project`, run
@@ -151,23 +188,37 @@ keeps it, so nobody ends up with neither):
   read.
 
 With `--yes` it keeps the old kit unless `--remove-old-kit` is also given; then too the
-old kit goes only after canonspec-kit installed.
+old kit goes only after the new plugins installed. In Codex the single-plugin kit's
+user-level hook is replaced by the new hooks either way (it would inject the same
+guidance twice).
 
-## Uninstall canonspec-kit
+## Uninstall
 
-- Claude Code: `claude plugin uninstall <name>@<name>` and `claude plugin marketplace
-  remove <name>` (`claude plugin uninstall canonspec-kit@canonspec-kit`, `claude plugin
-  marketplace remove canonspec-kit`).
-- Codex: `codex plugin remove <name>@<name>` and `codex plugin marketplace remove <name>`
-  (`codex plugin remove canonspec-kit@canonspec-kit`, `codex plugin marketplace remove
-  canonspec-kit`), then remove the hook: delete the `SessionStart` group whose command
-  contains `canonspec-kit/codex-session-start.mjs` from `~/.codex/hooks.json`
-  (`removeCodexHook` in `canonspec/bin/install.mjs` does exactly that) and delete
-  `~/.canonspec/kit/canonspec-kit/`.
-- OpenCode: remove the `<name>@git+<repo>.git` entry from the `plugin` (or `plugins`) list
-  of the config file it was added to.
+`canonspec-dev` alone (keeps `canonspec`):
 
-Uninstalling canonspec-kit leaves superpowers installed. To remove superpowers too, use
+- Claude Code: `claude plugin uninstall canonspec-dev@canonspec-kit`.
+- Codex: `codex plugin remove canonspec-dev@canonspec-kit`, then delete the `SessionStart`
+  group whose command contains `canonspec-dev/codex-session-start.mjs` from
+  `~/.codex/hooks.json` and delete `~/.canonspec/kit/canonspec-dev/` (re-running the
+  installer and answering No to the code question does both).
+- OpenCode: replace the `["canonspec@git+<repo>.git", { "canonspecDev": true }]` entry with
+  `"canonspec@git+<repo>.git"` (the installer with `--no-dev` does this).
+
+Both plugins:
+
+- Claude Code: `claude plugin uninstall canonspec-dev@canonspec-kit`, `claude plugin
+  uninstall canonspec@canonspec-kit`, then `claude plugin marketplace remove canonspec-kit`.
+- Codex: `codex plugin remove canonspec-dev@canonspec-kit`, `codex plugin remove
+  canonspec@canonspec-kit`, `codex plugin marketplace remove canonspec-kit`, then remove the
+  hooks: delete the `SessionStart` groups whose command contains
+  `canonspec/codex-session-start.mjs` or `canonspec-dev/codex-session-start.mjs` from
+  `~/.codex/hooks.json` (`removeCodexHook` in `canonspec/bin/install.mjs` does exactly that,
+  the single-plugin kit's entry included) and delete `~/.canonspec/kit/canonspec/` and
+  `~/.canonspec/kit/canonspec-dev/`.
+- OpenCode: remove the `canonspec@git+<repo>.git` entry (string or tuple) from the
+  `plugin` (or `plugins`) list of the config file it was added to.
+
+Uninstalling leaves superpowers installed. To remove superpowers too, use
 the same harness commands with its id (`claude plugin uninstall
 superpowers@<marketplace>`, `codex plugin remove superpowers@<marketplace>`, or drop its
 OpenCode entry); `claude plugin disable <plugin>` only turns a plugin off.

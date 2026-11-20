@@ -1593,3 +1593,12 @@ test('canonspec-setup team closing and step 9 do not assume code or canonspec-de
   for (const l of closing) assert.match(l, /spec-grounding.*available|available.*spec-grounding/, 'closing claim is conditional');
   assert.doesNotMatch(team, /code I write/);
 });
+
+test('canonspec-dev skills point at the installer, which handles every harness, when canonspec:spec-driver is missing', () => {
+  for (const skill of PLUGINS['canonspec-dev']) {
+    const lines = read(`skills/${skill}/SKILL.md`).split('\n').filter((l) => l.includes('`canonspec:spec-driver` is not available'));
+    assert.equal(lines.length, 1, skill);
+    assert.ok(lines[0].includes('`npx github:Phucnguyen113/canonspec-kit`'), `${skill}: ${lines[0]}`);
+    assert.doesNotMatch(lines[0], /claude plugin install/, skill);
+  }
+});

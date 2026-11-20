@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Codex SessionStart hook for canonspec-kit, installed at user level: the installer copies
-// this file and the rendered addendum parts (addendum-<n>.md) to
-// ~/.canonspec/kit/canonspec-kit/ and registers it in $CODEX_HOME/hooks.json. (Codex can also
-// load hooks bundled in a plugin; the kit's .codex-plugin sets "hooks": {} to keep that off,
-// and the Codex trial decides whether to switch.)
+// Codex SessionStart hook of each Canonspec plugin, installed at user level: the installer copies
+// this file and the plugin's rendered addendum parts (addendum-<n>.md) to
+// ~/.canonspec/kit/<plugin>/ (canonspec, canonspec-dev) and registers one entry per plugin in
+// $CODEX_HOME/hooks.json. (Codex can also load hooks bundled in a plugin; each .codex-plugin sets
+// "hooks": {} to keep that off, and the Codex trial decides whether to switch.)
 //
 // Codex sends one JSON object on stdin; its "cwd" is the session's working directory.
 // In a repository with .canonspec.json (found at or above cwd, up to the first directory

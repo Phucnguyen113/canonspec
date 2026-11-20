@@ -21,7 +21,7 @@ Skip it for changes that leave screen behavior the same, such as a refactor, ren
 
 Run spec-driver's connection check first. No `.canonspec.json` → do nothing and work as plain superpowers. Not connected → no gate: make the change, and tell the developer it was not checked against the spec.
 
-If `canonspec:spec-driver` is not available (the `canonspec` plugin is not installed), say that canonspec-dev needs the `canonspec` plugin, give the install command (`claude plugin install canonspec@canonspec-kit`), and stop.
+If `canonspec:spec-driver` is not available (the `canonspec` plugin is not installed), say that canonspec-dev needs the `canonspec` plugin, give the install command (`npx github:Phucnguyen113/canonspec-kit`, the installer, which handles every harness), and stop.
 
 ## 2. Resolve the screen
 

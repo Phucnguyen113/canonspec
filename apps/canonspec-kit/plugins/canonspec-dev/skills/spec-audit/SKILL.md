@@ -22,7 +22,7 @@ spec-drift-guard catches drift while the agent changes code. The audit catches w
 
 Run spec-driver's connection check first. No `.canonspec.json` → do nothing; the calling skill carries on as plain superpowers. Not connected → say "spec audit skipped: canonspec not reachable; not checked against spec" and return. The audit never blocks.
 
-If `canonspec:spec-driver` is not available (the `canonspec` plugin is not installed), say that canonspec-dev needs the `canonspec` plugin, give the install command (`claude plugin install canonspec@canonspec-kit`), and stop.
+If `canonspec:spec-driver` is not available (the `canonspec` plugin is not installed), say that canonspec-dev needs the `canonspec` plugin, give the install command (`npx github:Phucnguyen113/canonspec-kit`, the installer, which handles every harness), and stop.
 
 Already audited this branch in this session (e.g. before code review) and nothing changed since, neither the code nor your human partner's decisions on its findings → do not run it again; reuse that result and its open findings.
 

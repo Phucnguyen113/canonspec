@@ -13,7 +13,7 @@ Before brainstorming or planning for a screen, read what the screen spec already
 
 Run spec-driver's connection check first. No `.canonspec.json` → do nothing; return to the calling skill as plain superpowers. Not connected → spec-driver's connection check decides: with a repository copy of the spec (`.canonspec/spec/README.md` exists), its one warning, then ground on that copy for the reads below; nothing can be written to Canonspec meanwhile (the plan says "checked against the repository copy of the spec"). Without a copy, its one warning, then continue without spec (the plan says "not checked against spec").
 
-If `canonspec:spec-driver` is not available (the `canonspec` plugin is not installed), say that canonspec-dev needs the `canonspec` plugin, give the install command (`claude plugin install canonspec@canonspec-kit`), and stop.
+If `canonspec:spec-driver` is not available (the `canonspec` plugin is not installed), say that canonspec-dev needs the `canonspec` plugin, give the install command (`npx github:Phucnguyen113/canonspec-kit`, the installer, which handles every harness), and stop.
 
 ## 2. Resolve the screens
 
