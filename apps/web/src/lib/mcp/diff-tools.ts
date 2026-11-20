@@ -58,7 +58,7 @@ export function registerDiffTools(server: McpServer, guard: ToolGuard, actor: Se
       .int()
       .min(1)
       .optional()
-      .describe('Only with fromVersion: compare up to this version instead of the current spec.'),
+      .describe('Only with fromVersion: compare up to this version instead of the current spec. The returned currentFingerprint then names that version; it is not a baseline to keep.'),
     locale: z.string().optional().describe("Which of the project's spec languages to compare in. Defaults to the project's primary language."),
     format: z.enum(['markdown', 'json']).optional().describe('"markdown" (default) or "json" (structured).'),
   });
@@ -100,6 +100,7 @@ export function registerDiffTools(server: McpServer, guard: ToolGuard, actor: Se
         'An old fingerprint can be pruned (only the newest 30 per screen plus approved versions are kept); the error then says so. ' +
         'Text is compared in one `locale`, so an edit in another language shows as `unchanged: false` with a `note` and zero counts. ' +
         'To compare versions from list_screen_versions, pass `fromVersion` (instead of a fingerprint) and optionally `toVersion` (default: the current spec). ' +
+        'With `toVersion`, `currentFingerprint` names that version and is not a baseline to keep. ' +
         HISTORY_STARTS_NOTE,
       inputSchema,
       outputSchema,
@@ -108,7 +109,7 @@ export function registerDiffTools(server: McpServer, guard: ToolGuard, actor: Se
       guard('diff_screen_spec', input, async () => {
         const baselines = [input.sinceFingerprint !== undefined, input.sinceApproved === true, input.fromVersion !== undefined].filter(Boolean).length;
         if (baselines !== 1) {
-          return businessError('pass exactly one of sinceFingerprint or sinceApproved -- or fromVersion, to compare with a version from list_screen_versions');
+          return businessError('pass exactly one of sinceFingerprint, sinceApproved or fromVersion (fromVersion compares with a version from list_screen_versions)');
         }
         if (input.toVersion !== undefined && input.fromVersion === undefined) return businessError('toVersion goes with fromVersion');
         const ref = await resolveScreenRef(actor, input);

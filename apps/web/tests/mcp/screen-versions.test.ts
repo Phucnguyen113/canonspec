@@ -111,7 +111,7 @@ test('calls without the new parameters return what they did before', async () =>
   expect((d.structuredContent as Diff).unchanged).toBe(true);
   const none = await call('diff_screen_spec', { screenCode: CODE, format: 'json' });
   expect(none.isError).toBe(true);
-  expect(textOf(none)).toContain('exactly one of sinceFingerprint or sinceApproved');
+  expect(textOf(none)).toContain('exactly one of sinceFingerprint, sinceApproved or fromVersion');
 });
 
 test('a reason over 500 characters is a validation error and writes nothing', async () => {

@@ -1,8 +1,17 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { diffAgentSpecInputs, type AgentSpecContent } from '@canonspec/shared';
 import { prisma } from '@/lib/prisma';
 import { withScreenVersions, type VersionContext } from '@/lib/screen-versions/record';
 import { getScreenVersion, listScreenVersions } from '@/lib/screen-versions/read';
-import { createTestNode, createTestProject, createTestScreen, createTestSpec, createTestUser, loc } from '../support/fixtures';
+import {
+  createTestNode,
+  createTestProject,
+  createTestScreen,
+  createTestSection,
+  createTestSpec,
+  createTestUser,
+  loc,
+} from '../support/fixtures';
 import { resetUnitTestDb } from '../support/reset-db';
 
 const T0 = new Date('2026-11-20T10:00:00.000Z');
@@ -46,6 +55,30 @@ describe('screen versions reads', () => {
     expect(versions[0].changes).toEqual({ itemsAdded: 0, itemsRemoved: 0, itemsChanged: 1, sectionsChanged: 0 });
     expect(versions[1].reason).toBe('step 10');
     expect(versions[1].createdAt).toBe(at(10).toISOString());
+  });
+
+  it('an anchor-only item change is not counted; a section rename is', async () => {
+    const user = await createTestUser();
+    const project = await createTestProject();
+    const screen = await createTestScreen(project.id);
+    const section = await createTestSection(screen.id, { name: loc('Header') });
+    const node = await createTestNode(screen.id);
+    await prisma.node.update({ where: { id: node.id }, data: { sectionId: section.id } });
+    await createTestSpec(node.id, { logic: loc('logic') });
+    await prisma.$transaction((tx) =>
+      withScreenVersions(tx, [screen.id], { actorId: user.id, source: 'web', reason: 'rename', now: at(10) }, async () => {
+        await tx.node.update({ where: { id: node.id }, data: { anchorStatus: 'stale' } });
+        await tx.section.update({ where: { id: section.id }, data: { name: loc('Top bar') as unknown as object } });
+      }),
+    );
+    const { versions } = await listScreenVersions(screen.id);
+    expect(versions.map((v) => v.number)).toEqual([2, 1]);
+    expect(versions[0].changes).toEqual({ itemsAdded: 0, itemsRemoved: 0, itemsChanged: 0, sectionsChanged: 1 });
+    // The item did change, but only in an anchor field.
+    const rows = await prisma.screenVersion.findMany({ where: { screenId: screen.id }, orderBy: { number: 'asc' } });
+    const [v1, v2] = rows.map((r) => r.data as unknown as AgentSpecContent);
+    const diff = diffAgentSpecInputs(v1, v2, v2.project.primaryLanguage);
+    expect(diff.items.changed.map((i) => i.fields.map((f) => f.field))).toEqual([['anchorStatus']]);
   });
 
   it('baseline has null changes; an approved unversioned screen still gets it', async () => {
