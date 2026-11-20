@@ -1409,6 +1409,55 @@
       "in_review": "In review",
       "approved": "Approved",
       "cancelled": "Cancelled"
+    },
+    "kind": {
+      "explicit": "Planned change",
+      "reopen": "Reopen"
+    },
+    "createdLine": "Created by {user} on {date}",
+    "viaAgent": "(via agent)",
+    "reasonHeading": "Reason",
+    "viewOnlyNotice": "Changes to a change request are made by your agent: ask it to approve, reject, submit or cancel {code}.",
+    "backfillNote": "This change request wraps a reopen made before change requests existed, so it can only be finished, not cancelled.",
+    "membersHeading": "Members",
+    "colKind": "Kind",
+    "colTarget": "Item",
+    "colReviewStatus": "Review status",
+    "colMarkers": "Markers",
+    "memberKind": {
+      "screen": "Screen",
+      "flow": "Flow",
+      "overview": "Overview",
+      "shared_spec": "Shared spec"
+    },
+    "targetGone": "deleted",
+    "diff": {
+      "added": "Added",
+      "changed": "Changed",
+      "removed": "Removed"
+    },
+    "diffNone": "none",
+    "changedSinceJoined": "Changed since it joined: {answer}",
+    "yes": "yes",
+    "no": "no",
+    "markerChanged": "Changed",
+    "markerNew": "New",
+    "markerPending": "Waiting for scope approval",
+    "acHeading": "Acceptance criteria to review",
+    "acRevised": "Revised in this change request",
+    "acTargetRemoved": "Target removed",
+    "timelineHeading": "Timeline",
+    "event": {
+      "created": "Created",
+      "members_added": "Members added",
+      "scope_approved": "Scope approved",
+      "expansion_approved": "Scope expansion approved",
+      "member_removed": "Member removed",
+      "text_edited": "Text edited",
+      "submitted": "Submitted for review",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "cancelled": "Cancelled"
     }
   }
 }

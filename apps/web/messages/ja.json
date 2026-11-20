@@ -1409,6 +1409,55 @@
       "in_review": "レビュー中",
       "approved": "承認済み",
       "cancelled": "キャンセル"
+    },
+    "kind": {
+      "explicit": "計画された変更",
+      "reopen": "再オープン"
+    },
+    "createdLine": "{user} が {date} に作成",
+    "viaAgent": "(エージェント経由)",
+    "reasonHeading": "理由",
+    "viewOnlyNotice": "変更リクエストの操作はエージェントが行います。{code} の承認、却下、提出、キャンセルはエージェントに依頼してください。",
+    "backfillNote": "この変更リクエストは、変更リクエスト導入前に行われた再オープンをまとめたものです。完了のみ可能で、キャンセルはできません。",
+    "membersHeading": "メンバー",
+    "colKind": "種類",
+    "colTarget": "項目",
+    "colReviewStatus": "レビュー状態",
+    "colMarkers": "マーカー",
+    "memberKind": {
+      "screen": "画面",
+      "flow": "フロー",
+      "overview": "概要",
+      "shared_spec": "共有スペック"
+    },
+    "targetGone": "削除済み",
+    "diff": {
+      "added": "追加",
+      "changed": "変更",
+      "removed": "削除"
+    },
+    "diffNone": "なし",
+    "changedSinceJoined": "参加後の変更: {answer}",
+    "yes": "あり",
+    "no": "なし",
+    "markerChanged": "変更あり",
+    "markerNew": "新規",
+    "markerPending": "範囲の承認待ち",
+    "acHeading": "レビュー対象の受け入れ基準",
+    "acRevised": "この変更リクエストで改訂",
+    "acTargetRemoved": "対象が削除済み",
+    "timelineHeading": "タイムライン",
+    "event": {
+      "created": "作成",
+      "members_added": "メンバー追加",
+      "scope_approved": "範囲を承認",
+      "expansion_approved": "範囲の拡大を承認",
+      "member_removed": "メンバー削除",
+      "text_edited": "テキスト編集",
+      "submitted": "レビューに提出",
+      "approved": "承認",
+      "rejected": "却下",
+      "cancelled": "キャンセル"
     }
   }
 }

@@ -213,6 +213,7 @@ export const PAGE_ROUTES = {
   '[locale]/projects/[projectId]/guide/page.tsx': 'project-guide',
   '[locale]/projects/[projectId]/shared-specs/page.tsx': 'project-shared-specs',
   '[locale]/projects/[projectId]/change-requests/page.tsx': 'project-change-requests',
+  '[locale]/projects/[projectId]/change-requests/[number]/page.tsx': 'project-change-request',
   '[locale]/projects/[projectId]/export/page.tsx': 'project-export',
   '[locale]/projects/[projectId]/screens/new/page.tsx': 'screen-new',
   '[locale]/projects/[projectId]/screens/[screenId]/edit/page.tsx': 'screen-edit',

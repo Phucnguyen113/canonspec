@@ -1409,6 +1409,55 @@
       "in_review": "Đang xem xét",
       "approved": "Đã duyệt",
       "cancelled": "Đã hủy"
+    },
+    "kind": {
+      "explicit": "Thay đổi có kế hoạch",
+      "reopen": "Mở lại"
+    },
+    "createdLine": "Tạo bởi {user} ngày {date}",
+    "viaAgent": "(qua agent)",
+    "reasonHeading": "Lý do",
+    "viewOnlyNotice": "Agent của bạn thực hiện các thay đổi đối với yêu cầu thay đổi: hãy nhờ agent duyệt, từ chối, gửi duyệt hoặc hủy {code}.",
+    "backfillNote": "Yêu cầu thay đổi này bao bọc một lần mở lại được thực hiện trước khi có yêu cầu thay đổi, nên chỉ có thể hoàn tất, không thể hủy.",
+    "membersHeading": "Thành phần",
+    "colKind": "Loại",
+    "colTarget": "Mục",
+    "colReviewStatus": "Trạng thái duyệt",
+    "colMarkers": "Dấu hiệu",
+    "memberKind": {
+      "screen": "Màn hình",
+      "flow": "Luồng",
+      "overview": "Tổng quan",
+      "shared_spec": "Spec dùng chung"
+    },
+    "targetGone": "đã xóa",
+    "diff": {
+      "added": "Thêm",
+      "changed": "Đổi",
+      "removed": "Xóa"
+    },
+    "diffNone": "không có",
+    "changedSinceJoined": "Đã thay đổi kể từ khi tham gia: {answer}",
+    "yes": "có",
+    "no": "không",
+    "markerChanged": "Đã đổi",
+    "markerNew": "Mới",
+    "markerPending": "Chờ duyệt phạm vi",
+    "acHeading": "Tiêu chí chấp nhận cần xem lại",
+    "acRevised": "Đã sửa trong yêu cầu thay đổi này",
+    "acTargetRemoved": "Đối tượng đã bị xóa",
+    "timelineHeading": "Dòng thời gian",
+    "event": {
+      "created": "Đã tạo",
+      "members_added": "Đã thêm thành phần",
+      "scope_approved": "Đã duyệt phạm vi",
+      "expansion_approved": "Đã duyệt mở rộng phạm vi",
+      "member_removed": "Đã gỡ thành phần",
+      "text_edited": "Đã sửa nội dung",
+      "submitted": "Đã gửi duyệt",
+      "approved": "Đã duyệt",
+      "rejected": "Đã từ chối",
+      "cancelled": "Đã hủy"
     }
   }
 }
