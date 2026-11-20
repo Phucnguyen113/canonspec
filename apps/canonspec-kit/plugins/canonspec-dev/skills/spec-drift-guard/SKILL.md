@@ -9,7 +9,7 @@ description: Only in a repository whose root has a .canonspec.json file; without
 
 Before code changes how a screen behaves, check the result against the screen's spec. If they disagree, stop and let the developer choose. The developer decides whether the change goes ahead, and BrSE/PM decide the spec through the review gate. The agent never decides that the spec is wrong.
 
-Operation names and write rules come from **canonspec:spec-driver**. Screen resolution comes from **canonspec-dev:spec-grounding**. This skill does not repeat them.
+Operation names and write rules come from **canonspec:spec-driver**. Screen resolution comes from **canonspec:spec-driver**'s "Resolve the screens". This skill does not repeat them.
 
 ## When to use
 
@@ -25,7 +25,7 @@ If `canonspec:spec-driver` is not available (the `canonspec` plugin is not insta
 
 ## 2. Resolve the screen
 
-Follow spec-grounding step 2: use the name or code if given, otherwise infer from the code, route, component or UI text, then search by text, and ask the developer only if inference fails. Never invent a screen.
+Follow spec-driver's "Resolve the screens": use the name or code if given, otherwise infer from the code, route, component or UI text, then search by text, and ask the developer only if inference fails. Never invent a screen.
 
 - Still unresolved and the developer does not know → go ahead without the gate, and say the change was not checked against the spec.
 - Screen has no spec (no items) and the repository has code for it → follow canonspec-dev:spec-grounding step 4 for the part the request touches: draft its items from the current code, read them back in one message together with the change, and wait for the yes before editing code. After the yes, write them with the change in. Do not interview for what the code answers. Then continue with step 3 against that spec; the change agreed in that read-back matches it.

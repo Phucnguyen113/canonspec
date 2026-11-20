@@ -17,10 +17,7 @@ If `canonspec:spec-driver` is not available (the `canonspec` plugin is not insta
 
 ## 2. Resolve the screens
 
-- Screen named → find it with `listScreens`.
-- Not named → infer it from the code being changed, the route, the component, or UI text, and match against `listScreens`. Ask the developer only if inference fails.
-- Search every project listed in `.canonspec.json`, not just the first.
-- No match by code → also search by text with `listScreens` (its text search) before concluding anything. Still nothing → ask the developer whether this is a new screen, one you missed, or a screen already built but not yet in Canonspec. Treat it as absent (step 4) only after they confirm it is new or built but not yet in Canonspec; a built one follows step 4's bullet for a repository that already has code.
+Follow **canonspec:spec-driver**'s "Resolve the screens"; step 4 says what to do with a screen that is absent.
 
 ## 3. Screen has a spec
 

@@ -451,7 +451,6 @@ test('qa-checklist: read-back before writeAC, script export, editor fallback, op
     'editor',
     'screenUrl',
     'canonspec:spec-driver',
-    'canonspec-dev:spec-grounding',
     'CSV UTF-8',
   ]) {
     assert.ok(text.includes(phrase), `qa-checklist is missing "${phrase}"`);
@@ -1154,7 +1153,6 @@ test('spec-adopt rebuilds in order, reads back before writing, lists differences
   }
   for (const phrase of [
     'canonspec:spec-driver',
-    'canonspec-dev:spec-grounding',
     'canonspec:spec-design',
     'canonspec-dev:spec-audit',
     'canonspec:spec-authoring',
@@ -1193,8 +1191,8 @@ test('adoption final review: audit compares built [not-in-code] items, setup run
   assert.doesNotMatch(setup, /Use the `listScreens` result/, 'setup never calls listScreens before reading its result');
   assert.equal(setup.split('Run `listScreens` for each configured project.').length - 1, 2, 'both setup endings run listScreens');
 
-  const grounding = read('skills/spec-grounding/SKILL.md');
-  const resolve = grounding.slice(grounding.indexOf('## 2. Resolve the screens'), grounding.indexOf('## 3.'));
+  const driver = read('skills/spec-driver/SKILL.md');
+  const resolve = driver.slice(driver.indexOf('## Resolve the screens'), driver.indexOf('## Subagents'));
   assert.match(resolve, /a new screen, one you missed, or a screen already built but not yet in Canonspec/);
   assert.match(resolve, /new or built but not yet in Canonspec/);
 
@@ -1464,4 +1462,21 @@ test('every canonspec:X / canonspec-dev:X reference names a skill that pluginOf 
     }
   }
   assert.ok(seen > 50, `expected many plugin-prefixed skill references, saw ${seen}`);
+});
+
+test('screen resolution lives in spec-driver', () => {
+  const driver = read('skills/spec-driver/SKILL.md');
+  const m = driver.match(/## Resolve the screens\n([\s\S]*?)(\n## |$)/);
+  assert.ok(m, 'spec-driver has ## Resolve the screens');
+  assert.match(m[1], /Search every project listed in `\.canonspec\.json`/);
+  assert.match(m[1], /search by text/);
+  for (const file of ourSkillFiles()) {
+    const text = read(file);
+    assert.doesNotMatch(text, /spec-grounding(?:'s)? step 2/, `${file} still points at spec-grounding step 2`);
+    assert.doesNotMatch(text, /canonspec-dev:spec-grounding\*\* step 2/, file);
+  }
+  for (const skill of ['qa-checklist', 'qa-run', 'spec-design', 'spec-audit']) {
+    const text = read(`skills/${skill}/SKILL.md`);
+    assert.match(text, /spec-driver[^\n]*Resolve the screens/, `${skill} points at spec-driver's Resolve the screens`);
+  }
 });

@@ -7,7 +7,7 @@ description: Only in a repository whose root has a .canonspec.json file; without
 
 ## Overview
 
-The process for bringing an app that already exists into Canonspec: its code, a spec file the developer already has, or both become the overview, actors, flows, screens, items, acceptance criteria and designs. Operation names and write rules come from **canonspec:spec-driver**; screen resolution from **canonspec-dev:spec-grounding** step 2; designs from **canonspec:spec-design**. This skill does not repeat them.
+The process for bringing an app that already exists into Canonspec: its code, a spec file the developer already has, or both become the overview, actors, flows, screens, items, acceptance criteria and designs. Operation names and write rules come from **canonspec:spec-driver**; screen resolution from **canonspec:spec-driver**'s "Resolve the screens"; designs from **canonspec:spec-design**. This skill does not repeat them.
 
 Not this skill:
 - a new product with no code and no spec file → **canonspec:spec-authoring**;

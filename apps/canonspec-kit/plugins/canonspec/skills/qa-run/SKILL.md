@@ -9,7 +9,7 @@ description: Only in a repository whose root has a .canonspec.json file; without
 
 Acceptance criteria (AC) are the test cases Canonspec keeps for a screen: Given / When / Then, coded `AC-1`, `AC-2`…, plus one shared test fixture (the test data they refer to). A QA checklist (CL) is the CSV file **canonspec:qa-checklist** exports from them, one row per AC, with columns for the result. This skill runs CL rows in a real browser and records each result in the file.
 
-**A result is only what the browser showed you.** Reading the code, guessing, or "this should work" is never a result. A row you could not run is `Blocked`, with the reason. Operation names come from **canonspec:spec-driver**; screen resolution from **canonspec-dev:spec-grounding** step 2.
+**A result is only what the browser showed you.** Reading the code, guessing, or "this should work" is never a result. A row you could not run is `Blocked`, with the reason. Operation names come from **canonspec:spec-driver**; screen resolution from its "Resolve the screens" section.
 
 All file changes go through two scripts, run from the repository root:
 
@@ -36,7 +36,7 @@ Without a browser tool, stop. Never review the code instead, and never write a r
 
 ### 2. The CL
 
-Resolve the screen (spec-grounding step 2) and `readScreenSpec`. Keep its code, `list_acceptance_criteria`'s AC list and fixture, and the project's `primaryLanguage`. No CL at `<qaDir>/<screen code>/checklist.csv` (`qaDir` from `.canonspec.json`, default `qa`) → run **canonspec:qa-checklist** first. The person does not want new AC written now → its step 7 only (export what exists).
+Resolve the screen (spec-driver's "Resolve the screens") and `readScreenSpec`. Keep its code, `list_acceptance_criteria`'s AC list and fixture, and the project's `primaryLanguage`. No CL at `<qaDir>/<screen code>/checklist.csv` (`qaDir` from `.canonspec.json`, default `qa`) → run **canonspec:qa-checklist** first. The person does not want new AC written now → its step 7 only (export what exists).
 
 Ask the person to close the CL in Excel or any other spreadsheet app before the run, and to keep it closed until the report. On macOS the script can replace the file while Excel has it open, and a later save in Excel then overwrites the results.
 

@@ -9,7 +9,7 @@ description: Only in a repository whose root has a .canonspec.json file; without
 
 Compare the code of every screen the branch touched with that screen's spec, and report where they differ. The audit is advisory: it never blocks verification, review, merge or anything else. Each finding goes back to the developer through **canonspec-dev:spec-drift-guard**'s three options; the audit itself never decides who is right and never writes on its own.
 
-Operation names and write rules come from **canonspec:spec-driver**. Screen resolution comes from **canonspec-dev:spec-grounding** step 2. The options and the `[spec-drift]` comment format come from spec-drift-guard. This skill does not repeat them.
+Operation names and write rules come from **canonspec:spec-driver**. Screen resolution comes from **canonspec:spec-driver**'s "Resolve the screens". The options and the `[spec-drift]` comment format come from spec-drift-guard. This skill does not repeat them.
 
 ## When to use
 
@@ -30,7 +30,7 @@ Already audited this branch in this session (e.g. before code review) and nothin
 
 1. Get the branch diff: committed changes since the merge base with the base branch (`git merge-base HEAD <base>`; base = the branch the work will merge into, usually the default branch) plus uncommitted changes. The developer named screens instead → use those and skip the diff.
 2. Drop files that cannot change screen behavior: tests only, docs, build config, pure renames or refactors.
-3. Map the rest to screens with spec-grounding step 2 (code, route, component, UI text; text search; every project in `.canonspec.json`). Backend, API or validation changes count for every screen where their effect shows.
+3. Map the rest to screens with spec-driver's "Resolve the screens" (code, route, component, UI text; text search; every project in `.canonspec.json`). Backend, API or validation changes count for every screen where their effect shows.
 4. Before comparing anything, show the developer the list: each screen (code, name, project) with the files that map to it, and the files that matched no screen. They can correct the list. Files that match no screen and that the developer cannot place are reported as "not audited"; never invent a screen.
 
 ## 3. Compare code with spec, per screen

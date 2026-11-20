@@ -7,7 +7,7 @@ description: Only in a repository whose root has a .canonspec.json file; without
 
 ## Overview
 
-The process for writing the spec, the way brainstorming is the process for building code. Whoever writes it (PM, BrSE, or a developer doing it themselves) goes through the same steps, in order, one at a time. Operation names and write rules come from **canonspec:spec-driver**; screen resolution from **canonspec-dev:spec-grounding** step 2; designs from **canonspec:spec-design**. This skill does not repeat them.
+The process for writing the spec, the way brainstorming is the process for building code. Whoever writes it (PM, BrSE, or a developer doing it themselves) goes through the same steps, in order, one at a time. Operation names and write rules come from **canonspec:spec-driver**; screen resolution from **canonspec:spec-driver**'s "Resolve the screens"; designs from **canonspec:spec-design**. This skill does not repeat them.
 
 Use it when:
 - a product or feature has little or no spec yet and the work starts by writing it;

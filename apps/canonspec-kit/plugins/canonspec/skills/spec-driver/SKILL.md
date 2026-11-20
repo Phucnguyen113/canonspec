@@ -100,6 +100,13 @@ Read the server's tool list once. A missing tool disables only the operation tha
 - Fill every language the project is configured for, as the write tools require (check the tool schema / project). Never rewrite or re-translate text that already exists, except the same-meaning wording fix in canonspec:spec-design §7.
 - Key with only the `viewer` role (writes fail with `forbidden:`) → `writeSpecItem` is unavailable; use `noteDrift`. This is normal, not an error to report.
 
+## Resolve the screens
+
+- Screen named → find it with `listScreens`.
+- Not named → infer it from the code being changed, the route, the component, or UI text, and match against `listScreens`. Ask the developer only if inference fails.
+- Search every project listed in `.canonspec.json`, not just the first.
+- No match by code → also search by text with `listScreens` (its text search) before concluding anything. Still nothing → ask the developer whether this is a new screen, one you missed, or a screen already built but not yet in Canonspec. Treat it as absent (step 4) only after they confirm it is new or built but not yet in Canonspec; a built one is drafted from its code, not interviewed from nothing (spec-grounding step 4's bullet for a repository that already has code, when `canonspec-dev` is present).
+
 ## Subagents
 
 Looking at an image (a design preview with images, a design image, a screenshot of the running app or of any page): dispatch a fresh subagent that looks and reports in words what it saw against what you asked it to check. Do not read images in the main conversation. No subagent available → look yourself, once, at the smallest set you need. spec-design, qa-run and spec-audit say which checks this covers.

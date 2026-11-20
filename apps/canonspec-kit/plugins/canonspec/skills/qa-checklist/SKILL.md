@@ -9,7 +9,7 @@ description: Only in a repository whose root has a .canonspec.json file; without
 
 Acceptance criteria (AC) are the test cases Canonspec keeps for a screen: Given / When / Then, coded `AC-1`, `AC-2`…, each linked to the items and rules it checks, plus one shared test fixture (the test data the AC refer to). A QA checklist (CL) is a CSV file in the repository with one row per AC and columns for the result.
 
-**The AC in Canonspec are the source; the CL file is an export.** You write the missing checks as AC, then export the CL with this skill's script. Test results live only in the file, never in Canonspec. Operation names and write rules come from **canonspec:spec-driver**; screen resolution from **canonspec-dev:spec-grounding** step 2. This skill does not repeat them.
+**The AC in Canonspec are the source; the CL file is an export.** You write the missing checks as AC, then export the CL with this skill's script. Test results live only in the file, never in Canonspec. Operation names and write rules come from **canonspec:spec-driver**; screen resolution from **canonspec:spec-driver**'s "Resolve the screens". This skill does not repeat them.
 
 Several screens → one screen at a time, in the order the person gave, unless they ask for a batch. A batch still gets one read-back per screen before any write.
 
@@ -17,7 +17,7 @@ Several screens → one screen at a time, in the order the person gave, unless t
 
 ### 1. Resolve and read
 
-Resolve the screen (spec-grounding step 2), then `readScreenSpec`. Keep: the screen's `code` and id, its items and rules, its designs (id, label, width; an anchored item carries its `designId`), `screenUrl`, and from `list_acceptance_criteria` the AC list (each with `targets`), the fixture and `uncoveredRules`. From `listProjects`, keep the project's `primaryLanguage` and `myRoles`.
+Resolve the screen (spec-driver's "Resolve the screens"), then `readScreenSpec`. Keep: the screen's `code` and id, its items and rules, its designs (id, label, width; an anchored item carries its `designId`), `screenUrl`, and from `list_acceptance_criteria` the AC list (each with `targets`), the fixture and `uncoveredRules`. From `listProjects`, keep the project's `primaryLanguage` and `myRoles`.
 
 ### 2. Coverage
 

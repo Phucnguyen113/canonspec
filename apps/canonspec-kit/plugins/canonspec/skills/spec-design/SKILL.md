@@ -16,7 +16,7 @@ Called by brainstorming when a screen's mockup is approved or the developer pick
 - spec-driver's connection check passed. Not connected → no design push; the mockup stays a brainstorming mockup.
 - spec-driver's feature detection found `createDesign` (server tool `create_design_from_html`). Missing → tell the developer "this Canonspec server cannot create designs from HTML (no create_design_from_html tool)" and stop this flow. Everything else carries on.
 - Other missing tools only narrow the flow: no `replaceDesign` → an existing design cannot be changed in place; tell the developer "this Canonspec server cannot replace a design in place (no replace_design_html tool)" and offer the create flow (a new design beside the old one, whose anchors stay on the old one). No `previewDesign` → preview only in the browser (step 4). No `readDesignHtml` → the repository file is the only starting point, and replaces go without `expectedSourceHash`.
-- Know the screen (spec-grounding step 2). No screen yet → spec-grounding creates it first.
+- Know the screen (spec-driver's "Resolve the screens"). No screen yet → spec-grounding creates it first.
 - `readScreenSpec` and `screenState`. Only a `draft` screen takes a design. `review` or `approved` → say the screen is locked, push nothing, and stop; a missing design on a locked screen is a person's call.
 - Read the allowlist of CDN hosts from the `create_design_from_html` tool description (the sentence "External resources ... only over https from: ..."). Never use a host that is not on it, and never assume a list from memory. Empty list → inline everything.
 
