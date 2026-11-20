@@ -55,7 +55,7 @@ const FILES = [
 const WRITES = new Set<string>([
   'createCommentCore',
   'resolveCommentCore',
-  'transitionReviewSubject',
+  'runReviewTransitionInTx',
   'createScreenCore',
   'updateScreenCore',
   'createSectionInTx',
@@ -97,7 +97,9 @@ const WRITES = new Set<string>([
 /** Reads, writes outside any screen, or wrappers whose core publishes. One-line reason each. */
 const NOT_SCREEN_WRITES = new Set<string>([
   // --- comments / review / sections / screens
+  'transitionReviewSubject', // delegates to runReviewTransitionInTx
   'transitionScreenStatusCore', // delegates to transitionReviewSubject
+  'screenReviewSubject', // subject factory: runReviewTransitionInTx publishes for it (screenId set)
   'approveScreenByAgentCore', // delegates to transitionScreenStatusCore
   'createComment', // delegates to createCommentCore
   'resolveComment', // delegates to resolveCommentCore
@@ -124,6 +126,8 @@ const NOT_SCREEN_WRITES = new Set<string>([
   'loadFlowReadiness', // read
   'loadOverviewReadiness', // read
   'transitionFlowStatusCore', // flow review, not a screen (no screenId on that subject)
+  'flowReviewSubject', // subject factory, flow review, not a screen
+  'overviewReviewSubject', // subject factory, overview review, not a screen
   'transitionOverviewStatusCore', // overview review, not a screen (no screenId on that subject)
   'ensureOverviewCore', // project overview, not a screen
   'updateOverviewCore', // project overview, not a screen

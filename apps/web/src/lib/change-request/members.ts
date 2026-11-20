@@ -52,7 +52,7 @@ export async function openMembershipFor(
   };
 }
 
-async function describeTarget(tx: PrismaTx, kind: ChangeRequestMemberKind, targetId: string): Promise<{ code: string; name: string }> {
+export async function describeTarget(tx: PrismaTx, kind: ChangeRequestMemberKind, targetId: string): Promise<{ code: string; name: string }> {
   if (kind === 'screen') {
     const s = await tx.screen.findUniqueOrThrow({ where: { id: targetId }, select: { screenId: true, name: true } });
     return { code: s.screenId, name: s.name };
