@@ -82,5 +82,5 @@ Thứ tự giá trị theo cảm nhận khi dùng: (1) Q&A + agent ghi điểm m
 
 ## Phụ lục: kiểm chứng kỹ thuật
 
-- Web unit: 2041 test pass. Có 2 test fail giữa chừng do thay đổi completeness; tôi đã sửa fixture và thêm test cho hành vi mới. CLI: 484 pass. Kit: 888 pass (2 test chập chờn sẵn có, chạy riêng thì pass). Shared: 866 pass. Typecheck sạch; lint không có lỗi mới.
+- Web unit: 2043 test pass (15 skipped). Có 2 test fail giữa chừng do thay đổi completeness; tôi đã sửa fixture và thêm test cho hành vi mới. CLI: 484 pass. Kit: 888 pass (2 test chập chờn sẵn có, chạy riêng thì pass). Shared: 863 pass. Typecheck sạch; lint không có lỗi mới.
 - Chạy thử end-to-end trên dev server riêng (DB `canonspec_offshore`): MCP → Excel → "khách" sửa file (chèn cột, đổi header) → nhập lại; QA điền kết quả (chèn cột, ghi sai kiểu) → nhập lại; agent thật 6 lượt.
