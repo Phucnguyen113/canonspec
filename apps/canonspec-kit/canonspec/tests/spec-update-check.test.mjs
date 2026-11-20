@@ -2,7 +2,7 @@
 // repositories and JSONL transcript fixtures. No model call, no harness CLI.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -14,6 +14,7 @@ import {
   decide,
   findRepo,
   isAppFile,
+  workInProgress,
 } from '../../hooks/spec-update-check.mjs';
 
 const HOOK = fileURLToPath(new URL('../../hooks/spec-update-check.mjs', import.meta.url));
@@ -220,12 +221,56 @@ test('non-app files only', () => {
   });
 });
 
-test('deleted app files count', () => {
+/** Delete a file and set its folder's mtime (unlink touches the folder). */
+function deleteAt(root, rel, dirMtimeMs) {
+  unlinkSync(join(root, rel));
+  const dir = dirname(join(root, rel));
+  utimesSync(dir, dirMtimeMs / 1000, dirMtimeMs / 1000);
+}
+
+test('deleted app files count once, inside the window', () => {
   const root = makeRepo();
-  unlinkSync(join(root, 'src/app.js'));
-  const r = decide({ input: input(root, transcript([userText(T)])), now: T + 5000, stateDir: tmp('state') });
+  deleteAt(root, 'src/app.js', T + 1000);
+  const file = transcript([userText(T)]);
+  const stateDir = tmp('state');
+  const r = decide({ input: input(root, file), now: T + 5000, stateDir });
   assert.equal(r.block, true);
   assert.match(r.reason, /src\/app\.js/);
+  // Next turn, nothing new: the deletion is before lastBlockAt.
+  assert.deepEqual(decide({ input: input(root, file), now: T + 9000, stateDir }), { block: false });
+  assert.deepEqual(decide({ input: input(root, file), now: T + 12_000, stateDir }), { block: false });
+});
+
+test('a deletion from before the session does not count', () => {
+  const root = makeRepo();
+  deleteAt(root, 'src/app.js', T - 50_000);
+  const file = transcript([userText(T)]);
+  const stateDir = tmp('state');
+  for (const now of [T + 5000, T + 9000, T + 12_000]) {
+    assert.deepEqual(decide({ input: input(root, file), now, stateDir }), { block: false });
+  }
+});
+
+test('a deletion then a spec write does not block', () => {
+  const root = makeRepo();
+  deleteAt(root, 'src/app.js', T + 1000);
+  const file = transcript([userText(T), toolUse(WRITE, {}, 'toolu_1', T + 2000), toolResult('toolu_1', false, T + 2100)]);
+  assert.deepEqual(decide({ input: input(root, file), now: T + 5000, stateDir: tmp('state') }), { block: false });
+});
+
+test('a deletion whose folder is gone uses the nearest existing folder', () => {
+  const root = makeRepo();
+  writeAt(root, 'src/deep/x.js', 'x\n');
+  git(root, ['add', '-A']);
+  git(root, ['commit', '-qm', 'deep'], T - 300_000);
+  rmSync(join(root, 'src/deep'), { recursive: true });
+  utimesSync(join(root, 'src'), (T - 50_000) / 1000, (T - 50_000) / 1000);
+  const file = transcript([userText(T)]);
+  assert.deepEqual(decide({ input: input(root, file), now: T + 5000, stateDir: tmp('state') }), { block: false });
+  utimesSync(join(root, 'src'), (T + 1000) / 1000, (T + 1000) / 1000);
+  const r = decide({ input: input(root, file), now: T + 5000, stateDir: tmp('state') });
+  assert.equal(r.block, true);
+  assert.match(r.reason, /src\/deep\/x\.js/);
 });
 
 test('work in progress holds off', () => {
@@ -251,6 +296,17 @@ test('work in progress: TaskCreate / TaskUpdate', () => {
   assert.deepEqual(decide({ input: input(root, transcript(open)), now: T + 5000, stateDir: tmp('state') }), { block: false });
   const done = [...open, toolUse('TaskUpdate', { taskId: '1', status: 'completed' }, 'toolu_3', T + 300), toolResult('toolu_3', false, T + 350)];
   assert.equal(decide({ input: input(root, transcript(done)), now: T + 5000, stateDir: tmp('state') }).block, true);
+});
+
+test('work in progress: a TaskCreate result worded "created with id"', () => {
+  const create = [
+    userText(T),
+    toolUse('TaskCreate', { subject: 'a', description: 'a' }, 'toolu_1', T + 100),
+    toolResult('toolu_1', false, T + 150, 'Task created with id 7'),
+  ];
+  assert.equal(workInProgress(create), true);
+  const done = [...create, toolUse('TaskUpdate', { taskId: '7', status: 'completed' }, 'toolu_2', T + 200), toolResult('toolu_2', false, T + 250)];
+  assert.equal(workInProgress(done), false);
 });
 
 test('no .canonspec.json, the switch, and a subfolder cwd', () => {

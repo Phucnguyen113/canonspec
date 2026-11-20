@@ -161,7 +161,7 @@ function resultText(result) {
   return '';
 }
 
-/** Task id from a TaskCreate result: JSON with an id, or "Task #<id>" text. */
+/** Task id from a TaskCreate result: JSON with an id, "#<id>", or "id <id>" text. */
 function createdTaskId(result) {
   const text = resultText(result);
   try {
@@ -171,7 +171,9 @@ function createdTaskId(result) {
   } catch {
     // not JSON
   }
-  const m = /\btask\s*(?:id\s*)?[#:]?\s*#?([A-Za-z0-9_-]+)/i.exec(text);
+  // Only "#<id>" or an explicit "id <id>" / "id: <id>"; anything else is
+  // skipped, so a wording like "Task created" never becomes an id.
+  const m = /#([A-Za-z0-9_-]+)/.exec(text) ?? /\bid\b[:\s]+#?([A-Za-z0-9_-]+)/i.exec(text);
   return m ? m[1] : null;
 }
 
@@ -239,9 +241,29 @@ export function isAppFile(relPath) {
 }
 
 /**
+ * A removed file has no mtime, but removing it updates its folder's mtime.
+ * True when the nearest folder of relPath that still exists (up to root)
+ * changed after sinceMs, so a deletion counts once, inside the window.
+ */
+function removedSince(root, relPath, sinceMs) {
+  let dir = dirname(join(root, relPath));
+  for (;;) {
+    try {
+      return statSync(dir).mtimeMs > sinceMs;
+    } catch {
+      // folder gone too: look one level up
+    }
+    if (resolve(dir) === resolve(root)) return false;
+    const parent = dirname(dir);
+    if (parent === dir) return false;
+    dir = parent;
+  }
+}
+
+/**
  * App files changed since sinceMs: committed since then (git log), or changed
  * in the working tree with an mtime after it (git status; a deleted file
- * counts without a check). Sorted, unique, filtered by isAppFile.
+ * counts when its nearest existing folder changed after it). Sorted, unique, filtered by isAppFile.
  */
 export function changedAppFiles(root, sinceMs, run = gitRun) {
   const files = new Set();
@@ -266,10 +288,14 @@ export function changedAppFiles(root, sinceMs, run = gitRun) {
     if (field.length < 4) continue;
     const xy = field.slice(0, 2);
     const path = field.slice(3);
-    // A rename or copy is followed by its source path in the next field.
-    if (xy[0] === 'R' || xy[0] === 'C') i++;
+    // A rename or copy is followed by its source path in the next field; a
+    // rename source is gone from the working tree, like a deleted file.
+    if (xy[0] === 'R' || xy[0] === 'C') {
+      const source = fields[++i];
+      if (xy[0] === 'R' && source && removedSince(root, source, sinceMs)) files.add(source);
+    }
     if (xy.includes('D')) {
-      files.add(path);
+      if (removedSince(root, path, sinceMs)) files.add(path);
       continue;
     }
     try {
