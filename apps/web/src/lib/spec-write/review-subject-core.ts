@@ -16,6 +16,7 @@ import type { MemberTarget } from '@/lib/change-request/members';
 import { beforeSubjectTransition, type ChangeRequestContext } from '@/lib/change-request/subject-hook';
 import type { ActionResult } from './action-result';
 import { BusinessError, classifySpecWriteError } from './errors';
+import { ensureScreenBaselineInTx, recordScreenStatusEventInTx, type ScreenStatusEventKind } from '@/lib/screen-versions/record';
 
 export type { ChangeRequestContext };
 
@@ -46,6 +47,14 @@ export interface ReviewTransitionData {
   newFingerprint?: string;
 }
 
+/** The screen-version event a status move records: into review is a submit, out of review back
+ * to draft a reject, out of approved back to draft a reopen. */
+function statusEventKind(from: string, to: string): ScreenStatusEventKind {
+  if (to === 'review') return 'submitted';
+  if (to === 'approved') return 'approved';
+  return from === 'approved' ? 'reopened' : 'rejected';
+}
+
 export class StaleTransitionError extends Error {}
 export class SubmitGateError extends Error {}
 
@@ -61,8 +70,9 @@ export interface ReviewTransitionOptions {
 
 /** Body of transitionReviewSubject, inside a caller's transaction. Throws on refusal
  * (StaleTransitionError, SubmitGateError, BusinessError); the caller's transaction rolls back.
- * Order: role + note rule -> subject lock -> status check -> change request hook -> readiness
- * (submit) -> conditional status update -> event -> realtime publish. */
+ * Order: role + note rule -> Screen row lock + version baseline (screens) -> subject lock ->
+ * status check -> change request hook -> readiness (submit) -> conditional status update -> event
+ * -> realtime publish -> screen-version status event (screens). */
 export async function runReviewTransitionInTx(
   tx: PrismaTx,
   actor: SessionUser,
@@ -78,6 +88,11 @@ export async function runReviewTransitionInTx(
   if (rule.noteRequired && !trimmedNote) throw new BusinessError('A note is required to reject.');
   const via = options.via ?? 'ui';
 
+  // Screens: take the Screen row FOR UPDATE first (with the version baseline), so setStatus's
+  // UPDATE below never has to upgrade a weaker row lock, and the lock order is Screen first
+  // on every path (subject.lock may take a Project share lock).
+  const now = new Date();
+  if (subject.screenId) await ensureScreenBaselineInTx(tx, subject.screenId, now);
   if (subject.lock) await subject.lock(tx);
   const body = async () => {
     // Status before anything else: a subject that already left `rule.from` is a stale case even
@@ -99,6 +114,11 @@ export async function runReviewTransitionInTx(
     return { status: rule.to, event };
   };
   const { data, newFingerprint } = subject.wrap ? await subject.wrap(tx, body) : { data: await body(), newFingerprint: undefined };
+  // Screens only: the status move closes the screen's latest version (no new version -- a
+  // status is not spec content). The Screen row is already locked above.
+  if (subject.screenId) {
+    await recordScreenStatusEventInTx(tx, subject.screenId, { kind: statusEventKind(rule.from, rule.to), actorId: actor.id, note: trimmedNote, now });
+  }
   return newFingerprint === undefined ? data : { ...data, newFingerprint };
 }
 

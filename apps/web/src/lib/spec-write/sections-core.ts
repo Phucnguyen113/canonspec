@@ -17,6 +17,7 @@ import { primaryLanguageFor } from '@/lib/spec-write/project-language';
 import type { ActionResult } from './action-result';
 import { BusinessError, classifySpecWriteError } from './errors';
 import { runFingerprintGatedMutation } from './fingerprint-gate';
+import { versionContextOf, withScreenVersions } from '@/lib/screen-versions/record';
 
 export type CreateSectionInput = {
   code: string;
@@ -55,7 +56,7 @@ export async function createSectionCore(
   actor: SessionUser,
   screenId: string,
   input: CreateSectionInput,
-  options: { expectedFingerprint?: string; via?: 'ui' | 'agent' } = {},
+  options: { expectedFingerprint?: string; via?: 'ui' | 'agent'; versionReason?: string | null } = {},
 ): Promise<ActionResult<CreateSectionCoreData>> {
   try {
     const code = input.code.trim();
@@ -75,8 +76,10 @@ export async function createSectionCore(
     const { data, newFingerprint } = await prisma.$transaction(async (tx) => {
       await assertScreenEditable(tx, screenId);
 
-      return runFingerprintGatedMutation(tx, screenId, options.expectedFingerprint, () =>
-        createSectionInTx(tx, actor, screenId, { code, name: input.name }, viaOf(options)),
+      return withScreenVersions(tx, [screenId], versionContextOf(actor.id, options), () =>
+        runFingerprintGatedMutation(tx, screenId, options.expectedFingerprint, () =>
+          createSectionInTx(tx, actor, screenId, { code, name: input.name }, viaOf(options)),
+        ),
       );
     });
 

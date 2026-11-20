@@ -72,6 +72,7 @@ test('spec-driver defines every operation and the drift marker', () => {
   }
   assert.ok(text.includes('[spec-drift]'), 'spec-driver does not state the [spec-drift] marker');
   assert.ok(text.includes('`[not-in-code]`'), 'spec-driver does not state the [not-in-code] marker');
+  assert.ok(text.split('\n').find((l) => l.startsWith('| `writeSpecItem`'))?.includes('`reason`'), 'spec-driver writeSpecItem row must mention `reason`');
   assert.match(text, /never[^\n]*`update_shared_spec`/i);
 });
 
@@ -122,6 +123,13 @@ test('spec-drift-guard stops before code, asks with the three options, marks dri
   ]) {
     assert.ok(text.includes(phrase), `spec-drift-guard is missing "${phrase}"`);
   }
+  assert.ok(text.includes('The spec says nothing about it → no drift, but the spec must learn it.'), 'spec-drift-guard must write behaviour the spec never mentioned');
+  assert.ok(text.includes('## 3a. New behaviour the spec does not mention'), 'spec-drift-guard is missing section 3a');
+  for (const phrase of ['Never reopen for this', "| \"It's only an addition\" |", 'no part of the change contradicts']) {
+    assert.ok(text.includes(phrase), `spec-drift-guard is missing "${phrase}"`);
+  }
+  assert.ok(text.indexOf('- Contradicts any item') < text.indexOf('- The spec says nothing about it'), 'the contradiction bullet must come before the says-nothing bullet');
+  assert.ok(!text.includes('or the spec says nothing about it → go ahead'), 'spec-drift-guard still lets unmentioned behaviour go unwritten');
 });
 
 test('spec-audit is advisory, skips accepted drift, routes findings through spec-drift-guard', () => {
@@ -1250,7 +1258,9 @@ test('canonspec-setup writes the first copy of the spec when the developer opts 
   assert.match(localStep5, /for them to commit/);
   assert.match(localStep5, /setup still goes on/);
   const teamStep5 = setup.slice(setup.indexOf('### 5. Write the config'), setup.indexOf('### 6. Show the result'));
-  assert.doesNotMatch(teamStep5, /npx -y canonspec-sync/, 'team step 5 runs before the key is set; the first sync waits for verify');
+  // The agents-md command needs no key and may be named there; the sync itself may not.
+  const teamStep5Sync = teamStep5.replaceAll('npx -y canonspec-sync@<cliVersion> agents-md', '');
+  assert.doesNotMatch(teamStep5Sync, /npx -y canonspec-sync/, 'team step 5 runs before the key is set; the first sync waits for verify');
   const teamStep8 = setup.slice(setup.indexOf('### 8. Verify'), setup.indexOf('### 9.'));
   assert.match(teamStep8, /first copy[^\n]*npx -y canonspec-sync@<cliVersion>/);
   assert.match(teamStep8, /Exit 2[^\n]*setup still succeeds/);
@@ -1393,4 +1403,31 @@ test('image checks go to a subagent in qa-run, spec-audit, spec-grounding and sp
   const drift = read('skills/spec-drift-guard/SKILL.md');
   assert.match(drift, /which designs still show the old behavior, in words/);
   assert.doesNotMatch(drift, /`readScreenSpec` gives both/);
+});
+
+test('canonspec-setup offers the agents-md guidance', () => {
+  const setup = read('skills/canonspec-setup/SKILL.md');
+  assert.ok(setup.includes('Add Canonspec guidance for coding agents to CLAUDE.md and AGENTS.md (committed with the repository)?'));
+  assert.ok(setup.includes('canonspec agents-md'));
+  assert.ok(setup.includes('npx -y canonspec-sync@<cliVersion> agents-md'));
+  assert.ok(setup.includes('--remove'));
+  assert.doesNotMatch(setup, /--agents-md/);
+  const rows = setup.split('\n').filter((l) => l.startsWith('|'));
+  assert.ok(rows.some((r) => /paste the guidance into CLAUDE\.md/.test(r) && /markers/.test(r)), 'a red flag about pasting by hand');
+});
+
+// 2026-11-20 screen versions: a benchmark agent with the kit answered "before / why" questions from git
+// because no kit skill fired on a question and none named the history tools.
+test('screen history: spec-driver maps readScreenHistory; spec-grounding answers before / why from versions', () => {
+  const driver = read('skills/spec-driver/SKILL.md');
+  assert.match(driver, /\| `readScreenHistory` \|[^\n]*`list_screen_versions`[^\n]*`get_screen_spec`[^\n]*`diff_screen_spec`/);
+  const grounding = read('skills/spec-grounding/SKILL.md');
+  const d = grounding.match(/^---\nname: spec-grounding\ndescription: (.*)\n/)[1];
+  assert.match(d, /how a screen worked before or why it changed/);
+  assert.ok(d.length <= 400, `description is ${d.length} chars`);
+  assert.ok(grounding.includes('readScreenHistory'), 'grounding uses readScreenHistory');
+  assert.match(grounding, /version numbers/);
+  assert.match(grounding, /git/);
+  assert.match(grounding, /Then stop: this is a read-only answer\. Skip the design reading, the interview and steps 4–5/);
+  assert.match(grounding, /No history \(or no history tools on the server\)/);
 });

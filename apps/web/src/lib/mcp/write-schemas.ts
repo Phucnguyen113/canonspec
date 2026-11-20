@@ -82,6 +82,13 @@ export const expectedFingerprintSchema = z
   .length(16)
   .describe('The contentFingerprint from a prior get_screen_spec call, or a previous write tool\'s returned newFingerprint.');
 
+// Kept on the screen's version (2026-11-20 screen versions); record.ts enforces the same 500.
+export const versionReasonSchema = z
+  .string()
+  .max(500)
+  .optional()
+  .describe('Why this change was made, in a few words (e.g. the request it comes from). Kept with the screen\'s version history.');
+
 // SharedSpec.updatedAt.toISOString() -- a SEPARATE optimistic-lock axis from
 // expectedFingerprint (2026-08-29-shared-spec-reuse, phase 7): a shared-spec update fans out
 // across N screens, none of which has an expectedFingerprint covering the other N-1. No fixed

@@ -9,6 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runAgentsMd } from './agents-md.mjs';
 import { ensureServer, runBridge } from './bridge.mjs';
 import { callMcpTool } from './mcp-http.mjs';
 import { homePaths, canonspecHome } from './paths.mjs';
@@ -38,6 +39,8 @@ const USAGE = `Usage: canonspec <command>
   project list [--json]               List projects
   project create <name> [--json]      Create a project
   sync [--check] [--json]             Write the spec to .canonspec/spec (--check: only compare; exit 1 if behind)
+  agents-md [--dir <path>]            Add Canonspec guidance for coding agents to CLAUDE.md and AGENTS.md
+      [--check | --remove]              (--check: exit 1 if missing or outdated; --remove: take it out)
   upgrade                             Install the latest canonspec
   serve --domain <name>               Set up this Linux server as the team's Canonspec (HTTPS, systemd)
       [--behind-proxy | --caddy]        Keep your own nginx in front, or let Caddy do HTTPS (default)
@@ -248,6 +251,14 @@ export async function runUpgrade({
 }
 
 const commands = {
+  'agents-md'({ flags, args }) {
+    if (args.length) throw new UsageError('');
+    const unknown = Object.keys(flags).find((name) => !['dir', 'check', 'remove'].includes(name));
+    if (unknown !== undefined) throw new UsageError(`unknown option --${unknown} for agents-md`);
+    process.exitCode = runAgentsMd({
+      cwd: process.cwd(), dir: flags.dir, check: flags.check, remove: flags.remove, print: console.log,
+    });
+  },
   async init({ paths, flags, argv, version }) {
     // `npx canonspec init`: install the machine-wide copy, then let it do the rest.
     const code = selfInstallForInit({ paths, version, argv, json: Boolean(flags.json) });
@@ -407,7 +418,7 @@ export class UsageError extends Error {}
 
 // Flags that take a value, as `--name value` or `--name=value`. Every other flag is a boolean.
 const VALUE_FLAGS = [
-  'out', 'domain', 'admin', 'github-client-id', 'github-client-secret-file', 'database-url', 'database-url-file', 'port', 'to',
+  'out', 'domain', 'admin', 'github-client-id', 'github-client-secret-file', 'database-url', 'database-url-file', 'port', 'to', 'dir',
 ];
 
 export function parseArgs(argv) {

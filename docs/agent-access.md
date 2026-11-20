@@ -294,7 +294,7 @@ Lists all screens in a project.
 - `screenCode` is the human-readable display code. `get_screen_spec` and `diff_screen_spec` accept it as a lookup key; every other tool takes `id`.
 - `id` is the database ID used for subsequent API calls.
 
-### `get_screen_spec(screenDbId | screenCode, projectId?, outline?, sections?, items?, locale?, format?)`
+### `get_screen_spec(screenDbId | screenCode, projectId?, outline?, sections?, items?, locale?, format?, version?, at?)`
 
 Gets the full spec for a screen, including all items, sections, and design references.
 
@@ -307,6 +307,8 @@ Gets the full spec for a screen, including all items, sections, and design refer
 - `items` (array, optional): Only these items (badge number, rule code like `BR-3`, or node id). Unioned with `sections`. Combine with `outline` to outline just a part.
 - `locale` (string, optional): `"vi"` (default), `"en"`, or `"ja"`
 - `format` (string, optional): `"markdown"` (default, human-readable) or `"json"` (structured `AgentSpecJson`)
+- `version` (integer, optional): a number from `list_screen_versions`. Returns the screen as that version held it. JSON carries `historical` (`version`, `createdAt`, `updatedAt`, `reason`, `actorName`); markdown starts with `> Version <n> of <CODE> (<updatedAt>): historical, not the current spec.` Flows, acceptance criteria, references and anchor provenance are left out (they are not stored per version), and the `contentFingerprint` names that version: it is not a baseline to write against.
+- `at` (string, optional): an ISO time; returns the version the screen had then. Pass at most one of `version` or `at`. A time before the history starts, or an unknown number, is a business error saying where history starts / what the latest version is.
 
 `contentFingerprint` and `counts` always describe the whole screen. The output's `view` (`partial`, `outline`, `shownItems`, `totalItems`) says how much of it you got.
 
@@ -364,7 +366,7 @@ Includes a `structuredContent` object (the parsed spec as JSON) plus a `content`
 
 **Upgrade note (review links, released 2026-11-18):** the usual two-step — **reconnect or refetch the tool list; this is required.** A session holding the pre-release tool list gets a schema-validation error on `get_screen_spec` (now with `screenUrl`) and on `create_design_from_html` / `replace_design_html` (now with `designs[].url` and `screenUrl`): their `outputSchema` forbids unknown fields. For the two design tools the error comes **after the design was written**, so do not retry a push that failed this way: reconnect, then read the screen again. **`contentFingerprint` does NOT change** for this release (links are deployment config, not content).
 
-### `diff_screen_spec(screenDbId | screenCode, sinceFingerprint | sinceApproved, projectId?, locale?, format?)`
+### `diff_screen_spec(screenDbId | screenCode, sinceFingerprint | sinceApproved | fromVersion, toVersion?, projectId?, locale?, format?)`
 
 Returns only what changed on a screen since a baseline, instead of the whole screen. Use it when updating code for a screen whose spec has changed.
 
@@ -372,6 +374,7 @@ Returns only what changed on a screen since a baseline, instead of the whole scr
 - `screenDbId` / `screenCode` / `projectId`: same as `get_screen_spec`.
 - `sinceFingerprint` (string): the `contentFingerprint` you implemented against (from `get_screen_spec`, a write tool's `newFingerprint`, or a previous diff's `currentFingerprint`). Pass this **or** `sinceApproved`, exactly one.
 - `sinceApproved` (`true`): compare with the last approved version of the screen.
+- `fromVersion` (integer): compare from a version number of `list_screen_versions`, instead of a fingerprint. Pass exactly one of the three baselines. `toVersion` (integer, only with `fromVersion`) compares up to that version instead of the current spec.
 - `locale`, `format`: as `get_screen_spec` (`format: "json"` returns the structured result as text).
 
 **Response:** `baseline` (`fingerprint`, `createdAt`, `pinned`), `currentFingerprint`, `unchanged`, optional `note`, then `screen` (field changes), `sections` (`added` / `removed` / `changed`), `designs` (`added` / `removed`), `items` (`added` in full, as in `get_screen_spec`; `removed`; `changed` as per-field `before`/`after`, each with `url`) and `counts`. **Keep `currentFingerprint` as your next baseline**: the current state is recorded on every call, so it is always a valid `sinceFingerprint` later.
@@ -469,6 +472,18 @@ Reads back the exact HTML an HTML design was rendered from (the file that was up
 **Response:** `{ html, sourceHash, designs }`. `sourceHash` (64 hex) is what you pass as `expectedSourceHash` to `replace_design_html`. One file can back several designs: `designs` lists every design on the screen made from the same file (`id`, `label`), in order.
 
 Business failures: `unknown design id`, a design that is not an HTML design (Figma and image designs have no HTML), or a file missing on disk. Any role on the project may read it.
+
+### `list_screen_versions(screenDbId | screenCode, projectId?, limit?)`
+
+Lists a screen's spec versions, newest first. Any role on the project may read it. `limit`: 1 to 100, default 20.
+
+**Response:** `{ screenCode, name, total, versions: [{ number, createdAt, updatedAt, actorName, source, reason, events, changes }] }`. `source` is `baseline` (the first version of a screen's history), `web`, `mcp`, `excel` or `shared`. `changes` counts `itemsAdded`, `itemsRemoved`, `itemsChanged` and `sectionsChanged` against the version before (null for the oldest). `events` are status changes (submitted, approved, reopened, rejected) recorded on that version.
+
+**How versions are made:** one write is one version. Writes by the same person through the same tool (web editor, MCP, Excel import, shared-spec fan-out) within 10 minutes and with no new `reason` merge into one version. A status change is recorded as an event and closes the version. An edit undone within the window leaves no version. History starts at the screen's first versioned write or first history read, so an earlier time is an error naming where it starts.
+
+**`reason`:** the seven write tools (`update_spec_item`, `create_spec_item`, `write_screen_spec`, `delete_spec_item`, `create_section`, `link_shared_spec`, `update_shared_spec`) take an optional `reason` (one line, at most 500 characters). It is shown in this list; a new reason starts a new version.
+
+Read one version with `get_screen_spec` (`version` / `at`) and compare with `diff_screen_spec` (`fromVersion` / `toVersion`).
 
 ### `list_design_revisions(designId)`
 
@@ -693,6 +708,7 @@ An agent whose API key belongs to a user holding the **`editor` role on a projec
 | `create_spec_item` | Create a new, unanchored item (`specScope: "screen"` makes it business logic). Optional `sectionId` puts it in a section and optional `spec` (`required` and `logic` both present) writes its spec in the same call | project `editor` | required |
 | `delete_spec_item` | Delete an item (cascades comments, revisions) | project `editor` | required |
 | `create_section` | Create a section on a screen | project `editor` | required |
+| `reason` (on `update_spec_item`, `create_spec_item`, `write_screen_spec`, `delete_spec_item`, `create_section`, `link_shared_spec`, `update_shared_spec`) | Optional one-line reason (at most 500 characters) kept on the screen version the write makes; a new reason starts a new version | same as the tool | same as the tool |
 | `anchor_spec_item` | Place an item at a bbox region on a design, optionally bound to a Figma layer (`figmaNodeId`) | project `editor` | required |
 | `confirm_anchors` | Move `suggested` anchors to `confirmed`, recorded as confirmed by an agent, with the fresh-context reviewer's `reviewNote`. Only after such a review; all or nothing; draft screens only; refused when the project's `allowAgentAnchorConfirm` (shown by `get_project_overview`) is off. A person can still accept or reject it in the UI | project `editor` | required |
 | `unanchor_spec_item` | Detach an item from its visual anchor | project `editor` | required |
@@ -850,7 +866,7 @@ A project the user has no grant on is invisible: every tool answers for its id e
 
 | Capability | viewer | editor | reviewer | maintainer | admin |
 |---|---|---|---|---|---|
-| Read tools (`get_screen_spec`, etc.) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Read tools (`get_screen_spec`, `list_screen_versions`, etc.) | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `add_node_comment` / `list_node_comments` | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `resolve_node_comment` on **its own** comments | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `resolve_node_comment` on **anyone's** comments | ❌ | ❌ | ✅ | ❌ | ✅ |

@@ -49,7 +49,7 @@ export async function grantLegacyRoles(db: PgClient, projectId: string): Promise
 async function truncateFixtureTables(db: PgClient): Promise<void> {
   await db.query(
     `TRUNCATE TABLE "ChangeRequestEvent", "ChangeRequestMember", "ChangeRequest", "AcRevision", "AcceptanceCriterionTarget", "AcceptanceCriterion", "ScreenFixture", "NarrativeReviewEvent", "FlowStepActor", "FlowStep", "Actor", "Flow", "ProjectOverview", "ProjectMemberGrant", "ProjectTeamGrant", "TeamMember", "Team", "UsageEvent", "NodeComment", "SpecRevision", "Spec", "Node", "FigmaCandidate", "FigmaSnapshot", ` +
-      `"Design", "Section", "ReviewEvent", "ScreenSnapshot", "Screen", "Project", "ApiKey", "FigmaCredential", ` +
+      `"Design", "Section", "ReviewEvent", "ScreenVersion", "ScreenSnapshot", "Screen", "Project", "ApiKey", "FigmaCredential", ` +
       `"Account", "Session", "User" RESTART IDENTITY CASCADE`,
   );
 }

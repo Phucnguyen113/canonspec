@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +9,7 @@ import { systemEnv } from '../lib/app-env.mjs';
 import { startFakeMcp, runAsync } from './helpers/fake-mcp.mjs';
 
 const cli = join(dirname(fileURLToPath(import.meta.url)), '..');
-const PACKAGE_FILES = new Set(['sync.mjs', 'mcp-http.mjs']);
+const PACKAGE_FILES = new Set(['sync.mjs', 'mcp-http.mjs', 'agents-md.mjs']);
 
 test('sync.mjs and mcp-http.mjs import only node: built-ins and each other', () => {
   for (const file of PACKAGE_FILES) {
@@ -53,7 +53,7 @@ test('the package carries the right files and version', () => {
   assert.equal(pkg.name, 'canonspec-sync');
   assert.equal(pkg.version, JSON.parse(readFileSync(join(cli, 'package.json'), 'utf8')).version);
   assert.equal(pkg.dependencies, undefined);
-  for (const f of ['bin/canonspec-sync.mjs', 'lib/sync.mjs', 'lib/mcp-http.mjs', 'README.md', 'LICENSE']) {
+  for (const f of ['bin/canonspec-sync.mjs', 'lib/sync.mjs', 'lib/mcp-http.mjs', 'lib/agents-md.mjs', 'README.md', 'LICENSE']) {
     assert.ok(existsSync(join(installed, f)), f);
   }
   assert.equal(existsSync(join(installed, 'lib', 'commands.mjs')), false);
@@ -90,4 +90,24 @@ test('an unknown argument exits 2', async () => {
   const r = await run(tmp, ['--frobnicate']);
   assert.equal(r.status, 2);
   assert.match(r.stderr, /unknown argument/);
+});
+
+test('the packed bin writes the block', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'cs-syncpkg-agents-'));
+  try {
+    mkdirSync(join(root, '.git'));
+    const wrote = await run(root, ['agents-md']);
+    assert.equal(wrote.status, 0, wrote.stderr);
+    assert.match(wrote.stdout, /created: CLAUDE\.md/);
+    assert.match(wrote.stdout, /created: AGENTS\.md/);
+    assert.equal((await run(root, ['agents-md', '--check'])).status, 0);
+    const bad = await run(root, ['agents-md', '--bogus']);
+    assert.equal(bad.status, 2);
+    assert.match(bad.stderr, /Usage: canonspec-sync agents-md/);
+    const sync = await run(root, ['--bogus']);
+    assert.equal(sync.status, 2);
+    assert.match(sync.stderr, /Usage: canonspec-sync \[--check\] \[--json\]/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

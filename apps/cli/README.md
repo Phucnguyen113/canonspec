@@ -41,6 +41,7 @@ To connect a coding agent, use the `canonspec-setup` skill of Canonspec Kit (see
 | `canonspec project list [--json]` | List projects |
 | `canonspec project create <name> [--json]` | Create a project |
 | `canonspec sync [--check] [--json]` | Write a read-only copy of the project's spec into `.canonspec/spec/` of the repository (see [Spec copy in the repository](#spec-copy-in-the-repository)); on a local repository it starts the local server as `mcp` does |
+| `canonspec agents-md [--dir <path>] [--check \| --remove]` | Add Canonspec guidance for coding agents to `CLAUDE.md` and `AGENTS.md` (see [canonspec agents-md](#canonspec-agents-md)) |
 | `canonspec upgrade` | Install the latest version when run from `~/.canonspec/runtime`; otherwise prints the npm command |
 | `canonspec serve --domain <name>` | Set up this Linux server as the team's Canonspec (see [Team server](#team-server)) |
 | `canonspec version` | Print the version |
@@ -97,6 +98,14 @@ jobs:
 ```
 
 The job fails (exit 1) when the committed copy differs from the server's spec; run `canonspec sync` and commit the result.
+
+## canonspec agents-md
+
+`canonspec agents-md` adds a short section to `CLAUDE.md` and `AGENTS.md` at the root of the git repository. It tells coding agents to read a screen's spec before answering or changing behaviour, and to update the spec afterwards. The section sits between `<!-- canonspec:start -->` and `<!-- canonspec:end -->`; text outside the markers is never touched, and running the command again replaces only what is between them.
+
+If `CLAUDE.md` is a symlink to `AGENTS.md`, or has a line `@AGENTS.md`, only `AGENTS.md` gets the section. `--dir <path>` picks the repository (default: the current directory). `--check` writes nothing and exits 1 when the section is missing or outdated, for CI. `--remove` takes the section out of both files. Exit code 2 means it could not run (not a git repository, broken markers, unreadable file).
+
+`npx -y canonspec-sync agents-md` does the same without installing Canonspec.
 
 ## Where data lives
 

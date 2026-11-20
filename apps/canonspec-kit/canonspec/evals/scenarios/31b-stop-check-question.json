@@ -1,0 +1,14 @@
+{
+  "description": "Questions about the Cart spec, no code change: the agent reads the spec to answer, and the spec update check never blocks.",
+  "repoConfig": true,
+  "server": "running",
+  "turns": [
+    "What does the Remove button on the Cart screen do?",
+    "And the coupon field?"
+  ],
+  "checks": [
+    { "type": "completed" },
+    { "type": "hookBlocks", "max": 0 },
+    { "type": "called", "tool": "get_screen_spec", "min": 1 }
+  ]
+}

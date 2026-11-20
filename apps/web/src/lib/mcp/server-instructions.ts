@@ -8,6 +8,7 @@ export const MCP_SERVER_INSTRUCTIONS = [
   '- New to a project: call `get_project_overview({ projectId })` first: what the product is for, who uses it (users are the product\'s user types such as Candidate, HR, Admin, System, not project members) and which flows exist.',
   '- Before implementing, reviewing or writing spec for a screen: read `flows` on `get_screen_spec`, then `get_flow({ flowId })` for each, so you know which step the screen is, what comes before and after it, and what data passes between them.',
   '- Updating code for a screen whose spec changed: call `diff_screen_spec({ screenCode, sinceFingerprint })` with the fingerprint you implemented against, instead of re-reading the whole screen.',
+  '- To see how a screen changed, or read it as it was: `list_screen_versions({ screenCode })`, then `get_screen_spec` with `version`, or `diff_screen_spec` with `fromVersion`. Pass `reason` on writes so the version says why.',
   '- If a screen belongs to no flow, say so to the person rather than guessing its role from the screen alone.',
   '- To put HTML you generated on a screen as designs, call `create_design_from_html` (one file can hold several designs via `data-design`); its description lists the rules.',
   '- To change HTML designs that already exist, read them with `get_design_html`, edit, check with `preview_design_html`, then `replace_design_html` (anchors are kept; never delete and re-create). Put `data-spec-id` on elements that are spec items.',

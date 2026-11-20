@@ -352,6 +352,32 @@ test("sync: a non-boolean value in the file is refused on read, and stops a rewr
 // ---- local mode ----
 const CLI = "/home/u/.canonspec/runtime/node_modules/.bin/canonspec";
 const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
+test("specUpdateCheck: a reconfigure keeps it (team and local)", async () => {
+  const dir = await tmp();
+  await fs.writeFile(
+    path.join(dir, ".canonspec.json"),
+    JSON.stringify({ version: 1, server: SERVER, keyEnv: "SPEC_TOOL_KEY", projects: ["a"], specUpdateCheck: false }),
+  );
+  const cfg = writeRepoConfig(dir, { server: SERVER, projects: ["p1"] });
+  assert.equal(cfg.specUpdateCheck, false);
+  assert.equal(JSON.parse(await read(dir, ".canonspec.json")).specUpdateCheck, false);
+  assert.equal(readRepoConfig(dir).specUpdateCheck, false);
+
+  const local = await gitRepo();
+  await fs.writeFile(path.join(local, ".canonspec.json"), JSON.stringify({ version: 1, mode: "local", projects: ["a"], specUpdateCheck: false }));
+  assert.equal(writeLocalRepoConfig(local, { projects: ["p1"] }).specUpdateCheck, false);
+  assert.equal(JSON.parse(await read(local, ".canonspec.json")).specUpdateCheck, false);
+});
+
+test("specUpdateCheck: a non-boolean value is refused on read, and stops a rewrite", async () => {
+  const dir = await tmp();
+  const before = JSON.stringify({ version: 1, server: SERVER, keyEnv: "SPEC_TOOL_KEY", projects: ["a"], specUpdateCheck: "no" });
+  await fs.writeFile(path.join(dir, ".canonspec.json"), before);
+  assert.throws(() => readRepoConfig(dir), /specUpdateCheck/);
+  assert.throws(() => writeRepoConfig(dir, { server: SERVER, projects: ["p1"] }), /specUpdateCheck/);
+  assert.equal(await read(dir, ".canonspec.json"), before);
+});
+
 async function gitRepo() {
   const dir = await tmp();
   git(dir, "init", "-q");

@@ -34,7 +34,7 @@ Ask: "Use Canonspec on this machine only, or your team's server?"
 - Team's server → **Team setup** below.
 - No team server yet → offer both, local or the **canonspec-kit:canonspec-server** skill, and let them choose, in this shape: "Nobody has set up a team server yet, so: I can help you set one up (the canonspec-server skill), or you can use Canonspec on this machine only for now." Start neither before they answer. Just trying it → suggest local.
 
-Already have `.canonspec.json` → show it and ask what the developer wants: verify it, change projects, turn the repository copy of the spec (`"sync"`) on or off, or switch mode. It holds `"mode": "local"` → local: verify is Local step 6, a change is Local step 4. Otherwise team: verify is Team step 8, a change starts at Team step 1 (only the copy changes → Team step 5 with the same server, projects and harnesses). The script overwrites `.canonspec.json` with exactly what you pass (keeping an existing `designDir`, and an existing `"sync"` when `--sync` is not passed) and replaces only the `spec-tool` entry in the MCP configs, so on a reconfigure pass every project id to keep, existing ones included, and every harness whose config should be updated.
+Already have `.canonspec.json` → show it and ask what the developer wants: verify it, change projects, turn the repository copy of the spec (`"sync"`) on or off, add or remove the agent guidance in `CLAUDE.md` and `AGENTS.md`, or switch mode. Only the agent guidance changes → no config rewrite: just run the `agents-md` command from the repository root (local: the command in Local step 5; team: the one in Team step 8), with `--remove` to take the guidance out. It holds `"mode": "local"` → local: verify is Local step 6, a change is Local step 4. Otherwise team: verify is Team step 8, a change starts at Team step 1 (only the copy changes → Team step 5 with the same server, projects and harnesses). The script overwrites `.canonspec.json` with exactly what you pass (keeping an existing `designDir`, `qaDir`, `qa` and `specUpdateCheck`, and an existing `"sync"` when `--sync` is not passed) and replaces only the `spec-tool` entry in the MCP configs, so on a reconfigure pass every project id to keep, existing ones included, and every harness whose config should be updated.
 
 Switching a repository from local to a team server: in that repository, first run `claude mcp remove spec-tool --scope local`, since the Claude Code local-scope entry would otherwise shadow the team's `.mcp.json` entry. Leave the `spec-tool` entries in `~/.codex/config.toml` and `~/.config/opencode/opencode.json` alone: they are machine-wide, shared by every local-mode repository on this machine, and the team's project-level `.codex/config.toml` and `opencode.json` take precedence over them. Removing them is the developer's call. Also remove the `.canonspec.json` line from `.git/info/exclude` if the team will commit the file.
 
@@ -104,6 +104,8 @@ Ask which harnesses the developer uses: `claude`, `codex`, `opencode`. Suggest t
 
 Then ask: "Keep a read-only copy of the spec in this repository (`.canonspec/spec/`, committed with the code)?" Explain that the copy becomes part of the repository: anyone who can read the repository can read the spec, so a public repository makes the spec public. Do not pick for them. With yes, the agent refreshes the copy after its spec writes and when a branch is finished (canonspec-kit:spec-driver, "Repository copy"). Pass the answer as `--sync yes|no`.
 
+Then ask: "Add Canonspec guidance for coding agents to CLAUDE.md and AGENTS.md (committed with the repository)?" Suggest yes: agents in this repository then read the spec before answering questions about a screen and update it after a change, even in sessions where no Canonspec skill loads. Do not pick for them. This is not a `config.mjs` option; step 5 runs it.
+
 From the repository root (the script writes into the current directory), run the script that ships in this skill's own directory. Always pass the choice with `--harness`: without it the script configures `claude` only.
 
 ```bash
@@ -125,6 +127,8 @@ Show the developer the script's output:
 - `skipped: <file or entry> (<reason>). Add this yourself:` followed by a snippet: the script left that config untouched (file not plain JSON, `spec-tool` defined in a form it does not rewrite, or the `claude` command failed). Show the snippet and ask the developer to add it, or to run the `claude mcp` commands it prints. Do not edit the skipped file yourself.
 
 Answered yes to the copy (`--sync yes`) → write the first copy now, before the restart: the command works already. From the repository root, run `~/.canonspec/runtime/node_modules/.bin/canonspec sync` (Windows: the Node form of `windows.md` step 4, with `sync` as its argument). Exit 0 → tell the developer the spec is now in `.canonspec/spec/` for them to commit with their next commit. Any other exit → tell them in one line that the first sync failed and why (its output says), and that the agent writes the copy at its next spec write; setup still goes on. Never retry it in a loop.
+
+Answered yes to the agent guidance → from the repository root, run `~/.canonspec/runtime/node_modules/.bin/canonspec agents-md` (Windows: the Node form of `windows.md` step 4, with `agents-md` as its argument). Show the `created:` / `updated:` / `unchanged:` lines and tell the developer to commit the files. Exit 2 → show the message in one line; setup goes on. To remove the guidance later, run the same command with `--remove`.
 
 There is no export line and nothing to set. Tell the developer to restart the harness or reconnect its MCP servers (in Claude Code, a restart or `/mcp`), then run this skill again to verify. Prefer a restart: it also loads Canonspec's extensions to the superpowers skills, which start only in a session opened in a repository with `.canonspec.json` (reconnecting the MCP servers does not load them).
 
@@ -196,6 +200,8 @@ Ask which harnesses the team uses in this repo: `claude` (`.mcp.json`), `codex` 
 
 First ask: "Keep a read-only copy of the spec in this repository (`.canonspec/spec/`, committed with the code)?" Suggest yes: a pull request then shows the spec change next to the code change, and agents can still read the spec when the server is down. With yes, the agent refreshes the copy after its spec writes and when a branch is finished (canonspec-kit:spec-driver, "Repository copy"). Pass the answer as `--sync yes|no`.
 
+Then ask: "Add Canonspec guidance for coding agents to CLAUDE.md and AGENTS.md (committed with the repository)?" Suggest yes: agents in this repository then read the spec before answering questions about a screen and update it after a change, even in sessions where no Canonspec skill loads. Do not pick for them. This is not a `config.mjs` option; step 8 runs it. It needs no key, so if the developer prefers, run step 8's command (`npx -y canonspec-sync@<cliVersion> agents-md`, from the repository root) right now.
+
 From the repository root (the script writes into the current directory), run the script that ships in this skill's own directory:
 
 ```bash
@@ -237,6 +243,8 @@ Run `listProjects`. Every id in `.canonspec.json` must be in the result.
 
 All ids present → step 9. Do not say setup is done yet. With `"sync": true` in `.canonspec.json`, first write the first copy of the spec: now, not at step 5, because only now is the key's env var set in this session. From the repository root, run `npx -y canonspec-sync@<cliVersion>` (`cliVersion` as in Local step 1: the kit's `canonspec/kit.config.json`, two levels above this skill's directory). Exit 0 → tell the developer the spec is now in `.canonspec/spec/` for them to commit. Exit 2 (or any other failure) → tell them in one line that the first sync failed and why (its output says), and that the agent writes the copy at its next spec write; setup still succeeds. Never retry it in a loop. Then tell the developer once that the team may also check the copy in CI, which is optional and theirs to add: `npx -y canonspec-sync --check` on pull requests only (not on tags or release branches), with an API key stored as a CI secret under the env var named in `.canonspec.json`. It fails when the files under `.canonspec/spec/` are behind the server. Do not add it to their CI yourself.
 
+Answered yes to the agent guidance (and it did not run at step 5) → from the repository root, run `npx -y canonspec-sync@<cliVersion> agents-md`. It needs no key. Show the `created:` / `updated:` / `unchanged:` lines and tell the developer to commit the files. Exit 2 → show the message in one line; setup goes on. To remove the guidance later, run the same command with `--remove`.
+
 ### 9. Ask about agents reopening approved screens
 
 Use the `listProjects` result from step 8; do not call it again. A project qualifies when it is in `.canonspec.json`, its `myRoles` has both `maintainer` and `editor`, and its `allowAgentReopen` is `false`. Skip every other project and say nothing about it (the key lacks a role, or it is already on). No project qualifies → go to the last paragraph of this step.
@@ -274,4 +282,5 @@ Then recommend the next step, once and without a menu. Run `listScreens` for eac
 | "They said yes, I'll turn it on for them" | No tool turns it on. Give them the `settingsUrl`; they turn it on in the app. |
 | "No need to ask about reopening, they can find the setting" | They do not know it exists. On a team server, ask in step 9 for every project where the key has `maintainer` and `editor` and it is off. |
 | "A local `.canonspec.json` should be committed so the team has it" | It points at a server only this machine has. It stays in `.git/info/exclude`. |
+| "I'll paste the guidance into CLAUDE.md myself" | Run the command: it writes between markers that later runs update, and handles a CLAUDE.md that imports AGENTS.md. |
 | "`init` is taking long, I'll stop it and retry" | The first run sets up the database and takes tens of seconds. Wait for its JSON. |

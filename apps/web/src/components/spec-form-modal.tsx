@@ -158,6 +158,7 @@ export function SpecFormModal({
   onRevisionRestored,
   historyLabels,
   projectId,
+  screenId,
   sharedSpecLabels,
   onSharedSpecLinkChanged,
   onSharedSpecUpdated,
@@ -217,6 +218,8 @@ export function SpecFormModal({
   historyLabels: SpecHistoryLabels;
   // SharedSpec link/unlink/edit (Phase 5, 2026-08-29-shared-spec-reuse).
   projectId: string;
+  /** The screen this form belongs to: a shared-spec edit from here is versioned as this screen's own. */
+  screenId: string;
   sharedSpecLabels: SharedSpecLabels;
   onSharedSpecLinkChanged: (result: { node: NodeDTO; spec: SpecDetailDTO }) => void;
   onSharedSpecUpdated: (result: { sharedSpec: SharedSpecDTO; updatedNodeIds: string[] }) => void;
@@ -354,6 +357,7 @@ export function SpecFormModal({
             onRevisionRestored={onRevisionRestored}
             historyLabels={historyLabels}
             projectId={projectId}
+            screenId={screenId}
             sharedSpecLabels={sharedSpecLabels}
             onSharedSpecLinkChanged={onSharedSpecLinkChanged}
             onSharedSpecUpdated={onSharedSpecUpdated}
@@ -402,6 +406,7 @@ function SpecEditForm({
   onRevisionRestored,
   historyLabels,
   projectId,
+  screenId,
   sharedSpecLabels,
   onSharedSpecLinkChanged,
   onSharedSpecUpdated,
@@ -447,6 +452,8 @@ function SpecEditForm({
   onRevisionRestored: (result: { node: NodeDTO; spec: SpecDetailDTO }) => void;
   historyLabels: SpecHistoryLabels;
   projectId: string;
+  /** The screen this form belongs to: a shared-spec edit from here is versioned as this screen's own. */
+  screenId: string;
   sharedSpecLabels: SharedSpecLabels;
   onSharedSpecLinkChanged: (result: { node: NodeDTO; spec: SpecDetailDTO }) => void;
   onSharedSpecUpdated: (result: { sharedSpec: SharedSpecDTO; updatedNodeIds: string[] }) => void;
@@ -938,6 +945,7 @@ function SpecEditForm({
                 }}
                 onUnlinkedAll={onSharedSpecUnlinkedAll}
                 onDeleted={() => setSharedSpecEditTarget(null)}
+                editedScreenId={screenId}
               />
             )}
     </>

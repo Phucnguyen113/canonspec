@@ -24,6 +24,7 @@ import {
 import { runFingerprintGatedMutation } from './fingerprint-gate';
 import { publishScreenChange } from '@/lib/realtime/publish-screen';
 import { viaOf } from '@/lib/realtime/publish';
+import { versionContextOf, withScreenVersions } from '@/lib/screen-versions/record';
 
 // No Spec row exists yet at create time (this file never creates one -- that's
 // saveSpecDetailCore's job) -- the mốc-0 revision snapshots the empty defaults a fresh item's
@@ -51,6 +52,9 @@ interface CoreOptions {
   via?: 'ui' | 'agent';
   /** MCP-only opt-in, read by reAnchorSpecItemCore alone -- see assertFigmaLinkNotDroppedSilently. */
   requireExplicitFigmaLink?: boolean;
+  /** Why this write happened, stored on the screen version it lands in (MCP's `reason`). Read by
+   * the content cores only; anchor-only cores record no version. */
+  versionReason?: string | null;
 }
 
 // ---- createSpecItemCore ---------------------------------------------------------------------
@@ -230,8 +234,10 @@ export async function createSpecItemCore(
     const { data, newFingerprint } = await prisma.$transaction(async (tx) => {
       await assertScreenEditable(tx, screen.id);
 
-      return runFingerprintGatedMutation(tx, screen.id, options.expectedFingerprint, () =>
-        createSpecItemInTx(tx, actor, screen.id, prepared, viaOf(options)),
+      return withScreenVersions(tx, [screen.id], versionContextOf(actor.id, options), () =>
+        runFingerprintGatedMutation(tx, screen.id, options.expectedFingerprint, () =>
+          createSpecItemInTx(tx, actor, screen.id, prepared, viaOf(options)),
+        ),
       );
     });
 
@@ -275,11 +281,13 @@ export async function deleteSpecItemCore(
       const currentNode = await tx.node.findUniqueOrThrow({ where: { id: nodeId } });
       assertNodeIncluded(currentNode, options.requireIncluded);
 
-      return runFingerprintGatedMutation(tx, currentNode.screenId, options.expectedFingerprint, async () => {
-        await tx.node.delete({ where: { id: nodeId } });
-        await publishScreenChange(tx, currentNode.screenId, 'node.deleted', { userId: actor.id, via: viaOf(options) }, [nodeId]);
-        return { id: nodeId };
-      });
+      return withScreenVersions(tx, [currentNode.screenId], versionContextOf(actor.id, options), () =>
+        runFingerprintGatedMutation(tx, currentNode.screenId, options.expectedFingerprint, async () => {
+          await tx.node.delete({ where: { id: nodeId } });
+          await publishScreenChange(tx, currentNode.screenId, 'node.deleted', { userId: actor.id, via: viaOf(options) }, [nodeId]);
+          return { id: nodeId };
+        }),
+      );
     });
 
     return { success: true, data: { ...data, newFingerprint } };
@@ -519,76 +527,78 @@ export async function setSpecScopeCore(
         throw new BusinessError('Some of those items are not on this screen. Reload the page and try again.');
       }
 
-      return runFingerprintGatedMutation(tx, screenId, options.expectedFingerprint, async () => {
-        for (const row of rows) assertNodeIncluded(row, options.requireIncluded);
+      return withScreenVersions(tx, [screenId], versionContextOf(actor.id, options), () =>
+        runFingerprintGatedMutation(tx, screenId, options.expectedFingerprint, async () => {
+          for (const row of rows) assertNodeIncluded(row, options.requireIncluded);
 
-        // Set-shaped where possible: every row in a given direction takes the identical patch,
-        // so this is a handful of queries regardless of batch size instead of 2N+3 inside a
-        // transaction that is holding the Screen lock. Only rows that have never held a BR
-        // number are updated one by one (in badge order) to be allocated one; rows that
-        // already hold one keep it, so node -> rule -> node -> rule round-trips restore it.
-        await tx.node.updateMany({
-          where: { id: { in: uniqueIds } },
-          data:
-            scope === 'screen'
-              ? // status resets to 'draft' as well. For a design item, status is not what makes
-                // it customer-visible -- a confirmed anchor is -- so an unanchored item sitting
-                // at 'review' was never in an export. Business-logic items have no anchor, so
-                // status IS their publish gate (build-bundle.ts): converting without this reset
-                // would silently publish half-written text the moment its scope changed.
-                { specScope: scope, bbox: Prisma.DbNull, designId: null, anchorStatus: 'none', anchorConfirmedVia: null, anchorReviewNote: null, status: 'draft' }
-              : { specScope: scope },
-        });
-        if (scope === 'screen') {
-          const unnumbered = rows
-            .filter((row) => row.ruleNumber == null)
-            .sort((a, b) => a.badgeNumber - b.badgeNumber || a.id.localeCompare(b.id));
-          if (unnumbered.length > 0) {
-            let next = await nextRuleNumber(tx, screenId);
-            for (const row of unnumbered) {
-              await tx.node.update({ where: { id: row.id }, data: { ruleNumber: next++ } });
+          // Set-shaped where possible: every row in a given direction takes the identical patch,
+          // so this is a handful of queries regardless of batch size instead of 2N+3 inside a
+          // transaction that is holding the Screen lock. Only rows that have never held a BR
+          // number are updated one by one (in badge order) to be allocated one; rows that
+          // already hold one keep it, so node -> rule -> node -> rule round-trips restore it.
+          await tx.node.updateMany({
+            where: { id: { in: uniqueIds } },
+            data:
+              scope === 'screen'
+                ? // status resets to 'draft' as well. For a design item, status is not what makes
+                  // it customer-visible -- a confirmed anchor is -- so an unanchored item sitting
+                  // at 'review' was never in an export. Business-logic items have no anchor, so
+                  // status IS their publish gate (build-bundle.ts): converting without this reset
+                  // would silently publish half-written text the moment its scope changed.
+                  { specScope: scope, bbox: Prisma.DbNull, designId: null, anchorStatus: 'none', anchorConfirmedVia: null, anchorReviewNote: null, status: 'draft' }
+                : { specScope: scope },
+          });
+          if (scope === 'screen') {
+            const unnumbered = rows
+              .filter((row) => row.ruleNumber == null)
+              .sort((a, b) => a.badgeNumber - b.badgeNumber || a.id.localeCompare(b.id));
+            if (unnumbered.length > 0) {
+              let next = await nextRuleNumber(tx, screenId);
+              for (const row of unnumbered) {
+                await tx.node.update({ where: { id: row.id }, data: { ruleNumber: next++ } });
+              }
             }
           }
-        }
-        const updatedRows = await tx.node.findMany({ where: { id: { in: uniqueIds } } });
-        const specs = await tx.spec.findMany({ where: { nodeId: { in: uniqueIds } } });
-        const specByNodeId = new Map(specs.map((sp) => [sp.nodeId, sp]));
+          const updatedRows = await tx.node.findMany({ where: { id: { in: uniqueIds } } });
+          const specs = await tx.spec.findMany({ where: { nodeId: { in: uniqueIds } } });
+          const specByNodeId = new Map(specs.map((sp) => [sp.nodeId, sp]));
 
-        // One revision per node, so the reclassification is attributable and shows up in the
-        // item's history like every other content change. Snapshots the POST-update row, per
-        // spec-detail-core's stated convention ("what this save produced") -- which is also
-        // what makes the revision say anything at all: specScope is the only field a
-        // conversion changes, so a pre-update snapshot would be byte-identical to its
-        // predecessor and the history panel would render "no changes".
-        const changeRequestId = await resolveOpenChangeRequestId(tx, { kind: 'screen', targetId: screenId });
-        await tx.specRevision.createMany({
-          data: updatedRows.map((row) => {
-            const spec = specByNodeId.get(row.id);
-            const snapshot: SpecRevisionSnapshot = {
-              itemName: row.itemName as unknown as Loc,
-              itemType: row.itemType,
-              sectionId: row.sectionId,
-              status: row.status,
-              specScope: row.specScope,
-              spec: spec
-                ? {
-                    required: spec.required,
-                    min: spec.min,
-                    max: spec.max,
-                    default: spec.default,
-                    formatPlaceholder: spec.formatPlaceholder,
-                    logic: spec.logic as unknown as Loc,
-                  }
-                : EMPTY_SPEC_SNAPSHOT,
-            };
-            return { nodeId: row.id, actorId: actor.id, changeRequestId, data: snapshot as unknown as Prisma.InputJsonValue };
-          }),
-        });
+          // One revision per node, so the reclassification is attributable and shows up in the
+          // item's history like every other content change. Snapshots the POST-update row, per
+          // spec-detail-core's stated convention ("what this save produced") -- which is also
+          // what makes the revision say anything at all: specScope is the only field a
+          // conversion changes, so a pre-update snapshot would be byte-identical to its
+          // predecessor and the history panel would render "no changes".
+          const changeRequestId = await resolveOpenChangeRequestId(tx, { kind: 'screen', targetId: screenId });
+          await tx.specRevision.createMany({
+            data: updatedRows.map((row) => {
+              const spec = specByNodeId.get(row.id);
+              const snapshot: SpecRevisionSnapshot = {
+                itemName: row.itemName as unknown as Loc,
+                itemType: row.itemType,
+                sectionId: row.sectionId,
+                status: row.status,
+                specScope: row.specScope,
+                spec: spec
+                  ? {
+                      required: spec.required,
+                      min: spec.min,
+                      max: spec.max,
+                      default: spec.default,
+                      formatPlaceholder: spec.formatPlaceholder,
+                      logic: spec.logic as unknown as Loc,
+                    }
+                  : EMPTY_SPEC_SNAPSHOT,
+              };
+              return { nodeId: row.id, actorId: actor.id, changeRequestId, data: snapshot as unknown as Prisma.InputJsonValue };
+            }),
+          });
 
-        await publishScreenChange(tx, screenId, 'node.updated', { userId: actor.id, via: viaOf(options) }, uniqueIds);
+          await publishScreenChange(tx, screenId, 'node.updated', { userId: actor.id, via: viaOf(options) }, uniqueIds);
 
-        return updatedRows.map(toNodeDTO);
-      });
+          return updatedRows.map(toNodeDTO);
+        }),
+      );
     });
 
     return { success: true, data: { nodes: data, newFingerprint } };
@@ -793,6 +803,7 @@ export async function bulkSetSpecItemStatusCore(
   screenId: string,
   nodeIds: string[],
   status: NodeStatus,
+  options: { versionReason?: string | null } = {},
 ): Promise<ActionResult<NodeDTO[]>> {
   try {
     // Re-validated at runtime rather than trusted from the parameter type: a Server Action's
@@ -805,45 +816,48 @@ export async function bulkSetSpecItemStatusCore(
     const updated = await prisma.$transaction(async (tx) => {
       const rows = await loadBulkTargets(tx, screenId, uniqueIds);
 
-      const toUpdate = rows.filter((row) => row.status !== status);
-      if (toUpdate.length === 0) return [];
+      // loadBulkTargets took the screen lock; the versions wrap the write itself.
+      return withScreenVersions(tx, [screenId], versionContextOf(actor.id, options), async () => {
+        const toUpdate = rows.filter((row) => row.status !== status);
+        if (toUpdate.length === 0) return [];
 
-      const changedIds = toUpdate.map((row) => row.id);
-      await tx.node.updateMany({ where: { id: { in: changedIds } }, data: { status } });
+        const changedIds = toUpdate.map((row) => row.id);
+        await tx.node.updateMany({ where: { id: { in: changedIds } }, data: { status } });
 
-      const updatedRows = await tx.node.findMany({ where: { id: { in: changedIds } } });
-      const specs = await tx.spec.findMany({ where: { nodeId: { in: changedIds } } });
-      const specByNodeId = new Map(specs.map((spec) => [spec.nodeId, spec]));
+        const updatedRows = await tx.node.findMany({ where: { id: { in: changedIds } } });
+        const specs = await tx.spec.findMany({ where: { nodeId: { in: changedIds } } });
+        const specByNodeId = new Map(specs.map((spec) => [spec.nodeId, spec]));
 
-      // One revision per changed node, snapshotting the POST-update row -- the convention
-      // setSpecScopeCore states ("what this save produced").
-      const changeRequestId = await resolveOpenChangeRequestId(tx, { kind: 'screen', targetId: screenId });
-      await tx.specRevision.createMany({
-        data: updatedRows.map((row) => {
-          const spec = specByNodeId.get(row.id);
-          const snapshot: SpecRevisionSnapshot = {
-            itemName: row.itemName as unknown as Loc,
-            itemType: row.itemType,
-            sectionId: row.sectionId,
-            status: row.status,
-            specScope: row.specScope,
-            spec: spec
-              ? {
-                  required: spec.required,
-                  min: spec.min,
-                  max: spec.max,
-                  default: spec.default,
-                  formatPlaceholder: spec.formatPlaceholder,
-                  logic: spec.logic as unknown as Loc,
-                }
-              : EMPTY_SPEC_SNAPSHOT,
-          };
-          return { nodeId: row.id, actorId: actor.id, changeRequestId, data: snapshot as unknown as Prisma.InputJsonValue };
-        }),
+        // One revision per changed node, snapshotting the POST-update row -- the convention
+        // setSpecScopeCore states ("what this save produced").
+        const changeRequestId = await resolveOpenChangeRequestId(tx, { kind: 'screen', targetId: screenId });
+        await tx.specRevision.createMany({
+          data: updatedRows.map((row) => {
+            const spec = specByNodeId.get(row.id);
+            const snapshot: SpecRevisionSnapshot = {
+              itemName: row.itemName as unknown as Loc,
+              itemType: row.itemType,
+              sectionId: row.sectionId,
+              status: row.status,
+              specScope: row.specScope,
+              spec: spec
+                ? {
+                    required: spec.required,
+                    min: spec.min,
+                    max: spec.max,
+                    default: spec.default,
+                    formatPlaceholder: spec.formatPlaceholder,
+                    logic: spec.logic as unknown as Loc,
+                  }
+                : EMPTY_SPEC_SNAPSHOT,
+            };
+            return { nodeId: row.id, actorId: actor.id, changeRequestId, data: snapshot as unknown as Prisma.InputJsonValue };
+          }),
+        });
+
+        await publishScreenChange(tx, screenId, 'node.updated', { userId: actor.id, via: 'ui' }, changedIds);
+        return updatedRows;
       });
-
-      await publishScreenChange(tx, screenId, 'node.updated', { userId: actor.id, via: 'ui' }, changedIds);
-      return updatedRows;
     });
 
     return { success: true, data: updated.map(toNodeDTO) };

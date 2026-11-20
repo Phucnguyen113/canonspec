@@ -24,7 +24,7 @@ try {
   copyFileSync(join(cli, 'sync-package', 'bin', 'canonspec-sync.mjs'), join(stage, 'bin', 'canonspec-sync.mjs'));
   copyFileSync(join(cli, 'sync-package', 'README.md'), join(stage, 'README.md'));
   copyFileSync(join(cli, 'LICENSE'), join(stage, 'LICENSE'));
-  for (const file of ['sync.mjs', 'mcp-http.mjs']) copyFileSync(join(cli, 'lib', file), join(stage, 'lib', file));
+  for (const file of ['sync.mjs', 'mcp-http.mjs', 'agents-md.mjs']) copyFileSync(join(cli, 'lib', file), join(stage, 'lib', file));
 
   mkdirSync(destDir, { recursive: true });
   const { command, args } = npmCommand();

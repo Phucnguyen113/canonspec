@@ -106,10 +106,13 @@ test('dist holds the plugin parts and nothing from the upstream copy', () => {
   assert.deepEqual(readdirSync(join(out, 'addendum')).sort(), readdirSync(join(srcDir, 'addendum')).sort());
 });
 
-test('hooks.json has one SessionStart entry per addendum part', () => {
+test('hooks.json has one SessionStart entry per addendum part and a Stop entry', () => {
   assert.ok(parts.length >= 1);
   const hooks = json('hooks/hooks.json').hooks;
-  assert.deepEqual(Object.keys(hooks), ['SessionStart']);
+  assert.deepEqual(Object.keys(hooks), ['SessionStart', 'Stop']);
+  assert.deepEqual(hooks.Stop, [
+    { hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/spec-update-check.mjs"', timeout: 15 }] },
+  ]);
   assert.deepEqual(
     hooks.SessionStart,
     parts.map((_, i) => ({ matcher: 'startup|clear|compact', hooks: [hookEntry(`session-start ${i + 1}`)] })),
@@ -118,7 +121,7 @@ test('hooks.json has one SessionStart entry per addendum part', () => {
     assert.equal(readFileSync(join(out, `hooks/addendum-${i + 1}.md`), 'utf8').trimEnd(), part, `addendum-${i + 1}.md`);
   });
   assert.equal(existsSync(join(out, `hooks/addendum-${parts.length + 1}.md`)), false);
-  const expected = ['codex-session-start.mjs', 'hooks.json', 'run-hook.cmd', 'session-start', ...parts.map((_, i) => `addendum-${i + 1}.md`)];
+  const expected = ['codex-session-start.mjs', 'hooks.json', 'run-hook.cmd', 'session-start', 'spec-update-check.mjs', ...parts.map((_, i) => `addendum-${i + 1}.md`)];
   assert.deepEqual(readdirSync(join(out, 'hooks')).sort(), expected.sort());
   if (process.platform !== 'win32') {
     for (const f of ['run-hook.cmd', 'session-start']) {
@@ -130,6 +133,7 @@ test('hooks.json has one SessionStart entry per addendum part', () => {
 test('reminder flag adds the PostToolUse Skill hook', () => {
   const hooks = json('hooks/hooks.json', outReminder).hooks;
   assert.deepEqual(hooks.PostToolUse, [{ matcher: 'Skill', hooks: [hookEntry('skill-reminder')] }]);
+  assert.deepEqual(Object.keys(hooks), ['SessionStart', 'Stop', 'PostToolUse']);
   assert.equal(hooks.SessionStart.length, parts.length);
   assert.ok(existsSync(join(outReminder, 'hooks/skill-reminder')));
   assert.equal(existsSync(join(out, 'hooks/skill-reminder')), false, 'no reminder script without the flag');
