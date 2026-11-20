@@ -829,7 +829,6 @@
     "acGiven": "Given",
     "acWhen": "When",
     "acThen": "Then",
-    "acVerify": "Verify",
     "acTargets": "Checks"
   },
   "SharedSpecsPage": {

@@ -210,16 +210,16 @@ test.describe('change request banner', () => {
 function acSection(): ExportAcSection {
   return {
     heading: 'Acceptance criteria',
-    labels: { given: 'Given', when: 'When', then: 'Then', verify: 'Verify', targets: 'Checks' },
+    labels: { given: 'Given', when: 'When', then: 'Then', targets: 'Checks' },
     rows: [
-      { code: 'AC-1', givenHtml: '<p>a <strong>user</strong></p>', whenHtml: '<p>submits</p>', thenHtml: '<p>saved</p>', verify: 'manual<&>', targets: ['1', '2.1<'] },
-      { code: 'AC-2', givenHtml: '<p>g</p>', whenHtml: '<p>w</p>', thenHtml: '<p>t</p>', verify: 'auto', targets: [] },
+      { code: 'AC-1', givenHtml: '<p>a <strong>user</strong></p>', whenHtml: '<p>submits</p>', thenHtml: '<p>saved</p>', targets: ['1', '2.1<'] },
+      { code: 'AC-2', givenHtml: '<p>g</p>', whenHtml: '<p>w</p>', thenHtml: '<p>t</p>', targets: [] },
     ],
   };
 }
 
 test.describe('acceptance criteria section', () => {
-  test('AC section renders after the viewer with code, given/when/then, verify and target codes', () => {
+  test('AC section renders after the viewer with code, given/when/then and target codes (no verify line)', () => {
     const html = renderExportHtml(makeBundle(), '/*viewer*/', undefined, { acceptanceCriteria: acSection() });
     expect(html).toContain('class="sv-export-ac"');
     expect(html).toContain('Acceptance criteria');
@@ -227,8 +227,7 @@ test.describe('acceptance criteria section', () => {
     expect(html).toContain('<p>a <strong>user</strong></p>');
     expect(html).toContain('<p>submits</p>');
     expect(html).toContain('<p>saved</p>');
-    expect(html).toContain('manual&lt;&amp;&gt;');
-    expect(html).not.toContain('manual<&>');
+    expect(html).not.toContain('Verify');
     expect(html).toContain('2.1&lt;');
     expect(html).toContain('AC-2');
     expect(html.indexOf('sv-export-ac"')).toBeGreaterThan(html.indexOf('<div id="root">'));

@@ -10,7 +10,7 @@ import { buildProjectZipStream, preflightProjectExport, type ProjectExportLabels
 import { createTestNode, createTestProject, createTestScreen, createTestSharedSpec, loc } from './support/fixtures';
 import { resetUnitTestDb } from './support/reset-db';
 
-const acLabels: ExportAcLabels = { heading: 'Acceptance criteria', given: 'Given', when: 'When', then: 'Then', verify: 'Verify', targets: 'Checks' };
+const acLabels: ExportAcLabels = { heading: 'Acceptance criteria', given: 'Given', when: 'When', then: 'Then', targets: 'Checks' };
 
 describe('export: acceptance criteria', () => {
   beforeEach(resetUnitTestDb);
@@ -43,7 +43,7 @@ describe('export: acceptance criteria', () => {
     expect(first.givenHtml).not.toContain('CS-07');
     expect(first.givenHtml).not.toContain('Internal secret rule');
     expect(first.givenHtml).not.toContain('spec:shared');
-    expect(first.verify).toBe('auto');
+    expect(first).not.toHaveProperty('verify');
     expect(first.targets).toEqual(['#3']);
   });
 

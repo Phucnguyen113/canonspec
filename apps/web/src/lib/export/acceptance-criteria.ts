@@ -10,13 +10,12 @@ export interface ExportAcLabels {
   given: string;
   when: string;
   then: string;
-  verify: string;
   targets: string;
 }
 
 /** Reads the ExportNav messages the routes already load. */
 export function exportAcLabels(t: (key: string) => string): ExportAcLabels {
-  return { heading: t('acHeading'), given: t('acGiven'), when: t('acWhen'), then: t('acThen'), verify: t('acVerify'), targets: t('acTargets') };
+  return { heading: t('acHeading'), given: t('acGiven'), when: t('acWhen'), then: t('acThen'), targets: t('acTargets') };
 }
 
 /** The AC section of a screen's customer export, or undefined when it has none. Given/when/then
@@ -47,13 +46,12 @@ export async function loadExportAcSection(
     );
   return {
     heading: labels.heading,
-    labels: { given: labels.given, when: labels.when, then: labels.then, verify: labels.verify, targets: labels.targets },
+    labels: { given: labels.given, when: labels.when, then: labels.then, targets: labels.targets },
     rows: acs.map((ac) => ({
       code: acCode(ac.number),
       givenHtml: html(ac.given),
       whenHtml: html(ac.when),
       thenHtml: html(ac.then),
-      verify: ac.verify,
       targets: ac.targets.map((t) => itemCodeLabel({ specScope: t.node.specScope, badge: t.node.badgeNumber, ruleNumber: t.node.ruleNumber })),
     })),
   };

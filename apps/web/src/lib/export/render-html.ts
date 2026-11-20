@@ -121,15 +121,14 @@ export interface ExportExtras {
 
 export interface ExportAcSection {
   heading: string;
-  labels: { given: string; when: string; then: string; verify: string; targets: string };
+  labels: { given: string; when: string; then: string; targets: string };
   rows: {
     code: string;
     /** Already rendered (customer-audience spec Markdown), so not escaped here. */
     givenHtml: string;
     whenHtml: string;
     thenHtml: string;
-    /** Escaped here, as are the target item codes. */
-    verify: string;
+    /** Target item codes, escaped here. */
     targets: string[];
   }[];
 }
@@ -151,9 +150,9 @@ function renderAcSection(section: ExportAcSection): string {
   const rows = section.rows
     .map((r) => {
       const part = (label: string, html: string) => `<div class="sv-export-ac-label">${escapeText(label)}</div>${html}`;
-      const meta = [`${escapeText(l.verify)}: ${escapeText(r.verify)}`];
+      const meta: string[] = [];
       if (r.targets.length > 0) meta.push(`${escapeText(l.targets)}: ${r.targets.map(escapeText).join(', ')}`);
-      return `<div class="sv-export-ac-row"><div class="sv-export-ac-code">${escapeText(r.code)}</div>${part(l.given, r.givenHtml)}${part(l.when, r.whenHtml)}${part(l.then, r.thenHtml)}<div class="sv-export-ac-meta">${meta.join(' · ')}</div></div>`;
+      return `<div class="sv-export-ac-row"><div class="sv-export-ac-code">${escapeText(r.code)}</div>${part(l.given, r.givenHtml)}${part(l.when, r.whenHtml)}${part(l.then, r.thenHtml)}${meta.length > 0 ? `<div class="sv-export-ac-meta">${meta.join(' · ')}</div>` : ''}</div>`;
     })
     .join('');
   return `<section class="sv-export-ac"><h2>${escapeText(section.heading)}</h2>${rows}</section>\n`;
