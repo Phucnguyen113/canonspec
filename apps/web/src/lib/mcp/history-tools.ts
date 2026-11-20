@@ -86,6 +86,7 @@ const versionSummarySchema = z.object({
   actorName: z.string().nullable(),
   source: z.string(),
   reason: z.string().nullable(),
+  changeRequestCode: z.string().optional(),
   events: z.array(z.object({ kind: z.string(), at: z.string(), actorName: z.string().nullable(), note: z.string().nullable().optional() })),
   changes: z
     .object({ itemsAdded: z.number(), itemsRemoved: z.number(), itemsChanged: z.number(), sectionsChanged: z.number() })
@@ -95,7 +96,7 @@ const versionSummarySchema = z.object({
 function renderVersionLines(versions: ScreenVersionSummary[]): string[] {
   return versions.flatMap((v) => {
     const counts = v.changes ? `+${v.changes.itemsAdded} −${v.changes.itemsRemoved} ~${v.changes.itemsChanged}` : '—';
-    const line = `v${v.number} · ${v.updatedAt} · ${v.actorName ?? v.source} · ${v.reason ?? '—'} · ${counts}`;
+    const line = `v${v.number} · ${v.updatedAt} · ${v.actorName ?? v.source} · ${v.reason ?? '—'} · ${counts}${v.changeRequestCode ? ` · ${v.changeRequestCode}` : ''}`;
     const events = v.events.map((e) => `  ${e.kind} · ${e.at} · ${e.actorName ?? '—'}${e.note ? ` · ${e.note}` : ''}`);
     return [line, ...events];
   });

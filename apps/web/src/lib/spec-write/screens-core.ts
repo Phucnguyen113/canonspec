@@ -16,6 +16,7 @@ import { recordScreenSnapshot } from '@/lib/agent-spec/snapshots';
 import { publishScreenEvent, viaOf } from '@/lib/realtime/publish';
 import { assertScreenEditable } from '@/lib/screen-editable';
 import { recordScreenVersionInTx, versionContextOf, withScreenVersions } from '@/lib/screen-versions/record';
+import { joinCreatedMember, lockChangeRequestForCreate } from '@/lib/change-request/create-in';
 import type { ActionResult } from './action-result';
 import { BusinessError, classifySpecWriteError } from './errors';
 
@@ -55,7 +56,7 @@ export interface CreateScreenCoreData {
 export async function createScreenCore(
   actor: SessionUser,
   input: CreateScreenInput,
-  options: { via?: 'ui' | 'agent'; versionReason?: string | null } = {},
+  options: { via?: 'ui' | 'agent'; versionReason?: string | null; changeRequestId?: string } = {},
 ): Promise<ActionResult<CreateScreenCoreData>> {
   try {
     const { screenCode, name } = readScreenIdentity(input.screenCode, input.name);
@@ -63,9 +64,12 @@ export async function createScreenCore(
     // One transaction so the event never outlives a failed create. The server also forwards a
     // screen.changed to the project room (the screen list lives there).
     const screen = await prisma.$transaction(async (tx) => {
+      // The CR is checked and locked before the create: a refused join creates nothing.
+      if (options.changeRequestId) await lockChangeRequestForCreate(tx, actor, options.changeRequestId, input.projectId);
       const created = await tx.screen.create({
         data: { projectId: input.projectId, screenId: screenCode, name, designUrl: input.designUrl?.trim() || null },
       });
+      if (options.changeRequestId) await joinCreatedMember(tx, actor, options.changeRequestId, { kind: 'screen', targetId: created.id }, viaOf(options));
       await publishScreenEvent(tx, { projectId: created.projectId, screenId: created.id, kind: 'screen.changed', actor: { userId: actor.id, via: viaOf(options) } });
       // A new screen has no "before" to baseline: the create itself is version 1.
       await recordScreenVersionInTx(tx, created.id, versionContextOf(actor.id, options));

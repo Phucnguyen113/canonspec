@@ -144,4 +144,38 @@ describe('change request membership', () => {
     const shared = await createTestSharedSpec(project.id);
     expect(await everApproved(prisma, { kind: 'shared_spec', targetId: shared.id })).toBe(false);
   });
+
+  it('isNew on an existing shared spec (with consumers, or older than the CR) is refused; a fresh unused one is accepted', async () => {
+    const { user, project } = await setup();
+    const old = await createTestSharedSpec(project.id, { name: 'Old rule' });
+    const cr = await createCr(project.id, user.id, 1);
+    const used = await createTestSharedSpec(project.id, { name: 'Used rule' });
+    const screen = await createTestScreen(project.id);
+    const node = await createTestNode(screen.id, { badgeNumber: 1 });
+    await withSharedSpecCoreBypass(() => prisma.spec.create({ data: { nodeId: node.id, logic: {}, sharedSpecId: used.id } }));
+    const fresh = await createTestSharedSpec(project.id, { name: 'Fresh rule' });
+    const claim = (id: string) =>
+      prisma.$transaction((tx) => claimMembers(tx, cr.id, [{ kind: 'shared_spec', targetId: id, isNew: true }], opts(user.id)));
+    await expect(claim(used.id)).rejects.toThrow(/Not new.*Used rule/);
+    await expect(claim(old.id)).rejects.toThrow(/Not new.*Old rule/);
+    expect(await claim(fresh.id)).toHaveLength(1);
+  });
+
+  it('a review-status target held by another CR reports the CR code, not "in review"', async () => {
+    const { user, project } = await setup();
+    const screen = await createTestScreen(project.id, { status: 'review', name: 'Held' });
+    const cr1 = await createCr(project.id, user.id, 1);
+    const cr2 = await createCr(project.id, user.id, 2);
+    await prisma.changeRequestMember.create({
+      data: {
+        changeRequestId: cr1.id, kind: 'screen', targetId: screen.id, targetCode: 'S', targetName: 'Held',
+        openLockKey: `screen:${screen.id}`, addedById: user.id, addedVia: 'ui',
+      },
+    });
+    const err = await prisma
+      .$transaction((tx) => claimMembers(tx, cr2.id, [{ kind: 'screen', targetId: screen.id }], opts(user.id)))
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(ChangeRequestConflictError);
+    expect(err.message).toMatch(/CR-1/);
+  });
 });

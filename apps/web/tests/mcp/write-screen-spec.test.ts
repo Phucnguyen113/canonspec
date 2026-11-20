@@ -12,7 +12,8 @@ import { FIXTURE, FIXTURE_HANDOFF_PATH, MCP_ENDPOINT_URL, createTestDbClient, lo
 // lib/screen-editable.ts SCREEN_LOCKED_MCP_MESSAGE, as write-content-tools.test.ts pins it.
 const SCREEN_LOCKED_MCP_TEXT =
   'This screen is approved and locked. Do not reopen it on your own: ask the person first ' +
-  '(reopen_screen needs their yes, the maintainer and editor roles, and a project that allows agents to reopen: list_projects `allowAgentReopen`, which a maintainer turns on in the project settings); otherwise leave a comment with add_node_comment.';
+  '(reopen_screen needs their yes, the maintainer and editor roles, and a project that allows agents to reopen: list_projects `allowAgentReopen`, which a maintainer turns on in the project settings); otherwise leave a comment with add_node_comment. ' +
+  'If the change touches several approved screens, flows or shared specs, propose one change request instead (`create_change_request`).';
 
 type BatchOutput = {
   newFingerprint: string;

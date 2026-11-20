@@ -48,8 +48,8 @@
 | File | Responsibility |
 |---|---|
 | `apps/web/prisma/schema.prisma` | new models + columns |
-| `apps/web/prisma/migrations/20261120100000_change_requests/migration.sql` | schema DDL |
-| `apps/web/prisma/migrations/20261120100100_change_request_backfill/migration.sql` | wrap already-reopened subjects |
+| `apps/web/prisma/migrations/20261120150000_change_requests/migration.sql` | schema DDL |
+| `apps/web/prisma/migrations/20261120150100_change_request_backfill/migration.sql` | wrap already-reopened subjects |
 | `packages/shared/change-request.ts` | pure: constants, code formatting, lock key, role table |
 | `apps/web/src/lib/change-request/errors.ts` | CR error classes |
 | `apps/web/src/lib/change-request/baseline.ts` | content keys + baseline capture per member kind |
@@ -69,7 +69,7 @@
 
 **Files:**
 - Modify: `apps/web/prisma/schema.prisma`
-- Create: `apps/web/prisma/migrations/20261120100000_change_requests/migration.sql`
+- Create: `apps/web/prisma/migrations/20261120150000_change_requests/migration.sql`
 - Modify: `apps/web/tests/unit/support/reset-db.ts`, `apps/web/tests/mcp/global-setup.ts` (add `"ChangeRequestEvent", "ChangeRequestMember", "ChangeRequest"` at the front of both TRUNCATE lists)
 - Test: `apps/web/tests/unit/change-request/schema.test.ts`
 
@@ -135,7 +135,7 @@ Plus `Project.nextChangeRequestNumber Int @default(1)` and `changeRequestId Stri
   - `it('rejects a second open member row with the same openLockKey')`: create project, two CRs, insert member `{kind:'screen', targetId:'s1', openLockKey:'screen:s1'}` in each → second `prisma.changeRequestMember.create` rejects with Prisma code `P2002`.
   - `it('allows the same target in a closed CR and an open one')`: first member with `openLockKey: null`, second with `'screen:s1'` → both succeed.
 - [ ] **Step 2: Run** `pnpm --filter web test:unit tests/unit/change-request/schema.test.ts` → FAIL (`changeRequest` undefined on client).
-- [ ] **Step 3: Edit schema, then** `cd apps/web && pnpm exec prisma migrate dev --create-only --name change_requests`; rename the folder to `20261120100000_change_requests`; check the SQL only contains the new tables/columns/indexes; `pnpm exec prisma generate`.
+- [ ] **Step 3: Edit schema, then** `cd apps/web && pnpm exec prisma migrate dev --create-only --name change_requests`; rename the folder to `20261120150000_change_requests`; check the SQL only contains the new tables/columns/indexes; `pnpm exec prisma generate`.
 - [ ] **Step 4: Run** the test → PASS. Also run `tests/unit/spec-write/review-core.test.ts` → PASS (no behaviour change yet).
 - [ ] **Step 5: Commit** `feat(cr): ChangeRequest schema and migration`.
 
@@ -377,7 +377,7 @@ Rule (logic patches only; name-only patches untouched): collect the open CR ids 
 ### Task 9: Backfill — wrap already-reopened subjects
 
 **Files:**
-- Create: `apps/web/prisma/migrations/20261120100100_change_request_backfill/migration.sql`
+- Create: `apps/web/prisma/migrations/20261120150100_change_request_backfill/migration.sql`
 - Test: `apps/web/tests/unit/change-request/backfill.test.ts` (pattern: `tests/unit/access/migration-backfill.test.ts` — read the SQL from the migration file and execute it)
 
 SQL (one statement per subject kind, each idempotent: skip targets that already have an open `openLockKey`):

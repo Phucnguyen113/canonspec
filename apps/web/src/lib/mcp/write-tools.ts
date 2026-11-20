@@ -22,6 +22,8 @@ import { createSectionCore } from '@/lib/spec-write/sections-core';
 import { BATCH_MAX_ITEMS, BATCH_MAX_SECTIONS, writeScreenSpecCore, type ScreenSpecBatchResult } from '@/lib/spec-write/screen-spec-batch-core';
 import { languageConfigFor, type LanguageScope } from '@/lib/spec-write/project-language';
 import { prisma } from '@/lib/prisma';
+import { changeRequestAnnotation } from '@/lib/change-request/read';
+import { MEMBER_OF_CHANGE_REQUEST_PATTERN } from '@/lib/change-request/errors';
 import { createProjectCore } from '@/lib/spec-write/projects-core';
 import { createScreenCore } from '@/lib/spec-write/screens-core';
 import { createCommentCore, resolveCommentCore } from '@/lib/spec-write/comments-core';
@@ -78,10 +80,15 @@ const RETRY_RULE =
 // ExcludedNodeError text, curated business messages, 'write conflict -- retry') already IS the
 // exact text a client should see, so it passes through unchanged -- except the two approved-lock
 // sentences, which the UI words for a person: an agent gets SCREEN_LOCKED_MCP_MESSAGE and
-// NARRATIVE_LOCKED_MCP_MESSAGE instead.
+// NARRATIVE_LOCKED_MCP_MESSAGE instead -- and a change request member's refusal, which gains the
+// tool to look at (`get_change_request`).
+const SHARED_SPEC_CR_SUFFIX = ' -- or put them in one change request.';
+const SHARED_SPEC_CR_SUFFIX_MCP = ' -- or put them in one change request (`create_change_request`).';
 export function mapCoreError(error: string): CallToolResult {
   if (error === SCREEN_LOCKED_MESSAGE) return businessError(SCREEN_LOCKED_MCP_MESSAGE);
   if (error === NARRATIVE_LOCKED_MESSAGE) return businessError(NARRATIVE_LOCKED_MCP_MESSAGE);
+  if (MEMBER_OF_CHANGE_REQUEST_PATTERN.test(error)) return businessError(`${error.slice(0, -1)} (see \`get_change_request\`).`);
+  if (error.endsWith(SHARED_SPEC_CR_SUFFIX)) return businessError(error.slice(0, -SHARED_SPEC_CR_SUFFIX.length) + SHARED_SPEC_CR_SUFFIX_MCP);
   if (error === 'stale_fingerprint') return staleFingerprintBusinessError();
   if (error === 'stale_shared_spec_version') return staleSharedSpecVersionBusinessError();
   if (error === 'unexpected') return businessError('internal error');
@@ -914,6 +921,7 @@ const createScreenInputSchema = z.object({
   screenCode: shortFieldSchema.describe('Display code, unique within the project (e.g. "Ad_CL_001") -- not a lookup key.'),
   name: shortFieldSchema,
   designUrl: z.string().trim().max(2000).optional(),
+  changeRequestId: idSchema.optional().describe('Optional: a change request id (get_change_request / list_change_requests). The new screen joins it as a new member in the same call, and is reviewed and approved with it.'),
 });
 const createScreenOutputSchema = writeResultSchema('screenDbId');
 
@@ -926,6 +934,7 @@ function registerCreateScreen(server: McpServer, actor: SessionUser, guard: Tool
         'Creates a new, empty screen in a project. Returns newFingerprint for the fresh screen ' +
         '(no content yet) so subsequent create_section/create_spec_item calls can chain from it ' +
         'without a get_screen_spec round trip. ' +
+        '`changeRequestId` creates it directly inside that change request (it is then approved with the CR). ' +
         RETRY_RULE,
       inputSchema: createScreenInputSchema,
       outputSchema: createScreenOutputSchema,
@@ -940,7 +949,7 @@ function registerCreateScreen(server: McpServer, actor: SessionUser, guard: Tool
           screenCode: input.screenCode,
           name: input.name,
           designUrl: input.designUrl,
-        }, { via: 'agent' });
+        }, { via: 'agent', changeRequestId: input.changeRequestId });
         if (!result.success) return mapCoreError(result.error);
         if (!result.data.newFingerprint) return businessError('internal error');
 
@@ -960,6 +969,7 @@ const createSharedSpecInputSchema = z.object({
   projectId: idSchema.describe('A project id from list_projects[].id.'),
   name: shortFieldSchema.describe('A short label for authoring/discovery -- never appears in exported spec content.'),
   logic: logicLocSchema.describe('The shared rule text, in every language this project writes in, all non-empty -- see list_projects for which those are. Copied verbatim onto every node this gets linked to.'),
+  changeRequestId: idSchema.optional().describe('Optional: a change request id (get_change_request / list_change_requests). The new shared spec joins it as a new member in the same call, and is reviewed and approved with it.'),
 });
 const createSharedSpecOutputSchema = z.object({ sharedSpecId: z.string(), code: z.string(), updatedAt: z.string(), brokenRefs: brokenRefsSchema });
 
@@ -975,7 +985,8 @@ function registerCreateSharedSpec(server: McpServer, actor: SessionUser, guard: 
         '`expectedSharedSpecVersion` on your first update_shared_spec call for this shared spec. ' +
         'A blind retry after a dropped response duplicates the shared spec (no natural key to detect that) -- confirm ' +
         'via list_shared_specs before retrying. Call list_shared_specs FIRST in any case: a rule that already exists ' +
-        'should be reused via link_shared_spec, not duplicated.' +
+        'should be reused via link_shared_spec, not duplicated. ' +
+        '`changeRequestId` creates it directly inside that change request (it is then approved with the CR). ' +
         REF_SYNTAX_NOTE,
       inputSchema: createSharedSpecInputSchema,
       outputSchema: createSharedSpecOutputSchema,
@@ -988,7 +999,7 @@ function registerCreateSharedSpec(server: McpServer, actor: SessionUser, guard: 
         const languageError = await checkLocLanguages({ projectId: input.projectId }, [{ loc: input.logic, mode: 'create' }]);
         if (languageError) return businessError(languageError);
 
-        const result = await createSharedSpecCore(actor, { projectId: input.projectId, name: input.name, logic: input.logic });
+        const result = await createSharedSpecCore(actor, { projectId: input.projectId, name: input.name, logic: input.logic }, { via: 'agent', changeRequestId: input.changeRequestId });
         if (!result.success) return mapCoreError(result.error);
 
         revalidatePath('/', 'layout');
@@ -1275,7 +1286,12 @@ const reopenScreenInputSchema = z.object({
     .max(PROSE_FIELD_MAX_LENGTH)
     .describe('Why the screen is reopened. Required; recorded on the review history.'),
 });
-const reopenScreenOutputSchema = z.object({ screenDbId: z.string(), status: z.string(), newFingerprint: z.string() });
+const reopenScreenOutputSchema = z.object({
+  screenDbId: z.string(),
+  status: z.string(),
+  newFingerprint: z.string(),
+  changeRequestCode: z.string().optional().describe('The one-member change request the reopen opened.'),
+});
 
 function registerReopenScreen(server: McpServer, actor: SessionUser, guard: ToolGuard) {
   server.registerTool(
@@ -1287,7 +1303,7 @@ function registerReopenScreen(server: McpServer, actor: SessionUser, guard: Tool
         'AND the editor role on this project, plus expectedFingerprint and a note saying why. ' +
         'Call only after the person confirmed this exact reopen in the conversation. ' +
         'Refused unless the project allows agents to reopen (list_projects `allowAgentReopen`). ' +
-        'Fails if the screen is not currently approved. The reopen is recorded in the review history as made by an agent. ' +
+        'Fails if the screen is not currently approved. The reopen is recorded in the review history as made by an agent, and opens a one-member change request (`changeRequestCode`). ' +
         RETRY_RULE,
       inputSchema: reopenScreenInputSchema,
       outputSchema: reopenScreenOutputSchema,
@@ -1326,7 +1342,14 @@ function registerReopenScreen(server: McpServer, actor: SessionUser, guard: Tool
         if (!result.data.newFingerprint) return businessError('internal error');
 
         revalidatePath('/', 'layout');
-        const structuredContent = { screenDbId: input.screenDbId, status: result.data.status, newFingerprint: result.data.newFingerprint };
+        // The reopen opens a one-member change request: read it after the transition.
+        const held = await changeRequestAnnotation(prisma, { kind: 'screen', targetId: input.screenDbId });
+        const structuredContent = {
+          screenDbId: input.screenDbId,
+          status: result.data.status,
+          newFingerprint: result.data.newFingerprint,
+          ...(held ? { changeRequestCode: held.code } : {}),
+        };
         return { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
       }),
   );

@@ -11,7 +11,7 @@ export const NARRATIVE_LOCKED_MESSAGE = 'This is approved -- reopen it to make c
 
 /** What an MCP client sees instead (mcp/write-tools.ts mapCoreError): no tool reopens a flow or
  * the project overview, so "reopen it" must not read as an instruction to the agent. */
-export const NARRATIVE_LOCKED_MCP_MESSAGE = 'This is approved -- a person must reopen it in the app to make changes.';
+export const NARRATIVE_LOCKED_MCP_MESSAGE = 'This is approved. Ask the person first; to change it, put it in a change request (`create_change_request`), or a person reopens it in the app.';
 
 export class NarrativeLockedError extends BusinessError {
   constructor() {

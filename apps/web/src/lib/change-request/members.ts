@@ -107,14 +107,29 @@ async function subjectStatus(tx: PrismaTx, t: MemberTarget): Promise<string | nu
   return null;
 }
 
+/** A shared spec is new only while nothing uses it and it was created after the CR. */
+async function sharedSpecNotNew(tx: PrismaTx, changeRequestId: string, sharedSpecId: string): Promise<boolean> {
+  if ((await tx.spec.count({ where: { sharedSpecId } })) > 0) return true;
+  // One at a time: `tx` is an interactive transaction, which runs one query at a time.
+  const spec = await tx.sharedSpec.findUnique({ where: { id: sharedSpecId }, select: { createdAt: true } });
+  const cr = await tx.changeRequest.findUnique({ where: { id: changeRequestId }, select: { createdAt: true } });
+  return !!spec && !!cr && spec.createdAt < cr.createdAt;
+}
+
 /** Refuses, naming every offender: a target in review (spec §7.2 -- its review is settled first,
  * while it is not held yet and still can be), and `isNew` on a target that is not a never-approved
  * draft (isNew members are never reopened nor re-approved, so the flag must be true). */
-async function assertClaimable(tx: PrismaTx, targets: (MemberTarget & { isNew?: boolean })[]): Promise<void> {
+async function assertClaimable(tx: PrismaTx, changeRequestId: string, targets: (MemberTarget & { isNew?: boolean })[]): Promise<void> {
   const inReview: string[] = [];
   const notNew: string[] = [];
   for (const t of targets) {
-    if (t.kind === 'shared_spec') continue;
+    if (t.kind === 'shared_spec') {
+      if (t.isNew && (await sharedSpecNotNew(tx, changeRequestId, t.targetId))) {
+        const { code, name } = await describeTarget(tx, t.kind, t.targetId);
+        notNew.push(`${name} (${code})`);
+      }
+      continue;
+    }
     const status = await subjectStatus(tx, t);
     if (status === null) continue; // a missing target fails on describeTarget below
     const label = async () => {
@@ -159,11 +174,12 @@ export async function claimMembers(
   for (const e of existing) wanted.delete(memberLockKey(e.kind as ChangeRequestMemberKind, e.targetId));
   if (wanted.size === 0) return [];
 
-  await assertClaimable(tx, [...wanted.values()]);
-
-  // One query up front so the error names every conflicting target, not just the first.
+  // One query up front so the error names every conflicting target, not just the first. Before the
+  // in-review check: a target held by another CR reports `already in CR-n` whatever its status.
   const conflicts = await conflictsFor(tx, [...wanted.keys()]);
   if (conflicts.length > 0) throw new ChangeRequestConflictError(conflicts);
+
+  await assertClaimable(tx, changeRequestId, [...wanted.values()]);
 
   const inserted: { id: string; kind: string; targetId: string; pending: boolean }[] = [];
   for (const [lockKey, t] of [...wanted].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {

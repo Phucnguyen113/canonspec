@@ -21,7 +21,9 @@ import { loadFlowPage } from '@/lib/flows/load-flow';
 import { loadGuide, type GuideData } from '@/lib/flows/load-guide';
 import { loadScreenFlows, type ScreenFlowStep } from '@/lib/flows/screen-flows';
 import { mcpAuthorize } from '@/lib/mcp/authorize';
-import { idSchema, resolveReadLanguage } from '@/lib/mcp/read-shared';
+import { CHANGE_REQUEST_ANNOTATION_MEANING, changeRequestAnnotationSchema, changeRequestBanner, idSchema, resolveReadLanguage } from '@/lib/mcp/read-shared';
+import { changeRequestAnnotation, changeRequestAnnotations } from '@/lib/change-request/read';
+import { prisma } from '@/lib/prisma';
 import type { ToolGuard } from '@/lib/mcp/tool-guard';
 import { businessError } from '@/lib/mcp/write-guards';
 import { brokenRefsFor, brokenRefsSchema, checkLocLanguages, mapCoreError } from '@/lib/mcp/write-tools';
@@ -121,11 +123,13 @@ const flowSummarySchema = z.object({
   status: z.string(),
   stepCount: z.number(),
   actorIds: z.array(z.string()).describe('The users (actors[].id) acting in at least one step, first appearance first.'),
+  changeRequest: changeRequestAnnotationSchema.optional(),
 });
 type FlowSummary = z.infer<typeof flowSummarySchema>;
 
-function flowSummaries(guide: GuideData, language: string): FlowSummary[] {
+async function flowSummaries(guide: GuideData, language: string): Promise<FlowSummary[]> {
   const primary = guide.project.primaryLanguage;
+  const held = await changeRequestAnnotations(prisma, 'flow', guide.flows.map((f) => f.id));
   return guide.flows.map((f) => ({
     id: f.id,
     code: f.code,
@@ -134,6 +138,7 @@ function flowSummaries(guide: GuideData, language: string): FlowSummary[] {
     status: f.status,
     stepCount: f.stepCount,
     actorIds: f.actorIds,
+    ...(held.has(f.id) ? { changeRequest: held.get(f.id) } : {}),
   }));
 }
 
@@ -142,7 +147,10 @@ function renderFlowList(flows: FlowSummary[], actorName: (id: string) => string)
   return flows.map((f) => {
     const users = f.actorIds.length ? ` · users: ${f.actorIds.map(actorName).join(', ')}` : '';
     const purpose = f.purpose ? `\n  ${f.purpose.replace(/\n/g, '\n  ')}` : '';
-    return `- ${f.code} ${f.name} [${f.status}] -- ${f.stepCount} step(s)${users} \`flowId: ${f.id}\`${purpose}`;
+    const inCr = f.changeRequest
+      ? ` · in ${f.changeRequest.code} (${f.changeRequest.status}), ${f.changeRequest.planned ? 'change planned, still approved' : 'not approved yet'}`
+      : '';
+    return `- ${f.code} ${f.name} [${f.status}] -- ${f.stepCount} step(s)${users}${inCr} \`flowId: ${f.id}\`${purpose}`;
   });
 }
 
@@ -169,6 +177,9 @@ const overviewOutputSchema = z.object({
   actors: z.array(actorSchema).describe(USERS_ARE_ROLES),
   flows: z.array(flowSummarySchema),
   screensWithoutFlow: z.array(z.object({ id: z.string(), screenCode: z.string(), name: z.string() })),
+  overviewChangeRequest: changeRequestAnnotationSchema
+    .optional()
+    .describe(`For the overview text (\`overview\`, \`actors\`): ${CHANGE_REQUEST_ANNOTATION_MEANING}.`),
 });
 
 const listFlowsInput = projectInput.extend({
@@ -185,7 +196,8 @@ function registerProjectOverview(server: McpServer, guard: ToolGuard, actor: Ses
         'The place to start in an unfamiliar project: what the product is (`overview.body`, Markdown), who uses it ' +
         '(`actors`), the business flows through it (`flows`, in the team\'s order) and which screens no flow covers ' +
         'yet. ' + USERS_ARE_ROLES + ' Read one flow step by step with get_flow({ flowId }); a screen\'s own flows ' +
-        'also come back on get_screen_spec as `flows`.',
+        'also come back on get_screen_spec as `flows`. ' +
+        `\`overviewChangeRequest\` / \`flows[].changeRequest\` ${CHANGE_REQUEST_ANNOTATION_MEANING}.`,
       inputSchema: projectInput,
       outputSchema: overviewOutputSchema,
     },
@@ -206,17 +218,20 @@ function registerProjectOverview(server: McpServer, guard: ToolGuard, actor: Ses
           name: pickText(a.name, lang, primary),
           description: pickText(a.description, lang, primary),
         }));
+        const overviewCr = guide.overview ? await changeRequestAnnotation(prisma, { kind: 'overview', targetId: guide.overview.id }) : undefined;
         const structuredContent = {
           project: { id: guide.project.id, name: guide.project.name, allowAgentAnchorConfirm: guide.project.allowAgentAnchorConfirm },
           locale: lang,
           overview: guide.overview ? { status: guide.overview.status, body: pickText(guide.overview.body, lang, primary) } : null,
           actors,
-          flows: flowSummaries(guide, lang),
+          flows: await flowSummaries(guide, lang),
           screensWithoutFlow: guide.screensWithoutFlow.map((s) => ({ id: s.id, screenCode: s.screenId, name: s.name })),
+          ...(overviewCr ? { overviewChangeRequest: overviewCr } : {}),
         };
 
         const nameOf = new Map(actors.map((a) => [a.id, a.name]));
         const lines = [`# ${guide.project.name} -- project overview (${lang})`, ''];
+        if (overviewCr) lines.push(changeRequestBanner(overviewCr, 'the overview'), '');
         if (structuredContent.overview) lines.push(`Status: ${structuredContent.overview.status}`, '', structuredContent.overview.body || '(empty)');
         else lines.push('(no overview written yet)');
         lines.push(
@@ -258,7 +273,7 @@ function registerProjectOverview(server: McpServer, guard: ToolGuard, actor: Ses
         const language = resolveReadLanguage(input.locale, guide.project);
         if (!language.ok) return businessError(language.error);
 
-        const all = flowSummaries(guide, language.language);
+        const all = await flowSummaries(guide, language.language);
         const flows = input.actorId ? all.filter((f) => f.actorIds.includes(input.actorId as string)) : all;
         const primary = guide.project.primaryLanguage;
         const nameOf = new Map((guide.overview?.actors ?? []).map((a) => [a.id, pickText(a.name, language.language, primary)]));
@@ -277,6 +292,7 @@ const getFlowInput = z.object({
 });
 
 const getFlowOutputSchema = z.object({
+  changeRequest: changeRequestAnnotationSchema.optional(),
   flow: z.object({ id: z.string(), code: z.string(), name: z.string(), purpose: z.string(), status: z.string() }),
   steps: z.array(
     z.object({
@@ -310,7 +326,7 @@ function registerGetFlow(server: McpServer, guard: ToolGuard, actor: SessionUser
         ' Notes and titles are Markdown and may contain spec refs `[@label](spec:<kind>/<id>)`, same as item logic. Read in ' +
         'another `locale`, a text with no translation comes back in the primary language and is named in that step\'s ' +
         '`untranslated` -- never write such a fallback back as the translation. Step ids (`steps[].id`) are what set_flow_steps ' +
-        'takes as `stepId`.',
+        `takes as \`stepId\`. \`changeRequest\` ${CHANGE_REQUEST_ANNOTATION_MEANING}.`,
       inputSchema: getFlowInput,
       outputSchema: getFlowOutputSchema,
     },
@@ -328,7 +344,9 @@ function registerGetFlow(server: McpServer, guard: ToolGuard, actor: SessionUser
         const nameOf = new Map(page.actors.map((a) => [a.id, pickText(a.name, lang, primary)]));
 
         const { flow } = page;
+        const changeRequest = await changeRequestAnnotation(prisma, { kind: 'flow', targetId: flow.id });
         const structuredContent = {
+          ...(changeRequest ? { changeRequest } : {}),
           flow: { id: flow.id, code: flow.code, name: pickText(flow.name, lang, primary), purpose: pickText(flow.purpose, lang, primary), status: flow.status },
           steps: flow.steps.map((s, i) => ({
             id: s.id,
@@ -345,6 +363,7 @@ function registerGetFlow(server: McpServer, guard: ToolGuard, actor: SessionUser
         };
 
         const lines = [`# ${flow.code} ${structuredContent.flow.name} [${flow.status}] (${lang})`, ''];
+        if (changeRequest) lines.push(changeRequestBanner(changeRequest, 'this flow'), '');
         if (structuredContent.flow.purpose) lines.push(structuredContent.flow.purpose, '');
         if (structuredContent.steps.length === 0) lines.push('(no steps yet)');
         for (const s of structuredContent.steps) {
@@ -403,6 +422,7 @@ const withBrokenRefs = (brokenRefs: { key: string; label: string }[]) => (broken
 const createFlowInput = z.object({
   projectId: idSchema.describe('A project id from list_projects[].id.'),
   name: locSchema.describe(CREATE_LANGS),
+  changeRequestId: idSchema.optional().describe('Optional: a change request id (get_change_request / list_change_requests). The new flow joins it as a new member in the same call, and is reviewed and approved with it.'),
 });
 const createFlowOutput = z.object({ flow: z.object({ id: z.string(), code: z.string().describe('FL-xx, assigned by the app.') }) });
 
@@ -422,6 +442,7 @@ function registerFlowWrites(server: McpServer, guard: ToolGuard, actor: SessionU
         'Creates an empty business flow (a user journey through the product) at the end of the project\'s flow list; the ' +
         'app assigns its code FL-xx. Then write its purpose with update_flow and its steps with set_flow_steps. Requires ' +
         'the editor role on the project. ' +
+        '`changeRequestId` creates it directly inside that change request (it is then approved with the CR). ' +
         NARRATIVE_RETRY_RULE,
       inputSchema: createFlowInput,
       outputSchema: createFlowOutput,
@@ -433,7 +454,7 @@ function registerFlowWrites(server: McpServer, guard: ToolGuard, actor: SessionU
         const languageError = await checkLocLanguages({ projectId: gate.access.projectId }, [{ loc: input.name, mode: 'create' }]);
         if (languageError) return businessError(languageError);
 
-        const result = await createFlowCore(actor, { projectId: gate.access.projectId, name: input.name });
+        const result = await createFlowCore(actor, { projectId: gate.access.projectId, name: input.name }, { via: 'agent', changeRequestId: input.changeRequestId });
         if (!result.success) return mapCoreError(result.error);
         revalidatePath('/', 'layout');
         return written({ flow: { id: result.data.id, code: result.data.code } });

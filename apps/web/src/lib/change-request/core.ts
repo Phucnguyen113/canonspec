@@ -21,6 +21,7 @@ import {
   type ChangeRequestAction, type ChangeRequestMemberKind, type ChangeRequestStatus, type ReviewAction,
 } from '@canonspec/shared';
 import { prisma, type PrismaTx } from '@/lib/prisma';
+import { AGENT_REOPEN_REFUSED_MESSAGE, effectiveAllowAgentReopen } from '@/lib/agent-reopen';
 import type { SessionUser } from '@/lib/auth-guard';
 import { getProjectAccess, ProjectNotFoundError } from '@/lib/project-access';
 import type { ActionResult } from '@/lib/spec-write/action-result';
@@ -29,14 +30,21 @@ import { runReviewTransitionInTx, StaleTransitionError, SubmitGateError, type Re
 import { screenReviewSubject } from '@/lib/spec-write/review-core';
 import { flowReviewSubject, overviewReviewSubject } from '@/lib/spec-write/narrative-review-core';
 import { settleRevisionImages, stageApprovalBaselines, type RecordedRevision, type RevisionImage } from '@/lib/design-history/record';
-import { changedSinceBaseline } from './baseline';
+import { changedInChangeRequest, changedSinceBaseline, designEditedInChangeRequest } from './baseline';
 import { ChangeRequestHasChangesError, ChangeRequestNotFoundError, ChangeRequestSubmitError } from './errors';
 import { recordChangeRequestEvents } from './events';
 import { claimMembers, everApproved, releaseMembers, type MemberTarget } from './members';
 import { allocateChangeRequestNumber } from './subject-hook';
 
 type Via = 'ui' | 'agent';
-export type ChangeRequestOptions = { via?: Via };
+export type ChangeRequestOptions = {
+  via?: Via;
+  /** Re-read the project's agent-reopen switch under the locks (an agent approving a scope,
+   * cancelling, or removing a member it would approve again): a maintainer turning it off while
+   * the call is in flight must win. On a member removal it applies only when the removal approves
+   * the member again, and then also requires the maintainer AND editor roles. */
+  requireAgentReopenAllowed?: boolean;
+};
 
 export type ChangeRequestMemberDTO = {
   id: string;
@@ -48,7 +56,8 @@ export type ChangeRequestMemberDTO = {
   pending: boolean;
   /** The target's review status now; null for a shared spec (no review status) or a deleted target. */
   status: string | null;
-  /** Content differs from the baseline taken when it joined. Only computed while the CR is open:
+  /** Content differs from the baseline taken when it joined -- or, for a screen, a design was edited
+   * in this CR (changedInChangeRequest). Only computed while the CR is open:
    * once it is closed, later changes to the target are not this CR's. Always false from
    * listChangeRequestsCore unless it is asked `withChanged`. */
   changed: boolean;
@@ -94,7 +103,7 @@ function loadChangeRequest(db: PrismaTx | typeof prisma, id: string): Promise<Cr
   return db.changeRequest.findUnique({ where: { id }, include: { members: { orderBy: [{ kind: 'asc' }, { targetId: 'asc' }] } } });
 }
 
-function assertAllowed(action: ChangeRequestAction, roles: Iterable<string>, cr: { number: number; status: string }): void {
+export function assertAllowed(action: ChangeRequestAction, roles: Iterable<string>, cr: { number: number; status: string }): void {
   const verdict = resolveChangeRequestAction(action, roles, cr.status as ChangeRequestStatus);
   if (verdict.allowed) return;
   if (verdict.reason === 'role') throw new BusinessError(ROLE_ERROR);
@@ -130,12 +139,13 @@ const screenCountOf = (targets: { kind: string; targetId: string }[]) => new Set
 async function assertTargetsInProject(tx: Db, projectId: string, targets: MemberTarget[]): Promise<void> {
   const idsOf = (kind: ChangeRequestMemberKind) => [...new Set(targets.filter((t) => t.kind === kind).map((t) => t.targetId))];
   const where = (ids: string[]) => ({ id: { in: ids }, projectId });
-  const counts = await Promise.all([
-    tx.screen.count({ where: where(idsOf('screen')) }),
-    tx.flow.count({ where: where(idsOf('flow')) }),
-    tx.projectOverview.count({ where: where(idsOf('overview')) }),
-    tx.sharedSpec.count({ where: where(idsOf('shared_spec')) }),
-  ]);
+  // One at a time: `tx` may be an interactive transaction, which runs one query at a time.
+  const counts = [
+    await tx.screen.count({ where: where(idsOf('screen')) }),
+    await tx.flow.count({ where: where(idsOf('flow')) }),
+    await tx.projectOverview.count({ where: where(idsOf('overview')) }),
+    await tx.sharedSpec.count({ where: where(idsOf('shared_spec')) }),
+  ];
   const wanted = (['screen', 'flow', 'overview', 'shared_spec'] as const).map((k) => idsOf(k).length);
   if (counts.some((c, i) => c !== wanted[i])) throw new BusinessError(NOT_FOUND_ERROR);
 }
@@ -183,7 +193,7 @@ async function toDTO(db: PrismaTx | typeof prisma, cr: CrWithMembers, { withChan
       pending: m.pending,
       status: status.get(m.targetId) ?? null,
       // A deleted target has changed by definition.
-      changed: isOpen && (!exists || (await changedSinceBaseline(db as PrismaTx, m))),
+      changed: isOpen && (!exists || (await changedInChangeRequest(db as PrismaTx, m))),
     });
   }
   return {
@@ -244,6 +254,10 @@ interface ActionContext {
   /** Runs one member's review transition on the CR's behalf (stamped with the CR id). */
   transition(member: MemberRow, action: ReviewAction, note: string | null, extra?: { acknowledgeIncomplete?: boolean; skipReadiness?: boolean }): Promise<void>;
   subjectFor(member: MemberRow): ReviewSubject;
+  /** The agent gate for an action that may or may not approve a member again (remove): a no-op
+   * unless the call passed requireAgentReopenAllowed; then the maintainer AND editor roles and the
+   * project's agent-reopen switch, read under the locks. `what` names what needs it. */
+  agentReopenGate(what: string): Promise<void>;
   event(action: string, note?: string | null, data?: Prisma.InputJsonValue): Promise<void>;
 }
 
@@ -255,6 +269,9 @@ interface ActionPlan {
   lock?(db: Db, cr: CrWithMembers): Promise<MemberTarget[]> | MemberTarget[];
   /** Screen members whose design baselines to stage before the transaction (approve / reopen). */
   stage?(cr: CrWithMembers): string[];
+  /** 'body': requireAgentReopenAllowed is not checked up front; the body calls ctx.agentReopenGate
+   * when it needs it. Default: checked up front (approve scope / expansion, cancel). */
+  agentReopenCheck?: 'body';
   body(ctx: ActionContext): Promise<void>;
 }
 
@@ -280,6 +297,7 @@ async function runChangeRequestAction(actor: SessionUser, crId: string, opts: Ch
         await tx.$queryRaw`SELECT id FROM "ChangeRequest" WHERE id = ${crId} FOR UPDATE`;
         const cr = await loadChangeRequest(tx, crId);
         if (!cr) throw new ChangeRequestNotFoundError();
+        if (opts.requireAgentReopenAllowed && plan.agentReopenCheck !== 'body') await assertAgentReopenAllowedInTx(tx, cr.projectId);
         assertAllowed(plan.action, access.roles, cr);
         // What was staged and locked was planned from `before`: a concurrent add/remove or status
         // change (e.g. proposed -> open under a cancel that staged nothing) voids it.
@@ -312,6 +330,13 @@ async function runChangeRequestAction(actor: SessionUser, crId: string, opts: Ch
           cr,
           code: changeRequestCode(cr.number),
           subjectFor,
+          agentReopenGate: async (what) => {
+            if (!opts.requireAgentReopenAllowed) return;
+            if (!access.roles.has('maintainer') || !access.roles.has('editor')) {
+              throw new BusinessError(`${what}: that needs the maintainer role AND the editor role on this project.`);
+            }
+            await assertAgentReopenAllowedInTx(tx, cr.projectId);
+          },
           transition: async (m, action, note, extra = {}) => {
             await runReviewTransitionInTx(tx, actor, SYSTEM_ROLES, subjectFor(m), action, note, {
               via,
@@ -334,6 +359,16 @@ async function runChangeRequestAction(actor: SessionUser, crId: string, opts: Ch
     if (images.length > 0) await settleRevisionImages(images, committed ? backfills.flatMap((b) => b()) : []);
   }
   return getChangeRequestCore(crId);
+}
+
+/** The project's agent-reopen switch, read under the subject and CR locks (lock order targets ->
+ * CR -> Project). NO KEY UPDATE, not SHARE: a reopen in the same transaction may allocate a CR
+ * number on this row, and two share-lockers upgrading would deadlock (as in review-core.ts). */
+async function assertAgentReopenAllowedInTx(tx: PrismaTx, projectId: string): Promise<void> {
+  const project = await tx.$queryRaw<{ allowAgentReopen: boolean }[]>`SELECT "allowAgentReopen" FROM "Project" WHERE id = ${projectId} FOR NO KEY UPDATE`;
+  if (!project[0] || !effectiveAllowAgentReopen({ allowAgentReopen: project[0].allowAgentReopen })) {
+    throw new BusinessError(AGENT_REOPEN_REFUSED_MESSAGE);
+  }
 }
 
 const screenIdsOf = (members: MemberRow[]) => members.filter((m) => m.kind === 'screen').map((m) => m.targetId);
@@ -366,6 +401,21 @@ async function reapprove(ctx: ActionContext, m: MemberRow): Promise<void> {
     }
     throw err;
   }
+}
+
+/** A draft that was approved before: this CR reopened it, so leaving the CR (cancel, remove)
+ * approves it again. */
+async function wouldReapprove(db: Db, m: { kind: string; targetId: string }): Promise<boolean> {
+  if (!isTransitionable(m)) return false;
+  return (await statusOf(db as PrismaTx, m)) === 'draft' && (await everApproved(db as PrismaTx, targetOf(m as MemberRow)));
+}
+
+/** Whether removing this member would approve it again (unlocked read): the MCP tool gates such a
+ * removal like a cancel before calling removeChangeRequestMemberCore, which re-checks under the
+ * locks. False for an unknown member. */
+export async function memberRemovalReapproves(crId: string, memberId: string): Promise<boolean> {
+  const m = await prisma.changeRequestMember.findFirst({ where: { id: memberId, changeRequestId: crId }, select: { kind: true, targetId: true } });
+  return !!m && (await wouldReapprove(prisma, m));
 }
 
 /** The members approve / reject move. A deleted target (status null) has nothing to move: it is
@@ -483,9 +533,10 @@ export async function approveChangeRequestExpansionCore(
   actor: SessionUser,
   crId: string,
   memberIds: string[],
-  opts: ChangeRequestOptions = {},
+  opts: ChangeRequestOptions & { note?: string } = {},
 ): Promise<ActionResult<ChangeRequestDTO>> {
   if (memberIds.length === 0) return { success: false, error: 'No members to approve.' };
+  const note = opts.note?.trim() || null;
   const wanted = new Set(memberIds);
   const chosen = (cr: CrWithMembers) => cr.members.filter((m) => wanted.has(m.id));
   return runChangeRequestAction(actor, crId, opts, {
@@ -498,15 +549,17 @@ export async function approveChangeRequestExpansionCore(
       if (members.length !== wanted.size || members.some((m) => !m.pending)) {
         throw new BusinessError(`Only members waiting for scope approval in ${ctx.code} can be approved.`);
       }
-      await reopenApproved(ctx, members, null);
+      await reopenApproved(ctx, members, note);
       await ctx.tx.changeRequestMember.updateMany({ where: { id: { in: members.map((m) => m.id) } }, data: { pending: false } });
-      await ctx.event('expansion_approved', null, { members: members.map((m) => ({ id: m.id, kind: m.kind, targetId: m.targetId })) });
+      await ctx.event('expansion_approved', note, { members: members.map((m) => ({ id: m.id, kind: m.kind, targetId: m.targetId })) });
     },
   });
 }
 
-/** Only an unchanged member can leave (nothing of this CR's is left behind on it). A member reopened
- * by this CR is approved again on the way out. */
+/** Only an unchanged member can leave (nothing of this CR's is left behind on it; for a screen, no
+ * design edited in the CR either). A member reopened by this CR is approved again on the way out --
+ * for an agent (requireAgentReopenAllowed) only with the maintainer AND editor roles and the
+ * project's agent-reopen switch on, like a cancel. */
 export async function removeChangeRequestMemberCore(
   actor: SessionUser,
   crId: string,
@@ -525,6 +578,7 @@ export async function removeChangeRequestMemberCore(
       const m = memberOf(cr);
       return m?.kind === 'screen' ? [m.targetId] : [];
     },
+    agentReopenCheck: 'body',
     body: async (ctx) => {
       const m = memberOf(ctx.cr);
       if (!m) throw new BusinessError(`Not a member of ${ctx.code}.`);
@@ -534,10 +588,16 @@ export async function removeChangeRequestMemberCore(
       if (!(await targetExists(ctx.tx, m))) {
         throw new BusinessError(`Cannot remove ${label(m)}: it was deleted while in ${ctx.code}, which counts as a change -- complete ${ctx.code} instead.`);
       }
+      if (m.kind === 'screen' && (await designEditedInChangeRequest(ctx.tx, m.targetId, ctx.cr.id))) {
+        throw new BusinessError(`Cannot remove ${label(m)}: a design on it was edited in ${ctx.code}, which is reviewed with it -- complete ${ctx.code} instead.`);
+      }
       if (await changedSinceBaseline(ctx.tx, m)) {
         throw new BusinessError(`Cannot remove ${label(m)}: it changed since it joined ${ctx.code} -- restore it to its baseline first.`);
       }
-      if (isTransitionable(m) && (await statusOf(ctx.tx, m)) === 'draft' && (await everApproved(ctx.tx, targetOf(m)))) await reapprove(ctx, m);
+      if (await wouldReapprove(ctx.tx, m)) {
+        await ctx.agentReopenGate(`Removing ${label(m)} approves it again`);
+        await reapprove(ctx, m);
+      }
       await ctx.tx.changeRequestMember.delete({ where: { id: m.id } });
       await ctx.event('member_removed', null, { memberId: m.id, kind: m.kind, targetId: m.targetId, targetName: m.targetName });
     },
@@ -672,11 +732,11 @@ export async function cancelChangeRequestCore(
             continue;
           }
           if (m.kind !== 'shared_spec' && !(await everApproved(ctx.tx, targetOf(m)))) continue;
-          if (await changedSinceBaseline(ctx.tx, m)) changed.push(label(m));
+          if (await changedInChangeRequest(ctx.tx, m)) changed.push(label(m));
         }
         if (changed.length > 0) throw new ChangeRequestHasChangesError(changed);
         for (const m of ctx.cr.members.filter(isTransitionable)) {
-          if ((await statusOf(ctx.tx, m)) === 'draft' && (await everApproved(ctx.tx, targetOf(m)))) await reapprove(ctx, m);
+          if (await wouldReapprove(ctx.tx, m)) await reapprove(ctx, m);
         }
       }
       await ctx.tx.changeRequest.update({ where: { id: ctx.cr.id }, data: { status: 'cancelled', closedById: ctx.actor.id, closedAt: new Date() } });

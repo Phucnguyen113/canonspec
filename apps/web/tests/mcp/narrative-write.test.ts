@@ -318,7 +318,7 @@ test.describe.serial('narrative write tools', () => {
     const update = await call('update_flow', { flowId, name: { vi: 'Khác' } });
     expect(update.isError).toBe(true);
     // The agent's wording (narrative-lock.ts NARRATIVE_LOCKED_MCP_MESSAGE), not the app's "reopen it".
-    expect(text(update)).toBe('This is approved -- a person must reopen it in the app to make changes.');
+    expect(text(update)).toBe('This is approved. Ask the person first; to change it, put it in a change request (`create_change_request`), or a person reopens it in the app.');
     expect(structured(await call('get_flow', { flowId })).steps).toHaveLength(3);
   });
 

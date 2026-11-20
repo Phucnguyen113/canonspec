@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 const SRC = path.resolve(__dirname, '../../../src');
 const stripComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
-const WRITES = /\b(specRevision\.createMany|specRevision\.create|acRevision\.create|designRevision\.create)\b/;
+const WRITES = /\b(specRevision\.createMany|specRevision\.create|acRevision\.create|designRevision\.create|screenVersion\.create)\b/;
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
