@@ -69,6 +69,8 @@ const REPLACE_HOW =
   'Same static-HTML rules, limits and `data-design` / `data-width` / `data-spec-name` / `data-spec-type` / `data-spec-ignore` hints as create_design_from_html; a rejected file changes nothing and the error lists each problem with its line. ' +
   'Pass `expectedSourceHash` (from get_design_html) so a design someone else replaced meanwhile is not overwritten. ';
 
+const HISTORY_STARTS_NOTE =
+  "History starts at the screen's first versioned write (or first history read); an earlier time returns an error naming where it starts.";
 const BATCH_MAX_SECTIONS = 20;
 const BATCH_MAX_ITEMS = 100;
 const SECTION_REF = { type: 'object', description: "A section by `id` (get_screen_spec's sections[].id) or by `code` -- a code in this call's `sections`, or an existing section's. One of the two, not both.", properties: { id: { type: 'string', minLength: 1 }, code: { type: 'string', minLength: 1 } }, additionalProperties: false };
@@ -120,6 +122,38 @@ const TOOLS = [
       outline: { type: 'boolean' },
       sections: { type: 'array', items: { type: 'string' } },
       items: { type: 'array', items: { type: ['integer', 'string'] } },
+      locale: { type: 'string' },
+      format: { type: 'string', enum: ['markdown', 'json'] },
+      version: { type: 'integer', minimum: 1, description: 'A version number from list_screen_versions: read that earlier version instead of the current spec.' },
+      at: { type: 'string', description: 'A time (ISO 8601): read the version the screen had then. Pass at most one of version or at.' },
+    }),
+  },
+  {
+    name: 'list_screen_versions',
+    description:
+      "Lists a screen's spec versions, newest first: who changed it, when, why, and how much. Read one with get_screen_spec `version`, compare with diff_screen_spec `fromVersion`/`toVersion`. " +
+      'Pass the screen (`screenDbId` or `screenCode`). `changes` counts items added, removed and changed against the version before (null for the oldest); ' +
+      '`events` are status changes (submitted, approved, reopened, rejected) recorded on that version. ' +
+      HISTORY_STARTS_NOTE,
+    inputSchema: obj({
+      screenDbId: id('A screen id from list_screens[].id.'),
+      screenCode: { type: 'string', description: 'The screen code, e.g. from a ticket.' },
+      projectId: id('A project id, to disambiguate a screenCode.'),
+      limit: { type: 'integer', minimum: 1, maximum: 100, description: 'How many versions to return, newest first. Default 20, at most 100.' },
+    }),
+  },
+  {
+    name: 'diff_screen_spec',
+    description:
+      'Returns only what changed in a screen between two versions (added items in full, removed items, changed fields as before/after, sections). ' +
+      'Pass the screen (`screenDbId` or `screenCode`) and `fromVersion` (a number from list_screen_versions), optionally `toVersion` (default: the current spec). ' +
+      '(This fake supports only the version baseline, not `sinceFingerprint` / `sinceApproved`.) ' + HISTORY_STARTS_NOTE,
+    inputSchema: obj({
+      screenDbId: id('A screen id from list_screens[].id.'),
+      screenCode: { type: 'string', description: 'The screen code, e.g. from a ticket.' },
+      projectId: id('A project id, to disambiguate a screenCode.'),
+      fromVersion: { type: 'integer', minimum: 1, description: 'Compare from this version (a number from list_screen_versions).' },
+      toVersion: { type: 'integer', minimum: 1, description: 'Only with fromVersion: compare up to this version instead of the current spec.' },
       locale: { type: 'string' },
       format: { type: 'string', enum: ['markdown', 'json'] },
     }),
@@ -527,6 +561,13 @@ const TOOLS = [
   },
 ];
 
+// The write tools that take a version `reason` (the real server has seven; this fake lacks
+// delete_spec_item and update_shared_spec).
+const REASON_TOOLS = ['create_section', 'create_spec_item', 'write_screen_spec', 'update_spec_item', 'link_shared_spec'];
+for (const t of TOOLS) {
+  if (REASON_TOOLS.includes(t.name)) t.inputSchema.properties.reason = { type: 'string', maxLength: 500, description: 'Why you are making this change, one line (at most 500 characters). Shown in list_screen_versions; a new reason starts a new version.' };
+}
+
 export const TOOL_NAMES = TOOLS.map((t) => t.name);
 
 // ---- HTML designs ---------------------------------------------------------------------------------
@@ -848,6 +889,10 @@ function createState(fixture) {
   state.seq = 0;
   for (const s of state.screens) {
     s.version ??= 1;
+    // Optional seeded history (summary shape of list_screen_versions; `snapshot` is optional).
+    if (s.versions) {
+      s.versions = s.versions.map((v, i) => ({ number: i + 1, createdAt: v.updatedAt, updatedAt: v.createdAt ?? v.updatedAt, actorName: null, source: 'web', reason: null, events: [], changes: null, ...v }));
+    }
     // A fixture html design carries its file; its pool is extracted from it, and sourceHash is the
     // sha256 of the file, as on the real server.
     for (const d of s.designs.filter((x) => x.source === 'html' && x.html)) {
@@ -1058,7 +1103,68 @@ function makeHandlers(state) {
     return lines.join('\n');
   }
 
-  return {
+  // ---- screen versions (2026-11-20 screen versions) ----
+  // s.versions: [{ number, createdAt, updatedAt, actorName, source, reason, events, changes, snapshot?, closed? }].
+  // A fixture screen's `versions` seeds it (no `snapshot` = reads of that version show the current
+  // spec). Otherwise history starts at the first write of a run (or the first history read), with a
+  // baseline of the screen as it was. Grouping: a write by the same source with no new reason merges
+  // into the last version; a status change is an event and closes it (the 10-minute window is not modelled).
+  const snap = (s) => structuredClone({ name: s.name, description: s.description, status: s.status, sections: s.sections, items: s.items });
+  const countChanges = (prev, cur) => {
+    if (!prev) return null;
+    const pi = new Map(prev.items.map((i) => [i.id, i]));
+    const ci = new Map(cur.items.map((i) => [i.id, i]));
+    const ps = new Map(prev.sections.map((x) => [x.id, x]));
+    const cs = new Map(cur.sections.map((x) => [x.id, x]));
+    const differ = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
+    return {
+      itemsAdded: [...ci.keys()].filter((k) => !pi.has(k)).length,
+      itemsRemoved: [...pi.keys()].filter((k) => !ci.has(k)).length,
+      itemsChanged: [...ci].filter(([k, v]) => pi.has(k) && differ(pi.get(k), v)).length,
+      sectionsChanged: [...cs].filter(([k, v]) => !ps.has(k) || differ(ps.get(k), v)).length + [...ps.keys()].filter((k) => !cs.has(k)).length,
+    };
+  };
+  const ensureHistory = (s, before = snap(s)) => {
+    if (s.versions?.length) return;
+    const now = new Date().toISOString();
+    s.versions = [{ number: 1, createdAt: now, updatedAt: now, actorName: null, source: 'web', reason: null, events: [], changes: null, snapshot: before }];
+  };
+  const recordWrite = (s, reason) => {
+    const now = new Date().toISOString();
+    const last = s.versions.at(-1);
+    const cur = snap(s);
+    const prev = s.versions.at(-2)?.snapshot;
+    if (last.source === 'mcp' && !last.closed && (reason === undefined || reason === last.reason)) {
+      Object.assign(last, { updatedAt: now, snapshot: cur, changes: countChanges(prev, cur) });
+      return;
+    }
+    s.versions.push({ number: last.number + 1, createdAt: now, updatedAt: now, actorName: 'Eval Dev', source: 'mcp', reason: reason ?? null, events: [], changes: countChanges(last.snapshot, cur), snapshot: cur });
+  };
+  const recordEvent = (s, kind, note) => {
+    const last = s.versions.at(-1);
+    last.events.push({ kind, at: new Date().toISOString(), actorName: 'Eval Dev', note: note ?? null });
+    last.closed = true;
+  };
+  const summary = ({ snapshot, closed, ...v }) => v;
+  const screenRef = ({ screenDbId, screenCode, projectId }) => (screenDbId ? screenById(screenDbId) : state.screens.find((x) => x.screenCode === screenCode && (!projectId || x.projectId === projectId)));
+  // One version by number or time: { version } or { error }.
+  const findVersion = (s, { version, at }) => {
+    ensureHistory(s);
+    const latest = s.versions.at(-1).number;
+    if (version !== undefined) {
+      const v = s.versions.find((x) => x.number === version);
+      return v ? { version: v } : { error: `${s.screenCode} has no version ${version} (latest is ${latest}).` };
+    }
+    const when = Date.parse(at);
+    if (Number.isNaN(when)) return { error: `at is not a valid time: ${at}` };
+    const v = [...s.versions].reverse().find((x) => Date.parse(x.createdAt) <= when);
+    return v ? { version: v } : { error: `No version of ${s.screenCode} exists at ${at}; history starts at ${s.versions[0].createdAt}.` };
+  };
+  // The screen as a version held it (a seeded version without a snapshot shows the current spec).
+  const screenAt = (s, v) => ({ ...s, ...structuredClone(v.snapshot ?? snap(s)) });
+  const versionFp = (s, v) => `fp_${s.id}_ver${v.number}`;
+
+  const handlers = {
     list_projects: () => ok({
       localMode: Boolean(state.localMode),
       projects: state.projects.map((p) => {
@@ -1114,11 +1220,93 @@ function makeHandlers(state) {
       return ok({ hits: hits.slice(0, limit), truncated: hits.length > limit });
     },
 
-    get_screen_spec: ({ screenDbId, screenCode, projectId, format }) => {
-      const s = screenDbId ? screenById(screenDbId) : state.screens.find((x) => x.screenCode === screenCode && (!projectId || x.projectId === projectId));
+    get_screen_spec: ({ screenDbId, screenCode, projectId, format, version, at }) => {
+      const s = screenRef({ screenDbId, screenCode, projectId });
       if (!s) return err('unknown screen id');
+      if (version !== undefined && at !== undefined) return err('pass at most one of version or at');
+      if (version !== undefined || at !== undefined) {
+        const found = findVersion(s, { version, at });
+        if (found.error) return err(found.error);
+        const v = found.version;
+        const json = specJson(screenAt(s, v));
+        json.contentFingerprint = versionFp(s, v);
+        json.historical = { version: v.number, createdAt: v.createdAt, updatedAt: v.updatedAt, reason: v.reason, actorName: v.actorName };
+        delete json.acceptanceCriteria;
+        delete json.flows;
+        const text = format === 'json' ? JSON.stringify(json) : `> Version ${v.number} of ${s.screenCode} (${v.updatedAt}): historical, not the current spec.\n\n` + specMarkdown({ ...json, acceptanceCriteria: { total: 0, suggested: 0 } });
+        return { content: [{ type: 'text', text }], structuredContent: json };
+      }
       const json = specJson(s);
       return { content: [{ type: 'text', text: format === 'json' ? JSON.stringify(json) : specMarkdown(json) }], structuredContent: json };
+    },
+
+    list_screen_versions: ({ screenDbId, screenCode, projectId, limit = 20 }) => {
+      const s = screenRef({ screenDbId, screenCode, projectId });
+      if (!s) return err('unknown screen id');
+      ensureHistory(s);
+      const versions = s.versions.map(summary).reverse().slice(0, limit);
+      const total = s.versions.length;
+      const sc = { screenCode: s.screenCode, name: s.name, total, versions };
+      const lines = versions.flatMap((v) => {
+        const c = v.changes ? `+${v.changes.itemsAdded} −${v.changes.itemsRemoved} ~${v.changes.itemsChanged}` : '—';
+        return [`v${v.number} · ${v.updatedAt} · ${v.actorName ?? v.source} · ${v.reason ?? '—'} · ${c}`, ...v.events.map((e) => `  ${e.kind} · ${e.at} · ${e.actorName ?? '—'}${e.note ? ` · ${e.note}` : ''}`)];
+      });
+      const header = `${s.screenCode} — ${s.name}: ${total} version${total === 1 ? '' : 's'}, newest first${versions.length < total ? ` (showing ${versions.length}; pass a larger limit for more)` : ''}`;
+      return { content: [{ type: 'text', text: [header, '', ...lines].join('\n') }], structuredContent: sc };
+    },
+
+    diff_screen_spec: ({ screenDbId, screenCode, projectId, fromVersion, toVersion, format, sinceFingerprint, sinceApproved }) => {
+      const s = screenRef({ screenDbId, screenCode, projectId });
+      if (!s) return err('unknown screen id');
+      if (fromVersion === undefined) return err(sinceFingerprint !== undefined || sinceApproved ? 'this fake server supports only fromVersion (a number from list_screen_versions)' : 'pass fromVersion (a number from list_screen_versions)');
+      const from = findVersion(s, { version: fromVersion });
+      if (from.error) return err(from.error);
+      let toScreen = s;
+      let toFp = fp(s);
+      if (toVersion !== undefined) {
+        const to = findVersion(s, { version: toVersion });
+        if (to.error) return err(to.error);
+        toScreen = screenAt(s, to.version);
+        toFp = versionFp(s, to.version);
+      }
+      const before = screenAt(s, from.version);
+      const bi = new Map(before.items.map((i) => [i.id, i]));
+      const ci = new Map(toScreen.items.map((i) => [i.id, i]));
+      const bs = new Map(before.sections.map((x) => [x.id, x]));
+      const cs = new Map(toScreen.sections.map((x) => [x.id, x]));
+      const differ = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
+      const fields = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => differ(a[k], b[k])).map((field) => ({ field, before: a[field] ?? null, after: b[field] ?? null }));
+      const secRef = ({ id: sid, code, name }) => ({ id: sid, code, name });
+      const items = {
+        added: [...ci.values()].filter((i) => !bi.has(i.id)).map((i) => ({ ...i, url: itemUrl(toScreen, i) })),
+        removed: [...bi.values()].filter((i) => !ci.has(i.id)).map(({ id: iid, badge, name, sectionId }) => ({ id: iid, badge, name, ...(sectionId ? { sectionId } : {}) })),
+        changed: [...ci.values()].filter((i) => bi.has(i.id) && differ(bi.get(i.id), i)).map((i) => ({ id: i.id, badge: i.badge, name: i.name, url: itemUrl(toScreen, i), fields: fields(bi.get(i.id), i) })),
+      };
+      const sections = {
+        added: [...cs.values()].filter((x) => !bs.has(x.id)).map(secRef),
+        removed: [...bs.values()].filter((x) => !cs.has(x.id)).map(secRef),
+        changed: [...cs.values()].filter((x) => bs.has(x.id) && differ(bs.get(x.id), x)).map((x) => ({ ...secRef(x), fields: fields(bs.get(x.id), x) })),
+      };
+      const counts = { added: items.added.length, removed: items.removed.length, changed: items.changed.length };
+      const unchanged = !counts.added && !counts.removed && !counts.changed && !sections.added.length && !sections.removed.length && !sections.changed.length;
+      const sc = {
+        baseline: { fingerprint: versionFp(s, from.version), createdAt: from.version.updatedAt, pinned: false },
+        currentFingerprint: toFp,
+        unchanged,
+        screen: fields({ name: before.name, description: before.description, status: before.status }, { name: toScreen.name, description: toScreen.description, status: toScreen.status }),
+        sections,
+        designs: { added: [], removed: [] },
+        items,
+        counts,
+      };
+      const text = format === 'json' ? JSON.stringify(sc) : [
+        `Diff of ${s.screenCode}: version ${fromVersion} -> ${toVersion ?? 'current'}${unchanged ? ' (unchanged)' : ''}`,
+        `items: +${counts.added} -${counts.removed} ~${counts.changed}; sections: +${sections.added.length} -${sections.removed.length} ~${sections.changed.length}`,
+        ...items.added.map((i) => `+ #${i.badge} ${i.name}`),
+        ...items.removed.map((i) => `- #${i.badge} ${i.name}`),
+        ...items.changed.map((i) => `~ #${i.badge} ${i.name}: ${i.fields.map((f) => f.field).join(', ')}`),
+      ].join('\n');
+      return { content: [{ type: 'text', text }], structuredContent: sc };
     },
 
     list_node_comments: ({ screenDbId, nodeId }) => {
@@ -1717,6 +1905,25 @@ function makeHandlers(state) {
       return ok({ nodeId, sharedSpecId });
     },
   };
+
+  // Versions are recorded around the handlers: a successful content write adds or merges a version
+  // (history starts with a baseline of the screen as it was); reopen/approve add an event.
+  const screenOf = (args) => (args.screenDbId ? screenById(args.screenDbId) : args.nodeId ? findItem(args.nodeId)?.screen : undefined);
+  for (const name of [...REASON_TOOLS, 'reopen_screen', 'approve_screen']) {
+    const inner = handlers[name];
+    handlers[name] = (args) => {
+      const s = screenOf(args);
+      const before = s && snap(s);
+      const result = inner(args);
+      if (!s || result.isError) return result;
+      ensureHistory(s, before);
+      if (name === 'reopen_screen') recordEvent(s, 'reopened', args.note);
+      else if (name === 'approve_screen') recordEvent(s, 'approved');
+      else recordWrite(s, args.reason);
+      return result;
+    };
+  }
+  return handlers;
 }
 
 // ---- HTTP / JSON-RPC ------------------------------------------------------------------------------
