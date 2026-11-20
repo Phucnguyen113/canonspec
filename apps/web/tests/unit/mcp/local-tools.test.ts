@@ -61,7 +61,11 @@ describe('shared spec / member refusals an agent sees', () => {
     const text = (mapCoreError(new SharedSpecLockedError(['Login'], { suggestChangeRequest: true }).message).content[0] as { text: string }).text;
     expect(text).toMatch(/ -- or put them in one change request \(`create_change_request`\)\.$/);
   });
-  it('says where to look for a member refusal', () => {
-    expect(new MemberOfChangeRequestError('CR-3').message).toContain('(see `get_change_request`)');
+  it('says where to look for a member refusal: the app text is UI-neutral, the agent is pointed at get_change_request', () => {
+    const message = new MemberOfChangeRequestError('CR-3').message;
+    expect(message).toBe('This is part of CR-3 -- change its status from the change request.');
+    const textOf = (error: string) => (mapCoreError(error).content[0] as { text: string }).text;
+    expect(textOf(message)).toBe('This is part of CR-3 -- change its status from the change request (see `get_change_request`).');
+    expect(textOf(`create[2]: ${message}`)).toBe('create[2]: This is part of CR-3 -- change its status from the change request (see `get_change_request`).');
   });
 });

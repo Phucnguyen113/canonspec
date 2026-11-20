@@ -8,9 +8,14 @@ export class ChangeRequestConflictError extends BusinessError {
   }
 }
 
+const MEMBER_OF_CHANGE_REQUEST_TAIL = ' -- change its status from the change request.';
+/** Matches the MemberOfChangeRequestError text (also behind a batch entry's `create[3]: ` prefix). */
+export const MEMBER_OF_CHANGE_REQUEST_PATTERN = /This is part of CR-\d+ -- change its status from the change request\.$/;
+
+/** UI-neutral: the app shows it too. mapCoreError adds the MCP tool to look at. */
 export class MemberOfChangeRequestError extends BusinessError {
   constructor(code: string) {
-    super(`This is part of ${code} -- change its status from the change request (see \`get_change_request\`).`);
+    super(`This is part of ${code}${MEMBER_OF_CHANGE_REQUEST_TAIL}`);
     this.name = 'MemberOfChangeRequestError';
   }
 }

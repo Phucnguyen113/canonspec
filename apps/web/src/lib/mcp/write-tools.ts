@@ -23,6 +23,7 @@ import { BATCH_MAX_ITEMS, BATCH_MAX_SECTIONS, writeScreenSpecCore, type ScreenSp
 import { languageConfigFor, type LanguageScope } from '@/lib/spec-write/project-language';
 import { prisma } from '@/lib/prisma';
 import { changeRequestAnnotation } from '@/lib/change-request/read';
+import { MEMBER_OF_CHANGE_REQUEST_PATTERN } from '@/lib/change-request/errors';
 import { createProjectCore } from '@/lib/spec-write/projects-core';
 import { createScreenCore } from '@/lib/spec-write/screens-core';
 import { createCommentCore, resolveCommentCore } from '@/lib/spec-write/comments-core';
@@ -79,12 +80,14 @@ const RETRY_RULE =
 // ExcludedNodeError text, curated business messages, 'write conflict -- retry') already IS the
 // exact text a client should see, so it passes through unchanged -- except the two approved-lock
 // sentences, which the UI words for a person: an agent gets SCREEN_LOCKED_MCP_MESSAGE and
-// NARRATIVE_LOCKED_MCP_MESSAGE instead.
+// NARRATIVE_LOCKED_MCP_MESSAGE instead -- and a change request member's refusal, which gains the
+// tool to look at (`get_change_request`).
 const SHARED_SPEC_CR_SUFFIX = ' -- or put them in one change request.';
 const SHARED_SPEC_CR_SUFFIX_MCP = ' -- or put them in one change request (`create_change_request`).';
 export function mapCoreError(error: string): CallToolResult {
   if (error === SCREEN_LOCKED_MESSAGE) return businessError(SCREEN_LOCKED_MCP_MESSAGE);
   if (error === NARRATIVE_LOCKED_MESSAGE) return businessError(NARRATIVE_LOCKED_MCP_MESSAGE);
+  if (MEMBER_OF_CHANGE_REQUEST_PATTERN.test(error)) return businessError(`${error.slice(0, -1)} (see \`get_change_request\`).`);
   if (error.endsWith(SHARED_SPEC_CR_SUFFIX)) return businessError(error.slice(0, -SHARED_SPEC_CR_SUFFIX.length) + SHARED_SPEC_CR_SUFFIX_MCP);
   if (error === 'stale_fingerprint') return staleFingerprintBusinessError();
   if (error === 'stale_shared_spec_version') return staleSharedSpecVersionBusinessError();
