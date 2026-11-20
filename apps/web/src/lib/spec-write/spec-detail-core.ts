@@ -7,6 +7,7 @@
 // always produced.
 import 'server-only';
 import { prisma, type PrismaTx } from '@/lib/prisma';
+import { resolveOpenChangeRequestId } from '@/lib/change-request/members';
 import { Prisma } from '@/generated/prisma/client';
 import type { SessionUser } from '@/lib/auth-guard';
 import { assertScreenEditable } from '@/lib/screen-editable';
@@ -244,8 +245,9 @@ export async function applySpecDetailPatchInTx(
         logic: revisionSpecRow.logic as unknown as Loc,
       },
     };
+    const changeRequestId = await resolveOpenChangeRequestId(tx, { kind: 'screen', targetId: currentNode.screenId });
     await tx.specRevision.create({
-      data: { nodeId, actorId: actor.id, data: revisionSnapshot as unknown as Prisma.InputJsonValue },
+      data: { nodeId, actorId: actor.id, changeRequestId, data: revisionSnapshot as unknown as Prisma.InputJsonValue },
     });
   }
 

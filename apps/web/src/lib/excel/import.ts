@@ -5,6 +5,7 @@
 // packages/shared/import-plan.ts; this file only resolves that plan into DB writes.
 import { Prisma } from '@/generated/prisma/client';
 import { prisma } from '@/lib/prisma';
+import { resolveOpenChangeRequestId } from '@/lib/change-request/members';
 import { assertScreenEditable } from '@/lib/screen-editable';
 import { publishScreenEvent } from '@/lib/realtime/publish';
 import { withScreenVersions } from '@/lib/screen-versions/record';
@@ -245,7 +246,8 @@ export async function importParsedItems(
         }
 
         if (revisionRecords.length > 0) {
-          await tx.specRevision.createMany({ data: revisionRecords });
+          const changeRequestId = await resolveOpenChangeRequestId(tx, { kind: 'screen', targetId: screen.id });
+          await tx.specRevision.createMany({ data: revisionRecords.map((r) => ({ ...r, changeRequestId })) });
         }
 
         // An import touches an unbounded set of nodes and sections: always the collapsed kind.

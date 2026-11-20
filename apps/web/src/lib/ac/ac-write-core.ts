@@ -4,6 +4,7 @@
 // No permission checks here -- the caller (action / MCP tool) authorizes.
 import 'server-only';
 import { prisma, type PrismaTx } from '@/lib/prisma';
+import { resolveOpenChangeRequestId } from '@/lib/change-request/members';
 import { lockScreen } from '@/lib/screen-editable';
 import { acCode } from '@canonspec/shared';
 import { publishScreenChange } from '@/lib/realtime/publish-screen';
@@ -117,8 +118,9 @@ async function assertTargetsAndSection(tx: PrismaTx, screenId: string, targetIds
 
 type RevisionData = { given: string; when: string; then: string; verify: string; status: string; sectionId: string | null; targetIds: string[] };
 
-async function writeRevision(tx: PrismaTx, author: AcAuthor, acId: string, data: RevisionData) {
-  await tx.acRevision.create({ data: { acId, actorId: author.actorId, data } });
+async function writeRevision(tx: PrismaTx, author: AcAuthor, screenId: string, acId: string, data: RevisionData) {
+  const changeRequestId = await resolveOpenChangeRequestId(tx, { kind: 'screen', targetId: screenId });
+  await tx.acRevision.create({ data: { acId, actorId: author.actorId, changeRequestId, data } });
 }
 
 async function publishAc(tx: PrismaTx, screenId: string, author: AcAuthor) {
@@ -163,7 +165,7 @@ export async function createAcCore(
             targets: { create: i.targetIds.map((nodeId) => ({ nodeId })) },
           },
         });
-        await writeRevision(tx, author, row.id, {
+        await writeRevision(tx, author, row.screenId, row.id, {
           given: i.given, when: i.when, then: i.then, verify, status, sectionId: i.sectionId ?? null, targetIds: i.targetIds,
         });
         out.push({ id: row.id, code: acCode(number) });
@@ -219,7 +221,7 @@ export async function updateAcCore(
         },
         include: withTargets,
       });
-      await writeRevision(tx, author, id, { ...next, targetIds: row.targets.map((t) => t.nodeId) });
+      await writeRevision(tx, author, cur.screenId, id, { ...next, targetIds: row.targets.map((t) => t.nodeId) });
       await publishAc(tx, cur.screenId, author);
       return toDTO(row);
     });
@@ -244,7 +246,7 @@ export async function confirmAcCore(
         if (!cur) throw new BusinessError(NOT_FOUND_ERROR);
         if (cur.updatedAt.toISOString() !== it.expectedUpdatedAt) throw new BusinessError(AC_CONFLICT);
         const row = await tx.acceptanceCriterion.update({ where: { id: it.id }, data: { status: 'confirmed' }, include: withTargets });
-        await writeRevision(tx, author, it.id, {
+        await writeRevision(tx, author, row.screenId, it.id, {
           given: row.given, when: row.when, then: row.then, verify: row.verify, status: 'confirmed',
           sectionId: row.sectionId, targetIds: row.targets.map((t) => t.nodeId),
         });
@@ -337,7 +339,7 @@ export async function moveAcCore(
         data: { sectionId: move.sectionId, order: (agg._max.order ?? -1) + 1 },
         include: withTargets,
       });
-      await writeRevision(tx, author, id, {
+      await writeRevision(tx, author, cur.screenId, id, {
         given: row.given, when: row.when, then: row.then, verify: row.verify, status: row.status,
         sectionId: row.sectionId, targetIds: row.targets.map((t) => t.nodeId),
       });

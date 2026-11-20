@@ -4,6 +4,7 @@
 // 'suggested'; an agent confirms only through confirm_anchors (confirmAnchorsByAgentCore).
 import 'server-only';
 import { prisma, type PrismaTx } from '@/lib/prisma';
+import { resolveOpenChangeRequestId } from '@/lib/change-request/members';
 import { Prisma } from '@/generated/prisma/client';
 import type { SessionUser } from '@/lib/auth-guard';
 import { assertScreenEditable } from '@/lib/screen-editable';
@@ -135,8 +136,9 @@ export async function createSpecItemInTx(
     specScope,
     spec: EMPTY_SPEC_SNAPSHOT,
   };
+  const changeRequestId = await resolveOpenChangeRequestId(tx, { kind: 'screen', targetId: screenId });
   await tx.specRevision.create({
-    data: { nodeId: created.id, actorId: actor.id, data: baseline as unknown as Prisma.InputJsonValue },
+    data: { nodeId: created.id, actorId: actor.id, changeRequestId, data: baseline as unknown as Prisma.InputJsonValue },
   });
 
   await publishScreenChange(tx, screenId, 'node.created', { userId: actor.id, via }, [created.id]);
@@ -567,6 +569,7 @@ export async function setSpecScopeCore(
           // what makes the revision say anything at all: specScope is the only field a
           // conversion changes, so a pre-update snapshot would be byte-identical to its
           // predecessor and the history panel would render "no changes".
+          const changeRequestId = await resolveOpenChangeRequestId(tx, { kind: 'screen', targetId: screenId });
           await tx.specRevision.createMany({
             data: updatedRows.map((row) => {
               const spec = specByNodeId.get(row.id);
@@ -587,7 +590,7 @@ export async function setSpecScopeCore(
                     }
                   : EMPTY_SPEC_SNAPSHOT,
               };
-              return { nodeId: row.id, actorId: actor.id, data: snapshot as unknown as Prisma.InputJsonValue };
+              return { nodeId: row.id, actorId: actor.id, changeRequestId, data: snapshot as unknown as Prisma.InputJsonValue };
             }),
           });
 
@@ -827,6 +830,7 @@ export async function bulkSetSpecItemStatusCore(
 
         // One revision per changed node, snapshotting the POST-update row -- the convention
         // setSpecScopeCore states ("what this save produced").
+        const changeRequestId = await resolveOpenChangeRequestId(tx, { kind: 'screen', targetId: screenId });
         await tx.specRevision.createMany({
           data: updatedRows.map((row) => {
             const spec = specByNodeId.get(row.id);
@@ -847,7 +851,7 @@ export async function bulkSetSpecItemStatusCore(
                   }
                 : EMPTY_SPEC_SNAPSHOT,
             };
-            return { nodeId: row.id, actorId: actor.id, data: snapshot as unknown as Prisma.InputJsonValue };
+            return { nodeId: row.id, actorId: actor.id, changeRequestId, data: snapshot as unknown as Prisma.InputJsonValue };
           }),
         });
 

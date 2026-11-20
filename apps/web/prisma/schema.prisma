@@ -47,6 +47,8 @@ model Project {
   createdAt               DateTime             @default(now())
   overview                ProjectOverview?
   flows                   Flow[]
+  nextChangeRequestNumber Int                  @default(1)
+  changeRequests          ChangeRequest[]
 }
 
 // A user's direct access to one project (2026-10-02-organization-teams-design, phase 1).
@@ -165,20 +167,23 @@ model FlowStepActor {
 }
 
 model NarrativeReviewEvent {
-  id         String           @id @default(cuid())
+  id              String           @id @default(cuid())
   // Exactly one of flowId / overviewId is set: CHECK constraint in the migration SQL.
-  flowId     String?
-  overviewId String?
-  actorId    String // the User who acted -- not a business Actor
-  action     String // submit | approve | reject | reopen
-  note       String?
-  createdAt  DateTime         @default(now())
-  flow       Flow?            @relation(fields: [flowId], references: [id], onDelete: Cascade)
-  overview   ProjectOverview? @relation(fields: [overviewId], references: [id], onDelete: Cascade)
-  actor      User             @relation(fields: [actorId], references: [id])
+  flowId          String?
+  overviewId      String?
+  actorId         String // the User who acted -- not a business Actor
+  action          String // submit | approve | reject | reopen
+  note            String?
+  createdAt       DateTime         @default(now())
+  flow            Flow?            @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  overview        ProjectOverview? @relation(fields: [overviewId], references: [id], onDelete: Cascade)
+  actor           User             @relation(fields: [actorId], references: [id])
+  changeRequestId String?
+  changeRequest   ChangeRequest?   @relation(fields: [changeRequestId], references: [id], onDelete: SetNull)
 
   @@index([flowId])
   @@index([overviewId])
+  @@index([changeRequestId])
 }
 
 model Screen {
@@ -223,8 +228,11 @@ model ReviewEvent {
   screen          Screen           @relation(fields: [screenId], references: [id], onDelete: Cascade)
   actor           User             @relation(fields: [actorId], references: [id])
   pinnedRevisions DesignRevision[]
+  changeRequestId String?
+  changeRequest   ChangeRequest?   @relation(fields: [changeRequestId], references: [id], onDelete: SetNull)
 
   @@index([screenId])
+  @@index([changeRequestId])
 }
 
 // One screen can carry multiple designs (sub-screen, popup/modal, tooltip, error/toast
@@ -455,15 +463,18 @@ model Spec {
 // packages/shared/loc-diff.ts, so reading any single revision never requires replaying history.
 // Cascade-deletes with its Node, same posture as Spec/NodeComment.
 model SpecRevision {
-  id        String   @id @default(cuid())
-  nodeId    String
-  actorId   String
-  createdAt DateTime @default(now())
-  data      Json
-  node      Node     @relation(fields: [nodeId], references: [id], onDelete: Cascade)
-  actor     User     @relation(fields: [actorId], references: [id])
+  id              String         @id @default(cuid())
+  nodeId          String
+  actorId         String
+  createdAt       DateTime       @default(now())
+  data            Json
+  node            Node           @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  actor           User           @relation(fields: [actorId], references: [id])
+  changeRequestId String?
+  changeRequest   ChangeRequest? @relation(fields: [changeRequestId], references: [id], onDelete: SetNull)
 
   @@index([nodeId, createdAt])
+  @@index([changeRequestId])
 }
 
 // Per-node review discussion (Phase 5). Plain text v1 (no rich text -- YAGNI); cascade
@@ -732,15 +743,18 @@ model AcceptanceCriterionTarget {
 
 // snapshot đầy đủ mỗi lần ghi, mẫu SpecRevision
 model AcRevision {
-  id        String              @id @default(cuid())
-  acId      String
-  actorId   String
-  createdAt DateTime            @default(now())
-  data      Json // { given, when, then, verify, status, sectionId, targetIds[] }
-  ac        AcceptanceCriterion @relation(fields: [acId], references: [id], onDelete: Cascade)
-  actor     User                @relation(fields: [actorId], references: [id])
+  id              String              @id @default(cuid())
+  acId            String
+  actorId         String
+  createdAt       DateTime            @default(now())
+  data            Json // { given, when, then, verify, status, sectionId, targetIds[] }
+  ac              AcceptanceCriterion @relation(fields: [acId], references: [id], onDelete: Cascade)
+  actor           User                @relation(fields: [actorId], references: [id])
+  changeRequestId String?
+  changeRequest   ChangeRequest?      @relation(fields: [changeRequestId], references: [id], onDelete: SetNull)
 
   @@index([acId, createdAt])
+  @@index([changeRequestId])
 }
 
 // dữ liệu test dùng chung của màn
@@ -797,32 +811,99 @@ model ScreenVersion {
 // PNG bytes (change detection). `pool` = [{ figmaNodeId, figmaName, itemType, textContent,
 // contentSig, bbox }]. `actorId` is deliberately not a FK so deleting a user never touches history.
 model DesignRevision {
-  id            String       @id @default(cuid())
-  designId      String?
-  screenId      String
-  label         String
-  sectionLabel  String?
-  renderWidth   Int?
-  number        Int
-  kind          String // created | replaced | resynced | reverted ...
-  revertedFrom  Int?
-  note          String?
-  actorId       String?
-  via           String
-  width         Int
-  height        Int
-  sourceHash    String?
-  imageHash     String
-  pool          Json
-  pinned        Boolean      @default(false)
-  pinnedAt      DateTime?
-  pinnedEventId String?
-  createdAt     DateTime     @default(now())
-  design        Design?      @relation(fields: [designId], references: [id], onDelete: SetNull)
-  screen        Screen       @relation(fields: [screenId], references: [id], onDelete: Cascade)
-  pinnedEvent   ReviewEvent? @relation(fields: [pinnedEventId], references: [id], onDelete: SetNull)
+  id              String         @id @default(cuid())
+  designId        String?
+  screenId        String
+  label           String
+  sectionLabel    String?
+  renderWidth     Int?
+  number          Int
+  kind            String // created | replaced | resynced | reverted ...
+  revertedFrom    Int?
+  note            String?
+  actorId         String?
+  via             String
+  width           Int
+  height          Int
+  sourceHash      String?
+  imageHash       String
+  pool            Json
+  pinned          Boolean        @default(false)
+  pinnedAt        DateTime?
+  pinnedEventId   String?
+  createdAt       DateTime       @default(now())
+  design          Design?        @relation(fields: [designId], references: [id], onDelete: SetNull)
+  screen          Screen         @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  pinnedEvent     ReviewEvent?   @relation(fields: [pinnedEventId], references: [id], onDelete: SetNull)
+  changeRequestId String?
+  changeRequest   ChangeRequest? @relation(fields: [changeRequestId], references: [id], onDelete: SetNull)
 
   @@unique([designId, number])
   @@index([designId, pinned, createdAt])
   @@index([screenId, pinnedEventId])
+  @@index([changeRequestId])
+}
+
+// Change Request (docs/superpowers/specs/2026-11-20-change-request-design.md section 7.1).
+model ChangeRequest {
+  id                String                 @id @default(cuid())
+  projectId         String
+  number            Int
+  title             String
+  reason            String                 @default("")
+  status            String // proposed | open | in_review | approved | cancelled
+  kind              String // explicit | reopen
+  createdById       String
+  createdVia        String                 @default("ui") // ui | agent
+  scopeApprovedById String?
+  scopeApprovedAt   DateTime?
+  closedById        String?
+  closedAt          DateTime?
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+  project           Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  members           ChangeRequestMember[]
+  events            ChangeRequestEvent[]
+  specRevisions     SpecRevision[]
+  acRevisions       AcRevision[]
+  designRevisions   DesignRevision[]
+  reviewEvents      ReviewEvent[]
+  narrativeEvents   NarrativeReviewEvent[]
+
+  @@unique([projectId, number])
+  @@index([projectId, status])
+}
+
+model ChangeRequestMember {
+  id              String        @id @default(cuid())
+  changeRequestId String
+  kind            String // screen | flow | overview | shared_spec
+  targetId        String
+  targetCode      String
+  targetName      String
+  isNew           Boolean       @default(false)
+  pending         Boolean       @default(false)
+  baseline        Json?
+  openLockKey     String?       @unique
+  addedById       String
+  addedVia        String        @default("ui")
+  addedAt         DateTime      @default(now())
+  changeRequest   ChangeRequest @relation(fields: [changeRequestId], references: [id], onDelete: Cascade)
+
+  @@unique([changeRequestId, kind, targetId])
+  @@index([kind, targetId])
+}
+
+model ChangeRequestEvent {
+  id              String        @id @default(cuid())
+  changeRequestId String
+  action          String // created | members_added | scope_approved | expansion_approved | member_removed | text_edited | submitted | approved | rejected | cancelled
+  note            String?
+  data            Json?
+  actorId         String
+  via             String        @default("ui")
+  createdAt       DateTime      @default(now())
+  changeRequest   ChangeRequest @relation(fields: [changeRequestId], references: [id], onDelete: Cascade)
+
+  @@index([changeRequestId, createdAt])
 }

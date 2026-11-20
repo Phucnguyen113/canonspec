@@ -12,14 +12,21 @@ import { publishScreenEvent } from '@/lib/realtime/publish';
 import { getProjectAccess } from '@/lib/project-access';
 import { resolveReviewTransition, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, type ReviewAction, type SubmitVerdict } from '@canonspec/shared';
 import type { ReviewEventDTO } from '@/lib/review-dto';
+import type { MemberTarget } from '@/lib/change-request/members';
+import { beforeSubjectTransition, type ChangeRequestContext } from '@/lib/change-request/subject-hook';
 import type { ActionResult } from './action-result';
-import { classifySpecWriteError } from './errors';
+import { BusinessError, classifySpecWriteError } from './errors';
 import { ensureScreenBaselineInTx, recordScreenStatusEventInTx, type ScreenStatusEventKind } from '@/lib/screen-versions/record';
+
+export type { ChangeRequestContext };
 
 export interface ReviewSubject {
   projectId: string;
   /** Set for a screen subject: its transition publishes review.changed on that screen's room. */
   screenId?: string;
+  /** Set for screen / flow / overview subjects: the transition goes through the change request
+   * hook (change-request/subject-hook.ts). `lock` must then take the subject's row lock. */
+  memberTarget?: MemberTarget;
   staleMessage: string;
   logContext: string;
   lock?(tx: PrismaTx): Promise<void>;
@@ -28,7 +35,8 @@ export interface ReviewSubject {
   readStatus(tx: PrismaTx): Promise<string | null>;
   readinessVerdict(tx: PrismaTx): Promise<SubmitVerdict | null>;
   setStatus(tx: PrismaTx, from: string, to: string): Promise<number>;
-  recordEvent(tx: PrismaTx, actorId: string, action: ReviewAction, note: string | null): Promise<ReviewEventDTO>;
+  /** `changeRequestId`: the CR this transition belongs to (stamped on the event), or null. */
+  recordEvent(tx: PrismaTx, actorId: string, action: ReviewAction, note: string | null, changeRequestId: string | null): Promise<ReviewEventDTO>;
   /** Interactive-transaction timeout (ms) when recordEvent does per-design work; Prisma's 5 s default otherwise. */
   transactionTimeoutMs?: number;
 }
@@ -47,8 +55,72 @@ function statusEventKind(from: string, to: string): ScreenStatusEventKind {
   return from === 'approved' ? 'reopened' : 'rejected';
 }
 
-class StaleTransitionError extends Error {}
-class SubmitGateError extends Error {}
+export class StaleTransitionError extends Error {}
+export class SubmitGateError extends Error {}
+
+export interface ReviewTransitionOptions {
+  acknowledgeIncomplete?: boolean;
+  via?: 'ui' | 'agent';
+  /** Set only by the change request core: the CR decided this transition, stamp its id. */
+  changeRequest?: ChangeRequestContext;
+  /** Set only by the change request core for a system re-approval (cancel, remove member) of
+   * content that is unchanged since it was approved: today's readiness rules do not re-gate it. */
+  skipReadiness?: boolean;
+}
+
+/** Body of transitionReviewSubject, inside a caller's transaction. Throws on refusal
+ * (StaleTransitionError, SubmitGateError, BusinessError); the caller's transaction rolls back.
+ * Order: role + note rule -> Screen row lock + version baseline (screens) -> subject lock ->
+ * status check -> change request hook -> readiness (submit) -> conditional status update -> event
+ * -> realtime publish -> screen-version status event (screens). */
+export async function runReviewTransitionInTx(
+  tx: PrismaTx,
+  actor: SessionUser,
+  roles: Iterable<string>,
+  subject: ReviewSubject,
+  action: ReviewAction,
+  note: string | null | undefined,
+  options: ReviewTransitionOptions = {},
+): Promise<ReviewTransitionData> {
+  const rule = resolveReviewTransition(action, roles);
+  if (!rule) throw new BusinessError('Your role does not allow this transition.');
+  const trimmedNote = note?.trim() || null;
+  if (rule.noteRequired && !trimmedNote) throw new BusinessError('A note is required to reject.');
+  const via = options.via ?? 'ui';
+
+  // Screens: take the Screen row FOR UPDATE first (with the version baseline), so setStatus's
+  // UPDATE below never has to upgrade a weaker row lock, and the lock order is Screen first
+  // on every path (subject.lock may take a Project share lock).
+  const now = new Date();
+  if (subject.screenId) await ensureScreenBaselineInTx(tx, subject.screenId, now);
+  if (subject.lock) await subject.lock(tx);
+  const body = async () => {
+    // Status before anything else: a subject that already left `rule.from` is a stale case even
+    // when it is also incomplete (see review-core.ts for the full argument) or held by a CR.
+    if ((await subject.readStatus(tx)) !== rule.from) throw new StaleTransitionError(subject.staleMessage);
+    const changeRequestId = subject.memberTarget
+      ? await beforeSubjectTransition(tx, actor, subject.memberTarget, action, trimmedNote, via, options.changeRequest)
+      : (options.changeRequest?.changeRequestId ?? null);
+    if (action === 'submit' && !options.skipReadiness) {
+      const verdict = await subject.readinessVerdict(tx);
+      if (verdict === 'blocked') throw new SubmitGateError(SUBMIT_BLOCKED_ERROR);
+      if (verdict === 'needs-ack' && !options.acknowledgeIncomplete) throw new SubmitGateError(SUBMIT_NEEDS_ACK_ERROR);
+    }
+    if ((await subject.setStatus(tx, rule.from, rule.to)) !== 1) throw new StaleTransitionError(subject.staleMessage);
+    const event = await subject.recordEvent(tx, actor.id, action, trimmedNote, changeRequestId);
+    if (subject.screenId) {
+      await publishScreenEvent(tx, { projectId: subject.projectId, screenId: subject.screenId, kind: 'review.changed', actor: { userId: actor.id, via } });
+    }
+    return { status: rule.to, event };
+  };
+  const { data, newFingerprint } = subject.wrap ? await subject.wrap(tx, body) : { data: await body(), newFingerprint: undefined };
+  // Screens only: the status move closes the screen's latest version (no new version -- a
+  // status is not spec content). The Screen row is already locked above.
+  if (subject.screenId) {
+    await recordScreenStatusEventInTx(tx, subject.screenId, { kind: statusEventKind(rule.from, rule.to), actorId: actor.id, note: trimmedNote, now });
+  }
+  return newFingerprint === undefined ? data : { ...data, newFingerprint };
+}
 
 export async function transitionReviewSubject(
   actor: SessionUser,
@@ -59,43 +131,12 @@ export async function transitionReviewSubject(
 ): Promise<ActionResult<ReviewTransitionData>> {
   try {
     const access = await getProjectAccess(actor, subject.projectId);
-    const rule = resolveReviewTransition(action, access?.roles ?? []);
-    if (!rule) return { success: false, error: 'Your role does not allow this transition.' };
-    const trimmedNote = note?.trim() || null;
-    if (rule.noteRequired && !trimmedNote) return { success: false, error: 'A note is required to reject.' };
-
-    const { data, newFingerprint } = await prisma.$transaction(async (tx): Promise<{ data: { status: string; event: ReviewEventDTO }; newFingerprint?: string }> => {
-      // Screens: take the Screen row FOR UPDATE first (with the version baseline), so setStatus's
-      // UPDATE below never has to upgrade a weaker row lock, and the lock order is Screen first
-      // on every path (subject.lock may take a Project share lock).
-      const now = new Date();
-      if (subject.screenId) await ensureScreenBaselineInTx(tx, subject.screenId, now);
-      if (subject.lock) await subject.lock(tx);
-      const body = async () => {
-        if (action === 'submit') {
-          // Status before readiness: a subject that already left `rule.from` is a stale case even
-          // when it is also incomplete (see review-core.ts for the full argument).
-          if ((await subject.readStatus(tx)) !== rule.from) throw new StaleTransitionError(subject.staleMessage);
-          const verdict = await subject.readinessVerdict(tx);
-          if (verdict === 'blocked') throw new SubmitGateError(SUBMIT_BLOCKED_ERROR);
-          if (verdict === 'needs-ack' && !options.acknowledgeIncomplete) throw new SubmitGateError(SUBMIT_NEEDS_ACK_ERROR);
-        }
-        if ((await subject.setStatus(tx, rule.from, rule.to)) !== 1) throw new StaleTransitionError(subject.staleMessage);
-        const event = await subject.recordEvent(tx, actor.id, action, trimmedNote);
-        if (subject.screenId) {
-          await publishScreenEvent(tx, { projectId: subject.projectId, screenId: subject.screenId, kind: 'review.changed', actor: { userId: actor.id, via: options.via ?? 'ui' } });
-        }
-        return { status: rule.to, event };
-      };
-      const result = subject.wrap ? await subject.wrap(tx, body) : { data: await body() };
-      // Screens only: the status move closes the screen's latest version (no new version -- a
-      // status is not spec content). The Screen row is already locked above.
-      if (subject.screenId) {
-        await recordScreenStatusEventInTx(tx, subject.screenId, { kind: statusEventKind(rule.from, rule.to), actorId: actor.id, note: trimmedNote, now });
-      }
-      return result;
-    }, subject.transactionTimeoutMs !== undefined ? { timeout: subject.transactionTimeoutMs } : undefined);
-    return { success: true, data: { ...data, newFingerprint } };
+    const roles = access?.roles ?? [];
+    const data = await prisma.$transaction(
+      (tx) => runReviewTransitionInTx(tx, actor, roles, subject, action, note, options),
+      subject.transactionTimeoutMs !== undefined ? { timeout: subject.transactionTimeoutMs } : undefined,
+    );
+    return { success: true, data };
   } catch (err) {
     if (err instanceof SubmitGateError || err instanceof StaleTransitionError) return { success: false, error: err.message };
     return { success: false, error: classifySpecWriteError(err, subject.logContext) };
