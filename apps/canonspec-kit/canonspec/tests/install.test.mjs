@@ -772,6 +772,68 @@ test('asks "Do you use the agent to write code?" once per run, default yes when 
   }
 });
 
+// A re-run must never downgrade a dev install it cannot see, nor remove anything because a listing failed.
+test('an OpenCode dev entry counts as a dev install: --yes keeps the tuple, the question defaults to yes', async () => {
+  const f = fakeDeps({ isTTY: false });
+  mkdirSync(dirname(f.ocFile), { recursive: true });
+  writeFileSync(f.ocFile, JSON.stringify({ plugin: [SP_OPENCODE, OC_DEV] }));
+  const out = [];
+  assert.equal(await main(['--yes', '--only', 'opencode', '--repo', repoUrl], f.env, { ...f.deps, log: (m) => out.push(m), error: (m) => out.push(m) }), 0);
+  assert.match(out.join('\n'), /write code\? yes \(the default/);
+  assert.deepEqual(JSON.parse(readFileSync(f.ocFile, 'utf8')), { plugin: [SP_OPENCODE, OC_DEV] });
+  f.cleanup();
+  const g = fakeDeps({ isTTY: true });
+  mkdirSync(dirname(g.ocFile), { recursive: true });
+  writeFileSync(g.ocFile, JSON.stringify({ plugin: [SP_OPENCODE, OC_DEV] }));
+  const asked = [];
+  await main(['--only', 'opencode', '--repo', repoUrl], g.env, { ...g.deps, prompt: async (q) => { asked.push(q); return /write code/.test(q) ? '' : 'y'; }, log() {}, error() {} });
+  assert.equal(asked[0], 'Do you use the agent to write code? [Y/n] ');
+  assert.deepEqual(JSON.parse(readFileSync(g.ocFile, 'utf8')), { plugin: [SP_OPENCODE, OC_DEV] });
+  g.cleanup();
+});
+
+test('a failed Codex listing never removes the canonspec-dev hook', async () => {
+  const devHook = (f) => {
+    const devDir = join(f.kitDir, DEV);
+    mkdirSync(devDir, { recursive: true });
+    writeFileSync(join(devDir, 'codex-session-start.mjs'), '// dev\n');
+    mkdirSync(f.env.CODEX_HOME, { recursive: true });
+    writeFileSync(join(f.env.CODEX_HOME, 'hooks.json'), JSON.stringify({ hooks: { SessionStart: [codexHookEntry(join(devDir, 'codex-session-start.mjs'), { partCount: 2, platform: 'linux' })] } }));
+    return devDir;
+  };
+  const devCommands = (f) => JSON.parse(readFileSync(join(f.env.CODEX_HOME, 'hooks.json'), 'utf8')).hooks.SessionStart.flatMap((g) => g.hooks.map((h) => h.command)).filter((c) => c.includes(`/${DEV}/`));
+  // The existing canonspec-dev hook is itself a sign of a dev install: the default is yes, the hook stays.
+  {
+    const f = fakeDeps({ isTTY: false }, { list: { codex: null } });
+    const devDir = devHook(f);
+    const out = [];
+    assert.equal(await main(['--yes', '--only', 'codex', '--repo', repoUrl], f.env, { ...f.deps, log: (m) => out.push(m), error: (m) => out.push(m) }), 0);
+    assert.doesNotMatch(out.join('\n'), /removed the canonspec-dev/);
+    assert.match(out.join('\n'), /write code\? yes \(the default/);
+    assert.equal(devCommands(f).length, 1);
+    assert.ok(existsSync(devDir));
+    f.cleanup();
+  }
+  // Defaulted to no with the Codex listing failed (no hook left to see): no removal step is planned.
+  {
+    const f = fakeDeps({ isTTY: false }, { list: { codex: null } });
+    const out = [];
+    assert.equal(await main(['--yes', '--only', 'codex', '--repo', repoUrl], f.env, { ...f.deps, log: (m) => out.push(m), error: (m) => out.push(m) }), 0);
+    assert.doesNotMatch(out.join('\n'), /remove the canonspec-dev SessionStart hook/);
+    assert.match(out.join('\n'), /could not list the Codex plugins/);
+    f.cleanup();
+  }
+  // An explicit --no-dev still removes it.
+  {
+    const f = fakeDeps({ isTTY: false }, { list: { codex: null } });
+    const devDir = devHook(f);
+    assert.equal(await main(['--yes', '--no-dev', '--only', 'codex', '--repo', repoUrl], f.env, { ...f.deps, log() {}, error() {} }), 0);
+    assert.equal(devCommands(f).length, 0);
+    assert.equal(existsSync(devDir), false);
+    f.cleanup();
+  }
+});
+
 // ---- old kits ---------------------------------------------------------------------------------------
 
 const oldKitList = {

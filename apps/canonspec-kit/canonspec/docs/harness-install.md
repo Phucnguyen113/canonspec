@@ -146,9 +146,12 @@ new or changed hook** (`/hooks` in the TUI) and skips it until then.
 
 The installer never installs silently. It first asks, once per run, `Do you use the agent
 to write code? [y/N]` (`[Y/n]` when the single-plugin `canonspec-kit` or `canonspec-dev` is
-already installed in any harness: the old kit was the coding kit; an empty answer takes the
-suggestion). `--dev` / `--no-dev` answer it without asking; with `--yes` or `--dry-run` and
-neither flag, the suggested answer is used and printed. It then prints what goes where and
+already installed: listed in Claude Code or Codex, the `canonspecDev` option on OpenCode's
+entry, or a `canonspec-dev` Codex hook entry or `~/.canonspec/kit/canonspec-dev/`; the old
+kit was the coding kit; an empty answer takes the suggestion). `--dev` / `--no-dev` answer
+it without asking; with `--yes` or `--dry-run` and neither flag, the suggested answer is
+used and printed. A suggested No never removes the `canonspec-dev` Codex hook when the
+Codex plugin listing failed (it may be installed unseen); an explicit No or `--no-dev` does. It then prints what goes where and
 asks `Install into <harness> (<scope>)? [y/N]` per harness. Without a TTY it installs
 nothing and exits 1 unless `--yes` is given. `--only claude,codex,opencode` limits
 harnesses, `--scope user|project` picks the scope (default `user`), `--dry-run` prints the

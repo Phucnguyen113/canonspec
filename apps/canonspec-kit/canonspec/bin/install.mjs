@@ -251,10 +251,12 @@ const realRun = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio
 // failed or timed out, its output is not the expected JSON, or an OpenCode config is not plain
 // JSON) is in `unknown`: what it lists is incomplete, so nobody may conclude something is missing.
 // A missing OpenCode config file lists nothing and is not a failure.
-// opencodeConfigFile is one path or a list of them.
+// opencodeConfigFile is one path or a list of them. opencodeDev: an OpenCode canonspec entry carries
+// the dev option (OpenCode's only sign of a dev install: one package serves both plugins).
 function listInstalled(found, { run = realRun, opencodeConfigFile } = {}) {
   const ids = { claude: [], codex: [], opencode: [] };
   const unknown = new Set();
+  let opencodeDev = false;
   const list = (cmd, pick) => {
     try {
       ids[cmd] = pick(JSON.parse(run(cmd, ['plugin', 'list', '--json'])));
@@ -279,12 +281,13 @@ function listInstalled(found, { run = realRun, opencodeConfigFile } = {}) {
         const entries = [cfg.plugin ?? [], cfg.plugins ?? []];
         if (!entries.every(Array.isArray)) shapeError();
         ids.opencode.push(...entries.flat().map((e) => String(specOf(e))));
+        opencodeDev ||= entries.flat().some((e) => Array.isArray(e) && pluginName(String(e[0])) === CORE && e[1]?.canonspecDev === true);
       } catch {
         unknown.add('opencode'); // JSONC, malformed or unreadable
       }
     }
   }
-  return { ids, unknown };
+  return { ids, unknown, opencodeDev };
 }
 
 // The plugin name of an id (name@marketplace) or an OpenCode spec (name@git+url, name@version).
@@ -307,10 +310,17 @@ export function detectOldKit(found, deps = {}) {
   return HARNESSES.flatMap((h) => ids[h].filter((id) => OLD_KITS.includes(pluginName(id))).map((id) => `${h}:${id}`));
 }
 
-/** Whether a plugin of this name is installed in any found harness (a failed listing finds none). */
-function installedAnywhere(found, deps, name) {
-  const { ids } = listInstalled(found, deps);
-  return HARNESSES.some((h) => ids[h].some((id) => pluginName(id) === name));
+/**
+ * Whether canonspec-dev looks installed: listed in Claude or Codex, the dev option on OpenCode's entry,
+ * or (Codex) its user-level hook entry or hook folder. A failed listing finds nothing.
+ */
+function devInstalled(found, deps, { codexHooksFile, kitDir }) {
+  const { ids, opencodeDev } = listInstalled(found, deps);
+  if (opencodeDev || HARNESSES.some((h) => ids[h].some((id) => pluginName(id) === DEV))) return true;
+  if (!found.codex) return false;
+  if (existsSync(join(kitDir, DEV))) return true;
+  const hooks = readCodexHooks(codexHooksFile);
+  return Boolean(hooks?.hooks.SessionStart?.some((g) => Array.isArray(g?.hooks) && g.hooks.some(isHookOf([DEV]))));
 }
 
 const splitOldKit = (entry) => {
@@ -641,11 +651,17 @@ export async function main(argv, env = process.env, deps = {}) {
 
   // The code question, once per run. Yes is suggested when the dev kit is already there: the
   // single-plugin canonspec-kit was it, and a re-run over canonspec-dev should not drop it by default.
-  const devKitInstalled = oldKits.some((e) => pluginName(splitOldKit(e).id) === SINGLE_KIT) || installedAnywhere(found, detectDeps, DEV);
+  const kitDir = defaultKitDir(env);
+  const codexHome = defaultCodexHome(env);
+  const devKitInstalled =
+    oldKits.some((e) => pluginName(splitOldKit(e).id) === SINGLE_KIT) || devInstalled(found, detectDeps, { codexHooksFile: join(codexHome, 'hooks.json'), kitDir });
   let dev = opts.dev;
+  // Whether the person (or a flag) answered; a taken default never removes anything a failed listing hid.
+  let answered = dev !== null;
   if (dev === null && !opts.dryRun && !opts.yes && interactive) {
     log(CODE_QUESTION_HELP);
     const answer = String((await prompt(`${CODE_QUESTION} ${devKitInstalled ? '[Y/n]' : '[y/N]'} `)) ?? '').trim();
+    answered = answer !== '';
     dev = answer === '' ? devKitInstalled : yes(answer);
   } else if (dev === null) {
     dev = devKitInstalled;
@@ -654,13 +670,12 @@ export async function main(argv, env = process.env, deps = {}) {
   }
   const plugins = dev ? [CORE, DEV] : [CORE];
 
-  const kitDir = defaultKitDir(env);
-  const plan = planInstall(found, {
+  let plan = planInstall(found, {
     repoUrl: opts.repo,
     marketplace: config.name,
     dev,
     configHome,
-    codexHome: defaultCodexHome(env),
+    codexHome,
     kitDir,
     scope: opts.scope,
     only: opts.only,
@@ -668,6 +683,15 @@ export async function main(argv, env = process.env, deps = {}) {
     superpowers,
     opencodeKey,
   });
+  // A defaulted no in a harness whose listing failed: canonspec-dev may be there unseen, so nothing of it is removed.
+  const { unknown } = listInstalled(found, detectDeps);
+  if (!answered) {
+    plan = plan.map((s) =>
+      s.hookRemove && unknown.has(s.harness)
+        ? { harness: s.harness, kind: 'note', notice: `could not list the Codex plugins; a ${DEV} hook, if there is one, is kept (--no-dev removes it)` }
+        : s,
+    );
+  }
   const oldIn = (h) => oldKits.filter((e) => splitOldKit(e).harness === h);
 
   // Up-front notice.
