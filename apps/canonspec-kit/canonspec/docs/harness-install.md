@@ -253,8 +253,13 @@ it installs nothing.
    superpowers comes earlier in the `plugin` array. `ctx.options` carries the plugin
    options (`["<pkg dir>", { "canonspecDev": true }]` gave `{"canonspecDev":true}`).
    **Decision: the OpenCode installer writes `"canonspecDev": true` into the plugin
-   options and the plugin reads it** (works on V1 and V2; a V2-only `skill.list()` gate on
-   superpowers depends on plugin order and V1 was not checked).
+   options and the plugin reads it** (verified on V2; V1 unchecked; a V2-only `skill.list()`
+   gate on superpowers depends on plugin order). As built (`.opencode/plugins/canonspec.js`):
+   V2 loads the dev part (canonspec-dev skills and addendum) only when
+   `ctx.options.canonspecDev === true`; V1 loads it when the `config` hook's `config.plugin`
+   (or `config.plugins`) list has an entry whose spec contains `superpowers`, or when the V1
+   plugin function receives the same option. **The V1 path is unverified** (no 1.x binary
+   here). The core part (canonspec skills and core routing) always loads.
 5. OpenCode v2.3.2, `"plugin": ["canonspec@git+file://<dir>"]`: loads as plugin id
    `canonspec@git+file://<dir>` from `cache/opencode/npm/git-<dir>-<hash>/.../node_modules/canonspec`,
    a cache directory keyed by the git URL. It does not touch or reuse the `canonspec` npm

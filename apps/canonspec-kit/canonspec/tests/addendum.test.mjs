@@ -2,18 +2,24 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { pluginOf } from '../lib/layout.mjs';
+import { pluginOf, PLUGINS } from '../lib/layout.mjs';
 
 import {
   ADDON_CHANGES,
+  CORE_HEADER,
   HEADER,
   TARGET_SKILLS,
   loadAddendum,
+  loadCoreRouting,
   normalizeForkBlock,
   renderAddendumParts,
+  renderCoreParts,
 } from '../lib/addendum.mjs';
 
 const addendumDir = fileURLToPath(new URL('../../plugins/canonspec-dev/addendum/', import.meta.url));
+const coreAddendumDir = fileURLToPath(new URL('../../plugins/canonspec/addendum/', import.meta.url));
+const lines = (text) => text.split('\n');
+const sorted = (arr) => [...arr].sort();
 const fixture = (name) =>
   readFileSync(new URL(`fixtures/fork-blocks-0914ea7/${name}.md`, import.meta.url), 'utf8');
 
@@ -32,7 +38,6 @@ test('TARGET_SKILLS lists the 8 skills in order', () => {
 
 test('addendum equals the fork blocks after the allowed edits', () => {
   const addendum = loadAddendum(addendumDir);
-  assert.equal(addendum.routing, normalizeForkBlock(fixture('using-superpowers'), 'using-superpowers'));
   assert.deepEqual(
     addendum.sections.map((s) => s.skill),
     TARGET_SKILLS,
@@ -42,10 +47,46 @@ test('addendum equals the fork blocks after the allowed edits', () => {
   }
 });
 
+// The fork's routing block is split between the two plugins (design 2026-11-20-plugin-split §5.5):
+// every line lands in exactly one of them, in any order.
+test('core ∪ dev routing equals the fork routing after the allowed edits', () => {
+  const core = loadCoreRouting(coreAddendumDir);
+  const dev = loadAddendum(addendumDir).routing;
+  const fork = normalizeForkBlock(fixture('using-superpowers'), 'using-superpowers');
+  assert.deepEqual(sorted([...lines(core), ...lines(dev)]), sorted(lines(fork)));
+});
+
+test('core and dev routing share no line', () => {
+  const core = new Set(lines(loadCoreRouting(coreAddendumDir)).filter((l) => l.trim() !== ''));
+  const shared = lines(loadAddendum(addendumDir).routing).filter((l) => core.has(l));
+  assert.deepEqual(shared, []);
+});
+
+test('core routing names only canonspec: skills', () => {
+  const core = loadCoreRouting(coreAddendumDir);
+  assert.doesNotMatch(core, /superpowers:|canonspec-dev:/);
+  const refs = [...core.matchAll(/\bcanonspec:([a-z][a-z0-9-]*)/g)].map((m) => m[1]);
+  assert.ok(refs.length >= 4, refs.join());
+  for (const name of refs) assert.ok(PLUGINS.canonspec.includes(name), `core routing names canonspec:${name}`);
+  // brainstorming is a superpowers skill: the core may name it only as absent.
+  for (const line of lines(core).filter((l) => /brainstorming/.test(l))) assert.match(line, /when brainstorming is not installed/, line);
+});
+
+test('core routing keeps the design path, spec writing, QA and image rules; dev routing keeps the coding gates', () => {
+  const core = loadCoreRouting(coreAddendumDir);
+  for (const s of ['**Working context.**', 'Specs live in Canonspec:', 'canonspec:spec-authoring', 'canonspec:spec-adopt', 'canonspec:spec-design', 'canonspec:qa-checklist', 'canonspec:qa-run', 'dispatch a fresh subagent', 'Screen decisions go to Canonspec']) {
+    assert.ok(core.includes(s), `core routing lacks ${s}`);
+  }
+  const dev = loadAddendum(addendumDir).routing;
+  for (const s of ['canonspec-dev:spec-grounding', 'canonspec-dev:spec-drift-guard', 'canonspec-dev:spec-audit', 'ask the UI decision (brainstorming)']) {
+    assert.ok(dev.includes(s), `dev routing lacks ${s}`);
+  }
+});
+
 // The add-on's intentional divergences from the fork: every one named, dated and explained, and each
 // applies to exactly one place in its fork block, so every other line still equals the fork.
 test('ADDON_CHANGES are named, explained, and each applies once to its fork block', () => {
-  assert.deepEqual(ADDON_CHANGES.map((c) => c.name), ['no-canonspec-guard', 'ui-decision-timing', 'ui-decision-open-in-plan', 'qa-routing', 'route-existing-to-spec-adopt', 'brainstorming-existing-to-spec-adopt', 'sync-at-branch-finish', 'images-in-subagent', 'design-drafting-delegated', 'ui-from-approved-html']);
+  assert.deepEqual(ADDON_CHANGES.map((c) => c.name), ['no-canonspec-guard', 'ui-decision-timing', 'ui-decision-open-in-plan', 'qa-routing', 'route-existing-to-spec-adopt', 'brainstorming-existing-to-spec-adopt', 'sync-at-branch-finish', 'images-in-subagent', 'design-drafting-delegated', 'ui-from-approved-html', 'core-routing-ui-decision']);
   for (const c of ADDON_CHANGES) {
     assert.match(c.reason, /^[A-Za-z0-9 ,-]+, \d{4}-\d{2}-\d{2}: .{20,}/, c.name);
     assert.ok([...TARGET_SKILLS, 'using-superpowers'].includes(c.skill), c.name);
@@ -72,7 +113,7 @@ test('writing-plans gives an open UI decision an owner before the first UI task'
 });
 
 test('routing block asks for images to be looked at in a subagent', () => {
-  const { routing } = loadAddendum(addendumDir);
+  const routing = loadCoreRouting(coreAddendumDir);
   assert.ok(routing.includes('dispatch a fresh subagent that looks and reports in words'));
   assert.ok(routing.includes('No subagent available → look yourself, once'));
 });
@@ -105,14 +146,17 @@ test('normalizeForkBlock applies the allowed edits', () => {
 
 test('no superpowers:spec- or superpowers:canonspec- references remain', () => {
   const addendum = loadAddendum(addendumDir);
-  const all = [addendum.routing, ...addendum.sections.map((s) => s.text)];
+  const core = loadCoreRouting(coreAddendumDir);
+  const all = [core, addendum.routing, ...addendum.sections.map((s) => s.text)];
   for (const text of all) {
     assert.doesNotMatch(text, /superpowers:(spec-|canonspec-)/);
     assert.doesNotMatch(text, /In a repository with \.canonspec\.json:/);
     assert.doesNotMatch(text, /the four above/);
   }
-  assert.doesNotMatch(addendum.routing, /^## Canonspec/m);
-  assert.doesNotMatch(addendum.routing, /ignore this block entirely/);
+  for (const routing of [core, addendum.routing]) {
+    assert.doesNotMatch(routing, /^## Canonspec/m);
+    assert.doesNotMatch(routing, /ignore this block entirely/);
+  }
 });
 
 test('renderAddendumParts keeps every part under 9500 and every section whole', () => {
@@ -122,7 +166,7 @@ test('renderAddendumParts keeps every part under 9500 and every section whole', 
   assert.ok(n >= 1);
   parts.forEach((part, i) => {
     assert.ok(part.length <= 9500, `part ${i + 1} is ${part.length} chars`);
-    assert.ok(part.startsWith(`<canonspec-addendum part="${i + 1}/${n}">\n`), `part ${i + 1} opens`);
+    assert.ok(part.startsWith(`<canonspec-addendum plugin="canonspec-dev" part="${i + 1}/${n}">\n`), `part ${i + 1} opens`);
     assert.ok(part.endsWith('\n</canonspec-addendum>'), `part ${i + 1} closes`);
   });
   const body1 = parts[0].slice(parts[0].indexOf('\n') + 1);
@@ -138,6 +182,27 @@ test('renderAddendumParts keeps every part under 9500 and every section whole', 
     assert.equal(parts.filter((p) => p.includes(wrapped)).length, 1, `${skill} is in exactly one part`);
     last = at;
   }
+});
+
+test('renderCoreParts gives one part: the canonspec tag, CORE_HEADER, then the core routing', () => {
+  const routing = loadCoreRouting(coreAddendumDir);
+  const parts = renderCoreParts(routing);
+  assert.equal(parts.length, 1);
+  const [part] = parts;
+  assert.ok(part.length <= 9500, `${part.length} chars`);
+  assert.equal(part, `<canonspec-addendum plugin="canonspec" part="1/1">\n${CORE_HEADER}\n\n${routing}\n</canonspec-addendum>`);
+  assert.equal(CORE_HEADER, "This repository has .canonspec.json. The canonspec plugin, which the user installed, keeps this repository's screen specs in Canonspec.");
+  assert.throws(() => renderCoreParts(routing, { maxChars: 500 }), /over the 500-char part budget/);
+  assert.throws(() => renderCoreParts('a\u0007b'), /control character U\+0007 in the core routing block/);
+});
+
+test('loadCoreRouting reads a CRLF checkout as LF', async () => {
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'cs-core-crlf-'));
+  writeFileSync(join(dir, 'routing.md'), readFileSync(join(coreAddendumDir, 'routing.md'), 'utf8').replace(/\n/g, '\r\n'));
+  assert.equal(loadCoreRouting(dir), loadCoreRouting(coreAddendumDir));
 });
 
 test('renderAddendumParts splits into more parts under a smaller budget', () => {

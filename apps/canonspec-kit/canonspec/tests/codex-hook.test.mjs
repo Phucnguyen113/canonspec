@@ -69,3 +69,31 @@ test('codex hook: no addendum parts next to it prints nothing', () => {
   assert.equal(r.status, 0);
   assert.equal(r.stdout, '');
 });
+
+// Per-plugin injection: the build puts a copy of the hook in each plugin's hooks/ next to that
+// plugin's own parts, and the installer registers one Codex hook per plugin.
+test('codex hook copied into a core dir prints only the core part', async () => {
+  const { readFileSync, rmSync } = await import('node:fs');
+  const { buildDist } = await import('../release/build-dist.mjs');
+  const { loadAddendum, loadCoreRouting, renderAddendumParts, renderCoreParts } = await import('../lib/addendum.mjs');
+  const srcDir = fileURLToPath(new URL('../../', import.meta.url));
+  const config = { ...JSON.parse(readFileSync(join(srcDir, 'canonspec/kit.config.json'), 'utf8')), distRepo: 'https://github.com/acme/canonspec-kit' };
+  const dist = join(tmp('dist'), 'dist');
+  try {
+    await buildDist(srcDir, dist, config);
+    const repo = tree({ '.git/': '', '.canonspec.json': '{}' });
+    const context = (plugin) => {
+      const r = run(join(dist, 'plugins', plugin, 'hooks'), input(repo));
+      assert.equal(r.status, 0, r.stderr);
+      return JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
+    };
+    const core = renderCoreParts(loadCoreRouting(join(srcDir, 'plugins/canonspec/addendum')));
+    const dev = renderAddendumParts(loadAddendum(join(srcDir, 'plugins/canonspec-dev/addendum')));
+    assert.equal(context('canonspec'), core.join('\n\n'));
+    assert.ok(!context('canonspec').includes('plugin="canonspec-dev"'));
+    assert.equal(context('canonspec-dev'), dev.join('\n\n'));
+    assert.ok(!context('canonspec-dev').includes('plugin="canonspec" '));
+  } finally {
+    rmSync(dist, { recursive: true, force: true });
+  }
+});

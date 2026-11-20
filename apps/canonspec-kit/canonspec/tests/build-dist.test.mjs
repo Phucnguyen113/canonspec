@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, basename, dirname, extname, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildDist } from '../release/build-dist.mjs';
-import { loadAddendum, renderAddendumParts } from '../lib/addendum.mjs';
+import { loadAddendum, loadCoreRouting, renderAddendumParts, renderCoreParts } from '../lib/addendum.mjs';
 import { PLUGINS } from '../lib/layout.mjs';
 
 const srcDir = fileURLToPath(new URL('../../', import.meta.url));
@@ -49,6 +49,7 @@ let out;
 let outReminder;
 const json = (p, dir = out) => JSON.parse(readFileSync(join(dir, p), 'utf8'));
 const parts = renderAddendumParts(loadAddendum(join(srcDir, DEV, 'addendum')));
+const coreParts = renderCoreParts(loadCoreRouting(join(srcDir, CORE, 'addendum')));
 
 function* walk(dir) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -81,7 +82,7 @@ test('dist holds the two plugins, the shared tooling and nothing from the upstre
   const expected = ['.agents', '.claude-plugin', '.opencode', 'LICENSE', 'LICENSE.superpowers', 'README.md', 'canonspec', 'package.json', 'plugins'];
   assert.deepEqual(readdirSync(out).sort(), expected.sort());
   assert.deepEqual(readdirSync(join(out, 'plugins')).sort(), ['canonspec', 'canonspec-dev']);
-  assert.deepEqual(readdirSync(join(out, CORE)).sort(), ['.claude-plugin', '.codex-plugin', 'skills']);
+  assert.deepEqual(readdirSync(join(out, CORE)).sort(), ['.claude-plugin', '.codex-plugin', 'hooks', 'skills']);
   assert.deepEqual(readdirSync(join(out, DEV)).sort(), ['.claude-plugin', '.codex-plugin', 'addendum', 'hooks', 'skills']);
   assert.deepEqual(readdirSync(join(out, 'canonspec')).sort(), ['bin', 'docs', 'kit.config.json']);
   assert.deepEqual(readdirSync(join(out, 'canonspec/docs')), ['harness-install.md']);
@@ -135,8 +136,21 @@ test('reminder defaults to kit.config.json addendum.reminder', async () => {
   }
 });
 
-test('the core plugin ships no hooks yet', () => {
-  assert.equal(existsSync(join(out, CORE, 'hooks')), false);
+test('core hooks.json has exactly one SessionStart entry and no Stop', () => {
+  assert.equal(coreParts.length, 1);
+  assert.deepEqual(json(`${CORE}/hooks/hooks.json`), {
+    hooks: { SessionStart: [{ matcher: 'startup|clear|compact', hooks: [hookEntry('session-start 1')] }] },
+  });
+  assert.equal(readFileSync(join(out, `${CORE}/hooks/addendum-1.md`), 'utf8'), `${coreParts[0]}\n`);
+  assert.deepEqual(readdirSync(join(out, CORE, 'hooks')).sort(), ['addendum-1.md', 'codex-session-start.mjs', 'hooks.json', 'run-hook.cmd', 'session-start']);
+  for (const f of ['run-hook.cmd', 'session-start', 'codex-session-start.mjs']) {
+    assert.equal(readFileSync(join(out, CORE, 'hooks', f), 'utf8'), readFileSync(join(srcDir, 'hooks', f), 'utf8'), f);
+  }
+  if (process.platform !== 'win32') {
+    for (const f of ['run-hook.cmd', 'session-start']) assert.ok(statSync(join(out, CORE, 'hooks', f)).mode & 0o111, `${f} is executable`);
+  }
+  // The reminder flag is a canonspec-dev hook only.
+  assert.deepEqual(json(`${CORE}/hooks/hooks.json`, outReminder), json(`${CORE}/hooks/hooks.json`));
 });
 
 test('every canonspec:<name> / canonspec-dev:<name> reference in dist resolves to a dist skill', () => {
@@ -350,14 +364,20 @@ test('plugins: [canonspec] builds only the core plugin', async () => {
     assert.deepEqual(readdirSync(join(dir, 'plugins')), ['canonspec']);
     assert.deepEqual(json('.claude-plugin/marketplace.json', dir).plugins.map((p) => p.name), ['canonspec']);
     assert.deepEqual(json('.agents/plugins/marketplace.json', dir).plugins.map((p) => p.name), ['canonspec']);
+    assert.ok(existsSync(join(dir, CORE, 'hooks/addendum-1.md')));
+    const mod = await import(pathToFileURL(join(dir, '.opencode/plugins/addendum.generated.js')).href);
+    assert.equal(mod.CORE_ADDENDUM, coreParts[0]);
+    assert.equal(mod.DEV_ADDENDUM, null, 'no dev addendum without the canonspec-dev plugin');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('OpenCode plugin ships with the rendered addendum inlined', async () => {
+test('OpenCode plugin ships with the core and dev addenda inlined', async () => {
   assert.deepEqual(readdirSync(join(out, '.opencode/plugins')).sort(), ['addendum.generated.js', 'canonspec.js']);
   const mod = await import(pathToFileURL(join(out, '.opencode/plugins/addendum.generated.js')).href);
-  assert.equal(mod.ADDENDUM, parts.join('\n\n'));
+  assert.deepEqual(Object.keys(mod).sort(), ['CORE_ADDENDUM', 'DEV_ADDENDUM']);
+  assert.equal(mod.CORE_ADDENDUM, coreParts.join('\n\n'));
+  assert.equal(mod.DEV_ADDENDUM, parts.join('\n\n'));
   assert.ok(!existsSync(join(srcDir, '.opencode/plugins/addendum.generated.js')), 'the source tree never holds the generated file');
 });

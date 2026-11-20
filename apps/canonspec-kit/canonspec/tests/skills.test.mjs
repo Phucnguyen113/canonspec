@@ -6,8 +6,9 @@ import { superpowersInstallCommand, superpowersFallbackCommands } from '../bin/i
 
 const kitRoot = new URL('../../', import.meta.url);
 const repoRoot = new URL('../../../../', import.meta.url);
-// Tests name a file as skills/<skill>/... or addendum/...; the source tree keeps each under its plugin.
-const at = (p) => p.replace(/^skills\/([^/]+)/, (_, skill) => `plugins/${pluginOf(skill)}/skills/${skill}`).replace(/^addendum\//, 'plugins/canonspec-dev/addendum/');
+// Tests name a file as skills/<skill>/..., addendum/... (canonspec-dev's addendum) or core-addendum/...
+// (the canonspec plugin's core routing); the source tree keeps each under its plugin.
+const at = (p) => p.replace(/^skills\/([^/]+)/, (_, skill) => `plugins/${pluginOf(skill)}/skills/${skill}`).replace(/^addendum\//, 'plugins/canonspec-dev/addendum/').replace(/^core-addendum\//, 'plugins/canonspec/addendum/');
 const read = (p) => readFileSync(new URL(at(p), kitRoot), 'utf8');
 
 function registryNames() {
@@ -289,16 +290,17 @@ test('each addendum section names the right canonspec-kit skill', () => {
     'verification-before-completion': ['canonspec-dev:spec-audit'],
     'requesting-code-review': ['canonspec-dev:spec-audit'],
     'finishing-a-development-branch': ['canonspec-dev:spec-audit'],
-    routing: ['canonspec:qa-checklist', 'canonspec:qa-run'],
+    routing: ['canonspec-dev:spec-grounding', 'canonspec-dev:spec-drift-guard', 'canonspec-dev:spec-audit'],
   };
   for (const [skill, names] of Object.entries(expected)) {
     const text = read(`addendum/${skill}.md`);
     for (const name of names) assert.ok(text.includes(name), `addendum/${skill}.md does not name ${name}`);
   }
+  for (const name of ['canonspec:qa-checklist', 'canonspec:qa-run']) assert.ok(read('core-addendum/routing.md').includes(name), `core-addendum/routing.md does not name ${name}`);
 });
 
 test('existing projects are routed to spec-adopt', () => {
-  for (const f of ['skills/canonspec-setup/SKILL.md', 'skills/spec-authoring/SKILL.md', 'addendum/routing.md', 'addendum/brainstorming.md']) {
+  for (const f of ['skills/canonspec-setup/SKILL.md', 'skills/spec-authoring/SKILL.md', 'core-addendum/routing.md', 'addendum/brainstorming.md']) {
     assert.ok(read(f).includes('canonspec:spec-adopt'), `${f} does not route to spec-adopt`);
   }
   const setup = read('skills/canonspec-setup/SKILL.md');
@@ -396,7 +398,7 @@ test('spec-authoring: ordered steps, read-back before writes, UI decision alone,
   for (const op of ['readOverview', 'writeOverview', 'writeFlow', 'writeAC']) assert.ok(driver.includes(`\`${op}\``), `spec-driver does not define ${op}`);
   assert.match(read('addendum/brainstorming.md'), /hand off to canonspec:spec-authoring before writing anything to Canonspec/);
   assert.match(read('addendum/brainstorming.md'), /never fold it into a list of next steps/);
-  assert.match(read('addendum/routing.md'), /canonspec:spec-authoring/);
+  assert.match(read('core-addendum/routing.md'), /canonspec:spec-authoring/);
 });
 
 // Kit step B (2026-11-19): one read-back per screen cost ~6 of 20 user turns in S2; batched by default now.
@@ -747,7 +749,7 @@ test('browser-setup.md mentions every harness and pins a version', () => {
 });
 
 test('working context and design-gap rule (validated by experiments/design-context)', () => {
-  const block = read('addendum/routing.md');
+  const block = read('core-addendum/routing.md');
   assert.match(block, /\*\*Working context\.\*\* On the design path/);
   assert.match(block, /even after "just implement it", ask one short question/);
   assert.match(block, /A repository that chose code-first has no design contract/);

@@ -1,7 +1,10 @@
-// The Canonspec addendum: the fork's nine skill blocks, kept as files under
-// addendum/ and injected at session start next to an untouched superpowers.
-// The text must equal the fork blocks (commit 0914ea7) except for the edits below
-// (DROPPED_LINES, PHRASES, ADDON_CHANGES); canonspec/tests/addendum.test.mjs enforces it.
+// The Canonspec addendum: the fork's nine skill blocks, kept as files and injected at session
+// start next to an untouched superpowers. The fork's routing block (using-superpowers) is split
+// between the two plugins: plugins/canonspec/addendum/routing.md (core routing, injected by the
+// canonspec plugin) and plugins/canonspec-dev/addendum/routing.md (dev routing, injected with the
+// 8 skill blocks by canonspec-dev). The text must equal the fork blocks (commit 0914ea7) except for
+// the edits below (DROPPED_LINES, PHRASES, ADDON_CHANGES), the routing as a multiset of lines over
+// core and dev; canonspec/tests/addendum.test.mjs enforces it.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pluginOf } from './layout.mjs';
@@ -19,6 +22,10 @@ export const TARGET_SKILLS = [
 
 export const HEADER =
   'This repository has .canonspec.json. The Canonspec plugins (canonspec, canonspec-dev), which the user installed, extend some superpowers skills here. When you use one of the skills named below, its section is part of that skill: follow it as if it were written inside it.';
+
+// The canonspec plugin's part opens with this instead: it extends no superpowers skill.
+export const CORE_HEADER =
+  "This repository has .canonspec.json. The canonspec plugin, which the user installed, keeps this repository's screen specs in Canonspec.";
 
 // The only edits allowed between a fork block and its addendum text.
 // Lines dropped whole: HEADER (or the add-on itself) states them.
@@ -171,6 +178,18 @@ export const ADDON_CHANGES = [
       ],
     ],
   },
+  {
+    name: 'core-routing-ui-decision',
+    skill: 'using-superpowers',
+    reason:
+      'Plugin split, 2026-11-20: the routing block is split, and the canonspec plugin runs without superpowers, so its routing cannot send the UI decision to brainstorming. The dev line stays as it was in canonspec-dev; the core routing gains this line, which has the agent ask the UI decision itself when brainstorming is not installed (design 2026-11-20-plugin-split §5.5).',
+    edits: [
+      [
+        '- New or changed screens with no design → ask the UI decision (brainstorming), then canonspec:spec-design before UI code.',
+        '- New or changed screens with no design → ask the UI decision (brainstorming), then canonspec:spec-design before UI code.\n- New or changed screens with no design, when brainstorming is not installed → ask the UI decision yourself (a design on Canonspec, or code-first; recommend the design path), then canonspec:spec-design before UI code if they choose design.',
+      ],
+    ],
+  },
 ];
 
 const SKILL_REF = /superpowers:(spec-[a-z-]+|canonspec-[a-z-]+)/g;
@@ -208,6 +227,12 @@ function assertPrintable(text, where) {
   if (m) throw new Error(`canonspec addendum: control character U+${m[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')} in ${where}; only \\n and \\t may appear`);
 }
 
+/** The core routing block (plugins/canonspec/addendum/routing.md). */
+export function loadCoreRouting(dir) {
+  return readPart(dir, 'routing');
+}
+
+/** canonspec-dev's addendum: its routing block and the 8 skill sections. */
 export function loadAddendum(dir) {
   return {
     routing: readPart(dir, 'routing'),
@@ -218,8 +243,11 @@ export function loadAddendum(dir) {
 const wrapSection = ({ skill, text }) =>
   `<when-using skill="superpowers:${skill}">\n${text}\n</when-using>`;
 
-const wrapPart = (body, i, n) =>
-  `<canonspec-addendum part="${i}/${n}">\n${body}\n</canonspec-addendum>`;
+// The plugin attribute keeps the two plugins' parts apart, so a guard looking for one plugin's
+// part does not take the other's for it.
+const wrapPluginPart = (plugin, body, i, n) =>
+  `<canonspec-addendum plugin="${plugin}" part="${i}/${n}">\n${body}\n</canonspec-addendum>`;
+const wrapPart = (body, i, n) => wrapPluginPart('canonspec-dev', body, i, n);
 
 const SEP = '\n\n';
 
@@ -265,4 +293,17 @@ export function renderAddendumParts(addendum, { maxChars = 9500 } = {}) {
   }
   const n = parts.length;
   return parts.map((pieces, i) => wrapPart(pieces.join(SEP), i + 1, n));
+}
+
+/**
+ * Render the canonspec plugin's core routing as additionalContext strings: one part,
+ * CORE_HEADER then the routing, at most maxChars.
+ */
+export function renderCoreParts(routing, { maxChars = 9500 } = {}) {
+  assertPrintable(routing, 'the core routing block');
+  const part = wrapPluginPart('canonspec', [CORE_HEADER, routing].join(SEP), 1, 1);
+  if (part.length > maxChars) {
+    throw new Error(`canonspec addendum: the core header and routing block are ${part.length} chars, over the ${maxChars}-char part budget`);
+  }
+  return [part];
 }

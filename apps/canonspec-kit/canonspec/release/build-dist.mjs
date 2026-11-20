@@ -2,14 +2,15 @@
 // Builds the canonspec-kit distribution: the `canonspec` plugin and the `canonspec-dev` add-on
 // plugin (which installs beside superpowers), in one marketplace.
 // Layout: plugins/<name>/ per plugin, the root Claude and Codex marketplace files, the OpenCode
-// package and plugin, and the installer. canonspec-dev gets the rendered Canonspec addendum in
-// hooks/addendum-<n>.md (Claude Code's hooks and the installer's Codex hook read these) and
-// hooks/hooks.json with one SessionStart entry per part; the OpenCode plugin gets it inlined in
+// package and plugin, and the installer. Each plugin gets its own rendered parts in
+// hooks/addendum-<n>.md (Claude Code's hooks and the installer's Codex hooks read these) and
+// hooks/hooks.json with one SessionStart entry per part: canonspec the core routing (one part),
+// canonspec-dev the dev addendum (plus its Stop hook). The OpenCode plugin gets both inlined in
 // .opencode/plugins/addendum.generated.js.
 import { cp, mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import { basename, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadAddendum, renderAddendumParts } from '../lib/addendum.mjs';
+import { loadAddendum, loadCoreRouting, renderAddendumParts, renderCoreParts } from '../lib/addendum.mjs';
 import { PLUGINS, MARKETPLACE, pluginDir, pluginOf } from '../lib/layout.mjs';
 
 // Copied as they are into the dist root, relative to the kit root.
@@ -38,12 +39,18 @@ function hookCommand(args) {
   return { type: 'command', command: `${runner} ${args}`, powershell: `& ${runner} ${args}`, shell: 'bash', async: false };
 }
 
+const sessionStart = (partCount) =>
+  Array.from({ length: partCount }, (_, i) => ({ matcher: SESSION_MATCHER, hooks: [hookCommand(`session-start ${i + 1}`)] }));
+
+// canonspec: the core routing at session start, nothing else.
+export function coreHooksJson(partCount) {
+  return { hooks: { SessionStart: sessionStart(partCount) } };
+}
+
+// canonspec-dev: the addendum parts, the Stop spec-update check, and optionally the Skill reminder.
 export function hooksJson(partCount, { reminder }) {
   const hooks = {
-    SessionStart: Array.from({ length: partCount }, (_, i) => ({
-      matcher: SESSION_MATCHER,
-      hooks: [hookCommand(`session-start ${i + 1}`)],
-    })),
+    SessionStart: sessionStart(partCount),
     Stop: [{ hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/spec-update-check.mjs"', timeout: 15 }] }],
   };
   if (reminder) hooks.PostToolUse = [{ matcher: 'Skill', hooks: [hookCommand('skill-reminder')] }];
@@ -99,7 +106,7 @@ const copy = (from, to) => cp(from, to, { recursive: true, filter: (p) => !SKIP_
 
 // allowPlaceholder: local builds (evals) may use a provisional `<org>` distRepo; releases may not.
 // reminder: also ship the PostToolUse Skill reminder hook (benchmark arm AB).
-// omitSkills: skills left out of the build, with the addendum routing lines that name them (a
+// omitSkills: skills left out of the build, with the core and dev routing lines that name them (a
 // benchmark control arm; never a release).
 // plugins: which plugins to build (a benchmark arm may want the core alone).
 export async function buildDist(
@@ -116,11 +123,10 @@ export async function buildDist(
   for (const name of plugins) pluginDir(src, name); // throws on an unknown plugin
   const slug = repoSlug(config.distRepo);
   // Render first: an addendum over the size budget fails the build before outDir is touched.
+  const omitRoutes = (routing) => routing.split('\n').filter((l) => !omitSkills.some((s) => l.includes(`${pluginOf(s)}:${s}`))).join('\n');
   const addendum = loadAddendum(join(pluginDir(src, 'canonspec-dev'), 'addendum'));
-  if (omitSkills.length) {
-    addendum.routing = addendum.routing.split('\n').filter((l) => !omitSkills.some((s) => l.includes(`${pluginOf(s)}:${s}`))).join('\n');
-  }
-  const parts = renderAddendumParts(addendum);
+  addendum.routing = omitRoutes(addendum.routing);
+  const parts = { canonspec: renderCoreParts(omitRoutes(loadCoreRouting(join(pluginDir(src, 'canonspec'), 'addendum')))), 'canonspec-dev': renderAddendumParts(addendum) };
   await prepareOutDir(src, out, config);
   await mkdir(out, { recursive: true });
 
@@ -153,20 +159,25 @@ export async function buildDist(
       i.websiteURL = config.distRepo;
     });
 
-    if (name !== 'canonspec-dev') continue;
-    // hooks/: the scripts, the rendered addendum parts and the generated hooks.json.
+    // hooks/: the shared scripts, this plugin's rendered parts and the generated hooks.json.
     // codex-session-start.mjs is not in hooks.json: the installer copies it out for Codex.
     await mkdir(join(to, 'hooks'), { recursive: true });
     for (const s of SHARED_HOOKS) await cp(join(src, 'hooks', s), join(to, 'hooks', s));
+    for (const [i, part] of parts[name].entries()) await writeFile(join(to, 'hooks', `addendum-${i + 1}.md`), `${part}\n`);
+    if (name === 'canonspec') {
+      await writeFile(join(to, 'hooks', 'hooks.json'), JSON.stringify(coreHooksJson(parts[name].length), null, 2) + '\n');
+      continue;
+    }
     for (const s of ['spec-update-check.mjs', ...(reminder ? ['skill-reminder'] : [])]) await cp(join(from, 'hooks', s), join(to, 'hooks', s));
-    for (const [i, part] of parts.entries()) await writeFile(join(to, 'hooks', `addendum-${i + 1}.md`), `${part}\n`);
-    await writeFile(join(to, 'hooks', 'hooks.json'), JSON.stringify(hooksJson(parts.length, { reminder }), null, 2) + '\n');
+    await writeFile(join(to, 'hooks', 'hooks.json'), JSON.stringify(hooksJson(parts[name].length, { reminder }), null, 2) + '\n');
   }
 
-  // OpenCode: the plugin has no dependencies, so the rendered addendum is inlined next to it.
+  // OpenCode: the plugin has no dependencies, so the rendered parts are inlined next to it; a plugin
+  // left out of the build has none.
+  const inlined = (name) => JSON.stringify(plugins.includes(name) ? parts[name].join('\n\n') : null);
   await writeFile(
     join(out, '.opencode', 'plugins', 'addendum.generated.js'),
-    `// Generated by canonspec/release/build-dist.mjs from plugins/canonspec-dev/addendum/. Do not edit.\nexport const ADDENDUM = ${JSON.stringify(parts.join('\n\n'))};\n`,
+    `// Generated by canonspec/release/build-dist.mjs from plugins/canonspec/addendum/ and plugins/canonspec-dev/addendum/. Do not edit.\nexport const CORE_ADDENDUM = ${inlined('canonspec')};\nexport const DEV_ADDENDUM = ${inlined('canonspec-dev')};\n`,
   );
 
   // Codex: `codex plugin marketplace add <repo>` reads .agents/plugins/marketplace.json.
