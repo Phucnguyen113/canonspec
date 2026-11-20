@@ -565,7 +565,7 @@ const TOOLS = [
 // delete_spec_item and update_shared_spec).
 const REASON_TOOLS = ['create_section', 'create_spec_item', 'write_screen_spec', 'update_spec_item', 'link_shared_spec'];
 for (const t of TOOLS) {
-  if (REASON_TOOLS.includes(t.name)) t.inputSchema.properties.reason = { type: 'string', maxLength: 500, description: 'Why you are making this change, one line (at most 500 characters). Shown in list_screen_versions; a new reason starts a new version.' };
+  if (REASON_TOOLS.includes(t.name)) t.inputSchema.properties.reason = { type: 'string', maxLength: 500, description: "Why this change was made, in a few words (e.g. the request it comes from). Kept with the screen's version history." };
 }
 
 export const TOOL_NAMES = TOOLS.map((t) => t.name);

@@ -34,8 +34,6 @@ npx github:{{distRepoSlug}}
 
 {{distRepo}} is the distribution repo. Its name comes from `distRepo` in `canonspec/kit.config.json`, which the release build fills in here. The installer never installs silently. It prints what will be installed where and asks `Install into <harness> (<scope>)? [y/N]` for each supported harness found on your PATH (default No). Without a terminal it installs nothing unless you pass `--yes`. It does not write any MCP configuration.
 
-In Claude Code the kit also registers a Stop hook. After the agent changes app code, the session cannot end until it updates the spec or says why no update is needed; it asks once per change. To turn it off for a repository, set `"specUpdateCheck": false` in `.canonspec.json`. Files rewritten by other tools between turns (format-on-save, code generators) count as changes and can trigger one ask.
-
 In each harness it installs superpowers first if it is missing, then the kit. For Codex it also adds a SessionStart hook at user level, in `~/.codex/hooks.json` (Codex can also load hooks bundled in a plugin; the kit's Codex plugin turns that off, and whether to switch to it is decided in the Codex trial). Codex asks you to trust the hook once (`/hooks`).
 
 - `--yes`: skip the prompts (the notice is still printed).
@@ -52,6 +50,8 @@ Claude Code can also install the kit from inside the app (this way does not add 
 ```
 
 The installer never uninstalls, disables or changes superpowers. [`canonspec/docs/harness-install.md`](canonspec/docs/harness-install.md) lists the exact commands per harness, where each comes from and what was tried for real, and how to uninstall the kit.
+
+In Claude Code the kit also registers a Stop hook. When the agent changed app code and is about to finish without writing the spec, it is asked once to update the spec or say why not (one line starting "No spec change:"); it asks once per change. To turn it off for a repository, set `"specUpdateCheck": false` in `.canonspec.json`. Files rewritten by other tools between turns (format-on-save, code generators) count as changes and can trigger one ask.
 
 ## Setup
 

@@ -1258,7 +1258,9 @@ test('canonspec-setup writes the first copy of the spec when the developer opts 
   assert.match(localStep5, /for them to commit/);
   assert.match(localStep5, /setup still goes on/);
   const teamStep5 = setup.slice(setup.indexOf('### 5. Write the config'), setup.indexOf('### 6. Show the result'));
-  assert.doesNotMatch(teamStep5, /npx -y canonspec-sync/, 'team step 5 runs before the key is set; the first sync waits for verify');
+  // The agents-md command needs no key and may be named there; the sync itself may not.
+  const teamStep5Sync = teamStep5.replaceAll('npx -y canonspec-sync@<cliVersion> agents-md', '');
+  assert.doesNotMatch(teamStep5Sync, /npx -y canonspec-sync/, 'team step 5 runs before the key is set; the first sync waits for verify');
   const teamStep8 = setup.slice(setup.indexOf('### 8. Verify'), setup.indexOf('### 9.'));
   assert.match(teamStep8, /first copy[^\n]*npx -y canonspec-sync@<cliVersion>/);
   assert.match(teamStep8, /Exit 2[^\n]*setup still succeeds/);
