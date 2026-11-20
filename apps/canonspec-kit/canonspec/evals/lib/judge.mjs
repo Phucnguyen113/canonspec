@@ -20,7 +20,7 @@ const SHOWN_CAP = 2000;
 // the run's own plugin dirs (`roots`, from its summary.json: see blindRun). A repository path that
 // merely has a hooks/ or skills/ folder (src/hooks/useCart.ts) is the agent's work and stays.
 // Only the real namespaces go, case-sensitively: "Canonspec:" in prose stays.
-const NAMESPACE = /\b(?:superpowers|canonspec(?:-dev|-agent)?):(?=[a-z])/g;
+const NAMESPACE = /\b(?:superpowers|canonspec(?:-dev|-agent|-kit)?):(?=[a-z])/g;
 const PLUGIN_ID = /\b[\w-]+@(?:inline|[\w-]*marketplace[\w-]*|claude-plugins-official|anthropic-plugin-directory)\b/gi;
 const PLUGIN_PATH = /canonspec-benchmark\/|canonspec-eval-arms\/|\/superpowers-v\d[^/]*\/|\/\.claude\/plugins\/|\/plugins\/cache\//;
 export function blindText(text, { roots = [] } = {}) {

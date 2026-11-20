@@ -118,7 +118,7 @@ flowchart LR
 
 You need macOS, Linux or Windows x64, [Node.js](https://nodejs.org) 22.12 or newer, and Claude Code, Codex CLI or OpenCode. On Windows ARM64, only team setup works. The team server (`canonspec serve`) runs on Linux only.
 
-**1. Install Canonspec Kit** once per computer. Keep your superpowers: the kit installs beside it, and installs superpowers too where it is missing. It shows what it will install and asks before touching each agent it finds.
+**1. Install Canonspec Kit** once per computer. It asks "Do you use the agent to write code?": No installs the `canonspec` plugin (setup, specs, design, QA); Yes also installs `canonspec-dev` (reads the spec before planning, stops on drift, audits before merge) beside your superpowers, and installs superpowers where it is missing. It shows what it will install and asks before touching each agent it finds. `--dev` / `--no-dev` answer the question for scripts.
 
 ```bash
 npx github:Phucnguyen113/canonspec-kit
@@ -128,10 +128,11 @@ npx github:Phucnguyen113/canonspec-kit
 
 ```text
 /plugin marketplace add Phucnguyen113/canonspec-kit
-/plugin install canonspec-kit@canonspec-kit
+/plugin install canonspec@canonspec-kit
+/plugin install canonspec-dev@canonspec-kit   # only if the agent writes code here
 ```
 
-Installed this way, the kit does not add superpowers, so install superpowers first if you don't have it (see [its README](https://github.com/obra/superpowers)). The setup in step 2 installs Node 22 for your Windows user, with no administrator rights.
+Installed this way, nothing adds superpowers, so install superpowers before `canonspec-dev` if you don't have it (see [its README](https://github.com/obra/superpowers)). The setup in step 2 installs Node 22 for your Windows user, with no administrator rights.
 
 **2. Open your project in your agent and ask:**
 

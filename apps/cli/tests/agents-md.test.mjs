@@ -201,3 +201,8 @@ test('a file that cannot be read exits 2 with its name', () => {
   assert.throws(() => run(root), (e) => e instanceof AgentsMdError && e.exitCode === 2 && /AGENTS\.md/.test(e.message));
   assert.throws(() => run(root, { check: true }), (e) => e instanceof AgentsMdError && /AGENTS\.md/.test(e.message));
 });
+
+test('the block names the canonspec-dev skills by plugin and no longer says canonspec-kit skills', () => {
+  assert.match(AGENTS_BLOCK, /canonspec-dev[^\n]*`spec-audit`/);
+  assert.doesNotMatch(AGENTS_BLOCK, /canonspec-kit skills/);
+});

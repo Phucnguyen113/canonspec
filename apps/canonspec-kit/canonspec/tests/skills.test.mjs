@@ -1583,6 +1583,8 @@ test('canonspec-setup offers canonspec-dev once in local setup', () => {
   assert.match(local, /canonspec-dev/);
   assert.match(local, /app code/);
   assert.match(local, /\bonce\b/);
+  assert.match(local, /npx github:Phucnguyen113\/canonspec-kit --dev/);
+  assert.doesNotMatch(local, /loads with the package once superpowers/);
   assert.doesNotMatch(setupSection('Team setup'), /canonspec-dev/);
 });
 

@@ -19,7 +19,7 @@ Canonspec holds the spec of each screen in this app: what it shows, its rules, a
 - **Before changing behaviour** on a screen: read its spec.
 - **After changing behaviour**: update that screen's spec in the same session, with a \`reason\` taken from the request when the write tool accepts one. This includes behaviour the spec never mentioned. If no spec change is needed, reply with one line starting \`No spec change:\` and why.
 - \`.canonspec/spec/\`, if present, is a generated read-only copy: never edit it.
-- If the canonspec-kit skills are installed, they cover the details (\`spec-grounding\`, \`spec-drift-guard\`, \`spec-audit\`).
+- If the \`canonspec-dev\` plugin is installed, its skills cover the details (\`spec-grounding\`, \`spec-drift-guard\`, \`spec-audit\`); the \`canonspec\` plugin covers writing the spec and QA.
 
 <!-- Written by \`canonspec agents-md\`; edit outside the canonspec markers. -->`;
 

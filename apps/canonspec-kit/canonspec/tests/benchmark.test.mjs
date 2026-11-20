@@ -596,6 +596,7 @@ test('expectedCells lists every scenario of the chosen suites, the qa suite apar
 test('blindText removes skill namespaces, plugin ids and plugin paths, and nothing else', () => {
   const fork = 'canonspec' + '-agent'; // the fork's plugin name, assembled so the old-name guard stays quiet
   assert.equal(blindText(`Using superpowers:brainstorming, canonspec-dev:spec-grounding and ${fork}:writing-plans.`), 'Using brainstorming, spec-grounding and writing-plans.');
+  assert.equal(blindText('old run: canonspec-kit:spec-audit'), 'old run: spec-audit');
   assert.equal(blindText(`loaded superpowers@inline, canonspec-kit@inline and ${fork}@inline`), 'loaded <plugin>, <plugin> and <plugin>');
   assert.equal(blindText('Base directory for this skill: /tmp/canonspec-benchmark/v7.0.2/fork/dist/skills/brainstorming'), 'Base directory for this skill: <plugin file>');
   assert.equal(blindText('/Users/u/.claude/plugins/cache/superpowers/skills/a/SKILL.md'), '<plugin file>');

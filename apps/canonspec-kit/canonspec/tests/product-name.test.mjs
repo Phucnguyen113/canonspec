@@ -6,6 +6,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { writeLocalRepoConfig, writeMcpConfigs } from "../../plugins/canonspec/skills/canonspec-setup/scripts/config.mjs";
+import { PLUGINS } from "../lib/layout.mjs";
 import { loadAddendum, renderAddendumParts } from "../lib/addendum.mjs";
 
 const kitRoot = fileURLToPath(new URL("../..", import.meta.url));
@@ -38,6 +39,17 @@ test("the kit's addendum parts are tagged canonspec-addendum", () => {
 test("the kit is published as canonspec-kit", () => {
   const cfg = JSON.parse(fs.readFileSync(path.join(kitRoot, "canonspec", "kit.config.json"), "utf8"));
   assert.equal(cfg.distRepo, "https://github.com/Phucnguyen113/canonspec-kit");
+  assert.deepEqual(Object.keys(PLUGINS), ["canonspec", "canonspec-dev"]);
+});
+
+test("the core plugin manifests do not mention superpowers; the dev ones say they build on it", () => {
+  for (const plugin of Object.keys(PLUGINS)) {
+    for (const dir of [".claude-plugin", ".codex-plugin"]) {
+      const m = JSON.parse(fs.readFileSync(path.join(kitRoot, "plugins", plugin, dir, "plugin.json"), "utf8"));
+      if (plugin === "canonspec") assert.doesNotMatch(JSON.stringify(m), /superpowers/, `${plugin} ${dir}`);
+      else assert.match(m.description, /needs installed beside it|superpowers/, `${plugin} ${dir}`);
+    }
+  }
 });
 
 // Old names of this kit, matched case-insensitively ("Agent kit" in prose too). The pattern is
