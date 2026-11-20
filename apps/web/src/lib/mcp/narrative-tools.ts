@@ -419,6 +419,7 @@ const withBrokenRefs = (brokenRefs: { key: string; label: string }[]) => (broken
 const createFlowInput = z.object({
   projectId: idSchema.describe('A project id from list_projects[].id.'),
   name: locSchema.describe(CREATE_LANGS),
+  changeRequestId: idSchema.optional().describe('Optional: a change request id (get_change_request / list_change_requests). The new flow joins it as a new member in the same call, and is reviewed and approved with it.'),
 });
 const createFlowOutput = z.object({ flow: z.object({ id: z.string(), code: z.string().describe('FL-xx, assigned by the app.') }) });
 
@@ -449,7 +450,7 @@ function registerFlowWrites(server: McpServer, guard: ToolGuard, actor: SessionU
         const languageError = await checkLocLanguages({ projectId: gate.access.projectId }, [{ loc: input.name, mode: 'create' }]);
         if (languageError) return businessError(languageError);
 
-        const result = await createFlowCore(actor, { projectId: gate.access.projectId, name: input.name });
+        const result = await createFlowCore(actor, { projectId: gate.access.projectId, name: input.name }, { via: 'agent', changeRequestId: input.changeRequestId });
         if (!result.success) return mapCoreError(result.error);
         revalidatePath('/', 'layout');
         return written({ flow: { id: result.data.id, code: result.data.code } });

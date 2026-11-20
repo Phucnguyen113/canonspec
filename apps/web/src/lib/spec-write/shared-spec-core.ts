@@ -6,6 +6,7 @@
 import 'server-only';
 import { prisma, withSharedSpecCoreBypass, type PrismaTx } from '@/lib/prisma';
 import { claimMembers, describeTarget, openMembershipFor, resolveOpenChangeRequestId, resolveOpenChangeRequestIds } from '@/lib/change-request/members';
+import { joinCreatedMember, lockChangeRequestForCreate } from '@/lib/change-request/create-in';
 import { ChangeRequestConflictError } from '@/lib/change-request/errors';
 import { recordChangeRequestEvents } from '@/lib/change-request/events';
 import { mergeReopenChangeRequests } from '@/lib/change-request/merge';
@@ -92,8 +93,12 @@ export interface CreateSharedSpecCoreData {
 
 const MAX_CODE_RETRIES = 5;
 
-export async function createSharedSpecCore(actor: SessionUser, input: CreateSharedSpecInput): Promise<ActionResult<CreateSharedSpecCoreData>> {
-  void actor; // no revision history for a SharedSpec's own creation -- nothing to snapshot yet
+export async function createSharedSpecCore(
+  actor: SessionUser,
+  input: CreateSharedSpecInput,
+  options: { via?: 'ui' | 'agent'; changeRequestId?: string } = {},
+): Promise<ActionResult<CreateSharedSpecCoreData>> {
+  // No revision history for a SharedSpec's own creation -- nothing to snapshot yet.
   try {
     const name = input.name.trim();
     if (!name) return { success: false, error: 'Name is required' };
@@ -110,8 +115,13 @@ export async function createSharedSpecCore(actor: SessionUser, input: CreateShar
     for (let attempt = 0; attempt < MAX_CODE_RETRIES; attempt++) {
       const code = await nextSharedSpecCode(prisma, input.projectId);
       try {
-        const created = await prisma.sharedSpec.create({
-          data: { projectId: input.projectId, code, name, logic: input.logic as unknown as Prisma.InputJsonValue },
+        const created = await prisma.$transaction(async (tx) => {
+          if (options.changeRequestId) await lockChangeRequestForCreate(tx, actor, options.changeRequestId, input.projectId);
+          const spec = await tx.sharedSpec.create({
+            data: { projectId: input.projectId, code, name, logic: input.logic as unknown as Prisma.InputJsonValue },
+          });
+          if (options.changeRequestId) await joinCreatedMember(tx, actor, options.changeRequestId, { kind: 'shared_spec', targetId: spec.id }, options.via ?? 'ui');
+          return spec;
         });
         return { success: true, data: { sharedSpec: toSharedSpecDTO(created) } };
       } catch (err) {

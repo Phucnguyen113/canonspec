@@ -915,6 +915,7 @@ const createScreenInputSchema = z.object({
   screenCode: shortFieldSchema.describe('Display code, unique within the project (e.g. "Ad_CL_001") -- not a lookup key.'),
   name: shortFieldSchema,
   designUrl: z.string().trim().max(2000).optional(),
+  changeRequestId: idSchema.optional().describe('Optional: a change request id (get_change_request / list_change_requests). The new screen joins it as a new member in the same call, and is reviewed and approved with it.'),
 });
 const createScreenOutputSchema = writeResultSchema('screenDbId');
 
@@ -941,7 +942,7 @@ function registerCreateScreen(server: McpServer, actor: SessionUser, guard: Tool
           screenCode: input.screenCode,
           name: input.name,
           designUrl: input.designUrl,
-        }, { via: 'agent' });
+        }, { via: 'agent', changeRequestId: input.changeRequestId });
         if (!result.success) return mapCoreError(result.error);
         if (!result.data.newFingerprint) return businessError('internal error');
 
@@ -961,6 +962,7 @@ const createSharedSpecInputSchema = z.object({
   projectId: idSchema.describe('A project id from list_projects[].id.'),
   name: shortFieldSchema.describe('A short label for authoring/discovery -- never appears in exported spec content.'),
   logic: logicLocSchema.describe('The shared rule text, in every language this project writes in, all non-empty -- see list_projects for which those are. Copied verbatim onto every node this gets linked to.'),
+  changeRequestId: idSchema.optional().describe('Optional: a change request id (get_change_request / list_change_requests). The new shared spec joins it as a new member in the same call, and is reviewed and approved with it.'),
 });
 const createSharedSpecOutputSchema = z.object({ sharedSpecId: z.string(), code: z.string(), updatedAt: z.string(), brokenRefs: brokenRefsSchema });
 
@@ -989,7 +991,7 @@ function registerCreateSharedSpec(server: McpServer, actor: SessionUser, guard: 
         const languageError = await checkLocLanguages({ projectId: input.projectId }, [{ loc: input.logic, mode: 'create' }]);
         if (languageError) return businessError(languageError);
 
-        const result = await createSharedSpecCore(actor, { projectId: input.projectId, name: input.name, logic: input.logic });
+        const result = await createSharedSpecCore(actor, { projectId: input.projectId, name: input.name, logic: input.logic }, { via: 'agent', changeRequestId: input.changeRequestId });
         if (!result.success) return mapCoreError(result.error);
 
         revalidatePath('/', 'layout');

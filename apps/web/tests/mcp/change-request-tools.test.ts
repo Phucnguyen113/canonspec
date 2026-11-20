@@ -483,3 +483,22 @@ test('reopen_screen opens a one-member CR and returns its code; the screen then 
   const after = await call(editor, 'get_screen_spec', { screenDbId: ids.screenA });
   expect((after.structuredContent as Json).changeRequest).toMatchObject({ code, status: 'open' });
 });
+
+test('create_screen with changeRequestId joins the new screen to that CR as a new member', async () => {
+  const ids = await lifecycleProject('newin');
+  const created = liteOf(await call(editor, 'create_change_request', { projectId: ids.projectId, title: 'Add a screen', reason: 'new feature', members: [{ kind: 'flow', id: ids.flow }] }));
+  const r = await call(editor, 'create_screen', { projectId: ids.projectId, screenCode: 'CRL_NEWIN_NEW', name: 'Brand new', changeRequestId: created.id });
+  expect(r.isError, text(r)).toBeFalsy();
+  const screenDbId = (r.structuredContent as Json).screenDbId;
+  const got = liteOf(await call(editor, 'add_change_request_members', { changeRequestId: created.id, members: [{ kind: 'screen', id: screenDbId }] }));
+  // Already a member: adding it again is a no-op, and the CR lists it as a new, non-pending member.
+  const member = got.members.find((m) => m.targetCode === 'CRL_NEWIN_NEW');
+  expect(member).toMatchObject({ isNew: true, pending: false });
+  const spec = await call(editor, 'get_screen_spec', { screenDbId });
+  expect((spec.structuredContent as Json).changeRequest).toMatchObject({ code: created.code });
+  // An unknown CR id is refused and creates nothing.
+  const bad = await call(editor, 'create_screen', { projectId: ids.projectId, screenCode: 'CRL_NEWIN_X', name: 'Nope', changeRequestId: 'nope' });
+  expect(bad.isError).toBe(true);
+  const listed = await call(editor, 'list_screens', { projectId: ids.projectId });
+  expect(((listed.structuredContent as Json).screens as Json[]).some((s) => s.screenId === 'CRL_NEWIN_X')).toBe(false);
+});

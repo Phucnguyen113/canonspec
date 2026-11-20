@@ -11,6 +11,7 @@ import { FLOW_INCLUDE, toFlowDTO, type FlowDTO } from '@/lib/flow-dto';
 import type { ActionResult } from './action-result';
 import { BusinessError, NOT_FOUND_ERROR, classifySpecWriteError } from './errors';
 import { assertFlowEditable } from './narrative-lock';
+import { joinCreatedMember, lockChangeRequestForCreate } from '@/lib/change-request/create-in';
 import { openMembershipFor } from '@/lib/change-request/members';
 
 const json = (loc: LocMap) => trimLoc(loc) as unknown as Prisma.InputJsonValue;
@@ -57,8 +58,11 @@ async function targetColumns(tx: PrismaTx, target: StepTargetInput, projectId: s
   return { screenId: target.screenId, designId: target.designId ?? null, title: Prisma.DbNull, targetLabel: `${screen.screenId} ${screen.name}` };
 }
 
-export async function createFlowCore(actor: SessionUser, input: { projectId: string; name: LocMap }): Promise<ActionResult<FlowDTO>> {
-  void actor;
+export async function createFlowCore(
+  actor: SessionUser,
+  input: { projectId: string; name: LocMap },
+  options: { via?: 'ui' | 'agent'; changeRequestId?: string } = {},
+): Promise<ActionResult<FlowDTO>> {
   try {
     const primaryLanguage = await primaryLanguageFor(prisma, { projectId: input.projectId });
     if (!locHasText(input.name, primaryLanguage)) return { success: false, error: `Name is required in ${specLanguageLabel(primaryLanguage)}` };
@@ -67,7 +71,13 @@ export async function createFlowCore(actor: SessionUser, input: { projectId: str
       const code = nextFlowCode(rows.map((r) => r.code));
       const order = rows.reduce((max, r) => Math.max(max, r.order), -1) + 1;
       try {
-        const created = await prisma.flow.create({ data: { projectId: input.projectId, code, name: json(input.name), order }, include: FLOW_INCLUDE });
+        // One transaction per attempt: a refused CR join leaves no flow, a code clash retries cleanly.
+        const created = await prisma.$transaction(async (tx) => {
+          if (options.changeRequestId) await lockChangeRequestForCreate(tx, actor, options.changeRequestId, input.projectId);
+          const flow = await tx.flow.create({ data: { projectId: input.projectId, code, name: json(input.name), order }, include: FLOW_INCLUDE });
+          if (options.changeRequestId) await joinCreatedMember(tx, actor, options.changeRequestId, { kind: 'flow', targetId: flow.id }, options.via ?? 'ui');
+          return flow;
+        });
         return { success: true, data: toFlowDTO(created) };
       } catch (err) {
         if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') continue;
