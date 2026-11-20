@@ -1,9 +1,13 @@
-// The Canonspec addendum: the fork's nine skill blocks, kept as files under
-// addendum/ and injected at session start next to an untouched superpowers.
-// The text must equal the fork blocks (commit 0914ea7) except for the edits below
-// (DROPPED_LINES, PHRASES, ADDON_CHANGES); canonspec/tests/addendum.test.mjs enforces it.
+// The Canonspec addendum: the fork's nine skill blocks, kept as files and injected at session
+// start next to an untouched superpowers. The fork's routing block (using-superpowers) is split
+// between the two plugins: plugins/canonspec/addendum/routing.md (core routing, injected by the
+// canonspec plugin) and plugins/canonspec-dev/addendum/routing.md (dev routing, injected with the
+// 8 skill blocks by canonspec-dev). The text must equal the fork blocks (commit 0914ea7) except for
+// the edits below (DROPPED_LINES, PHRASES, ADDON_CHANGES), the routing as a multiset of lines over
+// core and dev; canonspec/tests/addendum.test.mjs enforces it.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pluginOf } from './layout.mjs';
 
 export const TARGET_SKILLS = [
   'brainstorming',
@@ -17,7 +21,11 @@ export const TARGET_SKILLS = [
 ];
 
 export const HEADER =
-  'This repository has .canonspec.json. The Canonspec plugin (canonspec-kit), which the user installed, extends some superpowers skills here. When you use one of the skills named below, its section is part of that skill: follow it as if it were written inside it.';
+  'This repository has .canonspec.json. The Canonspec plugins (canonspec, canonspec-dev), which the user installed, extend some superpowers skills here. When you use one of the skills named below, its section is part of that skill: follow it as if it were written inside it.';
+
+// The canonspec plugin's part opens with this instead: it extends no superpowers skill.
+export const CORE_HEADER =
+  "This repository has .canonspec.json. The canonspec plugin, which the user installed, keeps this repository's screen specs in Canonspec.";
 
 // The only edits allowed between a fork block and its addendum text.
 // Lines dropped whole: HEADER (or the add-on itself) states them.
@@ -45,7 +53,7 @@ const PHRASES = {
 };
 
 // Where the add-on means to differ from the fork, each change named and explained. dropLines go
-// whole; edits replace text (after the canonspec-kit: rename) that must appear exactly once in the
+// whole; edits replace text (after the plugin-prefix rename) that must appear exactly once in the
 // fork block, so normalizeForkBlock throws when the fork text an edit was written against is gone.
 export const ADDON_CHANGES = [
   {
@@ -79,7 +87,7 @@ export const ADDON_CHANGES = [
     edits: [
       [
         'so a subagent cannot run them.',
-        'so a subagent cannot run them. UI decision still open: the plan says so, and before the first task that codes the UI of a screen without a design puts a "main session" step that asks it (canonspec-kit:spec-grounding step 7), then a design task to run if they choose design.',
+        'so a subagent cannot run them. UI decision still open: the plan says so, and before the first task that codes the UI of a screen without a design puts a "main session" step that asks it (canonspec-dev:spec-grounding step 7), then a design task to run if they choose design.',
       ],
     ],
   },
@@ -90,8 +98,8 @@ export const ADDON_CHANGES = [
       'QA skills, 2026-11-18: qa-checklist and qa-run were added after the fork, so the routing block gains their two bullets (design 2026-11-18-qa-checklist-and-run).',
     edits: [
       [
-        '- Before declaring work done → canonspec-kit:spec-audit.',
-        '- Before declaring work done → canonspec-kit:spec-audit.\n- A test checklist or test cases for screens → canonspec-kit:qa-checklist.\n- Testing screens in the browser, or recording test results → canonspec-kit:qa-run.',
+        '- Before declaring work done → canonspec-dev:spec-audit.',
+        '- Before declaring work done → canonspec-dev:spec-audit.\n- A test checklist or test cases for screens → canonspec:qa-checklist.\n- Testing screens in the browser, or recording test results → canonspec:qa-run.',
       ],
     ],
   },
@@ -103,7 +111,7 @@ export const ADDON_CHANGES = [
     edits: [
       [
         '- Before changing how a screen behaves',
-        '- Rebuilding the spec of an app or spec document that already exists (not a feature that is not built yet) → canonspec-kit:spec-adopt.\n- Before changing how a screen behaves',
+        '- Rebuilding the spec of an app or spec document that already exists (not a feature that is not built yet) → canonspec:spec-adopt.\n- Before changing how a screen behaves',
       ],
     ],
   },
@@ -114,8 +122,8 @@ export const ADDON_CHANGES = [
       'Existing-project adoption, 2026-11-18: bringing what is already built (or an existing spec document) into Canonspec goes to spec-adopt; a new feature in an existing app still goes to spec-authoring.',
     edits: [
       [
-        'hand off to canonspec-kit:spec-authoring before writing anything to Canonspec.',
-        'hand off to canonspec-kit:spec-authoring before writing anything to Canonspec; to bring what is already built or an existing spec document into Canonspec, hand off to canonspec-kit:spec-adopt instead.',
+        'hand off to canonspec:spec-authoring before writing anything to Canonspec.',
+        'hand off to canonspec:spec-authoring before writing anything to Canonspec; to bring what is already built or an existing spec document into Canonspec, hand off to canonspec:spec-adopt instead.',
       ],
     ],
   },
@@ -126,7 +134,7 @@ export const ADDON_CHANGES = [
     edits: [
       [
         'reuse that result.',
-        'reuse that result. With "sync": true in .canonspec.json, then run canonspec sync (canonspec-kit:spec-driver, Repository copy) and commit the changed files under .canonspec/spec/ with the branch.',
+        'reuse that result. With "sync": true in .canonspec.json, then run canonspec sync (canonspec:spec-driver, Repository copy) and commit the changed files under .canonspec/spec/ with the branch.',
       ],
     ],
   },
@@ -149,8 +157,8 @@ export const ADDON_CHANGES = [
       'Kit step B, 2026-11-19: spec-design may hand drafting and pushing a screen to subagents, so design tasks no longer read as never in a subagent; approval and the anchor review stay in the main session; UI is built from the approved HTML file, or the markup `readDesignHtml` gives when that file is not in the repository (design 2026-11-19-kit-delegate-design).',
     edits: [
       [
-        "- Design tasks run in the main session with canonspec-kit:spec-design, never in a subagent: they need your human partner's approval.",
-        "- Design tasks run in the main session with canonspec-kit:spec-design: they need your human partner's approval. canonspec-kit:spec-design may hand drafting and pushing a screen to subagents of its own; the approval and the anchor review stay in the main session.",
+        "- Design tasks run in the main session with canonspec:spec-design, never in a subagent: they need your human partner's approval.",
+        "- Design tasks run in the main session with canonspec:spec-design: they need your human partner's approval. canonspec:spec-design may hand drafting and pushing a screen to subagents of its own; the approval and the anchor review stay in the main session.",
       ],
       [
         '"read the design with `readScreenSpec` before writing UI; match layout, fields, labels, order and states; a difference you cannot avoid is a drift"',
@@ -170,6 +178,18 @@ export const ADDON_CHANGES = [
       ],
     ],
   },
+  {
+    name: 'core-routing-ui-decision',
+    skill: 'using-superpowers',
+    reason:
+      'Plugin split, 2026-11-20: the routing block is split, and the canonspec plugin runs without superpowers, so its routing cannot send the UI decision to brainstorming. The dev line stays as it was in canonspec-dev and owns the UI decision whenever canonspec-dev is loaded; the core routing gains this line, which has the agent ask the UI decision itself when canonspec-dev is not installed (superpowers alone included), so the decision always has an owner (design 2026-11-20-plugin-split §5.5; controller ruling R9).',
+    edits: [
+      [
+        '- New or changed screens with no design → ask the UI decision (brainstorming), then canonspec:spec-design before UI code.',
+        '- New or changed screens with no design → ask the UI decision (brainstorming), then canonspec:spec-design before UI code.\n- New or changed screens with no design, when canonspec-dev is not installed → ask the UI decision yourself (a design on Canonspec, or code-first; recommend the design path), then canonspec:spec-design before UI code if they choose design.',
+      ],
+    ],
+  },
 ];
 
 const SKILL_REF = /superpowers:(spec-[a-z-]+|canonspec-[a-z-]+)/g;
@@ -182,7 +202,7 @@ export function normalizeForkBlock(text, skill) {
     .split('\n')
     .filter((line) => !dropped.has(line))
     .join('\n')
-    .replace(SKILL_REF, 'canonspec-kit:$1');
+    .replace(SKILL_REF, (_, skill) => `${pluginOf(skill)}:${skill}`);
   for (const [from, to] of PHRASES[skill] ?? []) out = out.replaceAll(from, to);
   for (const c of changes) {
     for (const [from, to] of c.edits ?? []) {
@@ -207,6 +227,12 @@ function assertPrintable(text, where) {
   if (m) throw new Error(`canonspec addendum: control character U+${m[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')} in ${where}; only \\n and \\t may appear`);
 }
 
+/** The core routing block (plugins/canonspec/addendum/routing.md). */
+export function loadCoreRouting(dir) {
+  return readPart(dir, 'routing');
+}
+
+/** canonspec-dev's addendum: its routing block and the 8 skill sections. */
 export function loadAddendum(dir) {
   return {
     routing: readPart(dir, 'routing'),
@@ -217,8 +243,11 @@ export function loadAddendum(dir) {
 const wrapSection = ({ skill, text }) =>
   `<when-using skill="superpowers:${skill}">\n${text}\n</when-using>`;
 
-const wrapPart = (body, i, n) =>
-  `<canonspec-addendum part="${i}/${n}">\n${body}\n</canonspec-addendum>`;
+// The plugin attribute keeps the two plugins' parts apart, so a guard looking for one plugin's
+// part does not take the other's for it.
+const wrapPluginPart = (plugin, body, i, n) =>
+  `<canonspec-addendum plugin="${plugin}" part="${i}/${n}">\n${body}\n</canonspec-addendum>`;
+const wrapPart = (body, i, n) => wrapPluginPart('canonspec-dev', body, i, n);
 
 const SEP = '\n\n';
 
@@ -264,4 +293,17 @@ export function renderAddendumParts(addendum, { maxChars = 9500 } = {}) {
   }
   const n = parts.length;
   return parts.map((pieces, i) => wrapPart(pieces.join(SEP), i + 1, n));
+}
+
+/**
+ * Render the canonspec plugin's core routing as additionalContext strings: one part,
+ * CORE_HEADER then the routing, at most maxChars.
+ */
+export function renderCoreParts(routing, { maxChars = 9500 } = {}) {
+  assertPrintable(routing, 'the core routing block');
+  const part = wrapPluginPart('canonspec', [CORE_HEADER, routing].join(SEP), 1, 1);
+  if (part.length > maxChars) {
+    throw new Error(`canonspec addendum: the core header and routing block are ${part.length} chars, over the ${maxChars}-char part budget`);
+  }
+  return [part];
 }

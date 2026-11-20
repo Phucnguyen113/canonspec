@@ -11,7 +11,7 @@ import { NOTICE } from '../../../cli/lib/sync.mjs';
 import { exportSpecMarkdown, FIXTURE_DIR, loadFixtureSpec, makePrepareStart } from '../evals/workflow/start.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const CONFIG_MJS = join(here, '..', '..', 'skills', 'canonspec-setup', 'scripts', 'config.mjs');
+const CONFIG_MJS = join(here, '..', '..', 'plugins', 'canonspec', 'skills', 'canonspec-setup', 'scripts', 'config.mjs');
 const SPEC = JSON.parse(readFileSync(join(FIXTURE_DIR, 'spec.json'), 'utf8'));
 const CODES = SPEC.screens.map((s) => s.code);
 const DESIGNS = Object.fromEntries(CODES.map((c) => [c, readFileSync(join(FIXTURE_DIR, 'design', `${c}.html`), 'utf8')]));

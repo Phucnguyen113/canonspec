@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDist } from '../../../release/build-dist.mjs';
+import { skillFile } from '../../../lib/layout.mjs';
 import { runScenario } from '../../run.mjs';
 import { fisher } from '../../lib/stats.mjs';
 import { archiveRun, BENCHMARK_RUNS, benchmarkFields, benchmarkFile, claudeChildEnv, infraGuard, readJsonl, rowFields } from '../../lib/runs.mjs';
@@ -33,10 +34,12 @@ const kitRoot = join(here, '..', '..', '..', '..');
 const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: here, encoding: 'utf8' }).trim();
 // The commit before the skill change (d3ebe91): base arm skills come from here.
 const BASE_COMMIT = 'fcf4c2e';
-const ARM_FILES = ['skills/spec-design/SKILL.md', 'skills/spec-driver/SKILL.md'];
+const ARM_FILES = [skillFile('spec-design'), skillFile('spec-driver')];
+// BASE_COMMIT predates the two-plugin layout: its skills sit directly under skills/.
+const BASE_FILE = (f) => f.replace(/^plugins\/[^/]+\//, '');
 // review-calibrated: the review dist with one patch to spec-design §6's reviewer questions, so that
 // only what would make a developer build it wrong or a tester test it wrong blocks an item.
-const CALIBRATED_FILE = 'skills/spec-design/SKILL.md';
+const CALIBRATED_FILE = skillFile('spec-design');
 const CALIBRATED_FIND = `   - the questions and the answer format: first state that you read the annotated image and the spec through the tools; then answer for every boxed item in scope, as name, \`#badge\`, then "ok" or the problem. Is the box on the wrong element? Is the item hard to understand, does it contradict the design, or does it lack information needed to code or test it?\n`;
 const CALIBRATED_REPLACE = `   - the questions and the answer format: first state that you read the annotated image and the spec through the tools; then answer for every boxed item in scope, as name, \`#badge\`, then "ok" or the problem. A problem is only something that would make a developer build the item wrong or a tester test it wrong: the box is on the wrong element; the item contradicts the design or another item; it can be read two ways; or a rule or value is missing that it cannot be built or tested without. Anything else (a nice-to-have detail, an edge case a sensible developer handles by default, polish) goes in a separate list, "Non-blocking notes", and does not stop the item from being "ok".
 
@@ -74,7 +77,7 @@ async function buildArms(root, arms) {
     const src = join(root, 'src-base');
     cpSync(kitRoot, src, { recursive: true, filter: (p) => !/(^|\/)(node_modules|dist)$/.test(relative(kitRoot, p)) });
     const kitRel = relative(repoRoot, kitRoot);
-    for (const f of ARM_FILES) writeFileSync(join(src, f), execFileSync('git', ['show', `${BASE_COMMIT}:${kitRel}/${f}`], { cwd: repoRoot, encoding: 'utf8', maxBuffer: 1 << 26 }));
+    for (const f of ARM_FILES) writeFileSync(join(src, f), execFileSync('git', ['show', `${BASE_COMMIT}:${kitRel}/${BASE_FILE(f)}`], { cwd: repoRoot, encoding: 'utf8', maxBuffer: 1 << 26 }));
     dists.base = join(root, 'dist-base');
     await buildDist(src, dists.base, config, { allowPlaceholder: true });
     const diff = treeDiff(dists.review, dists.base);

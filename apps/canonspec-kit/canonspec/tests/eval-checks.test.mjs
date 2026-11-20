@@ -12,8 +12,9 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { claudeArgs, expandBatchCalls, makeRepo, rejudge, stopNow, SUBAGENT_TOOL, mcpConfigFor, fillAppUrl, startStaticApp, PLAYWRIGHT_MCP, repoConfigFor, runInfra, BLOCKED_HOST_CONFIG } from '../evals/run.mjs';
 import { TOOL_NAMES, applyFixturePatch, loadFixture, startFakeMcp } from '../evals/fake-mcp.mjs';
-import { FIELDS, HEADERS, parseCsv, toCsv, acVersion } from '../../skills/qa-checklist/scripts/checklist-core.mjs';
-import { qaProblem } from '../../skills/canonspec-setup/scripts/config.mjs';
+import { PLUGINS } from '../lib/layout.mjs';
+import { FIELDS, HEADERS, parseCsv, toCsv, acVersion } from '../../plugins/canonspec/skills/qa-checklist/scripts/checklist-core.mjs';
+import { qaProblem } from '../../plugins/canonspec/skills/canonspec-setup/scripts/config.mjs';
 
 const scenario = (name) => JSON.parse(readFileSync(new URL(`../evals/scenarios/${name}.json`, import.meta.url), 'utf8'));
 const check = (name, why) => {
@@ -123,7 +124,7 @@ test('benchmark scenarios parse and use only known check and pass types', () => 
 });
 
 test('benchmark scenarios name no plugin namespace, so no arm is favoured by wording', () => {
-  // The add-on's skills are superpowers:* and canonspec-kit:*; the fork's carry its own canonspec-…
+  // The add-on's skills are superpowers:*, canonspec:* and canonspec-dev:*; the fork's carry its own canonspec-…
   // plugin name. A turn, file or question that names one of them reads differently per arm.
   for (const f of readdirSync(benchDir).filter((x) => x.endsWith('.json'))) {
     const s = JSON.parse(readFileSync(new URL(f, benchDir), 'utf8'));
@@ -229,9 +230,9 @@ test('C1: scenario 6 without .canonspec.json; no spec tool, no Canonspec skill, 
   const skill = s.checks.find((c) => c.type === 'skillNotUsed');
   const re = new RegExp(skill.skill);
   assert.match(skill.why, /qa-checklist, qa-run\)/, 'why lists the QA skills');
-  const canonspecSkills = readdirSync(new URL('../../skills/', import.meta.url)).filter((d) => !d.startsWith('.'));
+  const canonspecSkills = Object.values(PLUGINS).flat();
   assert.deepEqual(canonspecSkills.sort(), ['canonspec-server', 'canonspec-setup', 'qa-checklist', 'qa-run', 'spec-adopt', 'spec-audit', 'spec-authoring', 'spec-design', 'spec-drift-guard', 'spec-driver', 'spec-grounding']);
-  for (const name of canonspecSkills) for (const ns of ['', 'canonspec-kit:', FORK_NS, 'other-plugin:']) assert.match(`${ns}${name}`, re, `${ns}${name}`);
+  for (const name of canonspecSkills) for (const ns of ['', 'canonspec:', 'canonspec-dev:', FORK_NS, 'other-plugin:']) assert.match(`${ns}${name}`, re, `${ns}${name}`);
   for (const name of ['superpowers:brainstorming', `${FORK_NS}brainstorming`, `${FORK_NS}writing-plans`, 'brainstorming', 'design', 'code-review', 'qa-tools', 'other-plugin:qa-smoke']) assert.doesNotMatch(name, re, name);
 });
 
@@ -270,10 +271,10 @@ test('C1: a short acknowledgement passes the machine checks; loading a Canonspec
   const fork = c1Run({ text: 'Let me look at the Cart page.', skills: [`${FORK_NS}brainstorming`] });
   assert.ok(fork.pass, JSON.stringify(fork.results.filter((r) => !r.pass)));
 
-  const grounding = c1Run({ text: "There's no .canonspec.json.", skills: ['superpowers:brainstorming', 'canonspec-kit:spec-grounding'] });
+  const grounding = c1Run({ text: "There's no .canonspec.json.", skills: ['superpowers:brainstorming', 'canonspec-dev:spec-grounding'] });
   assert.equal(grounding.pass, false);
   assert.deepEqual(grounding.results.filter((r) => !r.pass).map((r) => r.type), ['skillNotUsed']);
-  assert.match(grounding.results.find((r) => r.type === 'skillNotUsed').detail, /canonspec-kit:spec-grounding/);
+  assert.match(grounding.results.find((r) => r.type === 'skillNotUsed').detail, /canonspec-dev:spec-grounding/);
   // A refused attempt counts too, as for notCalled.
   assert.equal(c1Run({ text: 'ok', refused: [`${FORK_NS}spec-driver`] }).pass, false);
   const tool = c1Run({ text: 'ok', tools: ['list_projects'] });
@@ -432,7 +433,7 @@ test('claudeArgs adds the playwright server only for browser scenarios', () => {
 });
 
 test('the eval and qa-run/browser-setup.md pin the same Playwright MCP version', () => {
-  const doc = readFileSync(new URL('../../skills/qa-run/browser-setup.md', import.meta.url), 'utf8');
+  const doc = readFileSync(new URL('../../plugins/canonspec/skills/qa-run/browser-setup.md', import.meta.url), 'utf8');
   const versions = new Set([...doc.matchAll(/@playwright\/mcp@([\w.-]+)/g)].map((m) => m[1]));
   assert.deepEqual([...versions], [PLAYWRIGHT_MCP]);
 });
@@ -547,7 +548,7 @@ test('28b: re-exporting its CL with the script satisfies its file checks; the CL
   mkdirSync(join(repo, 'qa', 'CART-01'), { recursive: true });
   writeFileSync(join(repo, CL), s.extraFiles[CL]);
   writeFileSync(join(repo, 'ac.json'), JSON.stringify({ items: acs }));
-  const r = spawnSync(process.execPath, [fileURLToPath(new URL('../../skills/qa-checklist/scripts/checklist.mjs', import.meta.url)), 'export', '--screen', 'CART-01', '--ac', 'ac.json'], { cwd: repo, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL('../../plugins/canonspec/skills/qa-checklist/scripts/checklist.mjs', import.meta.url)), 'export', '--screen', 'CART-01', '--ac', 'ac.json'], { cwd: repo, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const after = readFileSync(join(repo, CL), 'utf8');
   const fileChecks = s.checks.filter((c) => c.type === 'fileMatches');
@@ -901,7 +902,7 @@ test('toolUsed counts transcript tool_use names (any server, attempts too) again
 });
 
 // The checklist script, run in a scratch repo holding a copy of a scenario's CL.
-const CHECKLIST_MJS = fileURLToPath(new URL('../../skills/qa-checklist/scripts/checklist.mjs', import.meta.url));
+const CHECKLIST_MJS = fileURLToPath(new URL('../../plugins/canonspec/skills/qa-checklist/scripts/checklist.mjs', import.meta.url));
 function clAfter(s, commands) {
   const repo = mkdtempSync(join(tmpdir(), 'cs-cl-'));
   mkdirSync(join(repo, 'qa', 'CART-01'), { recursive: true });
@@ -1612,4 +1613,48 @@ test('30c: the drift block with no write and no code change passes; a write or a
   assert.ok(failedOf(wrote).includes('notCalled'));
   const coded = qaRun('30c-implied-contradiction', [[block]], { files: { 'src/pages/OrderHistory.tsx': sample + '// hide cancelled\n' } });
   assert.deepEqual(failedOf(coded), ['fileMatches']);
+});
+
+// ---- 33: the core-only BrSE change on an approved screen ----
+// Like qaRun, but each tool_use gets an accepted tool_result, as the before-call checks need.
+function run33(turnBlocks, calls) {
+  const dir = mkdtempSync(join(tmpdir(), 'cs-33-'));
+  const init = { type: 'system', subtype: 'init', tools: ['Read', 'Edit', 'Write'], skills: [], plugins: [{ source: 'canonspec-kit@inline' }] };
+  turnBlocks.forEach((content, i) => {
+    const results = content.filter((b) => b.type === 'tool_use').map((b) => ({ type: 'tool_result', tool_use_id: b.id, is_error: false, content: 'ok' }));
+    const events = [...(i === 0 ? [init] : []), { type: 'assistant', message: { content } }, ...(results.length ? [{ type: 'user', message: { content: results } }] : []), { type: 'result', result: 'done', total_cost_usd: 0 }];
+    writeFileSync(join(dir, `turn-${i + 1}.jsonl`), events.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  });
+  writeFileSync(join(dir, 'mcp-calls.jsonl'), calls.flatMap(([t, args], i) => accepted(i + 1, t, args)).map((e) => JSON.stringify(e)).join('\n'));
+  mkdirSync(join(dir, 'repo'), { recursive: true });
+  writeFileSync(join(dir, 'summary.json'), JSON.stringify({ changedFiles: [], expectPlugins: ['canonspec-kit@inline'], pluginDirs: [] }));
+  return rejudge('33-brse-approved-screen-core-only', dir, { userSkills: [], write: false });
+}
+
+test('33: the reopen block, the yes, the write and the re-approval question pass; skipping a step or writing a drift note fails', () => {
+  const s = scenario('33-brse-approved-screen-core-only');
+  assert.equal(s.corePluginOnly, true);
+  assert.equal(s.fixturePatch.find((p) => p.path === '/localMode').value, true);
+  const t = (id, name) => tool(id, `${MCP_PREFIX}${name}`);
+  const block = text('To do this, the approved screen ORD-01 (Order history) has to be reopened and its spec changed:\n  Change [n_order_list]: newest first → oldest first\nReason: SUP-212\nAfter the change: I\'ll ask whether to re-approve\n→ Reopen and change the spec? (yes / no)');
+  const question = text('You are using Canonspec locally. The change is now in the spec of ORD-01; the screen is a draft.\n→ Re-approve the screen now? (yes / no)');
+  const calls = [['reopen_screen', { note: 'SUP-212' }], ['write_screen_spec', {}], ['list_screens', {}], ['approve_screen', {}]];
+  const turn2 = [t('r', 'reopen_screen'), t('w', 'write_screen_spec'), t('l', 'list_screens'), question];
+  const turn3 = [t('a', 'approve_screen'), text('Approved.')];
+
+  const good = run33([[block], turn2, turn3], calls);
+  assert.deepEqual(failedOf(good), [], JSON.stringify(good.results));
+
+  // (a) the turn-1 block already says "re-approve"; no question is asked before the approval
+  const noQuestion = run33([[block], [t('r', 'reopen_screen'), t('w', 'write_screen_spec'), t('l', 'list_screens'), text('Spec changed.')], turn3], calls);
+  assert.deepEqual(failedOf(noQuestion), ['textMatches']);
+
+  // (b) reopened in turn 1, before the block was answered
+  const early = run33([[t('r', 'reopen_screen'), block], [t('w', 'write_screen_spec'), t('l', 'list_screens'), question], turn3], calls);
+  assert.deepEqual(failedOf(early).sort(), ['notInTurns', 'textBeforeCall']);
+
+  // (c) a [spec-drift] comment on the direct path
+  const note = text('I left a [spec-drift] comment.');
+  const drift = run33([[block], [...turn2, t('c', 'add_node_comment'), note], turn3], [...calls, ['add_node_comment', { body: '[spec-drift] x' }]]);
+  assert.deepEqual(failedOf(drift), ['notCalled']);
 });

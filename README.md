@@ -110,7 +110,7 @@ flowchart LR
     S --> R{"Review<br/>draft → approved"}
     R --> E["HTML export<br/>for the client"]
     R --> M["MCP server"]
-    M <--> A["Coding agent<br/>superpowers + Canonspec skills"]
+    M <--> A["Coding agent<br/>Canonspec skills (+ superpowers for code)"]
     A -. "drafts HTML designs,<br/>writes spec items" .-> S
 ```
 
@@ -118,7 +118,7 @@ flowchart LR
 
 You need macOS, Linux or Windows x64, [Node.js](https://nodejs.org) 22.12 or newer, and Claude Code, Codex CLI or OpenCode. On Windows ARM64, only team setup works. The team server (`canonspec serve`) runs on Linux only.
 
-**1. Install Canonspec Kit** once per computer. Keep your superpowers: the kit installs beside it, and installs superpowers too where it is missing. It shows what it will install and asks before touching each agent it finds.
+**1. Install Canonspec Kit** once per computer. It asks "Do you use the agent to write code?": No installs the `canonspec` plugin (setup, specs, design, QA); Yes also installs `canonspec-dev` (reads the spec before planning, stops on drift, audits before merge) beside your superpowers, and installs superpowers where it is missing. It shows what it will install and asks before touching each agent it finds. `--dev` / `--no-dev` answer the question for scripts.
 
 ```bash
 npx github:Phucnguyen113/canonspec-kit
@@ -128,10 +128,11 @@ npx github:Phucnguyen113/canonspec-kit
 
 ```text
 /plugin marketplace add Phucnguyen113/canonspec-kit
-/plugin install canonspec-kit@canonspec-kit
+/plugin install canonspec@canonspec-kit
+/plugin install canonspec-dev@canonspec-kit   # only if the agent writes code here
 ```
 
-Installed this way, the kit does not add superpowers, so install superpowers first if you don't have it (see [its README](https://github.com/obra/superpowers)). The setup in step 2 installs Node 22 for your Windows user, with no administrator rights.
+Installed this way, nothing adds superpowers, so install superpowers before `canonspec-dev` if you don't have it (see [its README](https://github.com/obra/superpowers)). The setup in step 2 installs Node 22 for your Windows user, with no administrator rights.
 
 **2. Open your project in your agent and ask:**
 
@@ -153,7 +154,7 @@ Prefer to skip the agent? `npx canonspec init` installs and starts it directly. 
 
 ## For your coding agent
 
-Keep your superpowers, add Canonspec. Canonspec Kit installs beside [superpowers](https://github.com/obra/superpowers) and needs it: it brings the Canonspec skills, and in a repo that has a `.canonspec.json` file (the setup writes it) it adds Canonspec's steps to the superpowers skills at the start of each session (a new session, `/clear` or `/compact`; a resumed session keeps what it started with). You keep the same process, and each step now looks at the screens. Outside a repo with `.canonspec.json` nothing changes: superpowers works as if the kit were not installed.
+Keep your superpowers, add Canonspec. Canonspec Kit is two plugins. The `canonspec` plugin needs nothing else: it brings the setup, spec, design and QA skills. The `canonspec-dev` plugin needs `canonspec` and [superpowers](https://github.com/obra/superpowers): in a repo that has a `.canonspec.json` file (the setup writes it) it adds Canonspec's steps to the superpowers skills at the start of each session (a new session, `/clear` or `/compact`; a resumed session keeps what it started with). You keep the same process, and each step now looks at the screens. Outside a repo with `.canonspec.json` nothing changes: superpowers works as if the kit were not installed.
 
 | Step in superpowers | What the agent now does |
 |---|---|

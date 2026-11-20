@@ -70,7 +70,7 @@ test('infraFailure reads stderr, errors[] and error results, not the final text 
 test('blindText keeps ordinary repo paths under hooks/ or skills/ and strips only real plugin namespaces', () => {
   for (const keep of ['/var/T/canonspec-eval-x/repo/src/hooks/useCart.ts', 'src/hooks/useCart.ts', '/r/repo/skills/README.md', 'Canonspec:spec item', 'Canonspec:the server', 'Superpowers:x']) assert.equal(blindText(keep), keep);
   const fork = 'canonspec' + '-agent';
-  assert.equal(blindText(`superpowers:brainstorming, canonspec-kit:spec-design, ${fork}:spec-grounding`), 'brainstorming, spec-design, spec-grounding');
+  assert.equal(blindText(`superpowers:brainstorming, canonspec:spec-design, ${fork}:spec-grounding`), 'brainstorming, spec-design, spec-grounding');
   // Plugin dirs outside the default arms root are blinded when given.
   assert.equal(blindText('/data/arms/A/skills/spec-design/SKILL.md', { roots: ['/data/arms/A'] }), '<plugin file>');
   assert.equal(blindText('/data/arms/AB2/x.md', { roots: ['/data/arms/A'] }), '/data/arms/AB2/x.md');
@@ -92,7 +92,7 @@ import { userSkillNames } from '../evals/lib/runs.mjs';
 import { HEADER } from '../lib/addendum.mjs';
 
 test('checkIsolation fails a session whose init lists a user-level skill', () => {
-  const init = { plugins: [{ source: 'superpowers@inline' }, { source: 'canonspec-kit@inline' }], skills: ['superpowers:brainstorming', 'canonspec-kit:spec-design', 'humanizer', 'simplify'] };
+  const init = { plugins: [{ source: 'superpowers@inline' }, { source: 'canonspec-kit@inline' }], skills: ['superpowers:brainstorming', 'canonspec:spec-design', 'humanizer', 'simplify'] };
   const want = ['superpowers@inline', 'canonspec-kit@inline'];
   assert.equal(checkIsolation(init, want).pass, true);
   assert.equal(checkIsolation(init, want, { userSkills: ['gitnexus-cli'] }).pass, true);
@@ -122,7 +122,7 @@ test('runInfra: an isolation, noSubagent or toolsBlocked failure is a setup fail
 });
 
 test('addendumSeen: the addendum header anywhere in the stream-json events', () => {
-  const marker = 'This repository has .canonspec.json. The Canonspec plugin (canonspec-kit)';
+  const marker = 'This repository has .canonspec.json. The Canonspec plugins (canonspec, canonspec-dev)';
   assert.ok(HEADER.startsWith(marker));
   const hook = { type: 'system', subtype: 'hook_response', output: JSON.stringify({ hookSpecificOutput: { additionalContext: `<canonspec-addendum part="1">\n${HEADER}\n...` } }) };
   assert.equal(addendumSeen([{ events: [initEv, hook] }]), true);

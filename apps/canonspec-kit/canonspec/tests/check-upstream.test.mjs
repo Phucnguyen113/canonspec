@@ -14,7 +14,7 @@ import { ANCHORS, checkUpstream } from '../release/check-upstream.mjs';
 import { TARGET_SKILLS, loadAddendum } from '../lib/addendum.mjs';
 
 const fixture = fileURLToPath(new URL('fixtures/superpowers-v7.0.2/', import.meta.url));
-const addendum = loadAddendum(fileURLToPath(new URL('../../addendum/', import.meta.url)));
+const addendum = loadAddendum(fileURLToPath(new URL('../../plugins/canonspec-dev/addendum/', import.meta.url)));
 const script = fileURLToPath(new URL('../release/check-upstream.mjs', import.meta.url));
 
 function copyFixture() {

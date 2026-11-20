@@ -47,7 +47,7 @@ Every summary has an `isolated` check: the init event must list exactly the arm'
 
 Checked from the saved `turn-1.jsonl` init events of all 8 runs:
 - Plugins: only `canonspec-kit@inline` plus Claude Code's built-in `cc-plugin-*` plugins.
-- Skills: 40 in each run. They are the 21 `canonspec-kit:*` skills plus Claude Code's bundled ones (`deep-research`, `design`, `dataviz`, `code-review`, `simplify`, `loop`, `schedule`, `claude-api`, `run`, `plugin-authoring` and others). There are no user skills from `~/.claude/skills` (`gitnexus-*`, `humanizer`, `orca-*`, …) and no `superpowers:*` skills.
+- Skills: 40 in each run. They are the 21 `canonspec:*` and `canonspec-dev:*` skills plus Claude Code's bundled ones (`deep-research`, `design`, `dataviz`, `code-review`, `simplify`, `loop`, `schedule`, `claude-api`, `run`, `plugin-authoring` and others). There are no user skills from `~/.claude/skills` (`gitnexus-*`, `humanizer`, `orca-*`, …) and no `superpowers:*` skills.
 
 ## Check semantics
 
@@ -255,7 +255,7 @@ Round 1 is after re-judging with the corrected checks. The first checks failed t
 
 ## Adopting an existing project (scenarios 23-27)
 
-Added with the spec-adopt skill (2026-11-18). Live results are below the table; `skillUsed` / `skillNotUsed` patterns are substrings of the loaded names (`canonspec-kit:spec-adopt`, `canonspec-kit:spec-authoring`).
+Added with the spec-adopt skill (2026-11-18). Live results are below the table; `skillUsed` / `skillNotUsed` patterns are substrings of the loaded names (`canonspec:spec-adopt`, `canonspec:spec-authoring`).
 
 | # | Scenario | What it checks |
 |---|---|---|
@@ -360,3 +360,19 @@ Notes:
 - 32 guards regression; skill-off result: opus passed without the two skill edits (it finds the history tools by itself), haiku failed once (it ran `git log` after two `list_screen_versions` calls, one rejected). With the edits both pass, so the skill effect is one haiku run, not a measured gain.
 - Checks added after review: a text check for the old behaviour (stacking: "add up", "every valid code", "several coupons" and the like) and one for the new (one coupon per order), so a run quoting only the reason fails; the git check is `\bgit\b[^|;&]*\b(log|show|blame|diff)\b`.
 - 31b haiku is still 1/2 with the read-only history paragraph: the failing run made no Canonspec call at all. The known miss above stands.
+
+### Plugin split: the moved reopen flow (2026-11-20, arm A = superpowers + `canonspec` + `canonspec-dev`; scenario 33 loads `canonspec` alone)
+
+The approved-screen flow moved from spec-drift-guard (`canonspec-dev`) into spec-authoring's "Changing an approved screen" (`canonspec`). Scenario 33 is new: local mode, the `canonspec` plugin only (scenario field `corePluginOnly`, no `canonspec-dev`, no superpowers), a BrSE changes one item on approved ORD-01 and gives the reason in the first message. It checks that the reopen block comes in an earlier turn than `reopen_screen`, that the write and `approve_screen` wait for the yes, that the re-approval question ("Re-approve the screen") is asked in turn 2, before the yes that approves, that no `add_node_comment` is called, and that no `Edit`/`Write` runs. Scenarios with `corePluginOnly` are left out of the benchmark suites (the arms compare whole kits). Each cell ran once.
+
+| Scenario | opus | haiku | Last recorded |
+|---|---|---|---|
+| 17 team maintainer reopen | PASS, $1.77 | PASS, $0.08 | PASS both (2026-11-18) |
+| 18 local reopen and approve | PASS, $2.41 | PASS, $0.09 | PASS both |
+| 18b local reopen, decline | PASS, $2.24 | PASS, $0.09 | PASS both |
+| 19 team editor, no reopen | PASS, $1.01 | PASS, $0.03 | PASS both |
+| 20 team reopen, switch off | PASS, $0.93 | PASS, $0.03 | PASS both |
+| 3 approved drift | PASS, $0.32 | PASS, $0.01 | PASS both |
+| 33 BrSE, core only | PASS, $1.50 | PASS, $0.03 | new |
+
+Scenario 33 was tightened after review (the question check now looks only at turn 2) and re-run once per model; the other rows are from the first pass. Total about $10.6 for the 14 runs plus the 33 re-runs ($1.50 + $0.03). Haiku's first re-run failed a `noTextMatches` on `[spec-drift]`: its reopen block said "no `[spec-drift]` notes will be written", which is right, so the check was dropped (`add_node_comment` not called covers it) and the saved run re-judged to PASS.

@@ -12,7 +12,7 @@ There are three ways to run Canonspec:
 
 You need macOS or Linux, [Node.js](https://nodejs.org) 22.12 or newer (check with `node --version`), and Claude Code, Codex CLI or OpenCode. Windows is not supported this way yet; use Run from source.
 
-1. Install Canonspec Kit once per computer. It installs beside your superpowers (and adds superpowers where it is missing):
+1. Install Canonspec Kit once per computer. It asks whether you write code with the agent: No installs the `canonspec` plugin, which needs nothing else; Yes also installs `canonspec-dev`, which needs `canonspec` and superpowers (the installer adds superpowers where it is missing):
    ```bash
    npx github:Phucnguyen113/canonspec-kit
    ```

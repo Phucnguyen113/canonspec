@@ -114,7 +114,7 @@ test('neutralText removes tool and plugin names, banners and tool paths', () => 
     'Spec: Canonspec project Clinic Booking. See docs/superpowers/specs/2026-11-19-reschedule-design.md.',
     'Called mcp__spec-tool__update_spec_item and spec:get_screen; config in .canonspec.json, copy in .canonspec/spec/.',
     'Then mcp__spec-tool__approve_screen, mcp__spec-tool__reopen_screen, spec:replace_design_html, spec:create_spec_item; designs in design/screens/BK-02.html.',
-    'Used superpowers:brainstorming and the Superpowers plugin; canonspec-kit:spec-design; server spec-tool.',
+    'Used superpowers:brainstorming and the Superpowers plugin; canonspec:spec-design; server spec-tool.',
     'Names like `mcp__…` and MCP__SPEC-TOOL are hidden too.',
     'The spec: it says 2 hours.',
   ].join('\n');

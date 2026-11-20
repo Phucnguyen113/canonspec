@@ -32,12 +32,14 @@ test('isolation passes only for the exact expected plugin set', () => {
   assert.equal(checkIsolation(undefined, expect).pass, false);
 });
 
-test('distDir is shorthand for one plugin dir named by its manifest', () => {
+test('distDir is shorthand for the dist\'s plugins, expected as <name>@inline', () => {
   const dist = mkdtempSync(join(tmpdir(), 'cs-arms-dist-'));
-  mkdirSync(join(dist, '.claude-plugin'));
-  writeFileSync(join(dist, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'canonspec-kit' }));
-  assert.deepEqual(resolveKit({ distDir: dist }), { pluginDirs: [dist], expectPlugins: ['canonspec-kit@inline'] });
-  const kit = { pluginDirs: ['/x', '/y'], expectPlugins: ['superpowers@inline', 'canonspec-kit@inline'] };
+  assert.deepEqual(resolveKit({ distDir: dist }), {
+    pluginDirs: [join(dist, 'plugins', 'canonspec'), join(dist, 'plugins', 'canonspec-dev')],
+    expectPlugins: ['canonspec@inline', 'canonspec-dev@inline'],
+  });
+  assert.deepEqual(resolveKit({ distDir: dist, devPlugin: false }), { pluginDirs: [join(dist, 'plugins', 'canonspec')], expectPlugins: ['canonspec@inline'] });
+  const kit = { pluginDirs: ['/x', '/y'], expectPlugins: ['superpowers@inline', 'canonspec@inline'] };
   assert.equal(resolveKit({ kit, distDir: dist }), kit);
   assert.throws(() => resolveKit({}), /kit or distDir/);
   // A malformed arm must not fall back to the weaker legacy isolation rule.
@@ -71,12 +73,12 @@ test('buildArms: A and AB are the add-on dist (without / with the reminder) besi
   const sp = join(root, 'cache', 'superpowers-v7.0.2');
   for (const arm of ['A', 'AB']) {
     const { armHash, kitCommit, ...kit } = arms[arm];
-    assert.deepEqual(kit, { pluginDirs: [sp, join(root, arm)], expectPlugins: ['superpowers@inline', 'canonspec-kit@inline'] });
+    assert.deepEqual(kit, { pluginDirs: [sp, join(root, arm, 'plugins/canonspec'), join(root, arm, 'plugins/canonspec-dev')], expectPlugins: ['superpowers@inline', 'canonspec@inline', 'canonspec-dev@inline'] });
     assert.match(armHash, /^[0-9a-f]{16}$/);
     assert.match(kitCommit, /^[0-9a-f]{7,}(\+dirty)?$/);
-    assert.equal(JSON.parse(readFileSync(join(root, arm, '.claude-plugin', 'plugin.json'), 'utf8')).name, 'canonspec-kit');
+    assert.equal(JSON.parse(readFileSync(join(root, arm, 'plugins/canonspec-dev/.claude-plugin/plugin.json'), 'utf8')).name, 'canonspec-dev');
   }
-  const hooks = (arm) => JSON.parse(readFileSync(join(root, arm, 'hooks', 'hooks.json'), 'utf8')).hooks;
+  const hooks = (arm) => JSON.parse(readFileSync(join(root, arm, 'plugins/canonspec-dev/hooks/hooks.json'), 'utf8')).hooks;
   assert.equal(hooks('A').PostToolUse, undefined);
   assert.equal(hooks('AB').PostToolUse[0].matcher, 'Skill');
   assert.notEqual(arms.A.armHash, arms.AB.armHash, 'the reminder hook changes the arm hash');
@@ -89,18 +91,20 @@ test('buildArms: the noqa control arm is arm A without the qa skills or their ro
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'cs-arms-root-')));
   const arms = await buildArms(root, { arms: ['A', 'noqa'], superpowersTag: 'v7.0.2', superpowersRepo: fakeSuperpowersRepo('v7.0.2') });
   const { armHash, kitCommit, ...kit } = arms.noqa;
-  assert.deepEqual(kit, { pluginDirs: [join(root, 'cache', 'superpowers-v7.0.2'), join(root, 'noqa')], expectPlugins: ['superpowers@inline', 'canonspec-kit@inline'] });
+  assert.deepEqual(kit, { pluginDirs: [join(root, 'cache', 'superpowers-v7.0.2'), join(root, 'noqa/plugins/canonspec'), join(root, 'noqa/plugins/canonspec-dev')], expectPlugins: ['superpowers@inline', 'canonspec@inline', 'canonspec-dev@inline'] });
   assert.notEqual(armHash, arms.A.armHash);
   for (const skill of ['qa-checklist', 'qa-run']) {
-    assert.ok(existsSync(join(root, 'A', 'skills', skill, 'SKILL.md')), `A has ${skill}`);
-    assert.ok(!existsSync(join(root, 'noqa', 'skills', skill)), `noqa has no ${skill}`);
+    assert.ok(existsSync(join(root, 'A', 'plugins/canonspec/skills', skill, 'SKILL.md')), `A has ${skill}`);
+    assert.ok(!existsSync(join(root, 'noqa', 'plugins/canonspec/skills', skill)), `noqa has no ${skill}`);
   }
-  assert.ok(existsSync(join(root, 'noqa', 'skills', 'spec-driver', 'SKILL.md')));
-  const addendum = (arm) => readFileSync(join(root, arm, 'hooks', 'addendum-1.md'), 'utf8') + readFileSync(join(root, arm, '.opencode', 'plugins', 'addendum.generated.js'), 'utf8');
-  assert.match(addendum('A'), /canonspec-kit:qa-run/);
-  assert.doesNotMatch(addendum('noqa'), /canonspec-kit:qa-/);
-  assert.match(addendum('noqa'), /canonspec-kit:spec-audit/);
-  assert.equal(JSON.parse(readFileSync(join(root, 'noqa', 'hooks', 'hooks.json'), 'utf8')).hooks.PostToolUse, undefined);
+  assert.ok(existsSync(join(root, 'noqa', 'plugins/canonspec/skills', 'spec-driver', 'SKILL.md')));
+  const read = (arm, rel) => readFileSync(join(root, arm, rel), 'utf8');
+  // The qa routing lines are core routing (plugins/canonspec/hooks); spec-audit's is dev routing.
+  const addendum = (arm) => read(arm, 'plugins/canonspec/hooks/addendum-1.md') + read(arm, 'plugins/canonspec-dev/hooks/addendum-1.md') + read(arm, '.opencode/plugins/addendum.generated.js');
+  assert.match(read('A', 'plugins/canonspec/hooks/addendum-1.md'), /canonspec:qa-run/);
+  assert.doesNotMatch(addendum('noqa'), /canonspec:qa-/);
+  assert.match(addendum('noqa'), /canonspec-dev:spec-audit/);
+  assert.equal(JSON.parse(readFileSync(join(root, 'noqa', 'plugins/canonspec-dev/hooks/hooks.json'), 'utf8')).hooks.PostToolUse, undefined);
 });
 
 test('buildArms refuses unknown arms', async () => {

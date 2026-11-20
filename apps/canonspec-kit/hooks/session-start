@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SessionStart hook for canonspec-kit: injects part <n> of the Canonspec
+# SessionStart hook for the Canonspec plugins: injects part <n> of the Canonspec
 # addendum (hooks/addendum-<n>.md), only in a repository with .canonspec.json.
 # Usage: session-start <n>. hooks.json has one entry per part, so each
 # additionalContext string stays under the harness's size limit.

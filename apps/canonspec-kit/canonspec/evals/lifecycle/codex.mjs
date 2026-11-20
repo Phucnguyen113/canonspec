@@ -18,19 +18,22 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, appendFileSync, openSync, readSync, closeSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { CODEX_HOOK_MARKER, installCodexHook } from '../../bin/install.mjs';
+import { MARKETPLACE, PLUGINS, pluginOf } from '../../lib/layout.mjs';
 
 export const SPEC_SERVER = 'spec-tool';
-export const KIT_PLUGIN = 'canonspec-kit';
-// The plugin ids the trial installs: superpowers from its own marketplace file (superpowers-dev, as
-// the installer's fallback does from GitHub), the kit from the dist's marketplace.
+// The kit's marketplace (and dist) name; its plugins are PLUGINS' keys.
+const KIT_MARKETPLACE = MARKETPLACE;
+const KIT_PLUGINS = Object.keys(PLUGINS);
 /** A remote connector plugin a ChatGPT workspace installs for every member, which nobody can uninstall. */
 export function isWorkspaceForced(p) {
   return p?.installPolicy === 'INSTALLED_BY_DEFAULT' && /-remote$/.test(p?.marketplaceName ?? String(p?.pluginId ?? '').split('@')[1] ?? '');
 }
 
-export const CODEX_EXPECT_PLUGINS = ['superpowers@superpowers-dev', `${KIT_PLUGIN}@${KIT_PLUGIN}`];
+// The plugin ids the trial installs: superpowers from its own marketplace file (superpowers-dev, as
+// the installer's fallback does from GitHub), both kit plugins from the dist's marketplace.
+export const CODEX_EXPECT_PLUGINS = ['superpowers@superpowers-dev', ...KIT_PLUGINS.map((p) => `${p}@${KIT_MARKETPLACE}`)];
 export const CODEX_SANDBOXES = ['bypass', 'workspace-write'];
 export const CODEX_HOOK_TRUST = ['state', 'bypass', 'none'];
 export const CODEX_MCP_MODES = ['harness', 'agent'];
@@ -99,7 +102,7 @@ export function codexHookHash(event, group, handler) {
 
 export const codexHookKey = (keySource, event, groupIndex, handlerIndex) => `${keySource}:${HOOK_EVENT_LABEL[event]}:${groupIndex}:${handlerIndex}`;
 
-// The trust entries for the kit's handlers in a hooks.json (those whose command names
+// The trust entries for the kit's handlers in a hooks.json (those whose command names one of
 // CODEX_HOOK_MARKER), keyed as Codex keys them. hooksFile: its path (made real here).
 export function codexHookTrustEntries(hooksFile) {
   const data = JSON.parse(readFileSync(hooksFile, 'utf8'));
@@ -107,7 +110,7 @@ export function codexHookTrustEntries(hooksFile) {
   const out = [];
   for (const [event, groups] of Object.entries(data.hooks ?? {})) {
     (groups ?? []).forEach((g, gi) => (g?.hooks ?? []).forEach((h, hi) => {
-      if (typeof h?.command !== 'string' || !h.command.replaceAll('\\', '/').includes(CODEX_HOOK_MARKER)) return;
+      if (typeof h?.command !== 'string' || !CODEX_HOOK_MARKER.some((m) => h.command.replaceAll('\\', '/').includes(`/${m}`))) return;
       out.push({ key: codexHookKey(keySource, event, gi, hi), trustedHash: codexHookHash(event, g, h), event, command: h.command });
     }));
   }
@@ -209,33 +212,34 @@ const realRun = (cmd, args, opts) => execFileSync(cmd, args, { encoding: 'utf8',
 //   2. config.toml: baseCodexConfig,
 //   3. the arm's plugins installed with Codex's own commands from local sources, no network:
 //      `codex plugin marketplace add <superpowers checkout>` + `codex plugin add superpowers@superpowers-dev`,
-//      `codex plugin marketplace add <kit dist>` + `codex plugin add canonspec-kit@canonspec-kit`,
-//   4. the kit's SessionStart hook installed by the installer's own installCodexHook (script and
-//      addendum parts copied to <runDir>/codex/kit/canonspec-kit, the entry merged into hooks.json),
+//      `codex plugin marketplace add <kit dist>` + `codex plugin add canonspec@canonspec-kit` and
+//      `codex plugin add canonspec-dev@canonspec-kit` (canonspec first, as the installer does),
+//   4. each kit plugin's SessionStart hook installed by the installer's own installCodexHook (script
+//      and addendum parts copied to <runDir>/codex/kit/<plugin>, the entries merged into hooks.json),
 //   5. hook trust per hookTrust: 'state' writes the [hooks.state] entries /hooks would write,
 //      'bypass' writes none (each turn passes --dangerously-bypass-hook-trust), 'none' writes none
 //      (the hook stays untrusted: what a user who never opens /hooks gets),
 //   6. `codex plugin list --json`: exactly CODEX_EXPECT_PLUGINS, enabled (else the run is not isolated),
-//   7. Codex's own hooks/list for the repository (codexHooksList): the kit's hook must be 'trusted' after
+//   7. Codex's own hooks/list for the repository (codexHooksList): the kit's hooks must be 'trusted' after
 //      'state' and 'untrusted' after 'none' (else the setup failed: an infrastructure stop).
-// kit: the arm (pluginDirs [superpowers checkout, kit dist]). Resolves the run's harness state.
+// kit: the arm (pluginDirs [superpowers checkout, <dist>/plugins/canonspec, <dist>/plugins/canonspec-dev],
+// as benchmark/arms.mjs buildAddonArm and run.mjs resolveKit give them). Resolves the run's harness state.
 export async function prepareCodexHome({ runDir, repoDir, kit, authFile, model, effort, sandbox = 'bypass', hookTrust = 'state', mcpMode = 'harness', memories = false, shellEnv = {}, home = homedir(), platform = process.platform }, { run = realRun, installHook = installCodexHook, hooksList = codexHooksList, log = () => {} } = {}) {
   if (!CODEX_SANDBOXES.includes(sandbox)) throw new Error(`--codex-sandbox must be one of ${CODEX_SANDBOXES.join(', ')}`);
   if (!CODEX_HOOK_TRUST.includes(hookTrust)) throw new Error(`--codex-hook-trust must be one of ${CODEX_HOOK_TRUST.join(', ')}`);
   if (!CODEX_MCP_MODES.includes(mcpMode)) throw new Error(`--codex-mcp must be one of ${CODEX_MCP_MODES.join(', ')}`);
-  const [superpowersDir, distDir] = kit.pluginDirs;
-  if (!superpowersDir || !distDir || !existsSync(join(distDir, '.codex-plugin', 'plugin.json'))) throw new Error('the Codex trial needs the add-on arm (A): a superpowers checkout and the kit dist');
+  const { superpowersDir, distDir, pluginDirs } = codexArm(kit);
   if (!existsSync(authFile)) throw new Error(`no Codex login at ${authFile} (run \`codex login\`, or pass --codex-auth)`);
   const base = join(runDir, 'codex');
   rmSync(base, { recursive: true, force: true });
   const codexHome0 = join(base, 'home');
   mkdirSync(codexHome0, { recursive: true, mode: 0o700 });
   const codexHome = real(codexHome0);
-  const hookDir = join(real(base), 'kit', KIT_PLUGIN);
+  const hookDir = join(real(base), 'kit');
   copyFileSync(authFile, join(codexHome, 'auth.json'));
   chmodSync(join(codexHome, 'auth.json'), 0o600);
   const userSkills = userAgentSkills(home);
-  const pluginSkillNames = [...skillNames(superpowersDir), ...skillNames(distDir)];
+  const pluginSkillNames = [...skillNames(superpowersDir), ...KIT_PLUGINS.flatMap((p) => skillNames(pluginDirs[p]))];
   writeFileSync(join(codexHome, 'config.toml'), baseCodexConfig({ model, effort, codexHome, repoDir, env: shellEnv, userSkills, pluginSkillNames, memories }));
   const env = { ...process.env, CODEX_HOME: codexHome };
   const codex = (...args) => { log(`$ CODEX_HOME=${codexHome} codex ${args.join(' ')}`); return run('codex', args, { env, cwd: base }); };
@@ -244,11 +248,11 @@ export async function prepareCodexHome({ runDir, repoDir, kit, authFile, model, 
   codex('plugin', 'marketplace', 'add', superpowersDir);
   codex('plugin', 'add', `superpowers@${spMarket}`);
   codex('plugin', 'marketplace', 'add', distDir);
-  codex('plugin', 'add', `${KIT_PLUGIN}@${kitMarket}`);
+  for (const p of KIT_PLUGINS) codex('plugin', 'add', `${p}@${kitMarket}`);
   const hooksFile = join(codexHome, 'hooks.json');
-  const hookStatus = installHook({ file: hooksFile, dir: hookDir }, join(distDir, 'hooks'), platform, env);
+  const hookStatus = KIT_PLUGINS.map((p) => `${p} ${installHook({ file: hooksFile, dir: join(hookDir, p), plugin: p }, join(pluginDirs[p], 'hooks'), platform, env)}`).join(', ');
   const trust = codexHookTrustEntries(hooksFile);
-  if (!trust.length) throw new Error(`no ${CODEX_HOOK_MARKER} hook in ${hooksFile} after installing it (${hookStatus})`);
+  if (trust.length !== KIT_PLUGINS.length) throw new Error(`expected one hook per kit plugin (${CODEX_HOOK_MARKER.join(', ')}) in ${hooksFile} after installing them, found ${trust.length} (${hookStatus})`);
   if (hookTrust === 'state') appendFileSync(join(codexHome, 'config.toml'), `\n${hookStateToml(trust)}`);
   const listed = JSON.parse(codex('plugin', 'list', '--json'));
   const installed = (listed.installed ?? []).map((p) => ({ id: p.pluginId, enabled: p.enabled !== false, version: p.version ?? null, forced: isWorkspaceForced(p) }));
@@ -258,7 +262,7 @@ export async function prepareCodexHome({ runDir, repoDir, kit, authFile, model, 
   // they are tolerated and named in the isolation detail instead of failing the run.
   const forced = installed.filter((p) => p.enabled && p.forced).map((p) => p.id).sort();
   const ids = installed.filter((p) => p.enabled && !p.forced).map((p) => p.id).sort();
-  const wantPlugins = [`superpowers@${spMarket}`, `${KIT_PLUGIN}@${kitMarket}`].sort();
+  const wantPlugins = [`superpowers@${spMarket}`, ...KIT_PLUGINS.map((p) => `${p}@${kitMarket}`)].sort();
   const pass = JSON.stringify(ids) === JSON.stringify(wantPlugins);
   const forcedNote = forced.length ? `; workspace-forced remote plugins (cannot be uninstalled, no skills): ${forced.join(', ')}` : '';
   const isolation = { type: 'isolated', pass, forcedPlugins: forced, detail: pass ? `exactly ${wantPlugins.join(', ')} installed and enabled in ${codexHome}; ${userSkills.length} user skill(s) from ~/.agents/skills turned off${forcedNote}` : `plugins ${ids.join(', ') || 'none'}, expected ${wantPlugins.join(', ')}${forcedNote}` };
@@ -269,7 +273,7 @@ export async function prepareCodexHome({ runDir, repoDir, kit, authFile, model, 
   if (seen.error) log(`note: could not ask Codex for its hook list (${seen.error}); the hook's trust is unchecked`);
   else {
     const bad = trust.filter((t) => { const h = hookCheck.hooks.find((x) => x.key === t.key); return !h || (want && h.trustStatus !== want) || h.currentHash !== t.trustedHash; });
-    if (bad.length) throw new Error(`Codex lists the kit's hook as ${JSON.stringify(hookCheck.hooks)}; expected ${trust.map((t) => `${t.key} ${want ?? 'any status'} ${t.trustedHash}`).join(', ')}`);
+    if (bad.length) throw new Error(`Codex lists the kit's hooks as ${JSON.stringify(hookCheck.hooks)}; expected ${trust.map((t) => `${t.key} ${want ?? 'any status'} ${t.trustedHash}`).join(', ')}`);
   }
   let codexVersion = null;
   try { codexVersion = String(run('codex', ['--version'], { env })).trim(); } catch { /* recorded as unknown */ }
@@ -280,6 +284,21 @@ export async function prepareCodexHome({ runDir, repoDir, kit, authFile, model, 
     blindRoots: [join(codexHome, 'plugins'), hookDir, superpowersDir, distDir],
     realConfig,
   };
+}
+
+// The arm's directories: the superpowers checkout, and each kit plugin's directory in a built dist
+// (<dist>/plugins/<plugin>, both plugins of one dist), whose root holds the Codex marketplace file.
+export function codexArm(kit) {
+  const dirs = kit?.pluginDirs ?? [];
+  const isKitPlugin = (d) => KIT_PLUGINS.includes(basename(d)) && basename(dirname(d)) === 'plugins';
+  const superpowersDir = dirs.find((d) => !isKitPlugin(d));
+  const pluginDirs = Object.fromEntries(dirs.filter(isKitPlugin).map((d) => [basename(d), d]));
+  const distDir = pluginDirs[KIT_PLUGINS[0]] && dirname(dirname(pluginDirs[KIT_PLUGINS[0]]));
+  const complete = superpowersDir && distDir
+    && KIT_PLUGINS.every((p) => pluginDirs[p] && dirname(dirname(pluginDirs[p])) === distDir && existsSync(join(pluginDirs[p], '.codex-plugin', 'plugin.json')))
+    && existsSync(join(distDir, '.agents', 'plugins', 'marketplace.json'));
+  if (!complete) throw new Error(`the Codex trial needs the add-on arm (A): a superpowers checkout and both kit plugins of one dist (<dist>/plugins/${KIT_PLUGINS.join(', <dist>/plugins/')})`);
+  return { superpowersDir, distDir, pluginDirs };
 }
 
 // The user's own Codex files the trial must never change, fingerprinted before and after each turn
@@ -391,8 +410,11 @@ export function skillsReadBy(command) {
   const out = [];
   for (const m of String(command).matchAll(/((?:[^\s'"`;|&<>()]*\/)?([A-Za-z0-9_.-]+)\/SKILL\.md)\b/g)) {
     const path = m[1];
-    const plugin = path.match(/\/plugins\/cache\/[^/]+\/([^/]+)\//)?.[1] ?? (/(^|\/)superpowers[^/]*\//.test(path) ? 'superpowers' : new RegExp(`(^|/)${KIT_PLUGIN}/`).test(path) ? KIT_PLUGIN : null);
-    out.push(plugin ? `${plugin}:${m[2]}` : m[2]);
+    const plugin = path.match(/\/plugins\/cache\/[^/]+\/([^/]+)\//)?.[1] ?? (/(^|\/)superpowers[^/]*\//.test(path) ? 'superpowers' : new RegExp(`(^|/)${KIT_MARKETPLACE}/`).test(path) ? KIT_MARKETPLACE : null);
+    // The kit is one marketplace holding two plugins: a kit skill is named by the plugin that ships it
+    // (also for a cache folder of the single-plugin canonspec-kit).
+    const named = plugin === KIT_MARKETPLACE && Object.values(PLUGINS).flat().includes(m[2]) ? pluginOf(m[2]) : plugin;
+    out.push(named ? `${named}:${m[2]}` : m[2]);
   }
   return [...new Set(out)];
 }

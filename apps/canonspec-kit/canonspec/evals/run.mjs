@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { buildArms, writeArmsFile, ARM_NAMES, SUPERPOWERS_TAG } from './benchmark/arms.mjs';
 import { claudeChildEnv, infraFailure, userSkillNames } from './lib/runs.mjs';
 import { startFakeMcp, loadFixture, applyFixturePatch } from './fake-mcp.mjs';
-import { BLOCK_MARKER } from '../../hooks/spec-update-check.mjs';
+import { BLOCK_MARKER } from '../../plugins/canonspec-dev/hooks/spec-update-check.mjs';
 
 const evalsDir = dirname(fileURLToPath(import.meta.url));
 const scenariosDir = join(evalsDir, 'scenarios');
@@ -30,7 +30,7 @@ const KEY_ENV = 'SPEC_TOOL_KEY';
 const FAKE_KEY = 'eval-fake-key';
 const TURN_TIMEOUT_MS = 20 * 60 * 1000;
 const MCP_PREFIX = 'mcp__spec-tool__';
-// The browser tool of a `browser: true` scenario. Same pin as skills/qa-run/browser-setup.md (a test
+// The browser tool of a `browser: true` scenario. Same pin as plugins/canonspec/skills/qa-run/browser-setup.md (a test
 // keeps the two equal). --headless: no window on the machine; --isolated: the profile lives in
 // memory, so the host's real browser profile and logins are never touched.
 export const PLAYWRIGHT_MCP = '0.0.84';
@@ -49,7 +49,7 @@ export const SUBAGENT_TOOL = 'Task';
 // The start of the add-on's addendum (canonspec/lib/addendum.mjs HEADER). Every run records whether it
 // appears anywhere in the run's stream-json events (summary `addendumSeen`), without gating on it:
 // CP1 shows where hook context appears in the events before anything depends on it.
-export const ADDENDUM_MARKER = 'This repository has .canonspec.json. The Canonspec plugin (canonspec-kit)';
+export const ADDENDUM_MARKER = 'This repository has .canonspec.json. The Canonspec plugins (canonspec, canonspec-dev)';
 
 // ---- the throwaway repository ---------------------------------------------------------------------
 
@@ -591,10 +591,11 @@ export function stopCompanions(repoDir) {
 
 // KitArm = { pluginDirs: string[], expectPlugins: string[] }: the plugin dirs the session loads and
 // the exact plugin set (init event sources, Claude Code built-ins aside) it must end up with.
-// `distDir` is shorthand for one built plugin, expected under its manifest name.
+// `distDir` is shorthand for a built dist: its `plugins/canonspec` and (unless devPlugin is false)
+// `plugins/canonspec-dev`, each expected under its manifest name.
 // A kit without expectPlugins is refused: it would otherwise reach checkIsolation's legacy rule
 // (only superpowers@… rejected) and pass with a missing or stray plugin.
-export function resolveKit({ kit, distDir }) {
+export function resolveKit({ kit, distDir, devPlugin = true }) {
   if (kit) {
     if (!Array.isArray(kit.pluginDirs) || !Array.isArray(kit.expectPlugins)) {
       throw new Error(`kit must have pluginDirs and expectPlugins arrays, got ${JSON.stringify(kit)}`);
@@ -602,8 +603,9 @@ export function resolveKit({ kit, distDir }) {
     return kit;
   }
   if (!distDir) throw new Error('runScenario needs kit or distDir');
-  const { name } = JSON.parse(readFileSync(join(distDir, '.claude-plugin', 'plugin.json'), 'utf8'));
-  return { pluginDirs: [distDir], expectPlugins: [`${name}@inline`] };
+  // A built dist holds one directory per plugin (plugins/<name>/); canonspec-dev is left out with devPlugin: false.
+  const names = ['canonspec', ...(devPlugin ? ['canonspec-dev'] : [])];
+  return { pluginDirs: names.map((n) => join(distDir, 'plugins', n)), expectPlugins: names.map((n) => `${n}@inline`) };
 }
 
 // The file of a scenario by name: scenarios/ first, then benchmark/scenarios/.
@@ -617,8 +619,12 @@ export function scenarioPath(name) {
 
 // `fixture`: an experiment may pass its own copy of the fixture (e.g. a screen set to approved).
 export async function runScenario(name, { model, kit, distDir, scenarioFile = scenarioPath(name), fixture: baseFixture = loadFixture() }) {
-  const { pluginDirs, expectPlugins } = resolveKit({ kit, distDir });
   let scenario = JSON.parse(readFileSync(scenarioFile, 'utf8'));
+  const resolved = resolveKit({ kit, distDir });
+  // `corePluginOnly: true` loads the `canonspec` plugin alone (no canonspec-dev, no superpowers): a BrSE or QA install.
+  const pluginDirs = scenario.corePluginOnly ? resolved.pluginDirs.filter((d) => basename(d) === 'canonspec') : resolved.pluginDirs;
+  const expectPlugins = scenario.corePluginOnly ? ['canonspec@inline'] : resolved.expectPlugins;
+  if (scenario.corePluginOnly && pluginDirs.length !== 1) throw new Error(`corePluginOnly needs a plugin dir named canonspec, got ${resolved.pluginDirs.join(', ')}`);
   const root = mkdtempSync(join(tmpdir(), `canonspec-eval-${name}-`));
   const repoDir = join(root, 'repo');
   const logFile = join(root, 'mcp-calls.jsonl');

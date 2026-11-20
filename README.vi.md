@@ -110,7 +110,7 @@ flowchart LR
     S --> R{"Duyệt<br/>nháp → đã duyệt"}
     R --> E["File HTML<br/>gửi khách hàng"]
     R --> M["MCP server"]
-    M <--> A["Agent lập trình<br/>superpowers + skill Canonspec"]
+    M <--> A["Agent lập trình<br/>skill Canonspec (+ superpowers cho code)"]
     A -. "phác thảo thiết kế HTML,<br/>viết mục spec" .-> S
 ```
 
@@ -118,7 +118,7 @@ flowchart LR
 
 Cần macOS, Linux hoặc Windows x64, [Node.js](https://nodejs.org) 22.12 trở lên, và Claude Code, Codex CLI hoặc OpenCode. Windows ARM64 chỉ dùng được cài đặt cho nhóm. Server của nhóm (`canonspec serve`) chỉ chạy trên Linux.
 
-**1. Cài Canonspec Kit**, mỗi máy một lần. Bạn cứ giữ superpowers của mình: kit cài bên cạnh nó, và cài luôn superpowers nếu máy chưa có. Trình cài đặt cho biết sẽ cài gì và hỏi trước khi cài vào từng agent nó tìm thấy.
+**1. Cài Canonspec Kit**, mỗi máy một lần. Trình cài đặt hỏi "Bạn có dùng agent để viết code không?": Không thì chỉ cài plugin `canonspec` (setup, spec, thiết kế, QA); Có thì cài thêm `canonspec-dev` (đọc spec trước khi lên kế hoạch, dừng khi lệch spec, kiểm tra trước khi merge) bên cạnh superpowers của bạn, và cài superpowers nếu máy chưa có. Nó cho biết sẽ cài gì và hỏi trước khi cài vào từng agent nó tìm thấy. `--dev` / `--no-dev` trả lời sẵn câu hỏi cho script.
 
 ```bash
 npx github:Phucnguyen113/canonspec-kit
@@ -128,10 +128,11 @@ npx github:Phucnguyen113/canonspec-kit
 
 ```text
 /plugin marketplace add Phucnguyen113/canonspec-kit
-/plugin install canonspec-kit@canonspec-kit
+/plugin install canonspec@canonspec-kit
+/plugin install canonspec-dev@canonspec-kit   # chỉ khi agent viết code ở đây
 ```
 
-Cài theo cách này thì kit không cài kèm superpowers, nên nếu chưa có superpowers, hãy cài nó trước (xem [README của superpowers](https://github.com/obra/superpowers)). Bước setup (bước 2) sẽ tự cài Node 22 cho user Windows của bạn, không cần quyền administrator.
+Cài theo cách này thì không có gì cài kèm superpowers, nên nếu chưa có superpowers, hãy cài nó trước khi cài `canonspec-dev` (xem [README của superpowers](https://github.com/obra/superpowers)). Bước setup (bước 2) sẽ tự cài Node 22 cho user Windows của bạn, không cần quyền administrator.
 
 **2. Mở dự án trong agent và nhờ:**
 
@@ -153,7 +154,7 @@ Không muốn dùng agent? Chạy `npx canonspec init` để cài và khởi đ�
 
 ## Với agent lập trình
 
-Giữ superpowers của bạn, thêm Canonspec. Canonspec Kit cài bên cạnh [superpowers](https://github.com/obra/superpowers) và cần có nó: kit mang theo các skill của Canonspec, và trong repo có file `.canonspec.json` (bước setup sẽ tạo file này) thì kit thêm các bước của Canonspec vào các skill superpowers khi bắt đầu mỗi phiên (phiên mới, `/clear` hoặc `/compact`; phiên được resume giữ nguyên những gì nó có lúc bắt đầu). Quy trình vẫn như cũ, chỉ là giờ bước nào cũng nhìn vào màn hình. Ngoài repo có `.canonspec.json` thì không có gì thay đổi: superpowers chạy như thể chưa cài kit.
+Giữ superpowers của bạn, thêm Canonspec. Canonspec Kit gồm hai plugin. Plugin `canonspec` không cần gì khác: nó mang theo các skill setup, spec, thiết kế và QA. Plugin `canonspec-dev` cần `canonspec` và [superpowers](https://github.com/obra/superpowers): trong repo có file `.canonspec.json` (bước setup sẽ tạo file này) thì nó thêm các bước của Canonspec vào các skill superpowers khi bắt đầu mỗi phiên (phiên mới, `/clear` hoặc `/compact`; phiên được resume giữ nguyên những gì nó có lúc bắt đầu). Quy trình vẫn như cũ, chỉ là giờ bước nào cũng nhìn vào màn hình. Ngoài repo có `.canonspec.json` thì không có gì thay đổi: superpowers chạy như thể chưa cài kit.
 
 | Bước trong superpowers | Agent làm thêm gì |
 |---|---|

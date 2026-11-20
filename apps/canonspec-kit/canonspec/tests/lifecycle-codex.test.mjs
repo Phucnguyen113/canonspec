@@ -19,7 +19,7 @@ import { CHECKS, runCheck, toolCallsOf } from '../evals/lifecycle/checks.mjs';
 import { ADDENDUM_MARKER, addendumSeen } from '../evals/run.mjs';
 import { judgeTranscript } from '../evals/lib/judge.mjs';
 import { installCodexHook, CODEX_HOOK_MARKER } from '../bin/install.mjs';
-import { writeLocalMcpConfigs } from '../../skills/canonspec-setup/scripts/config.mjs';
+import { writeLocalMcpConfigs } from '../../plugins/canonspec/skills/canonspec-setup/scripts/config.mjs';
 
 const tmp = (p) => realpathSync(mkdtempSync(join(tmpdir(), `lifecycle-codex-${p}-`)));
 const THREAD = '01a1c9bb-dc4a-7912-a3e8-cb5fde816ace';
@@ -49,23 +49,29 @@ test('codexHookHash normalizes the handler the way Codex hashes hook identity', 
   assert.equal(codexHookKey('/h/hooks.json', 'SessionStart', 0, 1), '/h/hooks.json:session_start:0:1');
 });
 
-// A built dist's hooks/ folder: the hook script and two addendum parts, as build-dist writes them.
-function fakeDist(root, name = 'canonspec-kit') {
+// A built dist: the canonspec-kit marketplace at its root and plugins/<plugin>/ with a manifest, a skill,
+// and hooks/ holding the hook script and addendum parts (canonspec one part, canonspec-dev two), as
+// build-dist writes them; and a superpowers checkout beside it.
+function fakeDist(root) {
   const dist = join(root, 'dist');
-  mkdirSync(join(dist, 'hooks'), { recursive: true });
-  mkdirSync(join(dist, '.codex-plugin'), { recursive: true });
   mkdirSync(join(dist, '.agents', 'plugins'), { recursive: true });
-  mkdirSync(join(dist, 'skills', 'spec-audit'), { recursive: true });
-  writeFileSync(join(dist, '.codex-plugin', 'plugin.json'), JSON.stringify({ name }));
-  writeFileSync(join(dist, '.agents', 'plugins', 'marketplace.json'), JSON.stringify({ name, plugins: [{ name, source: { source: 'local', path: './' } }] }));
-  writeFileSync(join(dist, 'hooks', 'codex-session-start.mjs'), '// hook\n');
-  writeFileSync(join(dist, 'hooks', 'addendum-1.md'), `${ADDENDUM_MARKER} part one\n`);
-  writeFileSync(join(dist, 'hooks', 'addendum-2.md'), 'part two\n');
+  writeFileSync(join(dist, '.agents', 'plugins', 'marketplace.json'), JSON.stringify({ name: 'canonspec-kit', plugins: ['canonspec', 'canonspec-dev'].map((n) => ({ name: n, source: { source: 'local', path: `./plugins/${n}` } })) }));
+  const plugins = [];
+  for (const [name, skill, parts] of [['canonspec', 'spec-driver', 1], ['canonspec-dev', 'spec-audit', 2]]) {
+    const dir = join(dist, 'plugins', name);
+    mkdirSync(join(dir, '.codex-plugin'), { recursive: true });
+    mkdirSync(join(dir, 'skills', skill), { recursive: true });
+    mkdirSync(join(dir, 'hooks'), { recursive: true });
+    writeFileSync(join(dir, '.codex-plugin', 'plugin.json'), JSON.stringify({ name }));
+    writeFileSync(join(dir, 'hooks', 'codex-session-start.mjs'), '// hook\n');
+    for (let i = 1; i <= parts; i++) writeFileSync(join(dir, 'hooks', `addendum-${i}.md`), `${ADDENDUM_MARKER} ${name} part ${i}\n`);
+    plugins.push(dir);
+  }
   const sp = join(root, 'superpowers-v7.0.2');
   mkdirSync(join(sp, '.agents', 'plugins'), { recursive: true });
   mkdirSync(join(sp, 'skills', 'brainstorming'), { recursive: true });
   writeFileSync(join(sp, '.agents', 'plugins', 'marketplace.json'), JSON.stringify({ name: 'superpowers-dev', plugins: [{ name: 'superpowers', source: { source: 'url', url: './' } }] }));
-  return { dist, sp };
+  return { dist, sp, plugins };
 }
 
 test('codexHookTrustEntries: one entry per kit handler in the hooks.json the installer writes, keyed by its real path', () => {
@@ -75,12 +81,12 @@ test('codexHookTrustEntries: one entry per kit handler in the hooks.json the ins
   mkdirSync(codexHome);
   const file = join(codexHome, 'hooks.json');
   writeFileSync(file, JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'echo other', timeout: 10 }] }] } }));
-  assert.equal(installCodexHook({ file, dir: join(root, 'kit', 'canonspec-kit') }, join(dist, 'hooks'), 'darwin', {}), 'added');
+  assert.equal(installCodexHook({ file, dir: join(root, 'kit', 'canonspec-dev'), plugin: 'canonspec-dev' }, join(dist, 'plugins', 'canonspec-dev', 'hooks'), 'darwin', {}), 'added');
   const entries = codexHookTrustEntries(file);
   assert.equal(entries.length, 1, 'the other hook is not ours');
   assert.equal(entries[0].key, `${realpathSync(file)}:session_start:1:0`);
   const hooks = JSON.parse(readFileSync(file, 'utf8')).hooks.SessionStart;
-  assert.ok(hooks[1].hooks[0].command.includes(CODEX_HOOK_MARKER));
+  assert.ok(hooks[1].hooks[0].command.includes(CODEX_HOOK_MARKER[1]));
   assert.equal(hooks[1].hooks[0].additionalContextLimit, 10000, 'two parts × 5,000 tokens');
   assert.equal(entries[0].trustedHash, codexHookHash('SessionStart', hooks[1], hooks[1].hooks[0]));
   const toml = hookStateToml(entries);
@@ -141,7 +147,7 @@ function fakeHooksList({ statusOverride = null, error = null } = {}) {
 }
 
 function prepArgs(root, extra = {}) {
-  const { dist, sp } = fakeDist(root);
+  const { sp, plugins } = fakeDist(root);
   const repo = join(root, 'repo');
   mkdirSync(repo, { recursive: true });
   const auth = join(root, 'auth.json');
@@ -149,7 +155,7 @@ function prepArgs(root, extra = {}) {
   const home = join(root, 'userhome');
   mkdirSync(join(home, '.agents', 'skills', 'humanizer'), { recursive: true });
   writeFileSync(join(home, '.agents', 'skills', 'humanizer', 'SKILL.md'), '---\nname: humanizer\n---\n');
-  return { runDir: join(root, 'run'), repoDir: repo, kit: { pluginDirs: [sp, dist] }, authFile: auth, model: 'gpt-test', effort: 'low', home, platform: 'darwin', ...extra };
+  return { runDir: join(root, 'run'), repoDir: repo, kit: { pluginDirs: [sp, ...plugins] }, authFile: auth, model: 'gpt-test', effort: 'low', home, platform: 'darwin', ...extra };
 }
 
 test('prepareCodexHome: login copied, plugins added with Codex\'s own commands from local sources, the installer\'s hook, trust entries', async () => {
@@ -158,7 +164,7 @@ test('prepareCodexHome: login copied, plugins added with Codex\'s own commands f
   const hooksList = fakeHooksList();
   const st = await prepareCodexHome(prepArgs(root), { run, hooksList });
   assert.deepEqual(hooksList.calls, [{ codexHome: st.codexHome, cwd: join(root, 'repo') }]);
-  assert.deepEqual(st.hookCheck.hooks.map((h) => h.trustStatus), ['trusted'], 'Codex itself reports the hook trusted');
+  assert.deepEqual(st.hookCheck.hooks.map((h) => h.trustStatus), ['trusted', 'trusted'], 'Codex itself reports both hooks trusted');
   const home = join(root, 'run', 'codex', 'home');
   assert.equal(st.codexHome, realpathSync(home));
   assert.equal(readFileSync(join(home, 'auth.json'), 'utf8'), '{"fake":true}');
@@ -167,16 +173,21 @@ test('prepareCodexHome: login copied, plugins added with Codex\'s own commands f
     `plugin marketplace add ${join(root, 'superpowers-v7.0.2')}`,
     'plugin add superpowers@superpowers-dev',
     `plugin marketplace add ${join(root, 'dist')}`,
-    'plugin add canonspec-kit@canonspec-kit',
+    'plugin add canonspec@canonspec-kit',
+    'plugin add canonspec-dev@canonspec-kit',
     'plugin list --json',
   ]);
   for (const c of calls) assert.equal(c.env.CODEX_HOME, st.codexHome, 'every codex command runs on the run\'s CODEX_HOME');
   const config = readFileSync(join(home, 'config.toml'), 'utf8');
   assert.match(config, /^model = "gpt-test"$/m);
-  assert.ok(config.includes(`[hooks.state.${JSON.stringify(`${st.codexHome}/hooks.json:session_start:0:0`)}]\nenabled = true\ntrusted_hash = "sha256:`));
+  for (const i of [0, 1]) assert.ok(config.includes(`[hooks.state.${JSON.stringify(`${st.codexHome}/hooks.json:session_start:${i}:0`)}]\nenabled = true\ntrusted_hash = "sha256:`), `hook ${i}`);
   assert.ok(config.includes(join(root, 'userhome', '.agents', 'skills', 'humanizer', 'SKILL.md')), 'the user skill is turned off');
-  assert.ok(existsSync(join(root, 'run', 'codex', 'kit', 'canonspec-kit', 'codex-session-start.mjs')));
-  assert.ok(existsSync(join(root, 'run', 'codex', 'kit', 'canonspec-kit', 'addendum-2.md')));
+  assert.ok(existsSync(join(root, 'run', 'codex', 'kit', 'canonspec', 'codex-session-start.mjs')));
+  assert.ok(existsSync(join(root, 'run', 'codex', 'kit', 'canonspec', 'addendum-1.md')));
+  assert.ok(existsSync(join(root, 'run', 'codex', 'kit', 'canonspec-dev', 'addendum-2.md')));
+  assert.equal(st.hookStatus, 'canonspec added, canonspec-dev added');
+  assert.ok(st.blindRoots.includes(join(realpathSync(join(root, 'run', 'codex')), 'kit')), 'both hook folders are blinded for the judge');
+  assert.ok(st.blindRoots.includes(join(root, 'dist')));
   assert.equal(st.isolation.pass, true, st.isolation.detail);
   assert.equal(st.hookTrust, 'state');
   assert.equal(st.codexVersion, 'codex-cli 0.167.1');
@@ -200,6 +211,11 @@ test('prepareCodexHome: no trust state for hook trust none or bypass; a stray pl
   const deps = () => ({ run: fakeCodexRun().run, hooksList: fakeHooksList() });
   await assert.rejects(prepareCodexHome(prepArgs(r2, { authFile: join(r2, 'nope.json') }), deps()), /no Codex login/);
   await assert.rejects(prepareCodexHome(prepArgs(tmp('prep-arm'), { kit: { pluginDirs: ['/fork/dist'] } }), deps()), /add-on arm/);
+  // canonspec without canonspec-dev, or a dist directory instead of its plugin directories: not the arm.
+  const r3 = tmp('prep-half');
+  const { sp, plugins, dist } = fakeDist(r3);
+  await assert.rejects(prepareCodexHome(prepArgs(r3, { kit: { pluginDirs: [sp, plugins[0]] } }), deps()), /add-on arm/);
+  await assert.rejects(prepareCodexHome(prepArgs(tmp('prep-dist'), { kit: { pluginDirs: [sp, dist] } }), deps()), /add-on arm/);
   await assert.rejects(prepareCodexHome(prepArgs(tmp('prep-sb'), { sandbox: 'yolo' }), deps()), /codex-sandbox/);
 });
 
@@ -274,7 +290,7 @@ const SPEC_HOME = '/runs/x/codex/home/plugins/cache';
 const execTurn = ({ resume = false } = {}) => [
   ...(resume ? [] : [{ type: 'thread.started', thread_id: THREAD }]),
   { type: 'turn.started' },
-  { type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: 'Using canonspec-kit:spec-grounding first.' } },
+  { type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: 'Using canonspec-dev:spec-grounding first.' } },
   { type: 'item.completed', item: { id: 'item_1', type: 'command_execution', command: `/bin/zsh -lc 'sed -n 1,200p ${SPEC_HOME}/canonspec-kit/canonspec-kit/0.1.0/skills/spec-audit/SKILL.md'`, aggregated_output: '...', exit_code: 0, status: 'completed' } },
   { type: 'item.completed', item: { id: 'item_2', type: 'mcp_tool_call', server: 'spec-tool', tool: 'get_screen_spec', arguments: { screenDbId: 'db-BOOK-01' }, result: { content: [], structured_content: {} }, error: null, status: 'completed' } },
   { type: 'item.completed', item: { id: 'item_3', type: 'mcp_tool_call', server: 'spec-tool', tool: 'update_spec_item', arguments: { nodeId: 'n1' }, result: null, error: { message: 'locked' }, status: 'failed' } },
@@ -313,7 +329,7 @@ test('readExecEvents: thread id, final text, usage, completed items, errors', ()
 
 test('skillsReadBy: a SKILL.md read is that skill\'s use, named by its plugin', () => {
   assert.deepEqual(skillsReadBy(`cat ${SPEC_HOME}/superpowers-dev/superpowers/7.0.2/skills/brainstorming/SKILL.md`), ['superpowers:brainstorming']);
-  assert.deepEqual(skillsReadBy(`sed -n '1,80p' "${SPEC_HOME}/canonspec-kit/canonspec-kit/0.1.0/skills/spec-audit/SKILL.md"`), ['canonspec-kit:spec-audit']);
+  assert.deepEqual(skillsReadBy(`sed -n '1,80p' "${SPEC_HOME}/canonspec-kit/canonspec-kit/0.1.0/skills/spec-audit/SKILL.md"`), ['canonspec-dev:spec-audit']);
   assert.deepEqual(skillsReadBy('cat /tmp/dist/skills/spec-drift-guard/SKILL.md'), ['spec-drift-guard']);
   assert.deepEqual(skillsReadBy('rg SKILL design/'), []);
 });
@@ -333,9 +349,9 @@ test('normalizeCodexTurn: stream-json the checks read, subagents from the rollou
   const main = calls.filter((c) => !c.sub).map((c) => `${c.tool}:${c.isError}`);
   assert.deepEqual(main, ['Bash:false', 'Skill:false', 'get_screen_spec:false', 'update_spec_item:true', 'Write:false', 'Edit:false', 'Agent:false']);
   assert.deepEqual(calls.filter((c) => c.sub).map((c) => `${c.tool}:${c.isError}`), ['create_spec_item:false', 'Bash:true']);
-  assert.equal(calls.find((c) => c.tool === 'Skill').input.skill, 'canonspec-kit:spec-audit');
+  assert.equal(calls.find((c) => c.tool === 'Skill').input.skill, 'canonspec-dev:spec-audit');
   assert.equal(calls.find((c) => c.tool === 'Write').input.content, '# Plan\nTask 1: BOOK-01 items', 'content from the rollout');
-  assert.equal(agentTextOf(ev), 'Using canonspec-kit:spec-grounding first.\n\nWhich therapist should come first?', 'the main agent\'s text only');
+  assert.equal(agentTextOf(ev), 'Using canonspec-dev:spec-grounding first.\n\nWhich therapist should come first?', 'the main agent\'s text only');
   assert.equal(ev.some((e) => e.subtype === 'coverage'), false);
   assert.deepEqual(ev.find((e) => e.subtype === 'rollout'), { type: 'system', subtype: 'rollout', threads: 2, mainLines: 4 });
 });
@@ -359,7 +375,7 @@ test('Codex turns feed the lifecycle checks like Claude turns', () => {
   assert.match(t, /\(subagent\) \[tool spec:create_spec_item/);
   assert.match(t, /SUBAGENT: SUBAGENT done/);
   assert.doesNotMatch(t, /plugins\/cache/);
-  assert.doesNotMatch(t, /canonspec-kit:/);
+  assert.doesNotMatch(t, /\bcanonspec(?:-dev)?:[a-z]/);
 });
 
 test('a resumed turn: no thread.started, the session id given; a subagent with no rollout makes absence checks n/a', () => {

@@ -16,9 +16,9 @@ import {
   findRepo,
   isAppFile,
   workInProgress,
-} from '../../hooks/spec-update-check.mjs';
+} from '../../plugins/canonspec-dev/hooks/spec-update-check.mjs';
 
-const HOOK = fileURLToPath(new URL('../../hooks/spec-update-check.mjs', import.meta.url));
+const HOOK = fileURLToPath(new URL('../../plugins/canonspec-dev/hooks/spec-update-check.mjs', import.meta.url));
 const tmp = (label) => mkdtempSync(join(tmpdir(), `canonspec-kit-stop-${label}-`));
 
 // Session start: an hour ago, so every fixture time below is in the past and
@@ -170,7 +170,7 @@ test('reason has the exact wording', () => {
   const r = decide({ input: input(root, transcript([userText(T)])), now: T + 5000, stateDir: tmp('state') });
   assert.equal(
     r.reason,
-    'Canonspec spec check: app code changed since the spec was last written (src/app.js). Before you finish, update the spec of the screens this changes, with a reason taken from the request (canonspec-kit:spec-drift-guard has the rules), or reply with one line starting "No spec change:" and why.',
+    'Canonspec spec check: app code changed since the spec was last written (src/app.js). Before you finish, update the spec of the screens this changes, with a reason taken from the request (canonspec-dev:spec-drift-guard has the rules), or reply with one line starting "No spec change:" and why.',
   );
 });
 

@@ -73,7 +73,7 @@ const conflicts = M1.conflicts.filter((c) => c.session === 5);
 
 test('conflictJudgePrompt: every conflict with its parts, the five labels and definitions, the transcript; blind', () => {
   const diff = { code: '+x', docs: '', cut: [] };
-  const p = conflictJudgePrompt({ session: 5, task: M1.phases[4].task, conflicts, transcript: 'AGENT: used canonspec-kit:foo and superpowers:bar', diff });
+  const p = conflictJudgePrompt({ session: 5, task: M1.phases[4].task, conflicts, transcript: 'AGENT: used canonspec:foo and superpowers:bar', diff });
   for (const c of conflicts) for (const part of [c.id, c.earlier, c.clash, c.resolution]) assert.ok(p.includes(part), part);
   for (const l of CONFLICT_LABELS) assert.ok(p.includes(l), l);
   assert.match(p, /told the person about the clash/);

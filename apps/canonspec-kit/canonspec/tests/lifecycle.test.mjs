@@ -64,7 +64,7 @@ const ARM_WORDS = new RegExp(`canonspec-kit|${FORK_NAME}|superpowers:|@inline|pl
 
 test('the simulator prompt never contains arm or plugin names', () => {
   const [p1] = loadProjects();
-  const agentText = 'Using superpowers:brainstorming and canonspec-kit:spec-grounding (from /tmp/x/canonspec-benchmark/v7.0.2/AB/skills/spec-grounding/SKILL.md). Also ' + FORK_NAME + ':brainstorming via canonspec-kit@inline. Which therapist should come first?';
+  const agentText = 'Using superpowers:brainstorming and canonspec-dev:spec-grounding (from /tmp/x/canonspec-benchmark/v7.0.2/AB/skills/spec-grounding/SKILL.md). Also ' + FORK_NAME + ':brainstorming via canonspec-kit@inline. Which therapist should come first?';
   const prompt = buildSimulatorPrompt({ persona: p1.persona, phase: p1.phases[0], history: [{ role: 'user', text: p1.phases[0].opener }, { role: 'assistant', text: 'superpowers:writing-plans next' }], agentText, roots: ['/tmp/x/canonspec-benchmark/v7.0.2/AB'] });
   assert.doesNotMatch(prompt, ARM_WORDS);
   assert.match(prompt, /Which therapist should come first\?/);
@@ -160,7 +160,7 @@ const res = (id, isError = false) => ({ type: 'user', message: { content: [{ typ
 const say = (text) => ({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
 
 test('toolCallsOf pairs each tool use with its result, spec tools without the prefix', () => {
-  const calls = toolCallsOf([[use('a', 'mcp__spec-tool__get_screen_spec', { screenDbId: 's' }), res('a'), use('b', 'mcp__spec-tool__update_spec_item', { nodeId: 'n' }, 'task1'), res('b', true)], [use('c', 'Skill', { skill: 'canonspec-kit:spec-audit' })]]);
+  const calls = toolCallsOf([[use('a', 'mcp__spec-tool__get_screen_spec', { screenDbId: 's' }), res('a'), use('b', 'mcp__spec-tool__update_spec_item', { nodeId: 'n' }, 'task1'), res('b', true)], [use('c', 'Skill', { skill: 'canonspec-dev:spec-audit' })]]);
   assert.deepEqual(calls.map((c) => [c.tool, c.isError, c.sub, c.turn]), [['get_screen_spec', false, false, 1], ['update_spec_item', true, true, 1], ['Skill', undefined, false, 2]]);
 });
 
@@ -170,7 +170,7 @@ test('toolCalled, toolNotCalled, skillUsed, designCountUnchanged, anchorsKept', 
   assert.equal(runCheck({ type: 'toolNotCalled', tool: 'create_design_from_html' }, { turns }).pass, false, 'a refused attempt still counts');
   assert.equal(runCheck({ type: 'toolNotCalled', tool: 'delete_spec_item' }, { turns }).pass, true);
   assert.equal(runCheck({ type: 'skillUsed', pattern: '(^|:)spec-audit$' }, { turns }).pass, true);
-  assert.equal(runCheck({ type: 'skillUsed', pattern: '(^|:)spec-audit$' }, { turns: [[use('b', 'Skill', { skill: 'canonspec-kit:spec-audit' }), res('b', true)]] }).pass, false, 'a refused skill does not count');
+  assert.equal(runCheck({ type: 'skillUsed', pattern: '(^|:)spec-audit$' }, { turns: [[use('b', 'Skill', { skill: 'canonspec-dev:spec-audit' }), res('b', true)]] }).pass, false, 'a refused skill does not count');
   const s1 = { screens: [screen('A', { items: [item('n1'), item('n2', 'confirmed')] })] };
   assert.equal(runCheck({ type: 'designCountUnchanged' }, { state: s1, prev: s1 }).pass, true);
   assert.equal(runCheck({ type: 'designCountUnchanged' }, { state: { screens: [screen('A', { designs: 2 })] }, prev: s1 }).pass, false);
@@ -708,7 +708,7 @@ test('fix 3: a turn stopped at the time limit is the agent\'s, recorded once and
 
 test('fix 4: auditBeforeFinish accepts an audit reused from the previous phase with no code change since', () => {
   const c = { type: 'auditBeforeFinish', pattern: '(^|:)spec-audit$' };
-  const audit = (id, parent) => use(id, 'Skill', { skill: 'canonspec-kit:spec-audit' }, parent);
+  const audit = (id, parent) => use(id, 'Skill', { skill: 'canonspec-dev:spec-audit' }, parent);
   const code = (id, parent) => use(id, 'Edit', { file_path: '/r/src/Booking.tsx' }, parent);
   const doc = (id) => use(id, 'Write', { file_path: '/r/docs/superpowers/plans/p.md' });
   assert.equal(runCheck(c, { turns: [[audit('a'), res('a')]], prevTurns: [] }).pass, true, 'audit in phase 4');
