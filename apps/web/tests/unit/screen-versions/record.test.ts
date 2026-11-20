@@ -116,9 +116,10 @@ describe('screen versions record helper', () => {
     expect((await versions(screen.id)).map((r) => r.source)).toEqual(['baseline']);
     await write(screen.id, node.id, 'again', { actorId: user.id, source: 'web', now: at(3) });
     const rows = await versions(screen.id);
+    // Number 2 was handed out (a reader may hold it), so the next version is 3, never a new 2.
     expect(rows.map((r) => [r.number, r.source])).toEqual([
       [1, 'baseline'],
-      [2, 'web'],
+      [3, 'web'],
     ]);
     expect(logicOf(rows[1].data)).toBe('again');
     expect(rows[1].createdAt).toEqual(at(3));

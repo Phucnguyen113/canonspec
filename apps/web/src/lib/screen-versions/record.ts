@@ -89,6 +89,15 @@ function latestVersion(tx: PrismaTx, screenId: string) {
   return tx.screenVersion.findFirst({ where: { screenId }, orderBy: { number: 'desc' } });
 }
 
+/** Takes the screen's next version number. Never reuses one: a version deleted by an undo
+ * keeps its number taken (Screen.lastVersionNumber). Call under the Screen row lock. */
+async function takeVersionNumber(tx: PrismaTx, screenId: string, latestNumber: number): Promise<number> {
+  const screen = await tx.screen.findUniqueOrThrow({ where: { id: screenId }, select: { lastVersionNumber: true } });
+  const number = Math.max(screen.lastVersionNumber, latestNumber) + 1;
+  await tx.screen.update({ where: { id: screenId }, data: { lastVersionNumber: number } });
+  return number;
+}
+
 /** A screen with no versions gets version 1 (`baseline`) from its current state. Call before
  * the write changes anything. No-op for an unknown screen or one that already has versions.
  * `now` is the triggering write's time (app clock, like every other version), so createdAt
@@ -98,10 +107,11 @@ export async function ensureScreenBaselineInTx(tx: PrismaTx, screenId: string, n
   if (await tx.screenVersion.findFirst({ where: { screenId }, select: { id: true } })) return;
   const current = await currentContent(tx, screenId);
   if (!current) return;
+  const number = await takeVersionNumber(tx, screenId, 0);
   await tx.screenVersion.create({
     data: {
       screenId,
-      number: 1,
+      number,
       data: current.data,
       fingerprint: current.fingerprint,
       startedFromFingerprint: null,
@@ -161,7 +171,7 @@ export async function recordScreenVersionInTx(
     return { number: latest.number, merged: true };
   }
 
-  const number = (latest?.number ?? 0) + 1;
+  const number = await takeVersionNumber(tx, screenId, latest?.number ?? 0);
   await tx.screenVersion.create({
     data: {
       screenId,

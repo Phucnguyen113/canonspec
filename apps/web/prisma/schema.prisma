@@ -197,6 +197,9 @@ model Screen {
   version            String?
   issueDate          DateTime?
   status             String                @default("draft")
+  // Highest ScreenVersion.number ever handed out. A version an undo deletes keeps its number
+  // taken, so a reader holding "version N" never gets different content under the same N.
+  lastVersionNumber  Int                   @default(0)
   sections           Section[]
   nodes              Node[]
   designs            Design[]
