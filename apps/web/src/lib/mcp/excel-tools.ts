@@ -78,7 +78,8 @@ function registerTestResultImport(server: McpServer, actor: SessionUser): void {
       title: 'Import QA results from the test specification',
       description:
         'For the canonspec CLI: `canonspec test-import <file>` reads the test specification workbook QA filled in and calls this tool. Do not call it ' +
-        'yourself with a file you encoded. Stores each criterion\'s latest result (ok / ng / hold / na, date, tester, bug id, note); list_acceptance_criteria ' +
+        'yourself with a file you encoded. Stores each criterion\'s latest result (ok / ng / hold / na, date, tester, bug id, note); a row tested on an earlier ' +
+        'day than the result already recorded is kept out (`older`: an old copy of the workbook). list_acceptance_criteria ' +
         'and get_screen_spec then show them.',
       inputSchema: z.object({ projectId: idSchema, fileBase64: z.string().max(14_000_000) }),
       outputSchema: z.object({
@@ -86,6 +87,7 @@ function registerTestResultImport(server: McpServer, actor: SessionUser): void {
         unchanged: z.number(),
         unknown: z.number(),
         invalid: z.array(z.string()),
+        older: z.array(z.string()),
         totals: z.object({ ok: z.number(), ng: z.number(), hold: z.number(), na: z.number() }),
       }),
     },

@@ -68,6 +68,10 @@ export interface WorkbookLabels {
   suggested: string;
   /** Marks a test case whose spec changed after it was written. */
   specChanged: string;
+  /** Marks a test case whose last result predates a change of the criterion or its spec. */
+  retest: string;
+  /** Prefix of the earlier result moved into the note of a case to run again. */
+  previous: string;
   noCases: string;
   results: [string, string, string, string];
   // Q&A book
@@ -145,6 +149,8 @@ const ja: WorkbookLabels = {
   verifyManual: '手動',
   suggested: '未確定',
   specChanged: '仕様変更・要見直し',
+  retest: '要再テスト',
+  previous: '前回',
   noCases: '（受入基準なし）',
   results: ['OK', 'NG', '保留', '対象外'],
   qaBookTitle: '質問管理表',
@@ -221,6 +227,8 @@ const vi: WorkbookLabels = {
   verifyManual: 'Thủ công',
   suggested: 'chưa xác nhận',
   specChanged: 'spec đã đổi, cần xem lại',
+  retest: 'cần test lại',
+  previous: 'Lần trước',
   noCases: '(chưa có tiêu chí nghiệm thu)',
   results: ['OK', 'NG', 'Tạm hoãn', 'Không áp dụng'],
   qaBookTitle: 'Bảng hỏi đáp (Q&A)',
@@ -297,6 +305,8 @@ const en: WorkbookLabels = {
   verifyManual: 'Manual',
   suggested: 'not confirmed',
   specChanged: 'spec changed, review',
+  retest: 'retest',
+  previous: 'Previous',
   noCases: '(no acceptance criteria)',
   results: ['OK', 'NG', 'On hold', 'N/A'],
   qaBookTitle: 'Q&A sheet',

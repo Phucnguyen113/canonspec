@@ -41,6 +41,20 @@ export function specChangedAfter(acUpdatedAt: Date, targetIds: string[], lastCha
   return latest;
 }
 
+/** True when the criterion itself, or the spec of an item it checks, changed on a day after its last
+ * test run: the recorded result was for something that no longer exists, so the case is run again.
+ * A test date is a calendar day with no time, so a change on the test day itself is not counted --
+ * it may have come before the run. No result, or a result with no date → false. */
+export function needsRetest(lastTestedAt: Date | null, acUpdatedAt: Date, targetIds: string[], lastChange: Map<string, Date>): boolean {
+  if (!lastTestedAt) return false;
+  const dayAfter = new Date(lastTestedAt.getFullYear(), lastTestedAt.getMonth(), lastTestedAt.getDate() + 1);
+  if (acUpdatedAt >= dayAfter) return true;
+  return targetIds.some((id) => {
+    const at = lastChange.get(id);
+    return at !== undefined && at >= dayAfter;
+  });
+}
+
 /** Codes of the screen's criteria whose targets' spec changed after them. */
 export async function staleAcCodes(screenId: string): Promise<{ id: string; code: string }[]> {
   const [acs, lastChange] = await Promise.all([

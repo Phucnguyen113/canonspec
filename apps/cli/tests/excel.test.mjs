@@ -219,7 +219,7 @@ test('runTestImport sends the workbook to import_test_results and prints the tot
       connect: async () => ({}),
       call: async (_c, name, args) => {
         sent = { name, projectId: args.projectId };
-        return { updated: ['EXP_001 AC-1'], unchanged: 2, unknown: 0, invalid: ['EXP_001 AC-4: "maybe"'], totals: { ok: 2, ng: 1, hold: 0, na: 0 } };
+        return { updated: ['EXP_001 AC-1'], unchanged: 2, unknown: 0, invalid: ['EXP_001 AC-4: "maybe"'], older: ['EXP_001 AC-5'], totals: { ok: 2, ng: 1, hold: 0, na: 0 } };
       },
       print: (l) => lines.push(l),
     });
@@ -229,6 +229,7 @@ test('runTestImport sends the workbook to import_test_results and prints the tot
       'Test results recorded: 1 updated, 2 unchanged, 0 no longer in the project',
       'Now: OK 2, NG 1, on hold 0, n/a 0',
       'Not a result, skipped: EXP_001 AC-4: "maybe"',
+      'Tested before the result already recorded, kept as it was: EXP_001 AC-5',
     ]);
   } finally {
     rmSync(root, { recursive: true, force: true });

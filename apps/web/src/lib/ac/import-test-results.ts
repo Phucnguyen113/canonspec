@@ -87,6 +87,9 @@ export interface ImportTestResultsSummary {
   /** Rows whose criterion no longer exists in this project. */
   unknown: number;
   invalid: string[];
+  /** "EXP_001 AC-3" codes whose row in the file was tested on an earlier day than the result already
+   * recorded (an older copy of the workbook): kept as they were, not overwritten. */
+  older: string[];
   /** Counts of the results now recorded for the criteria in the file. */
   totals: Record<TestResult, number>;
 }
@@ -99,11 +102,17 @@ export async function importTestResultsCore(projectId: string, buffer: Buffer): 
     select: { id: true, number: true, lastResult: true, lastTestedAt: true, lastTester: true, lastBugId: true, lastNote: true, screen: { select: { screenId: true } } },
   });
   const byId = new Map(acs.map((a) => [a.id, a]));
-  const summary: ImportTestResultsSummary = { updated: [], unchanged: 0, unknown: 0, invalid, totals: { ok: 0, ng: 0, hold: 0, na: 0 } };
+  const summary: ImportTestResultsSummary = { updated: [], unchanged: 0, unknown: 0, invalid, older: [], totals: { ok: 0, ng: 0, hold: 0, na: 0 } };
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   for (const r of results) {
     const ac = byId.get(r.acId);
     if (!ac) {
       summary.unknown++;
+      continue;
+    }
+    if (r.testedAt && ac.lastTestedAt && day(r.testedAt) < day(ac.lastTestedAt)) {
+      summary.older.push(`${ac.screen.screenId} ${acCode(ac.number)}`);
+      if ((TEST_RESULTS as readonly string[]).includes(ac.lastResult ?? '')) summary.totals[ac.lastResult as TestResult]++;
       continue;
     }
     summary.totals[r.result]++;

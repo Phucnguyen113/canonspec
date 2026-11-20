@@ -4,7 +4,7 @@
 import ExcelJS from 'exceljs';
 import type { WorkbookLabels } from './labels';
 import { BORDER, HEADER_FILL, LANDSCAPE_FIT, TITLE_FONT, sheetNamer, styleHeaderCell } from './sheet-style';
-import { formatDateTime } from './compose-spec-workbook';
+import { formatDate, formatDateTime } from './compose-spec-workbook';
 
 export const TEST_RESULTS = ['ok', 'ng', 'hold', 'na'] as const;
 export type TestResult = (typeof TEST_RESULTS)[number];
@@ -26,6 +26,10 @@ export interface TestCase {
   specChanged?: boolean;
   /** The latest result imported back, prefilled so QA carries on where they left off. */
   last?: { result: TestResult; testedAt: Date | null; tester: string | null; bugId: string | null; note: string | null } | null;
+  /** The criterion or the spec it checks changed after `last` was tested: the case is run again, so
+   * the result cells start empty (the summary counts it as not run) and the old result moves into
+   * the note. */
+  retest?: boolean;
 }
 
 export interface TestScreen {
@@ -141,7 +145,10 @@ function addCaseSheet(wb: ExcelJS.Workbook, name: string, screen: TestScreen, la
   if (screen.cases.length === 0) ws.getCell(HEADER_ROW + 1, 1).value = labels.noCases;
   screen.cases.forEach((tc, i) => {
     const r = ws.getRow(HEADER_ROW + 1 + i);
-    r.getCell(1).value = [tc.code, tc.suggested ? labels.suggested : null, tc.specChanged ? labels.specChanged : null].filter(Boolean).join('\n');
+    const retest = Boolean(tc.retest && tc.last);
+    r.getCell(1).value = [tc.code, tc.suggested ? labels.suggested : null, tc.specChanged ? labels.specChanged : null, retest ? labels.retest : null]
+      .filter(Boolean)
+      .join('\n');
     r.getCell(2).value = tc.area ?? '';
     r.getCell(3).value = tc.targets.join('\n');
     r.getCell(4).value = tc.given;
@@ -155,7 +162,16 @@ function addCaseSheet(wb: ExcelJS.Workbook, name: string, screen: TestScreen, la
       showErrorMessage: true,
     };
     r.getCell(9).numFmt = 'yyyy/mm/dd';
-    if (tc.last) {
+    if (tc.last && retest) {
+      const was = [
+        labels.results[TEST_RESULTS.indexOf(tc.last.result)],
+        tc.last.testedAt ? formatDate(tc.last.testedAt) : null,
+        tc.last.tester,
+        tc.last.bugId,
+        tc.last.note,
+      ].filter(Boolean);
+      r.getCell(12).value = `${labels.previous}: ${was.join(' / ')}`;
+    } else if (tc.last) {
       r.getCell(8).value = labels.results[TEST_RESULTS.indexOf(tc.last.result)] ?? '';
       if (tc.last.testedAt) r.getCell(9).value = tc.last.testedAt;
       r.getCell(10).value = tc.last.tester ?? '';
@@ -167,7 +183,7 @@ function addCaseSheet(wb: ExcelJS.Workbook, name: string, screen: TestScreen, la
       r.getCell(c).border = BORDER;
       r.getCell(c).alignment = { vertical: 'top', wrapText: true };
     }
-    if (tc.specChanged) r.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFE0B2' } };
+    if (tc.specChanged || retest) r.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFE0B2' } };
   });
   // Conditional colours on the result column: NG red, OK green.
   if (screen.cases.length > 0) {

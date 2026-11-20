@@ -127,6 +127,7 @@ export function runTestImport(options) {
       `Test results recorded: ${r.updated.length} updated, ${r.unchanged} unchanged, ${r.unknown} no longer in the project`,
       `Now: OK ${r.totals.ok}, NG ${r.totals.ng}, on hold ${r.totals.hold}, n/a ${r.totals.na}`,
       ...(r.invalid.length ? [`Not a result, skipped: ${r.invalid.join('; ')}`] : []),
+      ...(r.older?.length ? [`Tested before the result already recorded, kept as it was: ${r.older.join(', ')}`] : []),
     ],
   });
 }
