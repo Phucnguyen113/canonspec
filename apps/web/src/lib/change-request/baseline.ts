@@ -116,3 +116,19 @@ export async function changedSinceBaseline(
   const now = await contentKeyFor(tx, member.kind as ChangeRequestMemberKind, member.targetId);
   return now === null || now !== baseline.contentKey;
 }
+
+/** What cancel and remove go by (and the `changed` a CR shows): changedSinceBaseline, plus -- for a
+ * screen -- any design revision stamped with this change request. Design edits are reviewed with
+ * the CR, never approved again unseen, even when they were reverted since. */
+export async function changedInChangeRequest(
+  tx: PrismaTx,
+  member: { kind: string; targetId: string; baseline: unknown; changeRequestId: string },
+): Promise<boolean> {
+  if (member.kind === 'screen' && (await designEditedInChangeRequest(tx, member.targetId, member.changeRequestId))) return true;
+  return changedSinceBaseline(tx, member);
+}
+
+/** A design revision on the screen is stamped with the change request. */
+export async function designEditedInChangeRequest(tx: PrismaTx, screenId: string, changeRequestId: string): Promise<boolean> {
+  return (await tx.designRevision.count({ where: { screenId, changeRequestId } })) > 0;
+}
