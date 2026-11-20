@@ -11,6 +11,7 @@ import type { PrismaTx } from '@/lib/prisma';
 import { buildAgentSpecInput } from '@/lib/agent-spec/build-input';
 import { snapshotContentOf } from '@/lib/agent-spec/snapshots';
 import { specContentFingerprint } from '@/lib/agent-spec/content-fingerprint';
+import { viaOf } from '@/lib/realtime/publish';
 
 export const VERSION_MERGE_MS = 600_000;
 const REASON_MAX = 500;
@@ -31,6 +32,21 @@ export interface ScreenStatusEvent {
   actorId: string | null;
   note?: string | null;
   now?: Date;
+}
+
+/** What a write core's options say about its caller (see viaOf): the agent API is `mcp`, every
+ * other call is the web app. Excel import and shared-spec fan-out set their source themselves. */
+export function versionSourceOf(options: { expectedFingerprint?: string; machineWrite?: boolean; via?: 'ui' | 'agent' }): VersionSource {
+  return viaOf(options) === 'agent' ? 'mcp' : 'web';
+}
+
+/** The version context of a write core call: its actor, `versionSourceOf(options)` and the
+ * caller's `versionReason`. */
+export function versionContextOf(
+  actorId: string,
+  options: { expectedFingerprint?: string; machineWrite?: boolean; via?: 'ui' | 'agent'; versionReason?: string | null },
+): VersionContext {
+  return { actorId, source: versionSourceOf(options), reason: options.versionReason ?? null };
 }
 
 /** One entry of ScreenVersion.events as stored (jsonb). */

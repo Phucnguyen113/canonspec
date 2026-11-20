@@ -6,6 +6,7 @@ import { publishScreenEvent } from '@/lib/realtime/publish';
 import { authorize, tryAuthorize } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';
 import { SCREEN_LOCKED_MESSAGE } from '@/lib/screen-editable';
+import { recordScreenVersionInTx } from '@/lib/screen-versions/record';
 import {
   SCREEN_CODE_TAKEN,
   SCREEN_IDENTITY_REQUIRED,
@@ -30,6 +31,8 @@ export const createScreen = withUsage('createScreen', async (projectId: string, 
   await prisma.$transaction(async (tx) => {
     const screen = await tx.screen.create({ data: { projectId, screenId, name, designUrl } });
     await publishScreenEvent(tx, { projectId, screenId: screen.id, kind: 'screen.changed', actor: { userId: user.id, via: 'ui' } });
+    // A new screen has no "before" to baseline: the create itself is version 1.
+    await recordScreenVersionInTx(tx, screen.id, { actorId: user.id, source: 'web' });
   });
 
   revalidatePath('/', 'layout');

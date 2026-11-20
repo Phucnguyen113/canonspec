@@ -14,6 +14,7 @@ import { resolveReviewTransition, SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR, 
 import type { ReviewEventDTO } from '@/lib/review-dto';
 import type { ActionResult } from './action-result';
 import { classifySpecWriteError } from './errors';
+import { recordScreenStatusEventInTx, type ScreenStatusEventKind } from '@/lib/screen-versions/record';
 
 export interface ReviewSubject {
   projectId: string;
@@ -36,6 +37,14 @@ export interface ReviewTransitionData {
   status: string;
   event: ReviewEventDTO;
   newFingerprint?: string;
+}
+
+/** The screen-version event a status move records: into review is a submit, out of review back
+ * to draft a reject, out of approved back to draft a reopen. */
+function statusEventKind(from: string, to: string): ScreenStatusEventKind {
+  if (to === 'review') return 'submitted';
+  if (to === 'approved') return 'approved';
+  return from === 'approved' ? 'reopened' : 'rejected';
 }
 
 class StaleTransitionError extends Error {}
@@ -73,7 +82,14 @@ export async function transitionReviewSubject(
         }
         return { status: rule.to, event };
       };
-      return subject.wrap ? subject.wrap(tx, body) : { data: await body() };
+      const result = subject.wrap ? await subject.wrap(tx, body) : { data: await body() };
+      // Screens only: the status move closes the screen's latest version (no new version -- a
+      // status is not spec content). setStatus already holds the Screen row, so the helper's
+      // lock is a re-lock.
+      if (subject.screenId) {
+        await recordScreenStatusEventInTx(tx, subject.screenId, { kind: statusEventKind(rule.from, rule.to), actorId: actor.id, note: trimmedNote });
+      }
+      return result;
     }, subject.transactionTimeoutMs !== undefined ? { timeout: subject.transactionTimeoutMs } : undefined);
     return { success: true, data: { ...data, newFingerprint } };
   } catch (err) {
