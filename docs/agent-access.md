@@ -955,7 +955,7 @@ Claude should automatically invoke the `list_projects` tool and display the resu
 
 ## Canonspec Kit
 
-Instead of wiring prompts by hand, you can install Canonspec Kit: Canonspec skills for Claude Code, Codex and OpenCode that install beside superpowers and extend its skills in a repository with `.canonspec.json`. It reads the same MCP tools described here. Install and setup instructions: [`apps/canonspec-kit/canonspec/README.md`](../apps/canonspec-kit/canonspec/README.md).
+Instead of wiring prompts by hand, you can install Canonspec Kit: two plugins for Claude Code, Codex and OpenCode: `canonspec` (setup, spec, design and QA skills; needs nothing else) and `canonspec-dev` (needs `canonspec` and superpowers; extends superpowers' skills in a repository with `.canonspec.json`). It reads the same MCP tools described here. Install and setup instructions: [`apps/canonspec-kit/canonspec/README.md`](../apps/canonspec-kit/canonspec/README.md).
 
 ## Next Steps
 

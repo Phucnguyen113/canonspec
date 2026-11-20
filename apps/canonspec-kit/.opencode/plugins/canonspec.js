@@ -8,8 +8,9 @@
  * Outside such a repository it injects nothing.
  *
  * Dev install (canonspec/docs/harness-install.md, "Two plugins (2026-11-20 checks)"):
- * - V2: the plugin options say { "canonspecDev": true } (the installer writes the plugin entry
- *   as ["<spec>", { "canonspecDev": true }]); V2 cannot list the other plugins.
+ * - V2: the plugin options say { "canonspecDev": true } (the installer writes
+ *   { package, options } under `plugins`; the ["<spec>", { "canonspecDev": true }] tuple only
+ *   under the 1.x `plugin` key); V2 cannot list the other plugins.
  * - V1 (unverified, no 1.x binary was available): superpowers in the `config` hook's
  *   config.plugin (or config.plugins) list, or the same option when V1 passes plugin options.
  *

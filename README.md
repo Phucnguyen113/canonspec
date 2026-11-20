@@ -110,7 +110,7 @@ flowchart LR
     S --> R{"Review<br/>draft → approved"}
     R --> E["HTML export<br/>for the client"]
     R --> M["MCP server"]
-    M <--> A["Coding agent<br/>superpowers + Canonspec skills"]
+    M <--> A["Coding agent<br/>Canonspec skills (+ superpowers for code)"]
     A -. "drafts HTML designs,<br/>writes spec items" .-> S
 ```
 
@@ -154,7 +154,7 @@ Prefer to skip the agent? `npx canonspec init` installs and starts it directly. 
 
 ## For your coding agent
 
-Keep your superpowers, add Canonspec. Canonspec Kit installs beside [superpowers](https://github.com/obra/superpowers) and needs it: it brings the Canonspec skills, and in a repo that has a `.canonspec.json` file (the setup writes it) it adds Canonspec's steps to the superpowers skills at the start of each session (a new session, `/clear` or `/compact`; a resumed session keeps what it started with). You keep the same process, and each step now looks at the screens. Outside a repo with `.canonspec.json` nothing changes: superpowers works as if the kit were not installed.
+Keep your superpowers, add Canonspec. Canonspec Kit is two plugins. The `canonspec` plugin needs nothing else: it brings the setup, spec, design and QA skills. The `canonspec-dev` plugin needs `canonspec` and [superpowers](https://github.com/obra/superpowers): in a repo that has a `.canonspec.json` file (the setup writes it) it adds Canonspec's steps to the superpowers skills at the start of each session (a new session, `/clear` or `/compact`; a resumed session keeps what it started with). You keep the same process, and each step now looks at the screens. Outside a repo with `.canonspec.json` nothing changes: superpowers works as if the kit were not installed.
 
 | Step in superpowers | What the agent now does |
 |---|---|

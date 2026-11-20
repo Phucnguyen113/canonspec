@@ -55,7 +55,7 @@ The installer finds an old single-plugin `canonspec-kit` install and offers to r
 - `--only claude,codex,opencode`: only these harnesses.
 - `--scope user|project`: default `user`. `project` installs into the current repo (Claude Code and `./opencode.json`); Codex has no project scope and is skipped.
 - `--dry-run`: print the plan only.
-- `--remove-old-kit`: with `--yes`, remove an old install of this kit from before it was an add-on (it duplicates the superpowers skills), once canonspec-kit installed in that harness. Without `--yes` the installer asks instead, after you agree to install.
+- `--remove-old-kit`: with `--yes`, remove an old install of this kit from before the two plugins (the single `canonspec-kit` plugin, which the new plugins replace, or the superpowers fork kits, which duplicate the superpowers skills), once the new plugins are installed in that harness. Without `--yes` the installer asks instead, after you agree to install.
 
 Claude Code can also install from inside the app. The `canonspec` plugin first; developers who write code with the agent add `canonspec-dev` too, with superpowers installed first (this way does not add superpowers):
 

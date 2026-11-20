@@ -206,8 +206,9 @@ guidance twice).
   group whose command contains `canonspec-dev/codex-session-start.mjs` from
   `~/.codex/hooks.json` and delete `~/.canonspec/kit/canonspec-dev/` (re-running the
   installer and answering No to the code question does both).
-- OpenCode: replace the `["canonspec@git+<repo>.git", { "canonspecDev": true }]` entry with
-  `"canonspec@git+<repo>.git"` (the installer with `--no-dev` does this).
+- OpenCode: replace the `{ "package": "canonspec@git+<repo>.git", "options": { "canonspecDev": true } }`
+  object (under `plugins`, OpenCode 2.0.4+) or the `["canonspec@git+<repo>.git", { "canonspecDev": true }]`
+  tuple (under `plugin`) with `"canonspec@git+<repo>.git"` (the installer with `--no-dev` does this).
 
 Both plugins:
 

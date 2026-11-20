@@ -110,7 +110,7 @@ flowchart LR
     S --> R{"Duyệt<br/>nháp → đã duyệt"}
     R --> E["File HTML<br/>gửi khách hàng"]
     R --> M["MCP server"]
-    M <--> A["Agent lập trình<br/>superpowers + skill Canonspec"]
+    M <--> A["Agent lập trình<br/>skill Canonspec (+ superpowers cho code)"]
     A -. "phác thảo thiết kế HTML,<br/>viết mục spec" .-> S
 ```
 
@@ -154,7 +154,7 @@ Không muốn dùng agent? Chạy `npx canonspec init` để cài và khởi đ�
 
 ## Với agent lập trình
 
-Giữ superpowers của bạn, thêm Canonspec. Canonspec Kit cài bên cạnh [superpowers](https://github.com/obra/superpowers) và cần có nó: kit mang theo các skill của Canonspec, và trong repo có file `.canonspec.json` (bước setup sẽ tạo file này) thì kit thêm các bước của Canonspec vào các skill superpowers khi bắt đầu mỗi phiên (phiên mới, `/clear` hoặc `/compact`; phiên được resume giữ nguyên những gì nó có lúc bắt đầu). Quy trình vẫn như cũ, chỉ là giờ bước nào cũng nhìn vào màn hình. Ngoài repo có `.canonspec.json` thì không có gì thay đổi: superpowers chạy như thể chưa cài kit.
+Giữ superpowers của bạn, thêm Canonspec. Canonspec Kit gồm hai plugin. Plugin `canonspec` không cần gì khác: nó mang theo các skill setup, spec, thiết kế và QA. Plugin `canonspec-dev` cần `canonspec` và [superpowers](https://github.com/obra/superpowers): trong repo có file `.canonspec.json` (bước setup sẽ tạo file này) thì nó thêm các bước của Canonspec vào các skill superpowers khi bắt đầu mỗi phiên (phiên mới, `/clear` hoặc `/compact`; phiên được resume giữ nguyên những gì nó có lúc bắt đầu). Quy trình vẫn như cũ, chỉ là giờ bước nào cũng nhìn vào màn hình. Ngoài repo có `.canonspec.json` thì không có gì thay đổi: superpowers chạy như thể chưa cài kit.
 
 | Bước trong superpowers | Agent làm thêm gì |
 |---|---|
