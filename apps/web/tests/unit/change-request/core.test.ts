@@ -516,6 +516,18 @@ describe('deleted targets', () => {
   });
 });
 
+describe('list', () => {
+  it('computes `changed` only when asked; get always does', async () => {
+    const project = await createTestProject();
+    const a = await approvedScreen(project.id, 'A');
+    const cr = await openCr(project.id, [screen(a.id)]);
+    await editItem(a.nodeId, 'Edited');
+    expect(expectOk(await listChangeRequestsCore(project.id))[0].members[0].changed).toBe(false);
+    expect(expectOk(await listChangeRequestsCore(project.id, undefined, { withChanged: true }))[0].members[0].changed).toBe(true);
+    expect(expectOk(await getChangeRequestCore(cr.id)).members[0].changed).toBe(true);
+  });
+});
+
 describe('edit text', () => {
   it('changes title and reason; an empty title is refused', async () => {
     const project = await createTestProject();

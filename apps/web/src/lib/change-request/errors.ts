@@ -17,7 +17,8 @@ export class MemberOfChangeRequestError extends BusinessError {
 
 export class NeedsChangeRequestError extends BusinessError {
   constructor() {
-    super('This was approved before -- reopen it (or add it to a change request) to change it.');
+    // Raised for a draft (a submit): reopening does not apply, a change request does.
+    super('This was approved before -- put it in a change request to submit it.');
     this.name = 'NeedsChangeRequestError';
   }
 }

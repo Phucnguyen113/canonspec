@@ -12,9 +12,10 @@ import { approveScreenByAgentCore } from '@/lib/spec-write/agent-approve-core';
 import { screenFingerprint } from '@/lib/agent-spec/build-input';
 import { claimMembers } from '@/lib/change-request/members';
 import { NeedsChangeRequestError } from '@/lib/change-request/errors';
+import { addChangeRequestMembersCore } from '@/lib/change-request/core';
 import { designImagePath } from '@/lib/uploads';
 import {
-  actorFor, createTestDesign, createTestFlow, createTestFlowStep, createTestOverview, createTestProject, createTestScreen, createTestUser, screenWith,
+  actorFor, createTestDesign, createTestFlow, createTestFlowStep, createTestOverview, createTestProject, createTestScreen, createTestSharedSpec, createTestUser, screenWith,
 } from '../support/fixtures';
 import { resetUnitTestDb } from '../support/reset-db';
 
@@ -160,7 +161,25 @@ describe('screen', () => {
     await prisma.screen.update({ where: { id: screen.id }, data: { status: 'draft' } });
     const res = await transitionScreenStatusCore(admin, screen.id, 'submit', undefined);
     expect(res).toEqual({ success: false, error: new NeedsChangeRequestError().message });
+    // It is a draft already: the advice is to put it in a change request, not to reopen it.
+    expect(new NeedsChangeRequestError().message).toContain('change request');
+    expect(new NeedsChangeRequestError().message).not.toContain('reopen');
     expect((await prisma.screen.findUniqueOrThrow({ where: { id: screen.id } })).status).toBe('draft');
+  });
+
+  it('a mirrored submit is refused while the CR has a pending member, like a CR submit', async () => {
+    const screen = await approvedScreen('Login');
+    expect(await transitionScreenStatusCore(admin, screen.id, 'reopen', 'x')).toMatchObject(ok);
+    const [cr] = await crsOf(screen.projectId);
+    const shared = await createTestSharedSpec(screen.projectId, { name: 'Late rule' });
+    const added = await addChangeRequestMembersCore(admin, cr.id, [{ kind: 'shared_spec', targetId: shared.id }]);
+    expect(added).toMatchObject({ success: true, data: { members: expect.arrayContaining([expect.objectContaining({ targetId: shared.id, pending: true })]) } });
+
+    const res = await transitionScreenStatusCore(admin, screen.id, 'submit', undefined);
+    expect(res.success).toBe(false);
+    expect(res.success ? '' : res.error).toContain('Late rule');
+    expect((await prisma.screen.findUniqueOrThrow({ where: { id: screen.id } })).status).toBe('draft');
+    expect((await prisma.changeRequest.findUniqueOrThrow({ where: { id: cr.id } })).status).toBe('open');
   });
 
   it('a never-approved screen submits and approves without a CR', async () => {

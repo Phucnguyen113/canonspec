@@ -49,7 +49,8 @@ export type ChangeRequestMemberDTO = {
   /** The target's review status now; null for a shared spec (no review status) or a deleted target. */
   status: string | null;
   /** Content differs from the baseline taken when it joined. Only computed while the CR is open:
-   * once it is closed, later changes to the target are not this CR's. */
+   * once it is closed, later changes to the target are not this CR's. Always false from
+   * listChangeRequestsCore unless it is asked `withChanged`. */
   changed: boolean;
 };
 
@@ -157,7 +158,8 @@ async function statusOf(tx: PrismaTx, m: { kind: string; targetId: string }): Pr
 // ---------------------------------------------------------------------------------------------
 // Read side
 
-async function toDTO(db: PrismaTx | typeof prisma, cr: CrWithMembers): Promise<ChangeRequestDTO> {
+/** `withChanged: false` leaves every `changed` false: computing it reads each member's full content. */
+async function toDTO(db: PrismaTx | typeof prisma, cr: CrWithMembers, { withChanged = true }: { withChanged?: boolean } = {}): Promise<ChangeRequestDTO> {
   const idsOf = (kind: string) => cr.members.filter((m) => m.kind === kind).map((m) => m.targetId);
   const [screens, flows, overviews, shared] = await Promise.all([
     db.screen.findMany({ where: { id: { in: idsOf('screen') } }, select: { id: true, status: true } }),
@@ -167,7 +169,7 @@ async function toDTO(db: PrismaTx | typeof prisma, cr: CrWithMembers): Promise<C
   ]);
   const status = new Map<string, string | null>([...screens, ...flows, ...overviews].map((r) => [r.id, r.status]));
   for (const s of shared) status.set(s.id, null);
-  const isOpen = OPEN.includes(cr.status);
+  const isOpen = withChanged && OPEN.includes(cr.status);
   const members: ChangeRequestMemberDTO[] = [];
   for (const m of cr.members) {
     const exists = status.has(m.targetId);
@@ -207,8 +209,13 @@ export async function getChangeRequestCore(crId: string): Promise<ActionResult<C
   }
 }
 
-/** Newest first. No access check: callers authorize on the project first. */
-export async function listChangeRequestsCore(projectId: string, status?: ChangeRequestStatus): Promise<ActionResult<ChangeRequestDTO[]>> {
+/** Newest first. No access check: callers authorize on the project first. Members' `changed` is
+ * computed only with `withChanged` (it reads every member's content); getChangeRequestCore always does. */
+export async function listChangeRequestsCore(
+  projectId: string,
+  status?: ChangeRequestStatus,
+  opts: { withChanged?: boolean } = {},
+): Promise<ActionResult<ChangeRequestDTO[]>> {
   try {
     const crs = await prisma.changeRequest.findMany({
       where: { projectId, ...(status ? { status } : {}) },
@@ -216,7 +223,7 @@ export async function listChangeRequestsCore(projectId: string, status?: ChangeR
       include: { members: { orderBy: [{ kind: 'asc' }, { targetId: 'asc' }] } },
     });
     const data: ChangeRequestDTO[] = [];
-    for (const cr of crs) data.push(await toDTO(prisma, cr));
+    for (const cr of crs) data.push(await toDTO(prisma, cr, { withChanged: opts.withChanged ?? false }));
     return { success: true, data };
   } catch (err) {
     return { success: false, error: errorText(err, 'listChangeRequestsCore') };

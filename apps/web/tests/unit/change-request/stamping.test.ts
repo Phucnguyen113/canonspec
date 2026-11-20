@@ -5,10 +5,10 @@ import { createSpecItemCore, setSpecScopeCore, bulkSetSpecItemStatusCore } from 
 import { saveSpecDetailCore } from '@/lib/spec-write/spec-detail-core';
 import { linkSpecToSharedCore, updateSharedSpecCore } from '@/lib/spec-write/shared-spec-core';
 import { importParsedItems } from '@/lib/excel/import';
-import { createAcCore, updateAcCore } from '@/lib/ac/ac-write-core';
+import { confirmAcCore, createAcCore, moveAcCore, updateAcCore } from '@/lib/ac/ac-write-core';
 import { recordRevisionInTx, type RevisionImage } from '@/lib/design-history/record';
 import {
-  actorFor, createTestDesign, createTestNode, createTestProject, createTestScreen, createTestSharedSpec, createTestSpec, createTestUser, loc,
+  actorFor, createTestDesign, createTestNode, createTestProject, createTestScreen, createTestSection, createTestSharedSpec, createTestSpec, createTestUser, loc,
 } from '../support/fixtures';
 import { resetUnitTestDb } from '../support/reset-db';
 
@@ -115,6 +115,24 @@ describe.each([true, false])('history stamping (screen in an open CR: %s)', (inC
     expect(u.success).toBe(true);
     const revs = await prisma.acRevision.findMany({ where: { acId: row.id } });
     expect(revs).toHaveLength(2);
+    expect(revs.every((v) => v.changeRequestId === expected(inCr, cr))).toBe(true);
+  });
+
+  it('AC confirm and move', async () => {
+    const { user, screen, cr } = await setup({ inCr });
+    const author = { actorId: user.id, via: 'ui' as const };
+    const c = await createAcCore(author, screen.id, [{ given: 'g', when: 'w', then: 't', targetIds: [] }]);
+    expect(c.success).toBe(true);
+    if (!c.success) return;
+    const id = c.data[0].id;
+    const created = await prisma.acRevision.count({ where: { acId: id } });
+    const before = await prisma.acceptanceCriterion.findUniqueOrThrow({ where: { id } });
+    expect(await confirmAcCore(author, [{ id, expectedUpdatedAt: before.updatedAt.toISOString() }])).toMatchObject({ success: true });
+    const section = await createTestSection(screen.id);
+    const confirmed = await prisma.acceptanceCriterion.findUniqueOrThrow({ where: { id } });
+    expect(await moveAcCore(author, id, { sectionId: section.id }, confirmed.updatedAt.toISOString())).toMatchObject({ success: true });
+    const revs = await prisma.acRevision.findMany({ where: { acId: id }, orderBy: { createdAt: 'asc' } });
+    expect(revs).toHaveLength(created + 2);
     expect(revs.every((v) => v.changeRequestId === expected(inCr, cr))).toBe(true);
   });
 

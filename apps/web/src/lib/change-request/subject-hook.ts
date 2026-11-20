@@ -4,13 +4,14 @@
 // still approved. Lock order: subject row -> Project row (CR number) -> member row (claimMembers).
 //   reopen                      -> a new one-member CR (kind 'reopen'), straight to 'open'
 //   submit/approve/reject, held -> mirrored onto the CR when it has one screen/flow/overview member (shared_spec members
-//                                 never transition), else refused
+//                                 never transition), else refused; a mirrored submit is refused
+//                                 while the CR has pending members, like a CR submit
 //   submit, not held, approved before -> refused: such a subject only moves through a CR
 import 'server-only';
 import type { ReviewAction } from '@canonspec/shared';
 import type { PrismaTx } from '@/lib/prisma';
 import type { SessionUser } from '@/lib/auth-guard';
-import { MemberOfChangeRequestError, NeedsChangeRequestError } from './errors';
+import { ChangeRequestSubmitError, MemberOfChangeRequestError, NeedsChangeRequestError } from './errors';
 import { recordChangeRequestEvents } from './events';
 import { claimMembers, describeTarget, everApproved, openMembershipFor, releaseMembers, type MemberTarget } from './members';
 
@@ -89,6 +90,15 @@ export async function beforeSubjectTransition(
   if (membership.transitionCount > 1 || membership.status === 'proposed') throw new MemberOfChangeRequestError(membership.code);
   const mirror = MIRROR[action];
   const id = membership.changeRequestId;
+  if (action === 'submit') {
+    // Same rule as a CR submit: a scope expansion waiting for approval holds the whole CR back.
+    const pending = await tx.changeRequestMember.findMany({
+      where: { changeRequestId: id, pending: true },
+      orderBy: [{ kind: 'asc' }, { targetId: 'asc' }],
+      select: { targetName: true, targetCode: true },
+    });
+    if (pending.length > 0) throw new ChangeRequestSubmitError([], [], pending.map((m) => `${m.targetName} (${m.targetCode})`));
+  }
   const closing = action === 'approve' ? { closedById: actor.id, closedAt: new Date() } : {};
   const moved = await tx.changeRequest.updateMany({ where: { id, status: mirror.from }, data: { status: mirror.to, ...closing } });
   // The CR is not where this subject's status says it should be: only the CR page can sort it out.
