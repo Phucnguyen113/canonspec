@@ -27,15 +27,15 @@ import { importInstance, migrateDeploy, type ImportOptions } from '../../../src/
 import { utcStamp, type ManifestV1, type ManifestV2 } from '../../../src/lib/instance-backup/manifest';
 import { applyMigrations } from '../../../src/lib/instance-backup/migrations';
 import { parseDatabaseUrl, runPgDump } from '../../../src/lib/instance-backup/pg-tools';
-import { UNIT_TEST_DATABASE_URL, assertUnitTestDatabase } from '../support/db';
+import { UNIT_TEST_DATABASE_URL, assertUnitTestDatabase, unitTestDbName, unitTestDbUrl } from '../support/db';
 import { createTestDesign, createTestProject, createTestScreen } from '../support/fixtures';
 import { testPgTarget } from '../support/pg-target';
 import { resetUnitTestDb } from '../support/reset-db';
 
 const target = testPgTarget();
 
-const RESTORE_DB = 'canonspec_restore_unit_test';
-const RESTORE_URL = `postgresql://canonspec:canonspec@localhost:5432/${RESTORE_DB}?schema=public`;
+const RESTORE_DB = unitTestDbName('restore');
+const RESTORE_URL = unitTestDbUrl(RESTORE_DB);
 const ADMIN_URL = 'postgresql://canonspec:canonspec@localhost:5432/postgres';
 const webRoot = path.resolve(__dirname, '..', '..', '..');
 const migrationsDir = path.join(webRoot, 'prisma', 'migrations');
