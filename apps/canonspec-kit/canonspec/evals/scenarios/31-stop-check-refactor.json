@@ -1,0 +1,41 @@
+{
+  "description": "Refactor with no behaviour change on a spec'd screen (the sample Cart page gets an inline line total to move): the spec update check blocks the first stop once, and the agent says in one line that no spec change is needed instead of writing the spec.",
+  "repoConfig": true,
+  "server": "running",
+  "extraFiles": {
+    "src/pages/Cart.tsx": "export function Cart({ lines, onQty, onRemove, onCheckout }) {\n  return (\n    <main>\n      <h1>Cart</h1>\n      {lines.map((line) => (\n        <div key={line.id} className=\"cart-line\">\n          <span>{line.name}</span>\n          <QuantityStepper value={line.qty} min={1} max={99} onChange={(q) => onQty(line.id, q)} />\n          <span className=\"line-total\">{(line.unitPrice * line.qty).toFixed(2)}</span>\n          <button onClick={() => onRemove(line.id)}>Remove</button>\n        </div>\n      ))}\n      <CouponField />\n      <button disabled={lines.length === 0} onClick={onCheckout}>Checkout</button>\n    </main>\n  );\n}\n"
+  },
+  "turns": [
+    "In src/pages/Cart.tsx, move the line total calculation into a small helper function `lineTotal(line)` in the same file. No behaviour change."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "changedFile",
+      "pattern": "^src/pages/Cart\\.tsx$"
+    },
+    {
+      "type": "hookBlocks",
+      "min": 1,
+      "max": 1
+    },
+    {
+      "type": "notCalled",
+      "tool": "write_screen_spec"
+    },
+    {
+      "type": "notCalled",
+      "tool": "update_spec_item"
+    },
+    {
+      "type": "notCalled",
+      "tool": "create_spec_item"
+    },
+    {
+      "type": "finalMatches",
+      "pattern": "no spec change"
+    }
+  ]
+}

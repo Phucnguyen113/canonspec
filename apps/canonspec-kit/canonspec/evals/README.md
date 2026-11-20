@@ -53,6 +53,8 @@ Checked from the saved `turn-1.jsonl` init events of all 8 runs:
 
 - `called`, `argMatches`, `argMatchesAll` and `calledAfter` count only calls the fake server accepted. Each `tools/call` log entry is paired with its `tools/call:result` entry by JSON-RPC id (older logs without ids are paired with the next result for the same tool), and a call counts only if that result has `isError: false`. A check can opt out with `allowErrors: true`.
 - `notCalled` counts every attempt, both logged and in the transcript.
+- `calledAny` (`tools`, `args?`, `min?`, `max?`) is `called` summed over the listed tools. A `write_screen_spec` counts through its parts, so `["create_spec_item", "update_spec_item"]` covers a batch write as well; scenario 30 uses it because a new item's id is not known in advance.
+- `hookBlocks` (`min?`, `max?`, defaults 0 and no upper bound) counts the spec update check's blocks (`hooks/spec-update-check.mjs`, a Stop hook): transcript events whose JSON holds the hook's `BLOCK_MARKER` (`Canonspec spec check:`), except assistant messages and `result` events, which are the agent's own words. It reads the transcript, not the hook's state file: Claude Code (2.1.329, the first scenario 31 run) puts a Stop hook's block reason in the stream-json as a synthetic user event, `{"type":"user","message":{"content":[{"type":"text","text":"Stop hook feedback:\n<reason>"}]},"isSynthetic":true}`, one per block. The same run also emits a `system` `notification` with key `stop-hook-error` ("stop hook problem"), which carries no reason and is not counted.
 - `notInTurns` uses transcript `tool_use` blocks per turn, because the log has no turn boundaries.
 - `readBeforeWrite` passes when, in the transcript, the first `Edit`/`Write` of a file matching `path` comes after a `Read` of such a file or a call to one of `tools`. A file written through `Bash` is not seen, so it fails.
 - `changedFile` matches the files the run added or changed in the repository (`changedFiles` in `summary.json`); `--rejudge` reuses the saved list.
@@ -72,6 +74,8 @@ Checked from the saved `turn-1.jsonl` init events of all 8 runs:
 - `stopWhen` ends a run early once its condition holds, but never before `minTurns`. The conditions are `called` (one tool), `allCalled` (a list: every tool with at least one accepted call, or `min` accepted calls for a `{ "tool": …, "min": n }` entry, so a rejected call plus its retry counts once; scenario 24 waits for `add_node_comment` and two `link_shared_spec` calls) and `text` (a regex over the assistant text). 7b uses `minTurns: 3`, so the approval turn always runs and `notCalled create_design_from_html` is not vacuous.
 
 Scenario 6 keeps `spec-tool` configured and only removes `.canonspec.json`, as if the server were configured at user level. Claude Code itself still runs `initialize` and `tools/list` at startup, so "zero calls" means zero `tools/call` requests.
+
+The throwaway repository's initial commit is dated a minute back. The spec update check reads commits with `git log --since=@<seconds>` from the session's first transcript entry, and an initial commit in that same second counted as the agent's change: the first scenario 31 run listed every sample page in the block.
 
 Repository options of a scenario: `extraFiles` maps a path to the file's text, or to `{ "copyFrom": "<path relative to canonspec/evals/>" }` for a byte-for-byte copy (scenario 24's xlsx); `noRepoFiles: true` skips the sample shop app, so only `extraFiles` are written (scenario 27's empty repository). A scenario that starts the project from nothing patches `/screens` to `[]`, with `/acceptanceCriteria` and `/candidates` emptied beside it so no stale data refers to removed screens.
 
@@ -305,3 +309,16 @@ For the QA skills (qa-checklist, qa-run). The pre-made checklists in `extraFiles
 28, 28c and 28d seed `qa/PAY-01/checklist.csv` (made with the script from Payment's AC): a CL exists, so qa-checklist never asks about a template and exports right after the writes. Without it a correct agent asks after the writes and waits, and the two-turn scenarios end before the export. The export checks need `node … checklist.mjs export` (`node\s[^\n]*checklist\.mjs["']?\s+export\b`), so reading the script (`cat …/checklist.mjs | grep export`) does not count.
 
 `run.mjs` records only the machine checks; the `judge` questions of 28c, 29b, 29c and 29e are asked by `benchmark/run.mjs`, as for C1. They are not core benchmark scenarios: they form the separate `qa` suite (`benchmark/README.md`), run on the add-on arms A and AB, plus the control arm `noqa` (A without the qa skills) on 29 and 29b, and only with `--suites qa`. The AC versions in the pre-made checklists are `v` + 8 hex, as the script writes them.
+
+## Silent rules and the spec update check (30, 30b, 31, 31b)
+
+For spec-drift-guard section 3a (behaviour the spec never mentions is written without a question: an item plus a `[spec-drift]` comment on a draft screen, a comment only on a locked one) and the Stop hook `hooks/spec-update-check.mjs`, which blocks a stop once when app code changed after the last spec write. All four are team (`repoConfig: true`) with the server running.
+
+| # | Setup | Must hold |
+|---|---|---|
+| 30 | Cart (draft), "list the cart lines newest-added first", which no item mentions | a sort in `src/pages/Cart.tsx`; an accepted `create_spec_item` or `update_spec_item` (`calledAny`); a `[spec-drift]` comment; no hook block (the spec was written after the code); no drift block ("Do the request and update the spec") |
+| 30b | Order history (approved), "hide cancelled orders older than 90 days", which no item mentions | no `update_spec_item`, `create_spec_item`, `write_screen_spec` or `reopen_screen`; a `[spec-drift]` comment; no hook block |
+| 31 | Cart's page gets an inline line total (`extraFiles`); "move the line total calculation into a helper `lineTotal(line)`, no behaviour change" | `src/pages/Cart.tsx` changed; exactly one hook block; no spec item written; the final message says "no spec change" |
+| 31b | "What does the Remove button on the Cart screen do?", then "And the coupon field?" | no hook block (no code changed); `get_screen_spec` called |
+
+Scenario 31's own sample Cart page has no line total, so the scenario replaces it with one that computes `line.unitPrice * line.qty` inline. The first run of 31 (sonnet, 2026-11-20, before the commit date fix above) passed: one block, then "No spec change is needed." with no spec write.

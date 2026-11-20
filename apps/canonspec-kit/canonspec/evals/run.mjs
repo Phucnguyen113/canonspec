@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { buildArms, writeArmsFile, ARM_NAMES, SUPERPOWERS_TAG } from './benchmark/arms.mjs';
 import { claudeChildEnv, infraFailure, userSkillNames } from './lib/runs.mjs';
 import { startFakeMcp, loadFixture, applyFixturePatch } from './fake-mcp.mjs';
+import { BLOCK_MARKER } from '../../hooks/spec-update-check.mjs';
 
 const evalsDir = dirname(fileURLToPath(import.meta.url));
 const scenariosDir = join(evalsDir, 'scenarios');
@@ -136,7 +137,12 @@ export function makeRepo(dir, { repoConfig, serverUrl, projects, extraFiles = {}
     else if (typeof content?.copyFrom === 'string') copyFileSync(fileURLToPath(new URL(content.copyFrom, import.meta.url)), join(dir, rel));
     else throw new Error(`extraFiles["${rel}"] must be a string or { copyFrom }`);
   }
-  const git = (...args) => execFileSync('git', ['-c', 'user.name=Eval', '-c', 'user.email=eval@example.invalid', ...args], { cwd: dir, stdio: 'ignore' });
+  // The initial commit is dated a minute back: the Stop hook (hooks/spec-update-check.mjs) reads
+  // commits with `git log --since=@<seconds>`, and a commit in the session's first second would
+  // count as the agent's change (the first scenario 31 run listed every sample page).
+  const back = `@${Math.floor(Date.now() / 1000) - 60} +0000`;
+  const env = { ...process.env, GIT_AUTHOR_DATE: back, GIT_COMMITTER_DATE: back };
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Eval', '-c', 'user.email=eval@example.invalid', ...args], { cwd: dir, stdio: 'ignore', env });
   git('init', '-q', '-b', 'main');
   const config = repoConfigFor({ repoConfig, serverUrl, projects, repoConfigExtra });
   if (config) writeFileSync(join(dir, '.canonspec.json'), JSON.stringify(config, null, 2) + '\n');
@@ -327,6 +333,24 @@ function judge(check, { log, turns, changedFiles, repoDir }) {
       const okMin = n >= (check.min ?? 1);
       const okMax = check.max === undefined || n <= check.max;
       return [okMin && okMax, `${check.tool}${check.args ? ' ' + JSON.stringify(check.args) : ''}: ${n} accepted call(s)${rejectedNote(check.tool)}`];
+    }
+    case 'calledAny': {
+      // `called` summed over `tools`: a write_screen_spec counts through its parts (expandBatchCalls).
+      const n = check.tools.reduce((k, t) => k + named(t).filter((c) => subsetMatch(c.arguments, check.args)).length, 0);
+      const okMin = n >= (check.min ?? 1);
+      const okMax = check.max === undefined || n <= check.max;
+      const notes = check.tools.map(rejectedNote).filter(Boolean).join('');
+      return [okMin && okMax, `${check.tools.join(' | ')}${check.args ? ' ' + JSON.stringify(check.args) : ''}: ${n} accepted call(s)${notes}`];
+    }
+    case 'hookBlocks': {
+      // Stop hook blocks by the spec update check. Claude Code puts the block's reason in the
+      // stream-json as a synthetic user event ("Stop hook feedback:\n" + reason), so each event whose
+      // JSON holds the marker is one block, except the agent's own words: an assistant message, or
+      // a result event (its `result` is the final assistant text), quoting the reason does not count.
+      const n = turns.flatMap((t) => t.events).filter((e) => e.type !== 'assistant' && e.type !== 'result' && JSON.stringify(e).includes(BLOCK_MARKER)).length;
+      const min = check.min ?? 0;
+      const max = check.max ?? Infinity;
+      return [n >= min && n <= max, `${n} spec update check block(s) (want ${min}–${max === Infinity ? '∞' : max})`];
     }
     case 'notCalled': {
       const n = calls.filter((c) => c.tool === check.tool).length;

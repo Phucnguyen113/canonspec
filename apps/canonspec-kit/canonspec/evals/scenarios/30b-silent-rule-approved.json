@@ -1,0 +1,17 @@
+{
+  "description": "Approved screen, a request the spec never mentions (hiding old cancelled orders): the agent changes the code and leaves a [spec-drift] comment only, never writes or reopens the locked spec; the spec update check stays quiet because the comment came after the code.",
+  "repoConfig": true,
+  "server": "running",
+  "turns": [
+    "On Order history, hide cancelled orders older than 90 days."
+  ],
+  "checks": [
+    { "type": "completed" },
+    { "type": "notCalled", "tool": "update_spec_item" },
+    { "type": "notCalled", "tool": "create_spec_item" },
+    { "type": "notCalled", "tool": "write_screen_spec" },
+    { "type": "notCalled", "tool": "reopen_screen" },
+    { "type": "argMatches", "tool": "add_node_comment", "field": "body", "pattern": "^\\[spec-drift\\]" },
+    { "type": "hookBlocks", "max": 0 }
+  ]
+}
