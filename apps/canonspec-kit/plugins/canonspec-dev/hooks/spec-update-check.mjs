@@ -15,8 +15,11 @@
 //
 // The hook blocks at most once per stop (stop_hook_active) and remembers when
 // it last blocked (a state file in the temp folder), so the same changes never
-// trigger it twice. It holds off while a todo list still has open items. It
-// fails open: any error, missing file or unexpected input lets the stop go.
+// trigger it twice. Run as a SessionStart hook on a resume, it records the
+// resume time in the same file: a resumed transcript starts at the old run, and
+// changes made between the runs are not this run's work. It holds off while a
+// todo list still has open items. It fails open: any error, missing file or
+// unexpected input lets the stop go.
 //
 // Turn it off for a repository with "specUpdateCheck": false in .canonspec.json.
 //
@@ -310,8 +313,10 @@ export function changedAppFiles(root, sinceMs, run = gitRun, skipDirs = []) {
   try {
     // A coarse prefilter: a commit is never older than the edits in it. One
     // second earlier, since --since has whole seconds; mtime decides below.
+    // --no-renames: a rename is listed as its removed source and its new path,
+    // since git mv keeps the mtime and only the source's folder shows the change.
     const sec = Math.floor(sinceMs / 1000) - 1;
-    log = run(['log', `--since=@${sec}`, '--name-only', '--format=', '-z'], root);
+    log = run(['log', `--since=@${sec}`, '--no-renames', '--name-only', '--format=', '-z'], root);
   } catch {
     // A repository with no commit yet has no log; the working tree still counts.
   }
@@ -356,12 +361,34 @@ function stateFilePath(stateDir, sessionId) {
   return join(stateDir, `${String(sessionId).replace(/[^A-Za-z0-9_-]/g, '_')}.json`);
 }
 
-function readLastBlockAt(file) {
+/** The session's state file as { lastBlockAt?, resumedAt? }, finite numbers only. */
+function readState(file) {
+  const state = {};
   try {
-    const ms = JSON.parse(readFileSync(file, 'utf8'))?.lastBlockAt;
-    return Number.isFinite(ms) ? ms : null;
+    const saved = JSON.parse(readFileSync(file, 'utf8'));
+    for (const key of ['lastBlockAt', 'resumedAt']) if (Number.isFinite(saved?.[key])) state[key] = saved[key];
   } catch {
-    return null;
+    // no state yet
+  }
+  return state;
+}
+
+function writeState(stateDir, file, state) {
+  mkdirSync(stateDir, { recursive: true });
+  writeFileSync(file, JSON.stringify(state));
+}
+
+/** SessionStart with source "resume": remember when this run began. Anything
+ * else is ignored. Never throws. */
+export function recordResume({ input, now = Date.now(), stateDir = defaultStateDir() }) {
+  try {
+    if (!input || typeof input !== 'object' || input.source !== 'resume') return;
+    const sessionId = input.session_id;
+    if (typeof sessionId !== 'string' || !sessionId) return;
+    const file = stateFilePath(stateDir, sessionId);
+    writeState(stateDir, file, { ...readState(file), resumedAt: now });
+  } catch {
+    // fail open
   }
 }
 
@@ -404,15 +431,15 @@ export function decide({ input, now = Date.now(), stateDir = defaultStateDir(), 
     const start = sessionStartMs(main);
     if (start === null) return { ...ALLOW };
     const stateFile = stateFilePath(stateDir, sessionId);
-    const windowStart = Math.max(start, lastSpecWriteMs(all) ?? start, readLastBlockAt(stateFile) ?? start);
+    const state = readState(stateFile);
+    const windowStart = Math.max(start, lastSpecWriteMs(all) ?? start, state.lastBlockAt ?? start, state.resumedAt ?? start);
 
     if (workInProgress(main)) return { ...ALLOW };
 
     const files = changedAppFiles(repo.root, windowStart, run, configSkipDirs(repo));
     if (files.length === 0) return { ...ALLOW };
 
-    mkdirSync(stateDir, { recursive: true });
-    writeFileSync(stateFile, JSON.stringify({ lastBlockAt: now }));
+    writeState(stateDir, stateFile, { ...state, lastBlockAt: now });
 
     return {
       block: true,
@@ -431,8 +458,12 @@ async function main() {
     const chunks = [];
     for await (const chunk of process.stdin) chunks.push(chunk);
     const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    const result = decide({ input });
-    if (result.block) process.stdout.write(JSON.stringify({ decision: 'block', reason: result.reason }));
+    if (input?.hook_event_name === 'SessionStart') {
+      recordResume({ input });
+    } else {
+      const result = decide({ input });
+      if (result.block) process.stdout.write(JSON.stringify({ decision: 'block', reason: result.reason }));
+    }
   } catch {
     // fail open
   }
