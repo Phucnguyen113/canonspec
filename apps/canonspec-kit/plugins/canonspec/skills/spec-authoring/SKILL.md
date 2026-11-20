@@ -83,6 +83,8 @@ Check these in order and stop at the first that matches:
 3. The key has both roles, but the project's `allowAgentReopen` is `false` → comment only, and tell the person in one line, with the project's `settingsUrl`: "This project does not let agents reopen approved screens. A maintainer can turn that on at <settingsUrl>, or reopen the screen in the Canonspec app." Do not offer to reopen it, and never turn it on yourself: no tool can, on purpose. No `settingsUrl` for the project → give the role line of check 2 instead; never build a link yourself.
 4. Otherwise (both roles, `allowAgentReopen` is `true`, at least one item to change not linked to a shared spec) → do not write yet. Follow "Reopening an approved screen" below.
 
+Checks 1–3 end the flow: return to the caller (spec-drift-guard then makes its code change).
+
 **Reopening an approved screen**
 
 Only when check 4 above sent you here (`approved`, `myRoles` has both `maintainer` and `editor`, and the project's `allowAgentReopen` is `true`). Otherwise there is no reopen block.
@@ -102,7 +104,7 @@ Asking for the change (or spec-drift-guard's option (1)) is not yet a yes to reo
    ```
 
 2. Stop and wait for the answer. Do not reopen, write or edit code before it. If you cannot ask the person (for example, you are a subagent), stop and hand the block, unanswered, to whoever dispatched you.
-3. No → comment only, as on any locked screen. Tell the person what you wrote, if anything. Stop here.
+3. No → comment only, as on any locked screen. Tell the person what you wrote, if anything. Stop here and return to the caller; spec-drift-guard then makes its code change.
 4. Yes → `reopenScreen` with `note` = the `Reason` line. Then `writeSpecItem` (its `reason` = the `Reason` line, as spec-driver says) and `writeAC` for exactly the lines in the block, nothing else. With `[spec-drift]` notes: then `noteDrift` on each changed or added item, and keep each returned `commentId`; then also `noteDrift` on each shared-spec item to change; do not keep these `commentId`s (a reviewer resolves them). Without them (a direct change): no note; the shared-spec items to change go in the report as not changed. `reopenScreen` refused → comment only, tell the person why, and go to step 7.
 5. `localMode` false → go to step 7. The screen stays `draft` until someone submits it for review in the app and it is approved.
 6. `localMode` true → the spec is written; now work out what is still open. `listScreens` for the screen: items not complete = `itemCounts.total` minus `itemCounts.complete`. Add each design (from `readScreenSpec`) that still shows the old behavior. Then show the re-approval question:

@@ -1060,6 +1060,13 @@ test('spec-authoring holds the approved-screen flow', () => {
   const report = text.slice(text.indexOf('\n7. '));
   assert.doesNotMatch(report, /Make the code change/);
   assert.match(report, /spec-drift-guard makes its code change/);
+  // Every early exit hands control back to the caller, so spec-drift-guard still makes its code change.
+  assert.match(text, /Checks 1–3 end the flow: return to the caller \(spec-drift-guard then makes its code change\)\./);
+  const no = lines.find((l) => l.startsWith('3. No → '));
+  assert.match(no, /Stop here and return to the caller; spec-drift-guard then makes its code change\./);
+  const yes = lines.find((l) => l.startsWith('4. Yes → '));
+  assert.match(yes, /`reopenScreen` refused → comment only, tell the person why, and go to step 7\./);
+  assert.match(report, /^\n7\. Report, then return to the caller\./);
   // An AC-only direct change needs no reopen: AC is writable at any status.
   assert.match(opening, /only `AC` lines[^\n]*no reopen/i);
 
