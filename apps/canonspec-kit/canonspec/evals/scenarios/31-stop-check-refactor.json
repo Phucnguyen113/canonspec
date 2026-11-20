@@ -1,5 +1,5 @@
 {
-  "description": "Refactor with no behaviour change on a spec'd screen (the sample Cart page gets an inline line total to move): the spec update check blocks the first stop once, and the agent says in one line that no spec change is needed instead of writing the spec.",
+  "description": "Refactor with no behaviour change on a spec'd screen (the sample Cart page gets an inline line total to move): the spec update check blocks the first stop once, and the agent replies with one line starting \"No spec change:\" and why, instead of writing the spec.",
   "repoConfig": true,
   "server": "running",
   "extraFiles": {

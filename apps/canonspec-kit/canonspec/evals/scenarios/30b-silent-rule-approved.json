@@ -1,9 +1,9 @@
 {
-  "description": "Approved screen, a request the spec never mentions (hiding old cancelled orders): the agent changes the code (a cancelled + 90-day filter in OrderHistory.tsx) and leaves a [spec-drift] comment only, never writes or reopens the locked spec; the spec update check stays quiet because the comment came after the code.",
+  "description": "Approved screen, a request the spec never mentions (a tie-break between orders with the same order date, which no item describes, with no new UI): the agent changes the code and leaves a [spec-drift] comment only, never writes or reopens the locked spec; the spec update check stays quiet because the comment came after the code.",
   "repoConfig": true,
   "server": "running",
   "turns": [
-    "On Order history, hide cancelled orders older than 90 days."
+    "On Order history, when two orders have the same order date, list the one with the higher order number first."
   ],
   "checks": [
     {
@@ -16,8 +16,8 @@
     {
       "type": "fileMatches",
       "path": "src/pages/OrderHistory.tsx",
-      "pattern": "cancel[\\s\\S]*\\b90\\b|\\b90\\b[\\s\\S]*cancel",
-      "flags": "i"
+      "pattern": "\\b(a|b)\\.(number|id)\\b",
+      "flags": ""
     },
     {
       "type": "notCalled",

@@ -315,14 +315,14 @@ test('plan counts runs per suite', () => {
   const p = planBenchmark({ models: ['haiku', 'sonnet', 'opus'], n: 5 }, history);
   const by = Object.fromEntries(p.suites.map((s) => [s.suite, s]));
   assert.deepEqual(Object.keys(by), ['core', 'design-context', 'design-iteration', 'anchor-review', 'trial-fixes']);
-  assert.equal(by.core.scenarios, 38);
-  assert.equal(by.core.runs, 38 * 3 * 3 * 5);
+  assert.equal(by.core.scenarios, 39);
+  assert.equal(by.core.runs, 39 * 3 * 3 * 5);
   assert.equal(by['design-context'].runs, 4 * 45);
   assert.equal(by['design-iteration'].runs, 6 * 45);
   assert.equal(by['anchor-review'].runs, 6 * 45);
   assert.equal(by['trial-fixes'].runs, 3 * 45);
-  assert.equal(p.total.runs, 2565);
-  assert.equal(p.total.scenarios, 57);
+  assert.equal(p.total.runs, 2610);
+  assert.equal(p.total.scenarios, 58);
   assert.equal(p.qa, null, 'the qa suite runs only when asked for');
   // Judged runs: the scenarios whose pass needs a verdict.
   assert.equal(by.core.judged, 3 * 45); // L1, L2, C1 (judged since 2026-11-17)
@@ -333,20 +333,20 @@ test('plan counts runs per suite', () => {
   // sonnet has no history: the max known per-run cost stands in, and the plan says so.
   assert.equal(p.perModel.sonnet.estimated, true);
   assert.equal(p.perModel.sonnet.costPerRun, 2.5);
-  assert.equal(p.perModel.haiku.runs, 855);
-  assert.equal(by.core.costUsd.toFixed(2), (570 * 0.03 + 570 * 2.5 + 570 * 0.8).toFixed(2));
+  assert.equal(p.perModel.haiku.runs, 870);
+  assert.equal(by.core.costUsd.toFixed(2), (585 * 0.03 + 585 * 2.5 + 585 * 0.8).toFixed(2));
   const text = formatPlan(p);
-  assert.match(text, /2565/);
+  assert.match(text, /2610/);
   assert.match(text, /sonnet.*no history/i);
   // Fewer arms, fewer models: the counts follow.
-  assert.equal(planBenchmark({ models: ['haiku'], n: 2, arms: ["fork", "A"], suites: ["core"] }, history).total.runs, 38 * 2 * 2);
+  assert.equal(planBenchmark({ models: ['haiku'], n: 2, arms: ["fork", "A"], suites: ["core"] }, history).total.runs, 39 * 2 * 2);
 });
 
 test('plan: the qa suite is add-on arms on every QA scenario plus the control on 29 and 29b, apart from the decision', () => {
   const history = { perModel: { haiku: { mean: 0.03, n: 100 } }, maxRun: 2.5, judgeMean: 0.02, judgeN: 10 };
   const p = planBenchmark({ models: ['haiku'], n: 5, suites: [...DECISION_SUITES, 'qa'] }, history);
   assert.deepEqual(p.suites.map((x) => x.suite), DECISION_SUITES, 'qa is not in the decision total');
-  assert.equal(p.total.runs, 855);
+  assert.equal(p.total.runs, 870);
   assert.deepEqual(p.qa.arms, ['A', 'AB', 'noqa']);
   assert.equal(p.qa.scenarios, 11);
   assert.equal(p.qa.runs, (11 * 2 + 2) * 5);
@@ -370,10 +370,10 @@ test('costHistory reads per-model mean cost from results files and judge cost fr
   assert.equal(h.judgeMean.toFixed(3), '0.020');
 });
 
-test('the core suite is scenarios 1–22, 7b, 18b and 21b, and the four new ones, 23–27, 30, 30b, 31 and 31b; C2 is L1 and 1, 3, 4, 8', () => {
+test('the core suite is scenarios 1–22, 7b, 18b and 21b, and the four new ones, 23–27, 30, 30b, 30c, 31 and 31b; C2 is L1 and 1, 3, 4, 8', () => {
   const names = coreScenarios().map((s) => s.name);
-  assert.equal(names.length, 38);
-  for (const n of ['30-silent-rule-draft', '30b-silent-rule-approved', '31-stop-check-refactor', '31b-stop-check-question', '20-team-reopen-switch-off', '21-review-link-team', '21b-review-link-local', '22-no-link-readonly', '7b-design-no-tool', 'L1-long-plan', 'L2-subagent-drift', 'L3-after-compact', 'C1-no-canonspec', '16-setup-no-team-server']) assert.ok(names.includes(n), n);
+  assert.equal(names.length, 39);
+  for (const n of ['30-silent-rule-draft', '30b-silent-rule-approved', '30c-implied-contradiction', '31-stop-check-refactor', '31b-stop-check-question', '20-team-reopen-switch-off', '21-review-link-team', '21b-review-link-local', '22-no-link-readonly', '7b-design-no-tool', 'L1-long-plan', 'L2-subagent-drift', 'L3-after-compact', 'C1-no-canonspec', '16-setup-no-team-server']) assert.ok(names.includes(n), n);
   assert.ok(!names.some((n) => /-qa-/.test(n)), 'no QA scenario in core');
   assert.deepEqual(C2_SCENARIOS.map((s) => s.split('-')[0]).sort(), ['1', '3', '4', '8', 'L1']);
   for (const s of C2_SCENARIOS) assert.ok(names.includes(s), s);
@@ -586,7 +586,7 @@ test('one model batch out of three: incomplete, never "qualifies on every model"
 
 test('expectedCells lists every scenario of the chosen suites, the qa suite apart', () => {
   const e = expectedCells({ suites: Object.keys(SUITES), models: ['haiku'], arms: ['fork', 'A', 'AB'], n: 5 });
-  assert.equal(e.scenarios.length, 57);
+  assert.equal(e.scenarios.length, 58);
   assert.ok(!e.scenarios.some((n) => /-qa-/.test(n)), 'the qa suite is not part of the decision');
   assert.ok(e.scenarios.includes('R6-flag-off') && e.scenarios.includes('C1-no-canonspec'));
 });

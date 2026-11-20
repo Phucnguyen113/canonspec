@@ -37,7 +37,6 @@ Compare against **all** of the screen's spec content: every item and acceptance 
 
 - Contradicts any item or acceptance criterion → drift. Go to step 4. Check this first.
 - Matches the spec → go ahead.
-- A contradiction needs an item or acceptance criterion that states the opposite, or a different value, for the same thing. A new rule on something no item states (a filter, a limit or a condition the items never mention) is not one, even when the item describes the same list or field in general terms.
 - The spec says nothing about it → no drift, but the spec must learn it. Only when no part of the change contradicts an item or acceptance criterion: a new rule that changes what an existing item or AC says happens is a contradiction. If any part contradicts, go to step 4 for the whole request (the new parts are written with option (1)). Otherwise make the change and go to section 3a.
 
 ## 3a. New behaviour the spec does not mention
