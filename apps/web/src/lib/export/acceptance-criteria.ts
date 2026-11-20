@@ -29,7 +29,7 @@ export async function loadExportAcSection(
   labels: ExportAcLabels,
 ): Promise<ExportAcSection | undefined> {
   const acs = await prisma.acceptanceCriterion.findMany({
-    where: { screenId },
+    where: { screenId, status: 'confirmed' },
     include: { targets: { include: { node: { select: { specScope: true, badgeNumber: true, ruleNumber: true } } } } },
     orderBy: [{ order: 'asc' }, { number: 'asc' }],
   });

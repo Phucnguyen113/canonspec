@@ -74,4 +74,16 @@ describe('export: acceptance criteria', () => {
     const refs = await customerRefs(project.id, () => undefined);
     expect(await loadExportAcSection(screen.id, refs, 'en', acLabels)).toBeUndefined();
   });
+
+  it('leaves out suggested AC, and a screen with only suggested AC gets no section', async () => {
+    const { project, screen } = await seed();
+    await prisma.acceptanceCriterion.create({ data: { screenId: screen.id, number: 3, given: 'sg', when: 'sw', then: 'st', order: 2, status: 'suggested' } });
+    const refs = await customerRefs(project.id, () => undefined);
+    const section = await loadExportAcSection(screen.id, refs, 'en', acLabels);
+    expect(section?.rows.map((r) => r.code)).toEqual(['AC-2', 'AC-1']);
+
+    const other = await createTestScreen(project.id, { screenId: 'ONLY-SUGGESTED' });
+    await prisma.acceptanceCriterion.create({ data: { screenId: other.id, number: 1, given: 'g', when: 'w', then: 't', order: 0, status: 'suggested' } });
+    expect(await loadExportAcSection(other.id, refs, 'en', acLabels)).toBeUndefined();
+  });
 });
