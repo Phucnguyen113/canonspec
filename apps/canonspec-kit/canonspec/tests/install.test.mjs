@@ -21,6 +21,7 @@ import {
   UNKNOWN,
   parseArgs,
   main,
+  realExec,
 } from '../bin/install.mjs';
 import { PLUGINS, MARKETPLACE } from '../lib/layout.mjs';
 
@@ -1190,4 +1191,50 @@ test('the installer\'s plugin and marketplace names match the kit layout', () =>
   assert.deepEqual(Object.keys(PLUGINS), [CORE, DEV]);
   assert.equal(MARKETPLACE, MK);
   assert.equal(config.name, MARKETPLACE, 'the installer reads the marketplace name from kit.config.json');
+});
+
+// Finding 12: a kept old kit shows its skills twice beside the new plugins.
+test('a kept old kit gets one line: its skills show twice until it is removed, with the removal command', async () => {
+  const f = fakeDeps({ isTTY: false }, { list: oldKitList });
+  const out = [];
+  const code = await main(['--yes', '--no-dev', '--only', 'claude', '--repo', repoUrl], f.env, { ...f.deps, log: (m) => out.push(m), error: (m) => out.push(m) });
+  assert.equal(code, 0);
+  const lines = out.filter((l) => /show twice/.test(l));
+  assert.equal(lines.length, 1, out.join('\n'));
+  assert.match(lines[0], /screen-spec-agent@screen-spec-agent/);
+  assert.match(lines[0], /claude plugin uninstall screen-spec-agent@screen-spec-agent/);
+  f.cleanup();
+});
+
+test('no twice-shown line when the old kit is removed', async () => {
+  const f = fakeDeps({ isTTY: false }, { list: oldKitList });
+  const out = [];
+  await main(['--yes', '--no-dev', '--remove-old-kit', '--only', 'claude', '--repo', repoUrl], f.env, { ...f.deps, log: (m) => out.push(m), error: (m) => out.push(m) });
+  assert.doesNotMatch(out.join('\n'), /show twice/);
+  f.cleanup();
+});
+
+// Finding 13: a quiet refresh runs with stdio ignored, so a credential prompt would hang with nothing on screen.
+test('realExec: a quiet call that exceeds its timeout stops and is not a success', () => {
+  const started = Date.now();
+  const status = realExec(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], { quiet: true, timeoutMs: 200 });
+  assert.notEqual(status, 0);
+  assert.ok(Date.now() - started < 5000, 'killed at the timeout');
+});
+
+test('a refresh that times out (null status) is a best-effort failure: install goes on, neutral message', async () => {
+  const calls = [];
+  const exec = (cmd, args, o) => {
+    calls.push([cmd, ...args].join(' '));
+    return o?.quiet ? null : 0;
+  };
+  const f = fakeDeps({ isTTY: false, exec });
+  const out = [];
+  const code = await main(['--yes', '--no-dev', '--only', 'claude', '--repo', repoUrl], f.env, { ...f.deps, log: (m) => out.push(m), error: (m) => out.push(m) });
+  assert.equal(code, 0);
+  assert.ok(calls.includes(`claude plugin install canonspec --marketplace ${repoUrl}`));
+  const text = out.join('\n');
+  assert.match(text, /could not refresh the marketplace \(fine for a new or local one\); continuing/);
+  assert.doesNotMatch(text, /nothing to refresh/);
+  f.cleanup();
 });

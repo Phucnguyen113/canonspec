@@ -42,6 +42,8 @@ const CORE = 'canonspec';
 const DEV = 'canonspec-dev';
 // The kit before the split: one plugin, canonspec + canonspec-dev in one.
 const SINGLE_KIT = 'canonspec-kit';
+// The marketplace both plugins are in (canonspec/lib/layout.mjs MARKETPLACE); same name as the old single plugin.
+const MARKETPLACE = 'canonspec-kit';
 // Names this kit had while it was a fork of superpowers, then the single-plugin kit.
 const FORK_KITS = ['canonspec-agent', 'screen-spec-agent'];
 const OLD_KITS = [...FORK_KITS, SINGLE_KIT];
@@ -164,7 +166,7 @@ export function planInstall(
   found,
   {
     repoUrl,
-    marketplace = SINGLE_KIT,
+    marketplace = MARKETPLACE,
     dev = false,
     configHome = defaultConfigHome(),
     codexHome = defaultCodexHome(),
@@ -580,7 +582,11 @@ async function readlinePrompt(question) {
   }
 }
 
-const realExec = (cmd, args, { cwd, quiet } = {}) => spawnSync(cmd, args, { stdio: quiet ? 'ignore' : 'inherit', cwd }).status;
+// A quiet call has stdio ignored, so a git credential or passphrase prompt would hang with nothing on screen:
+// it gets a timeout, and a killed call has status null, which callers count as a failure.
+const QUIET_TIMEOUT_MS = 60000;
+export const realExec = (cmd, args, { cwd, quiet, timeoutMs = QUIET_TIMEOUT_MS } = {}) =>
+  spawnSync(cmd, args, { stdio: quiet ? 'ignore' : 'inherit', cwd, ...(quiet ? { timeout: timeoutMs } : {}) }).status;
 const yes = (answer) => ['y', 'yes'].includes(String(answer ?? '').trim().toLowerCase());
 
 function describe(step) {
@@ -791,7 +797,7 @@ export async function main(argv, env = process.env, deps = {}) {
       if (step.optional) {
         log(`$ ${step.command.join(' ')}`);
         const status = exec(step.command[0], step.command.slice(1), { cwd: step.cwd, quiet: true });
-        if (status !== 0) log(`(${harness}: marketplace not refreshed; nothing to refresh for a new or local marketplace)`);
+        if (status !== 0) log(`(${harness}: could not refresh the marketplace (fine for a new or local one); continuing)`);
         continue;
       }
       if (step.command) {
@@ -849,6 +855,16 @@ export async function main(argv, env = process.env, deps = {}) {
         break;
       }
       installedAny = true;
+    }
+
+    // An old kit that stays shows its skills a second time beside the new plugins.
+    if (harnessOk) {
+      for (const entry of oldIn(harness).filter((e) => !toRemove.includes(e))) {
+        const { id } = splitOldKit(entry);
+        const r = oldKitRemoval(entry, opencodeFiles);
+        const how = r.command ? r.command.join(' ') : `remove "${id}" from the plugin list in ${r.configRemove.files.join(' or ')}`;
+        log(`== ${harness}: the old kit ${id} is still installed, so its skills will show twice beside the new plugins until it is removed: ${how} (or re-run with --remove-old-kit)`);
+      }
     }
 
     for (const entry of toRemove) {
