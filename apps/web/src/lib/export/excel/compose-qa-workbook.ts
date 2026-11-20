@@ -51,7 +51,8 @@ export function composeQaWorkbook(data: QaWorkbookData, labels: WorkbookLabels):
   wb.creator = 'Canonspec';
   wb.created = data.exportedAt;
   const ws = wb.addWorksheet(QA_SHEET, { views: [{ state: 'frozen', ySplit: QA_HEADER_ROW, xSplit: 1 }] });
-  const order = languageOrder(data.languages, data.primaryLanguage);
+  // `languages` may leave out the primary language (a sheet for a client who reads only another one).
+  const order = languageOrder(data.languages, data.primaryLanguage).filter((l) => data.languages.includes(l));
 
   ws.getCell('A1').value = labels.qaBookTitle;
   ws.getCell('A1').font = TITLE_FONT;

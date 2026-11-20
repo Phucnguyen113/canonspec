@@ -26,8 +26,16 @@ export function safeFileName(name) {
   return cleaned && cleaned !== '.' && cleaned !== '..' && cleaned.toLowerCase().endsWith('.xlsx') ? cleaned : null;
 }
 
-/** Returns the exit code: 0 written, 2 nothing could be written (message printed). */
-export async function runExcel({ cwd, kinds, out, openOnly = false, connect, call = callMcpTool, print, printError = print }) {
+/** `--lang ja` or `--lang ja,vi` → ["ja"] / ["ja", "vi"]; absent → undefined (every project language). */
+export function parseLanguages(value) {
+  if (value === undefined || value === true) return undefined;
+  const list = String(value).split(',').map((l) => l.trim()).filter(Boolean);
+  return list.length ? list : undefined;
+}
+
+/** Returns the exit code: 0 written, 2 nothing could be written (message printed). `languages`: the
+ * question columns of the Q&A sheet (the server refuses a language the project does not have). */
+export async function runExcel({ cwd, kinds, out, openOnly = false, languages, connect, call = callMcpTool, print, printError = print }) {
   let found;
   let connection;
   try {
@@ -44,7 +52,13 @@ export async function runExcel({ cwd, kinds, out, openOnly = false, connect, cal
   for (const projectId of found.config.projects) {
     for (const kind of kinds) {
       try {
-        const args = { projectId, kind, includeFile: true, ...(openOnly && kind === 'qa' ? { openOnly: true } : {}) };
+        const args = {
+          projectId,
+          kind,
+          includeFile: true,
+          ...(openOnly && kind === 'qa' ? { openOnly: true } : {}),
+          ...(languages?.length && kind === 'qa' ? { languages } : {}),
+        };
         const result = await call(connection, 'export_excel', args, fetch, { timeoutMs: EXPORT_TIMEOUT_MS });
         const name = safeFileName(result?.fileName);
         if (!name || typeof result.base64 !== 'string') throw new McpHttpError('server', 'export_excel returned no file');

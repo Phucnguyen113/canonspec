@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { parseKinds, runExcel, runQaImport, runTestImport, safeFileName } from '../lib/excel.mjs';
+import { parseKinds, parseLanguages, runExcel, runQaImport, runTestImport, safeFileName } from '../lib/excel.mjs';
 import { McpHttpError } from '../lib/mcp-http.mjs';
 import { systemEnv } from '../lib/app-env.mjs';
 import { startFakeMcp, runAsync } from './helpers/fake-mcp.mjs';
@@ -79,6 +79,28 @@ test('runExcel --open-only asks for open questions on the Q&A sheet only', async
       { projectId: 'p1', kind: 'spec', includeFile: true },
       { projectId: 'p1', kind: 'qa', includeFile: true, openOnly: true },
     ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('runExcel --lang narrows the question columns of the Q&A sheet only', async () => {
+  const root = repo({ server: 'http://x', projects: ['p1'] });
+  const calls = [];
+  try {
+    await runExcel({
+      cwd: root,
+      kinds: ['test', 'qa'],
+      languages: parseLanguages('ja, '),
+      connect: async () => ({}),
+      call: async (_c, _n, args) => (calls.push(args), { fileName: `${args.kind}.xlsx`, base64: 'AA==', screens: 1, rows: 1 }),
+      print: () => {},
+    });
+    assert.deepEqual(calls, [
+      { projectId: 'p1', kind: 'test', includeFile: true },
+      { projectId: 'p1', kind: 'qa', includeFile: true, languages: ['ja'] },
+    ]);
+    assert.deepEqual([parseLanguages(undefined), parseLanguages(true), parseLanguages('ja,vi')], [undefined, undefined, ['ja', 'vi']]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -1,9 +1,10 @@
 // Excel deliverables: GET ?kind=spec (画面設計書), ?kind=test (テスト仕様書) or ?kind=qa (質問管理表;
-// &scope=open for only the questions still waiting for the client). Same access rule
+// &scope=open for only the questions still waiting for the client, &lang=ja for only those question
+// columns). Same access rule
 // as the ZIP export next to it: a signed-in member of the project, NDA content as a file.
 import { getOptionalSession } from '@/lib/auth-guard';
 import { authorizeFor, ProjectNotFoundError } from '@/lib/project-access';
-import { buildWorkbook, WORKBOOK_KINDS, type WorkbookKind } from '@/lib/export/excel/build-workbook';
+import { buildWorkbook, WORKBOOK_KINDS, WorkbookOptionError, type WorkbookKind } from '@/lib/export/excel/build-workbook';
 
 export async function GET(request: Request, { params }: { params: Promise<{ locale: string; projectId: string }> }) {
   const user = await getOptionalSession();
@@ -23,8 +24,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ loca
 
   let built;
   try {
-    built = await buildWorkbook(projectId, kind as WorkbookKind, new Date(), { openOnly: query.get('scope') === 'open' });
+    built = await buildWorkbook(projectId, kind as WorkbookKind, new Date(), {
+      openOnly: query.get('scope') === 'open',
+      languages: query.get('lang')?.split(',') ?? undefined,
+    });
   } catch (err) {
+    if (err instanceof WorkbookOptionError) return new Response(err.message, { status: 400 });
     console.error(`[export/excel] failed for project ${projectId}:`, err);
     return new Response('Failed to build the workbook', { status: 500 });
   }

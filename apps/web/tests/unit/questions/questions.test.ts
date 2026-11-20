@@ -14,7 +14,7 @@ import {
   setQuestionStatusCore,
 } from '@/lib/questions/core';
 import { importAnswersCore, parseAnswerWorkbook } from '@/lib/questions/import-answers';
-import { buildWorkbook } from '@/lib/export/excel/build-workbook';
+import { buildWorkbook, WorkbookOptionError } from '@/lib/export/excel/build-workbook';
 import { QA_SHEET } from '@/lib/export/excel/compose-qa-workbook';
 import { createTestNode, createTestProject, createTestScreen, createTestUser } from '../support/fixtures';
 import { resetUnitTestDb } from '../support/reset-db';
@@ -199,6 +199,21 @@ describe('Q&A sheet round trip', () => {
     await answerQuestionCore(project.id, a!.id, { answer: { ja: 'ok' } });
     expect((await buildWorkbook(project.id, 'qa'))!.rows).toBe(3);
     expect((await buildWorkbook(project.id, 'qa', new Date(), { openOnly: true }))!.rows).toBe(2);
+  });
+
+  it('the sheet for the client can leave out the team\'s language, and refuses one the project lacks', async () => {
+    const { user, project } = await seed();
+    await createQuestionsCore(author(user.id), project.id, [{ body: { ja: '税込？', vi: 'Gồm thuế?' } }]);
+    const headers = async (languages?: string[]) => {
+      const built = await buildWorkbook(project.id, 'qa', new Date(), { languages });
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(built!.buffer as unknown as ArrayBuffer);
+      return (wb.getWorksheet(QA_SHEET)!.getRow(5).values as unknown[]).filter((v) => typeof v === 'string' && v.startsWith('qa:q:'));
+    };
+    expect(await headers()).toEqual(['qa:q:ja', 'qa:q:vi']);
+    expect(await headers(['ja'])).toEqual(['qa:q:ja']);
+    expect(await headers(['vi'])).toEqual(['qa:q:vi']);
+    await expect(buildWorkbook(project.id, 'qa', new Date(), { languages: ['jp'] })).rejects.toBeInstanceOf(WorkbookOptionError);
   });
 
   it('refuses a file that is not a Q&A sheet', async () => {

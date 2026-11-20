@@ -12,7 +12,10 @@ import { mcpAuthorize } from '@/lib/mcp/authorize';
 import { makeToolGuard } from '@/lib/mcp/tool-guard';
 import { businessError } from '@/lib/mcp/write-guards';
 import { idSchema } from '@/lib/mcp/write-schemas';
-import { buildWorkbook, WORKBOOK_KINDS } from '@/lib/export/excel/build-workbook';
+import { buildWorkbook, WORKBOOK_KINDS, WorkbookOptionError } from '@/lib/export/excel/build-workbook';
+import { pickUrlLocale } from '@canonspec/shared';
+import { routing } from '@/i18n/routing';
+import { prisma } from '@/lib/prisma';
 import { importTestResultsCore, TestImportError } from '@/lib/ac/import-test-results';
 
 export function registerExcelTools(server: McpServer, actor: SessionUser): void {
@@ -34,6 +37,11 @@ export function registerExcelTools(server: McpServer, actor: SessionUser): void 
         projectId: idSchema.describe('A project id from list_projects[].id.'),
         kind: z.enum(WORKBOOK_KINDS as ['spec', 'test', 'qa']).describe('"spec" = screen specification book, "test" = test specification book, "qa" = Q&A sheet for the client.'),
         openOnly: z.boolean().optional().describe('kind "qa" only: just the questions still waiting for the client (open) -- what you send them.'),
+        languages: z
+          .array(z.string().max(16))
+          .max(20)
+          .optional()
+          .describe('kind "qa" only: the project languages whose question columns the client gets, e.g. ["ja"] to leave out the team\'s own language. Default: all.'),
         includeFile: z.boolean().optional().describe('For the canonspec CLI only: also return the file as base64.'),
       }),
       outputSchema: z.object({
@@ -50,15 +58,23 @@ export function registerExcelTools(server: McpServer, actor: SessionUser): void 
       guard('export_excel', input, async () => {
         const gate = await mcpAuthorize(actor, { projectId: input.projectId }, [], 'unknown project id');
         if (!gate.ok) return gate.result;
-        const built = await buildWorkbook(input.projectId, input.kind, new Date(), { openOnly: input.openOnly });
+        let built;
+        try {
+          built = await buildWorkbook(input.projectId, input.kind, new Date(), { openOnly: input.openOnly, languages: input.languages });
+        } catch (e) {
+          if (e instanceof WorkbookOptionError) return businessError(e.message);
+          throw e;
+        }
         if (!built) return businessError('unknown project id');
+        const project = await prisma.project.findUnique({ where: { id: input.projectId }, select: { primaryLanguage: true } });
+        const locale = pickUrlLocale(project?.primaryLanguage, routing.defaultLocale);
         const base = appUrlBase();
         const summary = {
           fileName: built.fileName,
           bytes: built.buffer.length,
           screens: built.screens,
           rows: built.rows,
-          downloadUrl: `${base.origin}${base.basePath}/en/projects/${encodeURIComponent(input.projectId)}/export`,
+          downloadUrl: `${base.origin}${base.basePath}/${locale}/projects/${encodeURIComponent(input.projectId)}/export`,
         };
         const sc = input.includeFile ? { ...summary, base64: built.buffer.toString('base64') } : summary;
         // The text part never carries the file: a client that shows only `content` to a model must

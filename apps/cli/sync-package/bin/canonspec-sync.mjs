@@ -9,7 +9,7 @@ if (major < 22 || (major === 22 && minor < 12)) {
 }
 
 const SYNC_USAGE = 'Usage: canonspec-sync [--check] [--json] | canonspec-sync agents-md [--dir <path>] [--check] [--remove]';
-const EXCEL_USAGE = 'Usage: canonspec-sync excel [--kind spec|test|qa|all] [--out <dir>] [--open-only]';
+const EXCEL_USAGE = 'Usage: canonspec-sync excel [--kind spec|test|qa|all] [--out <dir>] [--open-only] [--lang <ja,vi>]';
 const QA_USAGE = 'Usage: canonspec-sync qa-import|test-import <file> [--project <id>]';
 const AGENTS_USAGE = 'Usage: canonspec-sync agents-md [--dir <path>] [--check] [--remove]';
 
@@ -79,7 +79,7 @@ async function sync(args) {
 }
 
 async function excel(rest) {
-  const opts = { kind: undefined, out: undefined };
+  const opts = { kind: undefined, out: undefined, lang: undefined };
   let openOnly = false;
   let bad = null;
   for (let i = 0; i < rest.length && !bad; i++) {
@@ -88,7 +88,7 @@ async function excel(rest) {
       openOnly = true;
       continue;
     }
-    const m = /^--(kind|out)(?:=(.*))?$/.exec(a);
+    const m = /^--(kind|out|lang)(?:=(.*))?$/.exec(a);
     if (!m) {
       bad = `unknown argument ${a}`;
       break;
@@ -97,7 +97,7 @@ async function excel(rest) {
     if (!value || value.startsWith('--')) bad = `--${m[1]} needs a value`;
     else opts[m[1]] = value;
   }
-  const { parseKinds, runExcel } = await import('../lib/excel.mjs');
+  const { parseKinds, parseLanguages, runExcel } = await import('../lib/excel.mjs');
   const kinds = bad ? null : parseKinds(opts.kind);
   if (!kinds) {
     process.stderr.write(`canonspec-sync: ${bad ?? `unknown --kind ${opts.kind}`}\n${EXCEL_USAGE}\n`);
@@ -110,6 +110,7 @@ async function excel(rest) {
     kinds,
     out: opts.out,
     openOnly,
+    languages: parseLanguages(opts.lang),
     connect: async (config) => {
       if (config.mode === 'local') {
         throw new SyncError('this repository uses Canonspec in local mode; run canonspec excel instead');

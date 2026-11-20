@@ -27,6 +27,21 @@ export function workbookFileName(projectName: string, title: string, at: Date): 
 export interface BuildWorkbookOptions {
   /** Q&A sheet only: just the questions still waiting for the client (status open). */
   openOnly?: boolean;
+  /** Q&A sheet only: the languages whose question columns the client gets (e.g. ["ja"] to leave
+   * out the team's Vietnamese). Default: every project language. */
+  languages?: string[];
+}
+
+/** A request the project cannot satisfy (an unknown language); the message is safe to show. */
+export class WorkbookOptionError extends Error {}
+
+/** The project's languages narrowed to `requested`, in the project's order; every one when none requested. */
+export function pickLanguages(projectLanguages: string[], requested: string[] | undefined): string[] {
+  const wanted = (requested ?? []).map((l) => l.trim()).filter(Boolean);
+  if (wanted.length === 0) return projectLanguages;
+  const unknown = wanted.filter((l) => !projectLanguages.includes(l));
+  if (unknown.length) throw new WorkbookOptionError(`${unknown.join(', ')}: not a language of this project (${projectLanguages.join(', ')}).`);
+  return projectLanguages.filter((l) => wanted.includes(l));
 }
 
 export async function buildWorkbook(projectId: string, kind: WorkbookKind, now = new Date(), options: BuildWorkbookOptions = {}): Promise<BuiltWorkbook | null> {
@@ -44,7 +59,8 @@ export async function buildWorkbook(projectId: string, kind: WorkbookKind, now =
     };
   }
   if (kind === 'qa') {
-    const data = await loadQaWorkbookData(project, now, options.openOnly ?? false);
+    const languages = pickLanguages(project.languages, options.languages);
+    const data = await loadQaWorkbookData({ ...project, languages }, now, options.openOnly ?? false);
     const wb = composeQaWorkbook(data, labels);
     return {
       buffer: Buffer.from(await wb.xlsx.writeBuffer()),

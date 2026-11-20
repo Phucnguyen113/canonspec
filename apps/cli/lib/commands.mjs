@@ -15,7 +15,7 @@ import { callMcpTool } from './mcp-http.mjs';
 import { homePaths, canonspecHome } from './paths.mjs';
 import { npmCommand } from './npm.mjs';
 import { runSync, teamConnection } from './sync.mjs';
-import { parseKinds, runExcel, runQaImport, runTestImport } from './excel.mjs';
+import { parseKinds, parseLanguages, runExcel, runQaImport, runTestImport } from './excel.mjs';
 import { selfInstallForInit } from './self-install.mjs';
 import { serverStatus, stopServer } from './server-control.mjs';
 import { linkCommands, linkMessages } from './shortcuts.mjs';
@@ -42,7 +42,8 @@ const USAGE = `Usage: canonspec <command>
   sync [--check] [--json]             Write the spec to .canonspec/spec (--check: only compare; exit 1 if behind)
   excel [--kind spec|test|qa|all]     Write the Excel deliverables (screen spec book, test spec book,
       [--out <dir>] [--open-only]       Q&A sheet) of the linked projects (default: this directory;
-                                        --open-only: Q&A sheet with only the questions still open)
+      [--lang <ja,vi>]                  --open-only: Q&A sheet with only the questions still open;
+                                        --lang: only these question columns in the Q&A sheet)
   qa-import <file> [--project <id>]   Record the answers in a Q&A sheet the client sent back
   test-import <file> [--project <id>] Record the results QA filled in the test specification
   agents-md [--dir <path>]            Add Canonspec guidance for coding agents to CLAUDE.md and AGENTS.md
@@ -179,6 +180,7 @@ export async function runExcelCommand({ paths, flags, version, cwd = process.cwd
     kinds,
     out: flags.out,
     openOnly: Boolean(flags['open-only']),
+    languages: parseLanguages(flags.lang),
     connect: async (config) => {
       if (config.mode !== 'local') return teamConnection(config, env);
       const { port, key } = await ensure(paths, { version });
@@ -415,7 +417,7 @@ const commands = {
 
   async excel({ paths, flags, args, version }) {
     if (args.length) throw new UsageError();
-    const unknown = Object.keys(flags).find((name) => !['kind', 'out', 'open-only'].includes(name));
+    const unknown = Object.keys(flags).find((name) => !['kind', 'out', 'open-only', 'lang'].includes(name));
     if (unknown !== undefined) throw new UsageError(`unknown option --${unknown} for excel`);
     process.exitCode = await runExcelCommand({ paths, flags, version });
   },
@@ -483,7 +485,7 @@ export class UsageError extends Error {}
 
 // Flags that take a value, as `--name value` or `--name=value`. Every other flag is a boolean.
 const VALUE_FLAGS = [
-  'out', 'kind', 'project', 'domain', 'admin', 'github-client-id', 'github-client-secret-file', 'database-url', 'database-url-file', 'port', 'to', 'dir',
+  'out', 'kind', 'project', 'lang', 'domain', 'admin', 'github-client-id', 'github-client-secret-file', 'database-url', 'database-url-file', 'port', 'to', 'dir',
 ];
 
 export function parseArgs(argv) {
