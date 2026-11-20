@@ -379,7 +379,7 @@ export function decide({ input, now = Date.now(), stateDir = defaultStateDir(), 
       reason:
         `${BLOCK_MARKER} app code changed since the spec was last written (${formatFiles(files)}). ` +
         'Before you finish, update the spec of the screens this changes, with a reason taken from the request ' +
-        '(canonspec-kit:spec-drift-guard has the rules), or say in one line why no spec change is needed.',
+        '(canonspec-kit:spec-drift-guard has the rules), or reply with one line starting "No spec change:" and why.',
     };
   } catch {
     return { ...ALLOW };
