@@ -873,7 +873,7 @@ model ChangeRequestMember {
 model ChangeRequestEvent {
   id              String        @id @default(cuid())
   changeRequestId String
-  action          String // created | members_added | scope_approved | expansion_approved | member_removed | submitted | approved | rejected | cancelled
+  action          String // created | members_added | scope_approved | expansion_approved | member_removed | text_edited | submitted | approved | rejected | cancelled
   note            String?
   data            Json?
   actorId         String

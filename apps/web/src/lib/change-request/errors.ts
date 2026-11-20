@@ -1,3 +1,4 @@
+import { SUBMIT_BLOCKED_ERROR, SUBMIT_NEEDS_ACK_ERROR } from '@canonspec/shared';
 import { BusinessError } from '@/lib/spec-write/errors';
 
 export class ChangeRequestConflictError extends BusinessError {
@@ -25,6 +26,18 @@ export class ChangeRequestHasChangesError extends BusinessError {
   constructor(targetNames: string[]) {
     super(`Cannot cancel: changed since the change request started: ${targetNames.join(', ')}`);
     this.name = 'ChangeRequestHasChangesError';
+  }
+}
+
+/** A CR submit refused because of member readiness: one part per verdict, each naming its members.
+ * Starts with the same tokens as a screen submit (SUBMIT_BLOCKED_ERROR / SUBMIT_NEEDS_ACK_ERROR). */
+export class ChangeRequestSubmitError extends BusinessError {
+  constructor(blocked: string[], needsAck: string[]) {
+    const parts: string[] = [];
+    if (blocked.length > 0) parts.push(`${SUBMIT_BLOCKED_ERROR}: ${blocked.join(', ')}`);
+    if (needsAck.length > 0) parts.push(`${SUBMIT_NEEDS_ACK_ERROR}: ${needsAck.join(', ')}`);
+    super(parts.join('; '));
+    this.name = 'ChangeRequestSubmitError';
   }
 }
 

@@ -10,6 +10,7 @@ import type { ReviewAction } from '@canonspec/shared';
 import type { PrismaTx } from '@/lib/prisma';
 import type { SessionUser } from '@/lib/auth-guard';
 import { MemberOfChangeRequestError, NeedsChangeRequestError } from './errors';
+import { recordChangeRequestEvents } from './events';
 import { claimMembers, describeTarget, everApproved, openMembershipFor, releaseMembers, type MemberTarget } from './members';
 
 /** Set only by the CR core (multi-member transitions): the CR already decided, stamp its id. */
@@ -55,12 +56,10 @@ async function openReopenChangeRequest(tx: PrismaTx, actor: SessionUser, target:
   });
   await claimMembers(tx, cr.id, [target], { actorId: actor.id, via, pending: false });
   // The reopen is the maintainer's decision: created and scope-approved in one step.
-  await tx.changeRequestEvent.createMany({
-    data: [
-      { changeRequestId: cr.id, action: 'created', note, actorId: actor.id, via, createdAt: now },
-      { changeRequestId: cr.id, action: 'scope_approved', note: null, actorId: actor.id, via, createdAt: new Date(now.getTime() + 1) },
-    ],
-  });
+  await recordChangeRequestEvents(tx, cr.id, [
+    { action: 'created', note, actorId: actor.id, via },
+    { action: 'scope_approved', actorId: actor.id, via },
+  ]);
   return cr.id;
 }
 
@@ -94,6 +93,6 @@ export async function beforeSubjectTransition(
   // The CR is not where this subject's status says it should be: only the CR page can sort it out.
   if (moved.count !== 1) throw new MemberOfChangeRequestError(membership.code);
   if (action === 'approve') await releaseMembers(tx, id);
-  await tx.changeRequestEvent.create({ data: { changeRequestId: id, action: mirror.event, note, actorId: actor.id, via } });
+  await recordChangeRequestEvents(tx, id, [{ action: mirror.event, note, actorId: actor.id, via }]);
   return id;
 }
