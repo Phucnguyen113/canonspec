@@ -1,7 +1,7 @@
 // Reads of whole-screen spec versions (2026-11-20 screen versions): a newest-first list with
 // per-version change counts, and a single version by number or by time.
 import 'server-only';
-import { diffAgentSpecInputs, type AgentSpecContent } from '@canonspec/shared';
+import { changeRequestCode, diffAgentSpecInputs, type AgentSpecContent } from '@canonspec/shared';
 import type { ScreenVersion } from '@/generated/prisma/client';
 import { prisma } from '@/lib/prisma';
 import { ensureScreenBaselineInTx } from '@/lib/screen-versions/record';
@@ -15,6 +15,8 @@ export interface ScreenVersionSummary {
   actorName: string | null;
   source: string;
   reason: string | null;
+  /** Code of the change request that produced the version (e.g. CR-3); absent for baseline or no CR. */
+  changeRequestCode?: string;
   events: { kind: string; at: string; actorName: string | null; note?: string | null }[];
   changes: { itemsAdded: number; itemsRemoved: number; itemsChanged: number; sectionsChanged: number } | null;
 }
@@ -63,6 +65,11 @@ export async function listScreenVersions(
     // One extra row: the oldest shown version is diffed against the one before it.
     prisma.screenVersion.findMany({ where: { screenId }, orderBy: { number: 'desc' }, take: limit + 1 }),
   ]);
+  const crIds = [...new Set(rows.slice(0, limit).flatMap((r) => (r.changeRequestId ? [r.changeRequestId] : [])))];
+  const crs = crIds.length
+    ? await prisma.changeRequest.findMany({ where: { id: { in: crIds } }, select: { id: true, number: true } })
+    : [];
+  const crNumber = new Map(crs.map((c) => [c.id, c.number]));
   const versions = rows.slice(0, limit).map((row, i): ScreenVersionSummary => {
     const previous = rows[i + 1];
     return {
@@ -72,6 +79,9 @@ export async function listScreenVersions(
       actorName: row.actorName,
       source: row.source,
       reason: row.reason,
+      ...(row.changeRequestId && crNumber.has(row.changeRequestId)
+        ? { changeRequestCode: changeRequestCode(crNumber.get(row.changeRequestId)!) }
+        : {}),
       events: eventsOf(row.events),
       changes: previous
         ? changeCounts(previous.data as unknown as AgentSpecContent, row.data as unknown as AgentSpecContent)

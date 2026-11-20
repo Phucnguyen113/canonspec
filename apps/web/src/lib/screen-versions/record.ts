@@ -12,6 +12,7 @@ import { buildAgentSpecInput } from '@/lib/agent-spec/build-input';
 import { snapshotContentOf } from '@/lib/agent-spec/snapshots';
 import { specContentFingerprint } from '@/lib/agent-spec/content-fingerprint';
 import { viaOf } from '@/lib/realtime/publish';
+import { resolveOpenChangeRequestId } from '@/lib/change-request/members';
 
 export const VERSION_MERGE_MS = 600_000;
 const REASON_MAX = 500;
@@ -108,6 +109,7 @@ export async function ensureScreenBaselineInTx(tx: PrismaTx, screenId: string, n
       actorName: null,
       source: 'baseline',
       reason: 'baseline',
+      changeRequestId: null, // pre-CR content
       createdAt: now,
       updatedAt: now,
     },
@@ -167,6 +169,7 @@ export async function recordScreenVersionInTx(
       actorName: await actorNameOf(tx, ctx.actorId),
       source: ctx.source,
       reason: ctx.reason ?? null,
+      changeRequestId: await resolveOpenChangeRequestId(tx, { kind: 'screen', targetId: screenId }),
       createdAt: now,
       updatedAt: now,
     },

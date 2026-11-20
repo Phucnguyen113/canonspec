@@ -785,7 +785,7 @@ model ScreenSnapshot {
 // A screen's spec history: one row per version (open until closedAt). `data` is the
 // AgentSpecContent at the end of the version; `fingerprint` = specContentFingerprint(data).
 model ScreenVersion {
-  id                     String    @id @default(cuid())
+  id                     String         @id @default(cuid())
   screenId               String
   number                 Int
   data                   Json
@@ -795,14 +795,17 @@ model ScreenVersion {
   actorName              String?
   source                 String // web | mcp | excel | shared | baseline
   reason                 String?
-  events                 Json      @default("[]") // [{ kind, at, actorId, actorName, note? }]
+  events                 Json           @default("[]") // [{ kind, at, actorId, actorName, note? }]
   closedAt               DateTime?
-  createdAt              DateTime  @default(now())
-  updatedAt              DateTime  @default(now())
-  screen                 Screen    @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @default(now())
+  changeRequestId        String? // the CR open on the screen when the version was written; null for baseline / no CR
+  screen                 Screen         @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  changeRequest          ChangeRequest? @relation(fields: [changeRequestId], references: [id], onDelete: SetNull)
 
   @@unique([screenId, number])
   @@index([screenId, createdAt])
+  @@index([changeRequestId])
 }
 
 // Append-only history of a design's image + candidate pool (design-history spec). One row per
@@ -869,6 +872,7 @@ model ChangeRequest {
   designRevisions   DesignRevision[]
   reviewEvents      ReviewEvent[]
   narrativeEvents   NarrativeReviewEvent[]
+  screenVersions    ScreenVersion[]
 
   @@unique([projectId, number])
   @@index([projectId, status])
