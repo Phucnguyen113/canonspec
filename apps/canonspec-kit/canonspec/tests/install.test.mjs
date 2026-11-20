@@ -63,9 +63,11 @@ test('planInstall emits the recorded commands with marketplace and repoUrl subst
   const opts = { repoUrl, marketplace: MK, configHome: '/h/.config', codexHome: '/h/.codex', kitDir: '/h/.canonspec/kit', superpowers: haveSp };
   // Coding: both plugins, canonspec first (Codex has no dependency field, so the installer adds both).
   assert.deepEqual(planInstall(all3, { ...opts, dev: true }), [
+    { harness: 'claude', kind: 'refresh', optional: true, command: ['claude', 'plugin', 'marketplace', 'update', MK] },
     { harness: 'claude', kind: 'kit', plugin: CORE, command: ['claude', 'plugin', 'install', CORE, '--marketplace', repoUrl] },
     { harness: 'claude', kind: 'kit', plugin: DEV, command: ['claude', 'plugin', 'install', DEV, '--marketplace', repoUrl] },
     { harness: 'codex', kind: 'kit', command: ['codex', 'plugin', 'marketplace', 'add', repoUrl] },
+    { harness: 'codex', kind: 'refresh', optional: true, command: ['codex', 'plugin', 'marketplace', 'upgrade', MK] },
     { harness: 'codex', kind: 'kit', plugin: CORE, command: ['codex', 'plugin', 'add', `${CORE}@${MK}`] },
     { harness: 'codex', kind: 'kit', plugin: DEV, command: ['codex', 'plugin', 'add', `${DEV}@${MK}`] },
     { harness: 'codex', kind: 'codexHook', hookEdit: { file: '/h/.codex/hooks.json', dir: '/h/.canonspec/kit/canonspec', plugin: CORE } },
@@ -79,8 +81,10 @@ test('planInstall emits the recorded commands with marketplace and repoUrl subst
   ]);
   // Not coding: canonspec only; a canonspec-dev hook left from an earlier install goes.
   assert.deepEqual(planInstall(all3, { ...opts, dev: false }), [
+    { harness: 'claude', kind: 'refresh', optional: true, command: ['claude', 'plugin', 'marketplace', 'update', MK] },
     { harness: 'claude', kind: 'kit', plugin: CORE, command: ['claude', 'plugin', 'install', CORE, '--marketplace', repoUrl] },
     { harness: 'codex', kind: 'kit', command: ['codex', 'plugin', 'marketplace', 'add', repoUrl] },
+    { harness: 'codex', kind: 'refresh', optional: true, command: ['codex', 'plugin', 'marketplace', 'upgrade', MK] },
     { harness: 'codex', kind: 'kit', plugin: CORE, command: ['codex', 'plugin', 'add', `${CORE}@${MK}`] },
     { harness: 'codex', kind: 'codexHook', hookEdit: { file: '/h/.codex/hooks.json', dir: '/h/.canonspec/kit/canonspec', plugin: CORE } },
     { harness: 'codex', kind: 'codexHook', hookRemove: { file: '/h/.codex/hooks.json', dir: '/h/.canonspec/kit/canonspec-dev', plugin: DEV } },
@@ -109,7 +113,7 @@ test('--no-dev plans canonspec only and never superpowers', () => {
 
 test('--dev plans superpowers (when missing), canonspec, canonspec-dev', () => {
   const plan = planInstall(all3, { repoUrl, marketplace: MK, configHome: '/c', codexHome: '/x', kitDir: '/k', superpowers: { claude: false, codex: false, opencode: false }, dev: true });
-  const order = (h) => plan.filter((s) => s.harness === h && s.kind !== 'codexHook').map((s) => (s.kind === 'superpowers' ? 'superpowers' : s.plugin ?? 'marketplace'));
+  const order = (h) => plan.filter((s) => s.harness === h && s.kind !== 'codexHook' && s.kind !== 'refresh').map((s) => (s.kind === 'superpowers' ? 'superpowers' : s.plugin ?? 'marketplace'));
   assert.deepEqual(order('claude'), ['superpowers', CORE, DEV]);
   assert.deepEqual(order('codex'), ['superpowers', 'marketplace', CORE, DEV]);
   // OpenCode: superpowers comes earlier in the list than canonspec.
@@ -504,7 +508,8 @@ test('parseArgs validates --only, --scope, --repo, --dev/--no-dev and sets defau
 
 test('planInstall scope project: claude scoped, codex skipped, opencode in cwd', () => {
   const plan = planInstall(all3, { repoUrl, marketplace: MK, configHome: '/h/.config', scope: 'project', cwd: '/proj', superpowers: haveSp, dev: true });
-  assert.deepEqual(plan.slice(0, 2), [
+  assert.deepEqual(plan.slice(0, 3), [
+    { harness: 'claude', kind: 'refresh', optional: true, command: ['claude', 'plugin', 'marketplace', 'update', MK], cwd: '/proj' },
     { harness: 'claude', kind: 'kit', plugin: CORE, command: claudeInstall(CORE, '--scope', 'project'), cwd: '/proj' },
     { harness: 'claude', kind: 'kit', plugin: DEV, command: claudeInstall(DEV, '--scope', 'project'), cwd: '/proj' },
   ]);
@@ -537,6 +542,8 @@ function fakeDist() {
 
 function fakeDeps(extra = {}, { list = {} } = {}) {
   const execs = [];
+  // Best-effort marketplace refreshes (quiet calls), kept apart so the install sequences read as before.
+  const refreshes = [];
   const bin = tmp();
   for (const n of ['claude', 'codex', 'opencode']) {
     writeFileSync(join(bin, n), '#!/bin/sh\nexit 1\n');
@@ -548,6 +555,7 @@ function fakeDeps(extra = {}, { list = {} } = {}) {
   const distDir = fakeDist();
   return {
     execs,
+    refreshes,
     home,
     env: { PATH: bin, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), CODEX_HOME: join(home, '.codex') },
     cwd,
@@ -563,7 +571,7 @@ function fakeDeps(extra = {}, { list = {} } = {}) {
         if (out === null || out === undefined) throw new Error('list failed');
         return out;
       },
-      exec: (cmd, args) => { execs.push([cmd, ...args]); return 0; },
+      exec: (cmd, args, o) => { (o?.quiet ? refreshes : execs).push([cmd, ...args]); return 0; },
       ...extra,
     },
     cleanup: () => [bin, home, cwd, distDir].forEach((d) => rmSync(d, { recursive: true, force: true })),
@@ -626,9 +634,34 @@ test('a failed superpowers install tries the fallback commands', async () => {
     'codex plugin marketplace add obra/superpowers',
     'codex plugin add superpowers@superpowers-dev',
     `codex plugin marketplace add ${repoUrl}`,
+    `codex plugin marketplace upgrade ${MK}`,
     `codex plugin add canonspec@${MK}`,
     `codex plugin add canonspec-dev@${MK}`,
   ]);
+  f.cleanup();
+});
+
+// A machine with the old single-plugin kit has the marketplace cached with only that plugin; Claude Code and
+// Codex then answer "plugin canonspec not found in marketplace canonspec-kit" until it is refreshed (real runs,
+// 2026-11-20). The refresh is best effort: a new or local-path marketplace has nothing to refresh.
+test('the marketplace is refreshed before the plugins install, and a failed refresh does not stop the install', async () => {
+  const calls = [];
+  const exec = (cmd, args, o) => {
+    calls.push({ cmd: [cmd, ...args].join(' '), quiet: Boolean(o?.quiet) });
+    return o?.quiet ? 1 : 0; // every refresh fails
+  };
+  const f = fakeDeps({ isTTY: false, exec });
+  const out = [];
+  const code = await main(['--yes', '--no-dev', '--only', 'claude,codex', '--repo', repoUrl], f.env, { ...f.deps, log: (m) => out.push(m), error: (m) => out.push(m) });
+  assert.equal(code, 0);
+  assert.deepEqual(calls, [
+    { cmd: `claude plugin marketplace update ${MK}`, quiet: true },
+    { cmd: `claude plugin install canonspec --marketplace ${repoUrl}`, quiet: false },
+    { cmd: `codex plugin marketplace add ${repoUrl}`, quiet: false },
+    { cmd: `codex plugin marketplace upgrade ${MK}`, quiet: true },
+    { cmd: `codex plugin add canonspec@${MK}`, quiet: false },
+  ]);
+  assert.doesNotMatch(out.join('\n'), /command failed/);
   f.cleanup();
 });
 

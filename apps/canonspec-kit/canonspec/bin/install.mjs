@@ -196,7 +196,10 @@ export function planInstall(
         ...at,
       });
     }
-    // `--marketplace <source>` adds the marketplace first when it is not configured yet.
+    // A machine with the old single-plugin kit has the marketplace cached with only that plugin; the new
+    // plugins are not found until it is refreshed (checked 2026-11-20). Best effort: a marketplace that is
+    // not added yet has nothing to refresh, and `--marketplace <source>` below adds it.
+    plan.push({ harness: 'claude', kind: 'refresh', optional: true, command: ['claude', 'plugin', 'marketplace', 'update', marketplace], ...at });
     for (const plugin of plugins) {
       plan.push({ harness: 'claude', kind: 'kit', plugin, command: scoped(['claude', 'plugin', 'install', plugin, '--marketplace', repoUrl]), ...at });
     }
@@ -219,6 +222,9 @@ export function planInstall(
         });
       }
       plan.push({ harness: 'codex', kind: 'kit', command: ['codex', 'plugin', 'marketplace', 'add', repoUrl] });
+      // `marketplace add` on a marketplace already added keeps its old snapshot (see the Claude step above).
+      // Codex refuses to upgrade a local-path marketplace; that is fine, it is read in place.
+      plan.push({ harness: 'codex', kind: 'refresh', optional: true, command: ['codex', 'plugin', 'marketplace', 'upgrade', marketplace] });
       for (const plugin of plugins) plan.push({ harness: 'codex', kind: 'kit', plugin, command: ['codex', 'plugin', 'add', `${plugin}@${marketplace}`] });
       // Each plugin's SessionStart hook goes into the user's hooks.json. Codex can also load hooks bundled
       // in a plugin; each .codex-plugin sets "hooks": {} so that path stays off (no double injection).
@@ -574,7 +580,7 @@ async function readlinePrompt(question) {
   }
 }
 
-const realExec = (cmd, args, { cwd } = {}) => spawnSync(cmd, args, { stdio: 'inherit', cwd }).status;
+const realExec = (cmd, args, { cwd, quiet } = {}) => spawnSync(cmd, args, { stdio: quiet ? 'ignore' : 'inherit', cwd }).status;
 const yes = (answer) => ['y', 'yes'].includes(String(answer ?? '').trim().toLowerCase());
 
 function describe(step) {
@@ -775,6 +781,12 @@ export async function main(argv, env = process.env, deps = {}) {
         continue;
       }
       let ok = true;
+      if (step.optional) {
+        log(`$ ${step.command.join(' ')}`);
+        const status = exec(step.command[0], step.command.slice(1), { cwd: step.cwd, quiet: true });
+        if (status !== 0) log(`(${harness}: marketplace not refreshed; nothing to refresh for a new or local marketplace)`);
+        continue;
+      }
       if (step.command) {
         ok = runCommand(harness, step.command, step.cwd);
         if (!ok && step.fallback) {
