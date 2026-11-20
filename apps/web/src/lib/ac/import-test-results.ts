@@ -117,10 +117,10 @@ export async function importTestResultsCore(projectId: string, buffer: Buffer): 
       summary.unchanged++;
       continue;
     }
-    await prisma.acceptanceCriterion.update({
-      where: { id: ac.id },
-      data: { lastResult: r.result, lastTestedAt: r.testedAt, lastTester: r.tester, lastBugId: r.bugId, lastNote: r.note },
-    });
+    // Raw, so `updatedAt` stays the criterion's own last edit: it is what an agent passes back as
+    // expectedUpdatedAt, and what "the spec changed after this criterion" compares against. A test
+    // run is not an edit of the criterion.
+    await prisma.$executeRaw`UPDATE "AcceptanceCriterion" SET "lastResult" = ${r.result}, "lastTestedAt" = ${r.testedAt}, "lastTester" = ${r.tester}, "lastBugId" = ${r.bugId}, "lastNote" = ${r.note} WHERE "id" = ${ac.id}`;
     summary.updated.push(`${ac.screen.screenId} ${acCode(ac.number)}`);
   }
   return summary;

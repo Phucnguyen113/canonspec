@@ -79,3 +79,30 @@ describe('QA results import', () => {
     expect(() => parseTestWorkbook(buffer)).toThrow(TestImportError);
   });
 });
+
+describe('criteria written before a spec change', () => {
+  beforeEach(resetUnitTestDb);
+
+  it('flags a criterion whose target changed after it; importing results does not hide it; editing it clears it', async () => {
+    const { project, screen } = await seed();
+    const user = await prisma.user.create({ data: { name: 'u' } });
+    const node = await prisma.node.create({ data: { screenId: screen.id, itemName: { ja: '金額' }, itemType: 'Textbox', badgeNumber: 3, zOrder: 1 } });
+    const ac = await prisma.acceptanceCriterion.findFirstOrThrow({ where: { screenId: screen.id, number: 1 } });
+    await prisma.acceptanceCriterionTarget.create({ data: { acId: ac.id, nodeId: node.id } });
+    const written = await prisma.acceptanceCriterion.findUniqueOrThrow({ where: { id: ac.id } });
+    await prisma.specRevision.create({ data: { nodeId: node.id, actorId: user.id, data: {}, createdAt: new Date(written.updatedAt.getTime() + 60_000) } });
+
+    expect((await listAcCore(screen.id)).items.find((i) => i.code === 'AC-1')!.specChangedAt).not.toBeNull();
+    expect((await acSummaryForScreen(screen.id)).stale.map((s) => s.code)).toEqual(['AC-1']);
+
+    const filled = await qaFills((await buildWorkbook(project.id, 'test'))!.buffer, { 'AC-1': ['OK'] });
+    expect(parseTestWorkbook(filled).results).toHaveLength(1);
+    await importTestResultsCore(project.id, filled);
+    const after = await prisma.acceptanceCriterion.findUniqueOrThrow({ where: { id: ac.id } });
+    expect(after.updatedAt.getTime()).toBe(written.updatedAt.getTime());
+    expect((await acSummaryForScreen(screen.id)).stale.map((s) => s.code)).toEqual(['AC-1']);
+
+    await prisma.acceptanceCriterion.update({ where: { id: ac.id }, data: { then: 't (updated)', updatedAt: new Date(written.updatedAt.getTime() + 120_000) } });
+    expect((await acSummaryForScreen(screen.id)).stale).toEqual([]);
+  });
+});

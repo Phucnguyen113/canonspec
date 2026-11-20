@@ -1269,7 +1269,9 @@
     "resultOk": "Test OK",
     "resultNg": "Test NG",
     "resultHold": "Test on hold",
-    "resultNa": "N/A"
+    "resultNa": "N/A",
+    "specChanged": "Spec changed · review",
+    "specChangedTitle": "The spec of an item this criterion checks changed after the criterion was last edited:"
   },
   "DesignSource": {
     "tabFigma": "Figma",

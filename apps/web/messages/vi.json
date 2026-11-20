@@ -1269,7 +1269,9 @@
     "resultOk": "Test OK",
     "resultNg": "Test NG",
     "resultHold": "Test tạm hoãn",
-    "resultNa": "Không áp dụng"
+    "resultNa": "Không áp dụng",
+    "specChanged": "Spec đã đổi · cần xem lại",
+    "specChangedTitle": "Spec của mục mà AC này kiểm tra đã đổi sau lần sửa AC gần nhất:"
   },
   "DesignSource": {
     "tabFigma": "Figma",

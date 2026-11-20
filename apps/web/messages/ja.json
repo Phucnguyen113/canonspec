@@ -1269,7 +1269,9 @@
     "resultOk": "テスト OK",
     "resultNg": "テスト NG",
     "resultHold": "テスト保留",
-    "resultNa": "対象外"
+    "resultNa": "対象外",
+    "specChanged": "仕様変更後・要見直し",
+    "specChangedTitle": "このACが確認する項目の仕様が、AC の最終更新後に変更されました:"
   },
   "DesignSource": {
     "tabFigma": "Figma",

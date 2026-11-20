@@ -19,6 +19,7 @@ import type { SpecWorkbookData, WorkbookDesign, WorkbookHistoryRow, WorkbookScre
 import { TEST_RESULTS, type TestResult, type TestWorkbookData } from './compose-test-workbook';
 import type { QaWorkbookData } from './compose-qa-workbook';
 import { listQuestionsCore } from '@/lib/questions/core';
+import { lastSpecChange, specChangedAfter } from '@/lib/ac/ac-read-core';
 
 /** Long edge of a design image in the sheet, in pixels: wide enough to read, small enough to print. */
 const IMAGE_MAX_WIDTH = 960;
@@ -189,12 +190,14 @@ export async function loadTestWorkbookData(project: WorkbookProject, now = new D
     select: {
       screenId: true,
       name: true,
+      id: true,
       fixture: { select: { body: true } },
       acceptanceCriteria: {
         orderBy: [{ order: 'asc' }, { number: 'asc' }],
         select: {
           id: true,
           number: true,
+          updatedAt: true,
           given: true,
           when: true,
           then: true,
@@ -206,7 +209,7 @@ export async function loadTestWorkbookData(project: WorkbookProject, now = new D
           lastBugId: true,
           lastNote: true,
           section: { select: { name: true } },
-          targets: { select: { node: { select: { specScope: true, badgeNumber: true, ruleNumber: true, itemName: true } } } },
+          targets: { select: { node: { select: { id: true, specScope: true, badgeNumber: true, ruleNumber: true, itemName: true } } } },
         },
       },
     },
@@ -215,6 +218,7 @@ export async function loadTestWorkbookData(project: WorkbookProject, now = new D
     const map = (loc ?? {}) as Record<string, string>;
     return map[lang] || Object.values(map).find((v) => v) || '';
   };
+  const changes = new Map(await Promise.all(screens.map(async (s) => [s.id, await lastSpecChange(s.id)] as const)));
   return {
     projectName: project.name,
     exportedAt: now,
@@ -234,6 +238,7 @@ export async function loadTestWorkbookData(project: WorkbookProject, now = new D
         then: text(ac.then),
         verify: ac.verify === 'auto' ? 'auto' : 'manual',
         suggested: ac.status === 'suggested',
+        specChanged: specChangedAfter(ac.updatedAt, ac.targets.map((t) => t.node.id), changes.get(s.id)!) !== null,
         last: (TEST_RESULTS as readonly string[]).includes(ac.lastResult ?? '')
           ? { result: ac.lastResult as TestResult, testedAt: ac.lastTestedAt, tester: ac.lastTester, bugId: ac.lastBugId, note: ac.lastNote }
           : null,

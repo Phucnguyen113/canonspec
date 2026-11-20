@@ -403,6 +403,8 @@ const getScreenSpecOutputSchema = z.object({
       uncoveredRules: z.array(z.object({ id: z.string(), code: z.string(), name: z.string() })),
       // Criteria whose latest imported QA result is NG (テスト仕様書): failing tests to fix.
       failing: z.array(z.object({ id: z.string(), code: z.string() })).optional(),
+      // Criteria whose targets' spec changed after the criterion was last edited: may no longer match.
+      specChangedAfter: z.array(z.object({ id: z.string(), code: z.string() })).optional(),
     })
     .optional(),
   // Only with `version`/`at`: which stored version this is. Such a read leaves out what is not
@@ -540,6 +542,7 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
               total: acSummary.total,
               suggested: acSummary.suggested,
               ...(acSummary.failing.length ? { failing: acSummary.failing } : {}),
+              ...(acSummary.stale.length ? { specChangedAfter: acSummary.stale } : {}),
               uncoveredRules: acSummary.uncoveredRules.map((r) => ({
                 id: r.id,
                 code: r.code,
@@ -601,6 +604,9 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
           ? `\n\nTiêu chí nghiệm thu: ${acceptanceCriteria.total} (${acceptanceCriteria.suggested} chờ xác nhận) — dùng \`list_acceptance_criteria\`` +
             (acceptanceCriteria.failing?.length
               ? `\nNG in the latest QA run (test specification): ${acceptanceCriteria.failing.map((f) => f.code).join(', ')} -- these behave differently from the spec; list_acceptance_criteria has each one's lastResult (bug id, note).`
+              : '') +
+            (acceptanceCriteria.specChangedAfter?.length
+              ? `\nSpec changed after these criteria were written: ${acceptanceCriteria.specChangedAfter.map((f) => f.code).join(', ')} -- check they still match the spec and update them (update_acceptance_criterion).`
               : '')
           : '';
         const markdown = () => {

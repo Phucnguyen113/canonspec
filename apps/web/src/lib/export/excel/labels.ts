@@ -66,6 +66,8 @@ export interface WorkbookLabels {
   verifyAuto: string;
   verifyManual: string;
   suggested: string;
+  /** Marks a test case whose spec changed after it was written. */
+  specChanged: string;
   noCases: string;
   results: [string, string, string, string];
   // Q&A book
@@ -142,6 +144,7 @@ const ja: WorkbookLabels = {
   verifyAuto: '自動',
   verifyManual: '手動',
   suggested: '未確定',
+  specChanged: '仕様変更・要見直し',
   noCases: '（受入基準なし）',
   results: ['OK', 'NG', '保留', '対象外'],
   qaBookTitle: '質問管理表',
@@ -217,6 +220,7 @@ const vi: WorkbookLabels = {
   verifyAuto: 'Tự động',
   verifyManual: 'Thủ công',
   suggested: 'chưa xác nhận',
+  specChanged: 'spec đã đổi, cần xem lại',
   noCases: '(chưa có tiêu chí nghiệm thu)',
   results: ['OK', 'NG', 'Tạm hoãn', 'Không áp dụng'],
   qaBookTitle: 'Bảng hỏi đáp (Q&A)',
@@ -292,6 +296,7 @@ const en: WorkbookLabels = {
   verifyAuto: 'Automated',
   verifyManual: 'Manual',
   suggested: 'not confirmed',
+  specChanged: 'spec changed, review',
   noCases: '(no acceptance criteria)',
   results: ['OK', 'NG', 'On hold', 'N/A'],
   qaBookTitle: 'Q&A sheet',

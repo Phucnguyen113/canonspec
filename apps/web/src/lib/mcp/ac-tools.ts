@@ -70,6 +70,7 @@ const acItemOutput = z.object({
     .object({ result: z.string(), testedAt: z.string().nullable(), tester: z.string().nullable(), bugId: z.string().nullable(), note: z.string().nullable() })
     .nullable()
     .optional(),
+  specChangedAt: z.string().nullable().optional(),
 });
 const ruleRefOutput = z.object({ id: z.string(), code: z.string(), name: z.string() });
 
@@ -82,7 +83,8 @@ function registerListAc(server: McpServer, actor: SessionUser, guard: ToolGuard)
         'Lists a screen\'s acceptance criteria (Given/When/Then), its test fixture, and `uncoveredRules` (screen rules no criterion targets yet). ' +
         '`screenDbId` comes from list_screens[].id. Filter with `nodeId` (a spec item) and/or `status` ("suggested" = agent-written, awaiting human confirmation). ' +
         'Each item carries `sectionId` (null = no section; write it back as patch.sectionId) and `updatedAt` -- pass it back as expectedUpdatedAt to update_acceptance_criterion. ' +
-        '`lastResult` is the latest result QA recorded in the test specification workbook (ok, ng, hold, na; with date, tester, bug id, note), null = never run: an `ng` criterion is a reported bug against the spec.',
+        '`lastResult` is the latest result QA recorded in the test specification workbook (ok, ng, hold, na; with date, tester, bug id, note), null = never run: an `ng` criterion is a reported bug against the spec. ' +
+        '`specChangedAt` is set when the spec of an item the criterion checks changed after the criterion was last edited: check it still matches and update it.',
       inputSchema: z.object({
         screenDbId: idSchema.describe('A screen id from list_screens[].id.'),
         nodeId: idSchema.optional(),
@@ -120,6 +122,7 @@ function registerListAc(server: McpServer, actor: SessionUser, guard: ToolGuard)
             targets: i.targets.map((t) => ({ id: t.id, code: t.code, name: name(t.name) })),
             updatedAt: i.updatedAt,
             lastResult: i.lastResult,
+            specChangedAt: i.specChangedAt,
           })),
           uncoveredRules: list.uncoveredRules.map((r) => ({ id: r.id, code: r.code, name: name(r.name) })),
         });

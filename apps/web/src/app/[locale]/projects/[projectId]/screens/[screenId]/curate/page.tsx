@@ -181,6 +181,8 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
     noTarget: acT('noTarget'),
     suggestedBadge: acT('suggestedBadge'),
     result: { ok: acT('resultOk'), ng: acT('resultNg'), hold: acT('resultHold'), na: acT('resultNa') },
+    specChanged: acT('specChanged'),
+    specChangedTitle: acT('specChangedTitle'),
     copyForQa: acT('copyForQa'),
     copied: acT('copied'),
     copyFailed: acT('copyFailed'),

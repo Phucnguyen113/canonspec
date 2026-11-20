@@ -22,6 +22,8 @@ export interface TestCase {
   then: string;
   verify: 'auto' | 'manual';
   suggested: boolean;
+  /** The spec of a target changed after the criterion was last edited: it may need updating. */
+  specChanged?: boolean;
   /** The latest result imported back, prefilled so QA carries on where they left off. */
   last?: { result: TestResult; testedAt: Date | null; tester: string | null; bugId: string | null; note: string | null } | null;
 }
@@ -139,7 +141,7 @@ function addCaseSheet(wb: ExcelJS.Workbook, name: string, screen: TestScreen, la
   if (screen.cases.length === 0) ws.getCell(HEADER_ROW + 1, 1).value = labels.noCases;
   screen.cases.forEach((tc, i) => {
     const r = ws.getRow(HEADER_ROW + 1 + i);
-    r.getCell(1).value = tc.suggested ? `${tc.code}\n${labels.suggested}` : tc.code;
+    r.getCell(1).value = [tc.code, tc.suggested ? labels.suggested : null, tc.specChanged ? labels.specChanged : null].filter(Boolean).join('\n');
     r.getCell(2).value = tc.area ?? '';
     r.getCell(3).value = tc.targets.join('\n');
     r.getCell(4).value = tc.given;
@@ -165,6 +167,7 @@ function addCaseSheet(wb: ExcelJS.Workbook, name: string, screen: TestScreen, la
       r.getCell(c).border = BORDER;
       r.getCell(c).alignment = { vertical: 'top', wrapText: true };
     }
+    if (tc.specChanged) r.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFE0B2' } };
   });
   // Conditional colours on the result column: NG red, OK green.
   if (screen.cases.length > 0) {
