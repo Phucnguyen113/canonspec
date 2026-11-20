@@ -235,7 +235,7 @@ interface ActionContext {
   cr: CrWithMembers;
   code: string;
   /** Runs one member's review transition on the CR's behalf (stamped with the CR id). */
-  transition(member: MemberRow, action: ReviewAction, note: string | null, extra?: { acknowledgeIncomplete?: boolean }): Promise<void>;
+  transition(member: MemberRow, action: ReviewAction, note: string | null, extra?: { acknowledgeIncomplete?: boolean; skipReadiness?: boolean }): Promise<void>;
   subjectFor(member: MemberRow): ReviewSubject;
   event(action: string, note?: string | null, data?: Prisma.InputJsonValue): Promise<void>;
 }
@@ -309,6 +309,7 @@ async function runChangeRequestAction(actor: SessionUser, crId: string, opts: Ch
             await runReviewTransitionInTx(tx, actor, SYSTEM_ROLES, subjectFor(m), action, note, {
               via,
               acknowledgeIncomplete: extra.acknowledgeIncomplete,
+              skipReadiness: extra.skipReadiness,
               changeRequest: { changeRequestId: cr.id },
             });
           },
@@ -346,10 +347,18 @@ async function reopenApproved(ctx: ActionContext, members: MemberRow[], note: st
 }
 
 /** An unchanged, reopened member goes back to approved (cancel, remove member): submit + approve on
- * the CR's behalf. Unchanged content was approved before, so readiness is acknowledged. */
+ * the CR's behalf. The content is the one approved before, so today's readiness rules (which may
+ * have moved since, e.g. a new primary language) do not re-gate it. Any refusal names the member. */
 async function reapprove(ctx: ActionContext, m: MemberRow): Promise<void> {
-  await ctx.transition(m, 'submit', null, { acknowledgeIncomplete: true });
-  await ctx.transition(m, 'approve', null);
+  try {
+    await ctx.transition(m, 'submit', null, { skipReadiness: true });
+    await ctx.transition(m, 'approve', null);
+  } catch (err) {
+    if (err instanceof SubmitGateError || err instanceof StaleTransitionError || err instanceof BusinessError) {
+      throw new BusinessError(`Could not approve ${label(m)} again: ${err.message}`);
+    }
+    throw err;
+  }
 }
 
 /** The members approve / reject move. A deleted target (status null) has nothing to move: it is

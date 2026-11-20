@@ -54,6 +54,9 @@ export interface ReviewTransitionOptions {
   via?: 'ui' | 'agent';
   /** Set only by the change request core: the CR decided this transition, stamp its id. */
   changeRequest?: ChangeRequestContext;
+  /** Set only by the change request core for a system re-approval (cancel, remove member) of
+   * content that is unchanged since it was approved: today's readiness rules do not re-gate it. */
+  skipReadiness?: boolean;
 }
 
 /** Body of transitionReviewSubject, inside a caller's transaction. Throws on refusal
@@ -83,7 +86,7 @@ export async function runReviewTransitionInTx(
     const changeRequestId = subject.memberTarget
       ? await beforeSubjectTransition(tx, actor, subject.memberTarget, action, trimmedNote, via, options.changeRequest)
       : (options.changeRequest?.changeRequestId ?? null);
-    if (action === 'submit') {
+    if (action === 'submit' && !options.skipReadiness) {
       const verdict = await subject.readinessVerdict(tx);
       if (verdict === 'blocked') throw new SubmitGateError(SUBMIT_BLOCKED_ERROR);
       if (verdict === 'needs-ack' && !options.acknowledgeIncomplete) throw new SubmitGateError(SUBMIT_NEEDS_ACK_ERROR);

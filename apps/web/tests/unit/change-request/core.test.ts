@@ -8,12 +8,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { prisma, withSharedSpecCoreBypass } from '@/lib/prisma';
 import * as record from '@/lib/design-history/record';
 import { transitionScreenStatusCore } from '@/lib/spec-write/review-core';
-import { transitionFlowStatusCore } from '@/lib/spec-write/narrative-review-core';
+import { loadFlowReadiness, transitionFlowStatusCore } from '@/lib/spec-write/narrative-review-core';
 import { deleteFlowCore } from '@/lib/spec-write/flows-core';
 import { deleteSharedSpecCore } from '@/lib/spec-write/shared-spec-core';
 import { screenFingerprint } from '@/lib/agent-spec/build-input';
 import { openMembershipFor } from '@/lib/change-request/members';
 import { ChangeRequestHasChangesError } from '@/lib/change-request/errors';
+import { BusinessError } from '@/lib/spec-write/errors';
 import {
   addChangeRequestMembersCore, approveChangeRequestCore, approveChangeRequestExpansionCore, approveChangeRequestScopeCore,
   cancelChangeRequestCore, createChangeRequestCore, getChangeRequestCore, listChangeRequestsCore, rejectChangeRequestCore,
@@ -369,6 +370,20 @@ describe('remove member', () => {
     expect((await openMembershipFor(prisma, screen(a.id)))?.changeRequestId).toBe(cr.id);
   });
 
+  it('a refused re-approval names the member', async () => {
+    const project = await createTestProject();
+    const a = await approvedScreen(project.id, 'Stays');
+    const b = await approvedScreen(project.id, 'Leaves');
+    const cr = await openCr(project.id, [screen(a.id), screen(b.id)]);
+    vi.spyOn(record, 'pinApprovalInTx').mockImplementation(async () => {
+      throw new BusinessError('design pin refused');
+    });
+    const error = expectError(await removeChangeRequestMemberCore(admin, cr.id, memberFor(expectOk(await getChangeRequestCore(cr.id)), b.id).id, ui));
+    expect(error).toContain('Leaves');
+    expect(error).toContain('design pin refused');
+    expect(await statusOf(b.id)).toBe('draft');
+  });
+
   it('the last member cannot be removed: cancel the change request instead', async () => {
     const project = await createTestProject();
     const a = await approvedScreen(project.id, 'Only screen');
@@ -417,6 +432,27 @@ describe('cancel', () => {
     expect((await prisma.changeRequestMember.findMany({ where: { changeRequestId: cr.id } })).every((m) => m.openLockKey === null)).toBe(true);
     expect(await crRow(cr.id)).toMatchObject({ status: 'cancelled', closedById: admin.id });
     expect((await crEvents(cr.id)).at(-1)).toMatchObject({ action: 'cancelled', note: 'never mind' });
+  });
+
+  it("re-approves unchanged members without re-running today's readiness gate", async () => {
+    const project = await createTestProject();
+    await prisma.project.update({ where: { id: project.id }, data: { primaryLanguage: 'en' } });
+    const a = await approvedScreen(project.id, 'A');
+    const flow = await createTestFlow(project.id, { name: { vi: '', en: 'Checkout', ja: '' }, purpose: { vi: '', en: 'Buy', ja: '' } });
+    await createTestFlowStep(flow.id, { screenId: a.id, note: { vi: '', en: 'Pay', ja: '' }, title: { vi: '', en: 'Pay', ja: '' } });
+    expectOk(await transitionFlowStatusCore(admin, flow.id, 'submit'));
+    expectOk(await transitionFlowStatusCore(admin, flow.id, 'approve'));
+    // Flow only: a screen's content key covers the project language, a flow's does not.
+    const cr = await openCr(project.id, [{ kind: 'flow', targetId: flow.id }]);
+    // The content is untouched, but under today's primary language the flow is incomplete.
+    await prisma.project.update({ where: { id: project.id }, data: { primaryLanguage: 'vi' } });
+    expect((await loadFlowReadiness(flow.id))?.verdict).toBe('blocked');
+    expect(memberFor(expectOk(await getChangeRequestCore(cr.id)), flow.id).changed).toBe(false);
+
+    expect(expectOk(await cancelChangeRequestCore(admin, cr.id, undefined, ui)).status).toBe('cancelled');
+    expect((await prisma.flow.findUniqueOrThrow({ where: { id: flow.id } })).status).toBe('approved');
+    const reapproval = await prisma.narrativeReviewEvent.findMany({ where: { flowId: flow.id, changeRequestId: cr.id }, orderBy: { createdAt: 'asc' } });
+    expect(reapproval.map((e) => e.action)).toEqual(['reopen', 'submit', 'approve']);
   });
 
   it('from proposed only releases the locks', async () => {
