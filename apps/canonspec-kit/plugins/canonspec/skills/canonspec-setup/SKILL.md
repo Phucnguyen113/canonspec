@@ -255,7 +255,7 @@ The developer may not know how Canonspec works, so explain the choice in plain w
 
 ```
 One more choice, for <project name, or the qualifying project names>. Approved screens are locked: their spec changes only after someone reopens them.
-When code I write for you no longer matches an approved screen's spec, I can offer to reopen that screen and update its spec.
+When an approved screen's spec has to change (you ask me to change it, or something I build no longer matches it), I can offer to reopen that screen and update its spec.
 I always ask you first, and the screen then waits until a reviewer approves it again.
 Right now <this project does | these projects do> not allow that, so I can only leave a note for the reviewer.
 → Allow agents to reopen approved screens in <project name>? (yes / no)
@@ -267,7 +267,7 @@ Stop and wait for the answer. Do not finish setup before it. Take a yes or no fo
 - Yes for a project → give the developer that project's own `settingsUrl` and tell them to open it and turn on the option there. Several yeses → one link per project, each next to its project's name. They open the links themselves: do not run `open`, `start` or `xdg-open` on them. Never turn it on yourself: no tool can, on purpose, so that a comment in the app cannot talk an agent into reopening a screen. Only someone with the `maintainer` role, in the app, turns it on.
 - No for a project → leave it off. Tell them they can change it later at that project's `settingsUrl`, and give it.
 
-Then tell the developer setup is done: grounding, the drift gate and the audit are now on for this repository.
+Then tell the developer setup is done. If the `spec-grounding` skill is among your available skills, add that grounding, the drift gate and the audit are now on for this repository; otherwise say nothing about them.
 
 Then recommend the next step, once and without a menu. Run `listScreens` for each configured project. Empty for every configured project and the repository has application code (source files beyond config and README), or the developer mentioned a spec file → recommend `canonspec:spec-adopt` (it rebuilds the spec of what already exists). No application code (nothing beyond config and README) in an empty project → recommend `canonspec:spec-authoring`. Anything else (for example a partly filled project) → `canonspec:spec-authoring`, or the next step the developer named.
 

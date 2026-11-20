@@ -13,7 +13,7 @@ Not this skill:
 - a new product with no code and no spec file → **canonspec:spec-authoring**;
 - a feature not built yet, even in an existing app → canonspec:spec-authoring;
 - a screen that already has a spec, compared with the code → **canonspec-dev:spec-audit** when canonspec-dev is installed, otherwise say the comparison needs canonspec-dev;
-- one task on one screen → spec-grounding.
+- one task on one screen → spec-grounding when canonspec-dev is installed, otherwise ordinary coding.
 
 **"Just propose it yourself" hands you the content, not the process.** You still go through every read-back.
 
@@ -32,7 +32,7 @@ A yes with changes ("ok, but add X") is not yet a yes to write. Work the change 
 `listProjects`, `readOverview`, `listScreens` and `readFlows` for every project in `.canonspec.json`, `readScreenSpec` for each screen that exists, and the adoption record (below; in a new session, search `docs/superpowers/specs/` for `## Spec adoption`, or `docs/canonspec/` when that folder does not exist). This is also how an earlier session is resumed: a screen with items, AC or a design has that part done.
 
 - Something exists → report progress in a few lines (screens done, screens left, what the record says is out of scope or has no design yet) and recommend the next part.
-- A screen with items that is not among the record's adopted screens had them before this adoption: it is not rebuilt; skip it in step 7. Comparing it with the code is spec-audit's job: say so ("use spec-audit to compare them with the code").
+- A screen with items that is not among the record's adopted screens had them before this adoption: it is not rebuilt; skip it in step 7. Comparing it with the code is spec-audit's job when canonspec-dev is installed (say "use spec-audit to compare them with the code"); otherwise say the comparison needs canonspec-dev.
 - An adopted screen continues from the part it lacks (AC, design); what it has is not written again.
 - An overview, actor or flow that exists is extended, never rewritten.
 
@@ -88,7 +88,7 @@ At the end of each module (a small app: after its last screen). The skeleton flo
 
 ## 9. Wrap up
 
-Scope done, or the developer stops → summarize coverage: screens with items, AC and design; screens still missing parts; the number of `[not-in-code]` items; the shared rules created. Say that spec-grounding, spec-drift-guard and spec-audit now work on the rebuilt screens. Never submit a screen or flow for review; that is a person's call.
+Scope done, or the developer stops → summarize coverage: screens with items, AC and design; screens still missing parts; the number of `[not-in-code]` items; the shared rules created. When canonspec-dev is installed, say that spec-grounding, spec-drift-guard and spec-audit now work on the rebuilt screens. Never submit a screen or flow for review; that is a person's call.
 
 ## How every step ends
 
@@ -107,7 +107,7 @@ What Canonspec does not hold goes under `## Spec adoption` in the design doc of 
 | "I've drafted every part, I'll show them all so they can approve at once" | One part per message, in order. A combined read-back gets one blanket yes, and the developer loses the thread. |
 | "The rebuilt HTML could look a bit nicer" | It copies the running UI. Improving it is a redesign nobody asked for. |
 | "This screen must exist, I'll add it" | A screen in neither the code nor the file is invented. Ask instead. |
-| "This screen already had items, I'll rebuild it from the code" | Skip it; comparing it with the code is spec-audit. |
+| "This screen already had items, I'll rebuild it from the code" | Skip it; comparing it with the code is spec-audit (when canonspec-dev is installed; otherwise it needs canonspec-dev). |
 | "The shared rule is slightly off, I'll fix it" | An existing shared rule is never changed: it spreads to every screen. List the difference. |
 | "The file-only item isn't in the code, I'll drop it" | The developer decides; a kept item is written with `[not-in-code]`. |
 | "I'll read the whole codebase first, then report" | List the entry points before reading deep. |

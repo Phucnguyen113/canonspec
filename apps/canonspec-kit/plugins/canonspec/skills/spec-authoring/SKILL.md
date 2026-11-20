@@ -67,9 +67,9 @@ End with **one** recommended next step and the reason for it. Alternatives get o
 An `approved` screen is locked: its spec items change only after the screen is reopened. This section is the one flow for that, with two callers:
 
 - **A person changing the spec directly** (a BrSE, PM or QA asks for it, in this skill or in canonspec:qa-run when an AC looks wrong and the person said yes) → no `[spec-drift]` notes: there is no code to describe. The reopen note and the screen version record the change.
-- **spec-drift-guard** (the `canonspec-dev` plugin), option (1) on an approved screen → with `[spec-drift]` notes, in its two-line format. It makes its code change after this section returns, whatever the answers here.
+- **spec-drift-guard** (the `canonspec-dev` plugin, when installed), option (1) on an approved screen → with `[spec-drift]` notes, in its two-line format. It makes its code change after this section returns, whatever the answers here.
 
-The caller passes the change as lines for the reopen block (`Change` for an item or rule whose text changes, `Add` for a new item or rule, `AC` for an acceptance criterion), the `Reason` (from what the person said; ask in one line if they gave none), and whether to write `[spec-drift]` notes. "The person" below is whoever asked for the change (for spec-drift-guard, the developer).
+The caller passes the change as lines for the reopen block (`Change` for an item or rule whose text changes, `Add` for a new item or rule, `AC` for an acceptance criterion), the `Reason` (from what the person said; ask in one line if they gave none), and whether to write `[spec-drift]` notes. "The person" below is whoever asked for the change (for spec-drift-guard, when canonspec-dev is installed, the developer).
 
 **Comment only**, below, means: with `[spec-drift]` notes, `noteDrift` on each item to change, in the caller's format, and nothing else written to the spec. Without them, nothing is written: a direct change writes no `[spec-drift]` note. Tell the person which changes were not made and why (the line the check gives; for an item linked to a shared spec, that its rule is shared by every screen using it, so it is not changed from one screen).
 
@@ -83,13 +83,13 @@ Check these in order and stop at the first that matches:
 3. The key has both roles, but the project's `allowAgentReopen` is `false` → comment only, and tell the person in one line, with the project's `settingsUrl`: "This project does not let agents reopen approved screens. A maintainer can turn that on at <settingsUrl>, or reopen the screen in the Canonspec app." Do not offer to reopen it, and never turn it on yourself: no tool can, on purpose. No `settingsUrl` for the project → give the role line of check 2 instead; never build a link yourself.
 4. Otherwise (both roles, `allowAgentReopen` is `true`, at least one item to change not linked to a shared spec) → do not write yet. Follow "Reopening an approved screen" below.
 
-Checks 1–3 end the flow: return to the caller (spec-drift-guard then makes its code change).
+Checks 1–3 end the flow: return to the caller (spec-drift-guard then makes its code change), when canonspec-dev is installed.
 
 **Reopening an approved screen**
 
 Only when check 4 above sent you here (`approved`, `myRoles` has both `maintainer` and `editor`, and the project's `allowAgentReopen` is `true`). Otherwise there is no reopen block.
 
-Asking for the change (or spec-drift-guard's option (1)) is not yet a yes to reopen. Write the two questions below in the language the person is writing in; the spec text you write still follows spec-driver's language rule, and a `[spec-drift]` note keeps the caller's format.
+Asking for the change (or spec-drift-guard's option (1), when canonspec-dev is installed) is not yet a yes to reopen. Write the two questions below in the language the person is writing in; the spec text you write still follows spec-driver's language rule, and a `[spec-drift]` note keeps the caller's format.
 
 1. Read the screen's acceptance criteria and designs (`readScreenSpec`): find the AC that test the old behavior. For the designs, dispatch a fresh subagent (spec-driver's "Subagents"): its brief names the designs and the changed behavior, it loads canonspec:spec-driver first, writes nothing and does not ask the person, and it returns which designs still show the old behavior, in words. No subagent → look yourself, once. Show the reopen block, with one line per change: `Change` for an item or rule whose text changes, `Add` for a new item or rule, `AC` for an acceptance criterion that changes or tests the old behavior. Leave out lines that do not apply. Items linked to a shared spec never go in the block; they get comment only, in step 4. `After the change:` reads "the screen stays a draft until it is submitted for review in the app and approved" when `localMode` is false, and "I'll ask whether to re-approve" when it is true.
 
@@ -104,7 +104,7 @@ Asking for the change (or spec-drift-guard's option (1)) is not yet a yes to reo
    ```
 
 2. Stop and wait for the answer. Do not reopen, write or edit code before it. If you cannot ask the person (for example, you are a subagent), stop and hand the block, unanswered, to whoever dispatched you.
-3. No → comment only, as on any locked screen. Tell the person what you wrote, if anything. Stop here and return to the caller; spec-drift-guard then makes its code change.
+3. No → comment only, as on any locked screen. Tell the person what you wrote, if anything. Stop here and return to the caller; spec-drift-guard then makes its code change (when canonspec-dev is installed).
 4. Yes → `reopenScreen` with `note` = the `Reason` line. Then `writeSpecItem` (its `reason` = the `Reason` line, as spec-driver says) and `writeAC` for exactly the lines in the block, nothing else. With `[spec-drift]` notes: then `noteDrift` on each changed or added item, and keep each returned `commentId`; then also `noteDrift` on each shared-spec item to change; do not keep these `commentId`s (a reviewer resolves them). Without them (a direct change): no note; the shared-spec items to change go in the report as not changed. `reopenScreen` refused → comment only, tell the person why, and go to step 7.
 5. `localMode` false → go to step 7. The screen stays `draft` until someone submits it for review in the app and it is approved.
 6. `localMode` true → the spec is written; now work out what is still open. `listScreens` for the screen: items not complete = `itemCounts.total` minus `itemCounts.complete`. Add each design (from `readScreenSpec`) that still shows the old behavior. Then show the re-approval question:
@@ -121,7 +121,7 @@ Asking for the change (or spec-drift-guard's option (1)) is not yet a yes to reo
    Stop and wait for the answer.
    - Yes → `approveScreen` with `acknowledgeIncomplete: true` only if `Still open:` listed something. After it succeeds, `resolveDriftNote` for each `commentId` from step 4 (none for a direct change). Refused as incomplete → do not retry with `acknowledgeIncomplete`; tell the person what is missing and leave the screen in draft. The approval failed with the screen left in `review` → tell the person to approve it in the app, and leave the comments open. Any other refusal (forbidden, stale fingerprint, nothing written) → tell the person what the server said; the screen stays draft and the comments stay open.
    - No → leave the screen in draft and the comments open. Tell the person they can approve it in the app later.
-7. Report, then return to the caller. Tell the person: which screen was reopened, which items, rules and AC were changed or added, the screen's status now, what is still open, and (when `localMode` is false) that the screen needs to be submitted for review in the app, then approved. Designs are not changed in this flow (that is spec-design's work); list the ones that still show the old behavior. List shared-spec items that only got a comment, or for a direct change were not changed. This flow changes no code; spec-drift-guard makes its code change after it, whatever the answers.
+7. Report, then return to the caller. Tell the person: which screen was reopened, which items, rules and AC were changed or added, the screen's status now, what is still open, and (when `localMode` is false) that the screen needs to be submitted for review in the app, then approved. Designs are not changed in this flow (that is spec-design's work); list the ones that still show the old behavior. List shared-spec items that only got a comment, or for a direct change were not changed. This flow changes no code; spec-drift-guard makes its code change after it, whatever the answers (when canonspec-dev is installed).
 
 ## Red flags
 
@@ -137,9 +137,9 @@ Asking for the change (or spec-drift-guard's option (1)) is not yet a yes to reo
 | "They asked for the change, so I can reopen the screen now" | Only with `maintainer` and `editor` in `myRoles` and `allowAgentReopen: true` on the project; then the reopen block is its own question. Show it and wait for yes. |
 | "I'll offer the reopen; the server will refuse if the key can't" | No `maintainer` + `editor` in `myRoles` means no reopen block. Comment only, and give the role line: only someone with the `maintainer` role can reopen it, in the app. |
 | "The key lacks a role and the switch is off, so I'll give the settings link" | Roles come first. A key without `maintainer` + `editor` gets the role line, never the settings link: it cannot use it. |
-| "I'll mention the switch too, to be complete" | With a role missing, the switch is not the reason. Name only the missing role, in the notes under spec-drift-guard's drift block and in the summary. |
+| "I'll mention the switch too, to be complete" | With a role missing, the switch is not the reason. Name only the missing role, in the notes under spec-drift-guard's drift block (when canonspec-dev is installed) and in the summary. |
 | "I have the roles, so I'll offer the reopen" | The project must also have `allowAgentReopen: true`. When it is `false`, comment only and give the `settingsUrl` line. |
 | "They want it, I'll turn the switch on for them" | No tool turns it on. A maintainer ticks it in the app at `settingsUrl`; give them the link. |
-| "The screen is open now, I'll fix this other item too" | Change only what the reopen block listed. Anything else is a new change: spec-drift-guard shows a new drift block; a direct change gets its own read-back. |
+| "The screen is open now, I'll fix this other item too" | Change only what the reopen block listed. Anything else is a new change: spec-drift-guard (when canonspec-dev is installed) shows a new drift block; a direct change gets its own read-back. |
 | "They agreed to reopen, so I'll re-approve it too" | Re-approval is a separate question, asked only on a local install and only after the spec is changed. |
 | "It's a direct change, I'll add a `[spec-drift]` note too" | No code changed, so the note has nothing to say. The reopen note and the screen version record it. |

@@ -1544,7 +1544,7 @@ test('screen resolution lives in spec-driver', () => {
 
 // Phrases that make a reference to canonspec-dev or superpowers conditional in a `canonspec` skill.
 const CONDITIONAL_PHRASES = [/\bwhen\b.*\binstalled\b/i, /\bif\b.*\binstalled\b/i, /\bwhen it is available\b/i, /\botherwise\b/i];
-const OPTIONAL_REFERENCE = /superpowers:|brainstorming|writing-plans|visual-companion|canonspec-dev:/;
+const OPTIONAL_REFERENCE = /superpowers:|brainstorming|writing-plans|visual-companion|canonspec-dev:|spec-grounding|spec-drift-guard|spec-audit/;
 
 test('canonspec skills reference canonspec-dev and superpowers only conditionally', () => {
   for (const skill of PLUGINS.canonspec) {
@@ -1582,4 +1582,12 @@ test('canonspec-setup offers canonspec-dev once in local setup', () => {
   assert.match(local, /app code/);
   assert.match(local, /\bonce\b/);
   assert.doesNotMatch(setupSection('Team setup'), /canonspec-dev/);
+});
+
+test('canonspec-setup team closing and step 9 do not assume code or canonspec-dev', () => {
+  const team = setupSection('Team setup');
+  const closing = team.split('\n').filter((l) => l.startsWith('Then tell the developer setup is done'));
+  assert.ok(closing.length > 0, 'team setup has a closing line');
+  for (const l of closing) assert.match(l, /spec-grounding.*available|available.*spec-grounding/, 'closing claim is conditional');
+  assert.doesNotMatch(team, /code I write/);
 });
