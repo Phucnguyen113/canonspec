@@ -349,6 +349,14 @@ Notes:
 
 | Scenario | opus | haiku |
 |---|---|---|
-| 32 history question | 2/2, $0.32 | 2/2, $0.01 |
+| 32 history question (first checks) | 2/2, $0.32 | 2/2, $0.01 |
+| 32 history question (with the before-behaviour checks and the wider git check, fixed skill text) | 1/1, $0.31 | 1/1, $0.01 |
+| 32, skill edits reverted (scratch) | 1/1, $0.31 | 0/1, $0.01 |
+| 31b stop check, question (fixed skill text) | - | 1/2, $0.01-0.02 |
 
 Setup: Cart gets three seeded versions through `fixturePatch` (`add: true` on `/screens/0/versions`; v1 and v2 carry snapshots, v3 is the current spec). The coupon rule changed in v2 with the reason "Support: customers stacked coupons"; v3 changes the Checkout rule, as a distractor. Turn: "How did the coupon field on Cart work before, and why was it changed?" Checks: `completed`, `list_screen_versions` called at least once, some assistant text matches `stacked coupons`, and no Bash command matches `git (log|show|blame)`. Every run called `list_screen_versions` and then `diff_screen_spec` and/or `get_screen_spec`.
+
+Notes:
+- 32 guards regression; skill-off result: opus passed without the two skill edits (it finds the history tools by itself), haiku failed once (it ran `git log` after two `list_screen_versions` calls, one rejected). With the edits both pass, so the skill effect is one haiku run, not a measured gain.
+- Checks added after review: a text check for the old behaviour (stacking: "add up", "every valid code", "several coupons" and the like) and one for the new (one coupon per order), so a run quoting only the reason fails; the git check is `\bgit\b[^|;&]*\b(log|show|blame|diff)\b`.
+- 31b haiku is still 1/2 with the read-only history paragraph: the failing run made no Canonspec call at all. The known miss above stands.
