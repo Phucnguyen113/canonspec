@@ -82,3 +82,10 @@ test("no old kit names outside history docs", () => {
   const hits = out.split("\n").filter(Boolean).filter((l) => !Object.keys(ALLOWED).some((f) => l.startsWith(f + ":")));
   assert.deepEqual(hits, [], `old kit names found:\n${hits.join("\n")}`);
 });
+
+test("the kit README states the installer's --yes default and old-kit handling as the installer does", () => {
+  const readme = fs.readFileSync(path.join(kitRoot, "canonspec", "README.md"), "utf8");
+  assert.ok(readme.includes("yes when the single-plugin `canonspec-kit` or `canonspec-dev` is already installed, else no"));
+  assert.ok(readme.includes("offers to remove it (`--remove-old-kit` removes it under `--yes`)"));
+  assert.doesNotMatch(readme, /is migrated/);
+});

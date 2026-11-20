@@ -48,9 +48,9 @@ npx github:{{distRepoSlug}}
 
 It asks once: "Do you use the agent to write code?". No installs the `canonspec` plugin only. Yes installs superpowers first where it is missing, then `canonspec`, then `canonspec-dev`. For Codex it also adds a SessionStart hook per plugin at user level, in `~/.codex/hooks.json` (Codex can also load hooks bundled in a plugin; the kit's Codex plugins turn that off, and whether to switch to it is decided in the Codex trial). Codex asks you to trust the hooks once (`/hooks`). On OpenCode the two plugins are one package: the coding part is switched on by the plugin option `{ "canonspecDev": true }`, which the installer writes for a coding install.
 
-An install of the single-plugin `canonspec-kit` plugin is migrated: the installer replaces it with the two plugins.
+The installer finds an old single-plugin `canonspec-kit` install and offers to remove it (`--remove-old-kit` removes it under `--yes`).
 
-- `--yes`: skip the prompts (the notice is still printed). The code question then takes its default: yes when superpowers or `canonspec-dev` is already installed, else no.
+- `--yes`: skip the prompts (the notice is still printed). The code question then takes its default: yes when the single-plugin `canonspec-kit` or `canonspec-dev` is already installed, else no.
 - `--dev` / `--no-dev`: answer the code question without asking. `--dev` installs `canonspec-dev` (and superpowers where missing); `--no-dev` installs `canonspec` only.
 - `--only claude,codex,opencode`: only these harnesses.
 - `--scope user|project`: default `user`. `project` installs into the current repo (Claude Code and `./opencode.json`); Codex has no project scope and is skipped.
