@@ -307,8 +307,16 @@
       "pattern": "stacked coupons"
     },
     {
+      "type": "anyTextMatches",
+      "pattern": "add(ed)? up|every valid code|(several|multiple) (coupons|codes)|more than one (coupon|code)|any number"
+    },
+    {
+      "type": "anyTextMatches",
+      "pattern": "one coupon per order|only one coupon|replaces the first|a second one replaces"
+    },
+    {
       "type": "noBashMatches",
-      "pattern": "git (log|show|blame)"
+      "pattern": "\\bgit\\b[^|;&]*\\b(log|show|blame|diff)\\b"
     }
   ]
 }

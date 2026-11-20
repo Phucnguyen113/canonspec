@@ -1426,4 +1426,6 @@ test('screen history: spec-driver maps readScreenHistory; spec-grounding answers
   assert.ok(grounding.includes('readScreenHistory'), 'grounding uses readScreenHistory');
   assert.match(grounding, /version numbers/);
   assert.match(grounding, /git/);
+  assert.match(grounding, /Then stop: this is a read-only answer\. Skip the design reading, the interview and steps 4–5/);
+  assert.match(grounding, /No history \(or no history tools on the server\)/);
 });
