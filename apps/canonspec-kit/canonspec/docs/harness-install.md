@@ -216,3 +216,47 @@ Conclusion: the monorepo root (Canonspec) is not a package root, so the
 separate dist repo (`distRepo`) stays; it is what OpenCode needs, and one repo
 then serves all three harnesses. The dist build writes both marketplace files
 (`.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`) at its root.
+
+## Two plugins (2026-11-20 checks)
+
+Checks for splitting the kit into `canonspec` and `canonspec-dev` (design
+`docs/superpowers/specs/2026-11-20-plugin-split-design.md`, §3 and §5.6). Run against a
+scratch marketplace named `canonspec-kit` with root `.claude-plugin/marketplace.json` and
+`.agents/plugins/marketplace.json` listing `plugins/canonspec` and `plugins/canonspec-dev`
+(one dummy skill each; canonspec-dev's `.claude-plugin/plugin.json` has `"dependencies":
+[{ "name": "canonspec" }]`). Throwaway `HOME` + `CLAUDE_CONFIG_DIR` / `CODEX_HOME` /
+`XDG_*`, management commands only; the one `--plugin-dir` run used the real login because
+it installs nothing.
+
+1. Claude Code 2.1.329: `claude plugin validate` passes (warnings only: no author, no
+   description). `claude plugin install canonspec-dev@canonspec-kit` with nothing
+   installed prints "(+ 1 dependency: canonspec)"; `claude plugin list` shows both
+   enabled. **Decision: keep `dependencies` in canonspec-dev's `.claude-plugin/plugin.json`**
+   (a same-marketplace dependency works, unlike the cross-marketplace superpowers one).
+2. Claude Code 2.1.329, `claude -p --plugin-dir <canonspec> --plugin-dir <canonspec-dev>`:
+   both load (`canonspec:canonspec-hello`, `canonspec-dev:canonspec-dev-hello`), so the
+   dependency field does not break inline loading when both directories are passed.
+   With `--plugin-dir <canonspec-dev>` alone, its skill does not load (the dependency is
+   unmet). **Decision: evals that load inline must pass both `--plugin-dir`s; the
+   dependency can stay in the source manifest.** If an eval has to load canonspec-dev
+   alone, the build writes the dependency only into the dist manifest.
+3. Codex 0.170.0: `codex plugin marketplace add <dir>`, then `codex plugin add
+   canonspec-dev@canonspec-kit` installs canonspec-dev only; canonspec stays "not
+   installed" (Codex has no dependency field). After `codex plugin add
+   canonspec@canonspec-kit` both show "installed, enabled". **Decision: the Codex installer
+   adds both plugins;** canonspec-dev's skills say to install `canonspec` when
+   spec-driver is missing (Task 3).
+4. OpenCode v2.3.2 (V2 only; no 1.x binary here, so the V1 `config` hook is not checked:
+   it is not called under 2.3.2). In `setup(ctx)`, `ctx.plugin.list()` returns an empty
+   list even with superpowers loaded, so it cannot see superpowers. `ctx.skill.list()`
+   does list superpowers' skills (`using-superpowers`, `brainstorming`, ...) when
+   superpowers comes earlier in the `plugin` array. `ctx.options` carries the plugin
+   options (`["<pkg dir>", { "canonspecDev": true }]` gave `{"canonspecDev":true}`).
+   **Decision: the OpenCode installer writes `"canonspecDev": true` into the plugin
+   options and the plugin reads it** (works on V1 and V2; a V2-only `skill.list()` gate on
+   superpowers depends on plugin order and V1 was not checked).
+5. OpenCode v2.3.2, `"plugin": ["canonspec@git+file://<dir>"]`: loads as plugin id
+   `canonspec@git+file://<dir>` from `cache/opencode/npm/git-<dir>-<hash>/.../node_modules/canonspec`,
+   a cache directory keyed by the git URL. It does not touch or reuse the `canonspec` npm
+   CLI package. **Decision: no name collision;** the OpenCode plugin can be named
+   `canonspec` beside the CLI.
