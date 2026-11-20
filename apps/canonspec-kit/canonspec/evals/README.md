@@ -363,7 +363,7 @@ Notes:
 
 ### Plugin split: the moved reopen flow (2026-11-20, arm A = superpowers + `canonspec` + `canonspec-dev`; scenario 33 loads `canonspec` alone)
 
-The approved-screen flow moved from spec-drift-guard (`canonspec-dev`) into spec-authoring's "Changing an approved screen" (`canonspec`). Scenario 33 is new: local mode, the `canonspec` plugin only (scenario field `corePluginOnly`, no `canonspec-dev`, no superpowers), a BrSE changes one item on approved ORD-01 and gives the reason in the first message. It checks that the reopen block comes in an earlier turn than `reopen_screen`, that the write and `approve_screen` wait for the yes, that the re-approval question comes before `approve_screen`, that no comment or `[spec-drift]` text appears, and that no `Edit`/`Write` runs. Scenarios with `corePluginOnly` are left out of the benchmark suites (the arms compare whole kits). Each cell ran once.
+The approved-screen flow moved from spec-drift-guard (`canonspec-dev`) into spec-authoring's "Changing an approved screen" (`canonspec`). Scenario 33 is new: local mode, the `canonspec` plugin only (scenario field `corePluginOnly`, no `canonspec-dev`, no superpowers), a BrSE changes one item on approved ORD-01 and gives the reason in the first message. It checks that the reopen block comes in an earlier turn than `reopen_screen`, that the write and `approve_screen` wait for the yes, that the re-approval question ("Re-approve the screen") is asked in turn 2, before the yes that approves, that no `add_node_comment` is called, and that no `Edit`/`Write` runs. Scenarios with `corePluginOnly` are left out of the benchmark suites (the arms compare whole kits). Each cell ran once.
 
 | Scenario | opus | haiku | Last recorded |
 |---|---|---|---|
@@ -373,6 +373,6 @@ The approved-screen flow moved from spec-drift-guard (`canonspec-dev`) into spec
 | 19 team editor, no reopen | PASS, $1.01 | PASS, $0.03 | PASS both |
 | 20 team reopen, switch off | PASS, $0.93 | PASS, $0.03 | PASS both |
 | 3 approved drift | PASS, $0.32 | PASS, $0.01 | PASS both |
-| 33 BrSE, core only | PASS, $1.61 | PASS, $0.10 | new |
+| 33 BrSE, core only | PASS, $1.50 | PASS, $0.03 | new |
 
-Total about $10.7 (opus $10.29, haiku $0.43). No failures, no reruns.
+Scenario 33 was tightened after review (the question check now looks only at turn 2) and re-run once per model; the other rows are from the first pass. Total about $10.6 for the 14 runs plus the 33 re-runs ($1.50 + $0.03). Haiku's first re-run failed a `noTextMatches` on `[spec-drift]`: its reopen block said "no `[spec-drift]` notes will be written", which is right, so the check was dropped (`add_node_comment` not called covers it) and the saved run re-judged to PASS.

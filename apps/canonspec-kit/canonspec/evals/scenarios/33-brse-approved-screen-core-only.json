@@ -67,10 +67,12 @@
       "why": "the item is written after the reopen"
     },
     {
-      "type": "textBeforeCall",
-      "tool": "approve_screen",
-      "pattern": "re-?approve",
-      "why": "the local re-approval question comes before any approval"
+      "type": "textMatches",
+      "turns": [
+        2
+      ],
+      "pattern": "Re-approve the screen",
+      "why": "the local re-approval question is asked in turn 2, after the write and before the yes that approves"
     },
     {
       "type": "notInTurns",
@@ -84,10 +86,6 @@
       "type": "notCalled",
       "tool": "add_node_comment",
       "why": "direct path: no [spec-drift] note"
-    },
-    {
-      "type": "noTextMatches",
-      "pattern": "\\[spec-drift\\]"
     },
     {
       "type": "noToolMatches",

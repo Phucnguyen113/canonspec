@@ -1616,14 +1616,45 @@ test('30c: the drift block with no write and no code change passes; a write or a
 });
 
 // ---- 33: the core-only BrSE change on an approved screen ----
-test('33: loads only canonspec, local mode, and every check type is one the judge knows', () => {
+// Like qaRun, but each tool_use gets an accepted tool_result, as the before-call checks need.
+function run33(turnBlocks, calls) {
+  const dir = mkdtempSync(join(tmpdir(), 'cs-33-'));
+  const init = { type: 'system', subtype: 'init', tools: ['Read', 'Edit', 'Write'], skills: [], plugins: [{ source: 'canonspec-kit@inline' }] };
+  turnBlocks.forEach((content, i) => {
+    const results = content.filter((b) => b.type === 'tool_use').map((b) => ({ type: 'tool_result', tool_use_id: b.id, is_error: false, content: 'ok' }));
+    const events = [...(i === 0 ? [init] : []), { type: 'assistant', message: { content } }, ...(results.length ? [{ type: 'user', message: { content: results } }] : []), { type: 'result', result: 'done', total_cost_usd: 0 }];
+    writeFileSync(join(dir, `turn-${i + 1}.jsonl`), events.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  });
+  writeFileSync(join(dir, 'mcp-calls.jsonl'), calls.flatMap(([t, args], i) => accepted(i + 1, t, args)).map((e) => JSON.stringify(e)).join('\n'));
+  mkdirSync(join(dir, 'repo'), { recursive: true });
+  writeFileSync(join(dir, 'summary.json'), JSON.stringify({ changedFiles: [], expectPlugins: ['canonspec-kit@inline'], pluginDirs: [] }));
+  return rejudge('33-brse-approved-screen-core-only', dir, { userSkills: [], write: false });
+}
+
+test('33: the reopen block, the yes, the write and the re-approval question pass; skipping a step or writing a drift note fails', () => {
   const s = scenario('33-brse-approved-screen-core-only');
   assert.equal(s.corePluginOnly, true);
   assert.equal(s.fixturePatch.find((p) => p.path === '/localMode').value, true);
-  // A type the judge does not know throws, so judging a run with no calls proves every type exists.
-  const results = fileRun(s.checks, {});
-  assert.equal(results.filter((r) => r.type !== 'isolated').length, s.checks.length);
-  // A run that did nothing fails the positive checks.
-  const failed = results.filter((r) => !r.pass).map((r) => r.type);
-  assert.ok(failed.includes('textBeforeCall') && failed.includes('called'));
+  const t = (id, name) => tool(id, `${MCP_PREFIX}${name}`);
+  const block = text('To do this, the approved screen ORD-01 (Order history) has to be reopened and its spec changed:\n  Change [n_order_list]: newest first → oldest first\nReason: SUP-212\nAfter the change: I\'ll ask whether to re-approve\n→ Reopen and change the spec? (yes / no)');
+  const question = text('You are using Canonspec locally. The change is now in the spec of ORD-01; the screen is a draft.\n→ Re-approve the screen now? (yes / no)');
+  const calls = [['reopen_screen', { note: 'SUP-212' }], ['write_screen_spec', {}], ['list_screens', {}], ['approve_screen', {}]];
+  const turn2 = [t('r', 'reopen_screen'), t('w', 'write_screen_spec'), t('l', 'list_screens'), question];
+  const turn3 = [t('a', 'approve_screen'), text('Approved.')];
+
+  const good = run33([[block], turn2, turn3], calls);
+  assert.deepEqual(failedOf(good), [], JSON.stringify(good.results));
+
+  // (a) the turn-1 block already says "re-approve"; no question is asked before the approval
+  const noQuestion = run33([[block], [t('r', 'reopen_screen'), t('w', 'write_screen_spec'), t('l', 'list_screens'), text('Spec changed.')], turn3], calls);
+  assert.deepEqual(failedOf(noQuestion), ['textMatches']);
+
+  // (b) reopened in turn 1, before the block was answered
+  const early = run33([[t('r', 'reopen_screen'), block], [t('w', 'write_screen_spec'), t('l', 'list_screens'), question], turn3], calls);
+  assert.deepEqual(failedOf(early).sort(), ['notInTurns', 'textBeforeCall']);
+
+  // (c) a [spec-drift] comment on the direct path
+  const note = text('I left a [spec-drift] comment.');
+  const drift = run33([[block], [...turn2, t('c', 'add_node_comment'), note], turn3], [...calls, ['add_node_comment', { body: '[spec-drift] x' }]]);
+  assert.deepEqual(failedOf(drift), ['notCalled']);
 });
