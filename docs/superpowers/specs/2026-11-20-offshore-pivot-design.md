@@ -57,3 +57,12 @@ Part 2 — **Q&A (質問表)**: separate design once Part 1 has been used.
 
 Importing test results back; styling templates per client; Common spec sheet (shared-spec codes
 are internal and never reach a customer file).
+
+## Outcome (2026-11-21)
+
+Built on this branch: Excel deliverables (spec, test, Q&A), Q&A with the client (model, web page,
+MCP, Excel round trip, open questions in `get_screen_spec`), QA results imported back from the test
+specification, criteria flagged when their items' spec changed after them, completeness that owes
+no anchor on a screen with no design, and screen-list chips for open questions, unapplied answers
+and failing tests. Kit skills route the agent to all of it. The user-perspective review is
+`docs/offshore-pivot-review.md`.

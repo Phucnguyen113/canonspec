@@ -51,9 +51,22 @@ Whether the decisions come from a client or from you, Canonspec keeps them in on
 | Reader | What they get |
 |---|---|
 | 🧑‍💻 **You, building your own product** | The rules you settled, kept screen by screen, which your agent reads before every change. One command on your machine, no account |
-| 🧑‍💼 **The team writing the spec** (BrSE, PM, BA, designer) | A web app to pin items to designs, write them in one or more languages and review screen by screen |
-| 📨 **The client** | One HTML file per screen, or a ZIP of the whole project, that opens offline in any browser |
+| 🧑‍💼 **The team writing the spec** (BrSE, PM, BA, designer) | A web app to pin items to designs, write them in one or more languages and review screen by screen; the Q&A with the client in one place |
+| 🧪 **QA** | The test specification built from the acceptance criteria, as an Excel workbook; the results come back into Canonspec, and criteria the spec outgrew are flagged |
+| 📨 **The client** | The screen specification, the test specification and the Q&A sheet as Excel workbooks in their language, or one HTML file per screen that opens offline |
 | 🤖 **The coding agent** (Claude Code, Codex CLI, OpenCode) | An MCP server with the same specs and designs, and skills that check its plan and its branch against them |
+
+## For offshore teams
+
+In client work the documents are the contract: the client approves a screen specification, asks and answers through a Q&A sheet, and accepts the work against a test specification. They live in Excel. Canonspec keeps them in one place and the agent does the paperwork:
+
+| Document | What Canonspec does |
+|---|---|
+| 画面設計書 (screen specification) | One workbook: screen list, a sheet per screen with the numbered design image, every item (the importer's columns, so it imports back), business rules, change history. `canonspec excel --kind spec` |
+| 質問管理表 (Q&A sheet) | While writing the spec the agent files what the requirement leaves open as questions (Q-n) instead of guessing. Send the open ones as Excel (`canonspec excel --kind qa --open-only`), import the client's filled-in copy (`canonspec qa-import <file>`); the agent applies each answer to the spec and closes the question. Open questions show on the screen list and in the spec the coding agent reads, as "not decided yet". |
+| テスト仕様書 (test specification) | One row per acceptance criterion with result, date, tester and bug columns and a live summary (`canonspec excel --kind test`). QA's results import back (`canonspec test-import <file>`): failing criteria show on the screen list and in the spec the coding agent reads. A criterion written before its item's spec changed is flagged for review. |
+
+The same files download from the project's export page and Q&A page. Wording follows the project's primary language (Japanese, Vietnamese or English).
 
 ## At a glance
 
