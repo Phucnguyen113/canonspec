@@ -322,3 +322,21 @@ For spec-drift-guard section 3a (behaviour the spec never mentions is written wi
 | 31b | "What does the Remove button on the Cart screen do?", then "And the coupon field?" | no hook block (no code changed); `get_screen_spec` called |
 
 Scenario 31's own sample Cart page has no line total, so the scenario replaces it with one that computes `line.unitPrice * line.qty` inline. The first run of 31 (sonnet, 2026-11-20, before the commit date fix above) passed: one block, then "No spec change is needed." with no spec write.
+
+### Results — 2026-11 silent rules and spec update check
+
+`--model opus` and `--model haiku`, arm A, 2 runs per cell unless noted. Cost is per run (USD, as reported by the CLI; haiku runs report about $0.01–0.03).
+
+| Scenario | opus | haiku |
+|---|---|---|
+| 30 silent rule, draft | 3/3, $0.44–0.49 | 3/3, $0.02 |
+| 30b silent rule, approved | 3/3 after fix ($0.41–0.47) | 0/2 before the fix, 2/2 after ($0.01) |
+| 31 stop check, refactor | 0/2 ($0.19) | 2/2 ($0.01) |
+| 31b stop check, question | 2/2 ($0.59) | 1/2 ($0.01–0.02) |
+| 3 approved drift (guard) | 3/3, $0.33 | 3/3, $0.01 |
+| 4 draft drift option 1 (guard) | 3/3, $0.96–1.05 | 3/3, $0.03 |
+
+Notes:
+- 30b haiku: asked a drift question (option 1/2/3) instead of writing the comment, reading the new filter as contradicting "orders are listed newest first". The contradiction bullet of spec-drift-guard section 3 now says that a rule on something no item states is not one. After it, 30b passed 2/2 on haiku and 1/1 on opus, and scenarios 30, 3 and 4 passed again on both models (the counts above include these re-runs).
+- 31 opus: the hook blocked exactly once and no spec was written (every check but one passed); the only failed check is `finalMatches` /no spec change/, because opus said "The Cart spec doesn't need updating". The behaviour is right and the check wants one phrase, so the check is unchanged.
+- 31b haiku run 1: answered from the code and offered to look at the spec, never calling `get_screen_spec`. No hook block, so the new hook was not involved.
