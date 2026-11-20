@@ -20,6 +20,7 @@ import type { BBoxPercent, RevisionPoolElement } from '@canonspec/shared';
 import type { Prisma } from '@/generated/prisma/client';
 import type { StagedFile } from '@/lib/design-ingest/persist';
 import { prisma, type PrismaTx } from '@/lib/prisma';
+import { resolveOpenChangeRequestId } from '@/lib/change-request/members';
 import { designImagePath, designRevisionImagePath } from '@/lib/uploads';
 
 /** Unpinned revisions kept per design. Pinned revisions and the newest one are never pruned. */
@@ -135,8 +136,10 @@ export async function recordRevisionInTx(tx: PrismaTx, input: RevisionInput): Pr
     if (samePool(poolOf(newestPool as unknown as PoolSource[]), pool)) return null;
   }
   const number = (newest?.number ?? 0) + 1;
+  const changeRequestId = await resolveOpenChangeRequestId(tx, { kind: 'screen', targetId: input.screenId });
   await tx.designRevision.create({
     data: {
+      changeRequestId,
       id: image.revisionId,
       designId: input.designId,
       screenId: input.screenId,
@@ -194,8 +197,10 @@ export async function ensureBaselineRevisionInTx(tx: PrismaTx, designId: string,
     select: { id: true, action: true, createdAt: true },
   });
   const approved = latest?.action === 'approve' ? latest : null;
+  const changeRequestId = await resolveOpenChangeRequestId(tx, { kind: 'screen', targetId: design.screenId });
   await tx.designRevision.create({
     data: {
+      changeRequestId,
       id: image.revisionId,
       designId,
       screenId: design.screenId,

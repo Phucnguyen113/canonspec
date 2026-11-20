@@ -5,6 +5,7 @@
 // operation here protects: `sharedSpecId != null ⟹ Spec.logic == sharedSpec.logic`.
 import 'server-only';
 import { prisma, withSharedSpecCoreBypass, type PrismaTx } from '@/lib/prisma';
+import { resolveOpenChangeRequestId, resolveOpenChangeRequestIds } from '@/lib/change-request/members';
 import { Prisma } from '@/generated/prisma/client';
 import type { SessionUser } from '@/lib/auth-guard';
 import { assertScreenEditable, ScreenLockedError } from '@/lib/screen-editable';
@@ -221,8 +222,9 @@ export async function linkSpecToSharedCore(
           logic: updatedSpec.logic as unknown as Loc,
         },
       };
+      const changeRequestId = await resolveOpenChangeRequestId(tx, { kind: 'screen', targetId: existingNode.screenId });
       await tx.specRevision.create({
-        data: { nodeId, actorId: actor.id, data: revisionSnapshot as unknown as Prisma.InputJsonValue },
+        data: { nodeId, actorId: actor.id, changeRequestId, data: revisionSnapshot as unknown as Prisma.InputJsonValue },
       });
 
       await publishScreenChange(tx, existingNode.screenId, 'node.updated', { userId: actor.id, via: viaOf(options) }, [nodeId]);
@@ -487,6 +489,7 @@ export async function updateSharedSpecCore(
           const updatedSpecs = await tx.spec.findMany({ where: { nodeId: { in: nodeIds } } });
           const specByNodeId = new Map(updatedSpecs.map((sp) => [sp.nodeId, sp]));
 
+          const changeRequestIds = await resolveOpenChangeRequestIds(tx, 'screen', [...new Set(updatedNodes.map((n) => n.screenId))]);
           await tx.specRevision.createMany({
             data: updatedNodes.map((node) => {
               const spec = specByNodeId.get(node.id)!;
@@ -505,7 +508,7 @@ export async function updateSharedSpecCore(
                   logic: spec.logic as unknown as Loc,
                 },
               };
-              return { nodeId: node.id, actorId: actor.id, data: snapshot as unknown as Prisma.InputJsonValue };
+              return { nodeId: node.id, actorId: actor.id, changeRequestId: changeRequestIds.get(node.screenId) ?? null, data: snapshot as unknown as Prisma.InputJsonValue };
             }),
           });
 
@@ -822,8 +825,9 @@ async function bulkLinkNodesCore(
               logic: updatedSpec.logic as unknown as Loc,
             },
           };
+          const changeRequestId = await resolveOpenChangeRequestId(tx, { kind: 'screen', targetId: node.screenId });
           await tx.specRevision.create({
-            data: { nodeId: node.id, actorId: actor.id, data: revisionSnapshot as unknown as Prisma.InputJsonValue },
+            data: { nodeId: node.id, actorId: actor.id, changeRequestId, data: revisionSnapshot as unknown as Prisma.InputJsonValue },
           });
           linkedNodeIds.push(node.id);
         }
