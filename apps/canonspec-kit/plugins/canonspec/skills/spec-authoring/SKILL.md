@@ -83,7 +83,7 @@ Check these in order and stop at the first that matches:
 3. The key has both roles, but the project's `allowAgentReopen` is `false` → comment only, and tell the person in one line, with the project's `settingsUrl`: "This project does not let agents reopen approved screens. A maintainer can turn that on at <settingsUrl>, or reopen the screen in the Canonspec app." Do not offer to reopen it, and never turn it on yourself: no tool can, on purpose. No `settingsUrl` for the project → give the role line of check 2 instead; never build a link yourself.
 4. Otherwise (both roles, `allowAgentReopen` is `true`, at least one item to change not linked to a shared spec) → do not write yet. Follow "Reopening an approved screen" below.
 
-Checks 1–3 end the flow: return to the caller (spec-drift-guard then makes its code change), when canonspec-dev is installed.
+Checks 1–3 end the flow: return to the caller (spec-drift-guard then makes its code change). That caller exists when canonspec-dev is installed.
 
 **Reopening an approved screen**
 
