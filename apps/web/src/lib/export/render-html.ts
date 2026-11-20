@@ -115,6 +115,48 @@ function renderNav(nav: ExportNav): string {
 export interface ExportExtras {
   /** Already formatted text (CR code and title filled in) -- escaped here, never pre-escaped. */
   changeRequestBanner?: string;
+  /** Acceptance criteria listed after the viewer. No rows renders nothing. */
+  acceptanceCriteria?: ExportAcSection;
+}
+
+export interface ExportAcSection {
+  heading: string;
+  labels: { given: string; when: string; then: string; verify: string; targets: string };
+  rows: {
+    code: string;
+    /** Already rendered (customer-audience spec Markdown), so not escaped here. */
+    givenHtml: string;
+    whenHtml: string;
+    thenHtml: string;
+    /** Escaped here, as are the target item codes. */
+    verify: string;
+    targets: string[];
+  }[];
+}
+
+const AC_CSS = `<style>
+.sv-export-ac{margin:16px 0 0;padding:12px 16px;border:1px solid #3f3f46;border-radius:8px;background:#111114;color:#f4f4f5;font:14px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif}
+.sv-export-ac h2{margin:0 0 8px;font-size:16px}
+.sv-export-ac-row{padding:10px 0;border-top:1px solid #27272a}
+.sv-export-ac-code{font-weight:600;color:#34d399}
+.sv-export-ac-row p{margin:2px 0}
+.sv-export-ac-label{color:#a1a1aa;font-size:12px;text-transform:uppercase;letter-spacing:.04em;margin-top:6px}
+.sv-export-ac-meta{margin-top:6px;color:#a1a1aa;font-size:13px}
+@media print{.sv-export-ac{background:#fff;border-color:#d4d4d8;color:#18181b}.sv-export-ac-row{border-color:#e4e4e7}.sv-export-ac-code{color:#047857}.sv-export-ac-label,.sv-export-ac-meta{color:#52525b}}
+</style>
+`;
+
+function renderAcSection(section: ExportAcSection): string {
+  const l = section.labels;
+  const rows = section.rows
+    .map((r) => {
+      const part = (label: string, html: string) => `<div class="sv-export-ac-label">${escapeText(label)}</div>${html}`;
+      const meta = [`${escapeText(l.verify)}: ${escapeText(r.verify)}`];
+      if (r.targets.length > 0) meta.push(`${escapeText(l.targets)}: ${r.targets.map(escapeText).join(', ')}`);
+      return `<div class="sv-export-ac-row"><div class="sv-export-ac-code">${escapeText(r.code)}</div>${part(l.given, r.givenHtml)}${part(l.when, r.whenHtml)}${part(l.then, r.thenHtml)}<div class="sv-export-ac-meta">${meta.join(' · ')}</div></div>`;
+    })
+    .join('');
+  return `<section class="sv-export-ac"><h2>${escapeText(section.heading)}</h2>${rows}</section>\n`;
 }
 
 const CR_BANNER_CSS = `<style>
@@ -129,6 +171,7 @@ const MOUNT_WITH_ITEM = ", {initialNodeId:new URLSearchParams(location.search).g
 
 export function renderExportHtml(bundle: SpecBundle, viewerScript: string, nav?: ExportNav, extras?: ExportExtras): string {
   const banner = extras?.changeRequestBanner;
+  const ac = extras?.acceptanceCriteria && extras.acceptanceCriteria.rows.length > 0 ? extras.acceptanceCriteria : undefined;
   const title = `${bundle.screen.name} — Spec`.replace(/</g, '&lt;');
   // A spec field's free text could contain "</script>" -- escape it so it can't terminate the
   // inline script early. This file is meant to be shared outside the app's trust boundary
@@ -140,10 +183,10 @@ export function renderExportHtml(bundle: SpecBundle, viewerScript: string, nav?:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title>
-${PAGE_CSS}${nav ? NAV_CSS : ''}${banner ? CR_BANNER_CSS : ''}</head>
+${PAGE_CSS}${nav ? NAV_CSS : ''}${banner ? CR_BANNER_CSS : ''}${ac ? AC_CSS : ''}</head>
 <body>
 ${nav ? renderNav(nav) : ''}${banner ? `<div class="sv-export-cr-banner" role="note">${escapeText(banner)}</div>\n` : ''}<div id="root"></div>
-<script>${viewerScript}</script>
+${ac ? renderAcSection(ac) : ''}<script>${viewerScript}</script>
 <script>window.__BUNDLE__=${bundleJson};SpecViewer.mountSpecViewer(document.getElementById('root'), window.__BUNDLE__${nav ? MOUNT_WITH_ITEM : ''});</script>
 </body>
 </html>

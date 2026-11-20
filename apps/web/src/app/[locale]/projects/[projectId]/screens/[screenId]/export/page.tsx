@@ -1,3 +1,4 @@
+import { exportAcLabels, loadExportAcSection } from '@/lib/export/acceptance-criteria';
 import { notFound } from 'next/navigation';
 import { ScreenTabs } from '@/components/screen-tabs';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
@@ -49,7 +50,11 @@ export default async function ExportScreenPage({ params }: Props) {
   // a real fault and belongs to the error boundary -- not to a "not imported yet" message.
   const refs = await customerRefs(projectId, () => undefined);
   const banner = await screenChangeRequestBanner(screenId, navT.raw('changeRequestBanner'));
-  const result = await buildExportHtml(screenId, locale as UiLocale, undefined, refs, banner ? { changeRequestBanner: banner } : undefined);
+  const acceptanceCriteria = await loadExportAcSection(screenId, refs, locale, exportAcLabels(navT));
+  const result = await buildExportHtml(screenId, locale as UiLocale, undefined, refs, {
+    ...(banner ? { changeRequestBanner: banner } : {}),
+    ...(acceptanceCriteria ? { acceptanceCriteria } : {}),
+  });
   const coverage = await loadExportCoverage(screenId);
 
   return (

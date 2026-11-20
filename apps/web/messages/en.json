@@ -824,7 +824,13 @@
     "indexLabel": "Screen list",
     "position": "Screen {current} / {total}",
     "inFlows": "In flows",
-    "changeRequestBanner": "This screen is being changed in {code} \"{title}\" and is not approved yet."
+    "changeRequestBanner": "This screen is being changed in {code} \"{title}\" and is not approved yet.",
+    "acHeading": "Acceptance criteria",
+    "acGiven": "Given",
+    "acWhen": "When",
+    "acThen": "Then",
+    "acVerify": "Verify",
+    "acTargets": "Checks"
   },
   "SharedSpecsPage": {
     "title": "Shared specs",

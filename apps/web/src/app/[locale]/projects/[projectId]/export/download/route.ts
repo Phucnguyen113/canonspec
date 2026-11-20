@@ -1,3 +1,4 @@
+import { exportAcLabels } from '@/lib/export/acceptance-criteria';
 import { hasLocale } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import type { UiLocale } from '@canonspec/shared';
@@ -43,6 +44,7 @@ async function loadLabels(locale: UiLocale): Promise<ProjectExportLabels> {
       purpose: index('flowColPurpose'),
     },
     nav: { indexLabel: nav('indexLabel'), position: nav.raw('position'), inFlows: nav('inFlows'), changeRequestBanner: nav.raw('changeRequestBanner') },
+    acceptanceCriteria: exportAcLabels(nav),
   };
 }
 

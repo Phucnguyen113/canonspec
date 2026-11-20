@@ -32,6 +32,7 @@ const labels: ProjectExportLabels = {
   },
   flow: { stepN: 'Step {n}', external: 'External', broken: 'Screen deleted', backToIndex: 'Index', purpose: 'Purpose' },
   nav: { indexLabel: 'Index', position: 'Screen {current} / {total}', inFlows: 'In flows', changeRequestBanner: 'held by {code} "{title}"' },
+  acceptanceCriteria: { heading: 'Acceptance criteria', given: 'Given', when: 'When', then: 'Then', verify: 'Verify', targets: 'Checks' },
 };
 
 async function readZip(stream: ReadableStream<Uint8Array>): Promise<Record<string, string>> {

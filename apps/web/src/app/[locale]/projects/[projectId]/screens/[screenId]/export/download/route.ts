@@ -1,3 +1,4 @@
+import { exportAcLabels, loadExportAcSection } from '@/lib/export/acceptance-criteria';
 import { hasLocale } from 'next-intl';
 import { routing } from '@/i18n/routing';
 import { getOptionalSession } from '@/lib/auth-guard';
@@ -45,7 +46,11 @@ export async function GET(
     const refs = await customerRefs(projectId, () => undefined);
     const nav = await getTranslations({ locale, namespace: 'ExportNav' });
     const banner = await screenChangeRequestBanner(screenId, nav.raw('changeRequestBanner'));
-    const { html } = await buildExportHtml(screenId, locale, undefined, refs, banner ? { changeRequestBanner: banner } : undefined);
+    const acceptanceCriteria = await loadExportAcSection(screenId, refs, locale, exportAcLabels(nav));
+    const { html } = await buildExportHtml(screenId, locale, undefined, refs, {
+      ...(banner ? { changeRequestBanner: banner } : {}),
+      ...(acceptanceCriteria ? { acceptanceCriteria } : {}),
+    });
     return new Response(html, {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',

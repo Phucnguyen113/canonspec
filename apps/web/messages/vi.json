@@ -824,7 +824,13 @@
     "indexLabel": "Danh sách màn hình",
     "position": "Màn {current} / {total}",
     "inFlows": "Thuộc luồng",
-    "changeRequestBanner": "Màn hình này đang được thay đổi trong {code} \"{title}\" và chưa được duyệt."
+    "changeRequestBanner": "Màn hình này đang được thay đổi trong {code} \"{title}\" và chưa được duyệt.",
+    "acHeading": "Tiêu chí nghiệm thu",
+    "acGiven": "Cho trước",
+    "acWhen": "Khi",
+    "acThen": "Thì",
+    "acVerify": "Kiểm tra",
+    "acTargets": "Kiểm tra mục"
   },
   "SharedSpecsPage": {
     "title": "Spec dùng chung",

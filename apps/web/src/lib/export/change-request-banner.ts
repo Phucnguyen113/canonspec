@@ -1,6 +1,6 @@
 import { changeRequestAnnotation, type ChangeRequestAnnotation } from '@/lib/change-request/read';
 import { prisma } from '@/lib/prisma';
-import { formatMessage } from './format-message';
+import { formatMessage } from '@/lib/format-message';
 
 /** The banner for a screen held by an open change request, or undefined. A `planned` hold
  * (proposed CR, or a member still waiting) reopened nothing: the exported content is still the

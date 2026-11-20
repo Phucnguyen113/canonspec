@@ -1,5 +1,4 @@
 import {
-  CUSTOMER_SHARED_REF_LABEL,
   flowActorIds,
   flowPosition,
   flowStepKind,
@@ -8,13 +7,13 @@ import {
   summarizeExportCoverage,
   type ExportCoverage,
   type LocMap,
-  type SpecGraph,
-  type SpecRefKind,
   type UiLocale,
 } from '@canonspec/shared';
 import { prisma } from '@/lib/prisma';
 import { changeRequestAnnotations } from '@/lib/change-request/read';
-import { formatMessage } from './format-message';
+import { formatMessage } from '@/lib/format-message';
+import { loadExportAcSection, type ExportAcLabels } from './acceptance-criteria';
+import { customerRefLabel } from './customer-ref-label';
 import { changeRequestBannerText } from './change-request-banner';
 import { STEP_ACTORS_SELECT } from '@/lib/flow-dto';
 import { toExportCoverageInput } from './export-inclusion-input';
@@ -89,6 +88,7 @@ export interface ProjectExportLabels {
     /** Carries {code} and {title}: "This screen is being changed in {code} \"{title}\" ...". */
     changeRequestBanner: string;
   };
+  acceptanceCriteria: ExportAcLabels;
 }
 
 /**
@@ -242,15 +242,6 @@ function contentReader(preflight: ProjectExportPreflight, lang: string) {
   return { language, text: (loc: LocMap | null): string => (loc ? (locText(loc, language) ?? locText(loc, preflight.primaryLanguage) ?? '') : '') };
 }
 
-/** How refs inside overview/flow Markdown read in a customer file: the target's current label in
- * the export language, a broken ref's stored label, and never a shared spec's code or name. */
-function customerRefLabel(graph: SpecGraph, language: string) {
-  return (kind: SpecRefKind, id: string, fallback: string): string => {
-    if (kind === 'shared') return CUSTOMER_SHARED_REF_LABEL;
-    return graph.describe(refKey(kind, id), language)?.label ?? fallback;
-  };
-}
-
 /** "Thuộc luồng" for one screen: every flow that has it as a screen step (its first occurrence),
  * with where it sits in that flow. */
 function flowLinksFor(screenId: string, flows: ExportFlowSource[], flowSlugById: ReadonlyMap<string, string>, name: (f: ExportFlowSource) => string): ExportNavLink[] {
@@ -292,7 +283,11 @@ export function buildProjectZipStream(
         const nav = navFor(preflight.screens, index, labels, flowLinksFor(screen.id, preflight.flows, flowSlugById, flowName));
         const held = heldByCr.get(screen.id);
         const banner = changeRequestBannerText(held, labels.nav.changeRequestBanner);
-        const { html } = await buildExportHtml(screen.id, lang, nav, refs, banner ? { changeRequestBanner: banner } : undefined);
+        const acceptanceCriteria = await loadExportAcSection(screen.id, refs, language, labels.acceptanceCriteria);
+        const { html } = await buildExportHtml(screen.id, lang, nav, refs, {
+          ...(banner ? { changeRequestBanner: banner } : {}),
+          ...(acceptanceCriteria ? { acceptanceCriteria } : {}),
+        });
         yield { name: `screens/${screen.slug}.html`, content: html };
         builtSlugById.set(screen.id, screen.slug);
         exported.push({

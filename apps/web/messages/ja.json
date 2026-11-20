@@ -824,7 +824,13 @@
     "indexLabel": "画面一覧",
     "position": "画面 {current} / {total}",
     "inFlows": "所属フロー",
-    "changeRequestBanner": "この画面は {code} \"{title}\" で変更中のため、まだ承認されていません。"
+    "changeRequestBanner": "この画面は {code} \"{title}\" で変更中のため、まだ承認されていません。",
+    "acHeading": "受け入れ基準",
+    "acGiven": "前提",
+    "acWhen": "操作",
+    "acThen": "結果",
+    "acVerify": "確認方法",
+    "acTargets": "対象"
   },
   "SharedSpecsPage": {
     "title": "共通スペック",

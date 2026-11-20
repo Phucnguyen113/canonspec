@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { SpecBundle } from '@canonspec/shared';
-import { renderExportHtml, type ExportNav } from '../render-html';
+import { renderExportHtml, type ExportAcSection, type ExportNav } from '../render-html';
 
 // Same cwd-relative lookup as build-html.ts's VIEWER_IIFE_PATH / self-contained.test.ts --
 // see that file's header for why it is duplicated rather than imported.
@@ -204,6 +204,41 @@ test.describe('change request banner', () => {
     const withNav = renderExportHtml(makeBundle(), '/*viewer*/', fullNav(), { changeRequestBanner: 'held' });
     expect(withNav).toContain('class="sv-export-cr-banner"');
     expect(renderExportHtml(makeBundle(), '/*viewer*/', undefined, {})).toBe(renderExportHtml(makeBundle(), '/*viewer*/'));
+  });
+});
+
+function acSection(): ExportAcSection {
+  return {
+    heading: 'Acceptance criteria',
+    labels: { given: 'Given', when: 'When', then: 'Then', verify: 'Verify', targets: 'Checks' },
+    rows: [
+      { code: 'AC-1', givenHtml: '<p>a <strong>user</strong></p>', whenHtml: '<p>submits</p>', thenHtml: '<p>saved</p>', verify: 'manual<&>', targets: ['1', '2.1<'] },
+      { code: 'AC-2', givenHtml: '<p>g</p>', whenHtml: '<p>w</p>', thenHtml: '<p>t</p>', verify: 'auto', targets: [] },
+    ],
+  };
+}
+
+test.describe('acceptance criteria section', () => {
+  test('AC section renders after the viewer with code, given/when/then, verify and target codes', () => {
+    const html = renderExportHtml(makeBundle(), '/*viewer*/', undefined, { acceptanceCriteria: acSection() });
+    expect(html).toContain('class="sv-export-ac"');
+    expect(html).toContain('Acceptance criteria');
+    expect(html).toContain('AC-1');
+    expect(html).toContain('<p>a <strong>user</strong></p>');
+    expect(html).toContain('<p>submits</p>');
+    expect(html).toContain('<p>saved</p>');
+    expect(html).toContain('manual&lt;&amp;&gt;');
+    expect(html).not.toContain('manual<&>');
+    expect(html).toContain('2.1&lt;');
+    expect(html).toContain('AC-2');
+    expect(html.indexOf('sv-export-ac"')).toBeGreaterThan(html.indexOf('<div id="root">'));
+    expect(countClosingScriptTags(html)).toBe(2);
+  });
+
+  test('a screen with no AC renders no section', () => {
+    const bare = renderExportHtml(makeBundle(), '/*viewer*/');
+    expect(renderExportHtml(makeBundle(), '/*viewer*/', undefined, { acceptanceCriteria: { ...acSection(), rows: [] } })).toBe(bare);
+    expect(bare).not.toContain('sv-export-ac');
   });
 });
 
