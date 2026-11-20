@@ -439,6 +439,7 @@ function registerFlowWrites(server: McpServer, guard: ToolGuard, actor: SessionU
         'Creates an empty business flow (a user journey through the product) at the end of the project\'s flow list; the ' +
         'app assigns its code FL-xx. Then write its purpose with update_flow and its steps with set_flow_steps. Requires ' +
         'the editor role on the project. ' +
+        '`changeRequestId` creates it directly inside that change request (it is then approved with the CR). ' +
         NARRATIVE_RETRY_RULE,
       inputSchema: createFlowInput,
       outputSchema: createFlowOutput,

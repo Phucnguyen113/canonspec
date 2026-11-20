@@ -10,7 +10,7 @@ export class ChangeRequestConflictError extends BusinessError {
 
 export class MemberOfChangeRequestError extends BusinessError {
   constructor(code: string) {
-    super(`This is part of ${code} -- change its status from the change request.`);
+    super(`This is part of ${code} -- change its status from the change request (see \`get_change_request\`).`);
     this.name = 'MemberOfChangeRequestError';
   }
 }

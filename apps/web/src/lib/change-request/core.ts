@@ -100,7 +100,7 @@ function loadChangeRequest(db: PrismaTx | typeof prisma, id: string): Promise<Cr
   return db.changeRequest.findUnique({ where: { id }, include: { members: { orderBy: [{ kind: 'asc' }, { targetId: 'asc' }] } } });
 }
 
-function assertAllowed(action: ChangeRequestAction, roles: Iterable<string>, cr: { number: number; status: string }): void {
+export function assertAllowed(action: ChangeRequestAction, roles: Iterable<string>, cr: { number: number; status: string }): void {
   const verdict = resolveChangeRequestAction(action, roles, cr.status as ChangeRequestStatus);
   if (verdict.allowed) return;
   if (verdict.reason === 'role') throw new BusinessError(ROLE_ERROR);

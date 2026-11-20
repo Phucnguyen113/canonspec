@@ -120,7 +120,7 @@ export async function createSharedSpecCore(
           const spec = await tx.sharedSpec.create({
             data: { projectId: input.projectId, code, name, logic: input.logic as unknown as Prisma.InputJsonValue },
           });
-          if (options.changeRequestId) await joinCreatedMember(tx, actor, options.changeRequestId, { kind: 'shared_spec', targetId: spec.id }, options.via ?? 'ui');
+          if (options.changeRequestId) await joinCreatedMember(tx, actor, options.changeRequestId, { kind: 'shared_spec', targetId: spec.id }, viaOf(options));
           return spec;
         });
         return { success: true, data: { sharedSpec: toSharedSpecDTO(created) } };

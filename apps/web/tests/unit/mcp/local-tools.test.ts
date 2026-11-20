@@ -1,3 +1,5 @@
+import { SharedSpecLockedError } from '@/lib/spec-write/errors';
+import { MemberOfChangeRequestError } from '@/lib/change-request/errors';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/usage/record', () => ({ recordUsage: vi.fn() }));
@@ -39,16 +41,27 @@ describe('screen-locked refusal an agent sees', () => {
     expect(text).toBe(SCREEN_LOCKED_MCP_MESSAGE);
     expect(text).toMatch(/ask the person first/);
     expect(text).not.toMatch(/reopen it to make changes/);
+    expect(text).toMatch(/propose one change request instead \(`create_change_request`\)/);
   });
 });
 
 describe('approved flow / overview refusal', () => {
-  it('the app says "reopen it"; an agent hears that a person must reopen it in the app', () => {
+  it('the app says "reopen it"; an agent is pointed at a change request', () => {
     expect(NARRATIVE_LOCKED_MESSAGE).toBe('This is approved -- reopen it to make changes.');
     const result = mapCoreError(NARRATIVE_LOCKED_MESSAGE);
     const text = (result.content[0] as { text: string }).text;
     expect(result.isError).toBe(true);
     expect(text).toBe(NARRATIVE_LOCKED_MCP_MESSAGE);
-    expect(text).toBe('This is approved -- a person must reopen it in the app to make changes.');
+    expect(text).toBe('This is approved. Ask the person first; to change it, put it in a change request (`create_change_request`), or a person reopens it in the app.');
+  });
+});
+
+describe('shared spec / member refusals an agent sees', () => {
+  it('names create_change_request for a locked shared spec', () => {
+    const text = (mapCoreError(new SharedSpecLockedError(['Login'], { suggestChangeRequest: true }).message).content[0] as { text: string }).text;
+    expect(text).toMatch(/ -- or put them in one change request \(`create_change_request`\)\.$/);
+  });
+  it('says where to look for a member refusal', () => {
+    expect(new MemberOfChangeRequestError('CR-3').message).toContain('(see `get_change_request`)');
   });
 });

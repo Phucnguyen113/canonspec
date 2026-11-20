@@ -1,6 +1,7 @@
 // Flow and step writes (2026-10-07-project-flows-overview). Every content write takes the flow's
 // approved-lock first (narrative-lock.ts). Reordering flows is deliberately NOT locked: order is
 // presentation, not committed content -- ADR 0001's "the lock guards content, not the row".
+import { viaOf } from '@/lib/realtime/publish';
 import 'server-only';
 import { prisma, type PrismaTx } from '@/lib/prisma';
 import { Prisma } from '@/generated/prisma/client';
@@ -75,7 +76,7 @@ export async function createFlowCore(
         const created = await prisma.$transaction(async (tx) => {
           if (options.changeRequestId) await lockChangeRequestForCreate(tx, actor, options.changeRequestId, input.projectId);
           const flow = await tx.flow.create({ data: { projectId: input.projectId, code, name: json(input.name), order }, include: FLOW_INCLUDE });
-          if (options.changeRequestId) await joinCreatedMember(tx, actor, options.changeRequestId, { kind: 'flow', targetId: flow.id }, options.via ?? 'ui');
+          if (options.changeRequestId) await joinCreatedMember(tx, actor, options.changeRequestId, { kind: 'flow', targetId: flow.id }, viaOf(options));
           return flow;
         });
         return { success: true, data: toFlowDTO(created) };

@@ -1,11 +1,11 @@
 // Creating a screen, flow or shared spec directly inside a change request. The create cores call
 // this inside their own transaction, BEFORE the create, so a refused join leaves nothing behind.
 import 'server-only';
-import { changeRequestCode, resolveChangeRequestAction, type ChangeRequestMemberKind, type ChangeRequestStatus } from '@canonspec/shared';
+import type { ChangeRequestMemberKind } from '@canonspec/shared';
 import type { PrismaTx } from '@/lib/prisma';
 import type { SessionUser } from '@/lib/auth-guard';
 import { getProjectAccess } from '@/lib/project-access';
-import { BusinessError } from '@/lib/spec-write/errors';
+import { assertAllowed } from './core';
 import { ChangeRequestNotFoundError } from './errors';
 import { recordChangeRequestEvents } from './events';
 import { claimMembers } from './members';
@@ -22,10 +22,7 @@ export async function lockChangeRequestForCreate(
   if (!cr || cr.projectId !== projectId) throw new ChangeRequestNotFoundError();
   const access = await getProjectAccess(actor, projectId);
   if (!access) throw new ChangeRequestNotFoundError();
-  const verdict = resolveChangeRequestAction('add_members', access.roles, cr.status as ChangeRequestStatus);
-  if (verdict.allowed) return;
-  if (verdict.reason === 'role') throw new BusinessError('Your role does not allow this change request action.');
-  throw new BusinessError(`${changeRequestCode(cr.number)} is ${cr.status.replace('_', ' ')}: you cannot add members to it now.`);
+  assertAllowed('add_members', access.roles, cr);
 }
 
 /** Joins the just-created target to the (already locked) CR as a new, non-pending member. */

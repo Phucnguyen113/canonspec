@@ -80,9 +80,12 @@ const RETRY_RULE =
 // exact text a client should see, so it passes through unchanged -- except the two approved-lock
 // sentences, which the UI words for a person: an agent gets SCREEN_LOCKED_MCP_MESSAGE and
 // NARRATIVE_LOCKED_MCP_MESSAGE instead.
+const SHARED_SPEC_CR_SUFFIX = ' -- or put them in one change request.';
+const SHARED_SPEC_CR_SUFFIX_MCP = ' -- or put them in one change request (`create_change_request`).';
 export function mapCoreError(error: string): CallToolResult {
   if (error === SCREEN_LOCKED_MESSAGE) return businessError(SCREEN_LOCKED_MCP_MESSAGE);
   if (error === NARRATIVE_LOCKED_MESSAGE) return businessError(NARRATIVE_LOCKED_MCP_MESSAGE);
+  if (error.endsWith(SHARED_SPEC_CR_SUFFIX)) return businessError(error.slice(0, -SHARED_SPEC_CR_SUFFIX.length) + SHARED_SPEC_CR_SUFFIX_MCP);
   if (error === 'stale_fingerprint') return staleFingerprintBusinessError();
   if (error === 'stale_shared_spec_version') return staleSharedSpecVersionBusinessError();
   if (error === 'unexpected') return businessError('internal error');
@@ -928,6 +931,7 @@ function registerCreateScreen(server: McpServer, actor: SessionUser, guard: Tool
         'Creates a new, empty screen in a project. Returns newFingerprint for the fresh screen ' +
         '(no content yet) so subsequent create_section/create_spec_item calls can chain from it ' +
         'without a get_screen_spec round trip. ' +
+        '`changeRequestId` creates it directly inside that change request (it is then approved with the CR). ' +
         RETRY_RULE,
       inputSchema: createScreenInputSchema,
       outputSchema: createScreenOutputSchema,
@@ -978,7 +982,8 @@ function registerCreateSharedSpec(server: McpServer, actor: SessionUser, guard: 
         '`expectedSharedSpecVersion` on your first update_shared_spec call for this shared spec. ' +
         'A blind retry after a dropped response duplicates the shared spec (no natural key to detect that) -- confirm ' +
         'via list_shared_specs before retrying. Call list_shared_specs FIRST in any case: a rule that already exists ' +
-        'should be reused via link_shared_spec, not duplicated.' +
+        'should be reused via link_shared_spec, not duplicated. ' +
+        '`changeRequestId` creates it directly inside that change request (it is then approved with the CR). ' +
         REF_SYNTAX_NOTE,
       inputSchema: createSharedSpecInputSchema,
       outputSchema: createSharedSpecOutputSchema,
