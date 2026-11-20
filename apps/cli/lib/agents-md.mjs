@@ -107,7 +107,15 @@ function readOrNull(path) {
     return readFileSync(path, 'utf8');
   } catch (err) {
     if (err.code === 'ENOENT') return null;
-    throw err;
+    throw new AgentsMdError(`cannot read ${path}: ${err.code ?? err.message}`);
+  }
+}
+
+function isSymlink(path) {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
   }
 }
 
@@ -115,7 +123,12 @@ function readOrNull(path) {
 export function runAgentsMd({ cwd, dir, check = false, remove = false, print }) {
   if (check && remove) throw new AgentsMdError('--check and --remove cannot be combined');
   const root = findGitRoot(dir ? resolve(cwd, dir) : cwd);
-  const files = targetFiles(root).map((name) => {
+  // Removing looks at both files: a block written before CLAUDE.md imported @AGENTS.md is still
+  // there. A symlinked CLAUDE.md is never followed; it is AGENTS.md or someone else's file.
+  const names = remove
+    ? ['CLAUDE.md', 'AGENTS.md'].filter((n) => !isSymlink(join(root, n)))
+    : targetFiles(root);
+  const files = names.map((name) => {
     const path = join(root, name);
     const before = readOrNull(path);
     const state = blockState(before);

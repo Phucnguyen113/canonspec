@@ -170,3 +170,34 @@ test('broken markers in one file leave every file untouched', () => {
   assert.throws(() => run(root), AgentsMdError);
   assert.equal(existsSync(join(root, 'AGENTS.md')), false);
 });
+
+test('--remove cleans both files even when CLAUDE.md now imports @AGENTS.md', () => {
+  const root = gitRepo({ 'CLAUDE.md': '# Mine\n', 'AGENTS.md': '# Agents\n' });
+  run(root);
+  assert.ok(read(root, 'CLAUDE.md').includes(START_MARK));
+  writeFileSync(join(root, 'CLAUDE.md'), read(root, 'CLAUDE.md') + '\n@AGENTS.md\n');
+  assert.deepEqual(targetFiles(root), ['AGENTS.md']);
+  const { code } = run(root, { remove: true });
+  assert.equal(code, 0);
+  assert.equal(read(root, 'CLAUDE.md').includes(START_MARK), false);
+  assert.equal(read(root, 'AGENTS.md').includes(START_MARK), false);
+});
+
+test('--remove never touches a symlinked CLAUDE.md and handles AGENTS.md once', (t) => {
+  const root = gitRepo({ 'AGENTS.md': '# Agents\n' });
+  run(root);
+  rmSync(join(root, 'CLAUDE.md'));
+  if (!trySymlink('AGENTS.md', join(root, 'CLAUDE.md'))) return t.skip('symlinks not permitted');
+  const { code, lines } = run(root, { remove: true });
+  assert.equal(code, 0);
+  assert.deepEqual(lines, ['removed: AGENTS.md']);
+  assert.ok(lstatSync(join(root, 'CLAUDE.md')).isSymbolicLink());
+  assert.equal(read(root, 'AGENTS.md'), '# Agents\n');
+});
+
+test('a file that cannot be read exits 2 with its name', () => {
+  const root = gitRepo();
+  mkdirSync(join(root, 'AGENTS.md'));
+  assert.throws(() => run(root), (e) => e instanceof AgentsMdError && e.exitCode === 2 && /AGENTS\.md/.test(e.message));
+  assert.throws(() => run(root, { check: true }), (e) => e instanceof AgentsMdError && /AGENTS\.md/.test(e.message));
+});
