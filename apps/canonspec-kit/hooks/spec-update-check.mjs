@@ -1,0 +1,386 @@
+#!/usr/bin/env node
+// Stop hook for canonspec-kit: when the agent is about to finish a turn after
+// changing app code, and has not written the Canonspec spec since, block the
+// stop once and ask it to update the spec (or say why no spec change is
+// needed). It runs only in a repository with .canonspec.json, in the same
+// directories the session-start hook looks at.
+//
+// Changed files come from git (commits since the window start, plus working
+// tree changes whose mtime is after it), not from Edit/Write calls in the
+// transcript: subagents edit files too, and their calls are not in the main
+// transcript. Spec writes are read from the main transcript and from the
+// subagent transcripts, so a spec written by a subagent counts.
+//
+// The hook blocks at most once per stop (stop_hook_active) and remembers when
+// it last blocked (a state file in the temp folder), so the same changes never
+// trigger it twice. It holds off while a todo list still has open items. It
+// fails open: any error, missing file or unexpected input lets the stop go.
+//
+// Turn it off for a repository with "specUpdateCheck": false in .canonspec.json.
+//
+// No dependencies: Node built-ins only.
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+export const BLOCK_MARKER = 'Canonspec spec check:';
+
+export const SPEC_WRITE_TOOLS = new Set(
+  [
+    'write_screen_spec',
+    'create_spec_item',
+    'update_spec_item',
+    'create_section',
+    'create_screen',
+    'create_shared_spec',
+    'link_shared_spec',
+    'create_acceptance_criteria',
+    'update_acceptance_criterion',
+    'add_node_comment',
+  ].map((name) => `mcp__spec-tool__${name}`),
+);
+
+const MAX_LISTED_FILES = 5;
+
+/** Run git in root and return stdout as text. Throws on failure or timeout. */
+export function gitRun(args, root) {
+  return execFileSync('git', args, {
+    cwd: root,
+    timeout: 5000,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+    maxBuffer: 64 * 1024 * 1024,
+  });
+}
+
+/**
+ * Walk up from cwd. The first .canonspec.json found, up to and including the
+ * first folder that has .git, turns the check on. Returns the git root (the
+ * folder with .git) and the parsed config, or null.
+ */
+export function findRepo(cwd) {
+  if (typeof cwd !== 'string' || cwd === '') return null;
+  let dir = resolve(cwd);
+  let configFile = null;
+  for (;;) {
+    if (!configFile && existsSync(join(dir, '.canonspec.json'))) configFile = join(dir, '.canonspec.json');
+    if (existsSync(join(dir, '.git'))) break;
+    // Past .canonspec.json the walk only looks for the git root.
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+  if (!configFile) return null;
+  let config;
+  try {
+    config = JSON.parse(readFileSync(configFile, 'utf8'));
+  } catch {
+    return null;
+  }
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return null;
+  return { root: dir, config };
+}
+
+/** JSONL file → parsed lines. Unparsable lines are skipped; a missing file gives []. */
+export function readEntries(file) {
+  let text;
+  try {
+    text = readFileSync(file, 'utf8');
+  } catch {
+    return [];
+  }
+  const entries = [];
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      const entry = JSON.parse(line);
+      if (entry && typeof entry === 'object') entries.push(entry);
+    } catch {
+      // skip
+    }
+  }
+  return entries;
+}
+
+function entryMs(entry) {
+  if (typeof entry?.timestamp !== 'string') return null;
+  const ms = Date.parse(entry.timestamp);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function contentBlocks(entry) {
+  const content = entry?.message?.content;
+  return Array.isArray(content) ? content.filter((b) => b && typeof b === 'object') : [];
+}
+
+function toolUses(entry) {
+  if (entry?.type !== 'assistant') return [];
+  return contentBlocks(entry).filter((b) => b.type === 'tool_use' && typeof b.name === 'string');
+}
+
+function toolResults(entry) {
+  if (entry?.type !== 'user') return [];
+  return contentBlocks(entry).filter((b) => b.type === 'tool_result' && typeof b.tool_use_id === 'string');
+}
+
+/** Earliest timestamp in the transcript. */
+export function sessionStartMs(entries) {
+  let min = null;
+  for (const entry of entries) {
+    const ms = entryMs(entry);
+    if (ms !== null && (min === null || ms < min)) min = ms;
+  }
+  return min;
+}
+
+/** Latest timestamp of a spec write call whose result came back without error. */
+export function lastSpecWriteMs(entries) {
+  const results = new Map();
+  for (const entry of entries) {
+    for (const r of toolResults(entry)) results.set(r.tool_use_id, r.is_error === true);
+  }
+  let max = null;
+  for (const entry of entries) {
+    const ms = entryMs(entry);
+    if (ms === null) continue;
+    for (const use of toolUses(entry)) {
+      if (!SPEC_WRITE_TOOLS.has(use.name)) continue;
+      if (results.get(use.id) !== false) continue; // no result yet, or an error
+      if (max === null || ms > max) max = ms;
+    }
+  }
+  return max;
+}
+
+function resultText(result) {
+  const c = result?.content;
+  if (typeof c === 'string') return c;
+  if (Array.isArray(c)) return c.map((b) => (typeof b?.text === 'string' ? b.text : '')).join('\n');
+  return '';
+}
+
+/** Task id from a TaskCreate result: JSON with an id, or "Task #<id>" text. */
+function createdTaskId(result) {
+  const text = resultText(result);
+  try {
+    const parsed = JSON.parse(text);
+    const id = parsed?.task?.id ?? parsed?.id ?? parsed?.taskId;
+    if (id !== undefined && id !== null) return String(id);
+  } catch {
+    // not JSON
+  }
+  const m = /\btask\s*(?:id\s*)?[#:]?\s*#?([A-Za-z0-9_-]+)/i.exec(text);
+  return m ? m[1] : null;
+}
+
+/**
+ * True when the agent's own todo list still has open items: the latest
+ * TodoWrite has a todo that is not completed, or a task made with TaskCreate
+ * was last seen in a status other than completed. Best effort; unknown shapes
+ * are ignored.
+ */
+export function workInProgress(entries) {
+  let latestTodos = null;
+  const tasks = new Map();
+  const createCalls = new Map(); // tool_use id → initial status
+  for (const entry of entries) {
+    for (const use of toolUses(entry)) {
+      const inp = use.input;
+      if (use.name === 'TodoWrite' && Array.isArray(inp?.todos)) {
+        latestTodos = inp.todos;
+      } else if (use.name === 'TaskCreate' && typeof use.id === 'string') {
+        createCalls.set(use.id, typeof inp?.status === 'string' ? inp.status : 'pending');
+      } else if (use.name === 'TaskUpdate' && inp && (typeof inp.taskId === 'string' || typeof inp.taskId === 'number')) {
+        if (typeof inp.status === 'string') tasks.set(String(inp.taskId), inp.status);
+      }
+    }
+    for (const result of toolResults(entry)) {
+      if (!createCalls.has(result.tool_use_id) || result.is_error === true) continue;
+      const id = createdTaskId(result);
+      if (id !== null && !tasks.has(id)) tasks.set(id, createCalls.get(result.tool_use_id));
+    }
+  }
+  if (latestTodos && latestTodos.some((t) => t && typeof t === 'object' && t.status !== 'completed')) return true;
+  for (const status of tasks.values()) {
+    if (status !== 'completed' && status !== 'deleted') return true;
+  }
+  return false;
+}
+
+const NON_APP_DIRS = new Set(['design', 'docs', 'test', 'tests', '__tests__', 'spec', 'e2e']);
+const NON_APP_NAMES = [/\.(test|spec)\.[^.]+$/, /_test\.[^.]+$/, /^test_.*\.py$/, /Test\.php$/];
+const NON_APP_EXTS = ['.md', '.mdx', '.txt'];
+const LOCKFILES = new Set([
+  'package-lock.json',
+  'pnpm-lock.yaml',
+  'yarn.lock',
+  'bun.lockb',
+  'composer.lock',
+  'Gemfile.lock',
+  'poetry.lock',
+  'Cargo.lock',
+  'go.sum',
+]);
+
+/** True for a path (relative to the git root, / separators) that is app code. */
+export function isAppFile(relPath) {
+  const parts = relPath.split('/').filter(Boolean);
+  if (parts.length === 0) return false;
+  if (parts.some((p) => p.startsWith('.'))) return false;
+  const name = parts[parts.length - 1];
+  if (parts.slice(0, -1).some((p) => NON_APP_DIRS.has(p))) return false;
+  if (NON_APP_NAMES.some((re) => re.test(name))) return false;
+  const lower = name.toLowerCase();
+  if (NON_APP_EXTS.some((ext) => lower.endsWith(ext))) return false;
+  if (LOCKFILES.has(name)) return false;
+  return true;
+}
+
+/**
+ * App files changed since sinceMs: committed since then (git log), or changed
+ * in the working tree with an mtime after it (git status; a deleted file
+ * counts without a check). Sorted, unique, filtered by isAppFile.
+ */
+export function changedAppFiles(root, sinceMs, run = gitRun) {
+  const files = new Set();
+
+  let log = '';
+  try {
+    const sec = Math.floor(sinceMs / 1000);
+    log = run(['log', `--since=@${sec}`, '--name-only', '--format=', '-z'], root);
+  } catch {
+    // A repository with no commit yet has no log; the working tree still counts.
+  }
+  for (const path of log.split('\0')) {
+    const p = path.trim();
+    if (p) files.add(p);
+  }
+
+  // Throws on failure: not a usable repository, the caller fails open.
+  const status = run(['status', '--porcelain=v1', '-z', '--untracked-files=all'], root);
+  const fields = status.split('\0');
+  for (let i = 0; i < fields.length; i++) {
+    const field = fields[i];
+    if (field.length < 4) continue;
+    const xy = field.slice(0, 2);
+    const path = field.slice(3);
+    // A rename or copy is followed by its source path in the next field.
+    if (xy[0] === 'R' || xy[0] === 'C') i++;
+    if (xy.includes('D')) {
+      files.add(path);
+      continue;
+    }
+    try {
+      if (statSync(join(root, path)).mtimeMs > sinceMs) files.add(path);
+    } catch {
+      // gone between status and stat
+    }
+  }
+
+  return [...files].filter(isAppFile).sort();
+}
+
+export function defaultStateDir() {
+  return join(tmpdir(), 'canonspec-kit-stop');
+}
+
+function stateFilePath(stateDir, sessionId) {
+  return join(stateDir, `${String(sessionId).replace(/[^A-Za-z0-9_-]/g, '_')}.json`);
+}
+
+function readLastBlockAt(file) {
+  try {
+    const ms = JSON.parse(readFileSync(file, 'utf8'))?.lastBlockAt;
+    return Number.isFinite(ms) ? ms : null;
+  } catch {
+    return null;
+  }
+}
+
+function subagentEntries(transcriptPath, sessionId) {
+  const dir = join(dirname(transcriptPath), String(sessionId), 'subagents');
+  let names;
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  return names.filter((n) => n.endsWith('.jsonl')).flatMap((n) => readEntries(join(dir, n)));
+}
+
+function formatFiles(files) {
+  const shown = files.slice(0, MAX_LISTED_FILES).join(', ');
+  const more = files.length - MAX_LISTED_FILES;
+  return more > 0 ? `${shown} and ${more} more` : shown;
+}
+
+const ALLOW = Object.freeze({ block: false });
+
+/** The whole rule. Any error allows the stop. */
+export function decide({ input, now = Date.now(), stateDir = defaultStateDir(), run = gitRun }) {
+  try {
+    if (!input || typeof input !== 'object') return { ...ALLOW };
+    if (input.stop_hook_active) return { ...ALLOW };
+
+    const repo = findRepo(input.cwd);
+    if (!repo || repo.config.specUpdateCheck === false) return { ...ALLOW };
+
+    const transcriptPath = input.transcript_path;
+    const sessionId = input.session_id;
+    if (typeof transcriptPath !== 'string' || !transcriptPath) return { ...ALLOW };
+    if (typeof sessionId !== 'string' || !sessionId) return { ...ALLOW };
+
+    const main = readEntries(transcriptPath);
+    const all = main.concat(subagentEntries(transcriptPath, sessionId));
+
+    const start = sessionStartMs(main);
+    if (start === null) return { ...ALLOW };
+    const stateFile = stateFilePath(stateDir, sessionId);
+    const windowStart = Math.max(start, lastSpecWriteMs(all) ?? start, readLastBlockAt(stateFile) ?? start);
+
+    if (workInProgress(main)) return { ...ALLOW };
+
+    const files = changedAppFiles(repo.root, windowStart, run);
+    if (files.length === 0) return { ...ALLOW };
+
+    mkdirSync(stateDir, { recursive: true });
+    writeFileSync(stateFile, JSON.stringify({ lastBlockAt: now }));
+
+    return {
+      block: true,
+      reason:
+        `${BLOCK_MARKER} app code changed since the spec was last written (${formatFiles(files)}). ` +
+        'Before you finish, update the spec of the screens this changes, with a reason taken from the request ' +
+        '(canonspec-kit:spec-drift-guard has the rules), or say in one line why no spec change is needed.',
+    };
+  } catch {
+    return { ...ALLOW };
+  }
+}
+
+async function main() {
+  try {
+    const chunks = [];
+    for await (const chunk of process.stdin) chunks.push(chunk);
+    const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    const result = decide({ input });
+    if (result.block) process.stdout.write(JSON.stringify({ decision: 'block', reason: result.reason }));
+  } catch {
+    // fail open
+  }
+  process.exitCode = 0;
+}
+
+// Run main() only when this file is executed, not when a test imports it.
+// realpath: Node resolves symlinks for import.meta.url but not in argv[1].
+function isEntryPoint() {
+  try {
+    return Boolean(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) main();
