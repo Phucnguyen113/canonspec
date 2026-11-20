@@ -147,6 +147,7 @@ const TOOLS = [
     description:
       'Returns only what changed in a screen between two versions (added items in full, removed items, changed fields as before/after, sections). ' +
       'Pass the screen (`screenDbId` or `screenCode`) and `fromVersion` (a number from list_screen_versions), optionally `toVersion` (default: the current spec). ' +
+      'With `toVersion`, `currentFingerprint` names that version and is not a baseline to keep. ' +
       '(This fake supports only the version baseline, not `sinceFingerprint` / `sinceApproved`.) ' + HISTORY_STARTS_NOTE,
     inputSchema: obj({
       screenDbId: id('A screen id from list_screens[].id.'),

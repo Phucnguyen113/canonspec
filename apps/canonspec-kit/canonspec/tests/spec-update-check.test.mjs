@@ -14,6 +14,7 @@ import {
   configSkipDirs,
   decide,
   findRepo,
+  recordResume,
   isAppFile,
   workInProgress,
 } from '../../plugins/canonspec-dev/hooks/spec-update-check.mjs';
@@ -193,6 +194,43 @@ test('no block after the block, until new code changes', () => {
   assert.equal(decide({ input: input(root, file), now: T + 15_000, stateDir }).block, true);
 });
 
+test('a resumed session counts only changes after the resume', () => {
+  // The resumed transcript starts at the old run (T); the edit at T + 1000 was
+  // made between the runs, so the stop after the resume at T + 2000 lets it go.
+  const root = makeRepo();
+  writeAt(root, 'src/app.js', 'export const a = 2;\n', T + 1000);
+  const file = transcript([userText(T)]);
+  const stateDir = tmp('state');
+  recordResume({ input: { session_id: 'sess-1', hook_event_name: 'SessionStart', source: 'resume' }, now: T + 2000, stateDir });
+  assert.deepEqual(decide({ input: input(root, file), now: T + 5000, stateDir }), { block: false });
+  writeAt(root, 'src/app.js', 'export const a = 3;\n', T + 3000);
+  assert.equal(decide({ input: input(root, file), now: T + 6000, stateDir }).block, true);
+});
+
+test('recordResume keeps lastBlockAt and ignores other sources', () => {
+  const stateDir = tmp('state');
+  const start = (source, now) => recordResume({ input: { session_id: 'sess-1', hook_event_name: 'SessionStart', source }, now, stateDir });
+  writeFileSync(stateFile(stateDir), JSON.stringify({ lastBlockAt: T + 100 }));
+  start('startup', T + 200);
+  start('compact', T + 300);
+  assert.deepEqual(JSON.parse(readFileSync(stateFile(stateDir), 'utf8')), { lastBlockAt: T + 100 });
+  start('resume', T + 400);
+  assert.deepEqual(JSON.parse(readFileSync(stateFile(stateDir), 'utf8')), { lastBlockAt: T + 100, resumedAt: T + 400 });
+  recordResume({ input: { hook_event_name: 'SessionStart', source: 'resume' }, now: T + 500, stateDir });
+  recordResume({ input: null, now: T + 500, stateDir });
+  assert.deepEqual(JSON.parse(readFileSync(stateFile(stateDir), 'utf8')), { lastBlockAt: T + 100, resumedAt: T + 400 });
+});
+
+test('a block after a resume keeps resumedAt', () => {
+  const root = makeRepo();
+  const file = transcript([userText(T)]);
+  const stateDir = tmp('state');
+  recordResume({ input: { session_id: 'sess-1', hook_event_name: 'SessionStart', source: 'resume' }, now: T + 2000, stateDir });
+  writeAt(root, 'src/app.js', 'export const a = 2;\n', T + 3000);
+  assert.equal(decide({ input: input(root, file), now: T + 5000, stateDir }).block, true);
+  assert.deepEqual(JSON.parse(readFileSync(stateFile(stateDir), 'utf8')), { lastBlockAt: T + 5000, resumedAt: T + 2000 });
+});
+
 test('a spec write after the edit clears it', () => {
   const root = makeRepo();
   writeAt(root, 'src/app.js', 'export const a = 2;\n', T + 1000);
@@ -268,6 +306,24 @@ test('a committed removal counts by its folder mtime', () => {
   assert.match(r.reason, /src\/app\.js/);
   const file = transcript([userText(T), toolUse(WRITE, {}, 'toolu_1', T + 120_000), toolResult('toolu_1', false, T + 120_100)]);
   assert.deepEqual(decide({ input: input(root, file), now: T + 200_000, stateDir: tmp('state') }), { block: false });
+});
+
+test('a committed git mv counts by the source folder mtime', () => {
+  // git mv keeps the file's mtime, and git log folds a rename into its new path,
+  // so only the removed source path (its folder changed in the session) shows it.
+  const root = makeRepo();
+  writeAt(root, 'src/keep.js', 'k\n');
+  git(root, ['add', '-A']);
+  git(root, ['commit', '-qm', 'keep'], T - 300_000);
+  mkdirSync(join(root, 'lib'));
+  git(root, ['mv', 'src/app.js', 'lib/app.js']);
+  utimesSync(join(root, 'lib/app.js'), (T - 600_000) / 1000, (T - 600_000) / 1000);
+  utimesSync(join(root, 'src'), (T + 60_000) / 1000, (T + 60_000) / 1000);
+  git(root, ['commit', '-qm', 'move'], T + 180_000);
+  assert.equal(git(root, ['status', '--porcelain']), '');
+  const r = decide({ input: input(root, transcript([userText(T)])), now: T + 200_000, stateDir: tmp('state') });
+  assert.equal(r.block, true);
+  assert.match(r.reason, /src\/app\.js/);
 });
 
 test('changes before the session do not count', () => {
@@ -433,8 +489,7 @@ test('fails open: decide with a run that throws', () => {
 });
 
 // A fresh os.tmpdir() per spawn, so the hook's state file starts empty.
-function spawnHook(stdin) {
-  const dir = tmp('hookstate');
+function spawnHook(stdin, dir = tmp('hookstate')) {
   const env = { ...process.env, TMPDIR: dir, TEMP: dir, TMP: dir };
   return spawnSync(process.execPath, [HOOK], { input: stdin, encoding: 'utf8', env });
 }
@@ -455,6 +510,15 @@ test('fails open: main exits 0 with empty stdout', () => {
     assert.equal(r.status, 0, stdin);
     assert.equal(r.stdout, '', stdin);
   }
+});
+
+test('main on SessionStart resume writes the state and prints nothing', () => {
+  const dir = tmp('hookstate');
+  const r = spawnHook(JSON.stringify({ session_id: 'sess-1', hook_event_name: 'SessionStart', source: 'resume', cwd: dir }), dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, '');
+  const saved = JSON.parse(readFileSync(join(dir, 'canonspec-kit-stop', 'sess-1.json'), 'utf8'));
+  assert.ok(Number.isFinite(saved.resumedAt));
 });
 
 test('main prints the block JSON', () => {

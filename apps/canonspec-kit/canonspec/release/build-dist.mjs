@@ -48,10 +48,13 @@ export function coreHooksJson(partCount) {
 }
 
 // canonspec-dev: the addendum parts, the Stop spec-update check, and optionally the Skill reminder.
+// The same script runs on a resume (it records the resume time) and at Stop.
+const SPEC_CHECK = { type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/spec-update-check.mjs"', timeout: 15 };
+
 export function hooksJson(partCount, { reminder }) {
   const hooks = {
-    SessionStart: sessionStart(partCount),
-    Stop: [{ hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/spec-update-check.mjs"', timeout: 15 }] }],
+    SessionStart: [...sessionStart(partCount), { matcher: 'resume', hooks: [SPEC_CHECK] }],
+    Stop: [{ hooks: [SPEC_CHECK] }],
   };
   if (reminder) hooks.PostToolUse = [{ matcher: 'Skill', hooks: [hookCommand('skill-reminder')] }];
   return { hooks };

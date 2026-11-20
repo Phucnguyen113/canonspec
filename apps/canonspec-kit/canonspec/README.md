@@ -67,7 +67,7 @@ Claude Code can also install from inside the app. The `canonspec` plugin first; 
 
 The installer never uninstalls, disables or changes superpowers. [`canonspec/docs/harness-install.md`](canonspec/docs/harness-install.md) lists the exact commands per harness, where each comes from and what was tried for real, and how to uninstall the kit.
 
-In Claude Code the `canonspec-dev` plugin also registers a Stop hook. When the agent changed app code and is about to finish without writing the spec, it is asked once to update the spec or say why not (one line starting "No spec change:"); it asks once per change. To turn it off for a repository, set `"specUpdateCheck": false` in `.canonspec.json`. Files rewritten by other tools between turns (format-on-save, code generators) count as changes and can trigger one ask.
+In Claude Code the `canonspec-dev` plugin also registers a Stop hook. When the agent changed app code and is about to finish without writing the spec, it is asked once to update the spec or say why not (one line starting "No spec change:"); it asks once per change. In a resumed session (`claude --resume`), only changes made after the resume count. To turn it off for a repository, set `"specUpdateCheck": false` in `.canonspec.json`. Files rewritten by other tools between turns (format-on-save, code generators) count as changes and can trigger one ask.
 
 ## Setup
 
