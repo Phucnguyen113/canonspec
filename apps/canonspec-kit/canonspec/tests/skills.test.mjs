@@ -897,9 +897,9 @@ test('canonspec-setup checks superpowers is installed', () => {
   assert.match(section, /Never uninstall, disable or edit superpowers/);
 });
 
-test('canonspec-setup says restart also loads the superpowers extensions', () => {
+test('canonspec-setup says restart also loads the session-start guidance', () => {
   const text = read('skills/canonspec-setup/SKILL.md');
-  const sentence = "Prefer a restart: it also loads Canonspec's extensions to the superpowers skills, which start only in a session opened in a repository with `.canonspec.json` (reconnecting the MCP servers does not load them).";
+  const sentence = "Prefer a restart: it also loads Canonspec's session-start guidance, which starts only in a session opened in a repository with `.canonspec.json` (reconnecting the MCP servers does not load them).";
   const local = text.slice(text.indexOf('### 5. Show the result and restart'), text.indexOf('### 6. Verify'));
   const team = text.slice(text.indexOf('### 7. Restart or reconnect'), text.indexOf('### 8. Verify'));
   assert.ok(local.includes(sentence), 'local restart step');

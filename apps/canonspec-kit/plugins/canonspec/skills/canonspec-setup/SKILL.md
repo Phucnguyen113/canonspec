@@ -130,7 +130,7 @@ Answered yes to the copy (`--sync yes`) → write the first copy now, before the
 
 Answered yes to the agent guidance → from the repository root, run `~/.canonspec/runtime/node_modules/.bin/canonspec agents-md` (Windows: the Node form of `windows.md` step 4, with `agents-md` as its argument). Show the `created:` / `updated:` / `unchanged:` lines and tell the developer to commit the files. Exit 2 → show the message in one line; setup goes on. To remove the guidance later, run the same command with `--remove`.
 
-There is no export line and nothing to set. Tell the developer to restart the harness or reconnect its MCP servers (in Claude Code, a restart or `/mcp`), then run this skill again to verify. Prefer a restart: it also loads Canonspec's extensions to the superpowers skills, which start only in a session opened in a repository with `.canonspec.json` (reconnecting the MCP servers does not load them).
+There is no export line and nothing to set. Tell the developer to restart the harness or reconnect its MCP servers (in Claude Code, a restart or `/mcp`), then run this skill again to verify. Prefer a restart: it also loads Canonspec's session-start guidance, which starts only in a session opened in a repository with `.canonspec.json` (reconnecting the MCP servers does not load them).
 
 ### 6. Verify
 
@@ -144,9 +144,9 @@ Run `listProjects`. Every id in `.canonspec.json` must be in the result.
 | HTML design tools say the renderer is still downloading | Chromium is still downloading after the first `init` | Wait a few minutes; `canonspec status` shows the renderer state |
 | `spec-tool` fails to start | Node missing or too old | Run `node --version` (Windows: also `where.exe node`). Below 22.12 → the developer switches versions and restarts the harness. Not found → the harness was started before Node was on PATH: quit it fully, then reopen it |
 
-All ids present → tell the developer setup is done. When `canonspec-dev:` skills are installed, add that grounding, the drift gate and the audit are now on for this repository, on this machine.
+All ids present → tell the developer setup is done. When the `spec-grounding` skill is among your available skills, add that grounding, the drift gate and the audit are now on for this repository, on this machine.
 
-When no `canonspec-dev:` skill is installed (none is listed) and the repository has app code (source files beyond config and README) → say one line, once: if they write code here with the agent, installing `canonspec-dev` makes it read the spec before planning, ask before drifting from it and check the work before done (Claude Code: `claude plugin install canonspec-dev@canonspec-kit`; Codex: `codex plugin add canonspec-dev@canonspec-kit`; OpenCode needs the `canonspecDev` option on the `canonspec` entry, so there run `npx github:Phucnguyen113/canonspec-kit --dev`, which also adds superpowers if missing and sets the option; that command works for every harness). It is an offer, never a requirement; do not repeat it if they say no.
+When the `spec-grounding` skill is not among your available skills and the repository has app code (source files beyond config and README) → say one line, once: if they write code here with the agent, installing `canonspec-dev` makes it read the spec before planning, ask before drifting from it and check the work before done (run `npx github:Phucnguyen113/canonspec-kit --dev`: it works for every harness, adds superpowers if it is missing, sets the OpenCode `canonspecDev` option and installs the Codex session-start hook; in Claude Code's own plugin commands, install superpowers first and then `claude plugin install canonspec-dev@canonspec-kit`). It is an offer, never a requirement; do not repeat it if they say no.
 
 Then recommend the next step, once and without a menu. Run `listScreens` for each configured project. Empty for every configured project and the repository has application code (source files beyond config and README), or the developer mentioned a spec file → recommend `canonspec:spec-adopt` (it rebuilds the spec of what already exists). No application code (nothing beyond config and README) in an empty project → recommend `canonspec:spec-authoring`. Anything else (for example a partly filled project) → `canonspec:spec-authoring`, or the next step the developer named.
 
@@ -224,7 +224,7 @@ Show the developer the script's output:
 
 ### 7. Restart or reconnect
 
-Tell the developer to set the env var in the shell that starts the harness, then restart the harness or reconnect its MCP servers (in Claude Code, a restart or `/mcp`). The new session picks up `spec-tool`. Prefer a restart: it also loads Canonspec's extensions to the superpowers skills, which start only in a session opened in a repository with `.canonspec.json` (reconnecting the MCP servers does not load them). Ask them to run this skill again afterwards to verify.
+Tell the developer to set the env var in the shell that starts the harness, then restart the harness or reconnect its MCP servers (in Claude Code, a restart or `/mcp`). The new session picks up `spec-tool`. Prefer a restart: it also loads Canonspec's session-start guidance, which starts only in a session opened in a repository with `.canonspec.json` (reconnecting the MCP servers does not load them). Ask them to run this skill again afterwards to verify.
 
 Tell them what the harness may ask on that restart:
 
