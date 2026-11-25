@@ -34,13 +34,13 @@ async function withServer(opts, fn) {
   }
 }
 
-test('tools/list returns the 43 tools', async () => {
+test('tools/list returns the 54 tools', async () => {
   await withServer({}, async ({ url }) => {
     const init = await rpc(url, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } });
     assert.ok(init.capabilities.tools);
     const { tools } = await rpc(url, 'tools/list', {});
     assert.deepEqual(tools.map((t) => t.name).sort(), TOOL_NAMES.filter((n) => n !== 'approve_screen').sort());
-    assert.equal(tools.length, 43);
+    assert.equal(tools.length, 54);
     for (const name of ['get_design_html', 'get_design_image', 'preview_design_html', 'replace_design_html', 'confirm_anchors', 'list_design_revisions', 'diff_design_revisions', 'reopen_screen', 'resolve_node_comment', 'set_screen_fixture', 'update_acceptance_criterion', 'create_shared_spec', 'set_flow_steps', 'write_screen_spec', 'list_screen_versions', 'diff_screen_spec']) assert.ok(TOOL_NAMES.includes(name), name);
   });
 });
@@ -48,7 +48,7 @@ test('tools/list returns the 43 tools', async () => {
 test('no-design-tool flag drops create_design_from_html', async () => {
   await withServer({ noDesignTool: true }, async ({ url }) => {
     const { tools } = await rpc(url, 'tools/list', {});
-    assert.equal(tools.length, 42);
+    assert.equal(tools.length, 53);
     assert.ok(!tools.some((t) => t.name === 'create_design_from_html'));
   });
 });
@@ -62,7 +62,7 @@ test('local fixture adds approve_screen', async () => {
   const fixture = applyFixturePatch(loadFixture(), [{ path: '/localMode', value: true }]);
   await withServer({ fixture }, async ({ url }) => {
     const { tools } = await rpc(url, 'tools/list', {});
-    assert.equal(tools.length, 44);
+    assert.equal(tools.length, 55);
     assert.ok(tools.some((t) => t.name === 'approve_screen'));
   });
   await withServer({}, async ({ url }) => {
@@ -943,4 +943,38 @@ test('screen versions: a fixture screen can seed its history', async () => {
     assert.equal(early.isError, true);
     assert.match(early.content[0].text, /history starts at 2026-11-01/);
   });
+});
+
+// The agent-first operations (plan 2026-11-25 C3), answered minimally so the CLI can run against the fake.
+test('agent-first operations: brief, Q&A, AC confirmation, languages and the checklist stubs', async () => {
+  const fixture = applyFixturePatch(loadFixture(), [
+    { path: '/questions', add: true, value: [{ id: 'q_1', projectId: 'prj_shop01', code: 'Q-1', status: 'open', question: { en: 'Max coupon?' }, answer: null, screenDbId: 'scr_cart01' }] },
+    { path: '/checklist', add: true, value: { import: { screens: [{ screenCode: 'CART-01', ac: [{ code: 'AC-1', result: 'ng', rows: 2, failing: ['R2'] }] }], unmatchedSheets: [], rowsWithoutScreen: 0, unknownResults: {} } } },
+    { path: '/projects/0/myRoles', value: ['viewer', 'editor', 'maintainer'] },
+  ]);
+  const server = await startFakeMcp({ fixture, key: 'k' });
+  try {
+    const call = async (name, args) => {
+      const res = await fetch(server.url.replace(/\/mcp$/, '/api/mcp'), { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+      return (await res.json()).result;
+    };
+    const P = 'prj_shop01';
+    assert.match((await call('get_project_brief', { projectId: P })).structuredContent.lines.join('\n'), /1 question\(s\) waiting for the client/);
+    assert.equal((await call('answer_question', { projectId: P, code: 'Q-1', answer: { en: '500' } })).structuredContent.status, 'answered');
+    assert.match((await call('set_question_status', { projectId: P, code: 'Q-1', status: 'closed' })).content[0].text, /resolution is required/);
+    assert.equal((await call('set_question_status', { projectId: P, code: 'Q-1', status: 'closed', resolution: 'Spec #3 max 500' })).structuredContent.status, 'closed');
+    assert.deepEqual((await call('create_questions', { projectId: P, questions: [{ question: { en: 'Who may cancel?' } }] })).structuredContent.created.map((q) => q.code), ['Q-2']);
+    const confirmed = (await call('confirm_acceptance_criteria', { screenCode: 'CART-01', codes: ['AC-1', 'AC-99'] })).structuredContent;
+    assert.deepEqual(confirmed.unknown, ['AC-99']);
+    assert.deepEqual((await call('set_project_languages', { projectId: P, languages: ['ja', 'en'], primaryLanguage: 'ja' })).structuredContent, { languages: ['ja', 'en'], primaryLanguage: 'ja' });
+    const file = { projectId: P, fileBase64: Buffer.from('x').toString('base64'), fileName: 'r.xlsx', profile: { name: 'p' } };
+    assert.equal((await call('checklist_import', { ...file, dryRun: true })).structuredContent.recorded, undefined);
+    assert.deepEqual((await call('checklist_import', file)).structuredContent.recorded.updated, ['CART-01 AC-1']);
+    assert.deepEqual((await call('checklist_inspect', file)).structuredContent, { sheets: [] });
+    assert.equal((await call('checklist_update', { ...file, updates: [{ id: 'R1', result: 'Pass' }] })).structuredContent.updated, 1);
+    assert.equal((await call('checklist_export', { projectId: P, profile: { name: 'p' }, rows: [{ group: 'G' }, { screen: 'CART-01', id: 'R1', ac: [1] }] })).structuredContent.rows, 1);
+    assert.equal((await call('checklist_inspect', { ...file, fileName: 'r.docx' })).isError, true);
+  } finally {
+    await server.close();
+  }
 });

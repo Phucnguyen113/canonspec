@@ -215,6 +215,14 @@ describe('transitionScreenStatusCore', () => {
       expect(result).toMatchObject({ success: true, data: { status: 'review' } });
     });
 
+    it('a code-first screen (no design) is complete without anchors and submits without acknowledgement', async () => {
+      const editor = await createTestUser({ role: 'editor' });
+      const screen = await screenWith([{ written: true, confirmed: false }]);
+      await prisma.design.deleteMany({ where: { screenId: screen.id } });
+      const result = await transitionScreenStatusCore(actorFor(editor), screen.id, 'submit', undefined);
+      expect(result).toMatchObject({ success: true, data: { status: 'review' } });
+    });
+
     it('accepts a complete screen without acknowledgement', async () => {
       const editor = await createTestUser({ role: 'editor' });
       const screen = await screenWith([{ written: true, confirmed: true }]);

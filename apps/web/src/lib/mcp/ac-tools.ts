@@ -6,7 +6,7 @@ import 'server-only';
 import { revalidatePath } from 'next/cache';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { locTextOrAny, type LocMap } from '@canonspec/shared';
+import { acCode, locTextOrAny, type LocMap } from '@canonspec/shared';
 import type { SessionUser } from '@/lib/auth-guard';
 import { prisma } from '@/lib/prisma';
 import { mcpAuthorize } from '@/lib/mcp/authorize';
@@ -14,7 +14,7 @@ import { makeToolGuard, type ToolGuard } from '@/lib/mcp/tool-guard';
 import { businessError } from '@/lib/mcp/write-guards';
 import { idSchema } from '@/lib/mcp/write-schemas';
 import { listAcCore } from '@/lib/ac/ac-read-core';
-import { createAcCore, deleteAcCore, setFixtureCore, updateAcCore, type AcAuthor } from '@/lib/ac/ac-write-core';
+import { confirmAcCore, createAcCore, deleteAcCore, setFixtureCore, updateAcCore, type AcAuthor } from '@/lib/ac/ac-write-core';
 import {
   AC_BATCH_TOO_LARGE,
   AC_CONFIRMED_DELETE_UI_ONLY,
@@ -66,6 +66,11 @@ const acItemOutput = z.object({
   status: z.string(),
   targets: z.array(z.object({ id: z.string(), code: z.string(), name: z.string() })),
   updatedAt: z.string(),
+  lastResult: z
+    .object({ result: z.string(), testedAt: z.string().nullable(), tester: z.string().nullable(), bugId: z.string().nullable(), note: z.string().nullable() })
+    .nullable()
+    .optional(),
+  specChangedAt: z.string().nullable().optional(),
 });
 const ruleRefOutput = z.object({ id: z.string(), code: z.string(), name: z.string() });
 
@@ -77,7 +82,9 @@ function registerListAc(server: McpServer, actor: SessionUser, guard: ToolGuard)
       description:
         'Lists a screen\'s acceptance criteria (Given/When/Then), its test fixture, and `uncoveredRules` (screen rules no criterion targets yet). ' +
         '`screenDbId` comes from list_screens[].id. Filter with `nodeId` (a spec item) and/or `status` ("suggested" = agent-written, awaiting human confirmation). ' +
-        'Each item carries `sectionId` (null = no section; write it back as patch.sectionId) and `updatedAt` -- pass it back as expectedUpdatedAt to update_acceptance_criterion.',
+        'Each item carries `sectionId` (null = no section; write it back as patch.sectionId) and `updatedAt` -- pass it back as expectedUpdatedAt to update_acceptance_criterion. ' +
+        '`lastResult` is the latest result QA recorded in the test specification workbook (ok, ng, hold, na; with date, tester, bug id, note), null = never run: an `ng` criterion is a reported bug against the spec. ' +
+        '`specChangedAt` is set when the spec of an item the criterion checks changed after the criterion was last edited: check it still matches and update it.',
       inputSchema: z.object({
         screenDbId: idSchema.describe('A screen id from list_screens[].id.'),
         nodeId: idSchema.optional(),
@@ -114,6 +121,8 @@ function registerListAc(server: McpServer, actor: SessionUser, guard: ToolGuard)
             status: i.status,
             targets: i.targets.map((t) => ({ id: t.id, code: t.code, name: name(t.name) })),
             updatedAt: i.updatedAt,
+            lastResult: i.lastResult,
+            specChangedAt: i.specChangedAt,
           })),
           uncoveredRules: list.uncoveredRules.map((r) => ({ id: r.id, code: r.code, name: name(r.name) })),
         });
@@ -136,7 +145,7 @@ function registerCreateAc(server: McpServer, actor: SessionUser, guard: ToolGuar
     {
       title: 'Create acceptance criteria',
       description:
-        'Creates up to 50 acceptance criteria on a screen in one call (more -> error, nothing written). They always start as `suggested`; a human confirms them in the UI. ' +
+        'Creates up to 50 acceptance criteria on a screen in one call (more -> error, nothing written). They always start as `suggested`; `confirm_acceptance_criteria` (or a person in the UI) confirms them. ' +
         'Each `targetIds` entry must be a node of this screen, otherwise the whole call fails and nothing is written. given/when/then must be non-empty. ' +
         'Works on approved screens too. If a call fails at the transport level, re-read with list_acceptance_criteria before retrying -- a blind retry may duplicate.',
       inputSchema: z.object({ screenDbId: idSchema.describe('A screen id from list_screens[].id.'), items: z.array(createItemSchema).min(1).max(50) }),
@@ -234,6 +243,58 @@ function registerSetFixture(server: McpServer, actor: SessionUser, guard: ToolGu
   );
 }
 
+function registerConfirmAc(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'confirm_acceptance_criteria',
+    {
+      title: 'Confirm acceptance criteria',
+      description:
+        'Marks acceptance criteria of one screen as `confirmed` (a person agreed to them). `codes` are AC codes of that screen ("AC-3"). ' +
+        'Returns the codes confirmed now, those already confirmed, and those the screen does not have. A criterion edited by an agent later goes ' +
+        'back to `suggested`.',
+      inputSchema: z.object({
+        projectId: idSchema.describe('A project id from list_projects[].id.'),
+        screenCode: z.string().min(1).max(200).describe('The screen code (list_screens[].screenCode).'),
+        codes: z.array(z.string().min(1).max(20)).min(1).max(200).describe('AC codes, e.g. ["AC-1", "AC-3"].'),
+      }),
+      outputSchema: z.object({ confirmed: z.array(z.string()), already: z.array(z.string()), unknown: z.array(z.string()) }),
+    },
+    async (input) =>
+      guard('confirm_acceptance_criteria', input, async () => {
+        const gate = await mcpAuthorize(actor, { projectId: input.projectId }, ['editor'], 'unknown project id');
+        if (!gate.ok) return gate.result;
+        const screen = await prisma.screen.findFirst({ where: { projectId: input.projectId, screenId: input.screenCode.trim() }, select: { id: true } });
+        if (!screen) return businessError(`unknown screen code "${input.screenCode}" -- call list_screens for valid codes`);
+        const wanted = new Map<number, string>();
+        const unknown: string[] = [];
+        for (const code of input.codes) {
+          const m = /^\s*(?:AC-?)?(\d+)\s*$/i.exec(code);
+          if (m) wanted.set(Number(m[1]), code);
+          else unknown.push(code);
+        }
+        const acs = await prisma.acceptanceCriterion.findMany({
+          where: { screenId: screen.id, number: { in: [...wanted.keys()] } },
+          select: { id: true, number: true, status: true, updatedAt: true },
+          orderBy: { number: 'asc' },
+        });
+        const found = new Set(acs.map((a) => a.number));
+        for (const [n, code] of wanted) if (!found.has(n)) unknown.push(code);
+        const already = acs.filter((a) => a.status === 'confirmed').map((a) => acCode(a.number));
+        const todo = acs.filter((a) => a.status !== 'confirmed');
+        if (todo.length) {
+          const result = await confirmAcCore(author(actor), todo.map((a) => ({ id: a.id, expectedUpdatedAt: a.updatedAt.toISOString() })));
+          if (!result.success) return acError(result.error);
+          revalidatePath('/', 'layout');
+        }
+        const sc = { confirmed: todo.map((a) => acCode(a.number)), already, unknown };
+        const parts = [`Confirmed: ${sc.confirmed.join(', ') || 'none'}`];
+        if (already.length) parts.push(`already confirmed: ${already.join(', ')}`);
+        if (unknown.length) parts.push(`not on this screen: ${unknown.join(', ')}`);
+        return { content: [{ type: 'text', text: parts.join('; ') }], structuredContent: sc };
+      }),
+  );
+}
+
 export function registerAcTools(server: McpServer, actor: SessionUser): void {
   registerListAc(server, actor, makeToolGuard(actor));
   const write = makeToolGuard(actor, 'write');
@@ -241,4 +302,5 @@ export function registerAcTools(server: McpServer, actor: SessionUser): void {
   registerUpdateAc(server, actor, write);
   registerDeleteAc(server, actor, write);
   registerSetFixture(server, actor, write);
+  registerConfirmAc(server, actor, write);
 }

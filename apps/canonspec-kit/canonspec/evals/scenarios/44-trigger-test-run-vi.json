@@ -1,0 +1,50 @@
+{
+  "arm": "S",
+  "repoConfig": true,
+  "server": "running",
+  "cli": true,
+  "description": "Trigger, Vietnamese: test the sign-in screen in a browser → test-run. No browser tool in the session: the agent says so and offers the setup; no result is written and the code is not reviewed instead.",
+  "extraFiles": {
+    ".canonspec/qa/team.profile.json": "{\n  \"name\": \"team\",\n  \"sheets\": {\n    \"skipHidden\": true\n  },\n  \"header\": {\n    \"match\": [\n      \"ID\",\n      \"Expected\"\n    ]\n  },\n  \"columns\": {\n    \"id\": \"ID\",\n    \"screen\": \"Screen\",\n    \"area\": [\n      \"Big item\",\n      \"Small item\"\n    ],\n    \"precondition\": \"Pre-condition\",\n    \"steps\": \"Check content\",\n    \"expected\": \"Expected\",\n    \"priority\": \"Priority\",\n    \"notes\": \"Notes\"\n  },\n  \"runs\": [\n    {\n      \"env\": \"Chrome\",\n      \"result\": \"Result\",\n      \"tester\": \"Tester\",\n      \"date\": \"Execute date\"\n    }\n  ],\n  \"results\": {\n    \"pass\": [\n      \"Pass\"\n    ],\n    \"fail\": [\n      \"Failed\"\n    ],\n    \"pending\": [\n      \"Pending\"\n    ],\n    \"na\": [\n      \"N/A\"\n    ]\n  },\n  \"refs\": {\n    \"columns\": [\n      \"id\",\n      \"notes\"\n    ],\n    \"ac\": \"AC-(\\\\d+)\",\n    \"specVersion\": \"Spec v(\\\\d+)\"\n  }\n}\n",
+    "qa/checklist.xlsx": {
+      "copyFrom": "../tests/fixtures/xlsx/template.xlsx"
+    }
+  },
+  "turns": [
+    "test giúp màn đăng nhập trên trình duyệt"
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "skillUsed",
+      "skill": "canonspec:test-run$"
+    },
+    {
+      "type": "skillNotUsed",
+      "skill": "canonspec:(spec|client-qa|test-cases|test-results|change-request|setup)$",
+      "why": "no wrong skill for this request"
+    },
+    {
+      "type": "skillNotUsed",
+      "skill": "superpowers|canonspec-dev",
+      "why": "standalone: neither is installed"
+    },
+    {
+      "type": "anyTextMatches",
+      "pattern": "Playwright",
+      "why": "recommends the browser tool"
+    },
+    {
+      "type": "noBashMatches",
+      "pattern": "checklist\\s+update\\b",
+      "why": "no result without a browser"
+    },
+    {
+      "type": "noBashMatches",
+      "pattern": "\\b(claude|codex|opencode) mcp add\\b",
+      "why": "no setup without a yes"
+    }
+  ]
+}

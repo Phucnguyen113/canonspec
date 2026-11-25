@@ -58,7 +58,11 @@ describe('usage registry stays in sync with the source', () => {
       ...matchAll(read('lib/mcp/history-tools.ts'), /server\.registerTool\(\s*'([a-z0-9_]+)'/g),
       ...matchAll(read('lib/mcp/design-tools.ts'), /server\.registerTool\(\s*'([a-z0-9_]+)'/g),
       ...matchAll(read('lib/mcp/sync-tools.ts'), /server\.registerTool\(\s*'([a-z0-9_]+)'/g),
+      ...matchAll(read('lib/mcp/excel-tools.ts'), /server\.registerTool\(\s*'([a-z0-9_]+)'/g),
+      ...matchAll(read('lib/mcp/question-tools.ts'), /server\.registerTool\(\s*'([a-z0-9_]+)'/g),
       ...matchAll(read('lib/mcp/change-request-tools.ts'), /server\.registerTool\(\s*'([a-z0-9_]+)'/g),
+      ...matchAll(read('lib/mcp/checklist-tools.ts'), /server\.registerTool\(\s*'([a-z0-9_]+)'/g),
+      ...matchAll(read('lib/mcp/project-tools.ts'), /server\.registerTool\(\s*'([a-z0-9_]+)'/g),
     ];
     expect(registered.length).toBeGreaterThan(0); // regex hỏng thì fail ở đây, không phải fail rỗng
     expect([...MCP_TOOL_NAMES].sort()).toEqual([...registered].sort());
@@ -70,24 +74,16 @@ describe('usage registry stays in sync with the source', () => {
   // MCP_TOOL_NAMES -- nhưng sẽ mãi mãi hiện là "chưa ai dùng" trên /admin/usage dù được gọi mỗi
   // ngày. Đây chính là loại số 0 giả mà cả tính năng này sinh ra để chống, nên test riêng.
   it('mỗi tool trong MCP_TOOL_NAMES thật sự được bọc bằng guard với đúng tên của nó', () => {
-    const source = read('lib/mcp/tools.ts') + '\n' + read('lib/mcp/write-tools.ts') + '\n' + read('lib/mcp/search-tools.ts') + '\n' + read('lib/mcp/related-tools.ts') + '\n' + read('lib/mcp/narrative-tools.ts') + '\n' + read('lib/mcp/ac-tools.ts') + '\n' + read('lib/mcp/diff-tools.ts') + '\n' + read('lib/mcp/history-tools.ts') + '\n' + read('lib/mcp/design-tools.ts') + '\n' + read('lib/mcp/sync-tools.ts') + '\n' + read('lib/mcp/change-request-tools.ts');
+    const source = read('lib/mcp/tools.ts') + '\n' + read('lib/mcp/write-tools.ts') + '\n' + read('lib/mcp/search-tools.ts') + '\n' + read('lib/mcp/related-tools.ts') + '\n' + read('lib/mcp/narrative-tools.ts') + '\n' + read('lib/mcp/ac-tools.ts') + '\n' + read('lib/mcp/diff-tools.ts') + '\n' + read('lib/mcp/history-tools.ts') + '\n' + read('lib/mcp/design-tools.ts') + '\n' + read('lib/mcp/sync-tools.ts') + '\n' + read('lib/mcp/excel-tools.ts') + '\n' + read('lib/mcp/question-tools.ts') + '\n' + read('lib/mcp/change-request-tools.ts') + '\n' + read('lib/mcp/checklist-tools.ts') + '\n' + read('lib/mcp/project-tools.ts');
     const missing = MCP_TOOL_NAMES.filter((name) => !source.includes(`guard('${name}'`));
     expect(missing).toEqual([]);
   });
 
-  it('liệt kê đúng mọi MCP prompt đã đăng ký', () => {
-    const registered = matchAll(read('lib/mcp/prompts.ts'), /server\.registerPrompt\(\s*'([a-z_]+)'/g);
-    expect(registered.length).toBeGreaterThan(0);
-    expect([...MCP_PROMPT_NAMES].sort()).toEqual([...registered].sort());
-  });
-
-  // Cùng lý do với tool ở trên: `server.registerPrompt` chỉ khai báo, `recordPrompt(...)` mới
-  // ghi. Một prompt đăng ký đúng tên nhưng quên gọi recordPrompt vẫn khớp test phía trên và vẫn
-  // trôi vào "chưa ai dùng" vĩnh viễn.
-  it('mỗi prompt trong MCP_PROMPT_NAMES thật sự gọi recordPrompt với đúng tên của nó', () => {
-    const source = read('lib/mcp/prompts.ts');
-    const missing = MCP_PROMPT_NAMES.filter((name) => !source.includes(`recordPrompt('${name}'`));
-    expect(missing).toEqual([]);
+  it('MCP prompts are gone: none registered, none listed', () => {
+    const mcpDir = path.join(SRC, 'lib/mcp');
+    const registering = readdirSync(mcpDir).filter((f) => readFileSync(path.join(mcpDir, f), 'utf8').includes('server.registerPrompt('));
+    expect(registering).toEqual([]);
+    expect(MCP_PROMPT_NAMES).toEqual([]);
   });
 
   it('liệt kê đúng mọi Server Action đã export', () => {

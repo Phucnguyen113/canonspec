@@ -47,10 +47,10 @@ const MARKETPLACE = 'canonspec-kit';
 // Names this kit had while it was a fork of superpowers, then the single-plugin kit.
 const FORK_KITS = ['canonspec-agent', 'screen-spec-agent'];
 const OLD_KITS = [...FORK_KITS, SINGLE_KIT];
-const NEXT_STEP = 'Next: in a project repo, ask your agent to run the canonspec-setup skill.';
+const NEXT_STEP = 'Next: in a project repo, ask your agent to set up Canonspec (the setup skill).';
 const CODE_QUESTION = 'Do you use the agent to write code?';
 const CODE_QUESTION_HELP =
-  'Yes also installs canonspec-dev (with superpowers): the agent reads the spec before planning, asks before drifting from it and checks the work before done. No installs canonspec only (spec authoring, design, QA).';
+  'Yes also installs canonspec-dev (with superpowers): the agent reads the spec before planning, asks before drifting from it and checks the work before done. No installs canonspec only (specs, client Q&A, test cases, test runs and results; for BrSE and QA).';
 const BESIDE = {
   dev: 'canonspec-dev installs beside superpowers: the installer adds superpowers where it is missing and never uninstalls, disables or changes superpowers.',
   core: 'canonspec works without superpowers: the installer does not add it, and never uninstalls, disables or changes superpowers.',
@@ -74,6 +74,7 @@ const SUPERPOWERS_FALLBACK = {
 };
 
 const CODEX_HOOK_SCRIPT = 'codex-session-start.mjs';
+const BRIEF_SCRIPT = 'session-brief.mjs';
 // A Codex hook entry is a plugin's when its command names `<plugin>/codex-session-start.mjs`: each plugin's
 // hook lives in <kit dir>/<plugin>/. The single-plugin kit's entry is recognised so a re-install removes it.
 const codexHookMarker = (plugin) => `${plugin}/${CODEX_HOOK_SCRIPT}`;
@@ -523,11 +524,16 @@ export function installCodexHook({ file, dir, plugin }, hooksDir, platform, env)
     throw new Error(`no rendered addendum parts in ${hooksDir}; the Codex hook installs from a built dist (canonspec/release/build-dist.mjs)`);
   }
   // Before any copy: a path the command cannot carry safely fails here, leaving the old install as is.
-  const entry = codexHookEntry(join(dir, CODEX_HOOK_SCRIPT), { partCount: parts.length, platform, env });
+  // The brief adds at most one part's worth of text.
+  const partCount = parts.length + (existsSync(join(hooksDir, BRIEF_SCRIPT)) ? 1 : 0);
+  const entry = codexHookEntry(join(dir, CODEX_HOOK_SCRIPT), { partCount, platform, env });
   mkdirSync(dir, { recursive: true });
   for (const f of readdirSync(dir)) if (/^addendum-\d+\.md$/.test(f)) rmSync(join(dir, f));
   copyFileSync(join(hooksDir, CODEX_HOOK_SCRIPT), join(dir, CODEX_HOOK_SCRIPT));
   for (const f of parts) copyFileSync(join(hooksDir, f), join(dir, f));
+  // The canonspec plugin's project brief, which the hook script imports when it is next to it.
+  if (existsSync(join(hooksDir, BRIEF_SCRIPT))) copyFileSync(join(hooksDir, BRIEF_SCRIPT), join(dir, BRIEF_SCRIPT));
+  else rmSync(join(dir, BRIEF_SCRIPT), { force: true });
   return mergeCodexHook(file, entry, plugin);
 }
 

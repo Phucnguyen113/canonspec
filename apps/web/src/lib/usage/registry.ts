@@ -64,6 +64,13 @@ export const MCP_TOOL_NAMES = [
   'list_design_revisions',
   'diff_design_revisions',
   'export_spec_files',
+  'export_excel',
+  'list_questions',
+  'create_questions',
+  'answer_question',
+  'set_question_status',
+  'import_question_answers',
+  'import_test_results',
   'list_change_requests',
   'get_change_request',
   'create_change_request',
@@ -75,16 +82,18 @@ export const MCP_TOOL_NAMES = [
   'approve_change_request',
   'reject_change_request',
   'update_change_request',
+  'confirm_acceptance_criteria',
+  'checklist_inspect',
+  'checklist_import',
+  'checklist_export',
+  'checklist_update',
+  'get_project_brief',
+  'set_project_languages',
 ] as const;
 
-export const MCP_PROMPT_NAMES = [
-  'import_spec',
-  'find_shared_spec',
-  'verify_anchors',
-  'audit_spec',
-  'anchor_items',
-  'draft_acceptance_criteria',
-] as const;
+// The six MCP prompts were removed (2026-11-25-agent-first: the kit's skills carry the workflow).
+// The surface stays so the prompt events recorded before then still show on /admin/usage.
+export const MCP_PROMPT_NAMES: readonly string[] = [];
 
 /** Route handlers under app/api/plugin (the Figma plugin's API, 2026-10-02-figma-plugin-sync).
  * Each route file passes its name to pluginRoute(); registry-drift.test.ts keeps the two equal. */
@@ -122,6 +131,11 @@ export const ACTION_NAMES = [
   'revokeApiKey',
   'createComment',
   'resolveComment',
+  'createQuestion',
+  'answerQuestion',
+  'setQuestionStatus',
+  'importQuestionAnswers',
+  'importTestResults',
   'checkDesignDrift',
   'resyncDesign',
   'deleteDesign',
@@ -213,6 +227,7 @@ export const PAGE_ROUTES = {
   '[locale]/projects/[projectId]/guide/page.tsx': 'project-guide',
   '[locale]/projects/[projectId]/shared-specs/page.tsx': 'project-shared-specs',
   '[locale]/projects/[projectId]/change-requests/page.tsx': 'project-change-requests',
+  '[locale]/projects/[projectId]/questions/page.tsx': 'project-questions',
   '[locale]/projects/[projectId]/change-requests/[number]/page.tsx': 'project-change-request',
   '[locale]/projects/[projectId]/export/page.tsx': 'project-export',
   '[locale]/projects/[projectId]/screens/new/page.tsx': 'screen-new',
@@ -231,11 +246,13 @@ export const PAGE_NAMES = Object.values(PAGE_ROUTES);
  * Trang cố tình KHÔNG tự đo. Danh sách tường minh chứ không phải chỗ ai đó quên: người xem
  * analytics làm nhiễu chính dữ liệu họ đang xem là nhiễu vô ích -- áp cho trang tổng /admin/usage
  * và cả hai trang chi tiết (theo người, theo tính năng) của nó. Route catch-all chỉ gọi notFound()
- * cho URL không khớp route nào: không phải tính năng, không có gì để đo.
+ * cho URL không khớp route nào: không phải tính năng, không có gì để đo. Trang link-preview chỉ
+ * phục vụ bot unfurl (Slack, Facebook...) không có session: không có người dùng nào để ghi nhận.
  */
 export const EXEMPT_PAGE_PATHS = [
   '[locale]/admin/usage/page.tsx',
   '[locale]/admin/usage/users/[userId]/page.tsx',
   '[locale]/admin/usage/features/[surface]/[name]/page.tsx',
   '[locale]/[...rest]/page.tsx',
+  '[locale]/link-preview/[projectId]/[screenId]/page.tsx',
 ];

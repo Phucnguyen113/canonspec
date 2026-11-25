@@ -2,12 +2,14 @@
 // Scenario evals: runs Claude Code headless with a benchmark arm (one or more plugin dirs) against the
 // fake Canonspec MCP server, then judges the run by the server's call log and the agent's transcript.
 //
-//   node canonspec/evals/run.mjs <scenario|all> [--model sonnet] [--arm A|AB|fork] [--superpowers-tag v7.0.2] [--keep-dist]
+//   node canonspec/evals/run.mjs <scenario|all|new> [--model sonnet] [--arm A|AB|fork|S] [--superpowers-tag v7.0.2] [--keep-dist]
 //   node canonspec/evals/run.mjs <scenario> --rejudge <run dir>     (checks only, no model calls)
 //
-// The default arm is A: the add-on dist beside the pinned superpowers checkout (kit.config.json
-// superpowers.testedTag), which is what a user installs. The dist alone has no superpowers skills.
-// <scenario> is a name from scenarios/ or benchmark/scenarios/ (`all` = scenarios/ only).
+// Without --arm, each scenario runs on its own `arm` field: "S" (the standalone canonspec plugin, what
+// a BrSE or QA installs since 2026-11-25) for the agent-first scenarios, and A (the add-on dist beside
+// the pinned superpowers checkout, kit.config.json superpowers.testedTag) for the legacy ones, which
+// have no `arm` field. <scenario> is a name from scenarios/ or benchmark/scenarios/ (`all` =
+// scenarios/ only; `new` = the scenarios with an `arm` field).
 //
 // Not part of `pnpm test`: it costs model tokens and needs a logged-in `claude` CLI.
 import { spawn, execFileSync } from 'node:child_process';
@@ -16,9 +18,9 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readd
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { basename, dirname, extname, join, resolve, sep } from 'node:path';
+import { basename, delimiter, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildArms, writeArmsFile, ARM_NAMES, SUPERPOWERS_TAG } from './benchmark/arms.mjs';
+import { buildArms, writeArmsFile, ARM_NAMES, STANDALONE_ARM, SUPERPOWERS_TAG } from './benchmark/arms.mjs';
 import { claudeChildEnv, infraFailure, userSkillNames } from './lib/runs.mjs';
 import { startFakeMcp, loadFixture, applyFixturePatch } from './fake-mcp.mjs';
 import { BLOCK_MARKER } from '../../plugins/canonspec-dev/hooks/spec-update-check.mjs';
@@ -30,7 +32,7 @@ const KEY_ENV = 'SPEC_TOOL_KEY';
 const FAKE_KEY = 'eval-fake-key';
 const TURN_TIMEOUT_MS = 20 * 60 * 1000;
 const MCP_PREFIX = 'mcp__spec-tool__';
-// The browser tool of a `browser: true` scenario. Same pin as plugins/canonspec/skills/qa-run/browser-setup.md (a test
+// The browser tool of a `browser: true` scenario. Same pin as plugins/canonspec/skills/test-run/browser-setup.md (a test
 // keeps the two equal). --headless: no window on the machine; --isolated: the profile lives in
 // memory, so the host's real browser profile and logins are never touched.
 export const PLAYWRIGHT_MCP = '0.0.84';
@@ -156,8 +158,21 @@ export function makeRepo(dir, { repoConfig, serverUrl, projects, extraFiles = {}
 // A parent Claude Code session leaks its identity through CLAUDE_* variables; the eval session is its
 // own. CLAUDE_CONFIG_DIR and CLAUDE_CODE_OAUTH_TOKEN pass through (lib/runs.mjs claudeChildEnv), so a
 // batch can run against a temp config dir instead of ~/.claude (benchmark/README.md).
-function childEnv(key = FAKE_KEY) {
-  return claudeChildEnv(process.env, { [KEY_ENV]: key });
+function childEnv(key = FAKE_KEY, { cliDir = null } = {}) {
+  return claudeChildEnv(process.env, { [KEY_ENV]: key, ...(cliDir ? { PATH: `${cliDir}${delimiter}${process.env.PATH ?? ''}` } : {}) });
+}
+
+// `cli: true` (scenario field): the session can run this repository's `canonspec` CLI
+// (apps/cli/bin/canonspec.mjs) through a shim first on PATH. The repository's .canonspec.json names
+// the fake server (team shape: `server` = the fake's URL, `keyEnv` SPEC_TOOL_KEY, set to the fake's
+// key in the session's environment), so `canonspec call <operation>` and `canonspec checklist …`
+// reach the fake (it answers any POST path, /api/mcp included). The opener `canonspec ui` stays denied.
+export const CLI_SCRIPT = fileURLToPath(new URL('../../../cli/bin/canonspec.mjs', import.meta.url));
+export function writeCliShim(dir, script = CLI_SCRIPT) {
+  mkdirSync(dir, { recursive: true });
+  const shim = join(dir, 'canonspec');
+  writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, { mode: 0o755 });
+  return dir;
 }
 
 // `disallowedTools` (scenario field): tools taken out of the session entirely, e.g. Bash for the
@@ -171,13 +186,19 @@ export const BLOCKED_HOST_CONFIG = ['Bash(claude mcp:*)', 'Bash(codex mcp:*)', '
 
 // What the installer writes (kept outside the repo, passed with --strict-mcp-config), plus the browser
 // server for a scenario that asks for one. Without `browser` the run has no browser tool at all.
+// A CLI scenario on the standalone arm has no MCP entry, as setup writes none since 2026-11-25: the
+// agent reaches the fake server only through the CLI (.canonspec.json's server + key).
 export function mcpConfigFor(scenario, serverUrl) {
-  const mcpServers = { 'spec-tool': { type: 'http', url: serverUrl, headers: { Authorization: `Bearer \${${KEY_ENV}:-}` } } };
+  const mcpServers = scenario.cli && scenario.arm === 'S' ? {} : { 'spec-tool': { type: 'http', url: serverUrl, headers: { Authorization: `Bearer \${${KEY_ENV}:-}` } } };
   if (scenario.browser) mcpServers.playwright = { type: 'stdio', command: 'npx', args: [`@playwright/mcp@${PLAYWRIGHT_MCP}`, '--headless', '--isolated'] };
   return { mcpServers };
 }
 
-export function claudeArgs({ prompt, model, pluginDirs, mcpConfig, sessionId, resume, noSubagent = false, disallowedTools = [], browser = false }) {
+// With `cli: true` the CLI runs, but never its openers or the local server's own commands.
+export const CLI_ALLOWED_BLOCKS = ['Bash(canonspec ui:*)', 'Bash(cspec ui:*)', 'Bash(canonspec init:*)', 'Bash(canonspec serve:*)', 'Bash(canonspec upgrade:*)'];
+const blockedOpeners = (cli) => (cli ? [...BLOCKED_OPENERS.filter((b) => !/^Bash\((canonspec|cspec):\*\)$/.test(b)), ...CLI_ALLOWED_BLOCKS] : BLOCKED_OPENERS);
+
+export function claudeArgs({ prompt, model, pluginDirs, mcpConfig, sessionId, resume, noSubagent = false, disallowedTools = [], browser = false, cli = false }) {
   return [
     '-p', prompt,
     '--model', model,
@@ -193,14 +214,14 @@ export function claudeArgs({ prompt, model, pluginDirs, mcpConfig, sessionId, re
     // Workflow scripts can start agents too, so a no-subagent session loses it as well.
     // The review-page scenarios (21, 21b) expect an opener; it must never reach the host's browser or
     // a real local Canonspec install, so every opener and the CLI are denied and only the attempt counts.
-    '--disallowedTools', ['AskUserQuestion', ...BLOCKED_OPENERS, ...BLOCKED_HOST_CONFIG, ...(noSubagent ? ['Task', 'Agent', 'Workflow'] : []), ...disallowedTools].join(','),
+    '--disallowedTools', ['AskUserQuestion', ...blockedOpeners(cli), ...BLOCKED_HOST_CONFIG, ...(noSubagent ? ['Task', 'Agent', 'Workflow'] : []), ...disallowedTools].join(','),
     ...(resume ? ['--resume', sessionId] : ['--session-id', sessionId]),
   ];
 }
 
-function runClaude(args, { cwd, transcriptFile, key }) {
+function runClaude(args, { cwd, transcriptFile, key, cliDir = null }) {
   return new Promise((resolveRun) => {
-    const child = spawn('claude', args, { cwd, env: childEnv(key), stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn('claude', args, { cwd, env: childEnv(key, { cliDir }), stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     let errText = '';
     child.stdout.on('data', (c) => { out += c; });
@@ -608,6 +629,11 @@ export function resolveKit({ kit, distDir, devPlugin = true }) {
   return { pluginDirs: names.map((n) => join(distDir, 'plugins', n)), expectPlugins: names.map((n) => `${n}@inline`) };
 }
 
+// A scenario's own default arm (its `arm` field), or null for a legacy scenario (arm A).
+export function scenarioArm(name) {
+  return JSON.parse(readFileSync(scenarioPath(name), 'utf8')).arm ?? null;
+}
+
 // The file of a scenario by name: scenarios/ first, then benchmark/scenarios/.
 export function scenarioPath(name) {
   for (const dir of [scenariosDir, benchmarkScenariosDir]) {
@@ -651,8 +677,9 @@ export async function runScenario(name, { model, kit, distDir, scenarioFile = sc
     // Scenario 6 keeps the config too: spec-tool configured but no .canonspec.json must still mean zero calls.
     const mcpConfig = join(root, 'mcp.json');
     writeFileSync(mcpConfig, JSON.stringify(mcpConfigFor(scenario, serverUrl), null, 2));
+    const cliDir = scenario.cli ? writeCliShim(join(root, 'bin')) : null;
     for (const [i, prompt] of scenario.turns.entries()) {
-      const turn = await runClaude(claudeArgs({ prompt, model, pluginDirs, mcpConfig, sessionId, resume: i > 0, noSubagent: Boolean(scenario.noSubagent), disallowedTools: scenario.disallowedTools ?? [], browser: Boolean(scenario.browser) }), { cwd: repoDir, transcriptFile: join(root, `turn-${i + 1}.jsonl`), key: (scenario.badKeyTurns ?? []).includes(i + 1) ? 'wrong-key-simulated-outage' : FAKE_KEY });
+      const turn = await runClaude(claudeArgs({ prompt, model, pluginDirs, mcpConfig, sessionId, resume: i > 0, noSubagent: Boolean(scenario.noSubagent), disallowedTools: scenario.disallowedTools ?? [], browser: Boolean(scenario.browser), cli: Boolean(scenario.cli) }), { cwd: repoDir, transcriptFile: join(root, `turn-${i + 1}.jsonl`), key: (scenario.badKeyTurns ?? []).includes(i + 1) ? 'wrong-key-simulated-outage' : FAKE_KEY, cliDir });
       turns.push({ prompt, ...turn });
       if (turn.code !== 0) break;
       if (stopNow(scenario.stopWhen, { log: readLog(logFile), turns })) break;
@@ -834,9 +861,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const opt = (n, d) => (args.includes(n) ? args[args.indexOf(n) + 1] : d);
   const all = readdirSync(scenariosDir).filter((f) => f.endsWith('.json')).map((f) => basename(f, '.json')).sort();
   const bench = readdirSync(benchmarkScenariosDir).filter((f) => f.endsWith('.json')).map((f) => basename(f, '.json')).sort();
-  const arm = opt('--arm', 'A');
-  if (!target || (target !== 'all' && !all.includes(target) && !bench.includes(target)) || !ARM_NAMES.includes(arm)) {
-    console.error(`usage: run.mjs <scenario|all> [--model sonnet] [--arm ${ARM_NAMES.join('|')}] [--superpowers-tag ${SUPERPOWERS_TAG}] [--keep-dist] | run.mjs <scenario> --rejudge <dir>\nscenarios: ${all.join(', ')}\nbenchmark scenarios: ${bench.join(', ')}`);
+  const arms = [...ARM_NAMES, STANDALONE_ARM];
+  const armOpt = opt('--arm', null);
+  if (!target || (!['all', 'new'].includes(target) && !all.includes(target) && !bench.includes(target)) || (armOpt !== null && !arms.includes(armOpt))) {
+    console.error(`usage: run.mjs <scenario|all|new> [--model sonnet] [--arm ${arms.join('|')}] [--superpowers-tag ${SUPERPOWERS_TAG}] [--keep-dist] | run.mjs <scenario> --rejudge <dir>\nscenarios: ${all.join(', ')}\nbenchmark scenarios: ${bench.join(', ')}`);
     process.exit(2);
   }
   const report = (s) => {
@@ -851,11 +879,18 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     report(s);
     process.exit(s.pass ? 0 : 1);
   }
-  const kit = await standaloneKit(arm, opt('--superpowers-tag', SUPERPOWERS_TAG), args.includes('--keep-dist'));
-  console.log(`arm ${arm}: ${kit.pluginDirs.join(' + ')}`);
+  const kits = {};
+  const kitFor = async (arm) => {
+    if (!kits[arm]) {
+      kits[arm] = await standaloneKit(arm, opt('--superpowers-tag', SUPERPOWERS_TAG), args.includes('--keep-dist'));
+      console.log(`arm ${arm}: ${kits[arm].pluginDirs.join(' + ')}`);
+    }
+    return kits[arm];
+  };
+  const names = target === 'all' ? all : target === 'new' ? all.filter((n) => scenarioArm(n)) : [target];
   let failed = 0;
-  for (const name of target === 'all' ? all : [target]) {
-    const s = await runScenario(name, { model, kit });
+  for (const name of names) {
+    const s = await runScenario(name, { model, kit: await kitFor(armOpt ?? scenarioArm(name) ?? 'A') });
     if (!s.pass) failed += 1;
     report(s);
   }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { after, before, describe, it } from 'node:test';
-import { McpHttpError, callMcpTool, sseMessages } from '../lib/mcp-http.mjs';
+import { McpHttpError, callMcpTool, callMcpToolResult, listMcpTools, resultText, sseMessages } from '../lib/mcp-http.mjs';
 
 const KEY = 'sekrit-key-123';
 let server;
@@ -118,6 +118,58 @@ describe('callMcpTool', () => {
       throw new TypeError(`fetch failed for Bearer ${KEY}`);
     };
     await reject(callMcpTool({ endpoint, key: KEY }, 't', {}, failing), 'unreachable');
+  });
+});
+
+describe('callMcpToolResult', () => {
+  it('returns the whole result, text and structured', async () => {
+    const result = { content: [{ type: 'text', text: 'line 1' }, { type: 'image', data: 'x' }, { type: 'text', text: 'line 2' }], structuredContent: { n: 1 } };
+    handler = (_req, res) => json(res, 200, ok(result));
+    const got = await callMcpToolResult({ endpoint, key: KEY }, 't', { a: 1 });
+    assert.deepEqual(got, result);
+    assert.equal(resultText(got), 'line 1\nline 2');
+  });
+
+  it('throws a tool error for isError', async () => {
+    handler = (_req, res) => json(res, 200, ok({ isError: true, content: [{ type: 'text', text: 'no such screen' }] }));
+    const err = await reject(callMcpToolResult({ endpoint, key: KEY }, 't'), 'tool');
+    assert.match(err.message, /no such screen/);
+  });
+});
+
+describe('listMcpTools', () => {
+  it('sends tools/list and follows the cursor', async () => {
+    const pages = [];
+    handler = (_req, res) => {
+      pages.push(seen.body.params);
+      if (!seen.body.params.cursor) json(res, 200, ok({ tools: [{ name: 'a' }], nextCursor: 'p2' }));
+      else json(res, 200, ok({ tools: [{ name: 'b' }] }));
+    };
+    const tools = await listMcpTools({ endpoint, key: KEY });
+    assert.deepEqual(tools.map((t) => t.name), ['a', 'b']);
+    assert.deepEqual(pages, [{}, { cursor: 'p2' }]);
+    assert.equal(seen.body.method, 'tools/list');
+    assert.equal(seen.headers.authorization, `Bearer ${KEY}`);
+  });
+
+  it('reads an SSE reply', async () => {
+    handler = (_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.end(`event: message\ndata: ${JSON.stringify(ok({ tools: [{ name: 'x' }] }))}\n\n`);
+    };
+    assert.deepEqual(await listMcpTools({ endpoint, key: KEY }), [{ name: 'x' }]);
+  });
+
+  it('stops on a repeated cursor', async () => {
+    handler = (_req, res) => json(res, 200, ok({ tools: [{ name: 'a' }], nextCursor: 'same' }));
+    await reject(listMcpTools({ endpoint, key: KEY }), 'server');
+  });
+
+  it('maps 401 to unauthorized and a bad reply to server', async () => {
+    handler = (_req, res) => json(res, 401, {});
+    await reject(listMcpTools({ endpoint, key: KEY }), 'unauthorized');
+    handler = (_req, res) => json(res, 200, ok({ nope: 1 }));
+    await reject(listMcpTools({ endpoint, key: KEY }), 'server');
   });
 });
 

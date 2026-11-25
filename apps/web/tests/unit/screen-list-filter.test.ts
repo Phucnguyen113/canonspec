@@ -49,6 +49,9 @@ function row(overrides: Partial<ScreenListRow> = {}): ScreenListRow {
     thumbnail: null,
     stats: stats(),
     coverage: coverage(),
+    openQuestions: 0,
+    answeredQuestions: 0,
+    failingTests: 0,
     ...overrides,
   };
 }

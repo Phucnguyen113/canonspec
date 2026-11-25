@@ -29,7 +29,8 @@
     "sidebarExpand": "Expand sidebar",
     "noProjects": "No projects yet",
     "guide": "Start here",
-    "flows": "Flows"
+    "flows": "Flows",
+    "questions": "Q&A"
   },
   "SignInPage": {
     "tagline": "Figma → interactive spec → self-contained HTML. One source of truth for screen designs and their specifications.",
@@ -129,7 +130,10 @@
     "screensCount": "{count} screens",
     "itemsComplete": "{complete}/{total} items complete",
     "noDesign": "No design yet",
-    "guideBanner": "New to the project? Start here →"
+    "guideBanner": "New to the project? Start here →",
+    "openQuestionsChip": "{count} open questions",
+    "answeredQuestionsChip": "{count} answered, not applied",
+    "failingTestsChip": "{count} failing tests"
   },
   "ProjectSettingsPage": {
     "backToScreens": "Back to screens",
@@ -793,7 +797,18 @@
     "goToImport": "Import a design",
     "attentionTitle": "Check before sending",
     "attentionIntro": "You can still download. This is where the file will differ from the spec being written.",
-    "fixInCurate": "Fix in Curate"
+    "fixInCurate": "Fix in Curate",
+    "excelTitle": "Excel deliverables",
+    "excelNote": "Workbooks you can hand to the client or the QA team as they are. Their wording follows the project's primary language ({language}).",
+    "excelSpecButton": "Screen specification (.xlsx)",
+    "excelSpecNote": "Screen list, one sheet per screen (numbered design image, every item of the spec, drafts and unplaced items included, business rules) and the change history. The item table uses the Excel import's columns, so it imports back.",
+    "excelTestButton": "Test specification (.xlsx)",
+    "excelTestNote": "Test cases from the acceptance criteria, with result (OK/NG/On hold/N/A), date, tester and bug ID columns; the summary computes progress by itself.",
+    "testImportLabel": "Test specification with QA's results",
+    "testImportButton": "Import test results",
+    "testImportNoFile": "Choose the test specification QA filled in.",
+    "testImportResult": "Imported: {updated} updated, {unchanged} unchanged. Now OK {ok} · NG {ng} · on hold {hold} · N/A {na}.",
+    "testImportInvalid": "Rows whose result could not be read: {rows}"
   },
   "ExportIndex": {
     "heading": "Screen list",
@@ -1250,7 +1265,13 @@
     "errInvalid": "Invalid input.",
     "errGeneric": "Could not save. Try again.",
     "reorderHint": "Clear filters to reorder",
-    "targetSearch": "Search rules or items"
+    "targetSearch": "Search rules or items",
+    "resultOk": "Test OK",
+    "resultNg": "Test NG",
+    "resultHold": "Test on hold",
+    "resultNa": "N/A",
+    "specChanged": "Spec changed · review",
+    "specChangedTitle": "The spec of an item this criterion checks changed after the criterion was last edited:"
   },
   "DesignSource": {
     "tabFigma": "Figma",
@@ -1398,7 +1419,8 @@
     "flows": "flows",
     "sharedSpecs": "shared specs",
     "changeRequests": "change requests",
-    "settings": "settings"
+    "settings": "settings",
+    "questions": "Q&A"
   },
   "ChangeRequests": {
     "title": "Change requests",
@@ -1477,5 +1499,57 @@
     "history": {
       "title": "Change requests"
     }
+  },
+  "Questions": {
+    "title": "Q&A",
+    "intro": "Questions to the client and their answers. While writing the spec, the agent files what is unclear here instead of guessing. Send them as Excel and import the file the client returns.",
+    "filterAll": "All",
+    "status": {
+      "open": "Open",
+      "answered": "Answered (to act on)",
+      "closed": "Closed"
+    },
+    "priority": {
+      "high": "High",
+      "normal": "Normal",
+      "low": "Low"
+    },
+    "colCode": "No",
+    "colTarget": "About",
+    "colQuestion": "Question",
+    "colAnswer": "Answer",
+    "colPriority": "Priority",
+    "colStatus": "Status",
+    "projectWide": "Whole project",
+    "empty": "No questions yet.",
+    "emptyFiltered": "No questions match this filter.",
+    "newTitle": "Add a question",
+    "bodyLabel": "Question ({language})",
+    "targetLabel": "About",
+    "priorityLabel": "Priority",
+    "create": "Add",
+    "created": "Added {code}.",
+    "answerTitle": "Record the answer",
+    "answerLabel": "Answer ({language})",
+    "answeredBy": "Answered by",
+    "answeredAt": "Answered on",
+    "saveAnswer": "Save answer",
+    "answered": "Saved the answer to {code}.",
+    "closeTitle": "Close",
+    "resolution": "What was done (e.g. #3 max changed to 500,000)",
+    "close": "Close question",
+    "reopen": "Reopen",
+    "statusSaved": "Updated {code}.",
+    "excelTitle": "Exchange by Excel",
+    "download": "Full Q&A sheet",
+    "importLabel": "Q&A sheet returned by the client",
+    "import": "Import answers",
+    "importResult": "Imported: {updated} updated, {unchanged} unchanged, {unknown} not found, {reopened} closed questions reopened because the answer changed",
+    "askedBy": "Asked by {name}",
+    "askedByAgent": "agent",
+    "answerBy": "{name} · {date}",
+    "readOnly": "You need the editor role to change these.",
+    "counts": "Open {open} · Answered {answered} · Closed {closed}",
+    "downloadOpen": "Open questions only ({count}, to send)"
   }
 }

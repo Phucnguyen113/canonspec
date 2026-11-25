@@ -560,6 +560,80 @@ const TOOLS = [
       sharedSpecId: id("A shared spec id from list_shared_specs[].id, get_screen_spec's items[].sharedSpecId, or create_shared_spec's response."),
     }, ['nodeId', 'sharedSpecId']),
   },
+  // ---- agent-first operations (docs/superpowers/plans/2026-11-25-agent-first.md C3), minimal ----
+  // Enough for the CLI (`canonspec call`, `canonspec brief`, `canonspec checklist …`) to run against
+  // the fake. The checklist tools do not read workbooks: they answer what the fixture's optional
+  // `checklist` object holds ({ inspect, import, export }), or an empty report.
+  {
+    name: 'get_project_brief',
+    description: "The project's state in a few lines: open questions, answered but not applied, NG and pending tests, untested criteria, criteria to re-check after a spec change, suggested criteria, screens in review, open change requests.",
+    inputSchema: obj({ projectId: id('A project id from list_projects[].id.') }, ['projectId']),
+  },
+  ...['checklist_inspect', 'checklist_import', 'checklist_update'].map((name) => ({
+    name,
+    description: `${name.replace('_', ' ')} (fake: answers the fixture's checklist report; the workbook is not read).`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectId: id('A project id from list_projects[].id.'),
+        fileBase64: { type: 'string', minLength: 1 },
+        fileName: { type: 'string', minLength: 1 },
+        profile: { type: 'object' },
+        sheet: { type: 'string' },
+        dryRun: { type: 'boolean' },
+        updates: { type: 'array', items: { type: 'object' } },
+      },
+      required: ['projectId', 'fileBase64', 'fileName'],
+    },
+  })),
+  {
+    name: 'checklist_export',
+    description: "Lays rows into the team's template (fake: counts the rows, returns a placeholder file).",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectId: id('A project id from list_projects[].id.'),
+        profile: { type: 'object' },
+        rows: { type: 'array', items: { type: 'object' } },
+        fromAc: { type: 'object' },
+        templateBase64: { type: 'string' },
+        templateSheet: { type: 'string' },
+        into: { type: 'boolean' },
+        includeFile: { type: 'boolean' },
+      },
+      required: ['projectId', 'profile'],
+    },
+  },
+  {
+    name: 'confirm_acceptance_criteria',
+    description: 'Confirms suggested acceptance criteria the person said yes to in the conversation. Requires the editor role.',
+    inputSchema: obj({ screenCode: { type: 'string', minLength: 1 }, projectId: id('A project id.'), codes: { type: 'array', items: { type: 'string' }, minItems: 1 } }, ['screenCode', 'codes']),
+  },
+  {
+    name: 'set_project_languages',
+    description: "Sets the languages the project's spec is written in and the primary one. Only the project's owner or an admin.",
+    inputSchema: obj({ projectId: id('A project id.'), languages: { type: 'array', items: { type: 'string' }, minItems: 1 }, primaryLanguage: { type: 'string' } }, ['projectId', 'languages', 'primaryLanguage']),
+  },
+  {
+    name: 'list_questions',
+    description: "Lists the project's questions to the client (Q-n): open = waiting for the client, answered = answered and not acted on yet, closed = done.",
+    inputSchema: obj({ projectId: id('A project id.'), status: { type: 'string', enum: ['open', 'answered', 'closed'] }, screenDbId: { type: 'string' }, nodeId: { type: 'string' } }, ['projectId']),
+  },
+  {
+    name: 'create_questions',
+    description: 'Creates up to 50 questions for the client (all or nothing), numbered Q-n.',
+    inputSchema: obj({ projectId: id('A project id.'), questions: { type: 'array', minItems: 1, maxItems: 50, items: { type: 'object' } } }, ['projectId', 'questions']),
+  },
+  {
+    name: 'answer_question',
+    description: "Records the client's answer to one question; an open question becomes answered.",
+    inputSchema: obj({ projectId: id('A project id.'), code: { type: 'string' }, questionId: { type: 'string' }, answer: loc('The answer per language.'), answeredBy: { type: 'string' }, answeredAt: { type: 'string' } }, ['answer']),
+  },
+  {
+    name: 'set_question_status',
+    description: 'Closes a question (`resolution` required) or reopens it.',
+    inputSchema: obj({ projectId: id('A project id.'), code: { type: 'string' }, questionId: { type: 'string' }, status: { type: 'string', enum: ['open', 'closed'] }, resolution: { type: 'string' }, changeRequestId: { type: 'string' } }, ['status']),
+  },
 ];
 
 // The write tools that take a version `reason` (the real server has seven; this fake lacks
@@ -887,6 +961,8 @@ function createState(fixture) {
   state.flows ??= []; // { id, projectId, code, name: loc, purpose: loc, status, steps: [...] }, in order
   state.sharedSpecs ??= []; // { id, projectId, code, name, logic: loc, version }
   state.candidates ??= {}; // fixture.candidates pre-seeds pools, standing in for an earlier create_design_from_html
+  state.questions ??= []; // { id, projectId, code: 'Q-n', status, question: loc, answer: loc|null, screenDbId?, nodeId?, resolution? }
+  state.checklist ??= {}; // optional canned reports: { inspect, import, export }
   state.seq = 0;
   for (const s of state.screens) {
     s.version ??= 1;
@@ -1904,6 +1980,129 @@ function makeHandlers(state) {
       item.spec = { ...(item.spec ?? {}), logic: ss.logic[primary(s)] ?? '' };
       bump(s);
       return ok({ nodeId, sharedSpecId });
+    },
+
+    // ---- agent-first operations (minimal) ----
+    get_project_brief: ({ projectId }) => {
+      const p = project(projectId);
+      if (!p) return err('unknown project id');
+      const qs = state.questions.filter((q) => q.projectId === p.id);
+      const screens = state.screens.filter((x) => x.projectId === p.id);
+      const acs = screens.flatMap((x) => (state.acceptanceCriteria[x.id] ?? []).map((a) => ({ ...a, screenCode: x.screenCode })));
+      const result = (k) => acs.filter((a) => a.lastResult?.result === k).map((a) => `${a.screenCode} ${a.code}`);
+      const out = {
+        openQuestions: qs.filter((q) => q.status === 'open').length,
+        answeredNotApplied: qs.filter((q) => q.status === 'answered').length,
+        ng: result('ng'),
+        hold: result('hold'),
+        untested: acs.filter((a) => !a.lastResult).length,
+        staleAc: acs.filter((a) => a.specChangedAt).map((a) => `${a.screenCode} ${a.code}`),
+        suggestedAc: acs.filter((a) => a.status === 'suggested').length,
+        screensInReview: screens.filter((x) => x.status === 'review').map((x) => x.screenCode),
+        openChangeRequests: [],
+      };
+      out.lines = [
+        out.openQuestions && `${out.openQuestions} question(s) waiting for the client`,
+        out.answeredNotApplied && `${out.answeredNotApplied} answer(s) from the client not applied to the spec yet`,
+        out.ng.length && `NG: ${out.ng.join(', ')}`,
+        out.hold.length && `On hold: ${out.hold.join(', ')}`,
+        out.staleAc.length && `Re-check after a spec change: ${out.staleAc.join(', ')}`,
+        out.suggestedAc && `${out.suggestedAc} acceptance criteria not yet confirmed`,
+        out.screensInReview.length && `In review: ${out.screensInReview.join(', ')}`,
+      ].filter(Boolean);
+      return ok(out);
+    },
+
+    checklist_inspect: ({ projectId, fileBase64, fileName }) => {
+      if (!project(projectId)) return err('unknown project id');
+      if (!fileBase64 || !/\.(xlsx|csv)$/i.test(fileName ?? '')) return err('fileName must end in .xlsx or .csv, with fileBase64');
+      return ok(structuredClone(state.checklist.inspect ?? { sheets: [] }));
+    },
+
+    checklist_import: ({ projectId, fileBase64, fileName, profile, dryRun }) => {
+      const p = project(projectId);
+      if (!p) return err('unknown project id');
+      if (!fileBase64 || !/\.(xlsx|csv)$/i.test(fileName ?? '')) return err('fileName must end in .xlsx or .csv, with fileBase64');
+      if (!profile || typeof profile !== 'object') return err('profile is required');
+      if (!dryRun && !(p.myRoles ?? ['viewer', 'editor']).includes('editor')) return err("forbidden: this API key's user lacks the editor role on this project");
+      const report = structuredClone(state.checklist.import ?? { screens: [], unmatchedSheets: [], rowsWithoutScreen: 0, unknownResults: {} });
+      return ok(dryRun ? report : { ...report, recorded: { updated: report.screens.flatMap((x) => (x.ac ?? []).filter((a) => a.result).map((a) => `${x.screenCode} ${a.code}`)), unchanged: 0, older: [] } });
+    },
+
+    checklist_export: ({ projectId, profile, rows, fromAc }) => {
+      if (!project(projectId)) return err('unknown project id');
+      if (!profile || typeof profile !== 'object') return err('profile is required');
+      if (!Array.isArray(rows) && !fromAc) return err('pass rows or fromAc');
+      const data = (rows ?? []).filter((r) => !r.group);
+      return ok({ fileName: 'checklist.xlsx', sheets: new Set(data.map((r) => r.screen)).size || 1, rows: data.length, warnings: [], base64: Buffer.from('fake checklist').toString('base64'), ...(state.checklist.export ?? {}) });
+    },
+
+    checklist_update: ({ projectId, fileBase64, updates }) => {
+      if (!project(projectId)) return err('unknown project id');
+      if (!Array.isArray(updates)) return err('updates must be a list');
+      return ok({ updated: updates.length, notFound: [], base64: fileBase64 });
+    },
+
+    confirm_acceptance_criteria: ({ screenCode, projectId, codes }) => {
+      const s = state.screens.find((x) => x.screenCode === screenCode && (!projectId || x.projectId === projectId));
+      if (!s) return err('unknown screen code');
+      if (!rolesOf(s).includes('editor')) return err("forbidden: this API key's user lacks the editor role on this project");
+      const out = { confirmed: [], already: [], unknown: [] };
+      for (const code of codes ?? []) {
+        const ac = (state.acceptanceCriteria[s.id] ?? []).find((a) => a.code === code);
+        if (!ac) out.unknown.push(code);
+        else if (ac.status === 'confirmed') out.already.push(code);
+        else { ac.status = 'confirmed'; out.confirmed.push(code); }
+      }
+      return ok(out);
+    },
+
+    set_project_languages: ({ projectId, languages, primaryLanguage }) => {
+      const p = project(projectId);
+      if (!p) return err('unknown project id');
+      if (!(state.localMode || (p.myRoles ?? []).includes('maintainer'))) return err("forbidden: only the project's owner or an admin can change its languages");
+      if (!Array.isArray(languages) || !languages.includes(primaryLanguage)) return err('primaryLanguage must be one of languages');
+      p.languages = [...languages];
+      p.primaryLanguage = primaryLanguage;
+      return ok({ languages: p.languages, primaryLanguage });
+    },
+
+    list_questions: ({ projectId, status, screenDbId, nodeId }) => {
+      if (!project(projectId)) return err('unknown project id');
+      const items = state.questions.filter((q) => q.projectId === projectId && (!status || q.status === status) && (!screenDbId || q.screenDbId === screenDbId) && (!nodeId || q.nodeId === nodeId));
+      return ok({ items });
+    },
+
+    create_questions: ({ projectId, questions }) => {
+      const p = project(projectId);
+      if (!p) return err('unknown project id');
+      if (!Array.isArray(questions) || questions.length < 1 || questions.length > 50) return err('1 to 50 questions per call. Nothing was written.');
+      const made = questions.map((q) => {
+        const n = state.questions.filter((x) => x.projectId === p.id).length + 1;
+        const row = { id: nextId('q'), projectId: p.id, code: `Q-${n}`, status: 'open', question: q.question ?? {}, answer: null, screenDbId: q.screenDbId, nodeId: q.nodeId, priority: q.priority ?? 'normal' };
+        state.questions.push(row);
+        return { id: row.id, code: row.code };
+      });
+      return ok({ created: made });
+    },
+
+    answer_question: ({ projectId, code, questionId, answer, answeredBy, answeredAt }) => {
+      const q = state.questions.find((x) => x.id === questionId || (x.code === code && (!projectId || x.projectId === projectId)));
+      if (!q) return err('unknown question');
+      q.answer = { ...(q.answer ?? {}), ...(answer ?? {}) };
+      q.answeredBy = answeredBy ?? null;
+      q.answeredAt = answeredAt ?? null;
+      if (q.status === 'open') q.status = 'answered';
+      return ok({ code: q.code, status: q.status });
+    },
+
+    set_question_status: ({ projectId, code, questionId, status, resolution, changeRequestId }) => {
+      const q = state.questions.find((x) => x.id === questionId || (x.code === code && (!projectId || x.projectId === projectId)));
+      if (!q) return err('unknown question');
+      if (status === 'closed' && !resolution?.trim()) return err('resolution is required to close a question: say what changed, or "no spec change: confirms …"');
+      q.status = status === 'closed' ? 'closed' : q.answer ? 'answered' : 'open';
+      if (status === 'closed') Object.assign(q, { resolution, changeRequestId: changeRequestId ?? null });
+      return ok({ code: q.code, status: q.status });
     },
   };
 

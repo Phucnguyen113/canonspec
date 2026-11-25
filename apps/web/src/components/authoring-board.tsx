@@ -500,8 +500,9 @@ export function AuthoringBoard({
             spec: specs[it.id] ? { logic: specs[it.id].logic } : null,
           })),
         primaryLanguage,
+        { anchorsRequired: designs.length > 0 },
       ),
-    [items, specs, primaryLanguage],
+    [items, specs, primaryLanguage, designs.length],
   );
 
   // "Adjusting state when a prop changes" during render (not in an effect, which would
@@ -1339,7 +1340,7 @@ export function AuthoringBoard({
     const unresolvedCount = (comments[it.id] ?? []).filter((c) => c.resolvedAt == null).length;
     const nodeInput = { id: it.id, itemName: it.itemName, sectionId: it.sectionId, anchorStatus: it.anchorStatus, specScope: it.specScope };
     const specInput = spec ? { logic: spec.logic } : null;
-    const completeness = itemCompleteness(nodeInput, specInput, primaryLanguage);
+    const completeness = itemCompleteness(nodeInput, specInput, primaryLanguage, { anchorsRequired: designs.length > 0 });
     // The two badges below are the two axes, and they are never the same colour. Nothing is
     // written yet is work blocking the item; not translated yet is where the work has got to.
     const untranslated = untranslatedLanguages({ node: nodeInput, spec: specInput }, specLanguages, primaryLanguage);

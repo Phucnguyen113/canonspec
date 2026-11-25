@@ -6,6 +6,9 @@ import { preflightProjectExport } from '@/lib/export/build-project-zip';
 import { withBasePath } from '@/lib/base-path';
 import { recordPageView } from '@/lib/usage/record';
 import { ProjectBreadcrumbs } from '@/components/project-breadcrumbs';
+import { specLanguageLabel } from '@canonspec/shared';
+import { QuestionActionForm } from '@/components/question-action-form';
+import { importTestResults } from '@/lib/actions/test-results';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +26,8 @@ export default async function ProjectExportPage({ params }: Props) {
 
   // Gate at the data source, not in layout.tsx (a layout does not re-render on client-side
   // navigation). No access to this project is a 404, exactly like a project that does not exist.
-  await requireProjectPage(projectId);
+  const { access } = await requireProjectPage(projectId);
+  const canEdit = access.roles.has('editor');
   await recordPageView('project-export', { projectId });
   const t = await getTranslations('ProjectExportPage');
   const nav = await getTranslations('Nav');
@@ -74,6 +78,31 @@ export default async function ProjectExportPage({ params }: Props) {
             <p className="text-xs text-ink-faint">{t('offlineNote')}</p>
           </div>
         )}
+
+        {/* The deliverables offshore teams actually send: the client and QA live in Excel. Built
+            from the same data and audience rules as the ZIP above (lib/export/excel/). */}
+        <section className="card mb-8 flex flex-col gap-4 p-5" data-testid="excel-export">
+          <div>
+            <h2 className="text-base font-medium">{t('excelTitle')}</h2>
+            <p className="text-sm text-ink-muted">{formatMessage(t.raw('excelNote'), { language: specLanguageLabel(preflight.primaryLanguage) })}</p>
+          </div>
+          {(['spec', 'test'] as const).map((kind) => (
+            <div key={kind} className="flex flex-col gap-1">
+              <a href={withBasePath(`/${locale}/projects/${projectId}/export/excel?kind=${kind}`)} className="btn btn-outline self-start">
+                {t(kind === 'spec' ? 'excelSpecButton' : 'excelTestButton')}
+              </a>
+              <p className="text-xs text-ink-faint">{t(kind === 'spec' ? 'excelSpecNote' : 'excelTestNote')}</p>
+            </div>
+          ))}
+          {canEdit && (
+            <QuestionActionForm action={importTestResults.bind(null, projectId)} submitLabel={t('testImportButton')} buttonClassName="btn btn-outline btn-sm">
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="text-ink-muted">{t('testImportLabel')}</span>
+                <input type="file" name="file" accept=".xlsx" required className="text-sm" />
+              </label>
+            </QuestionActionForm>
+          )}
+        </section>
 
         {/* One row per screen that needs a look, each with a way to fix it. These used to be a
             single wall of amber sentences with only a screen code above each group -- loud, and

@@ -7,7 +7,7 @@
 // core and dev; canonspec/tests/addendum.test.mjs enforces it.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { pluginOf } from './layout.mjs';
+import { LEGACY_SKILLS, pluginOf } from './layout.mjs';
 
 export const TARGET_SKILLS = [
   'brainstorming',
@@ -193,6 +193,34 @@ export const ADDON_CHANGES = [
 ];
 
 const SKILL_REF = /superpowers:(spec-[a-z-]+|canonspec-[a-z-]+)/g;
+// A fork-era name of a canonspec skill keeps its old name here (ADDON_CHANGES edits are written
+// against it); LEGACY_RENAMES maps it to the skill that took over afterwards.
+const pluginOfForkSkill = (skill) => (Object.hasOwn(LEGACY_SKILLS, skill) ? 'canonspec' : pluginOf(skill));
+
+// Agent-first rework, 2026-11-25: the canonspec plugin's skills were regrouped by the person's job
+// (spec, client-qa, test-cases, test-run, test-results, change-request, setup), and canonspec-dev is
+// frozen. Its texts name the old skills; these replacements, applied in order after every other
+// edit, point them at the new homes: spec-driver's operations and rules → the spec skill's
+// operations.md and reference.md; spec-authoring, spec-adopt and spec-design → the spec skill
+// (design.md for designs). Applied to the dev addendum (normalizeForkBlock) and to the dev skills.
+export const LEGACY_RENAMES = [
+  [/canonspec:spec-driver's `readScreenSpec`/g, "`readScreenSpec` (canonspec:spec's `operations.md`)"],
+  [/\(canonspec:spec-driver, Repository copy\)/g, "(canonspec:spec's `reference.md`, \"Repository copy\")"],
+  [/(?:canonspec:)?spec-driver's ("[^"]+")/g, "$1 in canonspec:spec's `reference.md`"],
+  [/spec-driver's feature detection found `createDesign`/g, '`canonspec tools` lists `create_design_from_html`'],
+  [/spec-driver found no `createDesign`/g, '`canonspec tools` lists no `create_design_from_html`'],
+  [/hand off to canonspec:spec-adopt instead/g, "hand off to canonspec:spec (its `adopt.md`) instead"],
+  [/canonspec:spec-design\b/g, 'canonspec:spec (`design.md`)'],
+  [/canonspec:spec-(?:authoring|adopt)\b/g, 'canonspec:spec'],
+  [/(?<![\w:-])spec-design\b/g, 'the design steps of canonspec:spec'],
+];
+
+/** Point a canonspec-dev text at the skills that replaced the old canonspec ones (LEGACY_RENAMES). */
+export function renameLegacy(text) {
+  let out = text;
+  for (const [from, to] of LEGACY_RENAMES) out = out.replace(from, to);
+  return out;
+}
 
 /** Apply the allowed edits to a raw fork block (text between the canonspec markers). */
 export function normalizeForkBlock(text, skill) {
@@ -202,7 +230,7 @@ export function normalizeForkBlock(text, skill) {
     .split('\n')
     .filter((line) => !dropped.has(line))
     .join('\n')
-    .replace(SKILL_REF, (_, skill) => `${pluginOf(skill)}:${skill}`);
+    .replace(SKILL_REF, (_, skill) => `${pluginOfForkSkill(skill)}:${skill}`);
   for (const [from, to] of PHRASES[skill] ?? []) out = out.replaceAll(from, to);
   for (const c of changes) {
     for (const [from, to] of c.edits ?? []) {
@@ -211,7 +239,7 @@ export function normalizeForkBlock(text, skill) {
       out = out.replace(from, () => to);
     }
   }
-  return out.trim();
+  return renameLegacy(out).trim();
 }
 
 // A CRLF checkout reads as LF: the parts must hold no carriage return (see assertPrintable).

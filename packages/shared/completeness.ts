@@ -68,11 +68,20 @@ export interface ItemCompleteness {
  * anchor to, and no surface groups it by section, so demanding either would be permanent debt
  * nobody could clear. Its content is not relaxed.
  */
+/** `anchorsRequired: false` for a screen with no design at all (a code-first screen): nothing
+ * exists to anchor to, so an anchor cannot be part of "finished" there. It becomes required again
+ * the moment the screen gets its first design. Default true. */
+export interface CompletenessOptions {
+  anchorsRequired?: boolean;
+}
+
 export function itemCompleteness(
   node: CompletenessNodeInput,
   spec: CompletenessSpecInput | null | undefined,
   primaryLanguage: string,
+  options: CompletenessOptions = {},
 ): ItemCompleteness {
+  const anchorsRequired = options.anchorsRequired ?? true;
   const missingSpec = spec == null;
   const missingPrimaryName = !missingSpec && !locHasText(node.itemName, primaryLanguage);
   const missingPrimaryLogic = !missingSpec && !locHasText(spec.logic, primaryLanguage);
@@ -89,7 +98,7 @@ export function itemCompleteness(
     isComplete:
       isWrittenIn(node, spec, primaryLanguage) &&
       (screenScoped || !unassignedSection) &&
-      (screenScoped || node.anchorStatus === 'confirmed'),
+      (screenScoped || !anchorsRequired || node.anchorStatus === 'confirmed'),
   };
 }
 
@@ -109,13 +118,15 @@ export interface ScreenCompletenessCounts {
   // relaxed for screen-scoped items, so counting them here would render an amber "n items with no
   // section" chip on a screen already reporting 100% -- a contradiction no author could clear.
   unassignedSection: number;
-  // anchorStatus 'suggested' | 'stale' | 'none' combined, node-scoped items only.
+  // anchorStatus 'suggested' | 'stale' | 'none' combined, node-scoped items only; 0 when anchors
+  // are not required (a screen with no design).
   notAnchorConfirmed: number;
 }
 
 export function screenCompleteness(
   items: { node: CompletenessNodeInput; spec: CompletenessSpecInput | null | undefined }[],
   primaryLanguage: string,
+  options: CompletenessOptions = {},
 ): ScreenCompletenessCounts {
   const counts: ScreenCompletenessCounts = {
     totalItems: items.length,
@@ -129,15 +140,40 @@ export function screenCompleteness(
   };
 
   for (const { node, spec } of items) {
-    const ic = itemCompleteness(node, spec, primaryLanguage);
+    const ic = itemCompleteness(node, spec, primaryLanguage, options);
     if (ic.isComplete) counts.completeItems++;
     if (!ic.isWritten) counts.notWritten++;
     if (ic.missingSpec) counts.missingSpec++;
     else if (ic.missingPrimaryName || ic.missingPrimaryLogic) counts.missingPrimaryText++;
     if (node.specScope !== 'screen' && ic.unassignedSection) counts.unassignedSection++;
-    if (node.specScope !== 'screen' && ic.anchorStatus !== 'confirmed') counts.notAnchorConfirmed++;
+    if (node.specScope !== 'screen' && (options.anchorsRequired ?? true) && ic.anchorStatus !== 'confirmed') counts.notAnchorConfirmed++;
   }
 
   counts.percentComplete = counts.totalItems === 0 ? 0 : Math.round((counts.completeItems / counts.totalItems) * 100);
   return counts;
+}
+
+/** Adds per-screen counts into one rollup (each screen computed with its own options). */
+export function sumCompleteness(counts: ScreenCompletenessCounts[]): ScreenCompletenessCounts {
+  const total: ScreenCompletenessCounts = {
+    totalItems: 0,
+    completeItems: 0,
+    percentComplete: 0,
+    notWritten: 0,
+    missingSpec: 0,
+    missingPrimaryText: 0,
+    unassignedSection: 0,
+    notAnchorConfirmed: 0,
+  };
+  for (const c of counts) {
+    total.totalItems += c.totalItems;
+    total.completeItems += c.completeItems;
+    total.notWritten += c.notWritten;
+    total.missingSpec += c.missingSpec;
+    total.missingPrimaryText += c.missingPrimaryText;
+    total.unassignedSection += c.unassignedSection;
+    total.notAnchorConfirmed += c.notAnchorConfirmed;
+  }
+  total.percentComplete = total.totalItems === 0 ? 0 : Math.round((total.completeItems / total.totalItems) * 100);
+  return total;
 }

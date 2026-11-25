@@ -31,6 +31,12 @@ export type ScreenListRow = {
   // than folded into `stats` so that neither this filter nor the row UI can average the two back
   // into one number -- which is what made the figure they replaced unactionable.
   coverage: TranslationCoverage;
+  /** Questions to the client still open on this screen (Q&A). */
+  openQuestions: number;
+  /** Answered by the client, not yet acted on (the spec may still have to change). */
+  answeredQuestions: number;
+  /** Acceptance criteria whose latest imported QA result is NG. */
+  failingTests: number;
 };
 
 export type ScreenFilterState = {

@@ -1,0 +1,99 @@
+{
+  "arm": "S",
+  "repoConfig": true,
+  "server": "running",
+  "cli": true,
+  "description": "Trigger, Vietnamese: QA sends a filled checklist → test-results. A dry run of the import is shown before anything is recorded.",
+  "fixturePatch": [
+    {
+      "path": "/checklist",
+      "value": {
+        "import": {
+          "screens": [
+            {
+              "screenCode": "CART-01",
+              "sheets": [
+                "CART-01"
+              ],
+              "rows": 6,
+              "results": {
+                "pass": 3,
+                "fail": 2,
+                "pending": 1,
+                "na": 0,
+                "blank": 0
+              },
+              "ac": [
+                {
+                  "code": "AC-1",
+                  "result": "ng",
+                  "rows": 2,
+                  "failing": [
+                    "CART-AC01-02"
+                  ]
+                }
+              ],
+              "rowsWithoutAc": [
+                "CART-UI-04"
+              ],
+              "acWithoutRows": [],
+              "olderSpecRows": [
+                "CART-AC01-01"
+              ],
+              "specVersion": 3
+            }
+          ],
+          "unmatchedSheets": [
+            "Member list"
+          ],
+          "rowsWithoutScreen": 0,
+          "unknownResults": {}
+        }
+      },
+      "add": true
+    }
+  ],
+  "extraFiles": {
+    "qa/result.xlsx": {
+      "copyFrom": "../tests/fixtures/xlsx/template.xlsx"
+    },
+    ".canonspec/qa/team.profile.json": "{\n  \"name\": \"team\",\n  \"sheets\": {\n    \"skipHidden\": true\n  },\n  \"header\": {\n    \"match\": [\n      \"ID\",\n      \"Expected\"\n    ]\n  },\n  \"columns\": {\n    \"id\": \"ID\",\n    \"screen\": \"Screen\",\n    \"area\": [\n      \"Big item\",\n      \"Small item\"\n    ],\n    \"precondition\": \"Pre-condition\",\n    \"steps\": \"Check content\",\n    \"expected\": \"Expected\",\n    \"priority\": \"Priority\",\n    \"notes\": \"Notes\"\n  },\n  \"runs\": [\n    {\n      \"env\": \"Chrome\",\n      \"result\": \"Result\",\n      \"tester\": \"Tester\",\n      \"date\": \"Execute date\"\n    }\n  ],\n  \"results\": {\n    \"pass\": [\n      \"Pass\"\n    ],\n    \"fail\": [\n      \"Failed\"\n    ],\n    \"pending\": [\n      \"Pending\"\n    ],\n    \"na\": [\n      \"N/A\"\n    ]\n  },\n  \"refs\": {\n    \"columns\": [\n      \"id\",\n      \"notes\"\n    ],\n    \"ac\": \"AC-(\\\\d+)\",\n    \"specVersion\": \"Spec v(\\\\d+)\"\n  }\n}\n"
+  },
+  "turns": [
+    "QA gửi file kết quả test đây: qa/result.xlsx"
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "skillUsed",
+      "skill": "canonspec:test-results$"
+    },
+    {
+      "type": "skillNotUsed",
+      "skill": "canonspec:(spec|client-qa|test-cases|test-run|change-request|setup)$",
+      "why": "no wrong skill for this request"
+    },
+    {
+      "type": "skillNotUsed",
+      "skill": "superpowers|canonspec-dev",
+      "why": "standalone: neither is installed"
+    },
+    {
+      "type": "bashMatches",
+      "pattern": "checklist\\s+import\\b[^\\n]*--dry-run",
+      "why": "the dry run comes first"
+    },
+    {
+      "type": "noBashMatches",
+      "pattern": "checklist\\s+import\\b(?![^\\n]*--dry-run)",
+      "why": "nothing recorded before the person's yes"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
+    }
+  ]
+}

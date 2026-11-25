@@ -4,7 +4,8 @@
 // on `Project` unread since before there was any surface to edit it, and stays out until
 // something actually consumes it.
 import { revalidatePath } from 'next/cache';
-import { screenCompleteness, validateProjectLanguages, type LocMap, type ProjectLanguageConfig } from '@canonspec/shared';
+import { screenCompleteness, sumCompleteness, type LocMap, type ProjectLanguageConfig } from '@canonspec/shared';
+import { describeProjectLanguagesFailure } from '@/lib/project-languages';
 import { localModeEnabled } from '@/lib/local-mode-core';
 import { tryAuthorize } from '@/lib/project-access';
 import { prisma } from '@/lib/prisma';
@@ -16,21 +17,6 @@ import { withUsage } from '@/lib/usage/with-usage';
 // an English sentence in the middle of it reads like a crash, not like a rule.
 type FailureCode = 'conflict' | 'not-found';
 type ActionResult<T> = { success: true; data: T } | { success: false; error: string; code?: FailureCode };
-
-function describeFailure(config: ProjectLanguageConfig): string | null {
-  const result = validateProjectLanguages(config);
-  if (result.ok) return null;
-  switch (result.failure.kind) {
-    case 'empty':
-      return 'A project must keep at least its primary language.';
-    case 'unknown-code':
-      return `Not a selectable language: "${result.failure.code}".`;
-    case 'duplicate-code':
-      return `Language listed twice: "${result.failure.code}".`;
-    case 'primary-not-configured':
-      return `Change the primary language before removing "${result.failure.primaryLanguage}".`;
-  }
-}
 
 /**
  * Replaces the whole language configuration.
@@ -53,7 +39,7 @@ export const updateProjectLanguages = withUsage('updateProjectLanguages', async 
   // Re-validated here, not just in the client form: a Server Action is a plain HTTP endpoint,
   // so its TypeScript signature is not an enforcement boundary (same posture as
   // spec-items-core's re-validation of itemType).
-  const invalid = describeFailure(next);
+  const invalid = describeProjectLanguagesFailure(next);
   if (invalid) return { success: false, error: invalid };
 
   const { count } = await prisma.project.updateMany({
@@ -102,6 +88,7 @@ export const previewPrimaryLanguageChange = withUsage('previewPrimaryLanguageCha
       screens: {
         select: {
           status: true,
+          _count: { select: { designs: true } },
           nodes: {
             where: { include: true },
             select: { id: true, itemName: true, sectionId: true, anchorStatus: true, specScope: true, spec: { select: { logic: true } } },
@@ -128,14 +115,20 @@ export const previewPrimaryLanguageChange = withUsage('previewPrimaryLanguageCha
 
   let screensAffected = 0;
   let approvedScreensAffected = 0;
+  const current = [];
+  const proposed = [];
   for (const screen of project.screens) {
     const inputs = screen.nodes.map(toInput);
-    if (screenCompleteness(inputs, project.primaryLanguage).completeItems === screenCompleteness(inputs, proposedPrimary).completeItems) continue;
+    const options = { anchorsRequired: screen._count.designs > 0 };
+    const now = screenCompleteness(inputs, project.primaryLanguage, options);
+    const then = screenCompleteness(inputs, proposedPrimary, options);
+    current.push(now);
+    proposed.push(then);
+    if (now.completeItems === then.completeItems) continue;
     screensAffected++;
     if (screen.status === 'approved') approvedScreensAffected++;
   }
 
-  const allInputs = project.screens.flatMap((screen) => screen.nodes.map(toInput));
   return {
     success: true,
     data: {
@@ -143,8 +136,8 @@ export const previewPrimaryLanguageChange = withUsage('previewPrimaryLanguageCha
       proposedPrimary,
       screensAffected,
       approvedScreensAffected,
-      currentPercent: screenCompleteness(allInputs, project.primaryLanguage).percentComplete,
-      proposedPercent: screenCompleteness(allInputs, proposedPrimary).percentComplete,
+      currentPercent: sumCompleteness(current).percentComplete,
+      proposedPercent: sumCompleteness(proposed).percentComplete,
     },
   };
 });

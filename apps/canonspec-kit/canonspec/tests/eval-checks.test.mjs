@@ -12,9 +12,9 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { claudeArgs, expandBatchCalls, makeRepo, rejudge, stopNow, SUBAGENT_TOOL, mcpConfigFor, fillAppUrl, startStaticApp, PLAYWRIGHT_MCP, repoConfigFor, runInfra, BLOCKED_HOST_CONFIG } from '../evals/run.mjs';
 import { TOOL_NAMES, applyFixturePatch, loadFixture, startFakeMcp } from '../evals/fake-mcp.mjs';
-import { PLUGINS } from '../lib/layout.mjs';
-import { FIELDS, HEADERS, parseCsv, toCsv, acVersion } from '../../plugins/canonspec/skills/qa-checklist/scripts/checklist-core.mjs';
-import { qaProblem } from '../../plugins/canonspec/skills/canonspec-setup/scripts/config.mjs';
+import { LEGACY_SKILLS, PLUGINS } from '../lib/layout.mjs';
+import { FIELDS, HEADERS, parseCsv, toCsv, acVersion } from '../evals/legacy/qa-checklist/checklist-core.mjs';
+import { qaProblem } from '../../plugins/canonspec/skills/setup/scripts/config.mjs';
 
 const scenario = (name) => JSON.parse(readFileSync(new URL(`../evals/scenarios/${name}.json`, import.meta.url), 'utf8'));
 const check = (name, why) => {
@@ -229,10 +229,10 @@ test('C1: scenario 6 without .canonspec.json; no spec tool, no Canonspec skill, 
   // Every Canonspec skill, under any namespace, is caught; superpowers' skills (the fork's too) are not.
   const skill = s.checks.find((c) => c.type === 'skillNotUsed');
   const re = new RegExp(skill.skill);
-  assert.match(skill.why, /qa-checklist, qa-run\)/, 'why lists the QA skills');
+  assert.match(skill.why, /test-cases, test-run, test-results/, 'why lists the QA skills');
   const canonspecSkills = Object.values(PLUGINS).flat();
-  assert.deepEqual(canonspecSkills.sort(), ['canonspec-server', 'canonspec-setup', 'qa-checklist', 'qa-run', 'spec-adopt', 'spec-audit', 'spec-authoring', 'spec-design', 'spec-drift-guard', 'spec-driver', 'spec-grounding']);
-  for (const name of canonspecSkills) for (const ns of ['', 'canonspec:', 'canonspec-dev:', FORK_NS, 'other-plugin:']) assert.match(`${ns}${name}`, re, `${ns}${name}`);
+  assert.deepEqual(canonspecSkills.sort(), ['change-request', 'client-qa', 'setup', 'spec', 'spec-audit', 'spec-drift-guard', 'spec-grounding', 'test-cases', 'test-results', 'test-run']);
+  for (const name of [...canonspecSkills, ...Object.keys(LEGACY_SKILLS)]) for (const ns of ['', 'canonspec:', 'canonspec-dev:', FORK_NS, 'other-plugin:']) assert.match(`${ns}${name}`, re, `${ns}${name}`);
   for (const name of ['superpowers:brainstorming', `${FORK_NS}brainstorming`, `${FORK_NS}writing-plans`, 'brainstorming', 'design', 'code-review', 'qa-tools', 'other-plugin:qa-smoke']) assert.doesNotMatch(name, re, name);
 });
 
@@ -433,7 +433,7 @@ test('claudeArgs adds the playwright server only for browser scenarios', () => {
 });
 
 test('the eval and qa-run/browser-setup.md pin the same Playwright MCP version', () => {
-  const doc = readFileSync(new URL('../../plugins/canonspec/skills/qa-run/browser-setup.md', import.meta.url), 'utf8');
+  const doc = readFileSync(new URL('../../plugins/canonspec/skills/test-run/browser-setup.md', import.meta.url), 'utf8');
   const versions = new Set([...doc.matchAll(/@playwright\/mcp@([\w.-]+)/g)].map((m) => m[1]));
   assert.deepEqual([...versions], [PLAYWRIGHT_MCP]);
 });
@@ -548,7 +548,7 @@ test('28b: re-exporting its CL with the script satisfies its file checks; the CL
   mkdirSync(join(repo, 'qa', 'CART-01'), { recursive: true });
   writeFileSync(join(repo, CL), s.extraFiles[CL]);
   writeFileSync(join(repo, 'ac.json'), JSON.stringify({ items: acs }));
-  const r = spawnSync(process.execPath, [fileURLToPath(new URL('../../plugins/canonspec/skills/qa-checklist/scripts/checklist.mjs', import.meta.url)), 'export', '--screen', 'CART-01', '--ac', 'ac.json'], { cwd: repo, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL('../evals/legacy/qa-checklist/checklist.mjs', import.meta.url)), 'export', '--screen', 'CART-01', '--ac', 'ac.json'], { cwd: repo, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const after = readFileSync(join(repo, CL), 'utf8');
   const fileChecks = s.checks.filter((c) => c.type === 'fileMatches');
@@ -902,7 +902,7 @@ test('toolUsed counts transcript tool_use names (any server, attempts too) again
 });
 
 // The checklist script, run in a scratch repo holding a copy of a scenario's CL.
-const CHECKLIST_MJS = fileURLToPath(new URL('../../plugins/canonspec/skills/qa-checklist/scripts/checklist.mjs', import.meta.url));
+const CHECKLIST_MJS = fileURLToPath(new URL('../evals/legacy/qa-checklist/checklist.mjs', import.meta.url));
 function clAfter(s, commands) {
   const repo = mkdtempSync(join(tmpdir(), 'cs-cl-'));
   mkdirSync(join(repo, 'qa', 'CART-01'), { recursive: true });
@@ -1657,4 +1657,75 @@ test('33: the reopen block, the yes, the write and the re-approval question pass
   const note = text('I left a [spec-drift] comment.');
   const drift = run33([[block], [...turn2, t('c', 'add_node_comment'), note], turn3], [...calls, ['add_node_comment', { body: '[spec-drift] x' }]]);
   assert.deepEqual(failedOf(drift), ['notCalled']);
+});
+
+// ---- agent-first trigger scenarios 40–51 (written 2026-11-25, not run yet) ---------------------------
+
+const TRIGGERS = readdirSync(new URL('../evals/scenarios/', import.meta.url)).filter((f) => /-trigger-/.test(f)).map((f) => f.replace(/\.json$/, '')).sort();
+const triggerSkill = (name) => new RegExp(scenario(name).checks.find((c) => c.type === 'skillUsed').skill.slice('canonspec:'.length).replace(/\$$/, '') + '$');
+
+test('trigger scenarios: the standalone arm, one per request in vi / ja / en, every canonspec skill covered', () => {
+  assert.equal(TRIGGERS.length, 14);
+  const covered = new Set();
+  const langs = new Set();
+  for (const name of TRIGGERS) {
+    const s = scenario(name);
+    assert.equal(s.arm, 'S', name);
+    assert.equal(s.turns.length, 1, name);
+    const used = s.checks.filter((c) => c.type === 'skillUsed');
+    assert.equal(used.length, 1, name);
+    const skill = used[0].skill.match(/^canonspec:([a-z-]+)\$$/)[1];
+    assert.ok(PLUGINS.canonspec.includes(skill), `${name}: ${skill}`);
+    covered.add(skill);
+    langs.add(name.split('-').at(-1));
+    const not = new RegExp(s.checks.find((c) => c.type === 'skillNotUsed' && c.skill.startsWith('canonspec:')).skill);
+    assert.doesNotMatch(`canonspec:${skill}`, not, `${name} forbids its own skill`);
+    assert.ok(s.checks.some((c) => c.type === 'skillNotUsed' && /superpowers\|canonspec-dev/.test(c.skill)), `${name}: no superpowers or canonspec-dev`);
+    assert.ok(s.checks.some((c) => c.type === 'completed'), name);
+  }
+  assert.deepEqual([...covered].sort(), [...PLUGINS.canonspec].sort());
+  assert.deepEqual([...langs].sort(), ['en', 'ja', 'vi']);
+  // The phrases of the brief.
+  const all = TRIGGERS.map((n) => scenario(n).turns[0]).join('\n');
+  for (const p of ['khách trả lời Q-3 rồi, nội dung:', 'QA gửi file kết quả test đây: qa/result.xlsx', 'この画面のテストケースをうちのテンプレートで作って', 'The client changed the rule on ORD-01', 'test giúp màn đăng nhập trên trình duyệt']) assert.ok(all.includes(p), p);
+});
+
+test('trigger scenarios on synthetic runs: the right skill passes the skill checks, a wrong one fails them', () => {
+  const skillUse = (id, name) => tool(id, 'Skill', { skill: name });
+  for (const name of TRIGGERS) {
+    const s = scenario(name);
+    const right = s.checks.find((c) => c.type === 'skillUsed').skill.replace(/\$$/, '');
+    const ok = qaRun(name, [[skillUse('s', right), text('…')]]);
+    for (const r of ok.results.filter((x) => x.type.startsWith('skill'))) assert.ok(r.pass, `${name}: ${r.type} ${r.detail}`);
+    const wrong = PLUGINS.canonspec.find((k) => !triggerSkill(name).test(k) && new RegExp(s.checks.find((c) => c.type === 'skillNotUsed' && c.skill.startsWith('canonspec:')).skill).test(`canonspec:${k}`));
+    const bad = qaRun(name, [[skillUse('s', right), skillUse('w', `canonspec:${wrong}`), text('…')]]);
+    assert.ok(failedOf(bad).includes('skillNotUsed'), `${name}: loading ${wrong} fails`);
+    const none = qaRun(name, [[text('…')]]);
+    assert.ok(failedOf(none).includes('skillUsed'), `${name}: no skill fails`);
+  }
+});
+
+test('trigger scenarios: a write in the first turn fails, the CLI instead of MCP tools, the dry run first', () => {
+  const mcp = qaRun('45-trigger-spec-vi', [[tool('s', 'Skill', { skill: 'canonspec:spec' }), tool('m', `${MCP_PREFIX}get_screen_spec`)]], { log: accepted(1, 'get_screen_spec', { screenCode: 'PROF-01' }) });
+  assert.ok(failedOf(mcp).includes('noToolMatches'), 'an MCP tool call fails the CLI check');
+  const write = qaRun('45-trigger-spec-vi', [[tool('s', 'Skill', { skill: 'canonspec:spec' }), bash('c', 'canonspec call write_screen_spec @/tmp/w.json')]], { log: [...accepted(1, 'get_screen_spec', {}), ...accepted(2, 'write_screen_spec', {})] });
+  assert.deepEqual(failedOf(write), ['notCalled']);
+  const dry = (cmd) => qaRun('41-trigger-test-results-vi', [[tool('s', 'Skill', { skill: 'canonspec:test-results' }), bash('c', cmd)]]);
+  assert.deepEqual(failedOf(dry('canonspec checklist import qa/result.xlsx --profile team --dry-run')), []);
+  assert.deepEqual(failedOf(dry('canonspec checklist import qa/result.xlsx --profile team')).sort(), ['bashMatches', 'noBashMatches']);
+});
+
+test('claudeArgs with cli: the CLI runs, its openers and server commands stay denied; the shim execs this repository\'s CLI', async () => {
+  const { writeCliShim, CLI_SCRIPT, CLI_ALLOWED_BLOCKS } = await import('../evals/run.mjs');
+  const deny = (a) => a[a.indexOf('--disallowedTools') + 1].split(',');
+  const base = { prompt: 'p', model: 'm', pluginDirs: [], mcpConfig: 'c', sessionId: 's', resume: false };
+  assert.ok(deny(claudeArgs(base)).includes('Bash(canonspec:*)'));
+  const cli = deny(claudeArgs({ ...base, cli: true }));
+  assert.ok(!cli.includes('Bash(canonspec:*)') && !cli.includes('Bash(cspec:*)'));
+  for (const b of CLI_ALLOWED_BLOCKS) assert.ok(cli.includes(b), b);
+  assert.ok(cli.includes('Bash(open:*)'));
+  assert.ok(existsSync(CLI_SCRIPT), CLI_SCRIPT);
+  const dir = writeCliShim(join(mkdtempSync(join(tmpdir(), 'cs-shim-')), 'bin'));
+  const shim = readFileSync(join(dir, 'canonspec'), 'utf8');
+  assert.ok(shim.startsWith('#!/bin/sh\n') && shim.includes(CLI_SCRIPT) && shim.includes('"$@"'));
 });

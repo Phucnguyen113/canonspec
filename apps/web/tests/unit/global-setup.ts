@@ -1,5 +1,5 @@
 // Vitest globalSetup for the core-unit harness (2026-08-27-mcp-write-tools, phase 2): sets
-// DATABASE_URL to the dedicated `canonspec_unit_test` database BEFORE anything imports the
+// DATABASE_URL to this checkout's own unit-test database (see support/db.ts) BEFORE anything imports the
 // Prisma singleton (prisma.ts freezes the connection string at first import) and migrates it.
 // Runs once, in the main process, before any test file's worker starts -- individual test
 // files reset their own rows (see support/reset-db.ts) since fileParallelism:false means they

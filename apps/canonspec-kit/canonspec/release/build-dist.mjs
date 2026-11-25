@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Builds the canonspec-kit distribution: the `canonspec` plugin and the `canonspec-dev` add-on
-// plugin (which installs beside superpowers), in one marketplace.
+// Builds the canonspec-kit distribution: the `canonspec` plugin (standalone, for BrSE and QA) and the
+// `canonspec-dev` add-on plugin (which installs beside superpowers), in one marketplace.
 // Layout: plugins/<name>/ per plugin, the root Claude and Codex marketplace files, the OpenCode
 // package and plugin, and the installer. Each plugin gets its own rendered parts in
 // hooks/addendum-<n>.md (Claude Code's hooks and the installer's Codex hooks read these) and
-// hooks/hooks.json with one SessionStart entry per part: canonspec the core routing (one part),
-// canonspec-dev the dev addendum (plus its Stop hook). The OpenCode plugin gets both inlined in
+// hooks/hooks.json with one SessionStart entry per part: canonspec the core routing (one part) and
+// the project brief (hooks/session-brief.mjs), canonspec-dev the dev addendum (plus its Stop hook). The OpenCode plugin gets both inlined in
 // .opencode/plugins/addendum.generated.js.
 import { cp, mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import { basename, join, resolve, sep } from 'node:path';
@@ -28,6 +28,8 @@ const COPY = [
 const PLUGIN_COPY = { canonspec: ['skills', '.claude-plugin', '.codex-plugin'], 'canonspec-dev': ['skills', 'addendum', '.claude-plugin', '.codex-plugin'] };
 // The shared SessionStart scripts live in hooks/ of the kit; the build copies them into each plugin that injects.
 const SHARED_HOOKS = ['run-hook.cmd', 'session-start', 'codex-session-start.mjs'];
+// The canonspec plugin's own: `canonspec brief --quiet` at session start (Claude Code and Codex).
+const CORE_HOOKS = ['session-brief.mjs'];
 const SKIP_NAMES = new Set(['.DS_Store', 'node_modules']);
 const AUTHOR = { name: 'Canonspec' };
 // Same invocation as superpowers' hooks/hooks.json: the polyglot run-hook.cmd runs the extensionless
@@ -42,9 +44,12 @@ function hookCommand(args) {
 const sessionStart = (partCount) =>
   Array.from({ length: partCount }, (_, i) => ({ matcher: SESSION_MATCHER, hooks: [hookCommand(`session-start ${i + 1}`)] }));
 
-// canonspec: the core routing at session start, nothing else.
+// canonspec: the core routing at session start, then the project brief. A Node script, unlike the
+// routing parts: it runs the CLI, and must fail silently (session-brief.mjs) within its timeout.
+const BRIEF = { type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/session-brief.mjs"', timeout: 15 };
+
 export function coreHooksJson(partCount) {
-  return { hooks: { SessionStart: sessionStart(partCount) } };
+  return { hooks: { SessionStart: [...sessionStart(partCount), { matcher: SESSION_MATCHER, hooks: [BRIEF] }] } };
 }
 
 // canonspec-dev: the addendum parts, the Stop spec-update check, and optionally the Skill reminder.
@@ -170,6 +175,7 @@ export async function buildDist(
     if (name === 'canonspec') {
       // The skills read cliVersion from here (`../../kit.config.json`): the plugin is cached alone, without the kit root.
       await cp(join(src, 'canonspec', 'kit.config.json'), join(to, 'kit.config.json'));
+      for (const h of CORE_HOOKS) await cp(join(src, 'hooks', h), join(to, 'hooks', h));
       await writeFile(join(to, 'hooks', 'hooks.json'), JSON.stringify(coreHooksJson(parts[name].length), null, 2) + '\n');
       continue;
     }

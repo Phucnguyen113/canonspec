@@ -41,6 +41,8 @@ export type AcDTO = {
   order: number;
   updatedAt: string;
   targetIds: string[];
+  /** Latest result QA imported from the test spec workbook; null = never run. */
+  lastResult: { result: string; testedAt: string | null; tester: string | null; bugId: string | null; note: string | null } | null;
 };
 
 const MAX_BATCH = 50;
@@ -59,6 +61,11 @@ type AcRow = {
   order: number;
   updatedAt: Date;
   targets: { nodeId: string }[];
+  lastResult?: string | null;
+  lastTestedAt?: Date | null;
+  lastTester?: string | null;
+  lastBugId?: string | null;
+  lastNote?: string | null;
 };
 
 export function toDTO(r: AcRow): AcDTO {
@@ -75,6 +82,9 @@ export function toDTO(r: AcRow): AcDTO {
     order: r.order,
     updatedAt: r.updatedAt.toISOString(),
     targetIds: r.targets.map((t) => t.nodeId),
+    lastResult: r.lastResult
+      ? { result: r.lastResult, testedAt: r.lastTestedAt?.toISOString() ?? null, tester: r.lastTester ?? null, bugId: r.lastBugId ?? null, note: r.lastNote ?? null }
+      : null,
   };
 }
 

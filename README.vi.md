@@ -55,6 +55,18 @@ Dù quyết định đến từ khách hàng hay từ chính bạn, Canonspec gi
 | 📨 **Khách hàng** | Mỗi màn một file HTML, hoặc cả project trong một file ZIP, mở được bằng trình duyệt bất kỳ khi không có mạng |
 | 🤖 **Agent lập trình** (Claude Code, Codex CLI, OpenCode) | MCP server với đúng các spec và thiết kế đó, cùng các skill đối chiếu kế hoạch và branch của agent với spec |
 
+## Cho team offshore
+
+Trong dự án làm cho khách, tài liệu chính là hợp đồng: khách duyệt tài liệu đặc tả màn hình, hỏi đáp qua bảng Q&A, và nghiệm thu dựa trên đặc tả kiểm thử. Tất cả nằm trong Excel. Canonspec giữ chúng ở một chỗ, còn agent làm phần giấy tờ:
+
+| Tài liệu | Canonspec làm gì |
+|---|---|
+| 画面設計書 (đặc tả màn hình) | Một workbook gồm danh sách màn; mỗi màn một sheet với ảnh thiết kế có đánh số, mọi mục spec (đúng cột của chức năng import, nên nhập lại được), quy tắc nghiệp vụ; cuối cùng là lịch sử thay đổi. Lệnh `canonspec excel --kind spec`. |
+| 質問管理表 (bảng Q&A) | Khi viết spec, agent ghi những điểm yêu cầu còn bỏ ngỏ thành câu hỏi (Q-n) thay vì tự đoán. Gửi các câu còn mở bằng Excel (`canonspec excel --kind qa --open-only`), rồi nhập lại file khách đã điền (`canonspec qa-import <file>`). Agent áp từng câu trả lời vào spec rồi đóng câu hỏi. Câu hỏi còn mở hiện trên danh sách màn và trong spec mà agent lập trình đọc, với ghi chú "chưa chốt". |
+| テスト仕様書 (đặc tả kiểm thử) | Mỗi tiêu chí nghiệm thu là một dòng, có cột kết quả, ngày test, người test, mã bug, kèm sheet tổng hợp tự tính (`canonspec excel --kind test`). Kết quả của QA nhập ngược lại được (`canonspec test-import <file>`). Case NG hiện trên danh sách màn và trong spec mà agent lập trình đọc. Tiêu chí nào viết trước khi spec của mục nó kiểm tra bị đổi thì được đánh dấu cần xem lại. |
+
+Các file này cũng tải được từ trang export và trang Q&A của dự án. Chữ trong file theo ngôn ngữ chính của dự án (Nhật, Việt hoặc Anh).
+
 ## Tóm tắt
 
 <table>
