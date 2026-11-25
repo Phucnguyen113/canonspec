@@ -1665,7 +1665,7 @@ const TRIGGERS = readdirSync(new URL('../evals/scenarios/', import.meta.url)).fi
 const triggerSkill = (name) => new RegExp(scenario(name).checks.find((c) => c.type === 'skillUsed').skill.slice('canonspec:'.length).replace(/\$$/, '') + '$');
 
 test('trigger scenarios: the standalone arm, one per request in vi / ja / en, every canonspec skill covered', () => {
-  assert.equal(TRIGGERS.length, 12);
+  assert.equal(TRIGGERS.length, 14);
   const covered = new Set();
   const langs = new Set();
   for (const name of TRIGGERS) {

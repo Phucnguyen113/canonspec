@@ -1,6 +1,6 @@
 ---
 name: spec
-description: Only in a repository whose root has a .canonspec.json file; otherwise do not load it or bring up Canonspec. Use when the person wants to write, extend or change the spec of screens (overview, flows, screen items, business rules, acceptance criteria, HTML designs), or to bring an existing app or spec file (xlsx, md, csv, pdf) into Canonspec. Examples - "viết spec cho màn đăng nhập", "thêm trường số điện thoại vào màn EXP_002", "vẽ design cho màn này", "この画面の仕様を書いて", "既存の画面設計書を取り込んで", "draft the spec for the expense list", "propose an MVP yourself", "adopt this app's screens". Not for the client's answers (client-qa), a change to an approved requirement (change-request) or test cases (test-cases)
+description: Only in a repository whose root has a .canonspec.json file; otherwise do not load it or bring up Canonspec. Use when the person wants to write, extend or change the spec of screens (overview, flows, screen items, business rules, acceptance criteria, HTML designs), or to bring an existing app or spec file (xlsx, md, csv, pdf) into Canonspec. Examples - "viết spec cho màn đăng nhập", "thêm trường số điện thoại vào màn EXP_002", "vẽ design cho màn này", "import design từ file html này", "この画面の仕様を書いて", "既存の画面設計書を取り込んで", "draft the spec for the expense list", "propose an MVP yourself", "adopt this app's screens". Not for the client's answers (client-qa), a change to an approved requirement (change-request) or test cases (test-cases)
 ---
 
 # Spec

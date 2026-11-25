@@ -2,7 +2,7 @@ Here Canonspec holds what a BrSE writes and the client approves (the screen spec
 
 | What they want, in their words | Skill |
 |---|---|
-| Write or change a screen's spec, draw its design, bring in an existing app or spec file: "viết spec màn đăng nhập", "thêm trường SĐT vào EXP_002", "この画面の仕様を書いて", "既存の画面設計書を取り込んで", "draft the spec for the expense list" | canonspec:spec |
+| Write or change a screen's spec, draw its design, bring in an existing app or spec file: "viết spec màn đăng nhập", "thêm trường SĐT vào EXP_002", "この画面の仕様を書いて", "既存の画面設計書を取り込んで", "import design từ file html designer gửi", "このHTMLをデザインとして登録して", "draft the spec for the expense list" | canonspec:spec |
 | Questions to the client and their answers: "khách trả lời Q-3 rồi, nội dung: …", "gửi câu hỏi cho khách", "お客様から回答が来ました", "send the open questions to the client" | canonspec:client-qa |
 | Test cases or a checklist, in the team's template: "viết test case theo template của team", "この画面のテストケースをうちのテンプレートで作って", "what should QA test on EXP_001" | canonspec:test-cases |
 | Test screens in a browser: "test giúp màn đăng nhập trên trình duyệt", "ブラウザでテストして", "run the checklist on staging" | canonspec:test-run |

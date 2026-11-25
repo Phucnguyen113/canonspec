@@ -14,6 +14,12 @@ Part of the spec skill; `reference.md` applies. The design is one HTML document 
 
 The screen already has a design → `get_design_html` on it first (a design not made from HTML is refused: nothing to edit). Repository file present → compare its sha256 (`shasum -a 256 <file>`) with `sourceHash`: equal → edit the file; different → tell the person and let them choose which to start from, never pick yourself. No file → write `html` to the path byte for byte. `expectedSourceHash` is always the `sourceHash` you just read. Never redraw an existing design from scratch: it loses its anchors and approved decisions.
 
+**Starting from an HTML file the person brings** (a designer's mockup, a client's prototype, a mockup approved earlier in the session): it is what was agreed. Keep it; never redraw or restyle it.
+- Copy it to the screen's path above; never edit their original. A file that holds several screens → one file per screen, and say how you split it.
+- Change only what a push needs: a `data-design` section per state it shows; `data-spec-id` / `data-spec-name` / `data-spec-type` on the elements that are spec items (§3); stylesheets, images and fonts that are local files or on hosts not allowed (§1) → inlined (`data:` URIs); scripts removed (static HTML only), naming the behaviour that goes with them.
+- Compare it with the spec: an item the file does not draw, or UI the file draws that the spec lacks → list both; add or remove nothing yourself (an item missing from the spec may be a question for the client).
+- Then §4 as for a drawn design, and show what you changed in their file (sections, attributes, inlined files, removed scripts).
+
 **Rebuilding a screen that is already built** (adopt): the HTML copies what the code renders: layout, labels, order, and only the states the code has. A flaw is copied, not fixed; a missing control is not drawn. Use the app's own tokens and styles. Data the code does not show → plausible sample data, listed as unsure. A screenshot helps: ask for a file path, a subagent describes it.
 
 ## 3. Write the HTML
@@ -21,7 +27,7 @@ The screen already has a design → `get_design_html` on it first (a design not 
 - One full document (`<!DOCTYPE html>`). One `[data-design="<label>"]` section per state the spec or the person calls for (main, empty, error, a dialog); never rename an existing label. A phone screen sets `data-width="390"`.
 - Every element that is a spec item: `data-spec-id` = the item's `id`, `data-spec-name` = its `name` exactly, `data-spec-type` = its `itemType`. Decoration gets `data-spec-ignore`. Business rules (`specScope: "screen"`) are not drawn.
 - Something the design needs that has no item yet → create the item first (spec skill, read-back), then draw it with its id.
-- One visual system for the whole project (colors, type, spacing, components as CSS custom properties in one `<style>` block), taken from the design doc; none yet → propose it with the first screen and write it there once approved. Realistic content in the project's primary language, every state the spec implies, visible labels on inputs, readable contrast, focus styles. A real design, not a wireframe: the code is built to it.
+- One visual system for the whole project (colors, type, spacing, components as CSS custom properties in one `<style>` block), taken from the design doc (a file the person brought keeps its own styles); none yet → propose it with the first screen and write it there once approved. Realistic content in the project's primary language, every state the spec implies, visible labels on inputs, readable contrast, focus styles. A real design, not a wireframe: the code is built to it.
 - Limits: 5MB, 20 sections, 8,000 CSS px per section, static HTML only.
 
 ## 4. Preview, then ask
