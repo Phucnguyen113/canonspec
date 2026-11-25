@@ -77,6 +77,30 @@ async function run(fn: () => Promise<CallToolResult>): Promise<CallToolResult> {
   }
 }
 
+/** A question named by its id, or by its code ("Q-3") in a project: agents and people think in codes. */
+const questionRefShape = {
+  questionId: idSchema.optional().describe('A question id from list_questions[].id. Or give projectId + code.'),
+  projectId: idSchema.optional().describe('With `code`: the project the question belongs to.'),
+  code: z
+    .string()
+    .regex(/^Q-\d+$/i, 'code looks like "Q-3"')
+    .optional()
+    .describe('The question\'s code, e.g. "Q-3" (with projectId), instead of questionId.'),
+};
+
+async function resolveQuestionId(actor: SessionUser, input: { questionId?: string; projectId?: string; code?: string }): Promise<string | CallToolResult> {
+  if (input.questionId) return input.questionId;
+  if (!input.code || !input.projectId) return businessError('give questionId, or projectId and code ("Q-3")');
+  // The project first, so a code never tells someone outside it whether that question exists.
+  const gate = await mcpAuthorize(actor, { projectId: input.projectId }, [], 'unknown project id');
+  if (!gate.ok) return gate.result;
+  const q = await prisma.question.findUnique({
+    where: { projectId_number: { projectId: input.projectId, number: Number(input.code.slice(2)) } },
+    select: { id: true },
+  });
+  return q?.id ?? businessError(`unknown question ${input.code.toUpperCase()}`);
+}
+
 export function registerQuestionTools(server: McpServer, actor: SessionUser): void {
   registerQuestionReads(server, actor);
   registerQuestionWrites(server, actor);
@@ -171,7 +195,7 @@ function registerQuestionWrites(server: McpServer, actor: SessionUser): void {
         'Q&A sheet, run `canonspec qa-import <file>` instead. Then update the spec the answer affects and close the question with set_question_status. ' +
         'Needs the editor role.',
       inputSchema: z.object({
-        questionId: idSchema.describe('A question id from list_questions[].id.'),
+        ...questionRefShape,
         answer: locSchema,
         answeredBy: z.string().max(200).optional(),
         answeredAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -181,10 +205,12 @@ function registerQuestionWrites(server: McpServer, actor: SessionUser): void {
     async (input) =>
       guard('answer_question', input, () =>
         run(async () => {
-          const gate = await mcpAuthorize(actor, { questionId: input.questionId }, ['editor'], 'unknown question id');
+          const questionId = await resolveQuestionId(actor, input);
+          if (typeof questionId !== 'string') return questionId;
+          const gate = await mcpAuthorize(actor, { questionId }, ['editor'], 'unknown question id');
           if (!gate.ok) return gate.result;
           const projectId = gate.access.projectId;
-          const q = await answerQuestionCore(projectId, input.questionId, {
+          const q = await answerQuestionCore(projectId, questionId, {
             answer: input.answer,
             answeredBy: input.answeredBy,
             answeredAt: input.answeredAt ? new Date(`${input.answeredAt}T12:00:00`) : undefined,
@@ -204,7 +230,7 @@ function registerQuestionWrites(server: McpServer, actor: SessionUser): void {
         '`changeRequestId` when the change went through a change request), or reopens it (`status: "open"`; it comes back as answered when it has ' +
         'an answer). Needs the editor role.',
       inputSchema: z.object({
-        questionId: idSchema,
+        ...questionRefShape,
         status: z.enum(['open', 'closed']),
         resolution: z.string().max(4000).optional(),
         changeRequestId: idSchema.optional(),
@@ -214,10 +240,12 @@ function registerQuestionWrites(server: McpServer, actor: SessionUser): void {
     async (input) =>
       guard('set_question_status', input, () =>
         run(async () => {
-          const gate = await mcpAuthorize(actor, { questionId: input.questionId }, ['editor'], 'unknown question id');
+          const questionId = await resolveQuestionId(actor, input);
+          if (typeof questionId !== 'string') return questionId;
+          const gate = await mcpAuthorize(actor, { questionId }, ['editor'], 'unknown question id');
           if (!gate.ok) return gate.result;
           const projectId = gate.access.projectId;
-          const q = await setQuestionStatusCore(projectId, input.questionId, input);
+          const q = await setQuestionStatusCore(projectId, questionId, input);
           return ok({ question: out(q, await primaryLanguage(projectId)) });
         }),
       ),

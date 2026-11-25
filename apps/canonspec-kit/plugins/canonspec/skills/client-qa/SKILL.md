@@ -28,7 +28,7 @@ The client gets Excel files, not links. Run from the repository root:
 
 ## 3. Record an answer
 
-- **Pasted text** (a mail, a chat message, rows copied from a sheet): match each part to its question (`list_questions`), quoting the client's words. A part you cannot match to one question, or an answer that is itself unclear → ask the person; never stretch it. Then `answer_question` per question, with the client's words and your translation into the other project languages, `answeredBy` when the text says who.
+- **Pasted text** (a mail, a chat message, rows copied from a sheet): match each part to its question (`list_questions`), quoting the client's words. A part you cannot match to one question, or an answer that is itself unclear → ask the person; never stretch it. Then `answer_question` per question (name it by `"code": "Q-3"`; `projectId` is filled in), with the client's words and your translation into the other project languages, `answeredBy` when the text says who.
 - **A returned Q&A sheet** (the xlsx from step 2): `canonspec qa-import <file>`. Report what changed. A `Reopened` line names a closed question whose answer the client changed: check what was done for the old answer.
 - **Another sheet or format** → read it and record each answer with `answer_question`.
 
