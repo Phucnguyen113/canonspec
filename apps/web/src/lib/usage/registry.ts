@@ -82,6 +82,13 @@ export const MCP_TOOL_NAMES = [
   'approve_change_request',
   'reject_change_request',
   'update_change_request',
+  'confirm_acceptance_criteria',
+  'checklist_inspect',
+  'checklist_import',
+  'checklist_export',
+  'checklist_update',
+  'get_project_brief',
+  'set_project_languages',
 ] as const;
 
 // The six MCP prompts were removed (2026-11-25-agent-first: the kit's skills carry the workflow).
