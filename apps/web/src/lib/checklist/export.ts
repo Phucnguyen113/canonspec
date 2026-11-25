@@ -120,13 +120,15 @@ const clone = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v
 
 const RANGE = /(\$?)([A-Z]{1,3})(\$?)(\d+):(\$?)([A-Z]{1,3})(\$?)(\d+)/g;
 
-/** Summary formulas count the table: `COUNTIF(K9:K200,"Pass")` with the header on row 8 becomes
- * `COUNTIF(K9:K<last row>,"Pass")`. Only ranges that start below the header move. */
+/** Summary formulas count the table: `COUNTIF(K10:K200,"Pass")` with the header on row 8 becomes
+ * `COUNTIF(K9:K<last row>,"Pass")`. Only ranges that start below the header move; they start at the
+ * first row under the header (the template may have had a group row there, the export may not). */
 export function stretchFormula(formula: string, headerBottom: number, lastRow: number): string {
   return formula.replace(RANGE, (all, d1, c1, d2, r1, d3, c2, d4) => {
     const start = Number(r1);
     if (start <= headerBottom) return all;
-    return `${d1}${c1}${d2}${r1}:${d3}${c2}${d4}${Math.max(start, lastRow)}`;
+    const first = headerBottom + 1;
+    return `${d1}${c1}${d2}${first}:${d3}${c2}${d4}${Math.max(first, lastRow)}`;
   });
 }
 

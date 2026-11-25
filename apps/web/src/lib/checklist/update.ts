@@ -53,6 +53,11 @@ function targets(grids: SheetGrid[], profile: ResolvedProfile): Target[] {
   });
 }
 
+/** A Notes line that carries spec references (an AC code or the spec version stamp). */
+function refLine(line: string, profile: ResolvedProfile): boolean {
+  return new RegExp(profile.acPattern, 'i').test(line) || new RegExp(profile.specVersionPattern, 'i').test(line);
+}
+
 type Write = { sheet: string; row: number; col: number; value: string | Date };
 
 function plan(found: Target[], updates: ChecklistUpdate[], profile: ResolvedProfile): { writes: Write[]; updated: number; notFound: string[]; warnings: string[] } {
@@ -84,8 +89,15 @@ function plan(found: Target[], updates: ChecklistUpdate[], profile: ResolvedProf
           const [y, m, d] = u.date.split('-').map(Number) as [number, number, number];
           writes.push({ sheet: t.sheet.name, row: row.row, col: run.date, value: new Date(Date.UTC(y, m - 1, d)) });
         }
-        const noteCol = run.note ?? t.map.columns.notes?.[0] ?? null;
-        if (u.note !== undefined && noteCol !== null) writes.push({ sheet: t.sheet.name, row: row.row, col: noteCol, value: u.note });
+        if (u.note !== undefined) {
+          if (run.note !== null) writes.push({ sheet: t.sheet.name, row: row.row, col: run.note, value: u.note });
+          else if (t.map.columns.notes?.[0] !== undefined) {
+            // The run has no note column of its own: the note goes into the shared Notes column, where
+            // the spec references live (`Spec v3 · AC-1`). Those lines stay, or the row loses its AC.
+            const keep = (row.fields.notes ?? '').split('\n').filter((line) => refLine(line, profile));
+            writes.push({ sheet: t.sheet.name, row: row.row, col: t.map.columns.notes[0], value: [...keep, u.note].join('\n') });
+          }
+        }
         updated += 1;
       }
     }

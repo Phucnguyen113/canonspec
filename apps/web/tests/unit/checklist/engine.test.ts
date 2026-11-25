@@ -292,6 +292,8 @@ describe('export', () => {
     expect(stretchFormula('COUNTIF(K9:K200,"Pass")', 8, 14)).toBe('COUNTIF(K9:K14,"Pass")');
     expect(stretchFormula('COUNTIF($K$9:$K$200,"Pass")+A1', 8, 30)).toBe('COUNTIF($K$9:$K$30,"Pass")+A1');
     expect(stretchFormula('SUM(A1:A5)', 8, 14)).toBe('SUM(A1:A5)');
+    // The template had a group row under the header; the export starts its rows right under it.
+    expect(stretchFormula('COUNTIF(K10:K200,"Pass")', 8, 14)).toBe('COUNTIF(K9:K14,"Pass")');
   });
 
   it('without a template: a plain sheet per screen with the profile\'s headers, stamps, group rows; import reads it back', async () => {
@@ -391,6 +393,13 @@ describe('update', () => {
 
     const { report } = planImport(applyProfile(await readGrids(out.buffer, 'release.xlsx'), p), SCREENS, p);
     expect(report.screens.find((s) => s.screenCode === 'PRF_003')!.ac.find((a) => a.code === 'AC-3')!.result).toBe('ok');
+  });
+
+  it('a note with no run note column goes into Notes and keeps the spec reference lines', async () => {
+    const p = resolveProfile({ ...ADMIN_PROFILE, sheets: {}, runs: [{ result: 'Result', tester: 'Tester' }] });
+    const csv = 'ID,Expected,Result,Tester,Notes\nA-1,x,,,"old remark\nSpec v3 · AC-2"\n';
+    const out = await applyChecklistUpdates(Buffer.from(csv), 'cases.csv', p, [{ id: 'A-1', result: 'fail', note: 'button stays enabled' }]);
+    expect(out.buffer.toString('utf8')).toContain('"Spec v3 · AC-2\nbutton stays enabled"');
   });
 
   it('a csv is written back as csv', async () => {

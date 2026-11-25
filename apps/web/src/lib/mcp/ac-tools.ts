@@ -145,7 +145,7 @@ function registerCreateAc(server: McpServer, actor: SessionUser, guard: ToolGuar
     {
       title: 'Create acceptance criteria',
       description:
-        'Creates up to 50 acceptance criteria on a screen in one call (more -> error, nothing written). They always start as `suggested`; a human confirms them in the UI. ' +
+        'Creates up to 50 acceptance criteria on a screen in one call (more -> error, nothing written). They always start as `suggested`; `confirm_acceptance_criteria` (or a person in the UI) confirms them. ' +
         'Each `targetIds` entry must be a node of this screen, otherwise the whole call fails and nothing is written. given/when/then must be non-empty. ' +
         'Works on approved screens too. If a call fails at the transport level, re-read with list_acceptance_criteria before retrying -- a blind retry may duplicate.',
       inputSchema: z.object({ screenDbId: idSchema.describe('A screen id from list_screens[].id.'), items: z.array(createItemSchema).min(1).max(50) }),
