@@ -35,7 +35,7 @@ Already audited this branch in this session (e.g. before code review) and nothin
 
 ## 3. Compare code with spec, per screen
 
-Follow the approach of the server's `audit_spec` prompt in its codebase mode, adapted:
+Compare this way:
 
 - **Read-only.** No spec writes and no code edits during the comparison. Changes happen only in step 6, after the developer chooses.
 - `readScreenSpec` live, and `screenState`. Compare against **all** of the screen's spec content, as spec-drift-guard step 3 says: every item and acceptance criterion, draft items, and items whose anchor is `suggested` or `stale`.

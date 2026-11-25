@@ -9,6 +9,7 @@ build/
 .DS_Store
 .claude
 test-results/
+!apps/canonspec-kit/plugins/canonspec/skills/test-results/
 .agents/
 skills-lock.json
 # Visual brainstorming companion (mockups, session state)

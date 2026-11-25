@@ -45,11 +45,6 @@ function registryNames() {
   }
   return names;
 }
-// Contract C3 of docs/superpowers/plans/2026-11-25-agent-first.md: built in parallel (work package
-// WP-S). Accepted until the server registers them; then this list can go.
-const PLANNED_OPERATIONS = ['checklist_inspect', 'checklist_import', 'checklist_export', 'checklist_update', 'get_project_brief', 'confirm_acceptance_criteria', 'set_project_languages'];
-// Contract C4 (WP-C): the CLI's new commands and flags, accepted until they are in the CLI's usage.
-const PLANNED_COMMANDS = ['tools', 'call', 'brief', 'checklist'];
 const CHECKLIST_FLAGS = ['--profile', '--sheet', '--dry-run', '--rows', '--from-ac', '--screens', '--template', '--into', '--out', '--results'];
 
 test('registry scan finds known MCP tools', () => {
@@ -57,8 +52,8 @@ test('registry scan finds known MCP tools', () => {
   for (const n of ['list_screens', 'get_screen_spec', 'add_node_comment', 'create_change_request', 'list_questions']) assert.ok(names.has(n), n);
 });
 
-test('every operation the skills name is a server operation (or a planned C3 one)', () => {
-  const names = new Set([...registryNames(), ...PLANNED_OPERATIONS]);
+test('every operation the skills name is a server operation', () => {
+  const names = registryNames();
   const statuses = new Set(['rate_limited']); // return statuses of the kit's own subagents
   let seen = 0;
   for (const file of [...coreDocs(), ...devDocs()]) {
@@ -86,13 +81,13 @@ test('the canonspec skills reach Canonspec through the CLI, never MCP tool names
   }
 });
 
-test('every canonspec subcommand the skills run exists in the CLI usage, or is a planned C4 command', () => {
+test('every canonspec subcommand the skills run exists in the CLI usage', () => {
   const usage = readFileSync(new URL('apps/cli/lib/commands.mjs', repoRoot), 'utf8');
-  const known = new Set(['mcp', 'status', 'logs', 'version', 'upgrade', 'init', 'project', 'ui', 'sync', 'excel', 'qa-import', 'test-import', 'agents-md', 'serve', 'backup', ...PLANNED_COMMANDS]);
+  const known = new Set(['mcp', 'status', 'logs', 'version', 'upgrade', 'init', 'project', 'ui', 'sync', 'excel', 'qa-import', 'test-import', 'agents-md', 'serve', 'backup', 'tools', 'call', 'brief', 'checklist']);
   for (const file of coreDocs()) {
     for (const [, sub] of read(file).matchAll(/`(?:canonspec|cspec|… canonspec|npx -y canonspec-sync@<cliVersion>) ([a-z-]+)/g)) {
       assert.ok(known.has(sub), `${file}: canonspec ${sub}`);
-      if (!PLANNED_COMMANDS.includes(sub) && !['serve', 'backup', 'upgrade', 'project', 'init', 'version'].includes(sub)) assert.match(usage, new RegExp(`\\b${sub}\\b`), `canonspec ${sub} in the CLI usage`);
+      if (!['serve', 'backup', 'upgrade', 'project', 'init', 'version'].includes(sub)) assert.match(usage, new RegExp(`\\b${sub}\\b`), `canonspec ${sub} in the CLI usage`);
     }
     for (const [, flags] of read(file).matchAll(/canonspec checklist (?:inspect|import|export|update)([^`\n]*)/g)) {
       for (const [flag] of flags.matchAll(/--[a-z-]+/g)) assert.ok(CHECKLIST_FLAGS.includes(flag), `${file}: checklist flag ${flag}`);
