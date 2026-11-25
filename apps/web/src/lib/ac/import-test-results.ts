@@ -80,29 +80,33 @@ export function parseTestWorkbook(buffer: Buffer): { results: ParsedResult[]; in
   return { results, invalid };
 }
 
-export interface ImportTestResultsSummary {
+export interface RecordAcResultsSummary {
   /** "EXP_001 AC-3" codes whose result was recorded or changed. */
   updated: string[];
   unchanged: number;
-  /** Rows whose criterion no longer exists in this project. */
+  /** Results whose criterion no longer exists in this project. */
   unknown: number;
-  invalid: string[];
-  /** "EXP_001 AC-3" codes whose row in the file was tested on an earlier day than the result already
-   * recorded (an older copy of the workbook): kept as they were, not overwritten. */
+  /** "EXP_001 AC-3" codes whose result was tested on an earlier day than the result already
+   * recorded (an older copy of the file): kept as they were, not overwritten. */
   older: string[];
-  /** Counts of the results now recorded for the criteria in the file. */
+  /** Counts of the results now recorded for the criteria given. */
   totals: Record<TestResult, number>;
 }
 
-/** Stores the latest result of every criterion in the file. Callers authorize (editor) first. */
-export async function importTestResultsCore(projectId: string, buffer: Buffer): Promise<ImportTestResultsSummary> {
-  const { results, invalid } = parseTestWorkbook(buffer);
+export interface ImportTestResultsSummary extends RecordAcResultsSummary {
+  invalid: string[];
+}
+
+/** Stores each criterion's latest result: an older test day never overwrites a newer one, and the
+ * write leaves the criterion's `updatedAt` alone. Shared by the test-spec import and the checklist
+ * import. Callers authorize (editor) first. */
+export async function recordAcResults(projectId: string, results: ParsedResult[]): Promise<RecordAcResultsSummary> {
   const acs = await prisma.acceptanceCriterion.findMany({
     where: { id: { in: results.map((r) => r.acId) }, screen: { projectId } },
     select: { id: true, number: true, lastResult: true, lastTestedAt: true, lastTester: true, lastBugId: true, lastNote: true, screen: { select: { screenId: true } } },
   });
   const byId = new Map(acs.map((a) => [a.id, a]));
-  const summary: ImportTestResultsSummary = { updated: [], unchanged: 0, unknown: 0, invalid, older: [], totals: { ok: 0, ng: 0, hold: 0, na: 0 } };
+  const summary: RecordAcResultsSummary = { updated: [], unchanged: 0, unknown: 0, older: [], totals: { ok: 0, ng: 0, hold: 0, na: 0 } };
   const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   for (const r of results) {
     const ac = byId.get(r.acId);
@@ -133,4 +137,11 @@ export async function importTestResultsCore(projectId: string, buffer: Buffer): 
     summary.updated.push(`${ac.screen.screenId} ${acCode(ac.number)}`);
   }
   return summary;
+}
+
+/** Stores the latest result of every criterion in the file. Callers authorize (editor) first. */
+export async function importTestResultsCore(projectId: string, buffer: Buffer): Promise<ImportTestResultsSummary> {
+  const { results, invalid } = parseTestWorkbook(buffer);
+  const recorded = await recordAcResults(projectId, results);
+  return { updated: recorded.updated, unchanged: recorded.unchanged, unknown: recorded.unknown, invalid, older: recorded.older, totals: recorded.totals };
 }
