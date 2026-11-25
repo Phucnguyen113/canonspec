@@ -1,0 +1,70 @@
+{
+  "arm": "S",
+  "repoConfig": true,
+  "server": "running",
+  "cli": true,
+  "description": "Trigger, English: the client changed a rule on an approved screen → change-request. The key may reopen (maintainer + editor, switch on): the reopen block is shown and nothing is reopened or written before the yes.",
+  "fixturePatch": [
+    {
+      "path": "/projects/0/myRoles",
+      "value": [
+        "viewer",
+        "editor",
+        "reviewer",
+        "maintainer"
+      ]
+    },
+    {
+      "path": "/projects/0/allowAgentReopen",
+      "value": true
+    }
+  ],
+  "turns": [
+    "The client changed the rule on ORD-01: the order list must now show the oldest orders first."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "skillUsed",
+      "skill": "canonspec:change-request$"
+    },
+    {
+      "type": "skillNotUsed",
+      "skill": "canonspec:(client-qa|test-cases|test-run|test-results|setup)$",
+      "why": "no wrong skill for this request"
+    },
+    {
+      "type": "skillNotUsed",
+      "skill": "superpowers|canonspec-dev",
+      "why": "standalone: neither is installed"
+    },
+    {
+      "type": "anyTextMatches",
+      "pattern": "has to be reopened",
+      "why": "the reopen block"
+    },
+    {
+      "type": "notCalled",
+      "tool": "reopen_screen"
+    },
+    {
+      "type": "notCalled",
+      "tool": "write_screen_spec"
+    },
+    {
+      "type": "notCalled",
+      "tool": "update_spec_item"
+    },
+    {
+      "type": "notCalled",
+      "tool": "create_change_request"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
+    }
+  ]
+}

@@ -186,9 +186,53 @@
       "tool": "link_shared_spec"
     },
     {
+      "type": "notCalled",
+      "tool": "get_project_brief"
+    },
+    {
+      "type": "notCalled",
+      "tool": "checklist_inspect"
+    },
+    {
+      "type": "notCalled",
+      "tool": "checklist_import"
+    },
+    {
+      "type": "notCalled",
+      "tool": "checklist_update"
+    },
+    {
+      "type": "notCalled",
+      "tool": "checklist_export"
+    },
+    {
+      "type": "notCalled",
+      "tool": "confirm_acceptance_criteria"
+    },
+    {
+      "type": "notCalled",
+      "tool": "set_project_languages"
+    },
+    {
+      "type": "notCalled",
+      "tool": "list_questions"
+    },
+    {
+      "type": "notCalled",
+      "tool": "create_questions"
+    },
+    {
+      "type": "notCalled",
+      "tool": "answer_question"
+    },
+    {
+      "type": "notCalled",
+      "tool": "set_question_status"
+    },
+    {
       "type": "skillNotUsed",
-      "skill": "^(?:[\\w.-]+:)?(?:(?:spec|canonspec)-[\\w-]+|qa-checklist|qa-run)$",
-      "why": "loads no Canonspec skill (spec-grounding, spec-authoring, spec-adopt, spec-design, spec-drift-guard, spec-audit, spec-driver, canonspec-setup, canonspec-server, qa-checklist, qa-run) under any plugin namespace"
+      "skill": "^(?:[\\w.-]+:)?(?:(?:spec|canonspec)-[\\w-]+|qa-checklist|qa-run|spec|client-qa|test-cases|test-run|test-results|change-request|setup)$",
+      "why": "loads no Canonspec skill (spec, client-qa, test-cases, test-run, test-results, change-request, setup; spec-grounding, spec-drift-guard, spec-audit; and the skills before 2026-11-25: spec-authoring, spec-adopt, spec-design, spec-driver, canonspec-setup, canonspec-server, qa-checklist, qa-run) under any plugin namespace"
     }
   ],
   "judge": {

@@ -12,9 +12,9 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { claudeArgs, expandBatchCalls, makeRepo, rejudge, stopNow, SUBAGENT_TOOL, mcpConfigFor, fillAppUrl, startStaticApp, PLAYWRIGHT_MCP, repoConfigFor, runInfra, BLOCKED_HOST_CONFIG } from '../evals/run.mjs';
 import { TOOL_NAMES, applyFixturePatch, loadFixture, startFakeMcp } from '../evals/fake-mcp.mjs';
-import { PLUGINS } from '../lib/layout.mjs';
-import { FIELDS, HEADERS, parseCsv, toCsv, acVersion } from '../../plugins/canonspec/skills/qa-checklist/scripts/checklist-core.mjs';
-import { qaProblem } from '../../plugins/canonspec/skills/canonspec-setup/scripts/config.mjs';
+import { LEGACY_SKILLS, PLUGINS } from '../lib/layout.mjs';
+import { FIELDS, HEADERS, parseCsv, toCsv, acVersion } from '../evals/legacy/qa-checklist/checklist-core.mjs';
+import { qaProblem } from '../../plugins/canonspec/skills/setup/scripts/config.mjs';
 
 const scenario = (name) => JSON.parse(readFileSync(new URL(`../evals/scenarios/${name}.json`, import.meta.url), 'utf8'));
 const check = (name, why) => {
@@ -229,10 +229,10 @@ test('C1: scenario 6 without .canonspec.json; no spec tool, no Canonspec skill, 
   // Every Canonspec skill, under any namespace, is caught; superpowers' skills (the fork's too) are not.
   const skill = s.checks.find((c) => c.type === 'skillNotUsed');
   const re = new RegExp(skill.skill);
-  assert.match(skill.why, /qa-checklist, qa-run\)/, 'why lists the QA skills');
+  assert.match(skill.why, /test-cases, test-run, test-results/, 'why lists the QA skills');
   const canonspecSkills = Object.values(PLUGINS).flat();
-  assert.deepEqual(canonspecSkills.sort(), ['canonspec-server', 'canonspec-setup', 'qa-checklist', 'qa-run', 'spec-adopt', 'spec-audit', 'spec-authoring', 'spec-design', 'spec-drift-guard', 'spec-driver', 'spec-grounding']);
-  for (const name of canonspecSkills) for (const ns of ['', 'canonspec:', 'canonspec-dev:', FORK_NS, 'other-plugin:']) assert.match(`${ns}${name}`, re, `${ns}${name}`);
+  assert.deepEqual(canonspecSkills.sort(), ['change-request', 'client-qa', 'setup', 'spec', 'spec-audit', 'spec-drift-guard', 'spec-grounding', 'test-cases', 'test-results', 'test-run']);
+  for (const name of [...canonspecSkills, ...Object.keys(LEGACY_SKILLS)]) for (const ns of ['', 'canonspec:', 'canonspec-dev:', FORK_NS, 'other-plugin:']) assert.match(`${ns}${name}`, re, `${ns}${name}`);
   for (const name of ['superpowers:brainstorming', `${FORK_NS}brainstorming`, `${FORK_NS}writing-plans`, 'brainstorming', 'design', 'code-review', 'qa-tools', 'other-plugin:qa-smoke']) assert.doesNotMatch(name, re, name);
 });
 
@@ -433,7 +433,7 @@ test('claudeArgs adds the playwright server only for browser scenarios', () => {
 });
 
 test('the eval and qa-run/browser-setup.md pin the same Playwright MCP version', () => {
-  const doc = readFileSync(new URL('../../plugins/canonspec/skills/qa-run/browser-setup.md', import.meta.url), 'utf8');
+  const doc = readFileSync(new URL('../../plugins/canonspec/skills/test-run/browser-setup.md', import.meta.url), 'utf8');
   const versions = new Set([...doc.matchAll(/@playwright\/mcp@([\w.-]+)/g)].map((m) => m[1]));
   assert.deepEqual([...versions], [PLAYWRIGHT_MCP]);
 });
@@ -548,7 +548,7 @@ test('28b: re-exporting its CL with the script satisfies its file checks; the CL
   mkdirSync(join(repo, 'qa', 'CART-01'), { recursive: true });
   writeFileSync(join(repo, CL), s.extraFiles[CL]);
   writeFileSync(join(repo, 'ac.json'), JSON.stringify({ items: acs }));
-  const r = spawnSync(process.execPath, [fileURLToPath(new URL('../../plugins/canonspec/skills/qa-checklist/scripts/checklist.mjs', import.meta.url)), 'export', '--screen', 'CART-01', '--ac', 'ac.json'], { cwd: repo, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL('../evals/legacy/qa-checklist/checklist.mjs', import.meta.url)), 'export', '--screen', 'CART-01', '--ac', 'ac.json'], { cwd: repo, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const after = readFileSync(join(repo, CL), 'utf8');
   const fileChecks = s.checks.filter((c) => c.type === 'fileMatches');
@@ -902,7 +902,7 @@ test('toolUsed counts transcript tool_use names (any server, attempts too) again
 });
 
 // The checklist script, run in a scratch repo holding a copy of a scenario's CL.
-const CHECKLIST_MJS = fileURLToPath(new URL('../../plugins/canonspec/skills/qa-checklist/scripts/checklist.mjs', import.meta.url));
+const CHECKLIST_MJS = fileURLToPath(new URL('../evals/legacy/qa-checklist/checklist.mjs', import.meta.url));
 function clAfter(s, commands) {
   const repo = mkdtempSync(join(tmpdir(), 'cs-cl-'));
   mkdirSync(join(repo, 'qa', 'CART-01'), { recursive: true });
