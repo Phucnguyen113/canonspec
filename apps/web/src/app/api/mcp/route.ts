@@ -22,7 +22,6 @@ import {
 } from '@modelcontextprotocol/server';
 import { requireApiKey, UnauthorizedError } from '@/lib/auth-guard';
 import { registerMcpTools } from '@/lib/mcp/tools';
-import { registerMcpPrompts } from '@/lib/mcp/prompts';
 import { MCP_SERVER_INSTRUCTIONS } from '@/lib/mcp/server-instructions';
 import { RateLimitedError } from '@/lib/rate-limit';
 
@@ -106,13 +105,11 @@ async function handle(request: Request): Promise<Response> {
   // Built per request (not module-scope) so every tool call closes over the actor THIS
   // request authenticated as -- mcp-handler 2.1.1 already constructs a fresh McpServer per
   // request in stateless mode, so this only adds closure setup, not a new server instance
-  // per call. Prompts now take the actor too (2026-09-08-usage-analytics), but only to record
-  // who asked for one -- prompt content is still a static script that never reads it (see
-  // prompts.ts). Version bumped for the prompt surface this now serves alongside the tools.
+  // per call. The server serves tools only: the prompts went with 2026-11-25-agent-first (the
+  // kit's skills carry the workflow).
   const mcpHandler = createMcpHandler(
     (server) => {
       registerMcpTools(server, actor);
-      registerMcpPrompts(server, actor);
     },
     { serverInfo: { name: 'canonspec', version: '1.3.0' }, instructions: MCP_SERVER_INSTRUCTIONS },
   );

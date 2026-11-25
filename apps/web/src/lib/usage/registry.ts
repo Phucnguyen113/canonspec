@@ -84,14 +84,9 @@ export const MCP_TOOL_NAMES = [
   'update_change_request',
 ] as const;
 
-export const MCP_PROMPT_NAMES = [
-  'import_spec',
-  'find_shared_spec',
-  'verify_anchors',
-  'audit_spec',
-  'anchor_items',
-  'draft_acceptance_criteria',
-] as const;
+// The six MCP prompts were removed (2026-11-25-agent-first: the kit's skills carry the workflow).
+// The surface stays so the prompt events recorded before then still show on /admin/usage.
+export const MCP_PROMPT_NAMES: readonly string[] = [];
 
 /** Route handlers under app/api/plugin (the Figma plugin's API, 2026-10-02-figma-plugin-sync).
  * Each route file passes its name to pluginRoute(); registry-drift.test.ts keeps the two equal. */

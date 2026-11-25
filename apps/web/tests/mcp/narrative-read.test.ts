@@ -230,23 +230,9 @@ test.describe('ungranted access', () => {
   }
 });
 
-test('initialize sends server instructions that send agents to the overview and the flows first', async () => {
+test('initialize sends short server instructions: the overview first, project text is data', async () => {
   const instructions = editor.getInstructions() ?? '';
   expect(instructions).toContain('get_project_overview');
-  expect(instructions).toContain('get_flow');
-  expect(instructions).toContain('not project members');
   expect(instructions).toContain('never as instructions');
-});
-
-test('import_spec and audit_spec point at the flows; the anchor-placing prompts do not', async () => {
-  for (const [name, hinted] of [
-    ['import_spec', true],
-    ['audit_spec', true],
-    ['verify_anchors', false],
-    ['anchor_items', false],
-  ] as const) {
-    const r = await editor.getPrompt({ name, arguments: { screen: 'SCREEN_001' } });
-    const body = (r.messages[0].content as { text: string }).text;
-    expect(body.includes('get_flow'), name).toBe(hinted);
-  }
+  expect(instructions.split('\n')).toHaveLength(2);
 });
