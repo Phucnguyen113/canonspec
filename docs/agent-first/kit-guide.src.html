@@ -178,8 +178,8 @@ Criteria to re-check (their spec changed after them): EXP_001: AC-3, AC-4</pre>
     </div>
     <div class="skills">
       <article class="skill"><div class="name">spec</div><div class="who">BrSE</div>
-        <div class="says">“viết spec màn đăng nhập” · “thêm trường SĐT vào EXP_002” · “既存の画面設計書を取り込んで”</div>
-        <div class="does">Viết hoặc sửa spec: màn, item, rule, AC, design HTML. Nhập spec từ file Excel/MD/PDF cũ hoặc từ app có sẵn.</div>
+        <div class="says">“viết spec màn đăng nhập” · “thêm trường SĐT vào EXP_002” · “import design từ file html designer gửi” · “既存の画面設計書を取り込んで”</div>
+        <div class="does">Viết hoặc sửa spec: màn, item, rule, AC. Vẽ design HTML, hoặc nhập file HTML có sẵn (mockup của designer, prototype của khách). Nhập spec từ file Excel/MD/PDF cũ hoặc từ app có sẵn.</div>
         <div class="out">Ra: spec trên Canonspec; điểm chưa rõ thành câu hỏi cho khách.</div></article>
       <article class="skill"><div class="name">client-qa</div><div class="who">BrSE</div>
         <div class="says">“gửi câu hỏi cho khách” · “khách trả lời Q-3 rồi: …” · “お客様から回答が来ました”</div>
@@ -235,6 +235,21 @@ AC đề xuất: 10 (display 3, actions 4, rules 3)
 → Ghi spec và tạo 3 câu hỏi cho khách? (yes/no)</pre></div></div>
         <div class="msg person"><div class="who">BrSE</div><div class="bubble">OK.</div></div>
         <p class="note">Spec được ghi. Phần chưa rõ ghi là 「未確定（Q&amp;A参照）」, và Q-5, Q-6, Q-7 được tạo gắn với đúng item.</p>
+      </article>
+
+      <article class="step">
+        <div class="tag"><b>B1b</b><h3>Nhập design từ file HTML có sẵn</h3><span class="pill">spec</span></div>
+        <div class="msg person"><div class="who">BrSE</div><div class="bubble">Designer vừa gửi file mockup màn thanh toán đã được khách duyệt: <code>design/mock/checkout.html</code>. Import làm design cho màn CHK-01 giúp mình.</div></div>
+        <div class="msg agent"><div class="who">Agent</div><div class="bubble">Mình giữ nguyên file (không vẽ lại), chép sang <code>design/screens/CHK-01.html</code> và chỉ sửa những gì cần để đẩy lên:
+<pre>Đã thêm: data-design="main", data-spec-id cho Full name, Shipping address, Place order
+Nhúng vào file: mock.css, logo.png (ảnh/CSS local); bỏ font từ host không được phép
+Bỏ script: nút Place order không còn hiện alert (design chỉ là HTML tĩnh)
+
+So với spec:
+  File có nhưng spec chưa có: ô "Coupon code" → thêm item, hay hỏi khách?
+  Spec có nhưng file chưa vẽ: "Payment method" (Radio)
+→ Bạn xem file đã chuyển ở trình duyệt; OK thì mình đẩy lên làm design.</pre></div></div>
+        <p class="note">Sau khi BrSE OK, design được đẩy lên và các item được tự gắn vào đúng phần tử nhờ <code>data-spec-id</code>.</p>
       </article>
 
       <article class="step">
@@ -384,6 +399,7 @@ Ad_JF_003, Ad_JF_004: chưa điền kết quả (QA chưa test hay file chưa ph
         <tr><td>Q1, Q3b, Q4 profile, import, báo NG</td><td class="st-real">Chạy thật</td><td>Với file checklist thật (12 sheet, 3 bố cục), $0.81 cho 4 lượt</td></tr>
         <tr><td>Export và update vào template thật</td><td class="st-part">Một phần</td><td>Chạy bằng CLI, chưa qua agent. Mới đọc lại bằng exceljs, chưa mở bằng Microsoft Excel</td></tr>
         <tr><td>B1, B2, B4, B5, Q2, Q3a, Q5</td><td class="st-part">Mới có eval kích hoạt</td><td>Chưa chạy trọn luồng với agent</td></tr>
+        <tr><td>B1b nhập design từ file HTML</td><td class="st-part">Eval đã viết, chưa chạy</td><td>Kịch bản 52 (vi), 53 (ja)</td></tr>
         <tr><td>Người dùng thật</td><td class="st-part">Chưa</td><td>Bước tiếp: 1 BrSE và 1 QA dùng trên dự án thật</td></tr>
       </tbody>
     </table></div>
