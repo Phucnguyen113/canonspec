@@ -26,13 +26,14 @@ test('package.json is the private workspace package', () => {
   assert.equal('pi' in pkg, false);
 });
 
-test('kit.config.json declares name, the tested superpowers and the addendum flag', () => {
+test('kit.config.json declares name, the tested superpowers (for canonspec-dev only) and the addendum flag', () => {
   const cfg = JSON.parse(read('canonspec/kit.config.json'));
   assert.deepEqual(cfg, {
     name: 'canonspec-kit',
     displayName: 'Canonspec Kit',
     distRepo: 'https://github.com/Phucnguyen113/canonspec-kit',
     superpowers: { repo: 'https://github.com/obra/superpowers', testedTag: 'v7.0.2', testedCommit: '22f0b463e7a5e579904dd6211a520321035526f7' },
+    superpowersFor: ['canonspec-dev'],
     addendum: { reminder: false },
     cliVersion: '0.2.0',
   });

@@ -12,7 +12,7 @@ const srcDir = fileURLToPath(new URL('../../', import.meta.url));
 const realConfig = JSON.parse(readFileSync(join(srcDir, 'canonspec/kit.config.json'), 'utf8'));
 // Tests build against a stand-in distRepo so they never depend on the real one.
 const config = { ...realConfig, distRepo: 'https://github.com/acme/canonspec-kit' };
-const CREDIT = 'Powered by [superpowers](https://github.com/obra/superpowers) by Jesse Vincent.';
+const CREDIT = 'The `canonspec-dev` plugin extends [superpowers](https://github.com/obra/superpowers) by Jesse Vincent.';
 
 const CORE_SKILLS = [...PLUGINS.canonspec].sort();
 const DEV_SKILLS = [...PLUGINS['canonspec-dev']].sort();
@@ -146,14 +146,20 @@ test('reminder defaults to kit.config.json addendum.reminder', async () => {
   }
 });
 
-test('core hooks.json has exactly one SessionStart entry and no Stop', () => {
+test('core hooks.json: the routing part, then the project brief at session start, and no Stop', () => {
   assert.equal(coreParts.length, 1);
   assert.deepEqual(json(`${CORE}/hooks/hooks.json`), {
-    hooks: { SessionStart: [{ matcher: 'startup|clear|compact', hooks: [hookEntry('session-start 1')] }] },
+    hooks: {
+      SessionStart: [
+        { matcher: 'startup|clear|compact', hooks: [hookEntry('session-start 1')] },
+        { matcher: 'startup|clear|compact', hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/session-brief.mjs"', timeout: 15 }] },
+      ],
+    },
   });
   assert.equal(readFileSync(join(out, `${CORE}/hooks/addendum-1.md`), 'utf8'), `${coreParts[0]}\n`);
-  assert.deepEqual(readdirSync(join(out, CORE, 'hooks')).sort(), ['addendum-1.md', 'codex-session-start.mjs', 'hooks.json', 'run-hook.cmd', 'session-start']);
-  for (const f of ['run-hook.cmd', 'session-start', 'codex-session-start.mjs']) {
+  assert.deepEqual(readdirSync(join(out, CORE, 'hooks')).sort(), ['addendum-1.md', 'codex-session-start.mjs', 'hooks.json', 'run-hook.cmd', 'session-brief.mjs', 'session-start']);
+  assert.ok(!readdirSync(join(out, 'plugins/canonspec-dev/hooks')).includes('session-brief.mjs'), 'the brief is the canonspec plugin\'s');
+  for (const f of ['run-hook.cmd', 'session-start', 'codex-session-start.mjs', 'session-brief.mjs']) {
     assert.equal(readFileSync(join(out, CORE, 'hooks', f), 'utf8'), readFileSync(join(srcDir, 'hooks', f), 'utf8'), f);
   }
   if (process.platform !== 'win32') {

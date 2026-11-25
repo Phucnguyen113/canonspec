@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { writeLocalRepoConfig, writeMcpConfigs } from "../../plugins/canonspec/skills/canonspec-setup/scripts/config.mjs";
+import { writeLocalRepoConfig, writeMcpConfigs } from "../../plugins/canonspec/skills/setup/scripts/config.mjs";
 import { PLUGINS } from "../lib/layout.mjs";
 import { loadAddendum, renderAddendumParts } from "../lib/addendum.mjs";
 

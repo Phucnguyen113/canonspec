@@ -3,17 +3,22 @@
 import { join } from 'node:path';
 
 export const PLUGINS = {
-  canonspec: [
-    'canonspec-setup',
-    'canonspec-server',
-    'spec-driver',
-    'spec-authoring',
-    'spec-adopt',
-    'spec-design',
-    'qa-checklist',
-    'qa-run',
-  ],
+  canonspec: ['spec', 'client-qa', 'test-cases', 'test-run', 'test-results', 'change-request', 'setup'],
   'canonspec-dev': ['spec-grounding', 'spec-drift-guard', 'spec-audit'],
+};
+
+// Skills of the canonspec plugin before the agent-first rework (2026-11-25), and the skill that
+// took over each. canonspec-dev is frozen with its text written against the old names; the
+// addendum build maps them (lib/addendum.mjs LEGACY_RENAMES), and the legacy evals name them.
+export const LEGACY_SKILLS = {
+  'spec-driver': 'spec',
+  'spec-authoring': 'spec',
+  'spec-design': 'spec',
+  'spec-adopt': 'spec',
+  'qa-checklist': 'test-cases',
+  'qa-run': 'test-run',
+  'canonspec-setup': 'setup',
+  'canonspec-server': 'setup',
 };
 
 // The marketplace (and the distribution repo) keeps the kit's name.
@@ -24,9 +29,11 @@ export function pluginOf(skill) {
   throw new Error(`unknown skill ${skill}`);
 }
 
-// Relative to the kit root.
+// Relative to the kit root. A legacy skill name gives the path it had (the legacy experiments patch
+// those files; on the current tree they no longer exist).
 export function skillFile(skill) {
-  return `plugins/${pluginOf(skill)}/skills/${skill}/SKILL.md`;
+  const plugin = Object.hasOwn(LEGACY_SKILLS, skill) ? 'canonspec' : pluginOf(skill);
+  return `plugins/${plugin}/skills/${skill}/SKILL.md`;
 }
 
 export function pluginDir(kitRoot, plugin) {

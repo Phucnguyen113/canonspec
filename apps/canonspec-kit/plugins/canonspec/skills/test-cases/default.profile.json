@@ -1,0 +1,24 @@
+{
+  "name": "default",
+  "header": { "match": ["ID", "Expected"] },
+  "columns": {
+    "id": "ID",
+    "screen": "Screen",
+    "area": "Item",
+    "viewpoint": "Viewpoint",
+    "precondition": "Precondition",
+    "testData": "Test data",
+    "steps": "Steps",
+    "expected": "Expected",
+    "priority": "Priority",
+    "notes": "Notes"
+  },
+  "runs": [{ "result": "Result", "tester": "Tester", "date": "Date", "bug": "Bug" }],
+  "results": {
+    "pass": ["Pass", "OK"],
+    "fail": ["Fail", "NG"],
+    "pending": ["Pending", "Blocked", "保留"],
+    "na": ["N/A", "対象外"]
+  },
+  "refs": { "columns": ["id", "notes"], "ac": "AC-(\\d+)", "specVersion": "Spec v(\\d+)" }
+}

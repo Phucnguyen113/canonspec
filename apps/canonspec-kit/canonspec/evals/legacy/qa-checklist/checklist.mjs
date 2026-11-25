@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 // CL (QA checklist) files and command line. Run from the repository root; prints one JSON object on stdout.
+// Legacy: the CSV checklist (CL) of the pre-2026-11-25 qa-checklist / qa-run skills. The kit no
+// longer ships it (the team's own checklist, through `canonspec checklist`, replaced it); it stays
+// here only for the legacy eval scenarios 28–29f and their tests.
 import fsReal from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readRepoConfig } from '../../canonspec-setup/scripts/config.mjs';
+import { readRepoConfig } from '../../../../plugins/canonspec/skills/setup/scripts/config.mjs';
 import {
   FIELDS, HEADERS, parseCsv, csvSeparator, toCsv, columnsFromHeader, mergeChecklist, setResult, summarize, canonicalViewpoint,
 } from './checklist-core.mjs';

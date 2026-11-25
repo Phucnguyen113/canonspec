@@ -2,7 +2,7 @@
   "name": "@canonspec/canonspec-kit",
   "private": true,
   "version": "0.1.0",
-  "description": "Canonspec skills for coding agents, and Canonspec's extensions to the superpowers skills",
+  "description": "Canonspec skills for BrSE and QA (standalone), and canonspec-dev's extensions to the superpowers skills",
   "type": "module",
   "keywords": [
     "canonspec",

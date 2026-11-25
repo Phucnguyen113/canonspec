@@ -1,7 +1,8 @@
 # Harness install mechanics
 
 The kit ships two plugins from one marketplace, `canonspec-kit`: the `canonspec` plugin
-(everyone: setup, spec authoring, design, QA) and the `canonspec-dev` plugin (coding:
+(standalone, for BrSE and QA: spec, client Q&A, test cases, test runs and results, change
+requests, setup; no superpowers needed) and the `canonspec-dev` plugin (coding:
 grounding, drift guard, audit; it needs `canonspec` and superpowers). The installer
 (`canonspec/bin/install.mjs`) asks once per run "Do you use the agent to write code?":
 No installs `canonspec` only; Yes installs superpowers where it is missing, then
@@ -133,7 +134,15 @@ means the flag is gone, not the feature.) For each plugin installed (`canonspec`
    expands only once, so a `%`, `$` or backtick in the user folder's name stays literal.
    A script outside the user folder with a `%` in its path is refused.
    `additionalContextLimit` is 5,000 tokens per addendum part (a part is at most 9,500
-   characters).
+   characters), plus one part's worth for the `canonspec` plugin's project brief.
+
+The `canonspec` plugin also copies `session-brief.mjs` next to its hook script; the hook
+imports it and appends the project brief (`canonspec brief --quiet`, run from the local
+runtime under `~/.canonspec/runtime` or `CANONSPEC_HOME`, 6-second limit, nothing on any
+failure). In Claude Code the same script is its own SessionStart entry in the plugin's
+`hooks/hooks.json` (`node "${CLAUDE_PLUGIN_ROOT}/hooks/session-brief.mjs"`), next to the
+bash routing entry; with no `node` on the hook's PATH it fails and only the brief is lost.
+OpenCode gets the routing only.
 
 The format is from Codex's hooks docs (`developers.openai.com/codex/hooks`, now
 `learn.chatgpt.com/docs/hooks`): the hook gets one JSON object on stdin with `cwd`; for
@@ -302,7 +311,7 @@ it installs nothing.
    installed" (Codex has no dependency field). After `codex plugin add
    canonspec@canonspec-kit` both show "installed, enabled". **Decision: the Codex installer
    adds both plugins;** canonspec-dev's skills say to install `canonspec` when
-   spec-driver is missing (Task 3).
+   its skills are missing (Task 3; then spec-driver, since 2026-11-25 the `spec` skill).
 4. OpenCode v2.3.2 (V2 only; no 1.x binary here, so the V1 `config` hook is not checked:
    it is not called under 2.3.2). In `setup(ctx)`, `ctx.plugin.list()` returns an empty
    list even with superpowers loaded, so it cannot see superpowers. `ctx.skill.list()`

@@ -204,7 +204,7 @@ export function writeRepoConfig(repoDir, { server, keyEnv = DEFAULT_KEY_ENV, pro
 // Merge into qa of the existing, valid .canonspec.json; every other key and the key order stay.
 function updateQa(repoDir, change) {
   const cfg = readRepoConfig(repoDir);
-  if (!cfg) throw new Error("no .canonspec.json here; connect the repository first (canonspec-setup)");
+  if (!cfg) throw new Error("no .canonspec.json here; connect the repository first (the setup skill)");
   const qa = change(structuredClone(cfg.qa ?? {}));
   const problem = qaProblem(qa);
   if (problem) throw new Error(problem);

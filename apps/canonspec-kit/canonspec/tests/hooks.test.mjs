@@ -401,7 +401,7 @@ test('skill-reminder: silent for other skills and for canonspec:* and canonspec-
     'superpowers:brainstorm',
     'canonspec:writing-plans',
     'canonspec-dev:spec-grounding',
-    'canonspec:canonspec-setup',
+    'canonspec:setup',
     'writing-plans',
     'other:writing-plans',
   ]) {

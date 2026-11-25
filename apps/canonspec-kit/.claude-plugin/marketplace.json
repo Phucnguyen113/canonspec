@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "canonspec",
-      "description": "Canonspec for coding agents: set up the connection, keep the screen specs in front of the agent, write and adopt specs, design in HTML, and build and run QA checklists.",
+      "description": "Canonspec for BrSE and QA, standalone: write and change screen specs, keep the Q&A with the client, write test cases in the team's own checklist template, run them in a browser, import QA's results, and handle change requests. Talk naturally in Vietnamese, Japanese or English.",
       "source": "./plugins/canonspec",
       "author": {
         "name": "Canonspec"

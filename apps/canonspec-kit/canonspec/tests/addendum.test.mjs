@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { pluginOf, PLUGINS } from '../lib/layout.mjs';
+import { LEGACY_SKILLS, pluginOf, PLUGINS } from '../lib/layout.mjs';
 
 import {
   ADDON_CHANGES,
@@ -10,8 +10,10 @@ import {
   HEADER,
   TARGET_SKILLS,
   loadAddendum,
+  LEGACY_RENAMES,
   loadCoreRouting,
   normalizeForkBlock,
+  renameLegacy,
   renderAddendumParts,
   renderCoreParts,
 } from '../lib/addendum.mjs';
@@ -47,13 +49,14 @@ test('addendum equals the fork blocks after the allowed edits', () => {
   }
 });
 
-// The fork's routing block is split between the two plugins (design 2026-11-20-plugin-split §5.5):
-// every line lands in exactly one of them, in any order.
-test('core ∪ dev routing equals the fork routing after the allowed edits', () => {
-  const core = loadCoreRouting(coreAddendumDir);
-  const dev = loadAddendum(addendumDir).routing;
-  const fork = normalizeForkBlock(fixture('using-superpowers'), 'using-superpowers');
-  assert.deepEqual(sorted([...lines(core), ...lines(dev)]), sorted(lines(fork)));
+// The fork's routing block was split between the two plugins (design 2026-11-20-plugin-split §5.5).
+// Since the agent-first rework (2026-11-25) the core routing is the canonspec plugin's own router; the
+// dev routing still comes from the fork: each of its lines is a line of the fork routing.
+test('dev routing lines are lines of the fork routing after the allowed edits', () => {
+  const dev = lines(loadAddendum(addendumDir).routing);
+  const fork = new Set(lines(normalizeForkBlock(fixture('using-superpowers'), 'using-superpowers')));
+  for (const line of dev) assert.ok(fork.has(line), `dev routing line not in the fork: ${line}`);
+  assert.equal(dev.length, 4);
 });
 
 test('core and dev routing share no line', () => {
@@ -62,29 +65,48 @@ test('core and dev routing share no line', () => {
   assert.deepEqual(shared, []);
 });
 
-test('core routing names only canonspec: skills', () => {
+test('core routing names only canonspec: skills, each of them once, and stays short', () => {
   const core = loadCoreRouting(coreAddendumDir);
-  assert.doesNotMatch(core, /superpowers:|canonspec-dev:/);
+  assert.doesNotMatch(core, /superpowers:|canonspec-dev:|brainstorming/);
   const refs = [...core.matchAll(/\bcanonspec:([a-z][a-z0-9-]*)/g)].map((m) => m[1]);
-  assert.ok(refs.length >= 4, refs.join());
-  for (const name of refs) assert.ok(PLUGINS.canonspec.includes(name), `core routing names canonspec:${name}`);
-  // The UI decision always has an owner: the dev line (brainstorming) when canonspec-dev is loaded,
-  // the core line otherwise. The core names no superpowers skill.
-  assert.doesNotMatch(core, /brainstorming/);
-  const uiLines = lines(core).filter((l) => l.startsWith('- ') && /UI decision/.test(l));
-  assert.equal(uiLines.length, 1, uiLines.join('\n'));
-  assert.match(uiLines[0], /when canonspec-dev is not installed →/, uiLines[0]);
+  assert.deepEqual([...refs].sort(), [...PLUGINS.canonspec].sort(), 'every canonspec skill is routed once');
+  assert.ok(lines(core).length <= 40, `${lines(core).length} lines`);
 });
 
-test('core routing keeps the design path, spec writing, QA and image rules; dev routing keeps the coding gates', () => {
+test('core routing: who it is for, natural phrases in vi / ja / en per skill, read-back, CLI, images, brief', () => {
   const core = loadCoreRouting(coreAddendumDir);
-  for (const s of ['**Working context.**', 'Specs live in Canonspec:', 'canonspec:spec-authoring', 'canonspec:spec-adopt', 'canonspec:spec-design', 'canonspec:qa-checklist', 'canonspec:qa-run', 'dispatch a fresh subagent', 'Screen decisions go to Canonspec']) {
+  for (const s of ['BrSE', 'Vietnamese, Japanese or English', 'never has to name a skill', 'read back exactly what will be written and wait for a yes', 'never guessed', '`canonspec` CLI', 'not with MCP tools', 'subagent that reports in words', 'Canonspec brief']) {
     assert.ok(core.includes(s), `core routing lacks ${s}`);
+  }
+  const vi = /[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i;
+  const ja = /[\u3040-\u30ff\u4e00-\u9faf]/;
+  for (const skill of PLUGINS.canonspec) {
+    const row = lines(core).find((l) => l.startsWith('|') && l.includes(`canonspec:${skill} |`));
+    assert.ok(row, `no table row for ${skill}`);
+    assert.match(row, vi, `${skill}: a Vietnamese example`);
+    assert.match(row, ja, `${skill}: a Japanese example`);
+    assert.match(row, /"[A-Za-z][^"]*"/, `${skill}: an English example`);
   }
   const dev = loadAddendum(addendumDir).routing;
   for (const s of ['canonspec-dev:spec-grounding', 'canonspec-dev:spec-drift-guard', 'canonspec-dev:spec-audit', 'ask the UI decision (brainstorming)']) {
     assert.ok(dev.includes(s), `dev routing lacks ${s}`);
   }
+});
+
+test('the dev addendum names no skill the canonspec plugin dropped', () => {
+  const addendum = loadAddendum(addendumDir);
+  for (const text of [addendum.routing, ...addendum.sections.map((x) => x.text)]) {
+    for (const old of Object.keys(LEGACY_SKILLS)) assert.ok(!text.includes(old), `${old} in: ${text.slice(0, 120)}`);
+    for (const [, skill] of text.matchAll(/\bcanonspec:([a-z][a-z0-9-]*)/g)) assert.ok(PLUGINS.canonspec.includes(skill), `canonspec:${skill}`);
+  }
+});
+
+test('renameLegacy points the old canonspec skills at their new homes', () => {
+  assert.ok(LEGACY_RENAMES.length >= 5);
+  assert.equal(renameLegacy("follow spec-driver's \"Failures mid-session\"."), "follow \"Failures mid-session\" in canonspec:spec's `reference.md`.");
+  assert.equal(renameLegacy('Design task → run canonspec:spec-design.'), 'Design task → run canonspec:spec (`design.md`).');
+  assert.equal(renameLegacy('hand off to canonspec:spec-authoring first'), 'hand off to canonspec:spec first');
+  assert.equal(renameLegacy("Read it with canonspec:spec-driver's `readScreenSpec`."), "Read it with `readScreenSpec` (canonspec:spec's `operations.md`).");
 });
 
 // The add-on's intentional divergences from the fork: every one named, dated and explained, and each
@@ -96,7 +118,8 @@ test('ADDON_CHANGES are named, explained, and each applies once to its fork bloc
     assert.ok([...TARGET_SKILLS, 'using-superpowers'].includes(c.skill), c.name);
     const fork = fixture(c.skill).split('\n');
     for (const line of c.dropLines ?? []) assert.equal(fork.filter((l) => l === line).length, 1, `${c.name} drops a line the fork has once: ${line}`);
-    for (const [from] of c.edits ?? []) assert.equal(fixture(c.skill).replace(/superpowers:(spec-[a-z-]+)/g, (_, s) => `${pluginOf(s)}:${s}`).split(from).length - 1, 1, `${c.name} edits text the fork has once: ${from}`);
+    const forkPlugin = (s) => (Object.hasOwn(LEGACY_SKILLS, s) ? 'canonspec' : pluginOf(s));
+    for (const [from] of c.edits ?? []) assert.equal(fixture(c.skill).replace(/superpowers:(spec-[a-z-]+)/g, (_, s) => `${forkPlugin(s)}:${s}`).split(from).length - 1, 1, `${c.name} edits text the fork has once: ${from}`);
   }
 });
 
@@ -108,7 +131,7 @@ test('brainstorming pins when the UI decision is asked, and skips it for screens
   const text = loadAddendum(addendumDir).sections.find((s) => s.skill === 'brainstorming').text;
   const line = text.split('\n').find((l) => l.startsWith('- **UI decision.**'));
   assert.ok(line.includes('Ask it during brainstorming, as soon as the screen list is settled; never as a gate on writing the plan (if the plan is requested first, write it and record the UI decision there as open: spec-grounding step 7 asks it before the first UI code for that screen).'), line);
-  assert.ok(line.includes('Skip the question when every screen in scope already has a design (a screen that already has a design is on the design path; a part its design does not show is a design gap for spec-grounding step 7, not this question), or spec-driver found no `createDesign` (say so instead).'), line);
+  assert.ok(line.includes('Skip the question when every screen in scope already has a design (a screen that already has a design is on the design path; a part its design does not show is a design gap for spec-grounding step 7, not this question), or `canonspec tools` lists no `create_design_from_html` (say so instead).'), line);
 });
 
 test('writing-plans gives an open UI decision an owner before the first UI task', () => {
@@ -118,8 +141,7 @@ test('writing-plans gives an open UI decision an owner before the first UI task'
 
 test('routing block asks for images to be looked at in a subagent', () => {
   const routing = loadCoreRouting(coreAddendumDir);
-  assert.ok(routing.includes('dispatch a fresh subagent that looks and reports in words'));
-  assert.ok(routing.includes('No subagent available → look yourself, once'));
+  assert.ok(routing.includes('Look at images (designs, screenshots) in a subagent that reports in words'));
 });
 
 test('subagent-driven-development lets spec-design delegate drafting', () => {
@@ -139,12 +161,12 @@ test('executing-plans builds UI from the approved HTML', () => {
 
 test('normalizeForkBlock applies the allowed edits', () => {
   assert.equal(
-    normalizeForkBlock('\nIn a repository with .canonspec.json:\n- run superpowers:spec-audit and superpowers:canonspec-setup.\n'),
-    '- run canonspec-dev:spec-audit and canonspec:canonspec-setup.',
+    normalizeForkBlock('\nIn a repository with .canonspec.json:\n- run superpowers:spec-audit and superpowers:spec-adopt.\n'),
+    '- run canonspec-dev:spec-audit and canonspec:spec.',
   );
   assert.equal(
     normalizeForkBlock("- it is a stop besides the four above.\n- Design tasks run in the main session with superpowers:spec-design, never in a subagent: they need your human partner's approval.\n- A task that codes a screen's UI: add to its dispatch the screen code, \"read the design with `readScreenSpec` before writing UI; match layout, fields, labels, order and states; a difference you cannot avoid is a drift\".", 'subagent-driven-development'),
-    "- it is a stop besides the four stops subagent-driven-development lists.\n- Design tasks run in the main session with canonspec:spec-design: they need your human partner's approval. canonspec:spec-design may hand drafting and pushing a screen to subagents of its own; the approval and the anchor review stay in the main session.\n- A task that codes a screen's UI: add to its dispatch the screen code, \"build from the approved HTML file (`design/screens/<screen code>.html` or `designDir`); an HTML design whose file is not in this repository → `readDesignHtml` gives the markup; read the design image (`get_design_image`, its design id from `readScreenSpec`) only when the design has no HTML; match layout, fields, labels, order and states; a difference you cannot avoid is a drift\".",
+    "- it is a stop besides the four stops subagent-driven-development lists.\n- Design tasks run in the main session with canonspec:spec (`design.md`): they need your human partner's approval. canonspec:spec (`design.md`) may hand drafting and pushing a screen to subagents of its own; the approval and the anchor review stay in the main session.\n- A task that codes a screen's UI: add to its dispatch the screen code, \"build from the approved HTML file (`design/screens/<screen code>.html` or `designDir`); an HTML design whose file is not in this repository → `readDesignHtml` gives the markup; read the design image (`get_design_image`, its design id from `readScreenSpec`) only when the design has no HTML; match layout, fields, labels, order and states; a difference you cannot avoid is a drift\".",
   );
 });
 

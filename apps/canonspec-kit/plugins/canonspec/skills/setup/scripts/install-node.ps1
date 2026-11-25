@@ -57,7 +57,7 @@ try {
   } else {
     # A folder without our marker and without a working node.exe is a leftover of an interrupted run.
     if ((Test-Path -LiteralPath $target) -and -not (Test-Path -LiteralPath $marker) -and $current -ne $null) {
-      throw "$target holds a Node that canonspec-setup did not install; leaving it alone. Delete the folder and canonspec-setup will install its own."
+      throw "$target holds a Node that the Canonspec setup did not install; leaving it alone. Delete the folder and the setup skill will install its own."
     }
 
     Write-Info "Looking up the newest Node $NodeMajor LTS release."

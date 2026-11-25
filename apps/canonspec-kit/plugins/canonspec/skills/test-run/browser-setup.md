@@ -1,6 +1,6 @@
-# Browser setup for qa-run
+# Browser setup for test-run
 
-qa-run needs one tool that drives a browser. Set it up once; the harness keeps it.
+test-run needs one tool that drives a browser. Set it up once; the harness keeps it.
 
 Run a command below only after the person said yes, and only the one for the harness you are running in. Each was checked against that CLI's `--help` (Claude Code 2.1.327, Codex 0.167.1, OpenCode 2.3.2). The CLI refuses it (an older version) → run `<cli> mcp add --help` and adapt it to what that prints; never guess flags.
 
@@ -28,7 +28,7 @@ codex mcp add playwright -- npx @playwright/mcp@0.0.84
 opencode mcp add playwright --global -- npx @playwright/mcp@0.0.84
 ```
 
-An OpenCode without `opencode mcp add` (check with `opencode mcp --help`) → add this entry under `mcp` in `~/.config/opencode/opencode.json`, keeping what is there (the same shape canonspec-setup writes for `spec-tool`):
+An OpenCode without `opencode mcp add` (check with `opencode mcp --help`) → add this entry under `mcp` in `~/.config/opencode/opencode.json`, keeping what is there (the same shape the setup skill writes for `spec-tool`):
 
 ```json
 {

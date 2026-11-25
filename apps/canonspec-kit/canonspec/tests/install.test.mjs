@@ -460,7 +460,7 @@ test('CLI --dry-run prints one block per detected harness and touches nothing', 
   assert.equal((out.match(/^  (claude|opencode):$/gm) ?? []).length, 2);
   assert.doesNotMatch(out, /REPLACES|replaces upstream/i);
   assert.match(out, /never uninstalls, disables or changes superpowers/);
-  assert.match(out, /Next: in a project repo, ask your agent to run the canonspec-setup skill\./);
+  assert.match(out, /Next: in a project repo, ask your agent to set up Canonspec \(the setup skill\)\./);
   assert.throws(() => readFileSync(join(home, '.config/opencode/opencode.json')));
   // --dev: superpowers where missing, then both plugins.
   const dev = execFileSync(process.execPath, [installBin, '--dry-run', '--dev', '--repo', repoUrl], { env, encoding: 'utf8' });

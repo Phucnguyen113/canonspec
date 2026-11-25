@@ -1,4 +1,4 @@
 - Before brainstorming or planning work on a screen → canonspec-dev:spec-grounding.
 - Before changing how a screen behaves → canonspec-dev:spec-drift-guard.
-- New or changed screens with no design → ask the UI decision (brainstorming), then canonspec:spec-design before UI code.
+- New or changed screens with no design → ask the UI decision (brainstorming), then canonspec:spec (`design.md`) before UI code.
 - Before declaring work done → canonspec-dev:spec-audit.

@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const SCRIPT = path.join(here, "..", "..", "plugins", "canonspec", "skills", "spec-adopt", "scripts", "xlsx-to-json.mjs");
+const SCRIPT = path.join(here, "..", "..", "plugins", "canonspec", "skills", "spec", "scripts", "xlsx-to-json.mjs");
 const TEMPLATE = path.join(here, "fixtures", "xlsx", "template.xlsx");
 const { readXlsx } = await import(SCRIPT);
 
