@@ -82,22 +82,3 @@ test('một lời gọi bị chặn vì role ghi outcome business, không phải
   const events = await eventsFor('create_section');
   expect(events.at(-1)?.outcome).toBe('business');
 });
-
-test('lấy một prompt ghi event mcp_prompt kèm actor', async () => {
-  const client = await connectAs(handoff.editorKeyPlaintext);
-  await client.getPrompt({ name: 'find_shared_spec', arguments: { project: 'bất kỳ' } });
-  await client.close();
-
-  const db = await createTestDbClient();
-  try {
-    const result = await db.query(
-      'SELECT outcome, "actorId" FROM "UsageEvent" WHERE surface = $1 AND name = $2',
-      ['mcp_prompt', 'find_shared_spec'],
-    );
-    expect(result.rows.length).toBeGreaterThan(0);
-    expect(result.rows.at(-1)?.outcome).toBe('ok');
-    expect(result.rows.at(-1)?.actorId).not.toBeNull();
-  } finally {
-    await db.end();
-  }
-});

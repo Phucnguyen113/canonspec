@@ -45,6 +45,8 @@ import { changeRequestAnnotation, changeRequestAnnotations } from '@/lib/change-
 import { registerSyncTools } from '@/lib/mcp/sync-tools';
 import { registerExcelTools } from '@/lib/mcp/excel-tools';
 import { registerQuestionTools } from '@/lib/mcp/question-tools';
+import { registerChecklistTools } from '@/lib/mcp/checklist-tools';
+import { registerProjectTools } from '@/lib/mcp/project-tools';
 import { screenQuestionLines } from '@/lib/questions/core';
 import { registerDesignTools } from '@/lib/mcp/design-tools';
 import { acSummaryForScreen } from '@/lib/ac/ac-read-core';
@@ -1456,6 +1458,8 @@ export function registerMcpTools(server: McpServer, actor: SessionUser): void {
   registerSyncTools(server, actor);
   registerExcelTools(server, actor);
   registerQuestionTools(server, actor);
+  registerChecklistTools(server, actor);
+  registerProjectTools(server, actor);
   registerChangeRequestTools(server, actor);
   registerDesignTools(server, actor);
   registerNarrativeWriteTools(server, makeToolGuard(actor, 'write'), actor);

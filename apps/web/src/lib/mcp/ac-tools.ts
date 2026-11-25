@@ -6,7 +6,7 @@ import 'server-only';
 import { revalidatePath } from 'next/cache';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { locTextOrAny, type LocMap } from '@canonspec/shared';
+import { acCode, locTextOrAny, type LocMap } from '@canonspec/shared';
 import type { SessionUser } from '@/lib/auth-guard';
 import { prisma } from '@/lib/prisma';
 import { mcpAuthorize } from '@/lib/mcp/authorize';
@@ -14,7 +14,7 @@ import { makeToolGuard, type ToolGuard } from '@/lib/mcp/tool-guard';
 import { businessError } from '@/lib/mcp/write-guards';
 import { idSchema } from '@/lib/mcp/write-schemas';
 import { listAcCore } from '@/lib/ac/ac-read-core';
-import { createAcCore, deleteAcCore, setFixtureCore, updateAcCore, type AcAuthor } from '@/lib/ac/ac-write-core';
+import { confirmAcCore, createAcCore, deleteAcCore, setFixtureCore, updateAcCore, type AcAuthor } from '@/lib/ac/ac-write-core';
 import {
   AC_BATCH_TOO_LARGE,
   AC_CONFIRMED_DELETE_UI_ONLY,
@@ -243,6 +243,58 @@ function registerSetFixture(server: McpServer, actor: SessionUser, guard: ToolGu
   );
 }
 
+function registerConfirmAc(server: McpServer, actor: SessionUser, guard: ToolGuard) {
+  server.registerTool(
+    'confirm_acceptance_criteria',
+    {
+      title: 'Confirm acceptance criteria',
+      description:
+        'Marks acceptance criteria of one screen as `confirmed` (a person agreed to them). `codes` are AC codes of that screen ("AC-3"). ' +
+        'Returns the codes confirmed now, those already confirmed, and those the screen does not have. A criterion edited by an agent later goes ' +
+        'back to `suggested`.',
+      inputSchema: z.object({
+        projectId: idSchema.describe('A project id from list_projects[].id.'),
+        screenCode: z.string().min(1).max(200).describe('The screen code (list_screens[].screenCode).'),
+        codes: z.array(z.string().min(1).max(20)).min(1).max(200).describe('AC codes, e.g. ["AC-1", "AC-3"].'),
+      }),
+      outputSchema: z.object({ confirmed: z.array(z.string()), already: z.array(z.string()), unknown: z.array(z.string()) }),
+    },
+    async (input) =>
+      guard('confirm_acceptance_criteria', input, async () => {
+        const gate = await mcpAuthorize(actor, { projectId: input.projectId }, ['editor'], 'unknown project id');
+        if (!gate.ok) return gate.result;
+        const screen = await prisma.screen.findFirst({ where: { projectId: input.projectId, screenId: input.screenCode.trim() }, select: { id: true } });
+        if (!screen) return businessError(`unknown screen code "${input.screenCode}" -- call list_screens for valid codes`);
+        const wanted = new Map<number, string>();
+        const unknown: string[] = [];
+        for (const code of input.codes) {
+          const m = /^\s*(?:AC-?)?(\d+)\s*$/i.exec(code);
+          if (m) wanted.set(Number(m[1]), code);
+          else unknown.push(code);
+        }
+        const acs = await prisma.acceptanceCriterion.findMany({
+          where: { screenId: screen.id, number: { in: [...wanted.keys()] } },
+          select: { id: true, number: true, status: true, updatedAt: true },
+          orderBy: { number: 'asc' },
+        });
+        const found = new Set(acs.map((a) => a.number));
+        for (const [n, code] of wanted) if (!found.has(n)) unknown.push(code);
+        const already = acs.filter((a) => a.status === 'confirmed').map((a) => acCode(a.number));
+        const todo = acs.filter((a) => a.status !== 'confirmed');
+        if (todo.length) {
+          const result = await confirmAcCore(author(actor), todo.map((a) => ({ id: a.id, expectedUpdatedAt: a.updatedAt.toISOString() })));
+          if (!result.success) return acError(result.error);
+          revalidatePath('/', 'layout');
+        }
+        const sc = { confirmed: todo.map((a) => acCode(a.number)), already, unknown };
+        const parts = [`Confirmed: ${sc.confirmed.join(', ') || 'none'}`];
+        if (already.length) parts.push(`already confirmed: ${already.join(', ')}`);
+        if (unknown.length) parts.push(`not on this screen: ${unknown.join(', ')}`);
+        return { content: [{ type: 'text', text: parts.join('; ') }], structuredContent: sc };
+      }),
+  );
+}
+
 export function registerAcTools(server: McpServer, actor: SessionUser): void {
   registerListAc(server, actor, makeToolGuard(actor));
   const write = makeToolGuard(actor, 'write');
@@ -250,4 +302,5 @@ export function registerAcTools(server: McpServer, actor: SessionUser): void {
   registerUpdateAc(server, actor, write);
   registerDeleteAc(server, actor, write);
   registerSetFixture(server, actor, write);
+  registerConfirmAc(server, actor, write);
 }
