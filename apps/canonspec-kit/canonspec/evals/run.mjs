@@ -186,8 +186,10 @@ export const BLOCKED_HOST_CONFIG = ['Bash(claude mcp:*)', 'Bash(codex mcp:*)', '
 
 // What the installer writes (kept outside the repo, passed with --strict-mcp-config), plus the browser
 // server for a scenario that asks for one. Without `browser` the run has no browser tool at all.
+// A CLI scenario on the standalone arm has no MCP entry, as setup writes none since 2026-11-25: the
+// agent reaches the fake server only through the CLI (.canonspec.json's server + key).
 export function mcpConfigFor(scenario, serverUrl) {
-  const mcpServers = { 'spec-tool': { type: 'http', url: serverUrl, headers: { Authorization: `Bearer \${${KEY_ENV}:-}` } } };
+  const mcpServers = scenario.cli && scenario.arm === 'S' ? {} : { 'spec-tool': { type: 'http', url: serverUrl, headers: { Authorization: `Bearer \${${KEY_ENV}:-}` } } };
   if (scenario.browser) mcpServers.playwright = { type: 'stdio', command: 'npx', args: [`@playwright/mcp@${PLAYWRIGHT_MCP}`, '--headless', '--isolated'] };
   return { mcpServers };
 }
