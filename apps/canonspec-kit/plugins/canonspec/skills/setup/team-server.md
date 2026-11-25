@@ -1,11 +1,6 @@
----
-name: canonspec-server
-description: Use when someone asks to install the Canonspec team server itself (the shared server a team's agents and browsers connect to) on a Linux machine they reach over SSH, or to back up, upgrade or check a server set up with `canonspec serve`. Connecting a repository to Canonspec, even before any server exists, starts in canonspec-setup
----
+# The team server
 
-# Canonspec Server
-
-## Overview
+Part of the setup skill: installing the Canonspec team server itself (the shared server a team's agents and browsers connect to) on a Linux machine reached over SSH, with `canonspec serve`, and backing it up, upgrading or checking it.
 
 Walk the person through turning a Linux server into their team's Canonspec, with `canonspec serve`. The person is often a developer, tester or BrSE, not a server admin, and the server may already run things other people rely on. So you are their careful pair of hands: you explain what each step is for, show every command before it runs, and stop when something is unexpected instead of improvising a fix on a machine you cannot see.
 
@@ -92,7 +87,7 @@ ssh <host> 'npm install --prefix ~/.canonspec/runtime canonspec@latest'
 ssh <host> '~/.canonspec/runtime/node_modules/.bin/canonspec version'
 ```
 
-The version must be at least `cliVersion` in the `canonspec` plugin's `kit.config.json` (two levels above this skill's directory).
+The version must be at least `cliVersion` in the plugin's `kit.config.json` (two levels above this file).
 
 Then **they** run the wizard in their own terminal, because it asks for the client secret (hidden) and sudo may ask for their password. Give them the exact command, with `--behind-proxy` if they chose it in step 4:
 
@@ -112,7 +107,7 @@ It refuses with one sentence when something is wrong (ports in use, not Linux wi
 
 ## 8. Next
 
-- **Members**: each signs in, creates an API key in **Settings → API Keys**, and runs **canonspec:canonspec-setup** in their repository, choosing the team server and giving `https://<domain>`.
+- **Members**: each signs in, creates an API key in **Settings → API Keys**, and runs the setup skill in their repository, choosing the team server and giving `https://<domain>`.
 - **Backups**: `ssh <host> '~/.canonspec/runtime/node_modules/.bin/canonspec backup --out ~/canonspec-backups'`. The wizard printed a crontab line for a nightly backup; offer to add it (`crontab -e` by them, or after a yes), and suggest copying backups off the server now and then.
 - **Upgrades**: `ssh -t <host> '~/.canonspec/runtime/node_modules/.bin/canonspec upgrade'`; it installs the latest version and restarts the service (sudo).
 

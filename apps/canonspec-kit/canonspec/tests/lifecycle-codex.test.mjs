@@ -19,7 +19,7 @@ import { CHECKS, runCheck, toolCallsOf } from '../evals/lifecycle/checks.mjs';
 import { ADDENDUM_MARKER, addendumSeen } from '../evals/run.mjs';
 import { judgeTranscript } from '../evals/lib/judge.mjs';
 import { installCodexHook, CODEX_HOOK_MARKER } from '../bin/install.mjs';
-import { writeLocalMcpConfigs } from '../../plugins/canonspec/skills/canonspec-setup/scripts/config.mjs';
+import { writeLocalMcpConfigs } from '../../plugins/canonspec/skills/setup/scripts/config.mjs';
 
 const tmp = (p) => realpathSync(mkdtempSync(join(tmpdir(), `lifecycle-codex-${p}-`)));
 const THREAD = '01a1c9bb-dc4a-7912-a3e8-cb5fde816ace';
@@ -57,7 +57,7 @@ function fakeDist(root) {
   mkdirSync(join(dist, '.agents', 'plugins'), { recursive: true });
   writeFileSync(join(dist, '.agents', 'plugins', 'marketplace.json'), JSON.stringify({ name: 'canonspec-kit', plugins: ['canonspec', 'canonspec-dev'].map((n) => ({ name: n, source: { source: 'local', path: `./plugins/${n}` } })) }));
   const plugins = [];
-  for (const [name, skill, parts] of [['canonspec', 'spec-driver', 1], ['canonspec-dev', 'spec-audit', 2]]) {
+  for (const [name, skill, parts] of [['canonspec', 'spec', 1], ['canonspec-dev', 'spec-audit', 2]]) {
     const dir = join(dist, 'plugins', name);
     mkdirSync(join(dir, '.codex-plugin'), { recursive: true });
     mkdirSync(join(dir, 'skills', skill), { recursive: true });

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 // The script only runs on Windows (CI job kit-windows); these checks guard its key guarantees anywhere.
 const src = readFileSync(
-  new URL('../../plugins/canonspec/skills/canonspec-setup/scripts/install-node.ps1', import.meta.url),
+  new URL('../../plugins/canonspec/skills/setup/scripts/install-node.ps1', import.meta.url),
   'utf8',
 );
 const code = src

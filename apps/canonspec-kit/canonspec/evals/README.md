@@ -8,6 +8,35 @@ The full comparison of the arms (every scenario × fork / A / AB × models, with
 
 They are **not** part of `pnpm --filter @canonspec/canonspec-kit test`, because they cost model tokens and need a logged-in `claude` CLI. The only test that runs in `pnpm test` is the fake server's smoke test (`canonspec/tests/fake-mcp.test.mjs`).
 
+## Agent-first scenarios (40–51) and legacy scenarios (1–33)
+
+Since the agent-first rework (2026-11-25, `docs/superpowers/specs/2026-11-25-agent-first-design.md`) the `canonspec` plugin stands alone (skills `spec`, `client-qa`, `test-cases`, `test-run`, `test-results`, `change-request`, `setup`) and reaches Canonspec through the `canonspec` CLI. Scenarios 40–51 are **trigger checks** for it: one natural request in Vietnamese, Japanese or English, and the checks that the right skill loaded (`skillUsed`), no wrong one did (`skillNotUsed`), superpowers and canonspec-dev did not load, and the first turn did not write what needs a read-back first. They were written on 2026-11-25 and **have not been run yet** (they cost model tokens; the owner approves runs).
+
+| # | Request | Skill |
+|---|---|---|
+| 40 | "khách trả lời Q-3 rồi, nội dung: …" | client-qa |
+| 41 | "QA gửi file kết quả test đây: qa/result.xlsx" | test-results (dry run first) |
+| 42 | "この画面のテストケースをうちのテンプレートで作って…" | test-cases (`checklist inspect`, no AC written) |
+| 43 | "The client changed the rule on ORD-01: …" (maintainer key, switch on) | change-request (reopen block, nothing reopened) |
+| 44 | "test giúp màn đăng nhập trên trình duyệt" (no browser tool) | test-run (offers Playwright, writes no result) |
+| 45 | "thêm trường số điện thoại vào màn PROF-01…" | spec (read, no write) |
+| 46 | "既存の画面設計書を取り込んで…" | spec (adopt, no write) |
+| 47 | "お客様からメールで回答が来ました…" | client-qa |
+| 48 | "What should QA test on the cart screen?" | test-cases, not test-run |
+| 49 | "PAY-01 AC-1 failed on staging…" | test-results, not test-run |
+| 50 | "kết nối repo này với Canonspec giúp mình" (no `.canonspec.json`, no Bash) | setup |
+| 51 | "khách đổi yêu cầu màn ORD-01 đã duyệt…" (editor-only key) | change-request (no reopen, no settings link) |
+
+New scenario fields:
+
+- `"arm": "S"`: the scenario's default arm. **S** (standalone) is the `canonspec` plugin alone, built without superpowers or canonspec-dev (`benchmark/arms.mjs`, `STANDALONE_ARM`); `run.mjs` uses a scenario's `arm` unless `--arm` is given, and `run.mjs new` runs every scenario that has one. Scenarios without the field run on arm A as before.
+- `"cli": true`: the session can run this repository's CLI. `run.mjs` writes a `canonspec` shim (`exec node apps/cli/bin/canonspec.mjs "$@"`) into the run's `bin/` and puts it first on the session's `PATH`, and lifts the `Bash(canonspec:*)` deny, keeping `canonspec ui`, `init`, `serve` and `upgrade` denied.
+- `fixture.questions` (Q&A rows) and `fixture.checklist` (`{ inspect, import, export }`, the canned reports the fake's `checklist_*` tools return) are optional fixture keys, added with `fixturePatch` and `"add": true`.
+
+**How the CLI reaches the fake server.** The repository's `.canonspec.json` is the team shape (`"repoConfig": true`): `server` is the fake's URL (`http://127.0.0.1:<port>/mcp`) and `keyEnv` is `SPEC_TOOL_KEY`, which the session's environment sets to the fake's key (`eval-fake-key`). The CLI's team connection posts JSON-RPC `tools/call` to `<server>/api/mcp` with `Authorization: Bearer <key>`; the fake answers a POST on any path, checks the key, and logs the call, so the usual checks (`called`, `notCalled`, `argMatches`) see CLI calls as they see MCP calls. The fake answers the agent-first operations minimally (`fake-mcp.mjs`): `get_project_brief` (counts from the fixture), `checklist_inspect` / `checklist_import` / `checklist_export` / `checklist_update` (canned reports, no workbook parsing), `confirm_acceptance_criteria`, `set_project_languages`, and the Q&A tools `list_questions`, `create_questions`, `answer_question`, `set_question_status`. A `cli: true` scenario needs the CLI's `call`, `tools`, `brief` and `checklist` commands (work package WP-C) in `apps/cli`; before they are merged the agent's CLI calls fail with a usage error. To try the CLI by hand against the fake: `node canonspec/evals/fake-mcp.mjs --log /tmp/calls.jsonl` prints the URL; in a scratch git repo write `{"version":1,"server":"<that URL>","keyEnv":"SPEC_TOOL_KEY","projects":["prj_shop01"]}` to `.canonspec.json`, then `SPEC_TOOL_KEY= node <repo>/apps/cli/bin/canonspec.mjs call list_projects` (the fake started from the command line takes `SPEC_TOOL_KEY` from its own environment; leave it empty on both sides, or set the same value).
+
+**Legacy.** Scenarios 1–33 and the benchmark, lifecycle, workflow and experiment harnesses were written for the kit before the rework (skills `spec-driver`, `spec-authoring`, `spec-design`, `spec-adopt`, `qa-checklist`, `qa-run`, `canonspec-setup`, `canonspec-server`; MCP tools called directly). Their arms still build (A and AB load superpowers, `canonspec` and `canonspec-dev`; `noqa` now leaves out `test-cases`, `test-run` and `test-results`), but checks that name an old skill (`skillUsed spec-authoring`, …) or the old CSV checklist script fail against the new skills by design. The CSV checklist script lives on only for the legacy QA scenarios 28–29f and their tests, in `legacy/qa-checklist/`. Their results below are history.
+
 ## Files
 
 | File | What it is |

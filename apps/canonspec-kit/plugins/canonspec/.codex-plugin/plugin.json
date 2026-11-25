@@ -1,7 +1,7 @@
 {
   "name": "canonspec",
   "version": "0.1.0",
-  "description": "Canonspec for coding agents: set up the connection, keep the screen specs in front of the agent, write and adopt specs, design in HTML, and build and run QA checklists.",
+  "description": "Canonspec for BrSE and QA, standalone: write and change screen specs, keep the Q&A with the client, write test cases in the team's own checklist template, run them in a browser, import QA's results, and handle change requests. Talk naturally in Vietnamese, Japanese or English.",
   "author": {
     "name": "Canonspec"
   },
@@ -11,16 +11,17 @@
   "keywords": [
     "canonspec",
     "spec",
-    "planning",
-    "drift",
+    "brse",
+    "qa",
+    "test-cases",
     "workflow"
   ],
   "skills": "./skills/",
   "hooks": {},
   "interface": {
     "displayName": "Canonspec",
-    "shortDescription": "Connect a repository to Canonspec and work from its screen specs",
-    "longDescription": "Use Canonspec to connect a repository to the spec, resolve the screen you are working on, write or adopt specs, write HTML designs, and build and run QA checklists, in repositories that have .canonspec.json.",
+    "shortDescription": "Screen specs, client Q&A, test cases and test results for BrSE and QA",
+    "longDescription": "In a repository with .canonspec.json: write and change screen specs, ask the client and apply their answers, write test cases in the team's checklist template, run them in a browser, import QA's results and handle change requests, through the canonspec CLI. Talk naturally in Vietnamese, Japanese or English.",
     "developerName": "Canonspec",
     "category": "Developer Tools",
     "capabilities": [
@@ -30,7 +31,7 @@
     ],
     "defaultPrompt": [
       "Connect this repository to Canonspec.",
-      "Let's add a feature to this screen."
+      "The client answered Q-3, here is their mail."
     ],
     "websiteURL": "https://github.com/Phucnguyen113/canonspec-kit",
     "privacyPolicyURL": "https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement",
