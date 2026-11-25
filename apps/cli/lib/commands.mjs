@@ -10,11 +10,13 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runAgentsMd } from './agents-md.mjs';
+import { runBrief, runCall, runTools } from './agent.mjs';
+import { runChecklist } from './checklist.mjs';
 import { ensureServer, runBridge } from './bridge.mjs';
 import { callMcpTool } from './mcp-http.mjs';
 import { homePaths, canonspecHome } from './paths.mjs';
 import { npmCommand } from './npm.mjs';
-import { runSync, teamConnection } from './sync.mjs';
+import { SyncError, runSync, teamConnection } from './sync.mjs';
 import { parseKinds, parseLanguages, runExcel, runQaImport, runTestImport } from './excel.mjs';
 import { selfInstallForInit } from './self-install.mjs';
 import { serverStatus, stopServer } from './server-control.mjs';
@@ -39,6 +41,24 @@ const USAGE = `Usage: canonspec <command>
   restore <file> [--force]            Replace all data with a backup (stop the server first)
   project list [--json]               List projects
   project create <name> [--json]      Create a project
+  tools [<name>] [--json]             List the server's operations, or one operation's description and input
+  call <name> [<json> | @<file> | -]  Run an operation with JSON arguments (inline, from a file, or stdin);
+      [--out <file>] [--json]           projectId is filled in when the repository links one project.
+                                        Prints the text result (--json: the structured one; --out: writes it)
+  brief [--json] [--quiet]            The linked projects' state: open questions, NG and pending tests, …
+                                        (--quiet: print nothing and exit 0 when it cannot be read)
+  checklist inspect <file>            Show a QA checklist's sheets, header rows, columns and result words
+      [--profile <p>] [--sheet <regex>]   (--profile: what that profile reads from it)
+  checklist import <file>             Record the acceptance criteria results of a filled checklist
+      --profile <p> [--dry-run]           (--dry-run: only report what it would record)
+  checklist export --profile <p>      Write a checklist from rows an agent wrote, or from the acceptance
+      (--rows <rows.json> | --from-ac [--screens A,B]) --out <file.xlsx>
+      [--template <xlsx>] [--template-sheet <name>] [--into]
+                                        criteria, in the team's template if given (--into: keep its other sheets)
+  checklist update <file>             Fill results into a checklist file (writes <file>.bak first)
+      --profile <p> --results <updates.json>
+                                      checklist: <p> is a profile file or a name in .canonspec/qa/<name>.profile.json;
+                                        --project <id> when several projects are linked; --json for the structured result
   sync [--check] [--json]             Write the spec to .canonspec/spec (--check: only compare; exit 1 if behind)
   excel [--kind spec|test|qa|all]     Write the Excel deliverables (screen spec book, test spec book,
       [--out <dir>] [--open-only]       Q&A sheet) of the linked projects (default: this directory;
@@ -207,6 +227,27 @@ export async function runQaImportCommand({ paths, flags, file, version, cwd = pr
     print,
     printError: (line) => console.error(line),
   });
+}
+
+/** The connection the repository's commands use: a team repository goes to its team server with
+ * the key from the environment, a local one (or, for `tools` and `call`, a folder with no
+ * .canonspec.json) to this machine's server, started if needed. With `start: false` (brief
+ * --quiet) a server that is not running is not started: that throws instead. */
+export function repoConnect({ paths, version, env = process.env, ensure = ensureServer, status = serverStatus }) {
+  return async (config, { start = true } = {}) => {
+    if (config && config.mode !== 'local') return teamConnection(config, env);
+    if (!config && readTeamConfig(paths)) {
+      throw new SyncError('no .canonspec.json here or above; on the team server machine run this inside a linked repository');
+    }
+    if (!start) {
+      const running = await status(paths);
+      const { key } = readState(paths) ?? {};
+      if (!running.running || !key) throw new SyncError('the local server is not running');
+      return { endpoint: `http://${LOOPBACK}:${running.port}/api/mcp`, key };
+    }
+    const { port, key } = await ensure(paths, { version });
+    return { endpoint: `http://${LOOPBACK}:${port}/api/mcp`, key };
+  };
 }
 
 /** `canonspec sync`: a local-mode repository goes to this machine's server (started if needed), a
@@ -415,6 +456,25 @@ const commands = {
     process.exitCode = await runSyncCommand({ paths, flags, version });
   },
 
+  async tools({ paths, flags, args, version }) {
+    process.exitCode = await runTools({ cwd: process.cwd(), args, flags, connect: repoConnect({ paths, version }), print: console.log, printError: console.error });
+  },
+
+  async call({ paths, flags, args, version }) {
+    process.exitCode = await runCall({ cwd: process.cwd(), args, flags, connect: repoConnect({ paths, version }), print: console.log, printError: console.error });
+  },
+
+  async brief({ paths, flags, args, version }) {
+    process.exitCode = await runBrief({ cwd: process.cwd(), args, flags, connect: repoConnect({ paths, version }), print: console.log, printError: console.error });
+  },
+
+  async checklist({ paths, flags, args, version }) {
+    const [sub, ...rest] = args;
+    process.exitCode = await runChecklist({
+      cwd: process.cwd(), sub, args: rest, flags, connect: repoConnect({ paths, version }), print: console.log, printError: console.error,
+    });
+  },
+
   async excel({ paths, flags, args, version }) {
     if (args.length) throw new UsageError();
     const unknown = Object.keys(flags).find((name) => !['kind', 'out', 'open-only', 'lang'].includes(name));
@@ -485,7 +545,7 @@ export class UsageError extends Error {}
 
 // Flags that take a value, as `--name value` or `--name=value`. Every other flag is a boolean.
 const VALUE_FLAGS = [
-  'out', 'kind', 'project', 'lang', 'domain', 'admin', 'github-client-id', 'github-client-secret-file', 'database-url', 'database-url-file', 'port', 'to', 'dir',
+  'out', 'kind', 'project', 'lang', 'profile', 'sheet', 'rows', 'screens', 'template', 'template-sheet', 'results', 'domain', 'admin', 'github-client-id', 'github-client-secret-file', 'database-url', 'database-url-file', 'port', 'to', 'dir',
 ];
 
 export function parseArgs(argv) {
