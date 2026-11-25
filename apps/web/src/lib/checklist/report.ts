@@ -11,8 +11,14 @@ export function capped(items: string[], cap = CAP): string {
 const words = (m: Record<string, number>) =>
   capped(Object.entries(m).sort((a, b) => b[1] - a[1]).map(([w, n]) => `${JSON.stringify(w)} ×${n}`));
 
+const SAMPLE_CHARS = 40;
+const sample = (v: string) => JSON.stringify(v.length > SAMPLE_CHARS ? `${v.slice(0, SAMPLE_CHARS - 1)}…` : v).replace(/\\n/g, ' / ');
+
 export function inspectText(report: InspectReport): string {
   const lines: string[] = [];
+  // Sheets with the same header as an earlier one (one sheet per screen, same template) point at it,
+  // so a 12-sheet workbook does not repeat its columns and samples 12 times.
+  const layouts = new Map<string, string>();
   for (const s of report.sheets) {
     const head = `${s.name}${s.hidden ? ' (hidden)' : ''}`;
     if (s.headerRow === null) {
@@ -20,7 +26,18 @@ export function inspectText(report: InspectReport): string {
       continue;
     }
     lines.push(`${head}: header row ${s.headerRow}, ${s.dataRows} data rows, ${s.groupRows} group rows, ${s.acRefs} AC refs`);
-    lines.push(`  columns: ${capped(s.columns.filter((c) => c.header).map((c) => `${c.col} ${c.header.replace(/\s*\n\s*/g, ' / ')}`))}`);
+    const cols = s.columns.filter((c) => c.header);
+    const signature = cols.map((c) => `${c.col}=${c.header}`).join('|');
+    const same = layouts.get(signature);
+    if (same !== undefined) lines.push(`  columns: same as "${same}"`);
+    else {
+      layouts.set(signature, s.name);
+      lines.push('  columns (with sample values):');
+      for (const c of cols.slice(0, 40)) {
+        const samples = c.samples.slice(0, 2).map(sample).join(', ');
+        lines.push(`    ${c.col} ${c.header.replace(/\s*\n\s*/g, ' / ')}${samples ? `: ${samples}` : ''}`);
+      }
+    }
     if (Object.keys(s.resultWords).length) lines.push(`  result words: ${words(s.resultWords)}`);
   }
   if (report.profile) {

@@ -125,6 +125,16 @@ describe('inspect', () => {
     const text = inspectText(report);
     expect(text).toContain('ORD_002: header row 8, 5 data rows, 2 group rows, 5 AC refs');
     expect(text).toContain('unknown result words: "Blocked" ×1');
+    expect(text).toMatch(/columns \(with sample values\):\n    A ID: "/);
+  });
+
+  it('a sheet laid out like an earlier one points at it instead of repeating its columns', () => {
+    const col = (c: string, header: string) => ({ col: c, header, samples: ['x'] });
+    const sheet = (name: string) => ({ name, hidden: false, headerRow: 8, dataRows: 1, groupRows: 0, resultWords: {}, acRefs: 0, columns: [col('A', 'ID'), col('B', 'Expected')] });
+    const text = inspectText({ sheets: [sheet('S1'), sheet('S2')] } as never);
+    expect(text).toContain('S2: header row 8');
+    expect(text).toContain('columns: same as "S1"');
+    expect(text.match(/A ID: "x"/g)).toHaveLength(1);
   });
 
   it('the sheet filter limits the sheets', async () => {

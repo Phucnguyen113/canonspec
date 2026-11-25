@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Writes .canonspec.json and per-harness project-level MCP config.
+// Writes .canonspec.json, and per-harness MCP config only when asked (--mcp): agents reach
+// Canonspec through the canonspec CLI; MCP is for a harness that cannot run it.
 // Zero dependencies. Never writes an API key value, only the env var name.
 import fs from "node:fs";
 import os from "node:os";
@@ -583,7 +584,7 @@ function isMain() {
 }
 
 function parseArgs(argv) {
-  const out = { projects: [], harness: "claude" };
+  const out = { projects: [], harness: "" };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const val = () => {
@@ -593,7 +594,7 @@ function parseArgs(argv) {
     if (a === "--server") out.server = val();
     else if (a === "--project") out.projects.push(val());
     else if (a === "--key-env") out.keyEnv = val();
-    else if (a === "--harness") out.harness = val();
+    else if (a === "--mcp" || a === "--harness") out.harness = val(); // --harness: the old name
     else if (a === "--cli") out.cli = val();
     else if (a === "--name") out.name = val();
     else if (a === "--url") out.url = val();
@@ -631,8 +632,8 @@ async function main(argv) {
   const [cmd, ...rest] = argv;
   if (!["init", "init-local", "list-projects", "set-qa-env", "set-qa-account"].includes(cmd)) {
     throw new Error(
-      "usage: config.mjs init --server <url> --project <id> [--project <id>...] [--key-env NAME] [--harness claude,codex,opencode] [--sync yes|no]\n" +
-        "       config.mjs init-local --cli <path> --project <id> [--project <id>...] [--harness claude,codex,opencode] [--sync yes|no]\n" +
+      "usage: config.mjs init --server <url> --project <id> [--project <id>...] [--key-env NAME] [--mcp claude,codex,opencode] [--sync yes|no]\n" +
+        "       config.mjs init-local --cli <path> --project <id> [--project <id>...] [--mcp claude,codex,opencode] [--sync yes|no]\n" +
         "       config.mjs list-projects --server <url> [--key-env NAME] [--json]\n" +
         "       config.mjs set-qa-env --name <name> --url <url>\n" +
         "       config.mjs set-qa-account --persona <name> --user <login> [--password-env <NAME>]",

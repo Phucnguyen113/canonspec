@@ -30,7 +30,7 @@ You reach Canonspec through the `canonspec` command, run from the repository roo
 - A screen's status decides what may be written: `draft` takes spec items; `review` and `approved` take none (a comment with `add_node_comment` on the item, or the change-request skill for `approved`). AC and the screen's test fixture can be written at any status.
 - Never submit a screen, flow or change request for review unless the skill says so; that is a person's call.
 - An item linked to a shared spec (`sharedSpecId`) is never edited from one screen: the rule is shared by every screen using it.
-- Write every language the project has (`languages`, the primary first). Never rewrite or re-translate text that exists.
+- Write every language the project has (`languages`, the primary first). `get_screen_spec` shows the primary language; read another with `"locale": "<lang>"`. A change to an item's text changes it in every language in the same write; Never rewrite or re-translate text you do not change.
 - A key with only `viewer` (a write refused with `forbidden:`) writes nothing: list in the chat what you would write, for someone with `editor`. Never keep it in a local file to write later.
 
 ## Read back, then wait

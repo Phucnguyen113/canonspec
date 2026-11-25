@@ -216,6 +216,9 @@ test("CLI works when invoked through a symlink", async () => {
   const out = execFileSync(process.execPath, [link, "init", "--server", SERVER, "--project", "p1"], { cwd: repo, encoding: "utf8" });
   assert.match(out, /export SPEC_TOOL_KEY=/);
   assert.equal(readRepoConfig(repo).projects[0], "p1");
+  // No MCP entry by default: agents reach Canonspec through the CLI.
+  assert.equal(await exists(repo, ".mcp.json"), false);
+  execFileSync(process.execPath, [link, "init", "--server", SERVER, "--project", "p1", "--mcp", "claude"], { cwd: repo, encoding: "utf8" });
   assert.equal(await exists(repo, ".mcp.json"), true);
 });
 
