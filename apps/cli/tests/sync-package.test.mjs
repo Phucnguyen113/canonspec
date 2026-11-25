@@ -9,7 +9,7 @@ import { systemEnv } from '../lib/app-env.mjs';
 import { startFakeMcp, runAsync } from './helpers/fake-mcp.mjs';
 
 const cli = join(dirname(fileURLToPath(import.meta.url)), '..');
-const PACKAGE_FILES = new Set(['sync.mjs', 'mcp-http.mjs', 'agents-md.mjs', 'excel.mjs']);
+const PACKAGE_FILES = new Set(['sync.mjs', 'mcp-http.mjs', 'agents-md.mjs', 'excel.mjs', 'agent.mjs', 'checklist.mjs']);
 
 test('sync.mjs and mcp-http.mjs import only node: built-ins and each other', () => {
   for (const file of PACKAGE_FILES) {
@@ -53,7 +53,7 @@ test('the package carries the right files and version', () => {
   assert.equal(pkg.name, 'canonspec-sync');
   assert.equal(pkg.version, JSON.parse(readFileSync(join(cli, 'package.json'), 'utf8')).version);
   assert.equal(pkg.dependencies, undefined);
-  for (const f of ['bin/canonspec-sync.mjs', 'lib/sync.mjs', 'lib/mcp-http.mjs', 'lib/agents-md.mjs', 'lib/excel.mjs', 'README.md', 'LICENSE']) {
+  for (const f of ['bin/canonspec-sync.mjs', 'lib/sync.mjs', 'lib/mcp-http.mjs', 'lib/agents-md.mjs', 'lib/excel.mjs', 'lib/agent.mjs', 'lib/checklist.mjs', 'README.md', 'LICENSE']) {
     assert.ok(existsSync(join(installed, f)), f);
   }
   assert.equal(existsSync(join(installed, 'lib', 'commands.mjs')), false);
@@ -109,5 +109,39 @@ test('the packed bin writes the block', async () => {
     assert.match(sync.stderr, /Usage: canonspec-sync \[--check\] \[--json\]/);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the packed bin runs tools, call and brief against the team server', async () => {
+  const tools = [
+    { name: 'list_projects', inputSchema: { type: 'object', properties: {} } },
+    { name: 'get_project_brief', inputSchema: { type: 'object', properties: { projectId: { type: 'string' } } } },
+  ];
+  const server = await startFakeMcp({ projects: [{ id: 'p1', name: 'Demo' }], lines: ['1 open question'] }, { tools });
+  const root = repo({ version: 1, server: server.url, projects: ['p1'] });
+  const local = repo({ version: 1, mode: 'local', projects: ['p1'] });
+  try {
+    const env = { SPEC_TOOL_KEY: 'k' };
+    const listed = await run(root, ['tools'], env);
+    assert.equal(listed.status, 0, listed.stderr);
+    assert.equal(listed.stdout, 'get_project_brief\nlist_projects\n');
+    const call = await run(root, ['call', 'list_projects', '--json'], env);
+    assert.equal(call.status, 0, call.stderr);
+    assert.deepEqual(JSON.parse(call.stdout).projects, [{ id: 'p1', name: 'Demo' }]);
+    const brief = await run(root, ['brief'], env);
+    assert.equal(brief.status, 0, brief.stderr);
+    assert.equal(brief.stdout, 'Canonspec project Demo (p1):\n  1 open question\n');
+    const quiet = await run(local, ['brief', '--quiet']);
+    assert.deepEqual([quiet.status, quiet.stdout, quiet.stderr], [0, '', '']);
+    const usage = await run(root, ['checklist', 'frob'], env);
+    assert.equal(usage.status, 1);
+    assert.match(usage.stderr, /unknown checklist command frob/);
+    const notLocal = await run(local, ['tools']);
+    assert.equal(notLocal.status, 2);
+    assert.match(notLocal.stderr, /local mode; run canonspec tools instead/);
+  } finally {
+    await server.close();
+    rmSync(root, { recursive: true, force: true });
+    rmSync(local, { recursive: true, force: true });
   }
 });

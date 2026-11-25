@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // `npx canonspec-sync [--check] [--json]`: the team-mode half of `canonspec sync`, without the
 // rest of the CLI. `npx canonspec-sync agents-md [--dir <path>] [--check] [--remove]` is
-// `canonspec agents-md`. Checks the Node version before loading anything that might need a newer one.
+// `canonspec agents-md`. `tools`, `call`, `brief` and `checklist` are the same commands as in
+// canonspec, against the team server. Checks the Node version before loading anything that might need a newer one.
 const [major, minor] = process.versions.node.split('.').map(Number);
 if (major < 22 || (major === 22 && minor < 12)) {
   process.stderr.write(`canonspec-sync needs Node 22.12 or newer (this is ${process.versions.node}).\n`);
@@ -21,6 +22,8 @@ if (process.argv[2] === 'agents-md') {
   await excel(process.argv.slice(3));
 } else if (process.argv[2] === 'qa-import' || process.argv[2] === 'test-import') {
   await fileImport(process.argv[2], process.argv.slice(3));
+} else if (['tools', 'call', 'brief', 'checklist'].includes(process.argv[2])) {
+  await agentCommand(process.argv[2], process.argv.slice(3));
 } else {
   await sync(process.argv.slice(2));
 }
@@ -158,4 +161,42 @@ async function fileImport(command, rest) {
     print: (line) => console.log(line),
     printError: (line) => console.error(line),
   });
+}
+
+// `tools`, `call`, `brief`, `checklist`: the run functions check their own options and print
+// their own usage line; this only parses the command line and connects to the team server.
+async function agentCommand(command, rest) {
+  const { CommandError, parseCommandLine, runBrief, runCall, runTools } = await import('../lib/agent.mjs');
+  const { SyncError, teamConnection } = await import('../lib/sync.mjs');
+  let parsed;
+  try {
+    parsed = parseCommandLine(rest, ['out', 'project', 'profile', 'sheet', 'rows', 'screens', 'template', 'template-sheet', 'results']);
+  } catch (err) {
+    if (!(err instanceof CommandError)) throw err;
+    // A hook runs brief --quiet: it never fails.
+    if (command === 'brief' && rest.includes('--quiet')) return;
+    process.stderr.write(`canonspec-sync: ${err.message}\n`);
+    process.exitCode = 1;
+    return;
+  }
+  const options = {
+    cwd: process.cwd(),
+    args: parsed.args,
+    flags: parsed.flags,
+    connect: async (config) => {
+      if (!config) throw new SyncError('no .canonspec.json here or in any folder above it; canonspec-sync works with a team server named there');
+      if (config.mode === 'local') throw new SyncError(`this repository uses Canonspec in local mode; run canonspec ${command} instead`);
+      return teamConnection(config, process.env);
+    },
+    print: (line) => console.log(line),
+    printError: (line) => console.error(line),
+  };
+  if (command === 'tools') process.exitCode = await runTools(options);
+  else if (command === 'call') process.exitCode = await runCall(options);
+  else if (command === 'brief') process.exitCode = await runBrief(options);
+  else {
+    const { runChecklist } = await import('../lib/checklist.mjs');
+    const [sub, ...args] = parsed.args;
+    process.exitCode = await runChecklist({ ...options, sub, args });
+  }
 }

@@ -35,9 +35,9 @@ export class McpHttpError extends Error {
   }
 }
 
-// Calls one MCP tool (stateless: no session handshake is needed) and returns its structured result.
-// `timeoutMs` bounds the whole request; a slow tool (export_spec_files on a large project) raises it.
-export async function callMcpTool({ endpoint, key }, name, args = {}, fetchImpl = fetch, { timeoutMs = 60_000 } = {}) {
+// One JSON-RPC request to the MCP endpoint (stateless: no session handshake is needed); returns
+// its `result`. `timeoutMs` bounds the whole request.
+async function mcpRequest({ endpoint, key }, method, params, fetchImpl = fetch, { timeoutMs = 60_000 } = {}) {
   let res;
   try {
     res = await fetchImpl(endpoint, {
@@ -47,7 +47,7 @@ export async function callMcpTool({ endpoint, key }, name, args = {}, fetchImpl 
         Accept: 'application/json, text/event-stream',
         Authorization: `Bearer ${key}`,
       },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
@@ -72,18 +72,60 @@ export async function callMcpTool({ endpoint, key }, name, args = {}, fetchImpl 
     } else {
       reply = await res.json();
     }
-  } catch {
+  } catch (err) {
+    if (err?.name === 'TimeoutError') {
+      throw new McpHttpError('unreachable', `${endpoint} did not answer within ${timeoutMs / 1000} s`);
+    }
     throw new McpHttpError('server', 'the server sent a reply that could not be read');
   }
   if (!reply) throw new McpHttpError('server', 'the server ended the response without answering');
   if (reply.error) throw new McpHttpError('server', String(reply.error.message ?? 'the server reported an error'));
-  const { result } = reply;
-  if (result?.isError) {
-    throw new McpHttpError('tool', result.content?.map((c) => c.text).join(' ') || `${name} failed`);
-  }
+  return reply.result;
+}
+
+// The text of a tool result: its text content items, one per line.
+export function resultText(result) {
+  return (Array.isArray(result?.content) ? result.content : [])
+    .filter((c) => c?.type === 'text' && typeof c.text === 'string')
+    .map((c) => c.text)
+    .join('\n');
+}
+
+// Calls one MCP tool and returns its whole result ({ content, structuredContent? }). A result the
+// tool flags as an error throws McpHttpError 'tool' with its text.
+export async function callMcpToolResult(connection, name, args = {}, fetchImpl = fetch, options = {}) {
+  const result = await mcpRequest(connection, 'tools/call', { name, arguments: args }, fetchImpl, options);
+  if (!result || typeof result !== 'object') throw new McpHttpError('server', `${name} returned no result`);
+  if (result.isError) throw new McpHttpError('tool', resultText(result).replace(/\n/g, ' ') || `${name} failed`);
+  return result;
+}
+
+// Calls one MCP tool and returns its structured result.
+// `timeoutMs` bounds the whole request; a slow tool (export_spec_files on a large project) raises it.
+export async function callMcpTool(connection, name, args = {}, fetchImpl = fetch, options = {}) {
+  const result = await callMcpToolResult(connection, name, args, fetchImpl, options);
   try {
     return result.structuredContent ?? JSON.parse(result.content[0].text);
   } catch {
     throw new McpHttpError('server', `${name} returned a result that is not JSON`);
   }
+}
+
+// Every tool the server offers ({ name, title?, description?, inputSchema, ... }), following the
+// pagination cursor. `timeoutMs` bounds each page.
+export async function listMcpTools(connection, fetchImpl = fetch, options = {}) {
+  const tools = [];
+  const seen = new Set();
+  let cursor;
+  do {
+    const result = await mcpRequest(connection, 'tools/list', cursor === undefined ? {} : { cursor }, fetchImpl, options);
+    if (!result || !Array.isArray(result.tools)) throw new McpHttpError('server', 'the server sent a tool list that could not be read');
+    tools.push(...result.tools);
+    cursor = typeof result.nextCursor === 'string' && result.nextCursor !== '' ? result.nextCursor : undefined;
+    if (cursor !== undefined) {
+      if (seen.has(cursor)) throw new McpHttpError('server', 'the server repeated a tool list page');
+      seen.add(cursor);
+    }
+  } while (cursor !== undefined);
+  return tools;
 }

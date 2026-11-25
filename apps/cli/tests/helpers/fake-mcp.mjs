@@ -14,8 +14,9 @@ export const demoExport = {
   ],
 };
 
-/** Starts the server; `requests` collects { auth, body }. Returns { url, requests, close }. */
-export async function startFakeMcp(result = demoExport) {
+/** Starts the server; `requests` collects { auth, body }. Every tools/call gets `result` as its
+ * structured content; tools/list gets `tools`. Returns { url, requests, close }. */
+export async function startFakeMcp(result = demoExport, { tools = [] } = {}) {
   const requests = [];
   const server = createServer((req, res) => {
     let raw = '';
@@ -24,7 +25,8 @@ export async function startFakeMcp(result = demoExport) {
       const body = JSON.parse(raw);
       requests.push({ url: req.url, auth: req.headers.authorization, body });
       res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { structuredContent: result } }));
+      const reply = body.method === 'tools/list' ? { tools } : { structuredContent: result };
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: reply }));
     });
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
