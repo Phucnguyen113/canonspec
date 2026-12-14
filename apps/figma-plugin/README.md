@@ -1,7 +1,7 @@
 # Canonspec (Figma plugin)
 
 Push Figma frames into Canonspec and keep them up to date, from inside Figma. Design:
-`docs/superpowers/specs/2026-10-02-figma-plugin-sync-design.md`.
+`docs/archive/superpowers/specs/2026-10-02-figma-plugin-sync-design.md`.
 
 ## Build
 
@@ -96,7 +96,7 @@ organization plugin (Figma: *Publish → Private to organization*); Figma docume
 *Plugins → Development → Canonspec → Dev: snapshot node ids* is a measurement tool, not
 part of normal use. Select a frame and run it once for a baseline, change the frame, run it again:
 the plugin reports which node ids were kept, moved, renamed, added or removed. The full procedure
-is Task 10 Step 7 in `docs/superpowers/plans/2026-10-02-figma-plugin-sync.md`.
+is Task 10 Step 7 in `docs/archive/superpowers/plans/2026-10-02-figma-plugin-sync.md`.
 
 ## Manual test checklist
 

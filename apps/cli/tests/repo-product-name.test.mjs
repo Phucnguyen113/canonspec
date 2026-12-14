@@ -27,7 +27,7 @@ const OLD_NAME_PATTERNS = [
 
 // History that is not rewritten, this file, and code that names an old name on purpose.
 const ALLOWLIST = [
-  /^docs\/superpowers\/(specs|plans|verification)\//,
+  /^docs\/archive\/superpowers\/(specs|plans|verification)\//,
   /^apps\/canonspec-kit\/[^/]+\/evals\/experiments\/.*\.jsonl$/,
   /(^|\/)verdicts\.jsonl$/,
   // Benchmark records keep each run's directory, and the worktrees live under the old repo folder name.

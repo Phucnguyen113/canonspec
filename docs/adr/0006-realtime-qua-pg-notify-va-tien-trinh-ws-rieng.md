@@ -1,6 +1,6 @@
 # Realtime phát sự kiện bằng pg_notify trong transaction, qua một tiến trình WebSocket riêng
 
-Cập nhật trực tiếp và hiện diện dùng một tiến trình WebSocket riêng (`canonspec-realtime`) chạy cạnh app Next.js. Các hàm ghi phát sự kiện bằng `pg_notify` **bên trong transaction** của chính chúng; tiến trình realtime `LISTEN` rồi phát tới client. Hiện diện chỉ nằm trong bộ nhớ của tiến trình đó. Thiết kế: `docs/superpowers/specs/2026-10-22-realtime-presence-design.md`.
+Cập nhật trực tiếp và hiện diện dùng một tiến trình WebSocket riêng (`canonspec-realtime`) chạy cạnh app Next.js. Các hàm ghi phát sự kiện bằng `pg_notify` **bên trong transaction** của chính chúng; tiến trình realtime `LISTEN` rồi phát tới client. Hiện diện chỉ nằm trong bộ nhớ của tiến trình đó. Thiết kế: `docs/archive/superpowers/specs/2026-10-22-realtime-presence-design.md`.
 
 ## Vì sao cần ghi
 

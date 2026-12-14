@@ -1,6 +1,6 @@
 # Mọi thay đổi spec đã duyệt đi qua Change Request
 
-Mọi thay đổi trên spec đã duyệt (màn, flow, tổng quan, shared spec) đi qua một Change Request (CR, mã `CR-<n>`). Mở lại một màn đơn lẻ vẫn như cũ với người dùng, nhưng bên dưới tạo một CR một thành viên. Thiết kế: `docs/superpowers/specs/2026-11-20-change-request-design.md` (mục 9 sửa các mục trước).
+Mọi thay đổi trên spec đã duyệt (màn, flow, tổng quan, shared spec) đi qua một Change Request (CR, mã `CR-<n>`). Mở lại một màn đơn lẻ vẫn như cũ với người dùng, nhưng bên dưới tạo một CR một thành viên. Thiết kế: `docs/archive/superpowers/specs/2026-11-20-change-request-design.md` (mục 9 sửa các mục trước).
 
 ## Vì sao cần ghi
 

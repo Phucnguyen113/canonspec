@@ -1,6 +1,6 @@
 # HTML Design Rules
 
-What `create_design_from_html` and `replace_design_html` accept and how they turn the HTML into designs, anchor candidates and anchors. Sources: `docs/superpowers/specs/2026-11-13-html-design-import-design.md` §1 (input format) and §3 (render and extraction); `docs/superpowers/specs/2026-11-14-html-design-iteration-design.md` §1–§5 (`data-spec-id`, replace, reconcile). Every number below was checked against the server code, cited next to it.
+What `create_design_from_html` and `replace_design_html` accept and how they turn the HTML into designs, anchor candidates and anchors. Sources: `docs/archive/superpowers/specs/2026-11-13-html-design-import-design.md` §1 (input format) and §3 (render and extraction); `docs/archive/superpowers/specs/2026-11-14-html-design-iteration-design.md` §1–§5 (`data-spec-id`, replace, reconcile). Every number below was checked against the server code, cited next to it.
 
 The CDN allowlist is **not** in this file on purpose: it is server configuration. Read it from the tool description at runtime (the sentence "External resources ... only over https from: ...").
 

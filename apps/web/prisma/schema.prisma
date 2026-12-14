@@ -861,7 +861,7 @@ model DesignRevision {
   @@index([changeRequestId])
 }
 
-// Change Request (docs/superpowers/specs/2026-11-20-change-request-design.md section 7.1).
+// Change Request (docs/archive/superpowers/specs/2026-11-20-change-request-design.md section 7.1).
 model ChangeRequest {
   id                String                 @id @default(cuid())
   projectId         String
