@@ -1,0 +1,15 @@
+{
+  "name": "@canonspec/skills",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Canonspec skills for working on screen specs with an agent",
+  "type": "module",
+  "keywords": [
+    "canonspec",
+    "spec",
+    "skills"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.mjs\""
+  }
+}
