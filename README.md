@@ -128,7 +128,7 @@ You need macOS, Linux or Windows x64, [Node.js](https://nodejs.org) 22.12 or new
 codex plugin marketplace add Phucnguyen113/canonspec    # Codex
 codex plugin add canonspec@canonspec
 
-npx -y canonspec-sync skills install --agent opencode   # OpenCode (--agent agents for other agents)
+npx -y canonspec-sync skills install --agent opencode --global   # OpenCode (your user folder; --agent agents for agents that don't use the plugin)
 ```
 
 **No Node on Windows yet?** The setup in step 2 installs Node 22 for your Windows user, with no administrator rights.
@@ -139,7 +139,7 @@ npx -y canonspec-sync skills install --agent opencode   # OpenCode (--agent agen
 
 When it asks *"this machine only, or your team's server?"*, answer **this machine only**. The agent installs the `canonspec` command, starts it, asks you to pick or name a project and connects itself. The first run downloads a few hundred MB, so give it a few minutes.
 
-**3. Start a new session of your agent** (in Claude Code, quit and run `claude` again, or run `/clear`) and ask for the setup once more. This time it checks that the connection works. Don't use `claude --continue` or `/mcp` for this: they keep the old session, which started before the repo had `.canonspec.json` and so runs without Canonspec's steps.
+**3. Start a new session of your agent** (in Claude Code, quit and run `claude` again, or run `/clear`) and ask for the setup once more. The other six skills load only in a repository that has `.canonspec.json`, which the setup just wrote, so a new session makes them available. This time the setup also checks that the connection works.
 
 **4. Open the web app:**
 
@@ -153,7 +153,7 @@ Prefer to skip the agent? `npx canonspec init` installs and starts it directly. 
 
 ## Skills for your agent
 
-Seven skills teach an agent how to work on a Canonspec spec. They load only in a repository that has a `.canonspec.json` file (the `setup` skill writes it), and the agent uses the MCP tools or the `canonspec` CLI underneath. Skills the task does not need stay unloaded.
+Seven skills teach an agent how to work on a Canonspec spec. Six of them load only in a repository that has a `.canonspec.json` file; `setup` loads anywhere and writes it, and the agent uses the MCP tools or the `canonspec` CLI underneath. Skills the task does not need stay unloaded.
 
 | Skill | What it does |
 |---|---|
@@ -171,7 +171,7 @@ Install them with the route for your agent:
 |---|---|
 | Claude Code | `/plugin marketplace add Phucnguyen113/canonspec`, then `/plugin install canonspec@canonspec` |
 | Codex | `codex plugin marketplace add Phucnguyen113/canonspec`, then `codex plugin add canonspec@canonspec` |
-| OpenCode and other agents that read skill folders | `canonspec skills install --agent opencode` or `--agent agents`, add `--global` for your user folder. Without the full CLI: `npx -y canonspec-sync skills install --agent opencode` |
+| OpenCode, and agents that don't use the Canonspec plugin but read skill folders | `canonspec skills install --agent opencode` or `--agent agents`, add `--global` for your user folder. Without the full CLI: `npx -y canonspec-sync skills install --agent opencode` |
 
 Details and the other options: [`apps/skills/README.md`](apps/skills/README.md) and [`apps/cli/README.md`](apps/cli/README.md#skills-for-opencode-and-other-agents).
 
@@ -326,6 +326,8 @@ In Vietnamese: [project overview](docs/tong-quan-du-an.md), [install guide for n
 | Tag | Releases | Needs |
 |---|---|---|
 | `cli-v<version>` | The `canonspec` npm package and the renderer image `ghcr.io/phucnguyen113/canonspec-renderer:<version>` | `version` in `apps/cli/package.json` equal to the tag, and the `NPM_TOKEN` secret |
+
+Order: publish the CLI (and `canonspec-sync`) to npm first, then merge any skill change that needs a new CLI command or raises `cliVersion` in `apps/skills/plugin/skills/setup/config.json`. Marketplace users get skills straight from master.
 
 Step by step: [CLI](apps/cli/README.md#releasing-maintainers).
 

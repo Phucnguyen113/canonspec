@@ -15,7 +15,7 @@ You need macOS or Linux, [Node.js](https://nodejs.org) 22.12 or newer (check wit
 1. Install the Canonspec skills once per computer, with the route for your agent:
    - Claude Code: `/plugin marketplace add Phucnguyen113/canonspec`, then `/plugin install canonspec@canonspec`.
    - Codex: `codex plugin marketplace add Phucnguyen113/canonspec`, then `codex plugin add canonspec@canonspec`.
-   - OpenCode and other agents: `npx -y canonspec-sync skills install --agent opencode` (or `--agent agents`; add `--global` for your user folder).
+   - OpenCode and other agents: `npx -y canonspec-sync skills install --agent opencode --global` (your user folder; for the project only, drop `--global`; `--agent agents` is for agents that don't use the Canonspec plugin).
 
    Details: [`apps/skills/README.md`](../apps/skills/README.md).
 2. Open your project's folder in your agent and ask: "Set up Canonspec for this repo." The agent runs the `setup` skill.
@@ -24,7 +24,7 @@ You need macOS or Linux, [Node.js](https://nodejs.org) 22.12 or newer (check wit
    - starts it and gives you the web address of your Canonspec;
    - asks you to pick a project or name a new one;
    - connects your agent to it, for this repository and this computer only. Nothing is added to the files you commit.
-4. Restart your agent (in Claude Code: quit and start it again, or run `/mcp`). Then ask it to run the setup again; it checks that the connection works.
+4. Start a new session of your agent (in Claude Code: quit and start it again, or run `/clear`). Then ask it to run the setup again; it checks that the connection works.
 
 Your agent can now read and write specs and designs. Right after the first setup, a browser engine for HTML designs downloads in the background. Until it is done, HTML design tools answer that the renderer is not available yet; wait a few minutes and try again. Everything else works meanwhile.
 
@@ -45,7 +45,7 @@ Good to know:
 - When something goes wrong, ask your agent to run `canonspec status` and `canonspec logs`, or run them yourself with `cspec` as above.
 - All commands, and how to remove Canonspec completely: [`apps/cli/README.md`](../apps/cli/README.md).
 
-Without the kit, you can install and start Canonspec yourself:
+Without the skills, you can install and start Canonspec yourself:
 
 ```bash
 npx canonspec init

@@ -16,7 +16,11 @@ The `canonspec` plugin: seven skills that let an agent work on screen specs thro
 
 - Claude Code: `/plugin marketplace add Phucnguyen113/canonspec`, then `/plugin install canonspec@canonspec`.
 - Codex: `codex plugin marketplace add Phucnguyen113/canonspec`, then `codex plugin add canonspec@canonspec`.
-- OpenCode and other agents that read skill folders: `canonspec skills install --agent <opencode|agents>`.
+- OpenCode, and agents that don't use the plugin but read skill folders: `canonspec skills install --agent <opencode|agents>`.
+
+## Releasing
+
+Publish the CLI (and `canonspec-sync`) to npm first, then merge any skill change that needs a new CLI command or raises `cliVersion` in `plugin/skills/setup/config.json`. Marketplace users get skills straight from master.
 
 ## Tests and evals
 

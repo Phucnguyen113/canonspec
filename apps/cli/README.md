@@ -146,7 +146,7 @@ Claude Code and Codex install the Canonspec skills from the marketplace. For Ope
 
 ```sh
 canonspec skills install --agent opencode              # .opencode/skills/ of this repository
-canonspec skills install --agent agents                # .agents/skills/ (Codex and other agents)
+canonspec skills install --agent agents                # .agents/skills/ (agents that don't use the Canonspec plugin)
 canonspec skills install --agent opencode --global     # ~/.config/opencode/skills/ ($XDG_CONFIG_HOME if set)
 canonspec skills install --agent agents --global       # ~/.agents/skills/
 canonspec skills remove --agent opencode               # takes them out again

@@ -167,6 +167,27 @@ test('a symlinked skills folder is refused (exit 2) by install and remove; nothi
   assert.ok(existsSync(join(real, 'spec', MARKER)));
 });
 
+test('a symlinked parent that makes the skills folder resolve to .claude/skills is refused (exit 2)', () => {
+  const target = tmp();
+  mkdirSync(join(target, '.claude', 'skills'), { recursive: true });
+  symlinkSync(join(target, '.claude'), join(target, '.agents'), 'dir');
+  for (const action of ['install', 'remove']) {
+    assert.throws(
+      () => run({ action, agent: 'agents', dir: target, cwd: target, source: fixtureSource() }),
+      (err) => err instanceof SkillsError && err.exitCode === 2 && err.message.includes(join(target, '.agents', 'skills')) && err.message.includes('.claude'),
+      action,
+    );
+    assert.deepEqual(readdirSync(join(target, '.claude', 'skills')), [], action);
+  }
+  // an ordinary symlinked parent is fine
+  const other = tmp();
+  const realParent = join(other, 'real');
+  mkdirSync(realParent);
+  symlinkSync(realParent, join(other, 'link'), 'dir');
+  const ok = run({ action: 'install', agent: 'agents', dir: join(other, 'link'), cwd: other, source: fixtureSource() });
+  assert.equal(ok.code, 0, ok.out);
+});
+
 test('a regular file where the skills folder goes is refused with exit 2 and the path', () => {
   const target = tmp();
   mkdirSync(join(target, '.opencode'));

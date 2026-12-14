@@ -8,8 +8,8 @@
 //
 // Shipped on its own in the canonspec-sync package, so it may import only node: built-ins, never
 // anything else from the CLI.
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { cpSync, existsSync, lstatSync, realpathSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const SKILLS_USAGE = 'Usage: canonspec skills install|remove --agent <opencode|agents> [--global] [--dir <path>]';
@@ -86,10 +86,31 @@ const isFile = (path) => {
 };
 const isMarked = (folder) => isDir(folder) && isFile(join(folder, MARKER));
 
+// The real path `path` will have: realpath of its nearest existing ancestor plus the segments below.
+function realPlanned(path) {
+  let head = path;
+  const rest = [];
+  for (;;) {
+    try {
+      return join(realpathSync(head), ...rest.reverse());
+    } catch {
+      const up = dirname(head);
+      if (up === head) return path;
+      rest.push(basename(head));
+      head = up;
+    }
+  }
+}
+
 /** The skills folder must be a plain folder (or not exist yet). A symlink is refused: install
  * would write through it (`.agents/skills -> .claude/skills` is a common setup, and .claude/skills
  * is never a target) and remove would not see what it wrote. */
 function checkRoot(root) {
+  const real = realPlanned(root);
+  const parts = real.split(sep).filter(Boolean);
+  if (parts.length >= 2 && parts.at(-2) === '.claude' && parts.at(-1) === 'skills' && real !== root) {
+    throw new SkillsError(`${shown(root)} resolves to ${shown(real)} through a symlink; Canonspec never writes into .claude/skills (Claude Code uses the plugin). Pass --dir or remove the link.`, 2);
+  }
   let stat;
   try {
     stat = lstatSync(root);

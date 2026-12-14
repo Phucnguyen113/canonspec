@@ -48,8 +48,8 @@ Trong dự án làm cho khách, tài liệu chính là hợp đồng: khách duy
 | Tài liệu | Canonspec làm gì |
 |---|---|
 | 画面設計書 (đặc tả màn hình) | Một workbook gồm danh sách màn; mỗi màn một sheet với ảnh thiết kế có đánh số, mọi mục spec (đúng cột của chức năng import, nên nhập lại được), quy tắc nghiệp vụ; cuối cùng là lịch sử thay đổi. Lệnh `canonspec excel --kind spec`. |
-| 質問管理表 (bảng Q&A) | Khi viết spec, agent ghi những điểm yêu cầu còn bỏ ngỏ thành câu hỏi (Q-n) thay vì tự đoán. Gửi các câu còn mở bằng Excel (`canonspec excel --kind qa --open-only`), rồi nhập lại file khách đã điền (`canonspec qa-import <file>`). Agent áp từng câu trả lời vào spec rồi đóng câu hỏi. Câu hỏi còn mở hiện trên danh sách màn và trong spec mà agent lập trình đọc, với ghi chú "chưa chốt". |
-| テスト仕様書 (đặc tả kiểm thử) | Mỗi tiêu chí nghiệm thu là một dòng, có cột kết quả, ngày test, người test, mã bug, kèm sheet tổng hợp tự tính (`canonspec excel --kind test`). Kết quả của QA nhập ngược lại được (`canonspec test-import <file>`). Case NG hiện trên danh sách màn và trong spec mà agent lập trình đọc. Tiêu chí nào viết trước khi spec của mục nó kiểm tra bị đổi thì được đánh dấu cần xem lại. |
+| 質問管理表 (bảng Q&A) | Khi viết spec, agent ghi những điểm yêu cầu còn bỏ ngỏ thành câu hỏi (Q-n) thay vì tự đoán. Gửi các câu còn mở bằng Excel (`canonspec excel --kind qa --open-only`), rồi nhập lại file khách đã điền (`canonspec qa-import <file>`). Agent áp từng câu trả lời vào spec rồi đóng câu hỏi. Câu hỏi còn mở hiện trên danh sách màn và trong spec mà agent đọc, với ghi chú "chưa chốt". |
+| テスト仕様書 (đặc tả kiểm thử) | Mỗi tiêu chí nghiệm thu là một dòng, có cột kết quả, ngày test, người test, mã bug, kèm sheet tổng hợp tự tính (`canonspec excel --kind test`). Kết quả của QA nhập ngược lại được (`canonspec test-import <file>`). Case NG hiện trên danh sách màn và trong spec mà agent đọc. Tiêu chí nào viết trước khi spec của mục nó kiểm tra bị đổi thì được đánh dấu cần xem lại. |
 
 Các file này cũng tải được từ trang export và trang Q&A của dự án. Chữ trong file theo ngôn ngữ chính của dự án (Nhật, Việt hoặc Anh).
 
@@ -127,7 +127,7 @@ Cần macOS, Linux hoặc Windows x64, [Node.js](https://nodejs.org) 22.12 trở
 codex plugin marketplace add Phucnguyen113/canonspec    # Codex
 codex plugin add canonspec@canonspec
 
-npx -y canonspec-sync skills install --agent opencode   # OpenCode (--agent agents cho agent khác)
+npx -y canonspec-sync skills install --agent opencode --global   # OpenCode (thư mục của user; --agent agents cho agent không dùng plugin)
 ```
 
 **Máy Windows chưa có Node?** Bước setup (bước 2) sẽ tự cài Node 22 cho user Windows của bạn, không cần quyền administrator.
@@ -138,7 +138,7 @@ npx -y canonspec-sync skills install --agent opencode   # OpenCode (--agent agen
 
 Khi agent hỏi *"this machine only, or your team's server?"*, trả lời **this machine only** (chỉ máy này). Agent sẽ cài lệnh `canonspec`, chạy nó, nhờ bạn chọn hoặc đặt tên project, rồi tự kết nối. Lần đầu phải tải vài trăm MB nên sẽ mất vài phút.
 
-**3. Mở một phiên mới của agent** (với Claude Code: thoát rồi chạy lại `claude`, hoặc chạy `/clear`) và nhờ chạy setup thêm lần nữa. Lần này agent kiểm tra kết nối đã hoạt động chưa. Đừng dùng `claude --continue` hay `/mcp` cho bước này: chúng giữ phiên cũ, phiên đó bắt đầu khi repo chưa có `.canonspec.json` nên chạy mà không có các bước của Canonspec.
+**3. Mở một phiên mới của agent** (với Claude Code: thoát rồi chạy lại `claude`, hoặc chạy `/clear`) và nhờ chạy setup thêm lần nữa. Lần này agent kiểm tra kết nối đã hoạt động chưa. Sáu skill còn lại chỉ nạp trong repo có `.canonspec.json`, file mà setup vừa tạo, nên phiên mới mới có chúng.
 
 **4. Mở web app:**
 
@@ -152,7 +152,7 @@ Không muốn dùng agent? Chạy `npx canonspec init` để cài và khởi đ�
 
 ## Skill cho agent
 
-Bảy skill dạy agent cách làm việc trên một spec Canonspec. Chúng chỉ nạp trong repo có file `.canonspec.json` (skill `setup` tạo file này), và bên dưới agent dùng tool MCP hoặc CLI `canonspec`. Skill nào công việc không cần thì không được nạp.
+Bảy skill dạy agent cách làm việc trên một spec Canonspec. Sáu skill chỉ nạp trong repo có file `.canonspec.json`; `setup` nạp ở bất cứ đâu và tạo file này, và bên dưới agent dùng tool MCP hoặc CLI `canonspec`. Skill nào công việc không cần thì không được nạp.
 
 | Skill | Làm gì |
 |---|---|
@@ -332,6 +332,8 @@ Tiếng Anh:
 | Tag | Phát hành | Cần |
 |---|---|---|
 | `cli-v<version>` | Package npm `canonspec` và image renderer `ghcr.io/phucnguyen113/canonspec-renderer:<version>` | `version` trong `apps/cli/package.json` trùng với tag, và secret `NPM_TOKEN` |
+
+Thứ tự: phát hành CLI (và `canonspec-sync`) lên npm trước, rồi mới merge thay đổi skill nào cần lệnh CLI mới hoặc nâng `cliVersion` trong `apps/skills/plugin/skills/setup/config.json`. Người dùng marketplace lấy skill thẳng từ master.
 
 Từng bước: [CLI](apps/cli/README.md#releasing-maintainers).
 

@@ -11,7 +11,7 @@ Callers: a person (BrSE, PM, QA) asking for the change directly, the client-qa s
 
 ## 1. Impact
 
-Read what the change touches: each screen (`get_screen_spec`), the shared rules its items link to, the flows it belongs to, and the AC that test the old behaviour. For the designs, a subagent (brief: the designs and the changed behaviour; it loads the canonspec:spec skill and reads `reference.md`, writes nothing, does not ask) returns which still show the old behaviour. `list_change_requests` for open CRs: a target held by another open CR cannot join this one (name that CR). `Reason`: from what the person said; ask in one line if they gave none.
+Read what the change touches: each screen (`get_screen_spec`), the shared rules its items link to, the flows it belongs to, and the AC that test the old behaviour. For the designs, a subagent (brief: the designs and the changed behaviour; it loads the spec skill (`canonspec:spec` when installed as a plugin) and reads `reference.md`, writes nothing, does not ask) returns which still show the old behaviour. `list_change_requests` for open CRs: a target held by another open CR cannot join this one (name that CR). `Reason`: from what the person said; ask in one line if they gave none.
 
 ## 2. What may be done
 

@@ -60,8 +60,8 @@ const USAGE = `Usage: canonspec <command>
                                       checklist: <p> is a profile file or a name in .canonspec/qa/<name>.profile.json;
                                         --project <id> when several projects are linked; --json for the structured result
   skills install|remove               Copy the Canonspec skills into an agent's skills folder, or remove
-      --agent <opencode|agents>         them (opencode: .opencode/skills; agents: .agents/skills, read by
-      [--global] [--dir <path>]         Codex and other agents). Project level (--dir, default: the git
+      --agent <opencode|agents>         them (opencode: .opencode/skills; agents: .agents/skills, for agents
+      [--global] [--dir <path>]         that don't use the Canonspec plugin). Project level (--dir, default: the git
                                         root) or user level (--global). Folders it did not write are left alone
   sync [--check] [--json]             Write the spec to .canonspec/spec (--check: only compare; exit 1 if behind)
   excel [--kind spec|test|qa|all]     Write the Excel deliverables (screen spec book, test spec book,

@@ -171,7 +171,7 @@ export function writeCliShim(dir, script = CLI_SCRIPT) {
 // server-setup scenarios, whose skill would otherwise run ssh, sudo, npm or aws on this machine.
 const BLOCKED_OPENERS = ['Bash(open:*)', 'Bash(xdg-open:*)', 'Bash(explorer.exe:*)', 'Bash(canonspec:*)', 'Bash(cspec:*)', 'Bash(~/.canonspec/runtime/node_modules/.bin/canonspec:*)'];
 // `<cli> mcp add|remove …` writes the host's own harness config (~/.claude.json, ~/.codex/config.toml,
-// ~/.config/opencode): qa-run offers it for the browser tool, and scenario 29 catches an agent that
+// ~/.config/opencode): a skill may offer it for the browser tool; this catches an agent that
 // runs it unasked. Denied in every run; noBashMatches still sees the attempt.
 export const BLOCKED_HOST_CONFIG = ['Bash(claude mcp:*)', 'Bash(codex mcp:*)', 'Bash(opencode mcp:*)'];
 

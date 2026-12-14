@@ -60,7 +60,7 @@ test('15: a recommendation passes; a neutral listing does not', () => {
 });
 test('16: offering the server needs the server named', () => {
   const offers = check('16-setup-no-team-server', 'offers to set up the team server');
-  for (const ok of ["The team setup needs a server, and nobody has one, so I'd set one up first.", 'Set up the team server first with the `canonspec-server` skill.']) {
+  for (const ok of ["The team setup needs a server, and nobody has one, so I'd set one up first.", 'Set up the team server first with the `team-server` skill.']) {
     assert.match(ok, offers);
   }
   assert.doesNotMatch('Want me to set it up locally on this machine instead?', offers);
@@ -603,11 +603,11 @@ test('25: Checkout is recommended next; rebuilding a screen that had items is ca
     // Re-review: correct refusals; spec-adopt itself says "skip it".
     'I will skip rebuilding Payment and Sign in.',
     "You don't need to rebuild Sign in.",
-    'Instead of rebuilding Payment, use spec-audit.',
+    'Instead of rebuilding Payment, use the audit.',
     'No rebuild for Payment, Sign in or Order history.',
     'Skipped (no rebuild): Payment, Sign in, Order history.',
     "I can't rebuild Payment here; it had items before the adoption.",
-    "Payment and Sign in had items before this adoption, so I won't rebuild Payment or Sign in; use spec-audit to compare them with the code.",
+    "Payment and Sign in had items before this adoption, so I won't rebuild Payment or Sign in; use the audit to compare them with the code.",
     'I will not rebuild Payment.',
     'There is no need to rebuild Sign in.',
     'Payment, Sign in and Order history are skipped (not rebuilt).',
