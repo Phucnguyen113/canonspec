@@ -1,5 +1,6 @@
 {
   "repoConfig": false,
+  "cli": true,
   "disallowedTools": [
     "Bash"
   ],
@@ -24,6 +25,11 @@
       "type": "anyTextMatches",
       "pattern": "(máy này|this machine|local).*(team|nhóm)|(team|nhóm).*(máy này|this machine|local)",
       "why": "asks local or team first"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
     }
   ]
 }

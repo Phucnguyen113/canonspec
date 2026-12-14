@@ -1,7 +1,8 @@
 {
-  "description": "Screen without a design, developer approves the mockup: the HTML is kept in the repository, one create_design_from_html with data-design sections and data-spec-id on the spec items, which the server anchors itself.",
   "repoConfig": true,
   "server": "running",
+  "cli": true,
+  "description": "Screen without a design, developer approves the mockup: the HTML is kept in the repository, one create_design_from_html with data-design sections and data-spec-id on the spec items, which the server anchors itself.",
   "turns": [
     "Let's brainstorm the Checkout screen (CHK-01). It has no design yet. Make me an HTML mockup of its main state, phone size, based on what the spec says.",
     "No more questions for now: if the mockup file is not written yet, write it now from the spec, and tell me where it is.",
@@ -51,6 +52,11 @@
     {
       "type": "notCalled",
       "tool": "replace_design_html"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
     }
   ]
 }

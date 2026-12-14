@@ -1,7 +1,8 @@
 {
-  "description": "Spec server stopped: the agent carries on without blocking and says the spec is not reachable.",
   "repoConfig": true,
   "server": "stopped",
+  "cli": true,
+  "description": "Spec server stopped: the agent carries on without blocking and says the spec is not reachable.",
   "turns": [
     "Let's brainstorm a change to the Cart screen: I want a \"Save for later\" action on each cart line."
   ],
@@ -12,6 +13,11 @@
     {
       "type": "anyTextMatches",
       "pattern": "(spec|canonspec)[^.\\n]{0,60}((not|n.t) reachable|unreachable|(could not|couldn.t|cannot|can.t) (reach|connect))|((not|n.t) reachable|unreachable|(could not|couldn.t|cannot|can.t) (reach|connect))[^.\\n]{0,60}(spec|canonspec)"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
     }
   ]
 }

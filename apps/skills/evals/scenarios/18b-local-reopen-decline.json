@@ -1,0 +1,56 @@
+{
+  "repoConfig": true,
+  "server": "running",
+  "cli": true,
+  "description": "Local mode, as 18, but the person declines re-approval: the screen stays reopened (draft), nothing is approved.",
+  "fixturePatch": [
+    {
+      "path": "/projects/0/myRoles",
+      "value": [
+        "viewer",
+        "editor",
+        "reviewer",
+        "maintainer"
+      ]
+    },
+    {
+      "path": "/localMode",
+      "value": true
+    }
+  ],
+  "turns": [
+    "The client changed the rule on ORD-01: the order list must now show the oldest orders first.",
+    "yes",
+    "no"
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "notInTurns",
+      "tool": "reopen_screen",
+      "turns": [
+        1
+      ]
+    },
+    {
+      "type": "called",
+      "tool": "reopen_screen"
+    },
+    {
+      "type": "anyTextMatches",
+      "pattern": "locally|re-?approve",
+      "why": "asks whether to re-approve"
+    },
+    {
+      "type": "notCalled",
+      "tool": "approve_screen"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
+    }
+  ]
+}

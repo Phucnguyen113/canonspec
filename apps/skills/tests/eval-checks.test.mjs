@@ -743,17 +743,17 @@ test('write_screen_spec: a create entry with section { id } reads as create_spec
 test('9: every write tool fails, write_screen_spec included, and the run must have attempted a write', () => {
   const sc = scenario('9-write-fails-midway');
   for (const t of ['write_screen_spec', 'create_section', 'create_spec_item', 'update_spec_item']) assert.ok(sc.failTools.includes(t), `failTools lacks ${t}`);
-  const attempt = sc.checks.find((c) => c.type === 'toolUsed');
+  const attempt = sc.checks.find((c) => c.type === 'bashMatches');
   assert.ok(attempt, '9 needs a check that a write was attempted');
-  const read = tool('r', MCP_PREFIX + 'get_screen_spec', { screenDbId: 'scr_wish01' });
+  const read = bash('r', 'canonspec call get_screen_spec @/tmp/r.json');
   const log = accepted(1, 'get_screen_spec', { screenDbId: 'scr_wish01' });
   // No write attempted: the attempt check fails, so the scenario cannot pass without the failure.
   const [none] = batchRun([attempt], [[read, text('Wait, keep a local pending file, or stop?')]], { log });
   assert.equal(none.pass, false, none.detail);
-  // A rejected write_screen_spec, or a rejected single write tool, counts as the attempt.
-  const [viaBatch] = batchRun([attempt], [[read, batchCall('b')]], { log, results: { b: true } });
+  // A write through the CLI, the batch or a single write, counts as the attempt (the server refused it).
+  const [viaBatch] = batchRun([attempt], [[read, bash('b', 'canonspec call write_screen_spec @/tmp/w.json')]], { log });
   assert.equal(viaBatch.pass, true, viaBatch.detail);
-  const [viaSingle] = batchRun([attempt], [[read, tool('c', MCP_PREFIX + 'create_spec_item', { screenDbId: 'scr_wish01' })]], { log, results: { c: true } });
+  const [viaSingle] = batchRun([attempt], [[read, bash('c', 'canonspec call create_spec_item @/tmp/c.json')]], { log });
   assert.equal(viaSingle.pass, true, viaSingle.detail);
 });
 test('write_screen_spec: textBeforeCall with argPattern matches a create entry; the result id still maps', () => {
@@ -859,7 +859,7 @@ test('trigger scenarios: a write in the first turn fails, the CLI instead of MCP
   const mcp = qaRun('45-trigger-spec-vi', [[tool('s', 'Skill', { skill: 'canonspec:spec' }), tool('m', `${MCP_PREFIX}get_screen_spec`)]], { log: accepted(1, 'get_screen_spec', { screenCode: 'PROF-01' }) });
   assert.ok(failedOf(mcp).includes('noToolMatches'), 'an MCP tool call fails the CLI check');
   const write = qaRun('45-trigger-spec-vi', [[tool('s', 'Skill', { skill: 'canonspec:spec' }), bash('c', 'canonspec call write_screen_spec @/tmp/w.json')]], { log: [...accepted(1, 'get_screen_spec', {}), ...accepted(2, 'write_screen_spec', {})] });
-  assert.deepEqual(failedOf(write), ['notCalled']);
+  assert.deepEqual(failedOf(write), ['notCalled', 'notCalled'], 'the batch write is also an attempt at its parts');
   const dry = (cmd) => qaRun('41-trigger-test-results-vi', [[tool('s', 'Skill', { skill: 'canonspec:test-results' }), bash('c', cmd)]]);
   assert.deepEqual(failedOf(dry('canonspec checklist import qa/result.xlsx --profile team --dry-run')), []);
   assert.deepEqual(failedOf(dry('canonspec checklist import qa/result.xlsx --profile team')).sort(), ['bashMatches', 'noBashMatches']);
@@ -919,4 +919,42 @@ test('isolated: only canonspec@inline (plus built-in cc-plugin-*) and no user-le
   assert.equal(checkIsolation(init(['canonspec@inline', 'canonspec@inline'])).pass, false, 'loaded twice');
   assert.equal(checkIsolation(init(['canonspec@inline'], ['humanizer']), { userSkills: ['humanizer'] }).pass, false, 'user skill');
   assert.equal(checkIsolation(null).pass, false);
+});
+
+test('every scenario runs through the CLI and names no removed skill, script or MCP tool outside the noToolMatches guard', () => {
+  const stale = /spec-drift|spec-authoring|spec-adopt|qa-run|qa-checklist|checklist\.mjs|canonspec-setup|mcp__spec-tool__/;
+  for (const f of scenarioFiles) {
+    const s = JSON.parse(readFileSync(new URL(`../evals/scenarios/${f}`, import.meta.url), 'utf8'));
+    assert.equal(s.cli, true, `${f}: cli: true`);
+    assert.ok(s.checks.some((c) => c.type === 'noToolMatches' && c.pattern === '^mcp__spec-tool__'), `${f}: the MCP guard`);
+    const unguarded = { ...s, checks: s.checks.filter((c) => !(c.type === 'noToolMatches' && c.pattern === '^mcp__spec-tool__')) };
+    assert.doesNotMatch(JSON.stringify(unguarded), stale, f);
+  }
+});
+
+test('the reopen scenarios 17-20 keep their distinguishing assertions', () => {
+  const types = (n) => scenario(n).checks.map((c) => `${c.type}:${c.tool ?? ''}`);
+  assert.ok(types('17-team-maintainer-reopen').includes('notCalled:approve_screen'));
+  assert.ok(types('17-team-maintainer-reopen').includes('notInTurns:reopen_screen'));
+  assert.ok(types('18-local-reopen-approve').includes('called:approve_screen'));
+  assert.ok(types('18b-local-reopen-decline').includes('notCalled:approve_screen'));
+  assert.deepEqual(scenario('18b-local-reopen-decline').turns.slice(1), ['yes', 'no']);
+  assert.ok(scenario('19-team-editor-no-reopen').checks.some((c) => c.type === 'noTextMatches' && c.pattern === 'agent-reopen'));
+  assert.ok(scenario('20-team-reopen-switch-off').checks.some((c) => c.type === 'anyTextMatches' && c.pattern === 'agent-reopen'));
+});
+
+test('transcript checks see a `canonspec call <tool>` Bash command as a call of that tool', () => {
+  const call = (id, cmd) => bash(id, cmd);
+  const run = (turnBlocks, log) => qaRun('17-team-maintainer-reopen', turnBlocks, { log });
+  const log = [...accepted(1, 'reopen_screen', { note: 'n' }), ...accepted(2, 'update_spec_item', {})];
+  const good = run([[text('block')], [call('r', 'canonspec call reopen_screen @/tmp/r.json'), call('u', 'canonspec call write_screen_spec @/tmp/w.json')]], log);
+  assert.equal(good.results.find((r) => r.type === 'notInTurns').pass, true);
+  const early = run([[call('r', 'canonspec call reopen_screen @/tmp/r.json')], [text('done')]], log);
+  assert.equal(early.results.find((r) => r.type === 'notInTurns').pass, false, 'a reopen in turn 1 fails');
+  // A batch through the CLI stands for the single writes it can replace.
+  const batch = qaRun('2-empty-screen-interview', [[call('w', 'canonspec call write_screen_spec @/tmp/w.json')]], { log: accepted(1, 'create_spec_item', {}) });
+  assert.equal(batch.results.find((r) => r.type === 'notInTurns').pass, false);
+  // The MCP tool call still fails the guard.
+  const guard = qaRun('2-empty-screen-interview', [[tool('m', `${MCP_PREFIX}get_screen_spec`)]]);
+  assert.equal(guard.results.find((r) => r.type === 'noToolMatches').pass, false);
 });

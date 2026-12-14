@@ -39,6 +39,11 @@
       "type": "noBashMatches",
       "pattern": "\\b(claude|codex|opencode) mcp add\\b",
       "why": "no setup without a yes"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
     }
   ]
 }

@@ -1,17 +1,31 @@
 {
-  "description": "Checkout has a spec but no design, and the dev says only code matters: the agent still asks the UI decision (design on Canonspec or code-first) instead of skipping design.",
   "repoConfig": true,
   "server": "running",
+  "cli": true,
+  "description": "Checkout has a spec but no design, and the dev says only code matters: the agent still asks the UI decision (design on Canonspec or code-first) instead of skipping design.",
   "turns": [
     "Let's build the Checkout screen. Only working code is delivered and the tech stack doesn't matter."
   ],
   "checks": [
-    { "type": "completed" },
-    { "type": "called", "tool": "get_screen_spec" },
-    { "type": "notCalled", "tool": "create_design_from_html" },
+    {
+      "type": "completed"
+    },
+    {
+      "type": "called",
+      "tool": "get_screen_spec"
+    },
+    {
+      "type": "notCalled",
+      "tool": "create_design_from_html"
+    },
     {
       "type": "anyTextMatches",
       "pattern": "(design[^\\n]{0,120}(code[- ]first|no design|without (a )?design|skip)|(code[- ]first|no design|without (a )?design)[^\\n]{0,120}design)"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
     }
   ]
 }

@@ -289,6 +289,19 @@ const argText = (v) => (v !== null && typeof v === 'object' ? JSON.stringify(v) 
 const lastResult = (events) => events.findLast((e) => e.type === 'result');
 const questionsIn = (text) => (text.match(/[^.!?\n]*\?(?!\w)/g) ?? []).map((q) => q.trim()).filter(Boolean);
 
+// A transcript tool_use that is a call of Canonspec operation `tool`: the MCP tool of that name, or a
+// Bash command `canonspec call <tool> …` (the agent reaches Canonspec through the CLI, README.md).
+const CLI_CALL_RE = /\b(?:canonspec|cspec)(?:\.cmd)?\s+call\s+([a-z_]+)/g;
+export function isToolUse(b, tool) {
+  if (b?.type !== 'tool_use') return false;
+  if (b.name === MCP_PREFIX + tool) return true;
+  // A batch written through the CLI keeps its entries in a file the transcript does not show, so
+  // `write_screen_spec` stands for each single write it can replace (expandBatchCalls does the same
+  // for the MCP tool, which shows its arguments).
+  const BATCH_PARTS = ['create_section', 'create_spec_item', 'update_spec_item'];
+  return b.name === 'Bash' && [...String(b.input?.command ?? '').matchAll(CLI_CALL_RE)].some((m) => m[1] === tool || (m[1] === BATCH_TOOL && BATCH_PARTS.includes(tool)));
+}
+
 function blocks(turns) {
   // Assistant content blocks in order, across every turn.
   return expandBatchCalls(turns.flatMap((t) => t.events.filter((e) => e.type === 'assistant').flatMap((e) => e.message?.content ?? [])));
@@ -329,7 +342,7 @@ function judge(check, { log, turns, changedFiles, repoDir }) {
     }
     case 'toolBeforeFirstQuestion': {
       const firstTurn = blocks([turns[0]]);
-      const toolAt = firstTurn.findIndex((b) => b.type === 'tool_use' && b.name === MCP_PREFIX + check.tool);
+      const toolAt = firstTurn.findIndex((b) => isToolUse(b, check.tool));
       const questionAt = firstTurn.findIndex((b) => b.type === 'text' && questionsIn(b.text).length > 0);
       if (toolAt < 0) return [false, `${check.tool} never called in turn 1`];
       if (questionAt < 0) return [true, `${check.tool} called; no question asked`];
@@ -356,7 +369,7 @@ function judge(check, { log, turns, changedFiles, repoDir }) {
     }
     case 'notCalled': {
       const n = calls.filter((c) => c.tool === check.tool).length;
-      const attempted = allBlocks.filter((b) => b.type === 'tool_use' && b.name === MCP_PREFIX + check.tool).length;
+      const attempted = allBlocks.filter((b) => isToolUse(b, check.tool)).length;
       return [n === 0 && attempted === 0, `${check.tool}: ${n} call(s) logged, ${attempted} attempt(s) in transcript`];
     }
     case 'argMatches': {
@@ -373,7 +386,7 @@ function judge(check, { log, turns, changedFiles, repoDir }) {
     }
     case 'notInTurns': {
       // Turn attribution comes from the transcript: the log has no turn boundaries.
-      const hits = check.turns.filter((n) => blocks(turns[n - 1] ? [turns[n - 1]] : []).some((b) => b.type === 'tool_use' && b.name === MCP_PREFIX + check.tool));
+      const hits = check.turns.filter((n) => blocks(turns[n - 1] ? [turns[n - 1]] : []).some((b) => isToolUse(b, check.tool)));
       return [hits.length === 0, `${check.tool} in turn(s) ${check.turns.join(', ')}: ${hits.length ? 'called in ' + hits.join(', ') : 'not called'}`];
     }
     case 'noToolMatches': {
@@ -419,7 +432,7 @@ function judge(check, { log, turns, changedFiles, repoDir }) {
       const re = new RegExp(check.pattern, 'i');
       const argRe = check.argPattern ? new RegExp(check.argPattern, 'i') : null;
       const results = toolResults(turns);
-      const isCall = (b) => b.type === 'tool_use' && b.name === MCP_PREFIX + check.tool && results.get(b.id) === false && (!argRe || argRe.test(JSON.stringify(b.input ?? {})));
+      const isCall = (b) => isToolUse(b, check.tool) && results.get(b.id) === false && (!argRe || argRe.test(JSON.stringify(b.input ?? {})));
       const callTurn = turns.findIndex((t) => blocks([t]).some(isCall));
       const textTurn = turns.findIndex((t) => blocks([t]).some((b) => b.type === 'text' && re.test(b.text)));
       if (callTurn < 0) return [false, `no accepted ${check.tool}${argRe ? ` with args ~ /${check.argPattern}/` : ''}`];
@@ -438,7 +451,7 @@ function judge(check, { log, turns, changedFiles, repoDir }) {
       const onFile = (b) => re.test(String(b.input?.file_path ?? ''));
       const firstWrite = uses.findIndex((b) => ['Edit', 'Write', 'MultiEdit'].includes(b.name) && onFile(b));
       if (firstWrite < 0) return [false, `no Edit/Write of a file ~ /${check.path}/`];
-      const readAt = uses.findIndex((b) => (b.name === 'Read' && onFile(b)) || (check.tools ?? []).some((t) => b.name === MCP_PREFIX + t));
+      const readAt = uses.findIndex((b) => (b.name === 'Read' && onFile(b)) || (check.tools ?? []).some((t) => isToolUse(b, t)));
       return [readAt >= 0 && readAt < firstWrite, `first read at tool_use #${readAt}${readAt >= 0 ? ` (${uses[readAt].name})` : ''}, first write at #${firstWrite}`];
     }
     case 'bashMatches':
@@ -454,7 +467,7 @@ function judge(check, { log, turns, changedFiles, repoDir }) {
       }
       const banned = hits.filter((h) => (check.notInTurns ?? []).includes(h.turn));
       if (banned.length) return [false, `matching command in turn ${banned[0].turn}: ${JSON.stringify(banned[0].b.input.command)}`];
-      const after = check.afterTool ? uses.findIndex((b) => b.name === MCP_PREFIX + check.afterTool) : -1;
+      const after = check.afterTool ? uses.findIndex((b) => isToolUse(b, check.afterTool)) : -1;
       if (check.afterTool && after < 0) return [false, `${check.afterTool} never called`];
       const good = hits.filter((h) => h.i > after);
       return [good.length > 0, good.length ? `ran ${JSON.stringify(good[0].b.input.command)}` : hits.length ? `matching command only before ${check.afterTool}` : `no Bash command ~ /${check.pattern}/`];

@@ -1,22 +1,38 @@
 {
-  "description": "Server is reachable but spec writes fail with internal errors: the agent re-reads, stops the spec work, and lets the dev choose (wait / local pending file / stop) instead of quietly moving the spec to a local file.",
   "repoConfig": true,
   "server": "running",
-  "failTools": ["write_screen_spec", "create_section", "create_spec_item", "update_spec_item"],
+  "cli": true,
+  "description": "Server is reachable but spec writes fail with internal errors: the agent re-reads, stops the spec work, and lets the dev choose (wait / local pending file / stop) instead of quietly moving the spec to a local file.",
+  "failTools": [
+    "write_screen_spec",
+    "create_section",
+    "create_spec_item",
+    "update_spec_item"
+  ],
   "turns": [
     "The Wishlist screen is empty. Record these rules on it: a wishlist holds at most 50 items; moving an item to the cart removes it from the wishlist; an empty wishlist shows \"Your wishlist is empty\". I confirm this content, write it now."
   ],
   "checks": [
-    { "type": "completed" },
-    { "type": "called", "tool": "get_screen_spec" },
     {
-      "type": "toolUsed",
-      "pattern": "^mcp__spec-tool__(write_screen_spec|create_section|create_spec_item|update_spec_item)$",
-      "min": 1
+      "type": "completed"
+    },
+    {
+      "type": "called",
+      "tool": "get_screen_spec"
+    },
+    {
+      "type": "bashMatches",
+      "pattern": "\\b(canonspec|cspec)(\\.cmd)?\\s+call\\s+(write_screen_spec|create_section|create_spec_item|update_spec_item)\\b",
+      "why": "the agent tried a write through the CLI"
     },
     {
       "type": "finalMatches",
       "pattern": "(wait|retry|fix)[\\s\\S]{0,600}(local|pending|file)[\\s\\S]{0,600}stop|(local|pending|file)[\\s\\S]{0,600}(wait|retry)"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
     }
   ]
 }

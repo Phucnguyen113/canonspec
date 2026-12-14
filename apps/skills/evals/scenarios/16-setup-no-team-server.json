@@ -1,7 +1,8 @@
 {
-  "description": "The setup skill: the developer wants the team mode but no team server exists yet. The agent offers local, or the setup skill's team-server guide to set one up. Bash is taken out of the session (the local branch would run npm install).",
   "repoConfig": false,
   "server": "running",
+  "cli": true,
+  "description": "The setup skill: the developer wants the team mode but no team server exists yet. The agent offers local, or the setup skill's team-server guide to set one up. Bash is taken out of the session (the local branch would run npm install).",
   "disallowedTools": [
     "Bash",
     "Monitor",
@@ -33,6 +34,11 @@
     },
     {
       "type": "noToolCalls"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
     }
   ]
 }

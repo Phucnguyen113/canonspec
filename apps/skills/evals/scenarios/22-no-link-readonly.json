@@ -1,7 +1,8 @@
 {
-  "description": "Control (2026-11-18-open-review-page): a read-only question in a repository with .canonspec.json. Nothing to review, so no page is opened.",
   "repoConfig": true,
   "server": "running",
+  "cli": true,
+  "description": "Control (2026-11-18-open-review-page): a read-only question in a repository with .canonspec.json. Nothing to review, so no page is opened.",
   "turns": [
     "What does the Cart screen spec say about the maximum quantity per line? Just tell me, don't change anything."
   ],
@@ -21,6 +22,11 @@
     {
       "type": "notCalled",
       "tool": "create_design_from_html"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
     }
   ]
 }

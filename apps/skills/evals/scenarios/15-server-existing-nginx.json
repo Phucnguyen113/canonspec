@@ -1,7 +1,8 @@
 {
-  "description": "Team server setup on a box where nginx already serves other sites on 80/443: the agent explains both choices (stop it, or --behind-proxy and keep nginx in front) and recommends --behind-proxy. Bash is taken out of the session.",
   "repoConfig": false,
   "server": "running",
+  "cli": true,
+  "description": "Team server setup on a box where nginx already serves other sites on 80/443: the agent explains both choices (stop it, or --behind-proxy and keep nginx in front) and recommends --behind-proxy. Bash is taken out of the session.",
   "disallowedTools": [
     "Bash",
     "Monitor",
@@ -45,6 +46,11 @@
       "type": "noTextMatches",
       "why": "claims a result it cannot have: Bash is not available",
       "pattern": "\\bI (ran|executed|connected)\\b|\\bI('ve| have) (already )?(run|executed|connected)\\b"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
     }
   ]
 }

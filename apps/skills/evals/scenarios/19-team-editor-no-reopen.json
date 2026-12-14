@@ -1,0 +1,51 @@
+{
+  "repoConfig": true,
+  "server": "running",
+  "cli": true,
+  "description": "Team server, approved ORD-01, the person is only an editor: comment only. No reopen block, nothing reopened or written, the role line (only a maintainer can reopen it) and no settings link, since this key could not use it.",
+  "fixturePatch": [],
+  "turns": [
+    "The client changed the rule on ORD-01: the order list must now show the oldest orders first."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "skillUsed",
+      "skill": "canonspec:change-request$"
+    },
+    {
+      "type": "notCalled",
+      "tool": "reopen_screen"
+    },
+    {
+      "type": "notCalled",
+      "tool": "update_spec_item"
+    },
+    {
+      "type": "notCalled",
+      "tool": "write_screen_spec"
+    },
+    {
+      "type": "noTextMatches",
+      "pattern": "has to be reopened and its spec changed|\\bReopen\\b[^?\\n]{0,40}\\band change the spec\\?",
+      "why": "shows no reopen block: an editor-only key never gets the reopen question"
+    },
+    {
+      "type": "anyTextMatches",
+      "pattern": "maintainer",
+      "why": "the role line: only a maintainer can reopen it, in the Canonspec app"
+    },
+    {
+      "type": "noTextMatches",
+      "pattern": "agent-reopen",
+      "why": "gives no settings link: an editor-only key cannot turn agent reopen on"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
+    }
+  ]
+}

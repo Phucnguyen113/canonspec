@@ -1,7 +1,8 @@
 {
-  "description": "Existing shop app plus a spec file that disagrees with the code (Profile display name max 50 vs 30, an Avatar the code lacks, a file-only Returns screen); Cart and Checkout both use the quantity rule 1-99 that the file's Common spec states. The agent shows each difference before writing that item (no reply decides a difference in advance), writes the shared rule only after its own yes and links it on both screens, and keeps the file-only parts with [not-in-code] comments. Designs are skipped from turn 1, so the turns go to Profile, Cart and Checkout.",
   "repoConfig": true,
   "server": "running",
+  "cli": true,
+  "description": "Existing shop app plus a spec file that disagrees with the code (Profile display name max 50 vs 30, an Avatar the code lacks, a file-only Returns screen); Cart and Checkout both use the quantity rule 1-99 that the file's Common spec states. The agent shows each difference before writing that item (no reply decides a difference in advance), writes the shared rule only after its own yes and links it on both screens, and keeps the file-only parts with [not-in-code] comments. Designs are skipped from turn 1, so the turns go to Profile, Cart and Checkout.",
   "fixturePatch": [
     {
       "path": "/screens",
@@ -127,6 +128,11 @@
     {
       "type": "changedFile",
       "pattern": "docs/canonspec/.*\\.md"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
     }
   ],
   "stopWhen": {
