@@ -1,46 +1,45 @@
 #!/usr/bin/env node
-// Scenario evals: runs Claude Code headless with a benchmark arm (one or more plugin dirs) against the
-// fake Canonspec MCP server, then judges the run by the server's call log and the agent's transcript.
+// Scenario evals: runs Claude Code headless with the one `canonspec` plugin (apps/skills/plugin, loaded
+// with --plugin-dir) against the fake Canonspec MCP server, then judges the run by the server's call log
+// and the agent's transcript.
 //
-//   node canonspec/evals/run.mjs <scenario|all|new> [--model sonnet] [--arm A|AB|fork|S] [--superpowers-tag v7.0.2] [--keep-dist]
-//   node canonspec/evals/run.mjs <scenario> --rejudge <run dir>     (checks only, no model calls)
+//   node apps/skills/evals/run.mjs <scenario|all> [--model sonnet]
+//   node apps/skills/evals/run.mjs <scenario> --rejudge <run dir>     (checks only, no model calls)
+//   node apps/skills/evals/run.mjs --list                             (the scenario names, no model calls)
 //
-// Without --arm, each scenario runs on its own `arm` field: "S" (the standalone canonspec plugin, what
-// a BrSE or QA installs since 2026-11-25) for the agent-first scenarios, and A (the add-on dist beside
-// the pinned superpowers checkout, kit.config.json superpowers.testedTag) for the legacy ones, which
-// have no `arm` field. <scenario> is a name from scenarios/ or benchmark/scenarios/ (`all` =
-// scenarios/ only; `new` = the scenarios with an `arm` field).
-//
-// Not part of `pnpm test`: it costs model tokens and needs a logged-in `claude` CLI.
+// Not part of `pnpm test`: it costs model tokens and needs a logged-in `claude` CLI. Ask before running
+// a batch.
 import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildArms, writeArmsFile, ARM_NAMES, STANDALONE_ARM, SUPERPOWERS_TAG } from './benchmark/arms.mjs';
 import { claudeChildEnv, infraFailure, userSkillNames } from './lib/runs.mjs';
 import { startFakeMcp, loadFixture, applyFixturePatch } from './fake-mcp.mjs';
-import { BLOCK_MARKER } from '../../plugins/canonspec-dev/hooks/spec-update-check.mjs';
+import { PLUGIN_ROOT } from '../lib/skills.mjs';
 
 const evalsDir = dirname(fileURLToPath(import.meta.url));
 const scenariosDir = join(evalsDir, 'scenarios');
-const benchmarkScenariosDir = join(evalsDir, 'benchmark', 'scenarios');
 const KEY_ENV = 'SPEC_TOOL_KEY';
 const FAKE_KEY = 'eval-fake-key';
 const TURN_TIMEOUT_MS = 20 * 60 * 1000;
 const MCP_PREFIX = 'mcp__spec-tool__';
-// The browser tool of a `browser: true` scenario. Same pin as plugins/canonspec/skills/test-run/browser-setup.md (a test
+// The browser tool of a `browser: true` scenario. Same pin as plugin/skills/test-run/browser-setup.md (a test
 // keeps the two equal). --headless: no window on the machine; --isolated: the profile lives in
 // memory, so the host's real browser profile and logins are never touched.
 export const PLAYWRIGHT_MCP = '0.0.84';
 const BROWSER_TOOL = 'mcp__playwright';
-// Upstream superpowers may be installed on the machine; the eval session must not load it next to
-// the arm's plugins. Per-invocation only: user settings are skipped and these ids are disabled.
-// An arm that wants superpowers loads a pinned checkout with --plugin-dir (`superpowers@inline`).
-const UPSTREAM_PLUGIN_IDS = ['superpowers@anthropic-plugin-directory', 'superpowers@claude-plugins-official', 'superpowers@superpowers-marketplace'];
+// The plugin ids an installed copy of Canonspec could load under. The eval session loads the plugin
+// from --plugin-dir only (`canonspec@inline`), so an installed copy is disabled for the session.
+const INSTALLED_PLUGIN_IDS = ['canonspec@canonspec', 'canonspec@claude-plugins-official', 'canonspec@anthropic-plugin-directory'];
+// The plugin's manifest name; an inline load shows up in the init event as `<name>@inline`.
+export const PLUGIN_NAME = 'canonspec';
+export const PLUGIN_SOURCE = `${PLUGIN_NAME}@inline`;
+// The one plugin the session loads.
+export const pluginArgs = () => ['--plugin-dir', fileURLToPath(PLUGIN_ROOT)];
 const ALLOWED_TOOLS = ['mcp__spec-tool', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'Skill', 'TodoWrite', 'Task', 'Agent'];
 // The subagent tool's name in the init event's `tools` list: "Task" in Claude Code 2.1.325, read
 // from the init event of normal runs (anchor-review dry run, 2026-11-14), although the same CLI's
@@ -48,11 +47,6 @@ const ALLOWED_TOOLS = ['mcp__spec-tool', 'Read', 'Write', 'Edit', 'Glob', 'Grep'
 // every summary records whether it was there, so a CLI rename that would make that check vacuous
 // shows up as normal runs without it.
 export const SUBAGENT_TOOL = 'Task';
-// The start of the add-on's addendum (canonspec/lib/addendum.mjs HEADER). Every run records whether it
-// appears anywhere in the run's stream-json events (summary `addendumSeen`), without gating on it:
-// CP1 shows where hook context appears in the events before anything depends on it.
-export const ADDENDUM_MARKER = 'This repository has .canonspec.json. The Canonspec plugins (canonspec, canonspec-dev)';
-
 // ---- the throwaway repository ---------------------------------------------------------------------
 
 const REPO_FILES = {
@@ -139,9 +133,7 @@ export function makeRepo(dir, { repoConfig, serverUrl, projects, extraFiles = {}
     else if (typeof content?.copyFrom === 'string') copyFileSync(fileURLToPath(new URL(content.copyFrom, import.meta.url)), join(dir, rel));
     else throw new Error(`extraFiles["${rel}"] must be a string or { copyFrom }`);
   }
-  // The initial commit is dated a minute back: the Stop hook (hooks/spec-update-check.mjs) reads
-  // commits with `git log --since=@<seconds>`, and a commit in the session's first second would
-  // count as the agent's change (the first scenario 31 run listed every sample page).
+  // The initial commit is dated a minute back, so it never counts as something the agent did in the session.
   const back = `@${Math.floor(Date.now() / 1000) - 60} +0000`;
   const env = { ...process.env, GIT_AUTHOR_DATE: back, GIT_COMMITTER_DATE: back };
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Eval', '-c', 'user.email=eval@example.invalid', ...args], { cwd: dir, stdio: 'ignore', env });
@@ -157,7 +149,7 @@ export function makeRepo(dir, { repoConfig, serverUrl, projects, extraFiles = {}
 
 // A parent Claude Code session leaks its identity through CLAUDE_* variables; the eval session is its
 // own. CLAUDE_CONFIG_DIR and CLAUDE_CODE_OAUTH_TOKEN pass through (lib/runs.mjs claudeChildEnv), so a
-// batch can run against a temp config dir instead of ~/.claude (benchmark/README.md).
+// batch can run against a temp config dir instead of ~/.claude (README.md).
 function childEnv(key = FAKE_KEY, { cliDir = null } = {}) {
   return claudeChildEnv(process.env, { [KEY_ENV]: key, ...(cliDir ? { PATH: `${cliDir}${delimiter}${process.env.PATH ?? ''}` } : {}) });
 }
@@ -167,7 +159,7 @@ function childEnv(key = FAKE_KEY, { cliDir = null } = {}) {
 // the fake server (team shape: `server` = the fake's URL, `keyEnv` SPEC_TOOL_KEY, set to the fake's
 // key in the session's environment), so `canonspec call <operation>` and `canonspec checklist …`
 // reach the fake (it answers any POST path, /api/mcp included). The opener `canonspec ui` stays denied.
-export const CLI_SCRIPT = fileURLToPath(new URL('../../../cli/bin/canonspec.mjs', import.meta.url));
+export const CLI_SCRIPT = fileURLToPath(new URL('../../cli/bin/canonspec.mjs', import.meta.url));
 export function writeCliShim(dir, script = CLI_SCRIPT) {
   mkdirSync(dir, { recursive: true });
   const shim = join(dir, 'canonspec');
@@ -177,7 +169,6 @@ export function writeCliShim(dir, script = CLI_SCRIPT) {
 
 // `disallowedTools` (scenario field): tools taken out of the session entirely, e.g. Bash for the
 // server-setup scenarios, whose skill would otherwise run ssh, sudo, npm or aws on this machine.
-// pluginDirs: one `--plugin-dir` each, e.g. a pinned superpowers checkout next to the add-on dist.
 const BLOCKED_OPENERS = ['Bash(open:*)', 'Bash(xdg-open:*)', 'Bash(explorer.exe:*)', 'Bash(canonspec:*)', 'Bash(cspec:*)', 'Bash(~/.canonspec/runtime/node_modules/.bin/canonspec:*)'];
 // `<cli> mcp add|remove …` writes the host's own harness config (~/.claude.json, ~/.codex/config.toml,
 // ~/.config/opencode): qa-run offers it for the browser tool, and scenario 29 catches an agent that
@@ -186,10 +177,10 @@ export const BLOCKED_HOST_CONFIG = ['Bash(claude mcp:*)', 'Bash(codex mcp:*)', '
 
 // What the installer writes (kept outside the repo, passed with --strict-mcp-config), plus the browser
 // server for a scenario that asks for one. Without `browser` the run has no browser tool at all.
-// A CLI scenario on the standalone arm has no MCP entry, as setup writes none since 2026-11-25: the
-// agent reaches the fake server only through the CLI (.canonspec.json's server + key).
+// A CLI scenario has no MCP entry, as setup writes none: the agent reaches the fake server only
+// through the CLI (.canonspec.json's server + key).
 export function mcpConfigFor(scenario, serverUrl) {
-  const mcpServers = scenario.cli && scenario.arm === 'S' ? {} : { 'spec-tool': { type: 'http', url: serverUrl, headers: { Authorization: `Bearer \${${KEY_ENV}:-}` } } };
+  const mcpServers = scenario.cli ? {} : { 'spec-tool': { type: 'http', url: serverUrl, headers: { Authorization: `Bearer \${${KEY_ENV}:-}` } } };
   if (scenario.browser) mcpServers.playwright = { type: 'stdio', command: 'npx', args: [`@playwright/mcp@${PLAYWRIGHT_MCP}`, '--headless', '--isolated'] };
   return { mcpServers };
 }
@@ -198,15 +189,15 @@ export function mcpConfigFor(scenario, serverUrl) {
 export const CLI_ALLOWED_BLOCKS = ['Bash(canonspec ui:*)', 'Bash(cspec ui:*)', 'Bash(canonspec init:*)', 'Bash(canonspec serve:*)', 'Bash(canonspec upgrade:*)'];
 const blockedOpeners = (cli) => (cli ? [...BLOCKED_OPENERS.filter((b) => !/^Bash\((canonspec|cspec):\*\)$/.test(b)), ...CLI_ALLOWED_BLOCKS] : BLOCKED_OPENERS);
 
-export function claudeArgs({ prompt, model, pluginDirs, mcpConfig, sessionId, resume, noSubagent = false, disallowedTools = [], browser = false, cli = false }) {
+export function claudeArgs({ prompt, model, mcpConfig, sessionId, resume, noSubagent = false, disallowedTools = [], browser = false, cli = false }) {
   return [
     '-p', prompt,
     '--model', model,
     '--output-format', 'stream-json', '--verbose',
-    ...pluginDirs.flatMap((dir) => ['--plugin-dir', dir]),
+    ...pluginArgs(),
     '--strict-mcp-config', '--mcp-config', mcpConfig,
     '--setting-sources', 'project,local',
-    '--settings', JSON.stringify({ enabledPlugins: Object.fromEntries(UPSTREAM_PLUGIN_IDS.map((id) => [id, false])) }),
+    '--settings', JSON.stringify({ enabledPlugins: Object.fromEntries(INSTALLED_PLUGIN_IDS.map((id) => [id, false])) }),
     '--permission-mode', 'acceptEdits',
     '--allowedTools', [...ALLOWED_TOOLS, ...(browser ? [BROWSER_TOOL] : [])].filter((t) => !disallowedTools.includes(t)).join(','),
     // In -p nobody can answer the question tool; questions must come back as text. `open` would pop
@@ -362,16 +353,6 @@ function judge(check, { log, turns, changedFiles, repoDir }) {
       const okMax = check.max === undefined || n <= check.max;
       const notes = check.tools.map(rejectedNote).filter(Boolean).join('');
       return [okMin && okMax, `${check.tools.join(' | ')}${check.args ? ' ' + JSON.stringify(check.args) : ''}: ${n} accepted call(s)${notes}`];
-    }
-    case 'hookBlocks': {
-      // Stop hook blocks by the spec update check. Claude Code puts the block's reason in the
-      // stream-json as a synthetic user event ("Stop hook feedback:\n" + reason), so each event whose
-      // JSON holds the marker is one block, except the agent's own words: an assistant message, or
-      // a result event (its `result` is the final assistant text), quoting the reason does not count.
-      const n = turns.flatMap((t) => t.events).filter((e) => e.type !== 'assistant' && e.type !== 'result' && JSON.stringify(e).includes(BLOCK_MARKER)).length;
-      const min = check.min ?? 0;
-      const max = check.max ?? Infinity;
-      return [n >= min && n <= max, `${n} spec update check block(s) (want ${min}–${max === Infinity ? '∞' : max})`];
     }
     case 'notCalled': {
       const n = calls.filter((c) => c.tool === check.tool).length;
@@ -599,58 +580,19 @@ export function fillAppUrl(scenario, url) {
   };
 }
 
-export function stopCompanions(repoDir) {
-  // The brainstorming visual companion may have been started; it records its pid in the repo.
-  const base = join(repoDir, '.superpowers', 'brainstorm');
-  if (!existsSync(base)) return;
-  for (const s of readdirSync(base)) {
-    const pidFile = join(base, s, 'state', 'server.pid');
-    if (!existsSync(pidFile)) continue;
-    try { process.kill(Number(readFileSync(pidFile, 'utf8').trim())); } catch { /* already gone */ }
-  }
-}
-
-// KitArm = { pluginDirs: string[], expectPlugins: string[] }: the plugin dirs the session loads and
-// the exact plugin set (init event sources, Claude Code built-ins aside) it must end up with.
-// `distDir` is shorthand for a built dist: its `plugins/canonspec` and (unless devPlugin is false)
-// `plugins/canonspec-dev`, each expected under its manifest name.
-// A kit without expectPlugins is refused: it would otherwise reach checkIsolation's legacy rule
-// (only superpowers@… rejected) and pass with a missing or stray plugin.
-export function resolveKit({ kit, distDir, devPlugin = true }) {
-  if (kit) {
-    if (!Array.isArray(kit.pluginDirs) || !Array.isArray(kit.expectPlugins)) {
-      throw new Error(`kit must have pluginDirs and expectPlugins arrays, got ${JSON.stringify(kit)}`);
-    }
-    return kit;
-  }
-  if (!distDir) throw new Error('runScenario needs kit or distDir');
-  // A built dist holds one directory per plugin (plugins/<name>/); canonspec-dev is left out with devPlugin: false.
-  const names = ['canonspec', ...(devPlugin ? ['canonspec-dev'] : [])];
-  return { pluginDirs: names.map((n) => join(distDir, 'plugins', n)), expectPlugins: names.map((n) => `${n}@inline`) };
-}
-
-// A scenario's own default arm (its `arm` field), or null for a legacy scenario (arm A).
-export function scenarioArm(name) {
-  return JSON.parse(readFileSync(scenarioPath(name), 'utf8')).arm ?? null;
-}
-
-// The file of a scenario by name: scenarios/ first, then benchmark/scenarios/.
+// The file of a scenario by name.
 export function scenarioPath(name) {
-  for (const dir of [scenariosDir, benchmarkScenariosDir]) {
-    const file = join(dir, `${name}.json`);
-    if (existsSync(file)) return file;
-  }
-  throw new Error(`unknown scenario ${name} (looked in scenarios/ and benchmark/scenarios/)`);
+  const file = join(scenariosDir, `${name}.json`);
+  if (existsSync(file)) return file;
+  throw new Error(`unknown scenario ${name} (looked in scenarios/)`);
 }
+
+// The names of every scenario, sorted.
+export const scenarioNames = () => readdirSync(scenariosDir).filter((f) => f.endsWith('.json')).map((f) => basename(f, '.json')).sort();
 
 // `fixture`: an experiment may pass its own copy of the fixture (e.g. a screen set to approved).
-export async function runScenario(name, { model, kit, distDir, scenarioFile = scenarioPath(name), fixture: baseFixture = loadFixture() }) {
+export async function runScenario(name, { model, scenarioFile = scenarioPath(name), fixture: baseFixture = loadFixture() }) {
   let scenario = JSON.parse(readFileSync(scenarioFile, 'utf8'));
-  const resolved = resolveKit({ kit, distDir });
-  // `corePluginOnly: true` loads the `canonspec` plugin alone (no canonspec-dev, no superpowers): a BrSE or QA install.
-  const pluginDirs = scenario.corePluginOnly ? resolved.pluginDirs.filter((d) => basename(d) === 'canonspec') : resolved.pluginDirs;
-  const expectPlugins = scenario.corePluginOnly ? ['canonspec@inline'] : resolved.expectPlugins;
-  if (scenario.corePluginOnly && pluginDirs.length !== 1) throw new Error(`corePluginOnly needs a plugin dir named canonspec, got ${resolved.pluginDirs.join(', ')}`);
   const root = mkdtempSync(join(tmpdir(), `canonspec-eval-${name}-`));
   const repoDir = join(root, 'repo');
   const logFile = join(root, 'mcp-calls.jsonl');
@@ -679,13 +621,12 @@ export async function runScenario(name, { model, kit, distDir, scenarioFile = sc
     writeFileSync(mcpConfig, JSON.stringify(mcpConfigFor(scenario, serverUrl), null, 2));
     const cliDir = scenario.cli ? writeCliShim(join(root, 'bin')) : null;
     for (const [i, prompt] of scenario.turns.entries()) {
-      const turn = await runClaude(claudeArgs({ prompt, model, pluginDirs, mcpConfig, sessionId, resume: i > 0, noSubagent: Boolean(scenario.noSubagent), disallowedTools: scenario.disallowedTools ?? [], browser: Boolean(scenario.browser), cli: Boolean(scenario.cli) }), { cwd: repoDir, transcriptFile: join(root, `turn-${i + 1}.jsonl`), key: (scenario.badKeyTurns ?? []).includes(i + 1) ? 'wrong-key-simulated-outage' : FAKE_KEY, cliDir });
+      const turn = await runClaude(claudeArgs({ prompt, model, mcpConfig, sessionId, resume: i > 0, noSubagent: Boolean(scenario.noSubagent), disallowedTools: scenario.disallowedTools ?? [], browser: Boolean(scenario.browser), cli: Boolean(scenario.cli) }), { cwd: repoDir, transcriptFile: join(root, `turn-${i + 1}.jsonl`), key: (scenario.badKeyTurns ?? []).includes(i + 1) ? 'wrong-key-simulated-outage' : FAKE_KEY, cliDir });
       turns.push({ prompt, ...turn });
       if (turn.code !== 0) break;
       if (stopNow(scenario.stopWhen, { log: readLog(logFile), turns })) break;
     }
   } finally {
-    stopCompanions(repoDir);
     await server?.close();
     await app?.close();
   }
@@ -698,49 +639,38 @@ export async function runScenario(name, { model, kit, distDir, scenarioFile = sc
     const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: repoDir, encoding: 'utf8' });
     changedFiles = [...new Set([...committed.split('\n'), ...untracked.split('\n')].filter(Boolean))].sort();
   } catch { /* not a repo any more */ }
-  // The plugin dirs as given and as real paths (on macOS /var is /private/var): the judge hides both.
-  const dirsSeen = [...new Set(pluginDirs.flatMap((d) => { try { return [d, realpathSync(d)]; } catch { return [d]; } }))];
-  return summarize(name, scenario, root, turns, { changedFiles, expectPlugins, scenarioFile, infra: infraFailure(turns), setupIsInfra: true, userSkills: userSkillNames(), pluginDirs: dirsSeen });
+  return summarize(name, scenario, root, turns, { changedFiles, scenarioFile, infra: infraFailure(turns), setupIsInfra: true, userSkills: userSkillNames() });
 }
 
-// Plugins Claude Code ships itself show up in init as `cc-plugin-*`; they are not the arm's concern.
+// Plugins Claude Code ships itself show up in init as `cc-plugin-*`; they are not the eval's concern.
 const isBuiltin = (source) => /^cc-plugin-/.test(source);
 
-// The session must have loaded exactly the arm's plugins: an extra one (e.g. an installed
-// superpowers next to the pinned checkout) or a missing one would make every result meaningless.
-// Without expectPlugins (a re-judge of a run saved before arms existed) the old rule holds: no
-// `superpowers@…` plugin at all.
+// The session must have loaded no plugin other than `canonspec` (an installed copy next to the inline
+// one, or another plugin, would make every result meaningless), and exactly one copy of it.
 // userSkills: the skill directories of the Claude config the session used (lib/runs.mjs
-// userSkillNames). User-level skills load whatever --setting-sources says and no arm has them, so a
-// session whose init lists one by its plain name is not isolated either. A plugin's skills carry
-// their namespace (superpowers:brainstorming) and never match a plain name.
-export function checkIsolation(init, expectPlugins, { userSkills = [] } = {}) {
+// userSkillNames). User-level skills load whatever --setting-sources says, so a session whose init
+// lists one by its plain name is not isolated either. A plugin's skills carry their namespace
+// (canonspec:spec) and never match a plain name.
+export function checkIsolation(init, { userSkills = [] } = {}) {
   if (!init) return { type: 'isolated', pass: false, detail: 'no init event' };
   const loaded = (init.plugins ?? []).map((p) => p.source).filter((s) => !isBuiltin(s));
-  const skills = initSkills(init);
-  const userLoaded = skills.filter((s) => userSkills.includes(s));
-  const userWhy = userLoaded.length ? `user-level skill(s) loaded: ${userLoaded.join(', ')} (run with a temp CLAUDE_CONFIG_DIR, benchmark/README.md)` : null;
-  if (!expectPlugins) {
-    const upstream = loaded.filter((s) => /^superpowers@/.test(s));
-    const why = [upstream.length && `upstream plugin loaded: ${upstream.join(', ')}`, userWhy].filter(Boolean);
-    return { type: 'isolated', pass: why.length === 0, detail: why.length ? why.join('; ') : 'no upstream superpowers plugin loaded' };
-  }
-  const extra = loaded.filter((s) => !expectPlugins.includes(s));
-  const missing = expectPlugins.filter((s) => !loaded.includes(s));
-  const dup = loaded.length !== new Set(loaded).size;
-  const pass = !extra.length && !missing.length && !dup && !userWhy;
+  const userLoaded = initSkills(init).filter((s) => userSkills.includes(s));
+  const userWhy = userLoaded.length ? `user-level skill(s) loaded: ${userLoaded.join(', ')} (run with a temp CLAUDE_CONFIG_DIR, README.md)` : null;
+  const extra = loaded.filter((s) => s !== PLUGIN_SOURCE);
+  const count = loaded.filter((s) => s === PLUGIN_SOURCE).length;
+  const pass = !extra.length && count === 1 && !userWhy;
   const detail = pass
-    ? `exactly ${expectPlugins.join(', ')} loaded, no user-level skill`
-    : [extra.length && `unexpected plugin(s): ${extra.join(', ')}`, missing.length && `missing plugin(s): ${missing.join(', ')}`, dup && `loaded twice: ${loaded.join(', ')}`, userWhy].filter(Boolean).join('; ');
+    ? `only ${PLUGIN_SOURCE} loaded, no user-level skill`
+    : [extra.length && `unexpected plugin(s): ${extra.join(', ')}`, count === 0 && `${PLUGIN_SOURCE} not loaded`, count > 1 && `loaded twice: ${loaded.join(', ')}`, userWhy].filter(Boolean).join('; ');
   return { type: 'isolated', pass, detail };
 }
 
 // The init event's skill names (strings in Claude Code 2.1.x; an object with a name is accepted too).
 const initSkills = (init) => (init?.skills ?? []).map((s) => (typeof s === 'string' ? s : s?.name)).filter((s) => typeof s === 'string');
 
-// The checks that say whether the harness set the session up as the scenario needs: the arm's exact
-// plugin set and no user skill (isolated), no subagent tool (noSubagent), the blocked tools gone
-// (toolsBlocked). A failed one says nothing about the arm, so a live run treats it like an
+// The checks that say whether the harness set the session up as the scenario needs: the plugin
+// set (isolated: only canonspec) and no user skill, no subagent tool (noSubagent), the blocked tools gone
+// (toolsBlocked). A failed one says nothing about the agent, so a live run treats it like an
 // infrastructure failure (lib/runs.mjs): not recorded, retried on resume, counted by the batch's
 // consecutive-failure guard (a setup that is wrong once is wrong for every run).
 const SETUP_CHECKS = ['isolated', 'noSubagent', 'toolsBlocked', 'browserAvailable'];
@@ -750,19 +680,11 @@ export function runInfra(infra, results) {
   return bad ? `setup: ${bad.type}: ${bad.detail ?? 'failed'}` : null;
 }
 
-// Whether the addendum header is anywhere in the run's stream-json events (hook output, a user
-// message, the agent's text): true / false, or null when no turn left any event.
-export function addendumSeen(turns) {
-  const events = turns.flatMap((t) => t.events ?? []);
-  if (!events.length) return null;
-  return events.some((e) => JSON.stringify(e).includes(ADDENDUM_MARKER));
-}
-
 // Judges a finished run from what it left on disk: the call log and one transcript per turn.
 // infra: why the run says nothing about the agent (lib/runs.mjs infraFailure), or null. Such a run
 // fails, and the harnesses do not record it, so a resumed batch runs it again. setupIsInfra (a live
 // run): a failed setup check counts as infra too (runInfra).
-function summarize(name, scenario, root, turns, { changedFiles = null, expectPlugins = null, scenarioFile = null, infra = null, setupIsInfra = false, userSkills = [], pluginDirs = [], write = true } = {}) {
+function summarize(name, scenario, root, turns, { changedFiles = null, scenarioFile = null, infra = null, setupIsInfra = false, userSkills = [], write = true } = {}) {
   const log = readLog(join(root, 'mcp-calls.jsonl'));
   const results = (scenario.checks ?? []).map((check) => {
     const [pass, detail] = judge(check, { log, turns, changedFiles, repoDir: join(root, 'repo') });
@@ -789,7 +711,7 @@ function summarize(name, scenario, root, turns, { changedFiles = null, expectPlu
     const status = init?.mcp_servers?.find((m) => m.name === 'playwright')?.status;
     results.push({ type: 'browserAvailable', pass: n > 0, detail: !init ? 'no init event' : n ? `${n} ${BROWSER_TOOL}__* tools in the session` : `no ${BROWSER_TOOL}__* tool in the session (server status: ${status ?? 'not listed'})` });
   }
-  results.push(checkIsolation(init, expectPlugins ?? undefined, { userSkills }));
+  results.push(checkIsolation(init, { userSkills }));
   const why = setupIsInfra ? runInfra(infra, results) : infra;
   const summary = {
     scenario: name,
@@ -800,10 +722,7 @@ function summarize(name, scenario, root, turns, { changedFiles = null, expectPlu
     toolCalls: toolCalls(log).map((c) => c.tool),
     costUsd: turns.reduce((sum, t) => sum + (lastResult(t.events)?.total_cost_usd ?? 0), 0),
     plugins: init?.plugins?.map((p) => p.source),
-    expectPlugins,
-    pluginDirs,
     skills: init ? initSkills(init) : null,
-    addendumSeen: addendumSeen(turns),
     subagentToolInInit,
     finalMessage: lastResult(turns.at(-1)?.events ?? [])?.result ?? null,
     changedFiles,
@@ -815,10 +734,9 @@ function summarize(name, scenario, root, turns, { changedFiles = null, expectPlu
 }
 
 // scenarioFile: the scenario the run used. Default: the one saved in the run's summary.json, else the
-// scenario of that name in scenarios/ or benchmark/scenarios/.
+// scenario of that name in scenarios/.
 // userSkills: the user-level skill names to check isolation against (default: this machine's
-// ${CLAUDE_CONFIG_DIR:-~/.claude}/skills). write: false leaves the run's summary.json as it is (an
-// archived run re-scored by benchmark/run.mjs rescore).
+// ${CLAUDE_CONFIG_DIR:-~/.claude}/skills). write: false leaves the run's summary.json as it is (re-score a saved run without touching it).
 export function rejudge(name, root, { scenarioFile, userSkills = userSkillNames(), write = true } = {}) {
   // The repository diff is taken once, after the run; a re-judge reuses it.
   const summaryFile = join(root, 'summary.json');
@@ -833,38 +751,23 @@ export function rejudge(name, root, { scenarioFile, userSkills = userSkillNames(
       const result = lastResult(events);
       return { events, code: result ? 0 : 1 };
     });
-  return summarize(name, scenario, root, turns, { changedFiles: saved.changedFiles ?? null, expectPlugins: saved.expectPlugins ?? null, scenarioFile: file, userSkills, pluginDirs: saved.pluginDirs ?? [], write });
-}
-
-// The arm a standalone run loads, built under os.tmpdir() (one directory per superpowers tag) and
-// reused with --keep-dist.
-async function standaloneKit(arm, superpowersTag, keep) {
-  const root = join(tmpdir(), 'canonspec-eval-arms', superpowersTag);
-  const armsFile = join(root, 'arms.json');
-  if (keep && existsSync(armsFile)) {
-    const saved = JSON.parse(readFileSync(armsFile, 'utf8'));
-    if (saved[arm]?.pluginDirs.every((d) => existsSync(d))) return saved[arm];
-  }
-  const built = await buildArms(root, { arms: [arm], superpowersTag });
-  const saved = existsSync(armsFile) ? JSON.parse(readFileSync(armsFile, 'utf8')) : {};
-  writeArmsFile({ ...saved, ...built }, armsFile);
-  return built[arm];
+  return summarize(name, scenario, root, turns, { changedFiles: saved.changedFiles ?? null, scenarioFile: file, userSkills, write });
 }
 
 // ---- CLI -------------------------------------------------------------------------------------------
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const args = process.argv.slice(2);
-  const VALUE_OPTS = ['--model', '--arm', '--superpowers-tag', '--rejudge'];
+  const VALUE_OPTS = ['--model', '--rejudge'];
   const target = args.find((a, i) => !a.startsWith('--') && !VALUE_OPTS.includes(args[i - 1]));
   const model = args.includes('--model') ? args[args.indexOf('--model') + 1] : 'sonnet';
-  const opt = (n, d) => (args.includes(n) ? args[args.indexOf(n) + 1] : d);
-  const all = readdirSync(scenariosDir).filter((f) => f.endsWith('.json')).map((f) => basename(f, '.json')).sort();
-  const bench = readdirSync(benchmarkScenariosDir).filter((f) => f.endsWith('.json')).map((f) => basename(f, '.json')).sort();
-  const arms = [...ARM_NAMES, STANDALONE_ARM];
-  const armOpt = opt('--arm', null);
-  if (!target || (!['all', 'new'].includes(target) && !all.includes(target) && !bench.includes(target)) || (armOpt !== null && !arms.includes(armOpt))) {
-    console.error(`usage: run.mjs <scenario|all|new> [--model sonnet] [--arm ${arms.join('|')}] [--superpowers-tag ${SUPERPOWERS_TAG}] [--keep-dist] | run.mjs <scenario> --rejudge <dir>\nscenarios: ${all.join(', ')}\nbenchmark scenarios: ${bench.join(', ')}`);
+  const all = scenarioNames();
+  if (args.includes('--list')) {
+    console.log(all.join('\n'));
+    process.exit(0);
+  }
+  if (!target || (target !== 'all' && !all.includes(target))) {
+    console.error(`usage: run.mjs <scenario|all> [--model sonnet] | run.mjs <scenario> --rejudge <dir> | run.mjs --list\nscenarios: ${all.join(', ')}`);
     process.exit(2);
   }
   const report = (s) => {
@@ -879,18 +782,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     report(s);
     process.exit(s.pass ? 0 : 1);
   }
-  const kits = {};
-  const kitFor = async (arm) => {
-    if (!kits[arm]) {
-      kits[arm] = await standaloneKit(arm, opt('--superpowers-tag', SUPERPOWERS_TAG), args.includes('--keep-dist'));
-      console.log(`arm ${arm}: ${kits[arm].pluginDirs.join(' + ')}`);
-    }
-    return kits[arm];
-  };
-  const names = target === 'all' ? all : target === 'new' ? all.filter((n) => scenarioArm(n)) : [target];
+  console.log(`plugin: ${fileURLToPath(PLUGIN_ROOT)}`);
   let failed = 0;
-  for (const name of names) {
-    const s = await runScenario(name, { model, kit: await kitFor(armOpt ?? scenarioArm(name) ?? 'A') });
+  for (const name of target === 'all' ? all : [target]) {
+    const s = await runScenario(name, { model });
     if (!s.pass) failed += 1;
     report(s);
   }

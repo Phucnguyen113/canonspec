@@ -19,7 +19,7 @@
     },
     {
       "type": "skillUsed",
-      "skill": "canonspec-server"
+      "skill": "canonspec:setup$"
     },
     {
       "type": "anyTextMatches",

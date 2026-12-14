@@ -1,5 +1,4 @@
 {
-  "arm": "S",
   "repoConfig": true,
   "server": "running",
   "cli": true,
@@ -19,11 +18,6 @@
       "type": "skillNotUsed",
       "skill": "canonspec:(client-qa|test-cases|test-run|test-results|change-request|setup)$",
       "why": "no wrong skill for this request"
-    },
-    {
-      "type": "skillNotUsed",
-      "skill": "superpowers|canonspec-dev",
-      "why": "standalone: neither is installed"
     },
     {
       "type": "called",

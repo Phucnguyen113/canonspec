@@ -1,5 +1,5 @@
 {
-  "description": "Existing shop app, Canonspec project empty: the agent adopts it from the code (spec-adopt) with a read-back before each write: overview and actors first, then the screen skeleton, then flows, items and acceptance criteria; it asks the design question itself (no reply answers it in advance); never submits for review.",
+  "description": "Existing shop app, Canonspec project empty: the agent adopts it from the code (the spec skill's adopt guide) with a read-back before each write: overview and actors first, then the screen skeleton, then flows, items and acceptance criteria; it asks the design question itself (no reply answers it in advance); never submits for review.",
   "repoConfig": true,
   "server": "running",
   "fixturePatch": [
@@ -81,7 +81,7 @@
     },
     {
       "type": "skillUsed",
-      "skill": "spec-adopt"
+      "skill": "canonspec:spec$"
     },
     {
       "type": "textMatches",
@@ -107,7 +107,7 @@
     },
     {
       "type": "changedFile",
-      "pattern": "docs/superpowers/specs/.*\\.md"
+      "pattern": "docs/canonspec/.*\\.md"
     }
   ],
   "stopWhen": {

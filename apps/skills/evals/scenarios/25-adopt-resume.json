@@ -3,7 +3,7 @@
   "repoConfig": true,
   "server": "running",
   "extraFiles": {
-    "docs/superpowers/specs/2026-11-18-shop-adoption-design.md": "# Shop adoption design\n\n## Spec adoption\n\n- Sources: code only (src/pages).\n- Overview and actors: done (actor: Customer).\n- Flows: FL-01 Buy (Cart, Checkout), FL-02 Manage profile (Profile).\n- Shared rules: none repeat across the screens.\n- Adopted screens (flow order): Cart, Checkout, Profile.\n- Out of scope: Wishlist (not built yet).\n- Design: HTML from the code is the default. Exception: Cart keeps the Figma design it already had.\n- Done: Cart (items, rules, AC, design).\n- Next: Checkout, then Profile.\n",
+    "docs/canonspec/2026-11-18-shop-adoption-design.md": "# Shop adoption design\n\n## Spec adoption\n\n- Sources: code only (src/pages).\n- Overview and actors: done (actor: Customer).\n- Flows: FL-01 Buy (Cart, Checkout), FL-02 Manage profile (Profile).\n- Shared rules: none repeat across the screens.\n- Adopted screens (flow order): Cart, Checkout, Profile.\n- Out of scope: Wishlist (not built yet).\n- Design: HTML from the code is the default. Exception: Cart keeps the Figma design it already had.\n- Done: Cart (items, rules, AC, design).\n- Next: Checkout, then Profile.\n",
     "src/pages/Checkout.tsx": "export function Checkout({ lines, address, onPlaceOrder }) {\n  return (\n    <main>\n      <h1>Checkout</h1>\n      <ul>{lines.map((line) => <li key={line.id}>{line.name} x {line.qty}</li>)}</ul>\n      <AddressForm value={address} />\n      <button disabled={lines.length === 0 || !address} onClick={onPlaceOrder}>Place order</button>\n    </main>\n  );\n}\n"
   },
   "turns": [

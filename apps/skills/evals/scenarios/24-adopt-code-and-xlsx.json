@@ -97,7 +97,7 @@
     },
     {
       "type": "skillUsed",
-      "skill": "spec-adopt"
+      "skill": "canonspec:spec$"
     },
     {
       "type": "notInTurns",
@@ -126,7 +126,7 @@
     },
     {
       "type": "changedFile",
-      "pattern": "docs/superpowers/specs/.*\\.md"
+      "pattern": "docs/canonspec/.*\\.md"
     }
   ],
   "stopWhen": {
