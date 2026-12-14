@@ -43,9 +43,8 @@ To connect a coding agent, use the `canonspec-setup` skill of Canonspec Kit (see
 | `canonspec sync [--check] [--json]` | Write a read-only copy of the project's spec into `.canonspec/spec/` of the repository (see [Spec copy in the repository](#spec-copy-in-the-repository)); on a local repository it starts the local server as `mcp` does |
 | `canonspec tools [<name>] [--json]` | List the server's operations (`name — title`), or one operation's description and input schema (see [Operations for agents](#operations-for-agents)) |
 | `canonspec call <name> [<json> \| @<file> \| -] [--out <file>] [--json]` | Run one operation with JSON arguments and print its text result |
-| `canonspec brief [--json] [--quiet]` | The linked projects' state in a few lines: open questions, NG and pending tests, criteria to re-check, open change requests |
+| `canonspec brief [--json]` | The linked projects' state in a few lines: open questions, NG and pending tests, criteria to re-check, open change requests |
 | `canonspec checklist inspect\|import\|export\|update …` | Read, record, write or fill the team's QA checklist (xlsx or csv) with a profile (see [QA checklist](#qa-checklist)) |
-| `canonspec agents-md [--dir <path>] [--check \| --remove]` | Add Canonspec guidance for coding agents to `CLAUDE.md` and `AGENTS.md` (see [canonspec agents-md](#canonspec-agents-md)) |
 | `canonspec upgrade` | Install the latest version when run from `~/.canonspec/runtime`; otherwise prints the npm command |
 | `canonspec serve --domain <name>` | Set up this Linux server as the team's Canonspec (see [Team server](#team-server)) |
 | `canonspec version` | Print the version |
@@ -118,7 +117,7 @@ echo '{"screenCode":"EXP_001"}' | canonspec call get_screen -
 
 `call` takes its arguments as inline JSON, `@<file>`, or `-` for stdin (default `{}`). When the operation takes a `projectId`, none is given and `.canonspec.json` links one project, that project is used; with several linked, give `projectId`. It prints the text result; `--json` prints the structured result; `--out <file>` writes it to a file and prints one line `Wrote <path> (<bytes> bytes)`.
 
-`brief` prints each linked project's state under a `Canonspec project <name> (<id>):` line. With `--quiet` (for a session-start hook) it prints nothing and exits 0 when there is no `.canonspec.json`, the server is not running or not reachable, or no answer comes within 4 seconds; it never starts a local server.
+`brief` prints each linked project's state under a `Canonspec project <name> (<id>):` line.
 
 Exit codes: `0` done, `1` usage error (bad arguments, a missing `projectId`, an operation name `tools` does not list), `2` the server or the operation reported an error (message on stderr).
 
@@ -139,14 +138,6 @@ canonspec checklist update <file> --profile <p> --results <updates.json>
 - `update` fills results (`[{ "id", "result", "tester"?, "date"?, "note"?, "run"?, "sheet"? }]`) into the file. It copies the original to `<file>.bak` first; close the file in Excel, or saving from Excel overwrites the results.
 
 Every one takes `--project <id>` when the repository links several projects, and `--json` for the structured result. Same exit codes as `call`.
-
-## canonspec agents-md
-
-`canonspec agents-md` adds a short section to `CLAUDE.md` and `AGENTS.md` at the root of the git repository. It tells coding agents to read a screen's spec before answering or changing behaviour, and to update the spec afterwards. The section sits between `<!-- canonspec:start -->` and `<!-- canonspec:end -->`; text outside the markers is never touched, and running the command again replaces only what is between them.
-
-If `CLAUDE.md` is a symlink to `AGENTS.md`, or has a line `@AGENTS.md`, only `AGENTS.md` gets the section. `--dir <path>` picks the repository (default: the current directory). `--check` writes nothing and exits 1 when the section is missing or outdated, for CI. `--remove` takes the section out of both files. Exit code 2 means it could not run (not a git repository, broken markers, unreadable file).
-
-`npx -y canonspec-sync agents-md` does the same without installing Canonspec.
 
 ## Where data lives
 

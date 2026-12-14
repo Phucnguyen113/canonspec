@@ -15,18 +15,9 @@ variable named by `keyEnv` in `.canonspec.json` (default `SPEC_TOOL_KEY`) to an 
 Settings → API Keys.
 
 ```
-npx canonspec-sync agents-md [--dir <path>] [--check] [--remove]
-```
-
-Adds a short section for coding agents to `CLAUDE.md` and `AGENTS.md` at the repository root, between
-`<!-- canonspec:start -->` and `<!-- canonspec:end -->` markers; text outside them is never touched.
-`--check` exits 1 when the section is missing or outdated; `--remove` takes it out. Works in any git
-repository, team or local. Same as `canonspec agents-md`.
-
-```
 npx canonspec-sync tools [<name>] [--json]
 npx canonspec-sync call <name> [<json> | @<file> | -] [--out <file>] [--json]
-npx canonspec-sync brief [--json] [--quiet]
+npx canonspec-sync brief [--json]
 npx canonspec-sync checklist inspect|import|export|update …
 ```
 

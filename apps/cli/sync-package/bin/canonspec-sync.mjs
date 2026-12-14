@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // `npx canonspec-sync [--check] [--json]`: the team-mode half of `canonspec sync`, without the
-// rest of the CLI. `npx canonspec-sync agents-md [--dir <path>] [--check] [--remove]` is
-// `canonspec agents-md`. `tools`, `call`, `brief` and `checklist` are the same commands as in
+// rest of the CLI. `tools`, `call`, `brief` and `checklist` are the same commands as in
 // canonspec, against the team server. Checks the Node version before loading anything that might need a newer one.
 const [major, minor] = process.versions.node.split('.').map(Number);
 if (major < 22 || (major === 22 && minor < 12)) {
@@ -9,16 +8,13 @@ if (major < 22 || (major === 22 && minor < 12)) {
   process.exit(2);
 }
 
-const SYNC_USAGE = 'Usage: canonspec-sync [--check] [--json] | canonspec-sync agents-md [--dir <path>] [--check] [--remove]';
+const SYNC_USAGE = 'Usage: canonspec-sync [--check] [--json]';
 const EXCEL_USAGE = 'Usage: canonspec-sync excel [--kind spec|test|qa|all] [--out <dir>] [--open-only] [--lang <ja,vi>]';
 const QA_USAGE = 'Usage: canonspec-sync qa-import|test-import <file> [--project <id>]';
-const AGENTS_USAGE = 'Usage: canonspec-sync agents-md [--dir <path>] [--check] [--remove]';
 
 // No process.exit() after output in either branch: on a pipe stdout is written asynchronously,
 // and exiting at once can cut it off. process.exitCode lets Node exit once it is written.
-if (process.argv[2] === 'agents-md') {
-  await agentsMd(process.argv.slice(3));
-} else if (process.argv[2] === 'excel') {
+if (process.argv[2] === 'excel') {
   await excel(process.argv.slice(3));
 } else if (process.argv[2] === 'qa-import' || process.argv[2] === 'test-import') {
   await fileImport(process.argv[2], process.argv.slice(3));
@@ -26,34 +22,6 @@ if (process.argv[2] === 'agents-md') {
   await agentCommand(process.argv[2], process.argv.slice(3));
 } else {
   await sync(process.argv.slice(2));
-}
-
-async function agentsMd(rest) {
-  const opts = { check: false, remove: false, dir: undefined };
-  let bad = null;
-  for (let i = 0; i < rest.length && !bad; i++) {
-    const a = rest[i];
-    if (a === '--check') opts.check = true;
-    else if (a === '--remove') opts.remove = true;
-    else if (a === '--dir' || a.startsWith('--dir=')) {
-      const value = a === '--dir' ? rest[++i] : a.slice(6);
-      if (!value || value.startsWith('--')) bad = '--dir needs a value';
-      else opts.dir = value;
-    } else bad = `unknown argument ${a}`;
-  }
-  if (bad) {
-    process.stderr.write(`canonspec-sync: ${bad}\n${AGENTS_USAGE}\n`);
-    process.exitCode = 2;
-    return;
-  }
-  const { AgentsMdError, runAgentsMd } = await import('../lib/agents-md.mjs');
-  try {
-    process.exitCode = runAgentsMd({ cwd: process.cwd(), ...opts, print: (line) => console.log(line) });
-  } catch (err) {
-    if (!(err instanceof AgentsMdError)) throw err;
-    process.stderr.write(`canonspec-sync: ${err.message}\n`);
-    process.exitCode = err.exitCode;
-  }
 }
 
 async function sync(args) {
@@ -173,8 +141,6 @@ async function agentCommand(command, rest) {
     parsed = parseCommandLine(rest, ['out', 'project', 'profile', 'sheet', 'rows', 'screens', 'template', 'template-sheet', 'results']);
   } catch (err) {
     if (!(err instanceof CommandError)) throw err;
-    // A hook runs brief --quiet: it never fails.
-    if (command === 'brief' && rest.includes('--quiet')) return;
     process.stderr.write(`canonspec-sync: ${err.message}\n`);
     process.exitCode = 1;
     return;

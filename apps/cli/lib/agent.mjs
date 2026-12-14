@@ -11,12 +11,10 @@ import { SyncError, findRepoConfig } from './sync.mjs';
 
 export const TOOLS_USAGE = 'Usage: canonspec tools [<name>] [--json]';
 export const CALL_USAGE = 'Usage: canonspec call <name> [<json> | @<file> | -] [--out <file>] [--json]';
-export const BRIEF_USAGE = 'Usage: canonspec brief [--json] [--quiet]';
+export const BRIEF_USAGE = 'Usage: canonspec brief [--json]';
 
 // A slow operation (an export of a large project, a big checklist) may take minutes.
 export const CALL_TIMEOUT_MS = 300_000;
-// `brief --quiet` runs in a session hook: everything, connecting included, fits in this.
-export const QUIET_BRIEF_MS = 4_000;
 
 /** A command that cannot run; `exitCode` 1 is a usage error, 2 a server or business error. */
 export class CommandError extends Error {
@@ -336,25 +334,11 @@ export async function runCall({ cwd, args = [], flags = {}, connect, call = call
   }
 }
 
-// Settles like `promise`, or rejects once `ms` have passed. The timer is cleared as soon as the
-// promise settles, so a quick answer never keeps the process waiting; it is not unref'd, so a
-// hung request ends in the rejection instead of an exit with the top-level await unsettled.
-function withDeadline(promise, ms) {
-  let timer;
-  const deadline = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new CommandError(`no answer within ${ms / 1000} s`, 2)), ms);
-  });
-  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
-}
-
-async function collectBrief({ found, quiet, json, connect, call, budgetMs }) {
-  const started = Date.now();
-  // Each request gets what is left of the budget in quiet mode, so none outlives it.
-  const timeout = (fallback) => (quiet ? Math.max(1, budgetMs - (Date.now() - started)) : fallback);
-  const connection = await connect(found.config, { start: !quiet });
+async function collectBrief({ found, json, connect, call }) {
+  const connection = await connect(found.config);
   const names = new Map();
   try {
-    const listed = await call(connection, 'list_projects', {}, fetch, { timeoutMs: timeout(60_000) });
+    const listed = await call(connection, 'list_projects', {}, fetch, { timeoutMs: 60_000 });
     for (const p of structuredOf(listed)?.projects ?? []) if (p && typeof p.id === 'string') names.set(p.id, oneLine(p.name));
   } catch (err) {
     // The names are a nicety: the ids are printed instead. An unreachable server fails the rest anyway.
@@ -365,7 +349,7 @@ async function collectBrief({ found, quiet, json, connect, call, budgetMs }) {
   const briefs = [];
   for (const projectId of found.config.projects) {
     try {
-      const result = await call(connection, 'get_project_brief', { projectId }, fetch, { timeoutMs: timeout(60_000) });
+      const result = await call(connection, 'get_project_brief', { projectId }, fetch, { timeoutMs: 60_000 });
       const brief = structuredOf(result);
       const lines = Array.isArray(brief?.lines) ? brief.lines.map(String) : resultText(result).split('\n').filter((l) => l.trim());
       const name = names.get(projectId);
@@ -374,37 +358,21 @@ async function collectBrief({ found, quiet, json, connect, call, budgetMs }) {
       out.push(...(lines.length ? lines.map((l) => `  ${l}`) : ['  Nothing open.']));
     } catch (err) {
       if (!(err instanceof McpHttpError)) throw err;
-      if (err.kind === 'unreachable' && quiet) throw err;
       errors.push(`project ${projectId}: ${err.message}`);
     }
   }
   return { lines: json ? (briefs.length ? [JSON.stringify({ projects: briefs })] : []) : out, errors };
 }
 
-/** `canonspec brief [--json] [--quiet]`: get_project_brief for each linked project, its lines
- * under a one-line header. `connect(config, { start })`: with start false (quiet), a local server
- * that is not running is not started. With `quiet` nothing is ever printed on failure: no
- * .canonspec.json, an unreachable server, a failing project or `quietMs` passing all end in exit 0
- * (a session hook runs it). Otherwise returns 0, 1 usage error, 2 any project failed. */
-export async function runBrief({ cwd, args = [], flags = {}, connect, call = callMcpToolResult, print, printError = print, quietMs = QUIET_BRIEF_MS }) {
-  const quiet = Boolean(flags.quiet);
-  if (quiet) {
-    try {
-      const found = optionalRepoConfig(cwd);
-      if (!found) return 0;
-      const { lines } = await withDeadline(collectBrief({ found, quiet, json: Boolean(flags.json), connect, call, budgetMs: quietMs }), quietMs);
-      for (const line of lines) print(line);
-    } catch {
-      // Silent by design: the session starts without the brief.
-    }
-    return 0;
-  }
+/** `canonspec brief [--json]`: get_project_brief for each linked project, its lines under a
+ * one-line header. Returns 0, 1 usage error, 2 any project failed. */
+export async function runBrief({ cwd, args = [], flags = {}, connect, call = callMcpToolResult, print, printError = print }) {
   try {
-    checkFlags(flags, ['json', 'quiet'], 'brief');
+    checkFlags(flags, ['json'], 'brief');
     if (args.length) throw new CommandError('brief takes no arguments');
     const found = optionalRepoConfig(cwd);
     if (!found) throw new SyncError(`no .canonspec.json in ${resolve(cwd)} or any folder above it; set up Canonspec in this repository first`);
-    const { lines, errors } = await collectBrief({ found, quiet, json: Boolean(flags.json), connect, call });
+    const { lines, errors } = await collectBrief({ found, json: Boolean(flags.json), connect, call });
     for (const line of lines) print(line);
     for (const error of errors) printError(`canonspec brief: ${error}`);
     return errors.length ? 2 : 0;

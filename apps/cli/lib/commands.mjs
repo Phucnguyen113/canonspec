@@ -9,7 +9,6 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runAgentsMd } from './agents-md.mjs';
 import { runBrief, runCall, runTools } from './agent.mjs';
 import { runChecklist } from './checklist.mjs';
 import { ensureServer, runBridge } from './bridge.mjs';
@@ -45,8 +44,7 @@ const USAGE = `Usage: canonspec <command>
   call <name> [<json> | @<file> | -]  Run an operation with JSON arguments (inline, from a file, or stdin);
       [--out <file>] [--json]           projectId is filled in when the repository links one project.
                                         Prints the text result (--json: the structured one; --out: writes it)
-  brief [--json] [--quiet]            The linked projects' state: open questions, NG and pending tests, …
-                                        (--quiet: print nothing and exit 0 when it cannot be read)
+  brief [--json]                      The linked projects' state: open questions, NG and pending tests, …
   checklist inspect <file>            Show a QA checklist's sheets, header rows, columns and result words
       [--profile <p>] [--sheet <regex>]   (--profile: what that profile reads from it)
   checklist import <file>             Record the acceptance criteria results of a filled checklist
@@ -66,8 +64,6 @@ const USAGE = `Usage: canonspec <command>
                                         --lang: only these question columns in the Q&A sheet)
   qa-import <file> [--project <id>]   Record the answers in a Q&A sheet the client sent back
   test-import <file> [--project <id>] Record the results QA filled in the test specification
-  agents-md [--dir <path>]            Add Canonspec guidance for coding agents to CLAUDE.md and AGENTS.md
-      [--check | --remove]              (--check: exit 1 if missing or outdated; --remove: take it out)
   upgrade                             Install the latest canonspec
   serve --domain <name>               Set up this Linux server as the team's Canonspec (HTTPS, systemd)
       [--behind-proxy | --caddy]        Keep your own nginx in front, or let Caddy do HTTPS (default)
@@ -231,8 +227,8 @@ export async function runQaImportCommand({ paths, flags, file, version, cwd = pr
 
 /** The connection the repository's commands use: a team repository goes to its team server with
  * the key from the environment, a local one (or, for `tools` and `call`, a folder with no
- * .canonspec.json) to this machine's server, started if needed. With `start: false` (brief
- * --quiet) a server that is not running is not started: that throws instead. */
+ * .canonspec.json) to this machine's server, started if needed. With `start: false`
+ * a server that is not running is not started: that throws instead. */
 export function repoConnect({ paths, version, env = process.env, ensure = ensureServer, status = serverStatus }) {
   return async (config, { start = true } = {}) => {
     if (config && config.mode !== 'local') return teamConnection(config, env);
@@ -338,14 +334,6 @@ export async function runUpgrade({
 }
 
 const commands = {
-  'agents-md'({ flags, args }) {
-    if (args.length) throw new UsageError('');
-    const unknown = Object.keys(flags).find((name) => !['dir', 'check', 'remove'].includes(name));
-    if (unknown !== undefined) throw new UsageError(`unknown option --${unknown} for agents-md`);
-    process.exitCode = runAgentsMd({
-      cwd: process.cwd(), dir: flags.dir, check: flags.check, remove: flags.remove, print: console.log,
-    });
-  },
   async init({ paths, flags, argv, version }) {
     // `npx canonspec init`: install the machine-wide copy, then let it do the rest.
     const code = selfInstallForInit({ paths, version, argv, json: Boolean(flags.json) });
