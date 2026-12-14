@@ -9,7 +9,7 @@ build/
 .DS_Store
 .claude
 test-results/
-!apps/canonspec-kit/plugins/canonspec/skills/test-results/
+!apps/skills/plugin/skills/test-results/
 .agents/*
 !.agents/plugins/
 skills-lock.json
@@ -17,5 +17,3 @@ skills-lock.json
 .superpowers/
 # Instance backups (pnpm instance:export) hold the whole database
 canonspec-backup-*.tar.gz
-# Canonspec Kit release build (apps/canonspec-kit/canonspec/release/build-dist.mjs)
-apps/canonspec-kit/dist/

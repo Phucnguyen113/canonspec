@@ -8,8 +8,6 @@ importers:
 
   .: {}
 
-  apps/canonspec-kit: {}
-
   apps/cli:
     dependencies:
       embedded-postgres:
@@ -65,6 +63,8 @@ importers:
       ws:
         specifier: 8.22.2
         version: 8.22.2
+
+  apps/skills: {}
 
   apps/web:
     dependencies:
