@@ -91,7 +91,7 @@ export const MCP_TOOL_NAMES = [
   'set_project_languages',
 ] as const;
 
-// The six MCP prompts were removed (2026-11-25-agent-first: the kit's skills carry the workflow).
+// The six MCP prompts were removed (2026-11-25-agent-first: the Canonspec skills carry the workflow).
 // The surface stays so the prompt events recorded before then still show on /admin/usage.
 export const MCP_PROMPT_NAMES: readonly string[] = [];
 

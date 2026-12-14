@@ -110,7 +110,7 @@ export function Profile({ user, onSave }) {
 };
 
 // repoConfig: true → the team shape; "local" → the local shape, kept out of git through
-// .git/info/exclude as canonspec-setup leaves it (the MCP config stays the fake HTTP server, so
+// .git/info/exclude as the setup skill leaves it (the MCP config stays the fake HTTP server, so
 // this checks how the skills read the local shape, not the CLI); false → no file.
 // repoConfigExtra (scenario field): top-level keys merged into the generated file, e.g.
 // { "qa": { "environments": { "local": "{{appUrl}}" } } }; it needs a repoConfig.

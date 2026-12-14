@@ -31,7 +31,7 @@ test('npmCommand on Windows throws when npm is nowhere', () => {
   assert.throws(
     () => npmCommand({ platform: 'win32', env: {}, execPath, exists: () => false }),
     new Error(
-      `Could not find npm next to Node in ${dirname(execPath)}. Reinstall Node 22.12 or newer, or run the canonspec-setup skill again.`,
+      `Could not find npm next to Node in ${dirname(execPath)}. Reinstall Node 22.12 or newer, or run the setup skill again.`,
     ),
   );
 });

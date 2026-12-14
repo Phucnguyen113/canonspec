@@ -1,6 +1,6 @@
 // `canonspec tools`, `call` and `brief`: an agent's generic way into the server's operations.
 // `tools` lists them (or describes one), `call` runs one with JSON arguments, `brief` prints the
-// linked projects' state (get_project_brief) and is what the kit's SessionStart hook runs.
+// linked projects' state (get_project_brief) for an agent or a person to read.
 //
 // Shipped on its own in the canonspec-sync package, so it may import only node: built-ins,
 // mcp-http.mjs and sync.mjs, never anything else from the CLI.

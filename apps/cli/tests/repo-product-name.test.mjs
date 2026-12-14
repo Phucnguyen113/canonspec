@@ -31,13 +31,6 @@ const ALLOWLIST = [
   /(^|\/)verdicts\.jsonl$/,
   /(^|\/)TRIAL\.md$/,
   /^apps\/cli\/tests\/repo-product-name\.test\.mjs$/,
-  // The kit's installer finds an old install of the kit by its old plugin names (screen-spec-agent
-  // among them) and offers to remove it; its tests and harness doc name them too.
-  /^apps\/canonspec-kit\/canonspec\/bin\/install\.mjs$/,
-  /^apps\/canonspec-kit\/canonspec\/tests\/install\.test\.mjs$/,
-  /^apps\/canonspec-kit\/canonspec\/docs\/harness-install\.md$/,
-  // The benchmark judge strips old plugin namespaces from transcripts so it stays blind to the arm.
-  /^apps\/canonspec-kit\/canonspec\/evals\/lib\/judge\.mjs$/,
 ];
 
 // Not the product name: the MCP test files and their clients are named after the domain tools

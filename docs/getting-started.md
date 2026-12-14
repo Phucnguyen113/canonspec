@@ -2,22 +2,23 @@
 
 There are three ways to run Canonspec:
 
-- **[On your own computer, through your coding agent](#on-your-computer-no-server-to-run)**: for using Canonspec. One command installs Canonspec Kit; the agent does the rest. No Docker, no database, no `.env`.
+- **[On your own computer, through your coding agent](#on-your-computer-no-server-to-run)**: for using Canonspec. You install the Canonspec skills; the agent does the rest. No Docker, no database, no `.env`.
 - **[A server for your team](#a-server-for-your-team)**: one shared Canonspec on a Linux server, set up with one command (`canonspec serve`).
 - **[Run from source](#run-from-source-contributors-custom-deployments)**: for working on Canonspec itself, a deployment under a subpath behind your own nginx, or Windows.
 
 ## On your computer (no server to run)
 
-> This needs the first npm release of the `canonspec` package and the Canonspec Kit release that ships with it. Until they are out, use [Run from source](#run-from-source-contributors-custom-deployments).
+> This needs the first npm release of the `canonspec` package and the Canonspec skills in the GitHub repository. Until they are out, use [Run from source](#run-from-source-contributors-custom-deployments).
 
 You need macOS or Linux, [Node.js](https://nodejs.org) 22.12 or newer (check with `node --version`), and Claude Code, Codex CLI or OpenCode. Windows is not supported this way yet; use Run from source.
 
-1. Install Canonspec Kit once per computer. It asks whether you write code with the agent: No installs the `canonspec` plugin, which needs nothing else; Yes also installs `canonspec-dev`, which needs `canonspec` and superpowers (the installer adds superpowers where it is missing):
-   ```bash
-   npx github:Phucnguyen113/canonspec-kit
-   ```
-   It shows what it will install and asks before installing into each agent it finds. Details: [`apps/canonspec-kit/canonspec/README.md`](../apps/canonspec-kit/canonspec/README.md).
-2. Open your project's folder in your agent and ask: "Set up Canonspec for this repo." The agent runs the `canonspec-setup` skill.
+1. Install the Canonspec skills once per computer, with the route for your agent:
+   - Claude Code: `/plugin marketplace add Phucnguyen113/canonspec`, then `/plugin install canonspec@canonspec`.
+   - Codex: `codex plugin marketplace add Phucnguyen113/canonspec`, then `codex plugin add canonspec@canonspec`.
+   - OpenCode and other agents: `npx -y canonspec-sync skills install --agent opencode` (or `--agent agents`; add `--global` for your user folder).
+
+   Details: [`apps/skills/README.md`](../apps/skills/README.md).
+2. Open your project's folder in your agent and ask: "Set up Canonspec for this repo." The agent runs the `setup` skill.
 3. It asks "this machine only, or your team's server?" Answer **this machine only**. Then the agent:
    - installs the `canonspec` command into `~/.canonspec/runtime` (a few hundred MB the first time, so it can take several minutes);
    - starts it and gives you the web address of your Canonspec;
@@ -61,7 +62,7 @@ npm install --prefix ~/.canonspec/runtime canonspec@latest
 ~/.canonspec/runtime/node_modules/.bin/canonspec serve --domain spec.example.com
 ```
 
-With the kit installed, you can instead ask your agent to set up a Canonspec team server; its `canonspec-server` skill checks the server with you step by step. The full guide, with nginx (`--behind-proxy`), Docker for HTML designs, backups and upgrades: [deployment.md](./deployment.md#fastest-canonspec-serve).
+With the skills installed, you can instead ask your agent to set up a Canonspec team server; its `setup` skill checks the server with you step by step. The full guide, with nginx (`--behind-proxy`), Docker for HTML designs, backups and upgrades: [deployment.md](./deployment.md#fastest-canonspec-serve).
 
 Then each member signs in on the server's web address, creates an API key in **Settings → API Keys**, and asks their agent "Set up Canonspec for this repo", answering **your team's server**. Once their key is in its environment variable, the agent lists the server's projects to pick from.
 

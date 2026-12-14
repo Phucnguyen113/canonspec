@@ -1,5 +1,4 @@
-// The project's state in a few lines (`get_project_brief`, `canonspec brief`, the kit's session
-// start): what is waiting on someone. Counts plus one line per non-empty item; an empty `lines`
+// The project's state in a few lines (`get_project_brief`, `canonspec brief`): what is waiting on someone. Counts plus one line per non-empty item; an empty `lines`
 // means nothing is waiting. Callers authorize (viewer) first.
 import 'server-only';
 import { acCode, changeRequestCode, OPEN_CHANGE_REQUEST_STATUSES } from '@canonspec/shared';

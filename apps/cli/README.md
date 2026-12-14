@@ -24,7 +24,7 @@ npm install --prefix ~/.canonspec/runtime canonspec@latest
 ~/.canonspec/runtime/node_modules/.bin/canonspec init
 ```
 
-To connect a coding agent, use the `canonspec-setup` skill of Canonspec Kit (see [`docs/getting-started.md`](../../docs/getting-started.md)); it does all of this for you.
+To connect a coding agent, use the `setup` skill of the Canonspec skills (see [`docs/getting-started.md`](../../docs/getting-started.md)); it does all of this for you.
 
 ## Commands
 

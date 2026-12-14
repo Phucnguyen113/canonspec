@@ -106,7 +106,7 @@ async function handle(request: Request): Promise<Response> {
   // request authenticated as -- mcp-handler 2.1.1 already constructs a fresh McpServer per
   // request in stateless mode, so this only adds closure setup, not a new server instance
   // per call. The server serves tools only: the prompts went with 2026-11-25-agent-first (the
-  // kit's skills carry the workflow).
+  // Canonspec skills carry the workflow).
   const mcpHandler = createMcpHandler(
     (server) => {
       registerMcpTools(server, actor);

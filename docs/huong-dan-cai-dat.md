@@ -3,9 +3,10 @@
 > **Có cách nhanh hơn, không cần Docker hay database.** Nếu bạn dùng macOS hoặc Linux, đã có
 > Node.js 22.12 trở lên và một agent lập trình (Claude Code, Codex CLI hoặc OpenCode):
 >
-> 1. Cài canonspec-kit một lần cho máy: `npx github:Phucnguyen113/canonspec-kit`
+> 1. Cài skill Canonspec một lần cho máy. Với Claude Code: `/plugin marketplace add Phucnguyen113/canonspec`
+>    rồi `/plugin install canonspec@canonspec`. Codex và OpenCode: xem `apps/skills/README.md`.
 > 2. Mở thư mục dự án trong agent và nhờ: "Set up Canonspec for this repo." Agent sẽ chạy skill
->    `canonspec-setup`.
+>    `setup`.
 > 3. Khi agent hỏi "this machine only, or your team's server?", trả lời **this machine only** (chỉ
 >    máy này). Agent tự cài lệnh `canonspec`, chạy nó và kết nối với dự án.
 >
@@ -15,7 +16,7 @@
 > **Cần một server chung cho cả nhóm?** Trên một máy Linux có systemd và một domain (ví dụ
 > `spec.example.com`), một lệnh `canonspec serve --domain spec.example.com` cài xong HTTPS, đăng
 > nhập GitHub và dịch vụ tự chạy lại khi khởi động máy. Agent cũng có thể hướng dẫn bạn từng bước qua
-> skill `canonspec-server`. Chi tiết (tiếng Anh): mục **Fastest: `canonspec serve`** trong
+> skill `setup`. Chi tiết (tiếng Anh): mục **Fastest: `canonspec serve`** trong
 > `docs/deployment.md`.
 
 Dành cho người **không chuyên kỹ thuật**. Bạn không cần biết lập trình — chỉ cần copy từng

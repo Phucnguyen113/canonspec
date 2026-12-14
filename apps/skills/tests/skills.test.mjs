@@ -52,7 +52,7 @@ test('registry scan finds known MCP tools', () => {
 
 test('every operation the skills name is a server operation', () => {
   const names = registryNames();
-  const statuses = new Set(['rate_limited']); // return statuses of the kit's own subagents
+  const statuses = new Set(['rate_limited']); // return statuses of the skills' own subagents
   let seen = 0;
   for (const file of coreDocs()) {
     const text = read(file);

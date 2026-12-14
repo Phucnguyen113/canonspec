@@ -560,7 +560,7 @@ const TOOLS = [
       sharedSpecId: id("A shared spec id from list_shared_specs[].id, get_screen_spec's items[].sharedSpecId, or create_shared_spec's response."),
     }, ['nodeId', 'sharedSpecId']),
   },
-  // ---- agent-first operations (docs/superpowers/plans/2026-11-25-agent-first.md C3), minimal ----
+  // ---- agent-first operations (docs/archive/superpowers/plans/2026-11-25-agent-first.md C3), minimal ----
   // Enough for the CLI (`canonspec call`, `canonspec brief`, `canonspec checklist …`) to run against
   // the fake. The checklist tools do not read workbooks: they answer what the fixture's optional
   // `checklist` object holds ({ inspect, import, export }), or an empty report.

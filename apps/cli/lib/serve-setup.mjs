@@ -432,7 +432,7 @@ export async function runServeSetup({
     print('');
   }
   print(`Next: open ${url} and sign in with GitHub as ${adminLogins[0]}, then add your team in Admin > Users.`);
-  print("Each member signs in, creates an API key in the web UI, and asks their agent to run the kit's canonspec-setup skill, choosing the team server.");
+  print("Each member signs in, creates an API key in the web UI, and asks their agent to run the Canonspec setup skill, choosing the team server.");
   print('');
   print('Back up regularly: canonspec backup --out ~/canonspec-backups');
   print('  For a nightly backup at 03:00, add this line with crontab -e:');
