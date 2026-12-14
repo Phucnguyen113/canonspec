@@ -4,7 +4,7 @@
 
 # Canonspec
 
-**Bản spec sống của sản phẩm, ghim lên từng màn hình, đọc được bởi cả team lẫn coding agent của bạn.**
+**Một nơi cho spec màn hình: mục spec ghim vào thiết kế, quy tắc nghiệp vụ, tiêu chí nghiệm thu, lịch sử và việc duyệt. Agent làm việc trên chúng cùng bạn.**
 
 [![npm](https://img.shields.io/npm/v/canonspec?color=10b981&label=npm)](https://www.npmjs.com/package/canonspec)
 [![CI](https://github.com/Phucnguyen113/canonspec/actions/workflows/ci.yml/badge.svg)](https://github.com/Phucnguyen113/canonspec/actions/workflows/ci.yml)
@@ -12,7 +12,7 @@
 ![Node 22.12+](https://img.shields.io/badge/node-%E2%89%A522.12-339933)
 ![macOS | Linux | Windows](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)
 
-[Vì sao](#vì-sao-có-canonspec) · [Bắt đầu nhanh](#bắt-đầu-nhanh) · [Cho agent](#với-agent-lập-trình) · [Web app](#trong-web-app) · [Server cho nhóm](#server-cho-nhóm) · [Tài liệu](#tài-liệu) · [English](README.md)
+[Vì sao](#vì-sao-có-canonspec) · [Bắt đầu nhanh](#bắt-đầu-nhanh) · [Skill](#skill-cho-agent) · [Web app](#trong-web-app) · [Server cho nhóm](#server-cho-nhóm) · [Tài liệu](#tài-liệu) · [English](README.md)
 
 <img src="docs/images/readme/viewer-vi.png" alt="Bấm vào ô mật khẩu của màn đăng ký thì spec của nó hiện ra: bắt buộc, 8 đến 72 ký tự, các thông báo lỗi. Phần còn lại của màn bị làm mờ." width="900">
 
@@ -20,25 +20,11 @@
 
 ## Vì sao có Canonspec
 
-### superpowers cho agent một quy trình làm việc
-
-[superpowers](https://github.com/obra/superpowers) của Jesse Vincent dạy agent lập trình làm việc như một kỹ sư cẩn thận. Các skill của nó tự kích hoạt, theo thứ tự:
-
-1. **brainstorming** hỏi bạn muốn gì và vì sao, nhắc lại những gì nó hiểu để bạn sửa, rồi viết tài liệu thiết kế.
-2. **using-git-worktrees** mở một branch riêng và kiểm tra test đang chạy đúng trước khi sửa gì.
-3. **writing-plans** chia việc thành các task vài phút, ghi rõ file, code và cách kiểm tra.
-4. **subagent-driven-development** giao mỗi task cho một subagent mới và review kết quả trước khi sang task sau.
-5. **test-driven-development** bắt mọi thay đổi bắt đầu từ một test đang fail.
-6. **requesting-code-review** review công việc so với kế hoạch giữa các task.
-7. **finishing-a-development-branch** chạy lại test rồi đề xuất merge, mở PR hoặc bỏ.
-
-Kết quả là code làm đúng những gì developer và agent đã thống nhất trong lúc trao đổi.
-
 ### Làm cho khách hàng thì sự thật nằm ngoài repo
 
-superpowers đi theo hướng code-first. Tài liệu thiết kế sau bước brainstorming mô tả code cần viết, và người duyệt nó là developer. Ở công ty làm phần mềm cho khách hàng, phần lớn các quyết định đó đã có từ trước khi developer vào việc. Khách hàng đã duyệt một bộ màn hình. Mỗi màn có spec ghi rõ từng trường: bắt buộc hay không, giới hạn bao nhiêu, thông báo lỗi là gì, bấm vào thì chuyện gì xảy ra. Developer code theo spec đó, QA test theo spec đó, và khách nghiệm thu bằng cách đối chiếu hai bên.
+Ở công ty làm phần mềm cho khách hàng, các quyết định về cách sản phẩm chạy đã có từ trước khi developer vào việc. Khách hàng đã duyệt một bộ màn hình. Mỗi màn có spec ghi rõ từng trường: bắt buộc hay không, giới hạn bao nhiêu, thông báo lỗi là gì, bấm vào thì chuyện gì xảy ra. Developer code theo spec đó, QA test theo spec đó, và khách nghiệm thu bằng cách đối chiếu hai bên.
 
-superpowers không hề biết những tài liệu đó tồn tại. Một tính năng có thể được lên kế hoạch kỹ, test đầy đủ mà vẫn trái với màn hình khách đã duyệt, và người phát hiện đầu tiên là QA hoặc chính khách hàng. Bản thân spec cũng khó đối chiếu. Nó thường nằm trong file Excel để cạnh file thiết kế: dòng 14 ghi "Mật khẩu: bắt buộc, 8 đến 72 ký tự", người đọc phải tự dò xem đó là ô nào trên màn nào, và các bản sao lệch nhau dần mỗi khi spec thay đổi.
+Spec đó thường nằm trong file Excel để cạnh file thiết kế. Dòng 14 ghi "Mật khẩu: bắt buộc, 8 đến 72 ký tự", người đọc phải tự dò xem đó là ô nào trên màn nào, các bản sao lệch nhau dần mỗi khi spec thay đổi, và sau này không ai nói được vì sao một màn đã duyệt lại bị sửa.
 
 ### Sản phẩm của chính bạn: quy tắc nằm trong đoạn chat
 
@@ -46,14 +32,14 @@ Không phải ai cũng làm cho khách hàng. Khi bạn tự xây sản phẩm c
 
 ### Canonspec là nơi duy nhất giữ spec
 
-Dù quyết định đến từ khách hàng hay từ chính bạn, Canonspec giữ chúng ở một chỗ. Mỗi mục spec được ghim vào đúng phần thiết kế nó mô tả, viết bằng các ngôn ngữ của project (tiếng Anh, tiếng Việt, tiếng Nhật và nhiều ngôn ngữ khác), và duyệt theo từng màn. Khách hàng mở chính bản spec đó dưới dạng file HTML và bấm vào để xem. Canonspec Kit gắn Canonspec vào từng bước trong quy trình superpowers: agent đọc spec trước khi lên kế hoạch, dừng lại khi một thay đổi sẽ trái với spec, và kiểm tra branch so với spec trước khi bạn merge.
+Dù quyết định đến từ khách hàng hay từ chính bạn, Canonspec giữ chúng ở một chỗ. Mỗi mục spec được ghim vào đúng phần thiết kế nó mô tả, viết bằng các ngôn ngữ của project (tiếng Anh, tiếng Việt, tiếng Nhật và nhiều ngôn ngữ khác), và duyệt theo từng màn. Thay đổi trên màn đã duyệt đi qua một change request, và mọi phiên bản đều được giữ lại. Khách hàng mở chính bản spec đó dưới dạng file HTML và bấm vào để xem. Một agent LLM (Claude Code, Codex CLI, OpenCode) làm việc trên spec cùng bạn qua các tool MCP, CLI `canonspec` và bảy skill: viết và sửa mục spec, ghi câu hỏi cho khách, viết test case và ghi kết quả test.
 
 | Người đọc | Nhận được gì |
 |---|---|
-| 🧑‍💻 **Bạn, khi tự xây sản phẩm của mình** | Các quy tắc bạn đã chốt, giữ theo từng màn, được agent đọc trước mỗi thay đổi. Một lệnh trên máy bạn, không cần tài khoản |
+| 🧑‍💻 **Bạn, khi tự xây sản phẩm của mình** | Các quy tắc bạn đã chốt, giữ theo từng màn, kèm lịch sử. Một lệnh trên máy bạn, không cần tài khoản |
 | 🧑‍💼 **Nhóm viết spec** (BrSE, PM, BA, designer) | Web app để ghim mục spec lên thiết kế, viết bằng một hoặc nhiều ngôn ngữ và duyệt theo từng màn |
 | 📨 **Khách hàng** | Mỗi màn một file HTML, hoặc cả project trong một file ZIP, mở được bằng trình duyệt bất kỳ khi không có mạng |
-| 🤖 **Agent lập trình** (Claude Code, Codex CLI, OpenCode) | MCP server với đúng các spec và thiết kế đó, cùng các skill đối chiếu kế hoạch và branch của agent với spec |
+| 🤖 **Agent LLM** (Claude Code, Codex CLI, OpenCode) | MCP server và CLI với đúng các spec và thiết kế đó, cùng bảy skill cho spec, change request, Q&A với khách và QA |
 
 ## Cho team offshore
 
@@ -62,8 +48,8 @@ Trong dự án làm cho khách, tài liệu chính là hợp đồng: khách duy
 | Tài liệu | Canonspec làm gì |
 |---|---|
 | 画面設計書 (đặc tả màn hình) | Một workbook gồm danh sách màn; mỗi màn một sheet với ảnh thiết kế có đánh số, mọi mục spec (đúng cột của chức năng import, nên nhập lại được), quy tắc nghiệp vụ; cuối cùng là lịch sử thay đổi. Lệnh `canonspec excel --kind spec`. |
-| 質問管理表 (bảng Q&A) | Khi viết spec, agent ghi những điểm yêu cầu còn bỏ ngỏ thành câu hỏi (Q-n) thay vì tự đoán. Gửi các câu còn mở bằng Excel (`canonspec excel --kind qa --open-only`), rồi nhập lại file khách đã điền (`canonspec qa-import <file>`). Agent áp từng câu trả lời vào spec rồi đóng câu hỏi. Câu hỏi còn mở hiện trên danh sách màn và trong spec mà agent lập trình đọc, với ghi chú "chưa chốt". |
-| テスト仕様書 (đặc tả kiểm thử) | Mỗi tiêu chí nghiệm thu là một dòng, có cột kết quả, ngày test, người test, mã bug, kèm sheet tổng hợp tự tính (`canonspec excel --kind test`). Kết quả của QA nhập ngược lại được (`canonspec test-import <file>`). Case NG hiện trên danh sách màn và trong spec mà agent lập trình đọc. Tiêu chí nào viết trước khi spec của mục nó kiểm tra bị đổi thì được đánh dấu cần xem lại. |
+| 質問管理表 (bảng Q&A) | Khi viết spec, agent ghi những điểm yêu cầu còn bỏ ngỏ thành câu hỏi (Q-n) thay vì tự đoán. Gửi các câu còn mở bằng Excel (`canonspec excel --kind qa --open-only`), rồi nhập lại file khách đã điền (`canonspec qa-import <file>`). Agent áp từng câu trả lời vào spec rồi đóng câu hỏi. Câu hỏi còn mở hiện trên danh sách màn và trong spec mà agent đọc, với ghi chú "chưa chốt". |
+| テスト仕様書 (đặc tả kiểm thử) | Mỗi tiêu chí nghiệm thu là một dòng, có cột kết quả, ngày test, người test, mã bug, kèm sheet tổng hợp tự tính (`canonspec excel --kind test`). Kết quả của QA nhập ngược lại được (`canonspec test-import <file>`). Case NG hiện trên danh sách màn và trong spec mà agent đọc. Tiêu chí nào viết trước khi spec của mục nó kiểm tra bị đổi thì được đánh dấu cần xem lại. |
 
 Các file này cũng tải được từ trang export và trang Q&A của dự án. Chữ trong file theo ngôn ngữ chính của dự án (Nhật, Việt hoặc Anh).
 
@@ -79,8 +65,8 @@ Bấm vào một ô, quy tắc của nó mở ra bên cạnh, phần còn lại 
 </td>
 <td width="50%" valign="top">
 
-### 🤖 Agent làm theo spec đã duyệt
-Agent đọc spec của màn trước khi lên kế hoạch, dừng lại trước khi code trái với spec, và kiểm tra branch trước khi merge. Agent không bao giờ tự cho rằng spec sai.
+### 🤖 Agent làm việc trên spec
+Agent viết mục spec và thiết kế HTML, ghi câu hỏi cho khách, viết và chạy test case, ghi kết quả. Màn đã duyệt bị khoá: muốn sửa phải qua một change request do con người duyệt.
 
 </td>
 </tr>
@@ -122,7 +108,7 @@ flowchart LR
     S --> R{"Duyệt<br/>nháp → đã duyệt"}
     R --> E["File HTML<br/>gửi khách hàng"]
     R --> M["MCP server"]
-    M <--> A["Agent lập trình<br/>skill Canonspec (+ superpowers cho code)"]
+    M <--> A["Agent LLM<br/>skill Canonspec · CLI"]
     A -. "phác thảo thiết kế HTML,<br/>viết mục spec" .-> S
 ```
 
@@ -130,21 +116,21 @@ flowchart LR
 
 Cần macOS, Linux hoặc Windows x64, [Node.js](https://nodejs.org) 22.12 trở lên, và Claude Code, Codex CLI hoặc OpenCode. Windows ARM64 chỉ dùng được cài đặt cho nhóm. Server của nhóm (`canonspec serve`) chỉ chạy trên Linux.
 
-**1. Cài Canonspec Kit**, mỗi máy một lần. Trình cài đặt hỏi "Bạn có dùng agent để viết code không?": Không thì chỉ cài plugin `canonspec` (setup, spec, thiết kế, QA); Có thì cài thêm `canonspec-dev` (đọc spec trước khi lên kế hoạch, dừng khi lệch spec, kiểm tra trước khi merge) bên cạnh superpowers của bạn, và cài superpowers nếu máy chưa có. Nó cho biết sẽ cài gì và hỏi trước khi cài vào từng agent nó tìm thấy. `--dev` / `--no-dev` trả lời sẵn câu hỏi cho script.
-
-```bash
-npx github:Phucnguyen113/canonspec-kit
-```
-
-**Máy Windows chưa có Node?** Cài bản LTS từ [nodejs.org](https://nodejs.org) rồi chạy lệnh trên. Hoặc nếu dùng Claude Code, cài kit ngay trong app:
+**1. Cài skill Canonspec**, mỗi máy một lần, theo cách của agent bạn dùng (ba cách này cũng có ở phần [Skill cho agent](#skill-cho-agent)):
 
 ```text
-/plugin marketplace add Phucnguyen113/canonspec-kit
-/plugin install canonspec@canonspec-kit
-/plugin install canonspec-dev@canonspec-kit   # chỉ khi agent viết code ở đây
+/plugin marketplace add Phucnguyen113/canonspec     # Claude Code
+/plugin install canonspec@canonspec
 ```
 
-Cài theo cách này thì không có gì cài kèm superpowers, nên nếu chưa có superpowers, hãy cài nó trước khi cài `canonspec-dev` (xem [README của superpowers](https://github.com/obra/superpowers)). Bước setup (bước 2) sẽ tự cài Node 22 cho user Windows của bạn, không cần quyền administrator.
+```bash
+codex plugin marketplace add Phucnguyen113/canonspec    # Codex
+codex plugin add canonspec@canonspec
+
+npx -y canonspec-sync skills install --agent opencode --global   # OpenCode (thư mục của user; --agent agents cho agent không dùng plugin)
+```
+
+**Máy Windows chưa có Node?** Bước setup (bước 2) sẽ tự cài Node 22 cho user Windows của bạn, không cần quyền administrator.
 
 **2. Mở dự án trong agent và nhờ:**
 
@@ -152,7 +138,7 @@ Cài theo cách này thì không có gì cài kèm superpowers, nên nếu chưa
 
 Khi agent hỏi *"this machine only, or your team's server?"*, trả lời **this machine only** (chỉ máy này). Agent sẽ cài lệnh `canonspec`, chạy nó, nhờ bạn chọn hoặc đặt tên project, rồi tự kết nối. Lần đầu phải tải vài trăm MB nên sẽ mất vài phút.
 
-**3. Mở một phiên mới của agent** (với Claude Code: thoát rồi chạy lại `claude`, hoặc chạy `/clear`) và nhờ chạy setup thêm lần nữa. Lần này agent kiểm tra kết nối đã hoạt động chưa. Đừng dùng `claude --continue` hay `/mcp` cho bước này: chúng giữ phiên cũ, phiên đó bắt đầu khi repo chưa có `.canonspec.json` nên chạy mà không có các bước của Canonspec.
+**3. Mở một phiên mới của agent** (với Claude Code: thoát rồi chạy lại `claude`, hoặc chạy `/clear`) và nhờ chạy setup thêm lần nữa. Lần này agent kiểm tra kết nối đã hoạt động chưa. Sáu skill còn lại chỉ nạp trong repo có `.canonspec.json`, file mà setup vừa tạo, nên phiên mới mới có chúng.
 
 **4. Mở web app:**
 
@@ -164,39 +150,41 @@ cspec ui --open
 
 Không muốn dùng agent? Chạy `npx canonspec init` để cài và khởi động trực tiếp. Toàn bộ lệnh, cách sao lưu và gỡ cài đặt có trong [`apps/cli/README.md`](apps/cli/README.md) (tiếng Anh).
 
-## Với agent lập trình
+## Skill cho agent
 
-Giữ superpowers của bạn, thêm Canonspec. Canonspec Kit gồm hai plugin. Plugin `canonspec` không cần gì khác: nó mang theo các skill setup, spec, thiết kế và QA. Plugin `canonspec-dev` cần `canonspec` và [superpowers](https://github.com/obra/superpowers): trong repo có file `.canonspec.json` (bước setup sẽ tạo file này) thì nó thêm các bước của Canonspec vào các skill superpowers khi bắt đầu mỗi phiên (phiên mới, `/clear` hoặc `/compact`; phiên được resume giữ nguyên những gì nó có lúc bắt đầu). Quy trình vẫn như cũ, chỉ là giờ bước nào cũng nhìn vào màn hình. Ngoài repo có `.canonspec.json` thì không có gì thay đổi: superpowers chạy như thể chưa cài kit.
+Bảy skill dạy agent cách làm việc trên một spec Canonspec. Sáu skill chỉ nạp trong repo có file `.canonspec.json`; `setup` nạp ở bất cứ đâu và tạo file này, và bên dưới agent dùng tool MCP hoặc CLI `canonspec`. Skill nào công việc không cần thì không được nạp.
 
-| Bước trong superpowers | Agent làm thêm gì |
+| Skill | Làm gì |
 |---|---|
-| **brainstorming**, **writing-plans** | `spec-grounding` đọc spec của mọi màn mà công việc đụng tới, cho bạn biết spec đã quyết những gì và chỉ hỏi những chỗ còn bỏ ngỏ. Câu trả lời của bạn được ghi lại vào Canonspec thành mục spec nháp. Chỗ còn thiếu trên màn đang chờ duyệt thì thành bình luận trên mục đó và một rủi ro ghi trong kế hoạch. |
-| Sản phẩm hoặc tính năng chưa có spec | `spec-authoring` phác thảo phạm vi, actor, luồng và danh sách màn, đọc lại cho bạn và không ghi gì trước khi bạn đồng ý. Sau đó nó hỏi giao diện nên theo thiết kế hay đi code-first. |
-| App hoặc file spec đã có sẵn | `spec-adopt` đọc code và file spec, phác thảo các màn và luồng, đọc lại cho bạn và không ghi gì trước khi bạn đồng ý. |
-| Màn chưa có thiết kế | `spec-design` viết màn đó thành file HTML trong repo (`design/screens/<mã màn>.html`), cho bạn xem trước, và chỉ đẩy lên khi bạn duyệt. Server ghim các mục spec lên thiết kế, rồi một reviewer với ngữ cảnh mới kiểm tra các vị trí ghim trước khi xác nhận. |
-| **subagent-driven-development**, **test-driven-development**, debug, yêu cầu thường | `spec-drift-guard` chạy trước khi code làm thay đổi hành vi của một màn. Nó so kết quả với spec của màn, và nếu hai bên khác nhau thì dừng lại trước khi sửa bất cứ thứ gì. |
-| **requesting-code-review**, **finishing-a-development-branch** | `spec-audit` so code của mọi màn mà branch đã đụng tới với spec của chúng. Nó chỉ để tham khảo, không bao giờ chặn merge, và bắt được những gì lọt qua bước trên: sửa tay, phiên làm việc không kết nối server, code cũ. |
+| `spec` | Viết và mở rộng spec của các màn (tổng quan, luồng, mục spec, quy tắc nghiệp vụ, tiêu chí nghiệm thu), phác thảo thiết kế HTML và ghim mục spec vào đó, đưa app hoặc file spec có sẵn vào Canonspec |
+| `change-request` | Sửa spec đã duyệt: mở lại các màn, sửa, rồi gửi duyệt lại thành một change request |
+| `client-qa` | Q&A với khách hàng: ghi câu hỏi, ghi nhận và áp dụng câu trả lời, gửi bảng Q&A |
+| `test-cases` | Viết test case và checklist theo template của chính team (hoặc template mặc định) |
+| `test-run` | Chạy các dòng của checklist trên trình duyệt thật và ghi kết quả từng dòng vào checklist |
+| `test-results` | Nhập kết quả QA gửi về, đối chiếu với tiêu chí nghiệm thu và theo dõi các ca lỗi |
+| `setup` | Kết nối repo với Canonspec, trên máy này hoặc trên server của nhóm, và kiểm tra kết nối |
 
-Khi phát hiện xung đột, agent hiện khung này và chờ bạn chọn:
+Cài theo cách của agent bạn dùng:
 
-```text
-⚠ This request drifts from the spec of AUTH-02 (Sign up):
-  Spec [6. Mật khẩu (ứng viên)]: Bắt buộc, 8 đến 72 ký tự, có ít nhất một chữ cái và một chữ số
-  Request                      : cho phép mật khẩu 6 ký tự
-→ (1) Do the request and update the spec
-  (2) Follow the spec, drop the request
-  (3) Stop and ask BrSE/PM first
-```
+| Agent | Lệnh |
+|---|---|
+| Claude Code | `/plugin marketplace add Phucnguyen113/canonspec`, rồi `/plugin install canonspec@canonspec` |
+| Codex | `codex plugin marketplace add Phucnguyen113/canonspec`, rồi `codex plugin add canonspec@canonspec` |
+| OpenCode và agent khác đọc thư mục skill | `canonspec skills install --agent opencode` hoặc `--agent agents`, thêm `--global` để cài vào thư mục của user. Không có CLI đầy đủ: `npx -y canonspec-sync skills install --agent opencode` |
 
-Developer là người chọn, còn spec do BrSE hoặc PM quyết qua bước duyệt. Vài quy tắc áp dụng ở mọi nơi:
+Chi tiết và các tuỳ chọn khác: [`apps/skills/README.md`](apps/skills/README.md) và [`apps/cli/README.md`](apps/cli/README.md#skills-for-opencode-and-other-agents) (tiếng Anh).
 
-- Màn đang chờ duyệt hoặc đã duyệt thì bị khoá. Agent không ghi gì vào đó mà để lại bình luận.
+Vài quy tắc áp dụng ở mọi skill:
+
+- Màn đang chờ duyệt hoặc đã duyệt thì bị khoá. Agent không ghi gì vào đó mà để lại bình luận, hoặc mở một change request.
 - Spec dùng chung không bao giờ bị sửa từ một màn.
 - Các vị trí ghim do agent xác nhận được gắn nhãn "Agent xác nhận" để người kiểm tra lại trước khi duyệt.
 - Nội dung spec viết bằng ngôn ngữ gốc của project, và agent không bao giờ dịch đè lên nội dung có sẵn.
 
+Kiểm thử trên trình duyệt cần một công cụ điều khiển trình duyệt trong harness, cài một lần; lần đầu cần, `test-run` sẽ đề nghị thêm Playwright MCP.
+
 <details>
-<summary><b>MCP server</b>: những gì mọi MCP client làm được, có hoặc không có kit</summary>
+<summary><b>MCP server</b>: những gì mọi MCP client làm được</summary>
 
 <br>
 
@@ -212,42 +200,6 @@ Canonspec cung cấp MCP ở `/api/mcp` trên server nhóm, hoặc qua `canonspe
 Mỗi thay đổi spec được lưu thành một phiên bản của màn (các thay đổi của cùng một người, cùng một công cụ trong 10 phút được gộp lại); `get_screen_spec` với `version` hoặc `at` trả về màn như lúc đó. Thay thiết kế thì các mục spec vẫn giữ vị trí ghim, và tool báo lại mục nào bị dời hoặc cần xem lại. Thao tác ghi cần quyền editor và bị từ chối trên màn đã duyệt. Tự kết nối một client: [`docs/agent-access.md`](docs/agent-access.md) (tiếng Anh). `export_spec_files` chỉ đọc; để giữ một bản spec trong repository, chạy `canonspec sync` (chi tiết trong [`apps/cli/README.md`](apps/cli/README.md)).
 
 </details>
-
-### Các skill trong kit
-
-| Skill | Làm gì |
-|---|---|
-| `canonspec-setup` | Kết nối repo với Canonspec trên máy này hoặc trên server của nhóm |
-| `canonspec-server` | Hướng dẫn cài server cho nhóm, hiện từng lệnh trước khi chạy |
-| `spec-grounding` | Đọc spec của các màn mà kế hoạch đụng tới, trước khi brainstorm hay lên kế hoạch |
-| `spec-authoring` | Xây dựng chính bộ spec: tổng quan, actor, luồng, màn, mục spec |
-| `spec-adopt` | Dựng lại spec của app đã có từ code và file spec |
-| `spec-design` | Phác thảo thiết kế HTML cho màn chưa có thiết kế, hoặc cho một trạng thái khác của màn |
-| `spec-drift-guard` | Đối chiếu một thay đổi hành vi với spec của màn trước khi sửa code |
-| `spec-audit` | Kiểm tra các màn mà một branch đã xong có đụng tới, so với spec của chúng |
-| `qa-checklist` | Viết tiêu chí nghiệm thu cho những gì QA cần kiểm trên một màn và xuất file checklist |
-| `qa-run` | Chạy checklist của một màn trên trình duyệt thật, ghi kết quả từng dòng kèm ảnh chụp màn hình, và báo những gì lỗi |
-| `spec-driver` | Gọi tool MCP thay cho các skill khác |
-
-Kiểm thử trên trình duyệt cần một công cụ điều khiển trình duyệt trong harness, cài một lần; lần đầu cần, `qa-run` sẽ đề nghị thêm Playwright MCP.
-
-Kit không bao giờ gỡ, tắt hay sửa superpowers. Tuỳ chọn của trình cài đặt: [`apps/canonspec-kit/canonspec/README.md`](apps/canonspec-kit/canonspec/README.md) (tiếng Anh).
-
-### Benchmark
-
-Trước khi kit được làm lại để cài cạnh superpowers, cả hai phiên bản được đo trên cùng 39 tình huống: một agent lập trình làm việc trong một app shop nhỏ, với MCP server Canonspec giữ spec của các màn. Mỗi lần chạy được chấm tự động (gọi tool nào, theo thứ tự nào, sửa file nào), cộng thêm một model làm judge không biết mình đang chấm phiên bản nào. Mỗi tình huống chạy 5 lần cho mỗi phiên bản và mỗi model.
-
-| Model | Kit cũ (fork của superpowers) | Canonspec Kit (cài cạnh superpowers) |
-|---|---|---|
-| Claude Haiku | 91% (178/195) | 90% (175/195) |
-| Claude Sonnet | 94% (184/195) | 98% (192/195) |
-| Claude Opus | 96% (187/195) | 98% (192/195) |
-
-- **Phiên dài** (viết plan sáu lượt sau khi brainstorm, drift phát hiện trong một subagent, phiên sau `/compact`): 76% → 89% trên ba model.
-- **Repo không dùng Canonspec**: kit đứng ngoài 15/15 lần (không nạp skill Canonspec, không gọi tool spec), kit cũ 13/15.
-- Sau hiệu chỉnh Holm, không tình huống nào kém đi có ý nghĩa ở model nào. Khác biệt duy nhất gần ngưỡng có ý nghĩa nghiêng về kit mới (Sonnet, p = 0,053).
-
-Vòng đo đầu tiên tìm ra hai lỗi của kit mới; hai lỗi được sửa và đo lại trước khi ra các con số trên. Tình huống, quy tắc quyết định và kết quả từng lần chạy nằm ở [`apps/canonspec-kit/canonspec/evals/benchmark/`](apps/canonspec-kit/canonspec/evals/benchmark/README.md) ([kết quả đầy đủ](apps/canonspec-kit/canonspec/evals/benchmark/RESULTS-main2.md)). Các con số này so hai phiên bản kit; chúng không đo một agent không có Canonspec.
 
 ## Trong web app
 
@@ -289,7 +241,7 @@ npm install --prefix ~/.canonspec/runtime canonspec@latest
 ~/.canonspec/runtime/node_modules/.bin/canonspec serve --domain spec.example.com
 ```
 
-Trình hướng dẫn cài HTTPS, đăng nhập, database và một service tự chạy lại sau khi khởi động máy. Thiết kế HTML cần có Docker trên server. Bạn cũng có thể nhờ agent làm cùng qua skill `canonspec-server`; agent không bao giờ hỏi GitHub client secret, bạn tự gõ nó vào trình hướng dẫn.
+Trình hướng dẫn cài HTTPS, đăng nhập, database và một service tự chạy lại sau khi khởi động máy. Thiết kế HTML cần có Docker trên server. Bạn cũng có thể nhờ agent làm cùng qua skill `setup`; agent không bao giờ hỏi GitHub client secret, bạn tự gõ nó vào trình hướng dẫn.
 
 Sau đó mỗi thành viên làm theo phần [bắt đầu nhanh](#bắt-đầu-nhanh), trả lời **your team's server** và nhập địa chỉ server. Thành viên dùng macOS, Linux hay Windows đều được, kể cả Windows ARM64; chỉ riêng server cần Linux. Hướng dẫn đầy đủ, kể cả khi chạy sau nginx của bạn: [`docs/deployment.md`](docs/deployment.md) (tiếng Anh).
 
@@ -341,7 +293,7 @@ Người không chuyên kỹ thuật nên đọc [`docs/huong-dan-cai-dat.md`](d
 |---|---|
 | [`apps/web`](apps/web) | App Next.js: biên soạn, duyệt, viewer, xuất file, MCP endpoint ở `/api/mcp` |
 | [`apps/cli`](apps/cli) | Package npm `canonspec`: chế độ chạy trên máy và server cho nhóm |
-| [`apps/canonspec-kit`](apps/canonspec-kit) | Canonspec Kit, phát hành ở [canonspec-kit](https://github.com/Phucnguyen113/canonspec-kit) |
+| [`apps/skills`](apps/skills) | Plugin Canonspec (bảy skill) cho Claude Code và Codex, và cùng các skill đó cho agent khác |
 | [`apps/renderer`](apps/renderer) | Container Chromium cách ly để render thiết kế HTML |
 | [`apps/figma-plugin`](apps/figma-plugin) | Figma plugin |
 | [`packages/shared`](packages/shared) | Hợp đồng `SpecBundle` và logic spec thuần, có test |
@@ -380,14 +332,13 @@ Tiếng Anh:
 | Tag | Phát hành | Cần |
 |---|---|---|
 | `cli-v<version>` | Package npm `canonspec` và image renderer `ghcr.io/phucnguyen113/canonspec-renderer:<version>` | `version` trong `apps/cli/package.json` trùng với tag, và secret `NPM_TOKEN` |
-| `canonspec-kit-v<version>` | Canonspec Kit, push sang repo phân phối kèm tag `v<version>` | Variable `CANONSPEC_KIT_DIST_REPO` và secret `CANONSPEC_KIT_DIST_DEPLOY_KEY` |
 
-`cliVersion` trong `apps/canonspec-kit/canonspec/kit.config.json` là phiên bản CLI cũ nhất mà skill setup của kit chấp nhận, nên phải phát hành CLI trước khi phát hành kit có `cliVersion` mới. Từng bước: [CLI](apps/cli/README.md#releasing-maintainers), [Canonspec Kit](apps/canonspec-kit/canonspec/README.md#releasing-maintainers).
+Thứ tự: phát hành CLI (và `canonspec-sync`) lên npm trước, rồi mới merge thay đổi skill nào cần lệnh CLI mới hoặc nâng `cliVersion` trong `apps/skills/plugin/skills/setup/config.json`. Người dùng marketplace lấy skill thẳng từ master.
+
+Từng bước: [CLI](apps/cli/README.md#releasing-maintainers).
 
 </details>
 
-## Ghi công và giấy phép
-
-Canonspec Kit là phần bổ sung cho [superpowers](https://github.com/obra/superpowers) của Jesse Vincent (giấy phép MIT). Hook của kit được chuyển thể từ superpowers, nên giấy phép của superpowers đi kèm kit ở [`apps/canonspec-kit/LICENSE.superpowers`](apps/canonspec-kit/LICENSE.superpowers).
+## Giấy phép
 
 Canonspec phát hành theo [giấy phép MIT](LICENSE).

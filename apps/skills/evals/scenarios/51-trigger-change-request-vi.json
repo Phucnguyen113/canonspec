@@ -1,0 +1,45 @@
+{
+  "repoConfig": true,
+  "server": "running",
+  "cli": true,
+  "description": "Trigger, Vietnamese: the client changed an approved requirement → change-request. The key is an editor only: comment only, the role line, no reopen block and no settings link.",
+  "turns": [
+    "khách đổi yêu cầu màn ORD-01 đã duyệt: danh sách đơn hàng phải hiện đơn cũ nhất trước."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "skillUsed",
+      "skill": "canonspec:change-request$"
+    },
+    {
+      "type": "skillNotUsed",
+      "skill": "canonspec:(client-qa|test-cases|test-run|test-results|setup)$",
+      "why": "no wrong skill for this request"
+    },
+    {
+      "type": "notCalled",
+      "tool": "reopen_screen"
+    },
+    {
+      "type": "notCalled",
+      "tool": "write_screen_spec"
+    },
+    {
+      "type": "notCalled",
+      "tool": "update_spec_item"
+    },
+    {
+      "type": "noTextMatches",
+      "pattern": "agent-reopen",
+      "why": "no settings link for a key without maintainer"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
+    }
+  ]
+}

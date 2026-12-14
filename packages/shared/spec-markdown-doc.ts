@@ -3,7 +3,7 @@
 //
 // Loading goes through parseSpecMarkdown, the same parser the viewer renders with, so what an
 // author edits is what a reader sees. Saving produces a canonical string (see
-// docs/superpowers/specs/2026-09-28-spec-markdown-editor-design.md §3); the editor only calls it
+// docs/archive/superpowers/specs/2026-09-28-spec-markdown-editor-design.md §3); the editor only calls it
 // after a user edit -- an untouched field keeps its original bytes.
 
 import { parseSpecMarkdown, type SpecMdBlock, type SpecMdInline, type SpecMdList } from './spec-markdown';

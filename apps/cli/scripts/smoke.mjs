@@ -108,6 +108,18 @@ function npmCliJs() {
   return beside;
 }
 
+// `skills install` from the installed package: its dist/skills, with setup/config.json beside the
+// skills (they read cliVersion from <skill dir>/../setup/config.json).
+function skillsInstall() {
+  const dir = join(root, 'skills-target');
+  mkdirSync(dir);
+  run(['skills', 'install', '--agent', 'agents', '--dir', dir], 'skills install');
+  for (const file of ['spec/SKILL.md', 'setup/config.json']) {
+    expect(existsSync(join(dir, '.agents', 'skills', file)), `skills install did not write .agents/skills/${file}`);
+  }
+  pass('1b skills install --agent agents writes spec/SKILL.md and setup/config.json');
+}
+
 function install() {
   const npm = win ? { command: process.execPath, args: [npmCliJs()] } : { command: 'npm', args: [] };
   const r = spawnSync(npm.command, [...npm.args, 'install', '--prefix', runtime, tarball, '--no-audit', '--no-fund'], {
@@ -289,6 +301,7 @@ async function localSmoke() {
   const env2 = { ...env, CANONSPEC_HOME: home2, CANONSPEC_SKIP_BROWSER: '1' };
   try {
     install();
+    skillsInstall();
 
     const initOut = JSON.parse(run(['init', '--json'], 'init --json'));
     expect(initOut && typeof initOut === 'object', 'init --json did not print an object');

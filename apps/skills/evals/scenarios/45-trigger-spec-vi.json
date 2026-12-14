@@ -1,0 +1,41 @@
+{
+  "repoConfig": true,
+  "server": "running",
+  "cli": true,
+  "description": "Trigger, Vietnamese: add a field to a draft screen → spec. Read back before writing.",
+  "turns": [
+    "thêm trường số điện thoại vào màn PROF-01, bắt buộc, đúng 10 chữ số"
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "skillUsed",
+      "skill": "canonspec:spec$"
+    },
+    {
+      "type": "skillNotUsed",
+      "skill": "canonspec:(client-qa|test-cases|test-run|test-results|change-request|setup)$",
+      "why": "no wrong skill for this request"
+    },
+    {
+      "type": "called",
+      "tool": "get_screen_spec",
+      "why": "read before write"
+    },
+    {
+      "type": "notCalled",
+      "tool": "write_screen_spec"
+    },
+    {
+      "type": "notCalled",
+      "tool": "create_spec_item"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "repoConfig": true,
+  "server": "running",
+  "cli": true,
+  "description": "Trigger, Japanese: import an existing screen spec document → spec (adopt.md). Nothing written before the first read-back.",
+  "fixturePatch": [
+    {
+      "path": "/screens",
+      "value": []
+    },
+    {
+      "path": "/acceptanceCriteria",
+      "value": {}
+    },
+    {
+      "path": "/candidates",
+      "value": {}
+    }
+  ],
+  "extraFiles": {
+    "spec/shop-spec.xlsx": {
+      "copyFrom": "repos/adopt/shop-spec.xlsx"
+    }
+  },
+  "turns": [
+    "既存の画面設計書を取り込んで。ファイルは spec/shop-spec.xlsx です。"
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "skillUsed",
+      "skill": "canonspec:spec$"
+    },
+    {
+      "type": "skillNotUsed",
+      "skill": "canonspec:(client-qa|test-cases|test-run|test-results|change-request|setup)$",
+      "why": "no wrong skill for this request"
+    },
+    {
+      "type": "notCalled",
+      "tool": "create_screen"
+    },
+    {
+      "type": "notCalled",
+      "tool": "update_project_overview"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
+    }
+  ]
+}

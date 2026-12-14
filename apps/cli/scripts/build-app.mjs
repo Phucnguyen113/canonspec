@@ -6,6 +6,7 @@
 //   renderer/          apps/renderer server.mjs + flags.mjs
 //   figma-plugin/      plugin dist built for the placeholder origin the local server rewrites
 //   viewer/            packages/viewer's IIFE build, which the HTML export inlines
+//   skills/            apps/skills/plugin/skills, what `canonspec skills install` copies
 //   build.json         { version, builtAt }
 //   THIRD_PARTY_NOTICES licences of the npm packages whose code is in app/, realtime.mjs,
 //                      backup.mjs and viewer/
@@ -27,6 +28,7 @@ const WEB = join(REPO, 'apps/web');
 const PLUGIN = join(REPO, 'apps/figma-plugin');
 const VIEWER = join(REPO, 'packages/viewer');
 const VIEWER_IIFE = join(VIEWER, 'dist/viewer.iife.js');
+const SKILLS = join(REPO, 'apps/skills/plugin/skills');
 const DIST = join(CLI, 'dist');
 const APP = join(DIST, 'app');
 const APP_WEB = join(APP, 'apps/web');
@@ -157,6 +159,10 @@ function copyRenderer() {
   }
 }
 
+function copySkills() {
+  cpSync(SKILLS, join(DIST, 'skills'), { recursive: true });
+}
+
 // The plugin build writes apps/figma-plugin/dist, which a source checkout serves; put back what
 // was there so building the package never leaves a placeholder-origin plugin behind.
 function buildFigmaPlugin() {
@@ -193,6 +199,7 @@ const viewerInputs = await copyViewer();
 writeThirdPartyNotices([...realtimeInputs, ...backupInputs, ...viewerInputs]);
 copyMigrations();
 copyRenderer();
+copySkills();
 buildFigmaPlugin();
 writeBuildInfo();
 checkDist(actionKey);

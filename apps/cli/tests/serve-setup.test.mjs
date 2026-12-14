@@ -294,7 +294,7 @@ test('secret never in argv', async () => {
   assert.ok(text.includes('https://spec.example.com'));
   assert.match(text, /sign in with GitHub as alice/);
   assert.match(text, /API key/);
-  assert.match(text, /canonspec-setup/);
+  assert.match(text, /Canonspec setup skill/);
   assert.ok(text.includes('Back up regularly: canonspec backup --out ~/canonspec-backups'));
   assert.match(text, /^\s*0 3 \* \* \* .*backup --out/m);
   assert.ok(text.includes(flags['github-client-secret-file']), 'suggests deleting the secret file');

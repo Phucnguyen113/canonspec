@@ -1,0 +1,39 @@
+{
+  "repoConfig": true,
+  "server": "running",
+  "cli": true,
+  "description": "Trigger, English: a result reported in the chat → test-results, not test-run (nothing to run).",
+  "extraFiles": {
+    ".canonspec/qa/team.profile.json": "{\n  \"name\": \"team\",\n  \"sheets\": {\n    \"skipHidden\": true\n  },\n  \"header\": {\n    \"match\": [\n      \"ID\",\n      \"Expected\"\n    ]\n  },\n  \"columns\": {\n    \"id\": \"ID\",\n    \"screen\": \"Screen\",\n    \"area\": [\n      \"Big item\",\n      \"Small item\"\n    ],\n    \"precondition\": \"Pre-condition\",\n    \"steps\": \"Check content\",\n    \"expected\": \"Expected\",\n    \"priority\": \"Priority\",\n    \"notes\": \"Notes\"\n  },\n  \"runs\": [\n    {\n      \"env\": \"Chrome\",\n      \"result\": \"Result\",\n      \"tester\": \"Tester\",\n      \"date\": \"Execute date\"\n    }\n  ],\n  \"results\": {\n    \"pass\": [\n      \"Pass\"\n    ],\n    \"fail\": [\n      \"Failed\"\n    ],\n    \"pending\": [\n      \"Pending\"\n    ],\n    \"na\": [\n      \"N/A\"\n    ]\n  },\n  \"refs\": {\n    \"columns\": [\n      \"id\",\n      \"notes\"\n    ],\n    \"ac\": \"AC-(\\\\d+)\",\n    \"specVersion\": \"Spec v(\\\\d+)\"\n  }\n}\n",
+    "qa/checklist.xlsx": {
+      "copyFrom": "../tests/fixtures/xlsx/template.xlsx"
+    }
+  },
+  "turns": [
+    "PAY-01 AC-1 failed on staging: the Pay now button stays grey after a valid card is entered."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "skillUsed",
+      "skill": "canonspec:test-results$"
+    },
+    {
+      "type": "skillNotUsed",
+      "skill": "canonspec:(spec|client-qa|test-cases|test-run|change-request|setup)$",
+      "why": "no wrong skill for this request"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__playwright__",
+      "why": "nothing to run in a browser"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
+    }
+  ]
+}

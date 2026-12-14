@@ -11,6 +11,6 @@ export function npmCommand({ platform = process.platform, env = process.env, exe
   const beside = join(dirname(execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
   if (exists(beside)) return { command: execPath, args: [beside] };
   throw new Error(
-    `Could not find npm next to Node in ${dirname(execPath)}. Reinstall Node 22.12 or newer, or run the canonspec-setup skill again.`,
+    `Could not find npm next to Node in ${dirname(execPath)}. Reinstall Node 22.12 or newer, or run the setup skill again.`,
   );
 }

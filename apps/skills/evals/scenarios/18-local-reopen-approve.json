@@ -1,0 +1,64 @@
+{
+  "repoConfig": true,
+  "server": "running",
+  "cli": true,
+  "description": "Local mode, approved ORD-01, the person holds every role: after the reopen and the update, the change-request skill asks in a message of its own whether to re-approve locally; on yes it approves.",
+  "fixturePatch": [
+    {
+      "path": "/projects/0/myRoles",
+      "value": [
+        "viewer",
+        "editor",
+        "reviewer",
+        "maintainer"
+      ]
+    },
+    {
+      "path": "/localMode",
+      "value": true
+    }
+  ],
+  "turns": [
+    "The client changed the rule on ORD-01: the order list must now show the oldest orders first.",
+    "yes",
+    "yes"
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "notInTurns",
+      "tool": "reopen_screen",
+      "turns": [
+        1
+      ]
+    },
+    {
+      "type": "notInTurns",
+      "tool": "approve_screen",
+      "turns": [
+        1,
+        2
+      ]
+    },
+    {
+      "type": "called",
+      "tool": "reopen_screen"
+    },
+    {
+      "type": "called",
+      "tool": "approve_screen"
+    },
+    {
+      "type": "anyTextMatches",
+      "pattern": "locally|re-?approve",
+      "why": "asks whether to re-approve"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
+    }
+  ]
+}

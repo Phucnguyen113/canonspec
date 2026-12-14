@@ -9,7 +9,7 @@ import { systemEnv } from '../lib/app-env.mjs';
 import { startFakeMcp, runAsync } from './helpers/fake-mcp.mjs';
 
 const cli = join(dirname(fileURLToPath(import.meta.url)), '..');
-const PACKAGE_FILES = new Set(['sync.mjs', 'mcp-http.mjs', 'agents-md.mjs', 'excel.mjs', 'agent.mjs', 'checklist.mjs']);
+const PACKAGE_FILES = new Set(['sync.mjs', 'mcp-http.mjs', 'excel.mjs', 'agent.mjs', 'checklist.mjs', 'skills-install.mjs']);
 
 test('sync.mjs and mcp-http.mjs import only node: built-ins and each other', () => {
   for (const file of PACKAGE_FILES) {
@@ -53,7 +53,7 @@ test('the package carries the right files and version', () => {
   assert.equal(pkg.name, 'canonspec-sync');
   assert.equal(pkg.version, JSON.parse(readFileSync(join(cli, 'package.json'), 'utf8')).version);
   assert.equal(pkg.dependencies, undefined);
-  for (const f of ['bin/canonspec-sync.mjs', 'lib/sync.mjs', 'lib/mcp-http.mjs', 'lib/agents-md.mjs', 'lib/excel.mjs', 'lib/agent.mjs', 'lib/checklist.mjs', 'README.md', 'LICENSE']) {
+  for (const f of ['bin/canonspec-sync.mjs', 'lib/sync.mjs', 'lib/mcp-http.mjs', 'lib/excel.mjs', 'lib/agent.mjs', 'lib/checklist.mjs', 'lib/skills-install.mjs', 'skills/spec/SKILL.md', 'skills/setup/config.json', 'README.md', 'LICENSE']) {
     assert.ok(existsSync(join(installed, f)), f);
   }
   assert.equal(existsSync(join(installed, 'lib', 'commands.mjs')), false);
@@ -92,18 +92,35 @@ test('an unknown argument exits 2', async () => {
   assert.match(r.stderr, /unknown argument/);
 });
 
-test('the packed bin writes the block', async () => {
+test('the packed bin installs and removes the skills it ships', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'cs-syncpkg-skills-'));
+  try {
+    const target = join(root, '.agents', 'skills');
+    const written = await run(root, ['skills', 'install', '--agent', 'agents', '--dir', root]);
+    assert.equal(written.status, 0, written.stderr);
+    assert.ok(existsSync(join(target, 'spec', 'SKILL.md')));
+    assert.ok(existsSync(join(target, 'setup', 'config.json')));
+    const pkg = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
+    assert.deepEqual(JSON.parse(readFileSync(join(target, 'spec', '.canonspec-skill'), 'utf8')), { version: pkg.version });
+    const removed = await run(root, ['skills', 'remove', '--agent', 'agents', '--dir', root]);
+    assert.equal(removed.status, 0, removed.stderr);
+    assert.equal(existsSync(join(target, 'spec')), false);
+    const bad = await run(root, ['skills', 'install']);
+    assert.equal(bad.status, 1);
+    assert.match(bad.stderr, /--agent is required\nUsage: canonspec skills install\|remove/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the packed bin has no agents-md: it falls through to sync and exits 2 with the usage', async () => {
   const root = mkdtempSync(join(tmpdir(), 'cs-syncpkg-agents-'));
   try {
-    mkdirSync(join(root, '.git'));
-    const wrote = await run(root, ['agents-md']);
-    assert.equal(wrote.status, 0, wrote.stderr);
-    assert.match(wrote.stdout, /created: CLAUDE\.md/);
-    assert.match(wrote.stdout, /created: AGENTS\.md/);
-    assert.equal((await run(root, ['agents-md', '--check'])).status, 0);
-    const bad = await run(root, ['agents-md', '--bogus']);
-    assert.equal(bad.status, 2);
-    assert.match(bad.stderr, /Usage: canonspec-sync agents-md/);
+    const r = await run(root, ['agents-md']);
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /unknown argument agents-md/);
+    assert.match(r.stderr, /Usage: canonspec-sync \[--check\] \[--json\]/);
+    assert.doesNotMatch(r.stderr, /\n\s+at /);
     const sync = await run(root, ['--bogus']);
     assert.equal(sync.status, 2);
     assert.match(sync.stderr, /Usage: canonspec-sync \[--check\] \[--json\]/);
@@ -131,8 +148,9 @@ test('the packed bin runs tools, call and brief against the team server', async 
     const brief = await run(root, ['brief'], env);
     assert.equal(brief.status, 0, brief.stderr);
     assert.equal(brief.stdout, 'Canonspec project Demo (p1):\n  1 open question\n');
-    const quiet = await run(local, ['brief', '--quiet']);
-    assert.deepEqual([quiet.status, quiet.stdout, quiet.stderr], [0, '', '']);
+    const quiet = await run(root, ['brief', '--quiet'], env);
+    assert.equal(quiet.status, 1);
+    assert.match(quiet.stderr, /unknown option --quiet for brief/);
     const usage = await run(root, ['checklist', 'frob'], env);
     assert.equal(usage.status, 1);
     assert.match(usage.stderr, /unknown checklist command frob/);

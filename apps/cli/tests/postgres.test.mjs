@@ -342,7 +342,7 @@ test('a non-ASCII data home with no ASCII short path fails with a message that s
     await assert.rejects(
       startPostgres(paths, { password: PASSWORD, platform: 'win32', run: win.run, pgBin: win.pgBin, port: 5999, shortPath }),
       new Error(
-        `Canonspec's local database cannot use the folder ${paths.pgData} because its name has characters Postgres on Windows cannot read. Install Canonspec in a folder with a plain ASCII path (for example C:\\canonspec): the canonspec-setup skill does this when asked, or use a team server.`,
+        `Canonspec's local database cannot use the folder ${paths.pgData} because its name has characters Postgres on Windows cannot read. Install Canonspec in a folder with a plain ASCII path (for example C:\\canonspec): the setup skill does this when asked, or use a team server.`,
       ),
     );
   }

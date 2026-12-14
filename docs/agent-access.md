@@ -232,7 +232,7 @@ The `draft_acceptance_criteria` prompt (argument: `screen`) walks the model thro
 - **Limits:** 5MB, 20 designs per file, each at most 8000 CSS px tall, width 320-2560 (default 1440). Renders are limited per user (10 per 10 minutes).
 - **Errors:** a scan rejection lists every violation as `rule (line n): detail` so you can fix the HTML and call again.
 - **Anchoring from the HTML:** `data-spec-id="<spec item id>"` on an element anchors that item to it (suggested; a human confirms). `create_design_from_html` returns `anchoring` (anchored, and skipped with a reason) and `newFingerprint`.
-- **Review links:** each returned design carries `url`, the screen's board in the app with that design selected, and the result carries `screenUrl`, the screen's board, where a person confirms anchors. Both are built from `NEXTAUTH_URL` (plus `NEXT_PUBLIC_BASE_PATH`) after the write; a server without `NEXTAUTH_URL` returns the designs without links rather than an error. canonspec-kit opens the link for the developer at hand-off (`canonspec ui --open --to <url>` in local mode).
+- **Review links:** each returned design carries `url`, the screen's board in the app with that design selected, and the result carries `screenUrl`, the screen's board, where a person confirms anchors. Both are built from `NEXTAUTH_URL` (plus `NEXT_PUBLIC_BASE_PATH`) after the write; a server without `NEXTAUTH_URL` returns the designs without links rather than an error. The Canonspec skills open the link for the person at hand-off (`canonspec ui --open --to <url>` in local mode).
 - **Changing designs that exist:** `get_design_html({ designId })` returns `html`, `sourceHash` and `designs` (every design on the screen from the same file). Edit the HTML, then `preview_design_html({ screenId, html, mode: "replace", expectedSourceHash?, map? })` to see the images, `reconcile` (per design: `kept`, `stale` and `rematched` by node id; `demoted` with old text -> new text; `upgraded`, items moved onto their `data-spec-id` element, with their new `anchorStatus` and old text -> new text when that made them `suggested`), `untouched` and `anchoring` without saving anything (a section that would become a new design is named by `label`, it has no id yet; images past a 4MB total are listed in `imagesOmitted`). When the developer approves, `replace_design_html` with the same arguments replaces in place: same design id, label and order. Sections match designs by label, or by `map` (`{ "<section label>": "<design id>" }`). `expectedSourceHash` refuses the call if the design was replaced by someone else since you read it. With nothing matching, the error lists the screen's HTML designs. Never delete and re-create a design to change it: its anchors would be lost.
 
 ## Tools Reference
@@ -978,9 +978,9 @@ In Claude Code chat:
 
 Claude should automatically invoke the `list_projects` tool and display the results.
 
-## Canonspec Kit
+## Canonspec skills
 
-Instead of wiring prompts by hand, you can install Canonspec Kit: two plugins for Claude Code, Codex and OpenCode: `canonspec` (setup, spec, design and QA skills; needs nothing else) and `canonspec-dev` (needs `canonspec` and superpowers; extends superpowers' skills in a repository with `.canonspec.json`). It reads the same MCP tools described here. Install and setup instructions: [`apps/canonspec-kit/canonspec/README.md`](../apps/canonspec-kit/canonspec/README.md).
+Instead of wiring prompts by hand, you can install the Canonspec skills: seven skills (`spec`, `change-request`, `client-qa`, `test-cases`, `test-run`, `test-results`, `setup`) for Claude Code, Codex and OpenCode. They use the same MCP tools described here, or the `canonspec` CLI. Install routes: [`apps/skills/README.md`](../apps/skills/README.md).
 
 ## Next Steps
 

@@ -131,30 +131,16 @@ test('brief prints the project under its name; a failing project exits 2', async
   assert.match(two.stderr, /project p2: unknown project id/);
 });
 
-test('brief --quiet: silent and exit 0 with no config, no key, an unreachable server, or a local server not running', async () => {
-  const noConfig = tmp('cs-agentcmd-none-');
-  const unreachable = tmp('cs-agentcmd-down-');
-  writeFileSync(join(unreachable, '.canonspec.json'), JSON.stringify({ version: 1, server: 'http://127.0.0.1:1', projects: ['p1'] }));
-  const localRepo = tmp('cs-agentcmd-local-');
-  writeFileSync(join(localRepo, '.canonspec.json'), JSON.stringify({ version: 1, mode: 'local', projects: ['p1'] }));
-  const home = tmp('cs-agenthome-');
-  for (const [cwd, env] of [[noConfig, {}], [teamRepo(), {}], [unreachable, { SPEC_TOOL_KEY: 'k' }], [localRepo, {}]]) {
-    const started = Date.now();
-    const r = await cli(cwd, ['brief', '--quiet'], { home, env });
-    assert.equal(r.status, 0, `${cwd}: ${r.stderr}`);
-    assert.equal(r.stdout, '', cwd);
-    assert.equal(r.stderr, '', cwd);
-    assert.ok(Date.now() - started < 10_000, `${cwd} took ${Date.now() - started} ms`);
-  }
-  // The local repository did not start a server.
-  assert.equal(existsSync(homePaths(home).stateFile), false);
-  assert.equal(existsSync(homePaths(home).lockFile), false);
-});
-
-test('brief --quiet prints the brief when the server answers', async () => {
-  const r = await cli(teamRepo(), ['brief', '--quiet']);
-  assert.equal(r.status, 0);
-  assert.equal(r.stdout, 'Canonspec project Shop (p1):\n  2 open questions\n');
+test('brief --quiet is an unknown option; agents-md is an unknown command (exit 1, usage, no stack trace)', async () => {
+  const quiet = await cli(teamRepo(), ['brief', '--quiet']);
+  assert.equal(quiet.status, 1);
+  assert.match(quiet.stderr, /unknown option --quiet for brief/);
+  assert.match(quiet.stderr, /Usage: canonspec brief \[--json\]/);
+  assert.doesNotMatch(quiet.stderr, /\n\s+at /);
+  const agents = await cli(teamRepo(), ['agents-md']);
+  assert.equal(agents.status, 1);
+  assert.match(agents.stderr, /^Usage: canonspec <command>/);
+  assert.doesNotMatch(agents.stderr, /agents-md|\n\s+at /);
 });
 
 test('checklist export writes the returned workbook', async () => {

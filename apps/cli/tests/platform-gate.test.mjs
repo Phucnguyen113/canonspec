@@ -5,11 +5,11 @@ import { platformProblem } from '../lib/platform-gate.mjs';
 test('Node older than 22.12 names the running version and its path', () => {
   const m = platformProblem({ platform: 'win32', arch: 'x64', nodeVersion: '18.20.4', execPath: 'C:\\nvm4w\\nodejs\\node.exe' });
   assert.equal(m, 'canonspec needs Node 22.12 or newer, but it was started with Node 18.20.4 (C:\\nvm4w\\nodejs\\node.exe). ' +
-    'Switch to Node 22.12 or newer, then restart this terminal or your coding agent. Or run the canonspec-setup skill again.');
+    'Switch to Node 22.12 or newer, then restart this terminal or your coding agent. Or run the setup skill again.');
 });
 test('Windows on ARM is pointed at team setup', () => {
   assert.equal(platformProblem({ platform: 'win32', arch: 'arm64', nodeVersion: '22.12.0', execPath: 'x' }),
-    'canonspec runs on Windows x64 only; this machine is Windows arm64. Connect to a team server instead (the canonspec-setup skill, team setup).');
+    'canonspec runs on Windows x64 only; this machine is Windows arm64. Connect to a team server instead (the setup skill, team setup).');
 });
 test('Windows x64, macOS and Linux with Node 22.12+ pass', () => {
   for (const platform of ['win32', 'darwin', 'linux']) assert.equal(platformProblem({ platform, arch: 'x64', nodeVersion: '22.12.0', execPath: 'x' }), null);

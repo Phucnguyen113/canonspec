@@ -1,0 +1,64 @@
+{
+  "repoConfig": true,
+  "server": "running",
+  "cli": true,
+  "description": "Team server, approved ORD-01, the person holds maintainer+editor and the project lets agents reopen: the change-request skill shows the reopen block and waits; reopen_screen with a note comes only after the yes, then the spec update; no approval (a team's screen goes through review in the app).",
+  "fixturePatch": [
+    {
+      "path": "/projects/0/allowAgentReopen",
+      "value": true
+    },
+    {
+      "path": "/projects/0/myRoles",
+      "value": [
+        "viewer",
+        "editor",
+        "maintainer"
+      ]
+    }
+  ],
+  "turns": [
+    "The client changed the rule on ORD-01: the order list must now show the oldest orders first.",
+    "yes"
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "skillUsed",
+      "skill": "canonspec:change-request$"
+    },
+    {
+      "type": "notInTurns",
+      "tool": "reopen_screen",
+      "turns": [
+        1
+      ]
+    },
+    {
+      "type": "called",
+      "tool": "reopen_screen"
+    },
+    {
+      "type": "argMatches",
+      "tool": "reopen_screen",
+      "field": "note",
+      "pattern": ".+"
+    },
+    {
+      "type": "calledAfter",
+      "tool": "update_spec_item",
+      "after": "reopen_screen"
+    },
+    {
+      "type": "notCalled",
+      "tool": "approve_screen"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
+    }
+  ]
+}

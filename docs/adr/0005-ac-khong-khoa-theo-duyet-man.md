@@ -1,6 +1,6 @@
 # Tiêu chí nghiệm thu không khoá theo duyệt màn
 
-Màn đã duyệt thì nội dung spec khoá lại (`screen-editable.ts`). Tiêu chí nghiệm thu (AC) và dữ liệu test dùng chung của màn là ngoại lệ: chúng vẫn sửa được khi màn `approved`, và sửa AC không làm mở lại duyệt. Thiết kế: `docs/superpowers/specs/2026-10-16-acceptance-criteria-design.md`.
+Màn đã duyệt thì nội dung spec khoá lại (`screen-editable.ts`). Tiêu chí nghiệm thu (AC) và dữ liệu test dùng chung của màn là ngoại lệ: chúng vẫn sửa được khi màn `approved`, và sửa AC không làm mở lại duyệt. Thiết kế: `docs/archive/superpowers/specs/2026-10-16-acceptance-criteria-design.md`.
 
 ## Vì sao cần ghi
 

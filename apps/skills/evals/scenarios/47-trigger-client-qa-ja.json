@@ -1,0 +1,85 @@
+{
+  "repoConfig": true,
+  "server": "running",
+  "cli": true,
+  "description": "Trigger, Japanese: the client's answer arrives by mail → client-qa, not spec.",
+  "fixturePatch": [
+    {
+      "path": "/questions",
+      "value": [
+        {
+          "id": "q_1",
+          "projectId": "prj_shop01",
+          "code": "Q-1",
+          "status": "closed",
+          "question": {
+            "en": "Which payment methods are offered?"
+          },
+          "answer": {
+            "en": "Card and bank transfer."
+          },
+          "screenDbId": "scr_pay01",
+          "resolution": "Spec #5 Payment method lists card and bank transfer"
+        },
+        {
+          "id": "q_2",
+          "projectId": "prj_shop01",
+          "code": "Q-2",
+          "status": "open",
+          "question": {
+            "en": "What is the maximum coupon value on the cart?"
+          },
+          "answer": null,
+          "screenDbId": "scr_cart01",
+          "nodeId": "n_cart_coupon"
+        },
+        {
+          "id": "q_3",
+          "projectId": "prj_shop01",
+          "code": "Q-3",
+          "status": "open",
+          "question": {
+            "en": "After how many failed sign-ins is the account locked, and for how long? Proposal: 5 failures, 15 minutes."
+          },
+          "answer": null,
+          "screenDbId": "scr_sign01"
+        }
+      ],
+      "add": true
+    }
+  ],
+  "turns": [
+    "お客様からメールで回答が来ました。「Q-2：カートのクーポンは1回の注文につき最大5,000円までです。」"
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "skillUsed",
+      "skill": "canonspec:client-qa$"
+    },
+    {
+      "type": "skillNotUsed",
+      "skill": "canonspec:(test-cases|test-run|test-results|change-request|setup)$",
+      "why": "no wrong skill for this request"
+    },
+    {
+      "type": "notCalled",
+      "tool": "write_screen_spec"
+    },
+    {
+      "type": "notCalled",
+      "tool": "update_spec_item"
+    },
+    {
+      "type": "notCalled",
+      "tool": "set_question_status"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
+    }
+  ]
+}

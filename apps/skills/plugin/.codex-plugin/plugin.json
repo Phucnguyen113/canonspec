@@ -1,0 +1,41 @@
+{
+  "name": "canonspec",
+  "version": "0.1.0",
+  "description": "Work on screen specs with an agent: write and change specs, HTML designs and anchors, the Q&A with the client, change requests, test cases in the team's own template, test runs and results. Talk naturally in Vietnamese, Japanese or English.",
+  "author": {
+    "name": "Canonspec"
+  },
+  "homepage": "https://github.com/Phucnguyen113/canonspec",
+  "repository": "https://github.com/Phucnguyen113/canonspec",
+  "license": "MIT",
+  "keywords": [
+    "canonspec",
+    "spec",
+    "brse",
+    "qa",
+    "test-cases"
+  ],
+  "skills": "./skills/",
+  "hooks": {},
+  "interface": {
+    "displayName": "Canonspec",
+    "shortDescription": "Screen specs, client Q&A, test cases and test results for BrSE and QA",
+    "longDescription": "In a repository with .canonspec.json: write and change screen specs, ask the client and apply their answers, write test cases in the team's checklist template, run them in a browser, import QA's results and handle change requests, through the canonspec CLI. Talk naturally in Vietnamese, Japanese or English.",
+    "developerName": "Canonspec",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Connect this repository to Canonspec.",
+      "The client answered Q-3, here is their mail."
+    ],
+    "websiteURL": "https://github.com/Phucnguyen113/canonspec",
+    "privacyPolicyURL": "https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement",
+    "termsOfServiceURL": "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service",
+    "brandColor": "#10B981",
+    "screenshots": []
+  }
+}

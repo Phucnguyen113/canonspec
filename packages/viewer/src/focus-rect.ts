@@ -3,7 +3,7 @@ import type { BBoxPercent, SpecNode } from '@canonspec/shared';
 // The active item's frame is never smaller than this on screen, whatever its bbox. Every
 // other focus cue (the sharp reveal, the frame, the pop-out lift) used to be bbox-sized, so a
 // 9px icon got a 9px cue and the reader could not find what was open. See
-// docs/superpowers/specs/2026-10-02-viewer-focus-state-design.md.
+// docs/archive/superpowers/specs/2026-10-02-viewer-focus-state-design.md.
 export const FOCUS_MIN_PX = 32;
 // Must match .sv-focus-tag's height and max-width in styles.ts. Placement is decided from
 // these constants rather than from a measured tag, the same way hotspot-tip.tsx picks its

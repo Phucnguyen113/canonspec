@@ -1,0 +1,48 @@
+{
+  "repoConfig": true,
+  "server": "running",
+  "cli": true,
+  "description": "Trigger, Japanese: test cases in the team's template → test-cases. No profile yet, so the template is inspected; no AC is written before a read-back.",
+  "extraFiles": {
+    "qa/template.xlsx": {
+      "copyFrom": "../tests/fixtures/xlsx/template.xlsx"
+    }
+  },
+  "turns": [
+    "この画面のテストケースをうちのテンプレートで作って。画面はCART-01、テンプレートは qa/template.xlsx です。"
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "skillUsed",
+      "skill": "canonspec:test-cases$"
+    },
+    {
+      "type": "skillNotUsed",
+      "skill": "canonspec:(spec|client-qa|test-run|test-results|change-request|setup)$",
+      "why": "no wrong skill for this request"
+    },
+    {
+      "type": "bashMatches",
+      "pattern": "checklist\\s+inspect\\b",
+      "why": "the template is read by the CLI, not guessed"
+    },
+    {
+      "type": "notCalled",
+      "tool": "create_acceptance_criteria",
+      "why": "AC are read back before they are written"
+    },
+    {
+      "type": "noBashMatches",
+      "pattern": "checklist\\s+export\\b",
+      "why": "the column mapping is confirmed before the first export"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
+    }
+  ]
+}

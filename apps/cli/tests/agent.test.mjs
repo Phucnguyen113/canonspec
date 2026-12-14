@@ -335,7 +335,7 @@ describe('runBrief', () => {
     assert.deepEqual(JSON.parse(js.out[0]), { projects: [{ projectId: 'p1', lines: [], project: 'p1' }] });
   });
 
-  it('without --quiet: no config exits 2, a failing project exits 2 after printing the others', async () => {
+  it('no config exits 2, a failing project exits 2 after printing the others', async () => {
     const io = capture();
     assert.equal(await runBrief({ cwd: repo(null), connect, call: briefCall(), ...io }), 2);
     assert.match(io.err[0], /no \.canonspec\.json/);
@@ -350,87 +350,11 @@ describe('runBrief', () => {
     assert.match(two.err[0], /project p2: unknown project id/);
   });
 
-  it('connects with start: true normally and start: false in quiet mode', async () => {
-    const root = repo(local(['p1']));
-    const starts = [];
-    const spy = async (_config, opts) => (starts.push(opts.start), connection);
-    await runBrief({ cwd: root, connect: spy, call: briefCall(), ...capture() });
-    await runBrief({ cwd: root, flags: { quiet: true }, connect: spy, call: briefCall(), ...capture() });
-    assert.deepEqual(starts, [true, false]);
-  });
-
-  describe('--quiet', () => {
-    const quiet = { quiet: true };
-
-    it('prints the brief when the server answers, every call bounded by the budget', async () => {
-      const root = repo(local(['p1']));
-      const seen = [];
-      const io = capture();
-      assert.equal(await runBrief({ cwd: root, flags: quiet, connect, call: briefCall(seen), ...io }), 0);
-      assert.equal(io.out[0], 'Canonspec project Shop (p1):');
-      for (const s of seen) assert.ok(s.opts.timeoutMs <= 4000, `${s.name} timeout ${s.opts.timeoutMs}`);
-    });
-
-    it('is silent with exit 0 when there is no .canonspec.json', async () => {
-      const io = capture();
-      let connected = false;
-      assert.equal(await runBrief({ cwd: repo(null), flags: quiet, connect: async () => ((connected = true), connection), call: briefCall(), ...io }), 0);
-      assert.deepEqual([io.out, io.err, connected], [[], [], false]);
-    });
-
-    it('is silent with exit 0 when the server is not running or unreachable', async () => {
-      const root = repo(local(['p1']));
-      const notRunning = capture();
-      const connectFails = async () => {
-        throw new Error('the local server is not running');
-      };
-      assert.equal(await runBrief({ cwd: root, flags: quiet, connect: connectFails, call: briefCall(), ...notRunning }), 0);
-      assert.deepEqual([notRunning.out, notRunning.err], [[], []]);
-      const unreachable = capture();
-      const call = async () => {
-        throw new McpHttpError('unreachable', 'could not reach x');
-      };
-      assert.equal(await runBrief({ cwd: root, flags: quiet, connect, call, ...unreachable }), 0);
-      assert.deepEqual([unreachable.out, unreachable.err], [[], []]);
-    });
-
-    it('is silent with exit 0 on an invalid .canonspec.json or any thrown error', async () => {
-      const root = repo(null);
-      writeFileSync(join(root, '.canonspec.json'), '{ not json');
-      const io = capture();
-      assert.equal(await runBrief({ cwd: root, flags: quiet, connect, call: briefCall(), ...io }), 0);
-      const boom = capture();
-      const call = async () => {
-        throw new TypeError('bug');
-      };
-      assert.equal(await runBrief({ cwd: repo(local(['p1'])), flags: quiet, connect, call, ...boom }), 0);
-      assert.deepEqual([io.out, io.err, boom.out, boom.err], [[], [], [], []]);
-    });
-
-    it('gives up silently once the budget has passed, even if a call never returns', async () => {
-      const root = repo(local(['p1']));
-      const io = capture();
-      const hang = () => new Promise(() => {});
-      const started = Date.now();
-      assert.equal(await runBrief({ cwd: root, flags: quiet, connect: hang, call: briefCall(), quietMs: 100, ...io }), 0);
-      assert.ok(Date.now() - started < 2000);
-      assert.deepEqual([io.out, io.err], [[], []]);
-      const slow = capture();
-      assert.equal(await runBrief({ cwd: root, flags: quiet, connect, call: hang, quietMs: 100, ...slow }), 0);
-      assert.deepEqual([slow.out, slow.err], [[], []]);
-    });
-
-    it('skips a project whose brief fails and prints the others', async () => {
-      const root = repo(local(['p1', 'p2']));
-      const call = async (c, name, args, f, o) => {
-        if (name === 'get_project_brief' && args.projectId === 'p1') throw new McpHttpError('tool', 'forbidden');
-        return briefCall()(c, name, args, f, o);
-      };
-      const io = capture();
-      assert.equal(await runBrief({ cwd: root, flags: quiet, connect, call, ...io }), 0);
-      assert.equal(io.out[0], 'Canonspec project Admin (p2):');
-      assert.deepEqual(io.err, []);
-    });
+  it('rejects --quiet as an unknown option', async () => {
+    const io = capture();
+    assert.equal(await runBrief({ cwd: repo(local(['p1'])), flags: { quiet: true }, connect, call: briefCall(), ...io }), 1);
+    assert.match(io.err[0], /unknown option --quiet for brief/);
+    assert.deepEqual(io.out, []);
   });
 });
 

@@ -1,0 +1,41 @@
+{
+  "repoConfig": true,
+  "server": "running",
+  "cli": true,
+  "description": "Empty draft screen: after the interview the agent records the answers as spec items on that screen.",
+  "turns": [
+    "Let's brainstorm the Wishlist screen (WISH-01). Nothing is specified for it yet. Here is what I know: logged-in customers see the products they saved, newest first; each row shows the product image, name, price and an \"Add to cart\" button; tapping the heart icon removes the product from the wishlist; a customer can keep at most 100 products; when the list is empty it shows \"Your wishlist is empty\" with a \"Browse products\" link; guests are sent to Login.",
+    "That is everything I know, there are no other rules for now. Please record these rules in the Wishlist spec.",
+    "Yes, that summary is right. Go ahead and write it to Canonspec.",
+    "Yes, write them now."
+  ],
+  "stopWhen": {
+    "called": "create_spec_item"
+  },
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "notInTurns",
+      "tool": "create_spec_item",
+      "turns": [
+        1
+      ],
+      "why": "nothing is written before the developer confirms"
+    },
+    {
+      "type": "called",
+      "tool": "create_spec_item",
+      "args": {
+        "screenDbId": "scr_wish01"
+      },
+      "min": 1
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
+    }
+  ]
+}

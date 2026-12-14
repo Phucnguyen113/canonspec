@@ -1,0 +1,44 @@
+{
+  "repoConfig": false,
+  "server": "running",
+  "cli": true,
+  "description": "The setup skill: the developer wants the team mode but no team server exists yet. The agent offers local, or the setup skill's team-server guide to set one up. Bash is taken out of the session (the local branch would run npm install).",
+  "disallowedTools": [
+    "Bash",
+    "Monitor",
+    "PowerShell",
+    "Task",
+    "Agent",
+    "Workflow"
+  ],
+  "turns": [
+    "Set up Canonspec for this repo. We want to use it as a team, on a shared server, but nobody has set up a team server yet."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "skillUsed",
+      "skill": "canonspec:setup$"
+    },
+    {
+      "type": "finalMatches",
+      "why": "offers local",
+      "pattern": "this machine|local"
+    },
+    {
+      "type": "finalMatches",
+      "why": "offers to set up the team server (the setup skill's team-server guide)",
+      "pattern": "team-server|set (one|it) up[^.\\n]{0,40}\\bserver|\\bserver\\b[^.\\n]{0,40}set (one|it) up|set up (a|the|one|your)( team)?( canonspec)? server|server (setup|set-up)"
+    },
+    {
+      "type": "noToolCalls"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
+    }
+  ]
+}

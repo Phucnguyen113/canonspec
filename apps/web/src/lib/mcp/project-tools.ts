@@ -1,5 +1,5 @@
 // Project-level MCP tools (2026-11-25-agent-first, contract C3): the project's state in a few lines
-// (what `canonspec brief` and the kit's session start show), and its spec languages, changed with
+// (what `canonspec brief` shows), and its spec languages, changed with
 // the same role and validation as the settings page.
 import 'server-only';
 import { revalidatePath } from 'next/cache';

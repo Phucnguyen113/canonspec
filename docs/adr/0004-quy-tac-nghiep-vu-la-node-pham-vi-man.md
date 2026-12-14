@@ -1,6 +1,6 @@
 # Quy tắc nghiệp vụ là Node phạm vi màn, không phải entity riêng
 
-Quy tắc nghiệp vụ (mã `BR-n`) được lưu là `Node` có `specScope='screen'`, thêm cột `ruleNumber`. Không có model `Rule`. Thiết kế: `docs/superpowers/specs/2026-10-16-business-rules-readable-refs-design.md`.
+Quy tắc nghiệp vụ (mã `BR-n`) được lưu là `Node` có `specScope='screen'`, thêm cột `ruleNumber`. Không có model `Rule`. Thiết kế: `docs/archive/superpowers/specs/2026-10-16-business-rules-readable-refs-design.md`.
 
 ## Vì sao cần ghi
 

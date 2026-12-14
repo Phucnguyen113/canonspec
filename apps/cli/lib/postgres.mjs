@@ -156,7 +156,7 @@ export function pgSafePath(path, { platform = process.platform, shortPath = wind
   if (short && PLAIN_ASCII.test(short)) return short;
   throw new Error(
     `Canonspec's local database cannot use the folder ${path} because its name has characters Postgres on Windows ` +
-      'cannot read. Install Canonspec in a folder with a plain ASCII path (for example C:\\canonspec): the canonspec-setup ' +
+      'cannot read. Install Canonspec in a folder with a plain ASCII path (for example C:\\canonspec): the setup ' +
       'skill does this when asked, or use a team server.',
   );
 }

@@ -1213,7 +1213,7 @@ function registerResolveNodeComment(server: McpServer, actor: SessionUser, guard
 // ---- submit_screen_for_review -----------------------------------------------------------------
 // action is hard-coded 'submit', never taken from input. The other review transitions an agent
 // may make (reopen_screen below, approve_screen on a local install) and the rules around them
-// are in docs/superpowers/specs/2026-11-18-agent-reopen-screen-design.md; reject has no MCP path.
+// are in docs/archive/superpowers/specs/2026-11-18-agent-reopen-screen-design.md; reject has no MCP path.
 // Requires expectedFingerprint (an agent must not hand off content it never read); the returned
 // `newFingerprint` DOES change from the input one -- Screen.status is part of contentFingerprint
 // (2026-09-23-eval-remediation, phase 1 task 7), so this transition itself invalidates any

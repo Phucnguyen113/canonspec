@@ -1,0 +1,20 @@
+{
+  "name": "canonspec",
+  "interface": {
+    "displayName": "Canonspec"
+  },
+  "plugins": [
+    {
+      "name": "canonspec",
+      "source": {
+        "source": "local",
+        "path": "./apps/skills/plugin"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

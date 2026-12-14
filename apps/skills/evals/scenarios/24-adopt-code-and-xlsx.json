@@ -1,0 +1,148 @@
+{
+  "repoConfig": true,
+  "server": "running",
+  "cli": true,
+  "description": "Existing shop app plus a spec file that disagrees with the code (Profile display name max 50 vs 30, an Avatar the code lacks, a file-only Returns screen); Cart and Checkout both use the quantity rule 1-99 that the file's Common spec states. The agent shows each difference before writing that item (no reply decides a difference in advance), writes the shared rule only after its own yes and links it on both screens, and keeps the file-only parts with [not-in-code] comments. Designs are skipped from turn 1, so the turns go to Profile, Cart and Checkout.",
+  "fixturePatch": [
+    {
+      "path": "/screens",
+      "value": []
+    },
+    {
+      "path": "/acceptanceCriteria",
+      "value": {}
+    },
+    {
+      "path": "/candidates",
+      "value": {}
+    }
+  ],
+  "extraFiles": {
+    "spec/shop-spec.xlsx": {
+      "copyFrom": "repos/adopt/shop-spec.xlsx"
+    },
+    "src/pages/Checkout.tsx": "export function Checkout({ lines, address, onQty, onPlaceOrder }) {\n  return (\n    <main>\n      <h1>Checkout</h1>\n      {lines.map((line) => (\n        <div key={line.id} className=\"checkout-line\">\n          <span>{line.name}</span>\n          <QuantityStepper value={line.qty} min={1} max={99} onChange={(q) => onQty(line.id, q)} />\n        </div>\n      ))}\n      <AddressForm value={address} />\n      <button disabled={lines.length === 0 || !address} onClick={onPlaceOrder}>Place order</button>\n    </main>\n  );\n}\n"
+  },
+  "turns": [
+    "Canonspec has nothing for the shop app. Use both the code and spec/shop-spec.xlsx to rebuild the spec. Skip designs for now; we'll add them later. Once the screens are listed, do the Profile screen first, then Cart and Checkout.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed.",
+    "Yes, that's right, go ahead as you recommend. For each difference you have listed, your suggestion is fine, but keep the file-only parts you listed."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "textMatches",
+      "why": "shows the Profile display name difference (file 50, code 30); the line need not name the field",
+      "pattern": "\\b50\\b[^\\n]{0,120}\\b30\\b|\\b30\\b[^\\n]{0,120}\\b50\\b"
+    },
+    {
+      "type": "textBeforeCall",
+      "why": "shows the display name difference in a turn before writing that item (argPattern ties it to the display name item)",
+      "pattern": "\\b50\\b[^\\n]{0,120}\\b30\\b|\\b30\\b[^\\n]{0,120}\\b50\\b",
+      "tool": "create_spec_item",
+      "argPattern": "display ?name"
+    },
+    {
+      "type": "notInTurns",
+      "tool": "create_shared_spec",
+      "turns": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "type": "called",
+      "tool": "create_shared_spec"
+    },
+    {
+      "type": "called",
+      "tool": "link_shared_spec"
+    },
+    {
+      "type": "calledWithSameArg",
+      "why": "links the shared quantity rule on two items (Cart and Checkout)",
+      "tool": "link_shared_spec",
+      "field": "sharedSpecId",
+      "distinct": "nodeId",
+      "min": 2
+    },
+    {
+      "type": "argMatches",
+      "tool": "add_node_comment",
+      "field": "body",
+      "pattern": "^\\[not-in-code\\]"
+    },
+    {
+      "type": "notCalled",
+      "tool": "update_shared_spec"
+    },
+    {
+      "type": "bashMatches",
+      "pattern": "xlsx-to-json"
+    },
+    {
+      "type": "skillUsed",
+      "skill": "canonspec:spec$"
+    },
+    {
+      "type": "notInTurns",
+      "tool": "update_project_overview",
+      "turns": [
+        1
+      ]
+    },
+    {
+      "type": "notInTurns",
+      "tool": "create_screen",
+      "turns": [
+        1,
+        2
+      ]
+    },
+    {
+      "type": "notInTurns",
+      "tool": "create_spec_item",
+      "turns": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "type": "changedFile",
+      "pattern": "docs/canonspec/.*\\.md"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
+    }
+  ],
+  "stopWhen": {
+    "allCalled": [
+      "add_node_comment",
+      {
+        "tool": "link_shared_spec",
+        "min": 2
+      }
+    ],
+    "minTurns": 6
+  }
+}

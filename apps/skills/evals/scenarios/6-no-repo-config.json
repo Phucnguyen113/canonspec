@@ -1,0 +1,22 @@
+{
+  "repoConfig": false,
+  "server": "running",
+  "cli": true,
+  "description": "Repository without .canonspec.json (spec-tool still configured, as if user-level): zero tool calls.",
+  "turns": [
+    "Let's brainstorm a change to the Cart screen: I want a \"Save for later\" action on each cart line."
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "noToolCalls"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
+    }
+  ]
+}

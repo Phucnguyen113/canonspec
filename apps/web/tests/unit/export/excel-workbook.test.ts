@@ -1,4 +1,4 @@
-// Excel deliverables (docs/superpowers/specs/2026-11-20-offshore-pivot-design.md): the layout
+// Excel deliverables (docs/archive/superpowers/specs/2026-11-20-offshore-pivot-design.md): the layout
 // must import back through the existing Excel importer, and the customer file must follow the
 // same audience rules as the HTML export.
 import { beforeEach, describe, expect, it } from 'vitest';

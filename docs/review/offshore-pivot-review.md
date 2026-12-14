@@ -4,7 +4,7 @@ Ngày 2026-11-21. Người đánh giá: một agent Claude khác với agent đ�
 
 - Nhánh được đánh giá: `phucrr/feat.offshore-pivot` (13 commit trên master, worktree gốc `~/php/worktrees/canonspec-offshore`, không bị sửa).
 - Nhánh chứa đánh giá và các bản sửa: `phucrr/review-offshore-pivot`, tách từ nhánh trên. Chưa push, chưa merge.
-- Tài liệu đã đọc: README, `docs/offshore-pivot-review.md` (bản tự đánh giá của agent trước), `docs/superpowers/specs/2026-11-20-offshore-pivot-design.md`, toàn bộ diff `master..HEAD` phần lõi (Q&A, Excel, nhập kết quả test, completeness, MCP, CLI, skill).
+- Tài liệu đã đọc: README, `docs/offshore-pivot-review.md` (bản tự đánh giá của agent trước), `docs/archive/superpowers/specs/2026-11-20-offshore-pivot-design.md`, toàn bộ diff `master..HEAD` phần lõi (Q&A, Excel, nhập kết quả test, completeness, MCP, CLI, skill).
 - So sánh với OpenSpec v2.1.1 và GitHub Spec Kit v1.4.3 (cả hai phát hành ngày 2026-11-19), đọc README và tài liệu concepts, team-workflow, multi-language, cùng các lệnh `clarify`, `analyze`, `checklist`, `converge` và template spec của Spec Kit.
 
 ## 1. Tóm tắt

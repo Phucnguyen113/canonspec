@@ -7,11 +7,12 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runAgentsMd } from './agents-md.mjs';
 import { runBrief, runCall, runTools } from './agent.mjs';
 import { runChecklist } from './checklist.mjs';
+import { runSkillsCommand } from './skills-install.mjs';
 import { ensureServer, runBridge } from './bridge.mjs';
 import { callMcpTool } from './mcp-http.mjs';
 import { homePaths, canonspecHome } from './paths.mjs';
@@ -45,8 +46,7 @@ const USAGE = `Usage: canonspec <command>
   call <name> [<json> | @<file> | -]  Run an operation with JSON arguments (inline, from a file, or stdin);
       [--out <file>] [--json]           projectId is filled in when the repository links one project.
                                         Prints the text result (--json: the structured one; --out: writes it)
-  brief [--json] [--quiet]            The linked projects' state: open questions, NG and pending tests, …
-                                        (--quiet: print nothing and exit 0 when it cannot be read)
+  brief [--json]                      The linked projects' state: open questions, NG and pending tests, …
   checklist inspect <file>            Show a QA checklist's sheets, header rows, columns and result words
       [--profile <p>] [--sheet <regex>]   (--profile: what that profile reads from it)
   checklist import <file>             Record the acceptance criteria results of a filled checklist
@@ -59,6 +59,10 @@ const USAGE = `Usage: canonspec <command>
       --profile <p> --results <updates.json>
                                       checklist: <p> is a profile file or a name in .canonspec/qa/<name>.profile.json;
                                         --project <id> when several projects are linked; --json for the structured result
+  skills install|remove               Copy the Canonspec skills into an agent's skills folder, or remove
+      --agent <opencode|agents>         them (opencode: .opencode/skills; agents: .agents/skills, for agents
+      [--global] [--dir <path>]         that don't use the Canonspec plugin). Project level (--dir, default: the git
+                                        root) or user level (--global). Folders it did not write are left alone
   sync [--check] [--json]             Write the spec to .canonspec/spec (--check: only compare; exit 1 if behind)
   excel [--kind spec|test|qa|all]     Write the Excel deliverables (screen spec book, test spec book,
       [--out <dir>] [--open-only]       Q&A sheet) of the linked projects (default: this directory;
@@ -66,8 +70,6 @@ const USAGE = `Usage: canonspec <command>
                                         --lang: only these question columns in the Q&A sheet)
   qa-import <file> [--project <id>]   Record the answers in a Q&A sheet the client sent back
   test-import <file> [--project <id>] Record the results QA filled in the test specification
-  agents-md [--dir <path>]            Add Canonspec guidance for coding agents to CLAUDE.md and AGENTS.md
-      [--check | --remove]              (--check: exit 1 if missing or outdated; --remove: take it out)
   upgrade                             Install the latest canonspec
   serve --domain <name>               Set up this Linux server as the team's Canonspec (HTTPS, systemd)
       [--behind-proxy | --caddy]        Keep your own nginx in front, or let Caddy do HTTPS (default)
@@ -231,8 +233,8 @@ export async function runQaImportCommand({ paths, flags, file, version, cwd = pr
 
 /** The connection the repository's commands use: a team repository goes to its team server with
  * the key from the environment, a local one (or, for `tools` and `call`, a folder with no
- * .canonspec.json) to this machine's server, started if needed. With `start: false` (brief
- * --quiet) a server that is not running is not started: that throws instead. */
+ * .canonspec.json) to this machine's server, started if needed. With `start: false`
+ * a server that is not running is not started: that throws instead. */
 export function repoConnect({ paths, version, env = process.env, ensure = ensureServer, status = serverStatus }) {
   return async (config, { start = true } = {}) => {
     if (config && config.mode !== 'local') return teamConnection(config, env);
@@ -338,14 +340,6 @@ export async function runUpgrade({
 }
 
 const commands = {
-  'agents-md'({ flags, args }) {
-    if (args.length) throw new UsageError('');
-    const unknown = Object.keys(flags).find((name) => !['dir', 'check', 'remove'].includes(name));
-    if (unknown !== undefined) throw new UsageError(`unknown option --${unknown} for agents-md`);
-    process.exitCode = runAgentsMd({
-      cwd: process.cwd(), dir: flags.dir, check: flags.check, remove: flags.remove, print: console.log,
-    });
-  },
   async init({ paths, flags, argv, version }) {
     // `npx canonspec init`: install the machine-wide copy, then let it do the rest.
     const code = selfInstallForInit({ paths, version, argv, json: Boolean(flags.json) });
@@ -475,6 +469,10 @@ const commands = {
     });
   },
 
+  async skills({ flags, args, version }) {
+    process.exitCode = runSkillsCommand({ args, flags, cwd: process.cwd(), home: homedir(), env: process.env, version, print: console.log });
+  },
+
   async excel({ paths, flags, args, version }) {
     if (args.length) throw new UsageError();
     const unknown = Object.keys(flags).find((name) => !['kind', 'out', 'open-only', 'lang'].includes(name));
@@ -545,7 +543,7 @@ export class UsageError extends Error {}
 
 // Flags that take a value, as `--name value` or `--name=value`. Every other flag is a boolean.
 const VALUE_FLAGS = [
-  'out', 'kind', 'project', 'lang', 'profile', 'sheet', 'rows', 'screens', 'template', 'template-sheet', 'results', 'domain', 'admin', 'github-client-id', 'github-client-secret-file', 'database-url', 'database-url-file', 'port', 'to', 'dir',
+  'out', 'kind', 'project', 'lang', 'profile', 'sheet', 'rows', 'screens', 'template', 'template-sheet', 'results', 'domain', 'admin', 'github-client-id', 'github-client-secret-file', 'database-url', 'database-url-file', 'port', 'to', 'dir', 'agent',
 ];
 
 export function parseArgs(argv) {

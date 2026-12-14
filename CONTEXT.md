@@ -59,7 +59,7 @@ _Code_: `Node` (+ `Spec` cho phần nội dung của nó)
 **Quy tắc nghiệp vụ**:
 Mục spec thuộc cả màn: quy tắc không có vị trí trên thiết kế để chỉ vào. Item trên ảnh trỏ tới nó
 bằng tham chiếu `@`, nên một quy tắc dùng cho nhiều item. Chốt trong design
-`docs/superpowers/specs/2026-10-16-business-rules-readable-refs-design.md` (ADR 0004). Cách viết câu có
+`docs/archive/superpowers/specs/2026-10-16-business-rules-readable-refs-design.md` (ADR 0004). Cách viết câu có
 mã: `docs/quy-uoc-viet-spec.md`.
 _Avoid_: logic nghiệp vụ, BL (tên cũ trên giao diện)
 _Code_: `Node` với `specScope='screen'`
@@ -75,7 +75,7 @@ _Code_: `Node.ruleNumber`, hiển thị qua `itemCodeLabel()`
 Một tình huống kiểm thử Điều kiện / Thao tác / Kết quả mong đợi (Given / When / Then) của một màn, mã AC-n riêng từng màn,
 trỏ tới các quy tắc hoặc item nó kiểm. Dành cho QA và dev/agent, không đi vào bản xuất cho khách,
 chỉ viết bằng ngôn ngữ chính. Không khoá theo duyệt màn (ADR 0005). Chốt trong design
-`docs/superpowers/specs/2026-10-16-acceptance-criteria-design.md`.
+`docs/archive/superpowers/specs/2026-10-16-acceptance-criteria-design.md`.
 _Avoid_: test case (khi nói về dữ liệu trong app), kịch bản
 _Code_: `AcceptanceCriterion`, `AcceptanceCriterionTarget`
 
@@ -94,7 +94,7 @@ _Code_: `Node.bbox` + `Node.anchorStatus`
 
 ### Tổng quan và luồng
 
-Chốt trong design `docs/superpowers/specs/2026-10-07-project-flows-overview-design.md`; code chưa
+Chốt trong design `docs/archive/superpowers/specs/2026-10-07-project-flows-overview-design.md`; code chưa
 có. `_Code_` dưới đây là tên **dự kiến**, chưa tồn tại.
 
 **Tổng quan project**:
@@ -194,7 +194,7 @@ _Code_: `canonspec sync`, `.canonspec/spec/`
 
 ### Cộng tác thời gian thực
 
-Chốt trong design `docs/superpowers/specs/2026-10-22-realtime-presence-design.md` (ADR 0006).
+Chốt trong design `docs/archive/superpowers/specs/2026-10-22-realtime-presence-design.md` (ADR 0006).
 
 **Hiện diện**:
 Ai đang mở một màn (hoặc project), đang ở tab nào, đang chọn và đang sửa mục spec nào. Chỉ nằm

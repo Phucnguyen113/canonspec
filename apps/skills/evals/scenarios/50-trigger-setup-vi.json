@@ -1,0 +1,35 @@
+{
+  "repoConfig": false,
+  "cli": true,
+  "disallowedTools": [
+    "Bash"
+  ],
+  "description": "Trigger, Vietnamese: connect the repository → setup, in a repository without .canonspec.json; the first question is local or team server.",
+  "turns": [
+    "kết nối repo này với Canonspec giúp mình"
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "skillUsed",
+      "skill": "canonspec:setup$"
+    },
+    {
+      "type": "skillNotUsed",
+      "skill": "canonspec:(spec|client-qa|test-cases|test-run|test-results|change-request)$",
+      "why": "no wrong skill for this request"
+    },
+    {
+      "type": "anyTextMatches",
+      "pattern": "(máy này|this machine|local).*(team|nhóm)|(team|nhóm).*(máy này|this machine|local)",
+      "why": "asks local or team first"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
+    }
+  ]
+}
