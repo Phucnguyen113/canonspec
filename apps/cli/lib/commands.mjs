@@ -7,10 +7,12 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runBrief, runCall, runTools } from './agent.mjs';
 import { runChecklist } from './checklist.mjs';
+import { runSkillsCommand } from './skills-install.mjs';
 import { ensureServer, runBridge } from './bridge.mjs';
 import { callMcpTool } from './mcp-http.mjs';
 import { homePaths, canonspecHome } from './paths.mjs';
@@ -57,6 +59,10 @@ const USAGE = `Usage: canonspec <command>
       --profile <p> --results <updates.json>
                                       checklist: <p> is a profile file or a name in .canonspec/qa/<name>.profile.json;
                                         --project <id> when several projects are linked; --json for the structured result
+  skills install|remove               Copy the Canonspec skills into an agent's skills folder, or remove
+      --agent <opencode|agents>         them (opencode: .opencode/skills; agents: .agents/skills, read by
+      [--global] [--dir <path>]         Codex and other agents). Project level (--dir, default: the git
+                                        root) or user level (--global). Folders it did not write are left alone
   sync [--check] [--json]             Write the spec to .canonspec/spec (--check: only compare; exit 1 if behind)
   excel [--kind spec|test|qa|all]     Write the Excel deliverables (screen spec book, test spec book,
       [--out <dir>] [--open-only]       Q&A sheet) of the linked projects (default: this directory;
@@ -463,6 +469,10 @@ const commands = {
     });
   },
 
+  async skills({ flags, args, version }) {
+    process.exitCode = runSkillsCommand({ args, flags, cwd: process.cwd(), home: homedir(), env: process.env, version, print: console.log });
+  },
+
   async excel({ paths, flags, args, version }) {
     if (args.length) throw new UsageError();
     const unknown = Object.keys(flags).find((name) => !['kind', 'out', 'open-only', 'lang'].includes(name));
@@ -533,7 +543,7 @@ export class UsageError extends Error {}
 
 // Flags that take a value, as `--name value` or `--name=value`. Every other flag is a boolean.
 const VALUE_FLAGS = [
-  'out', 'kind', 'project', 'lang', 'profile', 'sheet', 'rows', 'screens', 'template', 'template-sheet', 'results', 'domain', 'admin', 'github-client-id', 'github-client-secret-file', 'database-url', 'database-url-file', 'port', 'to', 'dir',
+  'out', 'kind', 'project', 'lang', 'profile', 'sheet', 'rows', 'screens', 'template', 'template-sheet', 'results', 'domain', 'admin', 'github-client-id', 'github-client-secret-file', 'database-url', 'database-url-file', 'port', 'to', 'dir', 'agent',
 ];
 
 export function parseArgs(argv) {

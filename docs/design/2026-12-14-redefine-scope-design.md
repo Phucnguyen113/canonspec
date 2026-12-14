@@ -148,8 +148,11 @@ npx -y canonspec-sync skills install|remove …        # same command, same flag
 - Prints what it wrote. Re-running updates to the package's own version of the skills.
 - The skills find `cliVersion` at `<skill dir>/../setup/config.json` in every layout: plugin,
   CLI copy, sync copy.
-- Exact directories are verified on the real agents during the build (recollection to check:
-  OpenCode reads `.opencode/skill/` and `~/.config/opencode/skill/`).
+- Directories, checked against the agents' docs on 2026-12-14 (plural `skills`, not the
+  recollected `skill`): OpenCode reads `.opencode/skills/` and `~/.config/opencode/skills/`
+  (opencode.ai/docs/skills; it also reads `.agents/skills/` and `.claude/skills/`); Codex reads
+  `.agents/skills/` from the working directory up to the repository root and `~/.agents/skills/`
+  (developers.openai.com/codex/skills). A run on the real agents is still due.
 
 ### 4.4b Old kit installs
 

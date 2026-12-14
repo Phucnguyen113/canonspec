@@ -25,9 +25,19 @@ The same commands as `canonspec tools`, `call`, `brief` and `checklist` (see the
 against the team server: list or run the server's operations, print the projects' state, and work with
 the team's QA checklist file.
 
+```
+npx -y canonspec-sync skills install|remove --agent <opencode|agents> [--global] [--dir <path>]
+```
+
+Copies the Canonspec skills this package ships into an agent's skills folder (OpenCode's
+`.opencode/skills`, or `.agents/skills` for Codex and other agents; `--global` for the user-level
+folder), or removes them. The same command as `canonspec skills` (see the canonspec README): it
+replaces or removes only folders it wrote, and leaves a folder of the same name it did not write
+alone (exit code 2). Works without `.canonspec.json` or a server.
+
 Repositories that use Canonspec in local mode run `canonspec sync` (and the other commands) instead.
 
-Exit codes: `0` in sync (or written), `1` files differ (`--check`), `2` could not run (config,
+Exit codes (sync): `0` in sync (or written), `1` files differ (`--check`), `2` could not run (config,
 network, key or server error).
 
 Needs Node 22.12 or newer.

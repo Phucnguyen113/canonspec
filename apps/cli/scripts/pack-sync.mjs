@@ -1,7 +1,7 @@
 // `node scripts/pack-sync.mjs <destDir>`: assembles the canonspec-sync package in a temp folder
 // and runs `npm pack` into destDir. The last line printed is the tarball's absolute path.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +24,9 @@ try {
   copyFileSync(join(cli, 'sync-package', 'bin', 'canonspec-sync.mjs'), join(stage, 'bin', 'canonspec-sync.mjs'));
   copyFileSync(join(cli, 'sync-package', 'README.md'), join(stage, 'README.md'));
   copyFileSync(join(cli, 'LICENSE'), join(stage, 'LICENSE'));
-  for (const file of ['sync.mjs', 'mcp-http.mjs', 'excel.mjs', 'agent.mjs', 'checklist.mjs']) copyFileSync(join(cli, 'lib', file), join(stage, 'lib', file));
+  for (const file of ['sync.mjs', 'mcp-http.mjs', 'excel.mjs', 'agent.mjs', 'checklist.mjs', 'skills-install.mjs']) copyFileSync(join(cli, 'lib', file), join(stage, 'lib', file));
+  // What `canonspec-sync skills install` copies (skillsSource() finds it at ../skills).
+  cpSync(join(cli, '..', 'skills', 'plugin', 'skills'), join(stage, 'skills'), { recursive: true });
 
   mkdirSync(destDir, { recursive: true });
   const { command, args } = npmCommand();

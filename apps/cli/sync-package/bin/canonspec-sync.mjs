@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // `npx canonspec-sync [--check] [--json]`: the team-mode half of `canonspec sync`, without the
 // rest of the CLI. `tools`, `call`, `brief` and `checklist` are the same commands as in
-// canonspec, against the team server. Checks the Node version before loading anything that might need a newer one.
+// canonspec, against the team server; `skills install|remove` copies the skills this package
+// ships into an agent's skills folder. Checks the Node version before loading anything that might need a newer one.
 const [major, minor] = process.versions.node.split('.').map(Number);
 if (major < 22 || (major === 22 && minor < 12)) {
   process.stderr.write(`canonspec-sync needs Node 22.12 or newer (this is ${process.versions.node}).\n`);
@@ -18,6 +19,8 @@ if (process.argv[2] === 'excel') {
   await excel(process.argv.slice(3));
 } else if (process.argv[2] === 'qa-import' || process.argv[2] === 'test-import') {
   await fileImport(process.argv[2], process.argv.slice(3));
+} else if (process.argv[2] === 'skills') {
+  await skills(process.argv.slice(3));
 } else if (['tools', 'call', 'brief', 'checklist'].includes(process.argv[2])) {
   await agentCommand(process.argv[2], process.argv.slice(3));
 } else {
@@ -129,6 +132,23 @@ async function fileImport(command, rest) {
     print: (line) => console.log(line),
     printError: (line) => console.error(line),
   });
+}
+
+// `skills install|remove`: the same command as canonspec skills; the marker records this package's version.
+async function skills(rest) {
+  const { readFileSync } = await import('node:fs');
+  const { homedir } = await import('node:os');
+  const { CommandError, parseCommandLine } = await import('../lib/agent.mjs');
+  const { SkillsError, runSkillsCommand } = await import('../lib/skills-install.mjs');
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  try {
+    const { args, flags } = parseCommandLine(rest, ['agent', 'dir']);
+    process.exitCode = runSkillsCommand({ args, flags, cwd: process.cwd(), home: homedir(), env: process.env, version, print: (line) => console.log(line) });
+  } catch (err) {
+    if (!(err instanceof SkillsError) && !(err instanceof CommandError)) throw err;
+    process.stderr.write(`canonspec-sync: ${err.message}\n`);
+    process.exitCode = err.exitCode;
+  }
 }
 
 // `tools`, `call`, `brief`, `checklist`: the run functions check their own options and print

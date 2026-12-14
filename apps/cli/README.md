@@ -45,6 +45,7 @@ To connect a coding agent, use the `canonspec-setup` skill of Canonspec Kit (see
 | `canonspec call <name> [<json> \| @<file> \| -] [--out <file>] [--json]` | Run one operation with JSON arguments and print its text result |
 | `canonspec brief [--json]` | The linked projects' state in a few lines: open questions, NG and pending tests, criteria to re-check, open change requests |
 | `canonspec checklist inspect\|import\|export\|update …` | Read, record, write or fill the team's QA checklist (xlsx or csv) with a profile (see [QA checklist](#qa-checklist)) |
+| `canonspec skills install\|remove --agent <opencode\|agents> [--global] [--dir <path>]` | Copy the Canonspec skills into an agent's skills folder, or remove them (see [Skills for OpenCode and other agents](#skills-for-opencode-and-other-agents)) |
 | `canonspec upgrade` | Install the latest version when run from `~/.canonspec/runtime`; otherwise prints the npm command |
 | `canonspec serve --domain <name>` | Set up this Linux server as the team's Canonspec (see [Team server](#team-server)) |
 | `canonspec version` | Print the version |
@@ -138,6 +139,25 @@ canonspec checklist update <file> --profile <p> --results <updates.json>
 - `update` fills results (`[{ "id", "result", "tester"?, "date"?, "note"?, "run"?, "sheet"? }]`) into the file. It copies the original to `<file>.bak` first; close the file in Excel, or saving from Excel overwrites the results.
 
 Every one takes `--project <id>` when the repository links several projects, and `--json` for the structured result. Same exit codes as `call`.
+
+## Skills for OpenCode and other agents
+
+Claude Code and Codex install the Canonspec skills from the marketplace. For OpenCode, and any agent that reads skills from a folder, copy them in:
+
+```sh
+canonspec skills install --agent opencode              # .opencode/skills/ of this repository
+canonspec skills install --agent agents                # .agents/skills/ (Codex and other agents)
+canonspec skills install --agent opencode --global     # ~/.config/opencode/skills/ ($XDG_CONFIG_HOME if set)
+canonspec skills install --agent agents --global       # ~/.agents/skills/
+canonspec skills remove --agent opencode               # takes them out again
+npx -y canonspec-sync skills install --agent agents    # the same, without the full CLI
+```
+
+Without `--global` the skills go into the git root of the current directory (or the current directory outside a repository); `--dir <path>` picks another project folder. Committing the copies or git-ignoring them is the team's choice. `.claude/skills` is never written, so a Claude Code user who has the plugin does not get every skill twice.
+
+Each folder it writes holds a `.canonspec-skill` file with the package version. Running `install` again replaces those folders with this package's skills (a file the new version dropped does not stay behind, and a marked folder for a skill no longer shipped is removed). A folder with a skill's name and no marker is someone else's: it is left untouched and reported as `skipped`, the other skills are still written, and the exit code is 2. `remove` deletes only marked folders.
+
+Exit codes: `0` done, `1` usage error, `2` a folder was skipped.
 
 ## Where data lives
 

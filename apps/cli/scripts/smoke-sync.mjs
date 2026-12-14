@@ -2,9 +2,10 @@
 // Packed smoke test for the canonspec-sync package.
 // Usage: node scripts/smoke-sync.mjs <path-to-canonspec-sync-x.y.z.tgz>
 // Needs no repo checkout. Installs the tarball into a temp prefix, then checks that the bin
-// exits 2 with the right message in an empty folder and in a local-mode repository.
+// exits 2 with the right message in an empty folder and in a local-mode repository, and that
+// `skills install` writes the skills it ships.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -53,6 +54,14 @@ const local = join(scratch, 'local');
 mkdirSync(local);
 writeFileSync(join(local, '.canonspec.json'), JSON.stringify({ version: 1, mode: 'local', projects: ['p1'] }));
 expectExit2('local-mode repository', local, 'this repository uses Canonspec in local mode; run canonspec sync instead');
+
+const skillsDir = join(scratch, 'skills-target');
+mkdirSync(skillsDir);
+const skills = run(quoted, ['skills', 'install', '--agent', 'agents', '--dir', skillsDir], skillsDir);
+if (skills.status !== 0) fail(`skills install exited ${skills.status}\n${skills.stdout}${skills.stderr}`);
+for (const file of ['spec/SKILL.md', 'setup/config.json']) {
+  if (!existsSync(join(skillsDir, '.agents', 'skills', file))) fail(`skills install did not write .agents/skills/${file}\n${skills.stdout}`);
+}
 
 rmSync(scratch, { recursive: true, force: true });
 console.log('smoke-sync: ok');
