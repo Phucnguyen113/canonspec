@@ -214,6 +214,29 @@ known users), so there is **no migration code**. *(Builder call.)* Instead:
   install` in a temp project, then OpenCode lists the skills.
 - Trigger evals for the 7 kept skills re-run once (small set, ask the user before running).
 
+### Results (2026-12-14)
+
+- Tests on the branch: `apps/skills` 243/243, `apps/cli` 570/570, typecheck clean. Web
+  `test:unit` / `test:mcp` show 3 failures that this branch did not cause (it changes only
+  comments in `apps/web` and `packages/*`): `test-results-import` "next export starts from the
+  recorded results", the flaky change-request `members` isNew case, and `design-revisions` with
+  no renderer on this machine.
+- Claude Code (temp `CLAUDE_CONFIG_DIR`): `claude plugin marketplace add <repo>` +
+  `claude plugin install canonspec@canonspec` → 7 skills, no hooks; the version shown is the
+  commit sha, so updates follow commits without a `version` field.
+- Codex 0.171.0 (temp `CODEX_HOME`): `codex plugin marketplace add <repo>` +
+  `codex plugin add canonspec@canonspec` → 7 skills, no hooks. The cache path is keyed by the
+  manifest `version` (`0.1.0`). With a local-path marketplace, running `plugin add` again picks up
+  a changed skill without a version bump. Whether `codex plugin marketplace upgrade` on the GitHub
+  source does the same is checked after the push (plan Task 10 Step 1). Codex also takes
+  `--sparse <path>` for Git marketplaces.
+- OpenCode 2.3.2 (temp project, isolated XDG dirs): `canonspec skills install --agent opencode`
+  → OpenCode's `/api/skill` lists all 7 from `.opencode/skills`; with `--global` all 7 from
+  `$XDG_CONFIG_HOME/opencode/skills`; `remove` cleans both. OpenCode also lists `~/.claude/skills`,
+  which confirms why `skills install` never writes there.
+- Trigger evals `40`–`53`: sonnet 14/14 PASS, haiku 14/14 PASS, $1.48 in total. The other
+  scenarios (2, 5–11, 13–25), rewritten for the CLI and the change-request skill, have not been run.
+
 ## 7. Left to the builder
 
 - Exact per-file sorting of evals scenarios and tests under the rule in §4.2.
