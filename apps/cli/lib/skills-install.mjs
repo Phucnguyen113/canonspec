@@ -75,7 +75,32 @@ const taken = (path) => {
     return false;
   }
 };
-const isMarked = (folder) => isDir(folder) && existsSync(join(folder, MARKER));
+// The marker counts only as a plain file: a `.canonspec-skill` folder or link in someone's own
+// skill folder must not make it ours.
+const isFile = (path) => {
+  try {
+    return lstatSync(path).isFile();
+  } catch {
+    return false;
+  }
+};
+const isMarked = (folder) => isDir(folder) && isFile(join(folder, MARKER));
+
+/** The skills folder must be a plain folder (or not exist yet). A symlink is refused: install
+ * would write through it (`.agents/skills -> .claude/skills` is a common setup, and .claude/skills
+ * is never a target) and remove would not see what it wrote. */
+function checkRoot(root) {
+  let stat;
+  try {
+    stat = lstatSync(root);
+  } catch {
+    return;
+  }
+  if (stat.isSymbolicLink()) {
+    throw new SkillsError(`${shown(root)} is a symlink; Canonspec only writes into a plain folder. Pass --dir or replace the link with a folder.`, 2);
+  }
+  if (!stat.isDirectory()) throw new SkillsError(`${shown(root)} is not a folder; move that file away or pass --dir.`, 2);
+}
 
 // A free name in `root` for a temporary copy of skill `name` (dot-prefixed: no agent loads it).
 const besides = (root, name, kind) => join(root, `.${name}.canonspec-${kind}-${process.pid}-${Date.now().toString(36)}`);
@@ -118,6 +143,7 @@ export function runSkills({ action, agent, global = false, dir, cwd, home, env =
 
   const project = global ? null : resolve(cwd, dir ?? gitRoot(cwd) ?? cwd);
   const root = global ? globalRoot(agent, home, env) : join(project, ...AGENT_DIRS[agent].project.split('/'));
+  checkRoot(root);
   const existing = isDir(root) ? readdirSync(root).filter((name) => !name.startsWith('.')) : [];
 
   if (action === 'remove') {

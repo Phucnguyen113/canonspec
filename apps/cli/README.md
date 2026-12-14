@@ -155,9 +155,9 @@ npx -y canonspec-sync skills install --agent agents    # the same, without the f
 
 Without `--global` the skills go into the git root of the current directory (or the current directory outside a repository); `--dir <path>` picks another project folder. Committing the copies or git-ignoring them is the team's choice. `.claude/skills` is never written, so a Claude Code user who has the plugin does not get every skill twice.
 
-Each folder it writes holds a `.canonspec-skill` file with the package version. Running `install` again replaces those folders with this package's skills (a file the new version dropped does not stay behind, and a marked folder for a skill no longer shipped is removed). A folder with a skill's name and no marker is someone else's: it is left untouched and reported as `skipped`, the other skills are still written, and the exit code is 2. `remove` deletes only marked folders.
+Each folder it writes holds a `.canonspec-skill` file with the package version. Running `install` again replaces those folders with this package's skills (a file the new version dropped does not stay behind, and a marked folder for a skill no longer shipped is removed). A folder with a skill's name and no marker is someone else's: it is left untouched and reported as `skipped`, the other skills are still written, and the exit code is 2. `remove` deletes only marked folders. A skills folder that is a symlink (or a file) is refused with exit code 2, by `install` and `remove` alike: Canonspec writes only into a plain folder, never through a link (for example into `.claude/skills`).
 
-Exit codes: `0` done, `1` usage error, `2` a folder was skipped.
+Exit codes: `0` done, `1` usage error, `2` a folder was skipped, or the skills folder is a symlink or a file.
 
 ## Where data lives
 

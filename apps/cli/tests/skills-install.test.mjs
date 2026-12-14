@@ -2,7 +2,7 @@
 // owning only the folders it marked. Run against a fixture copy of apps/skills/plugin/skills.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -128,6 +128,58 @@ test('an unmarked folder named like a skill is left untouched, reported, exit 2;
     assert.ok(existsSync(join(target, '.agents', 'skills', name, MARKER)), name);
   }
   assert.equal(out.split('\n').filter((line) => line.startsWith('written: ')).length, SKILLS.length - 1, out);
+});
+
+test('a .canonspec-skill that is a directory is not the marker: the folder is skipped, exit 2', () => {
+  const target = tmp();
+  const own = join(target, '.agents', 'skills', 'spec');
+  mkdirSync(join(own, MARKER), { recursive: true });
+  writeFileSync(join(own, 'mine.md'), 'mine\n');
+  const { code, out } = run({ action: 'install', agent: 'agents', dir: target, cwd: target, source: fixtureSource() });
+  assert.equal(code, 2, out);
+  assert.match(out, /^skipped: spec \(not written by Canonspec\)$/m);
+  assert.deepEqual(readdirSync(own).sort(), [MARKER, 'mine.md']);
+  assert.equal(readFileSync(join(own, 'mine.md'), 'utf8'), 'mine\n');
+  const removed = run({ action: 'remove', agent: 'agents', dir: target, cwd: target });
+  assert.equal(removed.code, 0, removed.out);
+  assert.ok(existsSync(join(own, 'mine.md')));
+});
+
+test('a symlinked skills folder is refused (exit 2) by install and remove; nothing is written through it', () => {
+  const target = tmp();
+  const real = join(target, 'real');
+  mkdirSync(real);
+  mkdirSync(join(target, '.agents'));
+  symlinkSync(real, join(target, '.agents', 'skills'), 'dir');
+  const root = join(target, '.agents', 'skills');
+  for (const action of ['install', 'remove']) {
+    assert.throws(
+      () => run({ action, agent: 'agents', dir: target, cwd: target, source: fixtureSource() }),
+      (err) => err instanceof SkillsError && err.exitCode === 2 && err.message.includes(root) && /symlink/.test(err.message),
+      action,
+    );
+    assert.deepEqual(readdirSync(real), [], action);
+  }
+  // remove does not touch marked folders behind the link either.
+  mkdirSync(join(real, 'spec'));
+  writeFileSync(join(real, 'spec', MARKER), '{}');
+  assert.throws(() => run({ action: 'remove', agent: 'agents', dir: target, cwd: target }), (err) => err.exitCode === 2);
+  assert.ok(existsSync(join(real, 'spec', MARKER)));
+});
+
+test('a regular file where the skills folder goes is refused with exit 2 and the path', () => {
+  const target = tmp();
+  mkdirSync(join(target, '.opencode'));
+  const root = join(target, '.opencode', 'skills');
+  writeFileSync(root, 'not a folder\n');
+  for (const action of ['install', 'remove']) {
+    assert.throws(
+      () => run({ action, agent: 'opencode', dir: target, cwd: target, source: fixtureSource() }),
+      (err) => err instanceof SkillsError && err.exitCode === 2 && err.message.includes(root) && /not a folder/.test(err.message),
+      action,
+    );
+  }
+  assert.equal(readFileSync(root, 'utf8'), 'not a folder\n');
 });
 
 test('remove deletes only marked folders; with nothing installed it prints nothing to remove', () => {
