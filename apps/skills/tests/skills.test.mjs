@@ -276,7 +276,7 @@ test('change-request: the checks in order, the role and switch lines, the block,
   const order = ['1. Every item to change is linked to a shared spec', '2. `myRoles` lacks `maintainer` or `editor`', '3. Both roles, but the project\'s `allowAgentReopen` is false', '4. Otherwise'];
   order.reduce((at, h) => { const i = checks.indexOf(h); assert.ok(i > at, h); return i; }, -1);
   has(checks, ['only someone with the `maintainer` role can reopen it, in the Canonspec app', 'Say nothing about the project switch or the settings link, in any message', '"This project does not let agents reopen approved screens. A maintainer can turn that on at <settingsUrl>, or reopen the screen in the Canonspec app."', 'Never turn it on yourself: no tool can, on purpose', 'A change of AC only'], 'checks');
-  has(t, ['To do this, the approved screen <SCREEN_CODE> (<screen name>) has to be reopened and its spec changed:', '→ Reopen and change the spec? (yes / no)', '→ Create this change request and reopen these? (yes / no)', 'Do not reopen, write or edit code before the answer', 'hand the block back unanswered', '`reopen_screen` with `note` = the reason', '`create_change_request`', '`pulledIn`', '`approve_change_request_scope`', 'write exactly what the block listed, nothing else', '(keep each `commentId`)', 'Without them: no note', '`submit_change_request`', 'Re-approve the screen and resolve the comment now? (yes / no)', '`acknowledgeIncomplete: true` only when "Still open" listed something', '`resolve_node_comment` for each kept `commentId`', '`get_change_request`'], 'change-request');
+  has(t, ['To do this, the approved screen <SCREEN_CODE> (<screen name>) has to be reopened and its spec changed:', '→ Reopen and change the spec? (yes / no)', '→ Create this change request and reopen these? (yes / no)', 'Do not reopen or write before the answer', 'hand the block back unanswered', '`reopen_screen` with `note` = the reason', '`create_change_request`', '`pulledIn`', '`approve_change_request_scope`', 'write exactly what the block listed, nothing else', '- No note: the reopen and the screen version record the change', '`submit_change_request`', 'Re-approve the screen now? (yes / no)', '`acknowledgeIncomplete: true` only when "Still open" listed something', '`get_change_request`'], 'change-request');
 });
 
 // ---- setup ---------------------------------------------------------------------------------------
@@ -291,7 +291,7 @@ test('setup: local or team first, the key never passes through, the config scrip
 });
 
 test('the plugin names no coding-workflow piece, no kit layout, no removed command', () => {
-  const FORBIDDEN = ['canonspec-dev', 'spec-grounding', 'spec-drift-guard', 'spec-audit', 'superpowers', 'kit.config.json', 'brief --quiet', 'agents-md', 'session-start'];
+  const FORBIDDEN = ['canonspec-dev', 'spec-grounding', 'spec-drift-guard', 'spec-audit', 'superpowers', 'kit.config.json', 'brief --quiet', 'agents-md', 'session-start', '[spec-drift]', 'spec-driver'];
   const hits = [];
   for (const f of filesUnder(kitPath.replace(/\/$/, ''))) {
     const text = readFileSync(f, 'utf8');

@@ -28,10 +28,10 @@ const OLD_NAME_PATTERNS = [
 // History that is not rewritten, this file, and code that names an old name on purpose.
 const ALLOWLIST = [
   /^docs\/archive\/superpowers\/(specs|plans|verification)\//,
-  /^apps\/canonspec-kit\/[^/]+\/evals\/experiments\/.*\.jsonl$/,
+  /^apps\/skills\/evals\/experiments\/.*\.jsonl$/,
   /(^|\/)verdicts\.jsonl$/,
   // Benchmark records keep each run's directory, and the worktrees live under the old repo folder name.
-  /^apps\/canonspec-kit\/canonspec\/evals\/benchmark\/(results|verdicts)-[^/]+\.jsonl$/,
+  /^apps\/skills\/evals\/benchmark\/(results|verdicts)-[^/]+\.jsonl$/,
   /(^|\/)TRIAL\.md$/,
   /^apps\/cli\/tests\/repo-product-name\.test\.mjs$/,
   // The kit's installer finds an old install of the kit by its old plugin names (screen-spec-agent
