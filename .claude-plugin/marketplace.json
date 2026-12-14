@@ -1,0 +1,20 @@
+{
+  "name": "canonspec",
+  "description": "Marketplace for Canonspec",
+  "owner": {
+    "name": "Canonspec"
+  },
+  "plugins": [
+    {
+      "name": "canonspec",
+      "description": "Work on screen specs with an agent: write and change specs, HTML designs and anchors, the Q&A with the client, change requests, test cases in the team's own template, test runs and results. Talk naturally in Vietnamese, Japanese or English.",
+      "source": "./apps/skills/plugin",
+      "author": {
+        "name": "Canonspec"
+      },
+      "homepage": "https://github.com/Phucnguyen113/canonspec",
+      "repository": "https://github.com/Phucnguyen113/canonspec",
+      "license": "MIT"
+    }
+  ]
+}
