@@ -5,6 +5,7 @@ import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { npmCommand } from '../lib/npm.mjs';
 import { homePaths } from '../lib/paths.mjs';
 import { isNpmPackage, readInstalledVersion, runInstalled, runtimeScript, selfInstallForInit } from '../lib/self-install.mjs';
 
@@ -22,12 +23,16 @@ after(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 
+// How npm is run here: plain `npm`, or on Windows node with npm's own script.
+const NPM = npmCommand({ env: {} });
+const isNpm = ({ cmd, args }) => cmd === NPM.command && args[NPM.args.length] === 'install';
+
 // A spawnSync stand-in: npm exits `npmCode`, the runtime's canonspec exits `childCode`.
 function fakeRun({ npmCode = 0, childCode = 0 } = {}) {
   const calls = [];
   const run = (cmd, args, opts) => {
     calls.push({ cmd, args, opts });
-    return { status: cmd === 'npm' ? npmCode : childCode };
+    return { status: isNpm({ cmd, args }) ? npmCode : childCode };
   };
   return { calls, run };
 }
@@ -60,8 +65,8 @@ test('an npm copy installs itself into runtime/, then runs init from there with 
   assert.equal(code, 5);
   assert.equal(s.calls.length, 2);
   const [npm, child] = s.calls;
-  assert.equal(npm.cmd, 'npm');
-  assert.deepEqual(npm.args, ['install', '--prefix', s.paths.runtime, `canonspec@${VERSION}`]);
+  assert.equal(npm.cmd, NPM.command);
+  assert.deepEqual(npm.args, [...NPM.args, 'install', '--prefix', s.paths.runtime, `canonspec@${VERSION}`]);
   assert.equal(npm.opts.stdio, 'inherit');
   assert.equal(child.cmd, process.execPath);
   assert.deepEqual(child.args, [runtimeScript(s.paths), 'init']);
@@ -84,14 +89,14 @@ test('the same version already in runtime/: no npm, init runs from there', () =>
 test('a newer version in runtime/ is never downgraded', () => {
   const s = setup({ installedVersion: '0.3.1' });
   assert.equal(selfInstallForInit(s.options), 0);
-  assert.equal(s.calls.some((c) => c.cmd === 'npm'), false);
+  assert.equal(s.calls.some(isNpm), false);
   assert.equal(s.calls[0].cmd, process.execPath);
 });
 
 test('an older version in runtime/ is upgraded to this one', () => {
   const s = setup({ installedVersion: '0.1.9' });
   selfInstallForInit(s.options);
-  assert.deepEqual(s.calls[0].args, ['install', '--prefix', s.paths.runtime, `canonspec@${VERSION}`]);
+  assert.deepEqual(s.calls[0].args, [...NPM.args, 'install', '--prefix', s.paths.runtime, `canonspec@${VERSION}`]);
 });
 
 test('a dev checkout (not in node_modules) does nothing new', () => {
@@ -119,7 +124,7 @@ test('npm failing: one sentence with its exit status and the command to run by h
     },
   );
   assert.equal(s.calls.length, 1);
-  assert.equal(s.calls[0].cmd, 'npm');
+  assert.ok(isNpm(s.calls[0]));
 });
 
 test('--json: npm writes to stderr, the progress line goes to stderr, the child keeps stdout', () => {
@@ -137,7 +142,7 @@ test('--json: npm writes to stderr, the progress line goes to stderr, the child 
 test('CANONSPEC_INSTALL_SPEC (tests only) replaces what npm installs', () => {
   const s = setup({ env: { CANONSPEC_INSTALL_SPEC: '/tmp/canonspec-0.2.0.tgz' } });
   selfInstallForInit(s.options);
-  assert.deepEqual(s.calls[0].args, ['install', '--prefix', s.paths.runtime, '/tmp/canonspec-0.2.0.tgz']);
+  assert.deepEqual(s.calls[0].args, [...NPM.args, 'install', '--prefix', s.paths.runtime, '/tmp/canonspec-0.2.0.tgz']);
 });
 
 test('isNpmPackage: a package inside node_modules/canonspec, not this checkout', () => {

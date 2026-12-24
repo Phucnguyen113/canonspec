@@ -27,6 +27,7 @@ test('parseKinds: default and all give every book, one kind gives one, anything 
 test('safeFileName keeps a Japanese name and refuses paths or other extensions', () => {
   assert.equal(safeFileName('経費精算_画面設計書_20261120.xlsx'), '経費精算_画面設計書_20261120.xlsx');
   assert.equal(safeFileName('../../etc/evil.xlsx'), 'evil.xlsx');
+  assert.equal(safeFileName('..\\..\\etc\\evil.xlsx'), 'evil.xlsx');
   assert.equal(safeFileName('a:b.xlsx'), 'a_b.xlsx');
   assert.equal(safeFileName('run.sh'), null);
   assert.equal(safeFileName(undefined), null);

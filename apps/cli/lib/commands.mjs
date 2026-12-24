@@ -189,7 +189,7 @@ export async function runUi({ paths, version, open, to, ensure = ensureServer, s
  * address, plus a line when a link was made; `init` also says which names it left alone, or the
  * command to run when no directory fits. `--json` adds the result as `commands`. Never `mcp`: its
  * stdout is the MCP stream. */
-export async function runStart({ paths, flags, version, command = 'start', ensure = ensureServer, link = linkCommands, print = console.log }) {
+export async function runStart({ paths, flags, version, command = 'start', ensure = ensureServer, link = linkCommands, platform = process.platform, print = console.log }) {
   const { port } = await ensure(paths, { version });
   const commands = link({ paths });
   if (flags.json) {
@@ -197,7 +197,7 @@ export async function runStart({ paths, flags, version, command = 'start', ensur
     return;
   }
   print(`canonspec ${version} is running at ${urlOf(port)}`);
-  for (const line of linkMessages(commands, { setup: command === 'init' })) print(line);
+  for (const line of linkMessages(commands, { setup: command === 'init', platform })) print(line);
 }
 
 /** `canonspec excel`: same connection rule as sync (local server started if needed, or the team

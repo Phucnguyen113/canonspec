@@ -5,7 +5,7 @@
 // Shipped on its own in the canonspec-sync package, so it may import only node: built-ins,
 // mcp-http.mjs and sync.mjs, never anything else from the CLI.
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { McpHttpError, callMcpTool } from './mcp-http.mjs';
 import { SyncError, findRepoConfig } from './sync.mjs';
 
@@ -20,9 +20,10 @@ export function parseKinds(value) {
   return EXCEL_KINDS.includes(value) ? [value] : null;
 }
 
-/** A file name from the server is only ever a name: no folder part, nothing a file system refuses. */
+/** A file name from the server is only ever a name: no folder part, nothing a file system refuses.
+ * Cut at either slash by hand: `basename` depends on the system (on Windows it also drops `a:`). */
 export function safeFileName(name) {
-  const cleaned = basename(String(name ?? '')).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim();
+  const cleaned = String(name ?? '').split(/[\\/]/).pop().replace(/[:*?"<>|\x00-\x1f]/g, '_').trim();
   return cleaned && cleaned !== '.' && cleaned !== '..' && cleaned.toLowerCase().endsWith('.xlsx') ? cleaned : null;
 }
 

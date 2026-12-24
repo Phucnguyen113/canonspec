@@ -195,12 +195,12 @@ test('macOS upgrade installs first, then stops', async () => {
   }
 });
 
-test('a failed upgrade leaves the server running', async () => {
+test('a failed upgrade leaves the server running (not on Windows, which stops it first)', async () => {
   const server = await fakeServer('0.9.0');
   const paths = asInstalled(server.paths);
   try {
     await assert.rejects(
-      runUpgrade({ paths, version: '0.9.0', install: () => ({ status: 1 }), print: () => {} }),
+      runUpgrade({ paths, version: '0.9.0', platform: 'linux', install: () => ({ status: 1 }), print: () => {} }),
       /npm install failed \(1\); the server was left running/,
     );
     assert.equal((await serverStatus(paths)).running, true);
@@ -219,7 +219,7 @@ test('upgrade outside the machine-wide install only prints the command', async (
     install: () => assert.fail('must not run npm'),
     print: (line) => printed.push(line),
   });
-  assert.match(printed.join('\n'), new RegExp(`npm install --prefix ${paths.runtime} canonspec@latest`));
+  assert.ok(printed.join('\n').includes(`npm install --prefix ${paths.runtime} canonspec@latest`), printed.join('\n'));
 });
 
 // A team home whose runtime is this checkout, so the install step is reached.
@@ -436,6 +436,7 @@ async function start(flags, linkResult, command = 'start') {
     flags,
     version: '0.9.0',
     command,
+    platform: 'linux', // the Windows hint is covered in shortcuts-win.test.mjs
     ensure: async () => ({ port: 4567 }),
     link: (args) => {
       linkCalls.push(args);

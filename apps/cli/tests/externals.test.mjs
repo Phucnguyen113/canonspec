@@ -76,7 +76,9 @@ test('relinkExternals restores the app links and points externals at the install
 
   relinkExternals(app, (name) => dirs[name]);
 
-  assert.equal(readlinkSync(join(app, 'apps/web/node_modules/next')), '../../../node_modules/.pnpm/next@16/node_modules/next');
+  // The recorded relative target; on Windows a junction, whose target is absolute.
+  const next = 'node_modules/.pnpm/next@16/node_modules/next';
+  assert.equal(readlinkSync(join(app, 'apps/web/node_modules/next')), process.platform === 'win32' ? join(app, next) : `../../../${next}`);
   assert.equal(JSON.parse(readFileSync(join(app, 'apps/web/node_modules/next/package.json'), 'utf8')).name, 'next');
   assert.equal(JSON.parse(readFileSync(join(app, 'apps/web/.next/node_modules/pg-71df/package.json'), 'utf8')).name, 'pg');
   assert.equal(readlinkSync(join(app, 'apps/web/.next/node_modules/sharp-5843')), dirs.sharp);

@@ -100,6 +100,7 @@ test('listens on 127.0.0.1 only: ::1 is refused and there is no unix socket', as
       sock.once('error', (e) => resolve(e.code));
     });
     assert.ok(['ECONNREFUSED', 'EADDRNOTAVAIL'].includes(code), `::1 gave ${code}`);
+    if (process.platform === 'win32') return; // no /tmp, and no socket directory by default
     const { readdirSync } = await import('node:fs');
     assert.deepEqual(readdirSync('/tmp').filter((n) => n === `.s.PGSQL.${server.port}`), []);
   } finally {

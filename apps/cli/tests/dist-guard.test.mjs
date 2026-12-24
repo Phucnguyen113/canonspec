@@ -25,7 +25,7 @@ for (const path of ['app/apps/web/src/lib/.env', 'app/apps/web/.env.local', 'app
     const dist = tmp('ss-dist-');
     file(join(dist, 'app/apps/web/server.js'));
     file(join(dist, path));
-    assert.throws(() => assertNoSecrets(dist), (err) => err.message.includes(path.split('/').slice(1).join('/').replace(/\/a\.png$/, '')));
+    assert.throws(() => assertNoSecrets(dist), (err) => err.message.replaceAll('\\', '/').includes(path.split('/').slice(1).join('/').replace(/\/a\.png$/, '')));
   });
 }
 
@@ -72,7 +72,7 @@ test('assertNoActionKey throws while a manifest keeps the key or any file contai
   assert.throws(() => assertNoActionKey(server, dist, KEY), /still has encryptionKey/);
   stripActionKey(server);
   file(join(dist, 'app/apps/web/.next/server/chunks/a.js'), `const k = "${KEY}";`);
-  assert.throws(() => assertNoActionKey(server, dist, KEY), /chunks\/a\.js contains the Server Actions key/);
+  assert.throws(() => assertNoActionKey(server, dist, KEY), /chunks[\\/]a\.js contains the Server Actions key/);
 });
 
 test('assertNoActionKey throws when a manifest is missing', () => {

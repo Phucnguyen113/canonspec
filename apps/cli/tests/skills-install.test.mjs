@@ -31,6 +31,9 @@ function fixtureSource() {
   return source;
 }
 
+// Messages print paths with forward slashes on every system.
+const shown = (path) => path.replaceAll('\\', '/');
+
 function run(options) {
   const lines = [];
   const code = runSkills({ home: tmp('cs-skills-home-'), env: {}, version: VERSION, print: (line) => lines.push(line), ...options });
@@ -155,7 +158,7 @@ test('a symlinked skills folder is refused (exit 2) by install and remove; nothi
   for (const action of ['install', 'remove']) {
     assert.throws(
       () => run({ action, agent: 'agents', dir: target, cwd: target, source: fixtureSource() }),
-      (err) => err instanceof SkillsError && err.exitCode === 2 && err.message.includes(root) && /symlink/.test(err.message),
+      (err) => err instanceof SkillsError && err.exitCode === 2 && err.message.includes(shown(root)) && /symlink/.test(err.message),
       action,
     );
     assert.deepEqual(readdirSync(real), [], action);
@@ -174,7 +177,7 @@ test('a symlinked parent that makes the skills folder resolve to .claude/skills 
   for (const action of ['install', 'remove']) {
     assert.throws(
       () => run({ action, agent: 'agents', dir: target, cwd: target, source: fixtureSource() }),
-      (err) => err instanceof SkillsError && err.exitCode === 2 && err.message.includes(join(target, '.agents', 'skills')) && err.message.includes('.claude'),
+      (err) => err instanceof SkillsError && err.exitCode === 2 && err.message.includes(shown(join(target, '.agents', 'skills'))) && err.message.includes('.claude'),
       action,
     );
     assert.deepEqual(readdirSync(join(target, '.claude', 'skills')), [], action);
@@ -196,7 +199,7 @@ test('a regular file where the skills folder goes is refused with exit 2 and the
   for (const action of ['install', 'remove']) {
     assert.throws(
       () => run({ action, agent: 'opencode', dir: target, cwd: target, source: fixtureSource() }),
-      (err) => err instanceof SkillsError && err.exitCode === 2 && err.message.includes(root) && /not a folder/.test(err.message),
+      (err) => err instanceof SkillsError && err.exitCode === 2 && err.message.includes(shown(root)) && /not a folder/.test(err.message),
       action,
     );
   }
