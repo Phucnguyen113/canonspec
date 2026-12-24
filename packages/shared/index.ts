@@ -1,4 +1,5 @@
 export * from './specbundle.schema';
+export * from './reading-bundle';
 export * from './extract';
 export * from './html-extract';
 export * from './plan-auto-anchor';
@@ -54,3 +55,5 @@ export * from './design-revision-diff';
 export * from './screen-slug';
 export * from './render-repo-spec';
 export * from './change-request';
+export * from './reading-parts';
+export * from './source-url';

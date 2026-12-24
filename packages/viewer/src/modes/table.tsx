@@ -1,21 +1,14 @@
+import { nodeCode } from '../node-code';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { UiLocale, SpecBundle, SpecNode } from '@canonspec/shared';
-import { toRectPercent } from '../scale';
-import { nestedHotspotOrigin, spotlightClipPath, spotlightOrigin } from '../spotlight';
+import type { SpecBundle, SpecNode } from '@canonspec/shared';
 import { chromeFor } from '../i18n';
 import { buildConstraintChips } from '../constraint-chips';
-import { useStageInteraction } from '../use-stage-interaction';
-import { badgeStyle, useBadgeLayout } from '../use-badge-layout';
-import { BadgeLeaders } from '../badge-leaders';
-import { HotspotTip } from '../hotspot-tip';
-import { stageVars } from '../stage-vars';
-import { useStageZoom } from '../use-stage-zoom';
-import { ZoomControl } from '../zoom-control';
 import { SpecText } from '../spec-text';
 import { CopyLinkButton } from '../copy-link-button';
+import { ItemSections } from '../item-sections';
 import { RuleStrip, useVisibleRows } from '../rule-strip-view';
 import { refChipLabel, refTargetOf } from '../refs';
-import { SpotFocus, useFocusNode } from '../spot-focus';
+import { StagePanel } from '../stage-panel';
 
 export interface TableModeProps {
   bundle: SpecBundle;
@@ -35,6 +28,9 @@ export interface TableModeProps {
   onSelectNode: (designId: string, nodeId: string | null) => void;
 }
 
+// Table without a reading block (a customer's file, or a block that failed to build); with one,
+// App renders table-cards.tsx instead.
+//
 // Table mode is the full spec sheet for the WHOLE screen (every design), grouped by
 // Section -- Section is screen-wide, not per-design (see schema.prisma's Section model),
 // and badges are already unique per screen, so filtering the table to one design's tab
@@ -54,44 +50,14 @@ export function TableMode({
 }: TableModeProps) {
   const t = chromeFor(lang, bundle.chrome);
   const design = bundle.designs.find((d) => d.id === activeDesignId) ?? null;
-  const stageNodes = useMemo(
-    () => bundle.nodes.filter((n) => n.designId === activeDesignId).sort((a, b) => a.badge - b.badge),
-    [bundle.nodes, activeDesignId],
-  );
-  const activeNode = useMemo(() => stageNodes.find((n) => n.id === activeNodeId) ?? null, [stageNodes, activeNodeId]);
-
-  const {
-    stageRef,
-    hoverId,
-    resetCycle,
-    registerHotspot,
-    handleClick,
-    handleMouseMove,
-    handleMouseLeave,
-    handleHotspotKeyDown,
-  } = useStageInteraction(stageNodes, (nodeId) => onSelectNode(activeDesignId, nodeId), activeNodeId);
-  const { stageSize, badgeById, leaders, hueById } = useBadgeLayout(stageRef, stageNodes);
-
-  const frameRef = useRef<HTMLDivElement>(null);
-  const zoom = useStageZoom(frameRef, stageRef);
-  // See explore.tsx: every spotlight consumer takes the focus node, never activeNode.
-  const { focusNode, stagePx, placement } = useFocusNode(stageRef, stageSize, activeNode, zoom.scale);
-
-  // Switching the stage's active design -- via a design tab or a row click for a node on a
-  // different design -- always starts the click-cycle clean and resets zoom/pan to fit, same
-  // as Explore mode: see explore.tsx's identical effect for why.
-  useEffect(() => {
-    resetCycle();
-    zoom.fit();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeDesignId]);
+  const resetCycleRef = useRef<(() => void) | null>(null);
 
   // A row selection is an explicit, unrelated pick -- it must not leave a stage click-cycle
   // primed from an earlier, unrelated overlapping-node click on this same design. Without
   // this, clicking the same overlapping spot again after a row selection would resume mid-
   // cycle instead of starting fresh at the topmost-smallest node.
   function selectRow(designId: string, nodeId: string) {
-    resetCycle();
+    resetCycleRef.current?.();
     onSelectNode(designId, nodeId);
   }
 
@@ -138,68 +104,15 @@ export function TableMode({
 
   return (
     <div className="sv-table-layout">
-      <div className={`sv-stage-wrap${activeNode ? ' spotlight' : ''}${revealAll ? ' reveal-all' : ''}${
-        hoverId ? ' has-hover' : ''
-      }`}>
-        <div
-          className={`sv-stage-frame${zoom.isPanning ? ' panning' : ''}`}
-          ref={frameRef}
-          onMouseDown={zoom.onFrameMouseDown}
-          onMouseEnter={() => (zoom.hovering.current = true)}
-          onMouseLeave={() => (zoom.hovering.current = false)}
-        >
-          <div
-            ref={stageRef}
-            className="sv-stage"
-            style={{ ...stageVars(design), ...zoom.contentStyle }}
-            onClick={(e) => {
-              if (zoom.suppressNextClick()) return;
-              handleClick(e);
-            }}
-            onMouseMove={handleMouseMove}
-            onMouseLeave={handleMouseLeave}
-          >
-            <img className="sv-bg-blur" src={design.imageUrl} alt="" />
-            <img
-              className="sv-bg-sharp"
-              src={design.imageUrl}
-              alt={design.label}
-              style={{ clipPath: spotlightClipPath(focusNode, stagePx && { stagePx, zoom: zoom.scale, placement }), transformOrigin: spotlightOrigin(focusNode) }}
-            />
-            <SpotFocus node={focusNode} placement={placement} hue={focusNode ? hueById.get(focusNode.id) : undefined} lang={lang} />
-            <BadgeLeaders placements={leaders} stageSize={stageSize} highlightId={hoverId ?? activeNodeId} hueById={hueById} />
-            {stageNodes.map((n) => {
-              const nestedOrigin = nestedHotspotOrigin(n, focusNode);
-              return (
-                <button
-                  key={n.id}
-                  type="button"
-                  ref={(el) => registerHotspot(n.id, el as HTMLButtonElement | null)}
-                  className={`sv-hotspot sv-hue-${hueById.get(n.id) ?? 0}${n.id === hoverId || n.id === activeNodeId ? ' hover' : ''}${
-                    nestedOrigin ? ' nested' : ''
-                  }`}
-                  style={{ ...toRectPercent(n.bbox), transformOrigin: nestedOrigin ?? undefined }}
-                  aria-label={`${n.badge}. ${n.name[lang]}`}
-                  aria-pressed={n.id === activeNodeId}
-                  onKeyDown={(e) => handleHotspotKeyDown(e, n)}
-                >
-                  <span className="sv-badge" data-sv-chip={n.id} style={badgeStyle(badgeById.get(n.id), zoom.scale)}>
-                    {n.badge}
-                  </span>
-                </button>
-              );
-            })}
-            <HotspotTip nodes={stageNodes} hoverId={hoverId} activeNodeId={activeNodeId} hueById={hueById} lang={lang} />
-          </div>
-          <ZoomControl
-            scale={zoom.scale}
-            onZoomIn={() => zoom.zoomBy(1.25)}
-            onZoomOut={() => zoom.zoomBy(1 / 1.25)}
-            onFit={zoom.fit}
-            labels={{ zoomIn: t.zoomIn, zoomOut: t.zoomOut, fit: t.zoomFit }}
-          />
-        </div>
-      </div>
+      <StagePanel
+        bundle={bundle}
+        lang={lang}
+        activeDesignId={activeDesignId}
+        activeNodeId={activeNodeId}
+        revealAll={revealAll}
+        onSelectNode={onSelectNode}
+        resetCycleRef={resetCycleRef}
+      />
 
       <div className="sv-table-pane" ref={setPaneEl}>
         {/* The sheet stays screen-wide (see the component comment above), so the reader needs
@@ -257,7 +170,7 @@ export function TableMode({
                       }
                     }}
                   >
-                    <span className="sv-row-badge">{n.badge}</span>
+                    <span className="sv-row-badge">{nodeCode(n)}</span>
                     <div className="sv-row-body">
                       <p className="sv-row-name">
                         {n.name[lang]}
@@ -281,6 +194,7 @@ export function TableMode({
                       ) : (
                         <p className="sv-row-logic sv-unspecified">{t.unspecified}</p>
                       )}
+                      <ItemSections nodeId={n.id} lang={lang} t={t} />
                     </div>
                   </li>
                 );

@@ -13,6 +13,8 @@ import { SpecBacklinks } from '@/components/spec-backlinks';
 import { ChangeRequestBanner, changeRequestPath } from '@/components/change-request-banner';
 import { ChangeRequestHistory } from '@/components/change-request-history';
 import { changeRequestAnnotation, changeRequestsForTarget } from '@/lib/change-request/read';
+import { loadElementPlaces } from '@/lib/reading/element-places';
+import { SourcePlaces } from '@/components/source-places';
 import { prisma } from '@/lib/prisma';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { FlowTimeline } from '@/components/flows/flow-timeline';
@@ -33,6 +35,7 @@ export default async function FlowViewPage({ params }: Props) {
   const nav = await getTranslations('Nav');
   const { project, flow } = data;
   const crAnnotation = await changeRequestAnnotation(prisma, { kind: 'flow', targetId: flow.id });
+  const sources = await loadElementPlaces(projectId, { flowId: flow.id });
   const crHistory = await changeRequestsForTarget('flow', flow.id);
   const crHref = crAnnotation ? changeRequestPath(projectId, crAnnotation.code) : undefined;
   const contentLanguage = project.languages.includes(locale) ? locale : project.primaryLanguage;
@@ -71,6 +74,8 @@ export default async function FlowViewPage({ params }: Props) {
             )}
           </div>
         </div>
+
+        <SourcePlaces files={sources[flow.id]} className="mb-6" />
 
         {crAnnotation && crHref && <ChangeRequestBanner annotation={crAnnotation} href={crHref} />}
 

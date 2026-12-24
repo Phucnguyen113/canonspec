@@ -18,6 +18,7 @@ export interface AgentSpecView {
 export interface AgentSpecOutlineItem {
   id: string;
   badge: number;
+  code?: string;
   ruleCode?: string;
   itemType: string;
   name: string;
@@ -67,18 +68,30 @@ export function resolveAgentSpecView(
       const byId = input.items.find((i) => i.id === wanted);
       if (byId) matched = [byId.id];
     }
+    // The shown code first: an imported item's original ID (`B6`, `BR-3`), case-insensitive.
+    if (matched.length === 0 && typeof wanted === 'string') {
+      const key = wanted.trim().toLowerCase();
+      if (key) matched = input.items.filter((i) => i.externalKey && i.externalKey.toLowerCase() === key).map((i) => i.id);
+    }
+    // The numeric fallbacks only cover items without an original ID: a keyed item's number is not shown.
     if (matched.length === 0 && typeof wanted === 'string') {
       const rule = parseRuleCodeQuery(wanted);
-      if (rule !== null) matched = input.items.filter((i) => i.specScope === 'screen' && i.ruleNumber === rule).map((i) => i.id);
+      if (rule !== null) matched = input.items.filter((i) => !i.externalKey && i.specScope === 'screen' && i.ruleNumber === rule).map((i) => i.id);
     }
     if (matched.length === 0) {
       const badge = typeof wanted === 'number' ? wanted : /^\d+$/.test(wanted) ? Number(wanted) : null;
-      if (badge !== null) matched = input.items.filter((i) => i.badge === badge).map((i) => i.id);
+      if (badge !== null) matched = input.items.filter((i) => !i.externalKey && i.badge === badge).map((i) => i.id);
     }
     if (matched.length === 0) {
+      // A keyed item is named by its code, not its badge: say which code the number belongs to.
+      const badge = typeof wanted === 'number' ? wanted : /^\d+$/.test(wanted) ? Number(wanted) : null;
+      const keyedCodes = badge === null ? [] : input.items.filter((i) => i.externalKey && i.badge === badge).map((i) => `"${i.externalKey}"`);
+      const hint = keyedCodes.length ? ` Item #${badge} was imported from a spec folder: pass its code ${keyedCodes.join(' or ')} instead.` : '';
       return {
         ok: false,
-        error: `Unknown item "${wanted}". Pass a node id, a badge number or a rule code like BR-3; call again with outline: true to list the items on this screen.`,
+        error:
+          `Unknown item "${wanted}".${hint} Pass a node id, the item's code (\`code\` in the JSON, e.g. B6, for an imported item), a badge number ` +
+          '(items without a code) or a rule code like BR-3; call again with outline: true to list the items on this screen.',
       };
     }
     for (const id of matched) itemIds.add(id);
@@ -97,6 +110,7 @@ export function toOutlineItem(item: AgentSpecJsonItem & { url?: string }): Agent
     status: item.status,
     hasSpec: item.spec !== undefined,
   };
+  if (item.code) out.code = item.code;
   if (item.ruleCode) out.ruleCode = item.ruleCode;
   if (item.nameLocaleUsed) out.nameLocaleUsed = item.nameLocaleUsed;
   if (item.sectionId) out.sectionId = item.sectionId;

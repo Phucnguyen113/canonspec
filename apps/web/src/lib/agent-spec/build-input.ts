@@ -11,6 +11,7 @@ import { recordScreenSnapshot } from './snapshots';
 import { prisma, type PrismaClientExtended, type PrismaTx } from '@/lib/prisma';
 import {
   canonicalizeAgentSpecInput,
+  locTextOrAny,
   type AgentSpecInput,
   type AgentSpecItem,
   type AnchorState,
@@ -87,6 +88,7 @@ export async function buildAgentSpecInput(screenId: string, client: PrismaClient
     // exactly the last-write-wins race the gate exists to close.
     if (node.specScope && node.specScope !== 'node') item.specScope = node.specScope;
     if (node.specScope === 'screen' && node.ruleNumber != null) item.ruleNumber = node.ruleNumber;
+    if (node.externalKey) item.externalKey = node.externalKey;
     if (node.sectionId) item.sectionId = node.sectionId;
     if (node.designId) {
       item.designId = node.designId;
@@ -126,6 +128,11 @@ export async function buildAgentSpecInput(screenId: string, client: PrismaClient
         formatPlaceholder: node.spec.formatPlaceholder ?? undefined,
         logic: node.spec.logic as unknown as Loc,
       };
+      // Only when written: an empty key would move every existing screen's fingerprint.
+      for (const field of ['facts', 'gaps'] as const) {
+        const value = node.spec[field] as unknown as Loc;
+        if (locTextOrAny(value, screen.project.primaryLanguage)) item.spec[field] = value;
+      }
     }
     return item;
   });

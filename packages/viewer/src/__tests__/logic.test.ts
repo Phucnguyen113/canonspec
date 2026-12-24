@@ -62,6 +62,7 @@ describe('logicCodeLabel', () => {
 
   it('falls back to BL-badge only for an old bundle without ruleNumber', () => {
     expect(logicCodeLabel(item({ badge: 37 }))).toBe('BL-37');
+    expect(logicCodeLabel(item({ ruleNumber: 6, badge: 37, externalKey: 'UI-6' }))).toBe('UI-6');
   });
 });
 

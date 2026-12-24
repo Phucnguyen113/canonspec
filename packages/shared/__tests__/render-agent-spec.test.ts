@@ -652,3 +652,43 @@ describe('renderAgentSpecMarkdown views', () => {
     expect(renderAgentSpecMarkdown(multi(), 'en')).not.toContain('- View:');
   });
 });
+
+describe('buildAgentSpecJson code (final review I4)', () => {
+  it('a keyed item carries its original ID as `code`; an unkeyed item has no `code`', () => {
+    const json = buildAgentSpecJson(
+      input({ items: [item({ id: 'k', badge: 12, externalKey: 'B6' }), item({ id: 'u', badge: 13 }), item({ id: 'r', badge: 14, specScope: 'screen', ruleNumber: 2, externalKey: 'UI-6' })] }),
+      'en',
+    );
+    const byId = Object.fromEntries(json.items.map((i) => [i.id, i]));
+    expect(byId.k.code).toBe('B6');
+    expect(byId.u).not.toHaveProperty('code');
+    expect(byId.r).toMatchObject({ code: 'UI-6', ruleCode: 'UI-6' });
+  });
+});
+
+describe('reading layer facts and spec gap', () => {
+  const withReading = (facts?: Loc, gaps?: Loc) =>
+    input({ items: [item({ spec: { required: false, logic: fullLoc('Logic text'), ...(facts ? { facts } : {}), ...(gaps ? { gaps } : {}) } })] });
+
+  it('renders Facts and Spec gap under the logic, in the requested language', () => {
+    const md = renderAgentSpecMarkdown(withReading({ vi: '- Mặc định: trống', en: '- Default: empty' }, { vi: '- Chưa rõ độ dài', en: '- Length unknown' }), 'vi');
+    expect(md).toContain('Logic:\n\nLogic text\n\nFacts:\n\n- Mặc định: trống\n\nSpec gap:\n\n- Chưa rõ độ dài\n');
+  });
+
+  it('leaves both out when nothing is written', () => {
+    const md = renderAgentSpecMarkdown(withReading({ vi: '', en: '' }), 'vi');
+    expect(md).not.toContain('Facts:');
+    expect(md).not.toContain('Spec gap:');
+  });
+
+  it('annotates a fallback language as logic does', () => {
+    expect(renderAgentSpecMarkdown(withReading(undefined, { ja: '仕様なし' }), 'vi')).toContain('Spec gap:\n\n仕様なし (ja)');
+  });
+
+  it('JSON carries facts and gaps resolved, only when written', () => {
+    const json = buildAgentSpecJson(withReading({ vi: 'f' }, undefined), 'vi');
+    expect(json.items[0].spec).toMatchObject({ facts: 'f' });
+    expect(json.items[0].spec).not.toHaveProperty('gaps');
+    expect(buildAgentSpecJson(withReading(), 'vi').items[0].spec).not.toHaveProperty('facts');
+  });
+});

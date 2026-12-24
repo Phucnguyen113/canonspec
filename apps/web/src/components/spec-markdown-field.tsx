@@ -19,6 +19,7 @@ function LanguageEditor({
   hidden,
   placeholder,
   ariaLabel,
+  diagramError,
   onChange,
   onEditor,
   onLinkShortcut,
@@ -30,6 +31,7 @@ function LanguageEditor({
   hidden: boolean;
   placeholder: string;
   ariaLabel: string;
+  diagramError: string;
   onChange: (markdown: string) => void;
   onEditor: (language: string, editor: Editor | null) => void;
   onLinkShortcut: () => void;
@@ -55,6 +57,7 @@ function LanguageEditor({
     extensions: specEditorExtensions({
       placeholder,
       language,
+      diagramError,
       onLinkShortcut: () => onLinkShortcutRef.current(),
       onRefTrigger: () => onRefTriggerRef.current(),
     }),
@@ -89,12 +92,6 @@ function LanguageEditor({
     lastText.current = text;
     editor.commands.setContent(specMarkdownToDoc(text), { emitUpdate: false });
   }, [editor, text]);
-
-  // setEditable emits "update" by default (tiptap core 3.31.3) even though the doc is unchanged,
-  // which would mark every language as edited on mount. Suppress it, and skip no-op calls.
-  useEffect(() => {
-    if (editor && editor.isEditable !== !readOnly) editor.setEditable(!readOnly, false);
-  }, [editor, readOnly]);
 
   useEffect(() => {
     onEditor(language, editor);
@@ -213,12 +210,14 @@ export function SpecMarkdownField({
 
         {languages.map((language) => (
           <LanguageEditor
-            key={language}
+            // A new editor when the field locks or unlocks: a diagram is code in one and drawn in the other.
+            key={`${language}:${readOnly}`}
             language={language}
             text={texts[language] ?? ''}
             readOnly={readOnly}
             hidden={language !== active}
             placeholder={t('placeholder')}
+            diagramError={t('diagramError')}
             ariaLabel={`${label ?? t('languagesLabel')} (${specLanguageLabel(language)})`}
             onChange={(markdown) => handleChange(language, markdown)}
             onEditor={handleEditor}

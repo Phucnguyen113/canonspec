@@ -211,4 +211,11 @@ describe('acPreviewByNode', () => {
     expect((await acCountsByNode(screen.id)).get(n1.id)).toBe(7);
     expect(ids).toHaveLength(7);
   });
+
+  it('shows a list and a table as one readable line, without their marks', async () => {
+    const { screen, ui } = await setup();
+    const node = await createTestNode(screen.id, { specScope: 'screen', ruleNumber: 1, badgeNumber: 1 });
+    await make(ui, screen.id, { targetIds: [node.id], then: '- Danh sách có `X`\n- **Không** có Y\n\n| a | b |\n|---|---|\n| 1 | 2 |' });
+    expect((await acPreviewByNode(screen.id)).get(node.id)![0].then).toBe('Danh sách có X · Không có Y · a · b · 1 · 2');
+  });
 });

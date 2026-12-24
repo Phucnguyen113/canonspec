@@ -209,6 +209,12 @@ describe('buildSpecBundleRefs: names, peek, outgoing', () => {
     expect(refs.outgoing?.['node:A']).toEqual(['node:R6', 'node:R2']);
   });
 
+  it('lists what a card of the reading block mentions, under its own key', () => {
+    const texts = [{ key: 'reading:off', logic: { vi: 'xem [@r6](spec:node/R6)' } }];
+    const refs = buildSpecBundleRefs({ graph: g, languages: ['vi'], audience: 'team', hrefFor, screenId: 'sA', texts, bundleNodeIds: ['A'] })!;
+    expect(refs.outgoing).toEqual({ 'reading:off': ['node:R6'] });
+  });
+
   it('keeps a text with a non-node key out of outgoing', () => {
     const refs = buildSpecBundleRefs({ graph: g, languages: ['vi'], audience: 'team', hrefFor, screenId: 'sA', texts: [{ key: 'overview', logic: { vi: '[@b](spec:node/b5)' } }], bundleNodeIds: ['A'] })!;
     expect(refs.outgoing ?? {}).toEqual({});

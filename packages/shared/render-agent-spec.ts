@@ -80,6 +80,7 @@ export interface AgentSpecItem {
   id: string;
   badge: number;
   ruleNumber?: number | null; // screen-scope only: the rule's BR-n number
+  externalKey?: string | null; // the ID written in an imported spec; shown instead of the generated code
   itemType: string; // ItemType, kept as string for forward-compat
   name: Loc;
   sectionId?: string;
@@ -160,11 +161,18 @@ export interface AgentSpecJsonSpec {
   formatPlaceholder?: string;
   logic: string;
   logicLocaleUsed?: string;
+  // Reading layer (Markdown), resolved like logic; absent when nothing is written in any language.
+  facts?: string;
+  gaps?: string;
 }
 
 export interface AgentSpecJsonItem {
   id: string;
   badge: number;
+  // The original ID of an item imported from a spec folder (`B6`, `UI-6`): what to pass as
+  // `items` to name it, since a keyed item is not found by its badge. Absent on unkeyed items, so
+  // their JSON is unchanged.
+  code?: string;
   ruleCode?: string; // 'BR-6' -- rule items only
   itemType: string;
   name: string;
@@ -316,6 +324,22 @@ function annotate(resolved: ResolvedLoc): string {
   return resolved.localeUsed ? `${resolved.text} (${resolved.localeUsed})` : resolved.text;
 }
 
+/** A reading-layer Markdown field (facts, spec gap) as the Markdown shows it; '' when nothing is written. */
+function readingText(loc: LocMap | undefined, locale: string, fallbackOrder: readonly string[]): string {
+  const resolved = resolveLoc(loc ?? {}, locale, '', fallbackOrder);
+  return resolved.text ? annotate(resolved) : '';
+}
+
+/** The reading-layer fields of a JSON spec: resolved text, only those written. */
+export function readingSpecJson(spec: { facts?: LocMap; gaps?: LocMap }, locale: string, fallbackOrder: readonly string[]): Pick<AgentSpecJsonSpec, 'facts' | 'gaps'> {
+  const out: Pick<AgentSpecJsonSpec, 'facts' | 'gaps'> = {};
+  for (const field of ['facts', 'gaps'] as const) {
+    const text = resolveLoc(spec[field] ?? {}, locale, '', fallbackOrder).text;
+    if (text) out[field] = text;
+  }
+  return out;
+}
+
 // ---- Shared derived values -------------------------------------------------------------------
 
 function suggestedSnapshotPathFor(input: AgentSpecInput): string {
@@ -358,7 +382,7 @@ function renderItemMarkdown(
 ): string[] {
   const lines: string[] = [];
   const name = annotate(resolveLoc(item.name, locale, '(untitled)', fallbackOrder));
-  lines.push(`### ${itemCodeLabel({ specScope: item.specScope ?? 'node', badge: item.badge, ruleNumber: item.ruleNumber })} ${item.itemType} — ${name}`);
+  lines.push(`### ${itemCodeLabel({ specScope: item.specScope ?? 'node', badge: item.badge, ruleNumber: item.ruleNumber, externalKey: item.externalKey })} ${item.itemType} — ${name}`);
   lines.push('');
 
   // A screen-scoped item is 'none' forever by construction, so the anchor caveat below would
@@ -422,6 +446,10 @@ function renderItemMarkdown(
     lines.push('Logic:');
     lines.push('');
     lines.push(logic);
+    for (const [label, loc] of [['Facts', item.spec.facts], ['Spec gap', item.spec.gaps]] as const) {
+      const text = readingText(loc, locale, fallbackOrder);
+      if (text) lines.push('', `${label}:`, '', text);
+    }
   }
 
   lines.push('');
@@ -435,7 +463,7 @@ function anchorLabel(state: AnchorState, agentConfirmed: boolean): string {
 }
 
 function renderOutlineLine(item: AgentSpecItem, locale: string, fallbackOrder: readonly string[], url: string | undefined, agentConfirmed = false): string {
-  const code = itemCodeLabel({ specScope: item.specScope ?? 'node', badge: item.badge, ruleNumber: item.ruleNumber });
+  const code = itemCodeLabel({ specScope: item.specScope ?? 'node', badge: item.badge, ruleNumber: item.ruleNumber, externalKey: item.externalKey });
   const name = annotate(resolveLoc(item.name, locale, '(untitled)', fallbackOrder));
   return `- ${code} ${item.itemType} — ${name} · anchor ${anchorLabel(item.anchorStatus, agentConfirmed)} · status ${item.status} · spec ${item.spec ? 'yes' : 'no'}${url ? ` · ${url}` : ''}`;
 }
@@ -557,12 +585,13 @@ export function buildAgentSpecJson(input: AgentSpecInput, locale: string): Agent
       anchorStatus: item.anchorStatus,
       status: item.status,
     };
+    if (item.externalKey) jsonItem.code = item.externalKey;
     if (resolvedName.localeUsed) jsonItem.nameLocaleUsed = resolvedName.localeUsed;
     // Emitted only when it carries information -- 'node' is the default and the overwhelming
     // majority, and omitting it keeps the json payload (and its hash) unchanged for every
     // screen that has no business-logic item.
     if (item.specScope && item.specScope !== 'node') jsonItem.specScope = item.specScope;
-    if (item.specScope === 'screen') jsonItem.ruleCode = itemCodeLabel({ specScope: 'screen', badge: item.badge, ruleNumber: item.ruleNumber });
+    if (item.specScope === 'screen') jsonItem.ruleCode = itemCodeLabel({ specScope: 'screen', badge: item.badge, ruleNumber: item.ruleNumber, externalKey: item.externalKey });
     if (item.sectionId) jsonItem.sectionId = item.sectionId;
     if (item.designId) jsonItem.designId = item.designId;
     if (item.bbox) jsonItem.bbox = item.bbox;
@@ -580,6 +609,7 @@ export function buildAgentSpecJson(input: AgentSpecInput, locale: string): Agent
       if (item.spec.default !== undefined) spec.default = item.spec.default;
       if (item.spec.formatPlaceholder !== undefined) spec.formatPlaceholder = item.spec.formatPlaceholder;
       if (resolvedLogic.localeUsed) spec.logicLocaleUsed = resolvedLogic.localeUsed;
+      Object.assign(spec, readingSpecJson(item.spec, locale, input.project.languages));
       jsonItem.spec = spec;
     }
 

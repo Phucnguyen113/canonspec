@@ -158,9 +158,9 @@ describe('Q&A sheet round trip', () => {
       'Q-1': ['税込です。', 'ABC 佐藤', new Date(2026, 10, 24)],
       'Q-2': ['不要です。', 'ABC 佐藤', '2026/11/25'],
     });
-    expect(parseAnswerWorkbook(returned).map((a) => [a.number, a.answer, a.answeredBy, a.answeredAt?.getDate()])).toEqual([
-      [1, '税込です。', 'ABC 佐藤', 24],
-      [2, '不要です。', 'ABC 佐藤', 25],
+    expect(parseAnswerWorkbook(returned).map((a) => [a.code, a.answer, a.answeredBy, a.answeredAt?.getDate()])).toEqual([
+      ['Q-1', '税込です。', 'ABC 佐藤', 24],
+      ['Q-2', '不要です。', 'ABC 佐藤', 25],
     ]);
 
     expect(await importAnswersCore(project.id, returned)).toEqual({ updated: ['Q-1', 'Q-2'], unchanged: [], unknown: [], reopened: [] });
@@ -191,6 +191,28 @@ describe('Q&A sheet round trip', () => {
       ['Q-1', 'answered', 'いいえ、税抜です', 'applied'],
       ['Q-2', 'closed', 'はい', 'applied'],
     ]);
+  });
+
+  it('an imported question shows its key on the sheet, as on the Q&A page, and its answer comes back to it', async () => {
+    const { user, project } = await seed();
+    await createQuestionsCore(author(user.id), project.id, [{ body: { ja: '手作り' } }]); // Q-1
+    await prisma.question.createMany({
+      data: [
+        { projectId: project.id, number: 5, externalKey: 'EXP_001/Q1', body: { ja: '取込1' } },
+        { projectId: project.id, number: 6, externalKey: 'EXP_002/Q1', body: { ja: '取込2' } },
+      ],
+    });
+    const built = await buildWorkbook(project.id, 'qa');
+    const page = (await listQuestionsCore(project.id)).map((q) => q.code);
+    expect(page).toEqual(['Q-1', 'EXP_001/Q1', 'EXP_002/Q1']);
+    const returned = await clientFills(built!.buffer, {
+      'Q-1': ['a1', '佐藤', '2026/11/26'],
+      'EXP_001/Q1': ['k1', '佐藤', '2026/11/26'],
+    });
+    expect(parseAnswerWorkbook(returned).map((a) => a.code)).toEqual(['Q-1', 'EXP_001/Q1']);
+    expect(await importAnswersCore(project.id, returned)).toEqual({ updated: ['Q-1', 'EXP_001/Q1'], unchanged: [], unknown: [], reopened: [] });
+    const answers = Object.fromEntries((await listQuestionsCore(project.id)).map((q) => [q.code, q.answer.ja ?? null]));
+    expect(answers).toEqual({ 'Q-1': 'a1', 'EXP_001/Q1': 'k1', 'EXP_002/Q1': null });
   });
 
   it('the sheet to send holds only the questions still open', async () => {

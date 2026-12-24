@@ -19,6 +19,8 @@ export interface DesignOverlayItem {
   // Optional ONLY for a `variant: 'preview'` box, which is a bbox nobody has stored yet and so
   // has no badge to match against any spec text. An anchored item always has one.
   badge?: number;
+  /** Text to draw in the chip instead of the badge number (an imported item's original ID, `B6`). Escaped. */
+  label?: string;
   // Fractions of the DESIGN frame's own width/height -- not of the image being annotated. That
   // is what makes this renderer scale-free: the caller multiplies by whatever pixel size it is
   // about to emit, so the overlay can be composited after downscaling instead of before.
@@ -75,10 +77,15 @@ function fmt(value: number): string {
 
 interface PixelRect {
   badge: number;
+  label?: string;
   x: number;
   y: number;
   w: number;
   h: number;
+}
+
+function escapeXml(text: string): string {
+  return text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!);
 }
 
 /**
@@ -115,7 +122,7 @@ export function buildDesignOverlaySvg({ width, height, items }: DesignOverlayPar
       continue;
     }
     if (!Number.isFinite(item.badge)) continue;
-    rects.push({ badge: item.badge as number, x, y, w, h });
+    rects.push({ badge: item.badge as number, label: item.label || undefined, x, y, w, h });
     // Index into `rects`, which is also the index into the placements returned below --
     // layoutBadges preserves caller order, so the two arrays stay aligned.
     layoutItems.push({ id: String(layoutItems.length), badge: item.badge as number, bbox: item.bbox });
@@ -159,13 +166,19 @@ export function buildDesignOverlaySvg({ width, height, items }: DesignOverlayPar
   }
 
   for (const placement of placements) {
+    const label = rects[Number(placement.id)]?.label;
+    // A key such as `UI-6` is wider than a number: draw a pill sized from the text length (glyph
+    // widths cannot be measured here) instead of a circle.
+    const pillW = label ? Math.max(CHIP_RADIUS * 2, Math.ceil(label.length * CHIP_FONT_SIZE * 0.62) + 12) : 0;
     parts.push(
-      `<circle cx="${fmt(placement.cx)}" cy="${fmt(placement.cy)}" r="${CHIP_RADIUS}" fill="${ACCENT}" stroke="${HALO}" stroke-width="${STROKE_WIDTH}"/>`,
+      label && pillW > CHIP_RADIUS * 2
+        ? `<rect x="${fmt(placement.cx - pillW / 2)}" y="${fmt(placement.cy - CHIP_RADIUS)}" width="${fmt(pillW)}" height="${CHIP_RADIUS * 2}" rx="${CHIP_RADIUS}" fill="${ACCENT}" stroke="${HALO}" stroke-width="${STROKE_WIDTH}"/>`
+        : `<circle cx="${fmt(placement.cx)}" cy="${fmt(placement.cy)}" r="${CHIP_RADIUS}" fill="${ACCENT}" stroke="${HALO}" stroke-width="${STROKE_WIDTH}"/>`,
     );
     // Centred rather than left-aligned so 1-, 2-, and 3-digit badges all sit correctly without
     // measuring glyph widths (which this module has no way to do).
     parts.push(
-      `<text x="${fmt(placement.cx)}" y="${fmt(placement.cy)}" fill="${HALO}" font-family="sans-serif" font-size="${CHIP_FONT_SIZE}" font-weight="bold" text-anchor="middle" dominant-baseline="central">${placement.badge}</text>`,
+      `<text x="${fmt(placement.cx)}" y="${fmt(placement.cy)}" fill="${HALO}" font-family="sans-serif" font-size="${CHIP_FONT_SIZE}" font-weight="bold" text-anchor="middle" dominant-baseline="central">${label ? escapeXml(label) : placement.badge}</text>`,
     );
   }
 

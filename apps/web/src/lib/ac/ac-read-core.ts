@@ -3,7 +3,7 @@
 // Nodes (uncoveredRules enforces scope/include).
 import 'server-only';
 import { prisma } from '@/lib/prisma';
-import { acCode, itemCodeLabel, stripRefMarkdown, uncoveredRules, type LocMap } from '@canonspec/shared';
+import { acCodeLabel, itemCodeLabel, stripMarkdown, stripRefMarkdown, uncoveredRules, type LocMap } from '@canonspec/shared';
 import { toDTO, withTargets, type AcDTO } from './ac-write-core';
 
 type RuleRef = { id: string; code: string; name: LocMap };
@@ -16,12 +16,12 @@ export type AcListResult = {
   lastEditedAt: string | null;
 };
 
-const nodeSelect = { id: true, badgeNumber: true, ruleNumber: true, specScope: true, include: true, itemName: true } as const;
-type NodeRow = { id: string; badgeNumber: number; ruleNumber: number | null; specScope: string; include: boolean; itemName: unknown };
+const nodeSelect = { id: true, badgeNumber: true, ruleNumber: true, externalKey: true, specScope: true, include: true, itemName: true } as const;
+type NodeRow = { id: string; badgeNumber: number; ruleNumber: number | null; externalKey: string | null; specScope: string; include: boolean; itemName: unknown };
 
 const ref = (n: NodeRow): RuleRef => ({
   id: n.id,
-  code: itemCodeLabel({ specScope: n.specScope, badge: n.badgeNumber, ruleNumber: n.ruleNumber }),
+  code: itemCodeLabel({ specScope: n.specScope, badge: n.badgeNumber, ruleNumber: n.ruleNumber, externalKey: n.externalKey }),
   name: n.itemName as LocMap,
 });
 
@@ -58,12 +58,12 @@ export function needsRetest(lastTestedAt: Date | null, acUpdatedAt: Date, target
 /** Codes of the screen's criteria whose targets' spec changed after them. */
 export async function staleAcCodes(screenId: string): Promise<{ id: string; code: string }[]> {
   const [acs, lastChange] = await Promise.all([
-    prisma.acceptanceCriterion.findMany({ where: { screenId }, select: { id: true, number: true, updatedAt: true, targets: { select: { nodeId: true } } }, orderBy: { number: 'asc' } }),
+    prisma.acceptanceCriterion.findMany({ where: { screenId }, select: { id: true, number: true, externalKey: true, updatedAt: true, targets: { select: { nodeId: true } } }, orderBy: { number: 'asc' } }),
     lastSpecChange(screenId),
   ]);
   return acs
     .filter((a) => specChangedAfter(a.updatedAt, a.targets.map((t) => t.nodeId), lastChange))
-    .map((a) => ({ id: a.id, code: acCode(a.number) }));
+    .map((a) => ({ id: a.id, code: acCodeLabel(a) }));
 }
 
 async function uncovered(screenId: string): Promise<RuleRef[]> {
@@ -126,10 +126,10 @@ export async function acSummaryForScreen(
     prisma.acceptanceCriterion.count({ where: { screenId } }),
     prisma.acceptanceCriterion.count({ where: { screenId, status: 'suggested' } }),
     uncovered(screenId),
-    prisma.acceptanceCriterion.findMany({ where: { screenId, lastResult: 'ng' }, select: { id: true, number: true }, orderBy: { number: 'asc' } }),
+    prisma.acceptanceCriterion.findMany({ where: { screenId, lastResult: 'ng' }, select: { id: true, number: true, externalKey: true }, orderBy: { number: 'asc' } }),
     staleAcCodes(screenId),
   ]);
-  return { total, suggested, uncoveredRules: unc, failing: failing.map((a) => ({ id: a.id, code: acCode(a.number) })), stale };
+  return { total, suggested, uncoveredRules: unc, failing: failing.map((a) => ({ id: a.id, code: acCodeLabel(a) })), stale };
 }
 
 export async function acCountsByNode(screenId: string): Promise<Map<string, number>> {
@@ -143,6 +143,14 @@ const truncate = (s: string) => {
   return cps.length > PREVIEW_THEN_MAX ? `${cps.slice(0, PREVIEW_THEN_MAX).join('')}…` : s;
 };
 
+/** Spec Markdown on one line: its marks dropped, its lines (list items, table rows) joined by ` · `. */
+const oneLine = (markdown: string) =>
+  stripMarkdown(stripRefMarkdown(markdown))
+    .split('\n')
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join(' · ');
+
 /** First `limit` ACs per target node, in the AC tab's order; nodes without AC have no key. */
 export async function acPreviewByNode(screenId: string, limit = 5): Promise<Map<string, { code: string; then: string }[]>> {
   const [rows, sections] = await Promise.all([
@@ -151,7 +159,7 @@ export async function acPreviewByNode(screenId: string, limit = 5): Promise<Map<
   ]);
   const out = new Map<string, { code: string; then: string }[]>();
   for (const r of sortAc(rows, sections)) {
-    const entry = { code: acCode(r.number), then: truncate(stripRefMarkdown(r.then).replace(/\s+/g, ' ').trim()) };
+    const entry = { code: acCodeLabel(r), then: truncate(oneLine(r.then)) };
     for (const t of r.targets) {
       const list = out.get(t.nodeId) ?? [];
       if (list.length < limit) out.set(t.nodeId, [...list, entry]);

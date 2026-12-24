@@ -61,7 +61,7 @@ function Paginated<T>({ items, page, onPage, renderItem, labels }: { items: T[];
  * be exported, and view only shows exported items. New tab, because leaving this page drops the
  * project-wide scan and any name already typed into a group's field. */
 function MemberChip({ projectId, member, locale, primaryLanguage }: { projectId: string; member: DuplicateGroupMember; locale: string; primaryLanguage: string }) {
-  const badge = itemCodeLabel({ specScope: member.specScope, badge: member.badgeNumber, ruleNumber: member.ruleNumber });
+  const badge = itemCodeLabel({ specScope: member.specScope, badge: member.badgeNumber, ruleNumber: member.ruleNumber, externalKey: member.externalKey });
   const name = resolveForAuthoring(member.nodeName, locale, primaryLanguage);
   const label = `${member.screenName} · ${badge}${name.kind === 'empty' ? '' : ` ${name.text}`}`;
   return (

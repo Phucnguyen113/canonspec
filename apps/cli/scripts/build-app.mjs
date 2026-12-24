@@ -9,7 +9,7 @@
 //   skills/            apps/skills/plugin/skills, what `canonspec skills install` copies
 //   build.json         { version, builtAt }
 //   THIRD_PARTY_NOTICES licences of the npm packages whose code is in app/, realtime.mjs,
-//                      backup.mjs and viewer/
+//                      backup.mjs and viewer/, and of the fonts
 // Run with `pnpm --filter canonspec build`. Nothing platform-specific may stay in dist/: the
 // release builds once on Linux and the tarball installs on macOS and Linux.
 import { execFileSync } from 'node:child_process';
@@ -20,7 +20,7 @@ import { build } from 'esbuild';
 import { captureLinks, MANIFEST } from '../lib/externals.mjs';
 import { bundleBackup } from './bundle-backup.mjs';
 import { assertNoActionKey, assertNoSecrets, assertThirdPartyNotices, gitIgnoredPaths, stripActionKey } from './dist-guard.mjs';
-import { collectNotices, formatNotices } from './third-party-notices.mjs';
+import { browserInputs, collectNotices, fontNotices, formatNotices } from './third-party-notices.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = join(CLI, '../..');
@@ -61,7 +61,8 @@ function buildWeb() {
 
 function copyApp() {
   cpSync(join(WEB, '.next/standalone'), APP, { recursive: true, verbatimSymlinks: true });
-  cpSync(join(WEB, '.next/static'), join(APP_WEB, '.next/static'), { recursive: true });
+  // The source maps are for the licence notices only (writeThirdPartyNotices).
+  cpSync(join(WEB, '.next/static'), join(APP_WEB, '.next/static'), { recursive: true, filter: (path) => !path.endsWith('.map') });
   if (existsSync(join(WEB, 'public'))) cpSync(join(WEB, 'public'), join(APP_WEB, 'public'), { recursive: true });
 }
 
@@ -117,7 +118,8 @@ async function buildRealtime() {
 
 // After pruneApp: the packages it removes are the CLI's own npm dependencies.
 function writeThirdPartyNotices(bundledInputs) {
-  const notices = collectNotices({ appDir: APP, sourceRoot: REPO, bundledInputs });
+  const browser = browserInputs(join(WEB, '.next/static'));
+  const notices = [...collectNotices({ appDir: APP, sourceRoot: REPO, bundledInputs: [...bundledInputs, ...browser] }), ...fontNotices(browser)];
   writeFileSync(join(DIST, 'THIRD_PARTY_NOTICES'), formatNotices(notices));
   const missing = notices.filter((n) => !n.text).map((n) => `${n.name}@${n.version}`);
   console.log(`notices: ${notices.length} packages${missing.length ? `, no licence text in ${missing.join(', ')}` : ''}`);

@@ -6,6 +6,7 @@ import { listSharedSpecsWithUsageCore } from '@/lib/spec-write/shared-spec-core'
 import { SharedSpecList } from '@/components/shared-spec-list';
 import { SharedSpecCreate } from '@/components/shared-spec-create';
 import { SharedSpecPanel } from '@/components/shared-spec-panel';
+import { loadElementPlaces } from '@/lib/reading/element-places';
 import { refKeysIn, type UiLocale } from '@canonspec/shared';
 import { loadRefTargets } from '@/lib/spec-graph/load-graph';
 import { SpecRefProvider } from '@/components/spec-ref-context';
@@ -57,6 +58,7 @@ export default async function SharedSpecsPage({ params }: Props) {
     const href = changeRequestPath(projectId, a.code);
     if (href) heldBy[id] = { code: a.code, href };
   }
+  const sources = await loadElementPlaces(projectId, { sharedSpecId: { not: null } });
   const refKeys = refKeysIn(result.success ? result.data.sharedSpecs.map((s) => s.logic) : []);
   const contentLanguage = project.languages.includes(locale) ? locale : project.primaryLanguage;
   const refTargets = await loadRefTargets(projectId, refKeys, contentLanguage);
@@ -107,20 +109,20 @@ export default async function SharedSpecsPage({ params }: Props) {
           <SharedSpecList
             rows={result.data.sharedSpecs}
             changeRequestByRow={heldBy}
+            sourcesByRow={sources}
             locale={locale as UiLocale}
             primaryLanguage={project.primaryLanguage}
             locPreviewLabels={locPreviewLabels}
             labels={{
-              colCode: t('colCode'),
-              colName: t('colName'),
-              colLogic: t('colLogic'),
               colUsage: t('colUsage'),
               colUpdated: t('colUpdated'),
               usageSummary: t.raw('usageSummary'),
               lockedBadge: t.raw('lockedBadge'),
               lockedTitle: t('lockedTitle'),
               emptyState: t('emptyState'),
-              colActions: t('colActions'),
+              showContent: t('showContent'),
+              hideContent: t('hideContent'),
+              contents: t('contents'),
               manageButton: t('manageButton'),
               deleteButton: t('deleteButton'),
               deleteConfirmPrompt: t('deleteConfirmPrompt'),

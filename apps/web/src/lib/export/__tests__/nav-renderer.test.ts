@@ -101,9 +101,20 @@ test.describe('renderExportHtml without nav', () => {
     const html = renderExportHtml(bundle, '/*viewer*/');
 
     expect(countClosingScriptTags(html)).toBe(2);
-    expect(html).toContain('<\\/script');
+    expect(html).toContain('\\u003c/script');
     // The <title> is escaped separately from the JSON payload -- both paths must hold.
     expect(html).not.toContain('<title>Break </script>');
+  });
+
+  test('no "<" or line separator of the content reaches the inline script; the value reads back unchanged', () => {
+    const bundle = makeBundle();
+    bundle.screen.name = 'a <!--<script> b </script> c \u2028 d \u2029 e';
+    const html = renderExportHtml(bundle, '/*viewer*/');
+    const json = html.slice(html.indexOf('window.__BUNDLE__=') + 'window.__BUNDLE__='.length, html.indexOf(';SpecViewer.mountSpecViewer'));
+    expect(json).not.toContain('<');
+    expect(json).not.toMatch(/[\u2028\u2029]/);
+    expect(countClosingScriptTags(html)).toBe(2);
+    expect(JSON.parse(json)).toEqual(bundle);
   });
 });
 

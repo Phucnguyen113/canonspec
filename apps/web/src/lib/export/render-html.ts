@@ -141,7 +141,10 @@ const AC_CSS = `<style>
 .sv-export-ac-row p{margin:2px 0}
 .sv-export-ac-label{color:#a1a1aa;font-size:12px;text-transform:uppercase;letter-spacing:.04em;margin-top:6px}
 .sv-export-ac-meta{margin-top:6px;color:#a1a1aa;font-size:13px}
-@media print{.sv-export-ac{background:#fff;border-color:#d4d4d8;color:#18181b}.sv-export-ac-row{border-color:#e4e4e7}.sv-export-ac-code{color:#047857}.sv-export-ac-label,.sv-export-ac-meta{color:#52525b}}
+.sv-export-ac .md-table,.sv-export-ac .md-code{overflow-x:auto;margin:4px 0}
+.sv-export-ac table{border-collapse:collapse;font-size:13px}
+.sv-export-ac th,.sv-export-ac td{padding:4px 8px;border:1px solid #3f3f46;text-align:left;vertical-align:top}
+@media print{.sv-export-ac{background:#fff;border-color:#d4d4d8;color:#18181b}.sv-export-ac-row{border-color:#e4e4e7}.sv-export-ac th,.sv-export-ac td{border-color:#d4d4d8}.sv-export-ac-code{color:#047857}.sv-export-ac-label,.sv-export-ac-meta{color:#52525b}}
 </style>
 `;
 
@@ -168,14 +171,21 @@ const CR_BANNER_CSS = `<style>
 // so only it reads the query -- the single-screen file stays byte-identical (nav-renderer test).
 const MOUNT_WITH_ITEM = ", {initialNodeId:new URLSearchParams(location.search).get('item')||undefined}";
 
+/** JSON for an inline `<script>`: no `<` and no line separators left in it, the value unchanged. */
+export function embedJson(value: unknown): string {
+  return JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+}
+
 export function renderExportHtml(bundle: SpecBundle, viewerScript: string, nav?: ExportNav, extras?: ExportExtras): string {
   const banner = extras?.changeRequestBanner;
   const ac = extras?.acceptanceCriteria && extras.acceptanceCriteria.rows.length > 0 ? extras.acceptanceCriteria : undefined;
   const title = `${bundle.screen.name} — Spec`.replace(/</g, '&lt;');
-  // A spec field's free text could contain "</script>" -- escape it so it can't terminate the
-  // inline script early. This file is meant to be shared outside the app's trust boundary
-  // (phase-06 Risk Assessment), so treat embedded content as untrusted.
-  const bundleJson = JSON.stringify(bundle).replace(/<\/script/gi, '<\\/script');
+  // Free text (a spec field, raw source text) could hold "</script>", or "<!--" then "<script",
+  // which puts the HTML parser into a state where the real "</script>" no longer ends the inline
+  // script. Every "<" becomes \u003c, so no markup survives in the JSON; U+2028/U+2029 too, for
+  // older JS engines. This file is meant to be shared outside the app's trust boundary (phase-06
+  // Risk Assessment), so treat embedded content as untrusted.
+  const bundleJson = embedJson(bundle);
   return `<!doctype html>
 <html lang="${escapeAttr(bundle.lang)}">
 <head>

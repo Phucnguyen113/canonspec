@@ -74,6 +74,14 @@ describe('Excel deliverables: layout', () => {
     ]);
   });
 
+  it('the item table shows an imported item\'s original ID in the first column', async () => {
+    const data = sample();
+    data.screens[0]!.items[0] = { ...data.screens[0]!.items[0]!, externalKey: 'B6' };
+    const rows = matrix(await readBack(composeSpecWorkbook(data, ja)), 'EXP_001');
+    expect(rows.some((r) => r[0] === 'B6' && r[1] === '申請日\nNgày')).toBe(true);
+    expect(rows.some((r) => r[0] === '2' && r[1] === '金額\nSố tiền')).toBe(true);
+  });
+
   it('business rules are listed under the table and never import as items', async () => {
     const book = await readBack(composeSpecWorkbook(sample(), ja));
     const rows = matrix(book, 'EXP_001');
@@ -166,6 +174,7 @@ describe('Excel deliverables: loading a project', () => {
     const data = await loadSpecWorkbookData(project);
     const [screen] = data.screens;
     expect(screen!.items.map((i) => i.badge)).toEqual([1, 2]);
+    expect(screen!.items.every((i) => i.externalKey === undefined)).toBe(true);
     expect(screen!.items[0]).toMatchObject({ sectionIndex: 0, required: true, max: '1000000', name: { ja: '金額', vi: 'Số tiền' } });
     expect(screen!.items[0]!.logic.ja).toBe(`${CUSTOMER_SHARED_REF_LABEL}に従う`);
     expect(JSON.stringify(data)).not.toContain('CS-07');

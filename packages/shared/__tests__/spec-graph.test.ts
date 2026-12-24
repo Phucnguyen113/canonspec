@@ -65,6 +65,22 @@ describe('extractSpecRefs', () => {
     expect(refKeysIn([{ vi: '[@a](spec:node/n1) [@b](spec:node/n1)', en: '[@c](spec:screen/s1)' }, null])).toEqual(['node:n1', 'screen:s1']);
   });
 
+  it('quotes a ref in a table by its row, cells joined, without pipes', () => {
+    const table = [
+      '| Rule | Note |',
+      '|---|---|',
+      '| [@B1](spec:shared/c1) | **must** hold |',
+      '|  | see [@Ad_B](spec:screen/sB) a \\| b |',
+    ].join('\n');
+    expect(extractSpecRefs(table).map((r) => r.context)).toEqual(['@B1 · must hold', 'see @Ad_B a | b']);
+  });
+
+  it('windows a long table row around the ref', () => {
+    const [ref] = extractSpecRefs(`| h | i |\n|---|---|\n| ${'x'.repeat(300)} | [@A](spec:node/a) |`);
+    expect(ref.context.startsWith('…')).toBe(true);
+    expect(ref.context).toContain(' · @A');
+  });
+
   it('windows a long paragraph around the ref', () => {
     const long = `${'x'.repeat(300)} [@A](spec:node/a) ${'y'.repeat(300)}`;
     const [ref] = extractSpecRefs(long);
@@ -282,6 +298,19 @@ describe('describeRefTargets / listRefTargets / searchRefTargets', () => {
     expect(keys).toContain('node:b2');
     expect(keys).not.toContain('node:b9');
     expect(keys).toEqual(expect.arrayContaining(['screen:sA', 'screen:sB', 'section:secB', 'design:dB']));
+  });
+
+  it('finds a keyed rule by its original ID and never by its generated number', () => {
+    const d = input({
+      nodes: [
+        node({ id: 'k', screenId: 'sB', badge: 3, ruleNumber: 5, externalKey: 'BR-3', specScope: 'screen', itemName: { vi: 'Khoa' } }),
+        node({ id: 'u', screenId: 'sB', badge: 4, ruleNumber: 6, specScope: 'screen', itemName: { vi: 'Tu do' } }),
+      ],
+    });
+    const targets = listRefTargets(d, 'vi');
+    expect(searchRefTargets(targets, 'br-3').map((t) => t.key)).toEqual(['node:k']);
+    expect(searchRefTargets(targets, 'BR-5').map((t) => t.key)).toEqual([]);
+    expect(searchRefTargets(targets, 'BR-6').map((t) => t.key)).toEqual(['node:u']);
   });
 
   it('matches without diacritics and returns nothing for a blank query', () => {

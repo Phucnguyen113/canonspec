@@ -12,6 +12,7 @@ import { listSpecRevisions, restoreSpecRevision } from '@/lib/actions/spec-revis
 import type { SpecRevisionDTO } from '@/lib/spec-revision-dto';
 import type { NodeDTO, SectionDTO, SpecDetailDTO } from '@/lib/node-dto';
 import type { Labels } from '@/components/authoring-board';
+import { SpecText } from '@/components/spec-text';
 import { STATUS_LABEL_KEY } from '@/components/spec-form-modal';
 import { useLocale } from 'next-intl';
 import { formatDateTime } from '@/lib/format-date';
@@ -96,7 +97,7 @@ function DiffTable({
   labels: Labels;
   historyLabels: SpecHistoryLabels;
 }) {
-  const rows: { label: string; before: string; after: string }[] = [];
+  const rows: { label: string; before: React.ReactNode; after: React.ReactNode }[] = [];
   for (const change of diff.scalarChanges) {
     const key = SCALAR_FIELD_LABEL_KEY[change.field];
     rows.push({
@@ -107,11 +108,12 @@ function DiffTable({
   }
   for (const change of diff.locChanges) {
     const keyMap = LOC_FIELD_LABEL_KEY[change.field];
+    const shown = (text: string | null | undefined) => (!text ? '—' : change.field === 'spec.logic' ? <SpecText text={text} /> : text);
     for (const localeChange of change.locales) {
       rows.push({
         label: `${keyMap ? labels[keyMap] : change.field} (${specLanguageLabel(localeChange.locale)})`,
-        before: localeChange.before || '—',
-        after: localeChange.after || '—',
+        before: shown(localeChange.before),
+        after: shown(localeChange.after),
       });
     }
   }
@@ -133,9 +135,9 @@ function DiffTable({
         <tbody>
           {rows.map((row, i) => (
             <tr key={i} className="border-b border-line last:border-0">
-              <td className="px-2 py-1.5 font-medium text-ink-muted">{row.label}</td>
-              <td className="px-2 py-1.5">{row.before}</td>
-              <td className="px-2 py-1.5 font-medium">{row.after}</td>
+              <td className="px-2 py-1.5 align-top font-medium text-ink-muted">{row.label}</td>
+              <td className="px-2 py-1.5 align-top">{row.before}</td>
+              <td className="px-2 py-1.5 align-top font-medium">{row.after}</td>
             </tr>
           ))}
         </tbody>

@@ -535,6 +535,7 @@ test('parseArgs takes a value flag as "--name value" or "--name=value"', () => {
   assert.deepEqual(parseArgs(['--out', 'dir']), { flags: { out: 'dir' }, args: [] });
   assert.deepEqual(parseArgs(['--out=dir']), { flags: { out: 'dir' }, args: [] });
   assert.deepEqual(parseArgs(['--out=a=b']), { flags: { out: 'a=b' }, args: [] });
+  assert.deepEqual(parseArgs(['specs', '--ref', 'HEAD~1']), { flags: { ref: 'HEAD~1' }, args: ['specs'] });
   assert.deepEqual(parseArgs(['restore', '--database-url', 'postgres://x', 'f']), {
     flags: { 'database-url': 'postgres://x' },
     args: ['restore', 'f'],

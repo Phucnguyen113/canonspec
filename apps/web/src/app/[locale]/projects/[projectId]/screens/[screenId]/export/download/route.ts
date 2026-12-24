@@ -10,7 +10,7 @@ import { screenChangeRequestBanner } from '@/lib/export/change-request-banner';
 import { screenExportFilename } from '@/lib/export/screen-slug';
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ locale: string; projectId: string; screenId: string }> },
 ) {
   // Before anything else: this streams a whole screen's spec (NDA content) as a file.
@@ -47,14 +47,16 @@ export async function GET(
     const nav = await getTranslations({ locale, namespace: 'ExportNav' });
     const banner = await screenChangeRequestBanner(screenId, nav.raw('changeRequestBanner'));
     const acceptanceCriteria = await loadExportAcSection(screenId, refs, locale, exportAcLabels(nav));
-    const { html } = await buildExportHtml(screenId, locale, undefined, refs, {
+    const reading = new URL(request.url).searchParams.get('reading') === '1';
+    const extras = {
       ...(banner ? { changeRequestBanner: banner } : {}),
       ...(acceptanceCriteria ? { acceptanceCriteria } : {}),
-    });
+    };
+    const { html } = await buildExportHtml(screenId, locale, undefined, refs, extras, { reading });
     return new Response(html, {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
-        'Content-Disposition': `attachment; filename="${screenExportFilename(screen.screenId)}"`,
+        'Content-Disposition': `attachment; filename="${screenExportFilename(screen.screenId, { devQa: reading })}"`,
       },
     });
   } catch (err) {

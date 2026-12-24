@@ -12,6 +12,8 @@ import { SpecMarkdownField } from '@/components/spec-markdown-field';
 import { LocPreview } from '@/components/loc-preview';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { GuideFlowFilter } from '@/components/flows/guide-flow-filter';
+import { loadElementPlaces } from '@/lib/reading/element-places';
+import { SourcePlaces } from '@/components/source-places';
 import { FxBackdrop } from '@/components/fx-backdrop';
 
 type Props = {
@@ -36,6 +38,7 @@ export default async function GuidePage({ params, searchParams }: Props) {
   const eyebrow = await getTranslations('Eyebrow');
   const ts = await getTranslations('SharedSpec');
   const { project, overview, flows } = data;
+  const sources = overview ? await loadElementPlaces(projectId, { overviewId: overview.id }) : {};
   const canEdit = access.roles.has('editor');
   const contentLanguage = project.languages.includes(locale) ? locale : project.primaryLanguage;
   const refKeys = refKeysIn(overview ? [overview.body] : []);
@@ -90,6 +93,7 @@ export default async function GuidePage({ params, searchParams }: Props) {
                 {overview && statusBadge(overview.status)}
                 {overviewWritten?.kind === 'fallback' && <span className="tag tag-warning">{t('untranslated')}</span>}
               </h2>
+              {overview && <SourcePlaces files={sources[overview.id]} />}
               {overview && overviewWritten?.kind !== 'empty' ? (
                 <SpecMarkdownField
                   readOnly

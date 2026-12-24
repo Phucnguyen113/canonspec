@@ -18,6 +18,8 @@ export interface RefsContextValue {
   // The shareable app URL of an item (ViewerOptions.itemLink). Absent in the export, which
   // then shows no copy-link buttons.
   itemLink?: (nodeId: string) => string;
+  // Draws Mermaid (ViewerOptions.mountDiagram). Absent in the export, which shows the code.
+  mountDiagram?: (el: HTMLElement, source: string) => () => void;
 }
 
 export const RefsContext = createContext<RefsContextValue | null>(null);

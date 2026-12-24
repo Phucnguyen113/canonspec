@@ -18,6 +18,7 @@ export function selectLogicItems(bundle: SpecBundle): SpecLogicItem[] {
 // scripts/backfill-rule-numbers.ts runs). An old exported file carries its old viewer, so it never
 // reaches this code. The viewer never guesses a number at render time.
 export function logicCodeLabel(item: SpecLogicItem): string {
+  if (item.externalKey) return item.externalKey;
   return item.ruleNumber == null ? `BL-${item.badge}` : `BR-${item.ruleNumber}`;
 }
 

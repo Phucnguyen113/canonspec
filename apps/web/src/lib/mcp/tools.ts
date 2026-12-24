@@ -43,6 +43,8 @@ import { registerAcTools } from '@/lib/mcp/ac-tools';
 import { registerChangeRequestTools } from '@/lib/mcp/change-request-tools';
 import { changeRequestAnnotation, changeRequestAnnotations } from '@/lib/change-request/read';
 import { registerSyncTools } from '@/lib/mcp/sync-tools';
+import { registerImportTools } from '@/lib/mcp/import-tools';
+import { registerReadingTools } from '@/lib/mcp/reading-tools';
 import { registerExcelTools } from '@/lib/mcp/excel-tools';
 import { registerQuestionTools } from '@/lib/mcp/question-tools';
 import { registerChecklistTools } from '@/lib/mcp/checklist-tools';
@@ -276,7 +278,7 @@ const getScreenSpecInputSchema = z.object({
   items: z
     .array(z.union([z.number().int(), z.string()]))
     .optional()
-    .describe('Only these items (badge number, rule code like `BR-3`, or node id). Unioned with `sections`.'),
+    .describe('Only these items (the `code` of an imported item like `B6`, badge number, rule code like `BR-3`, or node id). Unioned with `sections`.'),
   locale: localeSchema
     .optional()
     .describe(
@@ -313,6 +315,9 @@ const agentSpecJsonSpecSchema = z.object({
   formatPlaceholder: z.string().optional(),
   logic: z.string(),
   logicLocaleUsed: specLocSchema.optional(),
+  // Reading layer (Markdown), present only when written.
+  facts: z.string().optional(),
+  gaps: z.string().optional(),
 });
 // Plain z.number() -- .min(0)/.max(1) is FORBIDDEN. Real stored bboxes are unclamped
 // (out-of-frame Figma nodes go negative or >1); a range constraint here would turn one such
@@ -322,6 +327,8 @@ const agentSpecBboxSchema = z.object({ x: z.number(), y: z.number(), w: z.number
 export const agentSpecJsonItemSchema = z.object({
   id: z.string(),
   badge: z.number(),
+  // An imported item's original ID (`B6`): pass it as `items` to name the item.
+  code: z.string().optional(),
   ruleCode: z.string().optional(),
   itemType: z.string(),
   name: z.string(),
@@ -452,7 +459,7 @@ function registerGetScreenSpec(server: McpServer, guard: ToolGuard, actor: Sessi
         'state them in their response); designs[].width/height is the ORIGINAL size, 2-5x larger ' +
         'than what you measured on, and using it there produces a systematically wrong bbox. ' +
         'Every item carries `url`, a link into the app focused on that item -- cite it as the source when answering a person. ' +
-        '`logic` is Markdown (bold, `-`/`1.` lists, `####` headings, links, `code`); a heading inside a logic block belongs ' +
+        '`logic` is Markdown (bold, `*italic*`, `~~struck out~~`, `-`/`1.` lists, `####` headings, `> ` quotes, pipe tables with `<br>` in a cell, links, `code`); a heading inside a logic block belongs ' +
         'to that item and never starts a new one. Write logic back in the same Markdown.' +
         ' Logic may contain spec references written `[@label](spec:<kind>/<id>)` (kind: node, screen, section, design, shared, flow, actor) -- ' +
         'keep them intact when writing logic back. Each item lists `references` (what its logic points at, with live labels; ' +
@@ -852,7 +859,7 @@ function registerGetDesignImageAnnotated(server: McpServer, guard: ToolGuard, ac
       description:
         "Returns the same image as get_design_image, with every spec item anchored TO THIS " +
         'DESIGN drawn as a rectangle labelled with its badge number -- the same `#N` that ' +
-        'get_screen_spec prints. Use it to check spec text against what is actually anchored ' +
+        'get_screen_spec prints (an item imported from a spec folder is labelled with its `code`, e.g. B6). Use it to check spec text against what is actually anchored ' +
         '(audit, drift check, "is item #7 really on that button"), and with `previewBbox` to ' +
         'check a box you are about to write BEFORE writing it. Narrow a crowded design with ' +
         '`highlightNodeIds`. Badge numbers may repeat -- they carry no uniqueness ' +
@@ -921,7 +928,8 @@ function registerGetDesignImageAnnotated(server: McpServer, guard: ToolGuard, ac
           }
           drawableIds.add(item.id);
           if (highlightFilter && !highlightFilter.has(item.id)) continue;
-          items.push({ badge: item.badge, bbox: box });
+          // An imported item's chip shows its original ID (`B6`), the code get_screen_spec prints for it.
+          items.push({ badge: item.badge, ...(item.externalKey ? { label: item.externalKey } : {}), bbox: box });
         }
         const omitted = agentInput.items.length - items.length;
         // A highlight id that matches nothing drawable on this design is counted and reported
@@ -958,7 +966,7 @@ function registerGetDesignImageAnnotated(server: McpServer, guard: ToolGuard, ac
           : '';
         const summary =
           `Design "${design.label}" (${design.id}): ${items.length} of the screen's ${agentInput.items.length} spec items drawn, ` +
-          `${omitted} omitted (not anchored to this design, or filtered out). Numbers match get_screen_spec's #N and may repeat.` +
+          `${omitted} omitted (not anchored to this design, or filtered out). Numbers match get_screen_spec's #N and may repeat; an item imported from a spec folder shows its code (e.g. B6) instead.` +
           `${revisionNote}${filterNote}${previewNote}` +
           " For an item that already has a bbox, reuse get_screen_spec's stored fraction -- do not re-measure. " +
           'To propose a NEW anchor, prefer list_design_candidates on a Figma-imported design; otherwise measure on ' +
@@ -1456,6 +1464,8 @@ export function registerMcpTools(server: McpServer, actor: SessionUser): void {
   registerWriteTools(server, actor);
   registerAcTools(server, actor);
   registerSyncTools(server, actor);
+  registerImportTools(server, actor);
+  registerReadingTools(server, actor);
   registerExcelTools(server, actor);
   registerQuestionTools(server, actor);
   registerChecklistTools(server, actor);

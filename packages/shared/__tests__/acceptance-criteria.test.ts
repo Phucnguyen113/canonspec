@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { acCode, buildAcTsv, stripRefMarkdown, uncoveredRules, type AcTsvRow } from '../acceptance-criteria';
+import { acCode, acCodeLabel, buildAcTsv, stripRefMarkdown, uncoveredRules, type AcTsvRow } from '../acceptance-criteria';
 
 const headers: [string, string, string, string, string, string, string] = ['AC', 'Quy tắc', 'Điều kiện', 'Thao tác', 'Kết quả mong đợi', 'Kiểm', 'Kết quả test'];
 const verifyLabels = { auto: 'Tự động', manual: 'Thủ công' };
@@ -58,5 +58,14 @@ describe('uncoveredRules', () => {
   it('keeps only included, screen-scoped, untargeted rules', () => {
     const nodes = [n('a', 'screen', true), n('b', 'screen', false), n('c', 'node', true), n('d', 'screen', true)];
     expect(uncoveredRules(nodes, new Set(['d'])).map((x) => x.id)).toEqual(['a']);
+  });
+});
+
+describe('acCodeLabel', () => {
+  it('shows the original ID when set, else AC-n', () => {
+    expect(acCodeLabel({ number: 7, externalKey: 'AC-31' })).toBe('AC-31');
+    expect(acCodeLabel({ number: 7 })).toBe(acCode(7));
+    expect(acCodeLabel({ number: 7, externalKey: '' })).toBe('AC-7');
+    expect(acCodeLabel({ number: 7, externalKey: null })).toBe('AC-7');
   });
 });

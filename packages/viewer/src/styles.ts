@@ -386,6 +386,10 @@ export const CSS = `
   background: var(--sv-hue-chip, var(--sv-accent-chip)); color: #fff; font-size: 10px; font-weight: 700;
   display: flex; align-items: center; justify-content: center; pointer-events: none;
 }
+/* An imported item's original ID (B6, BR-12) does not fit the circle: only that chip grows into a pill. */
+.sv-badge.sv-badge-code {
+  width: auto; min-width: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; white-space: nowrap;
+}
 /* A visible chip takes the pointer, so hovering or clicking #25 acts on node 25 -- the
    stage resolves it by data-sv-chip (use-stage-interaction.ts) instead of hit-testing
    whatever box lies under the chip. Only while visible: an invisible chip catching the
@@ -653,7 +657,7 @@ export const CSS = `
 .sv-row:focus-visible { outline: 2px solid var(--sv-accent-text); outline-offset: -2px; }
 .sv-row-badge {
   flex: none; font-size: 11px; font-family: ui-monospace, monospace; color: var(--sv-ink-muted);
-  font-variant-numeric: tabular-nums; padding-top: 2px; min-width: 2ch; text-align: right;
+  font-variant-numeric: tabular-nums; padding-top: 2px; min-width: 2ch; text-align: right; white-space: nowrap;
 }
 /* min-width:0 so a long unbroken token (a URL in a format field) shrinks the flex item
    rather than pushing the row wider than the pane. */
@@ -676,7 +680,7 @@ export const CSS = `
   white-space: nowrap; vertical-align: middle; font-size: 10px; color: var(--sv-ink-muted);
   background: var(--sv-surface-2); border-radius: 4px; padding: 1px 6px; margin-left: 6px;
 }
-.sv-row .sv-unspecified { color: var(--sv-ink-faint); font-style: italic; }
+.sv-row .sv-unspecified, .sv-read-card > .sv-unspecified { color: var(--sv-ink-faint); font-style: italic; }
 
 .sv-logic { border: 1px solid var(--sv-line); border-radius: 6px; margin: 0 0 12px; background: var(--sv-surface); }
 .sv-no-design { margin: 0; padding: 24px 12px; color: var(--sv-ink-muted); text-align: center; }
@@ -719,11 +723,28 @@ export const CSS = `
   background: var(--sv-surface-2); border: 1px solid var(--sv-line-strong); border-radius: 4px;
 }
 
+/* Links to the source file (source-links.tsx): in every heading of Table's cards, and beside the
+   copy-link button in Explore. As quiet as that button -- the reader came for the spec. */
+.sv-source-links {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; cursor: auto;
+  font-size: 11px; font-weight: 400; color: var(--sv-ink-faint);
+}
+.sv-source-links .sv-field-icon { flex: none; margin: 0; width: 12px; height: 12px; color: inherit; }
+.sv-source-links a, .sv-source-links button {
+  font: inherit; font-family: ui-monospace, monospace; color: var(--sv-ink-muted); text-decoration: none;
+  background: none; border: 0; padding: 0; cursor: pointer;
+}
+.sv-source-links a:hover, .sv-source-links button:hover { color: var(--sv-accent-text); text-decoration: underline; }
+.sv-source-links a:focus-visible, .sv-source-links button:focus-visible { outline: 2px solid var(--sv-accent-text); outline-offset: 2px; border-radius: 2px; }
+.sv-callout-card .sv-source-links, .sv-row .sv-source-links, .sv-logic-item .sv-source-links { display: flex; margin-top: 6px; }
+.sv-callout-card .sv-source-links { margin-left: 27px; }
+
 /* Formatted spec logic (spec-text.tsx). Compact on purpose: it sits in a callout card, a table
    row and the logic panel, all of which set the font size -- these rules only add structure. */
 .sv-md { overflow-wrap: anywhere; }
-.sv-md > * { margin: 0; }
-.sv-md > * + * { margin-top: 6px; }
+.sv-md > *, .sv-md blockquote > * { margin: 0; }
+.sv-md > * + *, .sv-md blockquote > * + * { margin-top: 6px; }
+.sv-md blockquote { padding-left: 10px; border-left: 3px solid var(--sv-line-strong); }
 .sv-md ul, .sv-md ol { padding-left: 1.3em; margin: 0; }
 /* Explicit markers: Tailwind's preflight (ul, ol { list-style: none }) strips them inside apps/web,
    and the UA's nested-list rule turns a list inside the logic panel's <ul> into circles. These
@@ -739,6 +760,13 @@ export const CSS = `
   font-family: ui-monospace, monospace; font-size: .92em;
   background: var(--sv-surface-2); border-radius: 4px; padding: 0 4px;
 }
+.sv-md .sv-md-code, .sv-md .sv-md-diagram pre {
+  overflow-x: auto; white-space: pre; overflow-wrap: normal; padding: 8px 10px; margin: 0;
+  background: var(--sv-surface-2); border: 1px solid var(--sv-line-strong); border-radius: 6px;
+}
+.sv-md pre code { background: none; padding: 0; }
+/* Labels were measured outside the text, so they must not take on its wrapping. */
+.sv-md .sv-md-diagram { overflow-x: auto; overflow-wrap: normal; white-space: normal; }
 .sv-md a { color: var(--sv-accent-text); text-decoration: underline; text-underline-offset: 2px; }
 /* Tham chiếu spec (ref-chip.tsx, backlinks.tsx). A chip is a button or a link depending on
    where it leads; both look the same, and a broken one reads as struck-through text. */
@@ -810,6 +838,199 @@ span.sv-ref { cursor: default; }
   position: absolute; z-index: 20; top: 100%; right: 0; width: min(24rem, 80vw); margin-top: 4px; padding: 8px;
   border: 1px solid var(--sv-line); border-radius: 8px; background: var(--sv-surface);
 }
+
+/* Formatted Markdown tables (spec-text.tsx), in every mode. The wrapper
+   scrolls sideways so a wide data table never pushes the card wider than the pane. */
+.sv-md .sv-md-table { overflow-x: auto; }
+.sv-md table { border-collapse: collapse; font-size: 12px; min-width: 50%; }
+.sv-md th, .sv-md td { border: 1px solid var(--sv-line-strong); padding: 3px 7px; text-align: left; vertical-align: top; }
+.sv-md th { background: var(--sv-surface-2); color: var(--sv-ink); font-weight: 600; }
+/* \`.sv-md\` breaks anywhere, which would squeeze columns to a letter each and leave nothing to
+   scroll. In a cell words stay whole, and the floor keeps CJK text (breakable anywhere) readable. */
+.sv-md th, .sv-md td { overflow-wrap: break-word; min-width: 6em; }
+/* A popover in a cell is in the top layer (table-peek.ts): drop the browser's centring. */
+.sv-ref-peek:popover-open { position: fixed; inset: auto; margin: 0; }
+/* Chromium ends the :hover chain at the top layer, so the wrap's hover rule would hide the popover
+   as the pointer enters it. It is mounted only while peeked, so being open is enough. */
+@media (hover: hover) { .sv-ref-peek:popover-open { display: block; } }
+
+/* Table over a reading block: the stage (left, sticky) + cards (right), the 1b layout. Same split and
+   breakpoint as Table mode, so switching between the two does not move the design. */
+.sv-read-layout { display: flex; gap: 20px; align-items: flex-start; }
+.sv-read-layout .sv-stage-wrap { flex: 1 1 auto; width: auto; min-width: 0; position: sticky; top: 12px; }
+.sv-read-pane {
+  position: relative; flex: 0 1 auto; width: min(100%, 640px); max-height: 85vh; overflow: auto;
+  background: var(--sv-surface); border: 1px solid var(--sv-line); border-radius: 10px;
+}
+/* No design (the spec arrived first): the cards take the whole width, still at a readable measure. */
+.sv-read-layout.no-design .sv-read-pane { width: 100%; max-width: 880px; margin: 0 auto; }
+@media (max-width: 1240px) {
+  .sv-read-layout { flex-direction: column; }
+  .sv-read-layout .sv-stage-wrap { width: 100%; position: static; top: auto; }
+  .sv-read-pane { width: 100%; }
+}
+.sv-read-header {
+  padding: 10px 12px; border-bottom: 1px solid var(--sv-line); font-size: 12px; color: var(--sv-ink-muted);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.sv-read-screen { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.sv-read-screen-name { font-size: 14px; font-weight: 600; color: var(--sv-ink); }
+.sv-read-sync { margin: 0; display: flex; flex-wrap: wrap; gap: 8px; font-family: ui-monospace, monospace; font-size: 11.5px; }
+.sv-read-counts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sv-read-count { font-size: 11.5px; padding: 2px 7px; border-radius: 6px; background: var(--sv-surface-2); white-space: nowrap; }
+.sv-read-count.is-main { font-weight: 600; color: var(--sv-ink); }
+.sv-read-count.is-zero { color: var(--sv-ink-faint); }
+.sv-btn.sv-read-count { padding: 2px 7px; font-size: 11.5px; }
+.sv-read-warnings[open] { flex-basis: 100%; }
+.sv-read-warnings > summary { list-style: none; padding: 2px 7px; font-size: 11.5px; color: light-dark(#92400e, #fbbf24); }
+.sv-read-warnings > summary::-webkit-details-marker { display: none; }
+.sv-read-warnings ul { margin: 6px 0 0; padding: 6px 8px; list-style: none; background: var(--sv-surface-2); border-radius: 6px; }
+.sv-read-warnings li + li { margin-top: 3px; }
+.sv-read-header > .sv-read-ac-context { margin: 0; }
+.sv-read-switches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sv-read-filter { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--sv-ink-muted); }
+.sv-read-bar {
+  position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px; background: var(--sv-surface); border-bottom: 1px solid var(--sv-line);
+}
+.sv-read-tabs { flex: 1 1 auto; min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; }
+.sv-open-all { flex: none; }
+.sv-read-tabs .sv-btn { flex: none; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Clears the sticky tab bar when a card or group is scrolled to. */
+.sv-read-group, .sv-read-card { scroll-margin-top: 52px; }
+.sv-read-group + .sv-read-group .sv-section-heading { border-top: 1px solid var(--sv-line); }
+.sv-read-empty { margin: 0; padding: 24px 12px; color: var(--sv-ink-muted); text-align: center; font-size: 13px; }
+.sv-read-card {
+  position: relative; padding: 10px 12px 12px; border-bottom: 1px solid var(--sv-line); font-size: 12.5px; line-height: 1.55;
+  color: var(--sv-ink-muted);
+}
+.sv-read-card[tabindex] { cursor: pointer; }
+.sv-read-card[tabindex]:hover { background: var(--sv-surface-2); }
+.sv-read-card.active { background: var(--sv-accent-soft); box-shadow: inset 3px 0 0 var(--sv-accent); }
+.sv-read-card:focus-visible { outline: 2px solid var(--sv-accent-text); outline-offset: -2px; }
+.sv-read-card > * + * { margin-top: 8px; }
+.sv-read-card-head { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 13.5px; font-weight: 600; color: var(--sv-ink); }
+.sv-read-code {
+  font-family: ui-monospace, monospace; font-size: 11px; font-weight: 600; color: var(--sv-accent-text);
+  background: var(--sv-accent-soft); border-radius: 4px; padding: 0 5px; white-space: nowrap;
+}
+.sv-read-other { font-weight: 400; font-size: 12.5px; color: var(--sv-ink-muted); }
+.sv-read-type { margin: 4px 0 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sv-read-nobox { font-size: 11px; color: var(--sv-ink-faint); font-style: italic; }
+.sv-read-label {
+  margin: 0 0 3px; font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--sv-ink-faint);
+}
+.sv-read-facts .sv-chips { margin: 0 0 4px; }
+.sv-read-gaps { padding: 6px 8px; border-left: 3px solid var(--sv-callout-from); background: var(--sv-surface-2); border-radius: 0 6px 6px 0; }
+.sv-read-ac-list, .sv-read-q-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sv-read-ac, .sv-read-question { border: 1px solid var(--sv-line); border-radius: 6px; padding: 6px 8px; background: var(--sv-surface); }
+.sv-read-ac-head, .sv-read-q-head { margin: 0 0 4px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.sv-read-ac-title { font-weight: 600; color: var(--sv-ink); }
+.sv-read-wait {
+  font-size: 10.5px; font-weight: 600; border-radius: 4px; padding: 0 6px; white-space: nowrap;
+  color: light-dark(#92400e, #fbbf24); background: light-dark(#fef3c7, rgba(251, 191, 36, .14));
+}
+.sv-read-gwt { display: grid; grid-template-columns: 3.6em minmax(0, 1fr); gap: 6px; }
+.sv-read-gwt + .sv-read-gwt { margin-top: 3px; }
+.sv-read-gwt-label { font-size: 11px; font-weight: 700; color: var(--sv-ink-faint); padding-top: 1px; }
+.sv-read-ac-context { margin: 0 0 6px; font-size: 12px; }
+.sv-read-ac-context > summary { cursor: pointer; color: var(--sv-ink-muted); font-weight: 600; }
+.sv-read-ac-context > .sv-md { margin-top: 4px; padding: 4px 8px; background: var(--sv-surface-2); border-radius: 6px; }
+.sv-read-q-status { font-size: 10.5px; color: var(--sv-ink-faint); }
+.sv-read-question.is-open { border-left: 3px solid var(--sv-callout-from); }
+.sv-read-q-answer { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--sv-line); }
+.sv-read-closed { margin: 4px 0 0; font-size: 11.5px; color: var(--sv-ink-faint); }
+.sv-read-card.is-screen { border-bottom: 0; }
+/* Out of the flow: the active card changes while the reader scrolls, and a button that added a
+   line to it would move the text under their eyes. */
+.sv-read-card > .sv-copy-link { position: absolute; top: 6px; right: 8px; margin: 0; z-index: 1; visibility: hidden; background: var(--sv-surface); border-radius: 999px; }
+.sv-read-card.active > .sv-copy-link, .sv-read-card:hover > .sv-copy-link, .sv-read-card:focus-within > .sv-copy-link { visibility: visible; }
+.sv-read-card:has(> .sv-copy-link) > .sv-read-card-head { padding-right: 110px; }
+.sv-read-card .sv-design-tag {
+  max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; font-weight: 400;
+  color: var(--sv-ink-muted); background: var(--sv-surface-2); border-radius: 4px; padding: 1px 6px;
+}
+.sv-read-also { margin: 4px 0 0; font-size: 11.5px; color: var(--sv-ink-faint); }
+
+/* The collapsed sections of an item (item-sections.tsx): one row of labels, the open ones below. */
+.sv-item-sections { cursor: auto; font-size: 12.5px; line-height: 1.55; color: var(--sv-ink-muted); }
+.sv-row .sv-item-sections, .sv-callout-card .sv-item-sections { margin-top: 8px; }
+.sv-callout-state { margin: 0 0 12px; font-size: 12.5px; }
+.sv-callout-state .sv-read-changes { margin-top: 6px; }
+.sv-section-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.sv-section-btn {
+  font: inherit; font-size: 11.5px; line-height: 1.6; padding: 1px 8px; border-radius: 6px; cursor: pointer;
+  color: var(--sv-ink-muted); background: var(--sv-surface); border: 1px solid var(--sv-line-strong);
+}
+.sv-section-btn::before { content: '▸'; display: inline-block; width: 1em; color: var(--sv-ink-faint); }
+.sv-section-btn[aria-expanded="true"]::before { content: '▾'; }
+.sv-section-btn[aria-expanded="true"] { color: var(--sv-ink); background: var(--sv-surface-2); }
+.sv-section-btn:hover { color: var(--sv-accent-text); border-color: var(--sv-accent-text); }
+.sv-section-btn:focus-visible { outline: 2px solid var(--sv-accent-text); outline-offset: 2px; }
+.sv-section-btn.is-waiting { color: light-dark(#92400e, #fbbf24); border-color: currentColor; }
+.sv-section-btn.is-changed::after {
+  content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%;
+  vertical-align: middle; background: light-dark(#d97706, #fbbf24);
+}
+.sv-section-body { margin-top: 8px; }
+.sv-section-rules { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sv-section-rule { border: 1px solid var(--sv-line); border-radius: 6px; padding: 6px 8px; background: var(--sv-surface); }
+.sv-section-rule-head { margin: 0 0 4px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.sv-read-own-source { margin-top: 6px; font-size: 12px; }
+.sv-read-own-source > summary { cursor: pointer; color: var(--sv-ink-faint); }
+
+/* Source state (design 2026-12-22 §5.4): yellow stale, red removed, grey not rewritten. */
+.sv-read-badge {
+  font: inherit; font-size: 10.5px; font-weight: 600; line-height: 1.6; border-radius: 4px; padding: 0 6px;
+  white-space: nowrap; border: 1px solid transparent;
+}
+button.sv-read-badge { cursor: pointer; }
+button.sv-read-badge:focus-visible { outline: 2px solid var(--sv-accent-text); outline-offset: 1px; }
+.sv-read-badge.is-stale { color: light-dark(#854d0e, #facc15); background: light-dark(#fef9c3, rgba(250, 204, 21, .14)); border-color: light-dark(#fde047, rgba(250, 204, 21, .35)); }
+.sv-read-badge.is-removed { color: light-dark(#991b1b, #fca5a5); background: light-dark(#fee2e2, rgba(248, 113, 113, .14)); border-color: light-dark(#fca5a5, rgba(248, 113, 113, .35)); }
+.sv-read-badge.is-not-rewritten { color: var(--sv-ink-muted); background: var(--sv-surface-2); border-color: var(--sv-line-strong); }
+.sv-read-source pre, .sv-read-changes pre {
+  margin: 3px 0 0; padding: 5px 8px; max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  font-family: ui-monospace, monospace; font-size: 11.5px; line-height: 1.5; color: var(--sv-ink);
+  background: var(--sv-surface-2); border: 1px solid var(--sv-line); border-radius: 6px;
+}
+.sv-read-changes { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; border-left: 3px solid light-dark(#facc15, #a16207); background: var(--sv-surface); }
+.sv-read-change-head { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.sv-read-change-side { margin-top: 4px; }
+.sv-read-change-label { margin: 0; display: flex; align-items: baseline; gap: 6px; }
+.sv-read-change-label .sv-read-label { margin: 0; }
+.sv-read-commit { font-family: ui-monospace, monospace; font-size: 10.5px; color: var(--sv-ink-faint); }
+.sv-read-none { margin: 2px 0 0; font-style: italic; color: var(--sv-ink-faint); }
+.sv-read-piece-key {
+  font: inherit; font-family: ui-monospace, monospace; font-size: 11px; font-weight: 600; color: var(--sv-ink);
+  background: none; border: 0; padding: 0;
+}
+.sv-read-where { font-family: ui-monospace, monospace; font-size: 11px; color: var(--sv-ink-muted); word-break: break-all; }
+a.sv-read-where { color: var(--sv-accent-text); }
+.sv-read-source { font-size: 11.5px; }
+.sv-read-source-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sv-read-source-piece { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.sv-read-source-piece > pre { flex-basis: 100%; }
+.sv-read-source-piece.is-removed .sv-read-piece-key { text-decoration: line-through; }
+.sv-read-source-mode { font-size: 10.5px; color: var(--sv-ink-faint); border: 1px solid var(--sv-line-strong); border-radius: 4px; padding: 0 4px; }
+.sv-read-added, .sv-read-ack { margin: 3px 0 0; color: var(--sv-ink-muted); }
+.sv-read-ack.is-waiting { color: light-dark(#92400e, #fbbf24); }
+
+/* A spec issue in five parts (design 2026-12-22 §5.5.4). */
+.sv-read-issue { display: flex; flex-direction: column; gap: 6px; margin: 4px 0; }
+.sv-read-issue-title { font-weight: 600; color: var(--sv-ink); }
+/* The crop: the design itself as the background, the frame shaped like the cropped region and
+   the item outlined in red on every theme (it sits on the design, not on the page). */
+.sv-read-crop {
+  position: relative; max-width: 100%; background-repeat: no-repeat; background-color: var(--sv-stage-bg);
+  border: 1px solid var(--sv-line-strong); border-radius: 6px; overflow: hidden;
+}
+.sv-read-crop-box { position: absolute; border: 2px solid #dc2626; border-radius: 2px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .6); }
+.sv-read-issue-part > .sv-read-label { margin-bottom: 2px; }
+.sv-read-sides { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sv-read-side { padding: 4px 8px; border-left: 3px solid var(--sv-line-strong); }
+.sv-read-side-label { font-weight: 600; color: var(--sv-ink); }
+.sv-read-quote { margin: 2px 0; white-space: pre-wrap; color: var(--sv-ink); font-style: italic; }
 
 @media (prefers-reduced-motion: reduce) {
   .sv-stage-frame, .sv-bg-blur, .sv-bg-sharp, .sv-spot-frame, .sv-hotspot, .sv-callout-svg, .sv-callout-card,

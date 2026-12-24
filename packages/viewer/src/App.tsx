@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { UiLocale, SpecBundle } from '@canonspec/shared';
+import type { ReadFilter, SpecBundle } from '@canonspec/shared';
 import { Backlinks } from './backlinks';
 import { countByDesign } from './counts';
 import { chromeFor } from './i18n';
@@ -8,6 +8,11 @@ import { LogicPanel } from './logic-panel';
 import { selectLogicItems } from './logic';
 import { ExploreMode } from './modes/explore';
 import { TableMode } from './modes/table';
+import { TableCards, type Reveal } from './modes/table-cards';
+import { persistFlag, readFlag } from './flags';
+import { SectionsContext } from './item-sections';
+import { ReadContext } from './read-source';
+import { availableLanguages, cardMatches, startMode, type ViewMode } from './read-model';
 import { recordReturn, restorePlan, shouldClearReturn, type ReturnPoint } from './return-point';
 import { RefsContext } from './refs-context';
 import { initialShowCodes, persistShowCodes, safeStorage } from './show-codes';
@@ -17,9 +22,15 @@ export interface AppProps {
   initialNodeId?: string;
   itemLink?: (nodeId: string) => string;
   onActiveItemChange?: (nodeId: string | null) => void;
+  // Open in Table, optionally filtered by source state.
+  initialMode?: 'table';
+  mountDiagram?: (el: HTMLElement, source: string) => () => void;
+  readFilter?: ReadFilter;
 }
 
-export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: AppProps) {
+const OPEN_ALL_KEY = 'sv.tableOpenAll';
+
+export function App({ bundle, initialNodeId, itemLink, onActiveItemChange, initialMode, readFilter, mountDiagram }: AppProps) {
   const designsSorted = useMemo(() => bundle.designs.slice().sort((a, b) => a.order - b.order), [bundle.designs]);
   // A screen can have spec before it has a design. Then there is no stage to explore, tabulate or
   // reveal hotspots on: only business logic, and a plain note saying the design is missing.
@@ -28,19 +39,33 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
   // it opened on and which others it carries.
   const [lang, setLang] = useState<string>(bundle.lang);
   const [showCodes, setShowCodes] = useState<boolean>(() => initialShowCodes(bundle, safeStorage()));
-  const [mode, setMode] = useState<'explore' | 'table'>(bundle.mode);
-  // Only languages this export actually holds text for. A button leading to a blank screen is a
-  // product fault in a customer's hands, and the viewer deliberately does not fall back -- a gap
-  // stays a gap -- so an untranslated language would show nothing at all behind its own button.
-  const availableLanguages = useMemo(
-    () =>
-      bundle.languages.filter((language) =>
-        bundle.nodes.some((node) => node.name[language.code]?.trim()) ||
-        Object.values(bundle.specs).some((spec) => spec.logic[language.code]?.trim()) ||
-        (bundle.logic ?? []).some((item) => item.logic[language.code]?.trim()),
-      ),
-    [bundle],
+  const [chosenMode, setMode] = useState<ViewMode>(() => startMode(bundle, initialMode));
+  // The block's cards when there are any; without one Table lists the design items (table.tsx).
+  const { reading } = bundle;
+  const mode: ViewMode = !hasDesign && reading ? 'table' : chosenMode;
+  const cards = mode === 'table' && reading ? reading : null;
+  // Seeded once from the option: Table remounts on every mode switch, and a filter the reader
+  // cleared must stay cleared when they come back to it.
+  const [readFilterState, setReadFilter] = useState<ReadFilter | null>(readFilter ?? null);
+  // `Mở hết`, and the count that puts every section back to its default when it or the filter changes.
+  const [openAll, setOpenAll] = useState<boolean>(() => readFlag(OPEN_ALL_KEY));
+  const [epoch, setEpoch] = useState(0);
+  // A filter opens what it matches until the reader opens or closes everything themselves.
+  const [filterOpens, setFilterOpens] = useState(true);
+  const sections = useMemo(
+    () => ({ openAll, epoch, filter: filterOpens ? readFilterState : null }),
+    [openAll, epoch, filterOpens, readFilterState],
   );
+  const changeFilter = useCallback((filter: ReadFilter | null) => {
+    setReadFilter(filter);
+    setFilterOpens(true);
+    setEpoch((n) => n + 1);
+  }, []);
+  // Done by Table's cards once they are there: they may not be mounted, or filtered out, yet.
+  const [reveal, setReveal] = useState<Reveal | null>(null);
+  const readContext = useMemo(() => ({ pieces: reading?.pieces ?? {}, designs: bundle.designs }), [reading, bundle.designs]);
+  // Only languages the export holds text for, reading cards included (read-model.ts).
+  const languages = useMemo(() => availableLanguages(bundle), [bundle]);
   // Resolved once against the first bundle: it only decides where the viewer opens, so a later
   // bundle update must not yank the reader back to the linked item.
   const [initial] = useState(() => resolveInitialSelection(bundle, initialNodeId));
@@ -54,13 +79,22 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
   const reportedRef = useRef(activeNodeId);
   useEffect(() => {
     if (reportedRef.current === activeNodeId) return;
-    reportedRef.current = activeNodeId;
-    onActiveItemChange?.(activeNodeId);
-  }, [activeNodeId, onActiveItemChange]);
+    const report = () => {
+      reportedRef.current = activeNodeId;
+      onActiveItemChange?.(activeNodeId);
+    };
+    if (!cards) return report();
+    // Table's cards move the active item as the reader scrolls. The host mirrors it into the address bar,
+    // and browsers cap how often a page may do that (Safari throws past ~100 calls), so only the
+    // item the reader settles on is reported.
+    const timer = window.setTimeout(report, 400);
+    return () => window.clearTimeout(timer);
+  }, [activeNodeId, onActiveItemChange, cards !== null]);
 
   useEffect(() => {
     if (!initial) return;
-    rootRef.current?.querySelector(`[data-sv-item="${CSS.escape(initial.nodeId)}"]`)?.scrollIntoView({ block: 'center' });
+    const id = CSS.escape(initial.nodeId);
+    rootRef.current?.querySelector(`[data-sv-item="${id}"], [data-sv-card="${id}"]`)?.scrollIntoView({ block: 'center' });
   }, [initial]);
   // Session state only -- no storage API, so the offline export behaves the same. Deliberately
   // NOT reset by selectDesign: a reader who asked to see the hotspots wants them on the next
@@ -81,6 +115,7 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
   function selectDesign(designId: string) {
     setActiveDesignId(designId);
     setActiveNodeId(null);
+    if (cards) setReveal({ designId });
   }
 
   function selectNode(designId: string, nodeId: string | null) {
@@ -88,29 +123,49 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
     setActiveNodeId(nodeId);
   }
 
+  const current = { mode, onCards: cards !== null, activeDesignId, activeNodeId, filter: readFilterState };
+  const currentRef = useRef(current);
+  currentRef.current = current;
   const openItem = useCallback(
     (nodeId: string) => {
       const node = bundle.nodes.find((n) => n.id === nodeId);
+      // Among Table's cards a followed ref stays there: selecting the node scrolls to its card, and a card
+      // with no box (a part, an item off the design) is scrolled to directly.
+      const { onCards, filter, activeNodeId: activeId } = currentRef.current;
+      const card = reading?.cards.find((c) => c.id === nodeId);
+      // A card the filter hides cannot be followed to: the filter goes, as the reader asked for the card.
+      const unhide = () => {
+        if (card && filter && !cardMatches(card, filter)) changeFilter(null);
+      };
       if (node) {
-        setMode('explore');
+        if (!onCards) setMode('explore');
+        else unhide();
+        // Already the active one: selecting it again would scroll nowhere.
+        if (onCards && card && node.id === activeId) setReveal({ cardId: nodeId });
         selectNode(node.designId, node.id);
         return;
       }
-      rootRef.current?.querySelector(`[data-sv-item="${CSS.escape(nodeId)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      const inPanel = onCards ? null : rootRef.current?.querySelector(`[data-sv-item="${CSS.escape(nodeId)}"]`);
+      if (inPanel) {
+        inPanel.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      } else if (card) {
+        // Only Table holds it: a draft rule, or an item off the design.
+        setMode('table');
+        unhide();
+        setReveal({ cardId: nodeId });
+      }
     },
-    [bundle.nodes],
+    [bundle.nodes, reading, changeFilter],
   );
   // One-step return after "Open full" from a peek. Both the table pane and the page are
   // captured and restored (see restorePlan): the chip may live in either, and following it can
   // move either.
-  const [back, setBack] = useState<{ point: ReturnPoint; followedId: string } | null>(null);
+  const [back, setBack] = useState<{ point: ReturnPoint; followedId: string; filter: ReadFilter | null } | null>(null);
   const [restore, setRestore] = useState<{ pane: number | null; window: number } | null>(null);
-  const currentRef = useRef({ mode, activeDesignId, activeNodeId });
-  currentRef.current = { mode, activeDesignId, activeNodeId };
   const followFromPeek = useCallback(
     (nodeId: string) => {
       const cur = currentRef.current;
-      const pane = rootRef.current?.querySelector<HTMLElement>('.sv-table-pane');
+      const pane = rootRef.current?.querySelector<HTMLElement>('.sv-table-pane, .sv-read-pane');
       const point = recordReturn({
         mode: cur.mode,
         designId: cur.activeDesignId,
@@ -118,17 +173,21 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
         paneScrollTop: pane ? pane.scrollTop : null,
         windowScrollY: window.scrollY,
       });
-      setBack({ point, followedId: nodeId });
+      setBack({ point, followedId: nodeId, filter: cur.filter });
       openItem(nodeId);
     },
     [openItem],
   );
+  // The item the focus moved to by scrolling Table's cards: not a choice, so the pill stays.
+  const scrolledToRef = useRef<string | null>(null);
   useEffect(() => {
+    if (scrolledToRef.current !== null && scrolledToRef.current === activeNodeId) return;
+    scrolledToRef.current = null;
     if (back && shouldClearReturn(back.point, activeNodeId, back.followedId)) setBack(null);
   }, [activeNodeId]);
   useEffect(() => {
     if (!restore) return;
-    const pane = rootRef.current?.querySelector<HTMLElement>('.sv-table-pane');
+    const pane = rootRef.current?.querySelector<HTMLElement>('.sv-table-pane, .sv-read-pane');
     if (pane && restore.pane !== null) pane.scrollTop = restore.pane;
     window.scrollTo({ top: restore.window });
     setRestore(null);
@@ -137,18 +196,21 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
     if (!back) return;
     const p = back.point;
     setMode(p.mode);
+    if (back.filter !== readFilterState) changeFilter(back.filter);
     if (p.designId) setActiveDesignId(p.designId);
     setActiveNodeId(p.nodeId);
     setRestore(restorePlan(p));
     setBack(null);
   }
   const refsValue = useMemo(
-    () => ({ bundle, lang, showCodes, t, openItem, peekDepth: 0, followFromPeek, itemLink }),
-    [bundle, lang, showCodes, t, openItem, followFromPeek, itemLink],
+    () => ({ bundle, lang, showCodes, t, openItem, peekDepth: 0, followFromPeek, itemLink, mountDiagram }),
+    [bundle, lang, showCodes, t, openItem, followFromPeek, itemLink, mountDiagram],
   );
 
   return (
     <RefsContext.Provider value={refsValue}>
+    <ReadContext.Provider value={readContext}>
+    <SectionsContext.Provider value={sections}>
     <div className="sv-root" ref={rootRef}>
       <div className="sv-toolbar">
         {designsSorted.length > 1 && (
@@ -177,36 +239,36 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
           </div>
         )}
         {hasDesign && (
-          <>
-            <div className="sv-mode-switch" role="tablist" aria-label="mode">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'explore'}
-                className={`sv-btn${mode === 'explore' ? ' active' : ''}`}
-                onClick={() => setMode('explore')}
-              >
-                {t.modeExplore}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'table'}
-                className={`sv-btn${mode === 'table' ? ' active' : ''}`}
-                onClick={() => setMode('table')}
-              >
-                {t.modeTable}
-              </button>
-            </div>
+          <div className="sv-mode-switch" role="tablist" aria-label="mode">
             <button
               type="button"
-              aria-pressed={revealAll}
-              className={`sv-btn${revealAll ? ' active' : ''}`}
-              onClick={() => setRevealAll((on) => !on)}
+              role="tab"
+              aria-selected={mode === 'explore'}
+              className={`sv-btn${mode === 'explore' ? ' active' : ''}`}
+              onClick={() => setMode('explore')}
             >
-              {t.revealHotspots}
+              {t.modeExplore}
             </button>
-          </>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'table'}
+              className={`sv-btn${mode === 'table' ? ' active' : ''}`}
+              onClick={() => setMode('table')}
+            >
+              {t.modeTable}
+            </button>
+          </div>
+        )}
+        {hasDesign && (
+          <button
+            type="button"
+            aria-pressed={revealAll}
+            className={`sv-btn${revealAll ? ' active' : ''}`}
+            onClick={() => setRevealAll((on) => !on)}
+          >
+            {t.revealHotspots}
+          </button>
         )}
         <button
           type="button"
@@ -230,7 +292,7 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
         )}
         <span className="sv-spacer" />
         <div className="sv-lang-switch" role="group" aria-label="language">
-          {availableLanguages.map((language) => (
+          {languages.map((language) => (
             <button
               key={language.code}
               type="button"
@@ -245,9 +307,39 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
         </div>
       </div>
 
-      <LogicPanel bundle={bundle} lang={lang} highlightId={initial?.kind === 'logic' ? initial.nodeId : null} />
+      {/* The cards hold every rule as a card of its own (the screen parts), so the panel would repeat them. */}
+      {!cards && (
+        <LogicPanel bundle={bundle} lang={lang} highlightId={initial?.kind === 'logic' ? initial.nodeId : null} />
+      )}
 
-      {!hasDesign ? (
+      {cards ? (
+        <TableCards
+          bundle={bundle}
+          reading={cards}
+          lang={lang}
+          hasDesign={hasDesign}
+          activeDesignId={activeDesignId}
+          activeNodeId={activeNodeId}
+          revealAll={revealAll}
+          summary={[t.thisDesignCount(activeDesignCount), t.screenTotalCount(bundle.nodes.length), ...(logicCount > 0 ? [t.logicSummaryCount(logicCount)] : [])].join(' · ')}
+          openAll={openAll}
+          onToggleOpenAll={() => {
+            setOpenAll(!openAll);
+            persistFlag(OPEN_ALL_KEY, !openAll);
+            setFilterOpens(false);
+            setEpoch(epoch + 1);
+          }}
+          filter={readFilterState}
+          onFilterChange={changeFilter}
+          onSelectNode={selectNode}
+          onScrollTo={(designId, nodeId) => {
+            scrolledToRef.current = nodeId;
+            selectNode(designId, nodeId);
+          }}
+          reveal={reveal}
+          onRevealed={() => setReveal(null)}
+        />
+      ) : !hasDesign ? (
         <p className="sv-no-design">{t.noDesign}</p>
       ) : mode === 'explore' ? (
         <ExploreMode
@@ -278,6 +370,8 @@ export function App({ bundle, initialNodeId, itemLink, onActiveItemChange }: App
         </button>
       )}
     </div>
+    </SectionsContext.Provider>
+    </ReadContext.Provider>
     </RefsContext.Provider>
   );
 }

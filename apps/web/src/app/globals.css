@@ -216,34 +216,105 @@
     @apply max-h-[60vh] min-h-[7.5rem] overflow-y-auto px-3 py-2.5 text-sm leading-relaxed font-normal text-ink
       [overflow-wrap:anywhere] focus:outline-none;
   }
-  .spec-editor > * + * {
+  /* The same text only to read, inside a row or cell of a page (spec-text.tsx): the size and
+     color are those around it, and a table is as wide as its content. */
+  .spec-text {
+    @apply [overflow-wrap:anywhere] whitespace-pre-wrap;
+  }
+  :is(.spec-editor, .spec-text) > * + * {
     @apply mt-1.5;
   }
-  .spec-editor ul {
+  :is(.spec-editor, .spec-text) ul {
     @apply list-disc pl-5;
   }
-  .spec-editor ol {
+  :is(.spec-editor, .spec-text) ol {
     @apply list-decimal pl-5;
   }
-  .spec-editor li > p {
+  :is(.spec-editor, .spec-text) li > p {
     @apply m-0;
   }
-  .spec-editor li + li,
-  .spec-editor li > ul,
-  .spec-editor li > ol {
+  :is(.spec-editor, .spec-text) blockquote {
+    @apply border-l-[3px] border-line-strong pl-3;
+  }
+  :is(.spec-editor, .spec-text) blockquote > * + * {
+    @apply mt-1.5;
+  }
+  :is(.spec-editor, .spec-text) li + li,
+  :is(.spec-editor, .spec-text) li > ul,
+  :is(.spec-editor, .spec-text) li > ol {
     @apply mt-0.5;
   }
-  .spec-editor :is(h1, h2, h3, h4, h5, h6) {
+  :is(.spec-editor, .spec-text) :is(h1, h2, h3, h4, h5, h6) {
     @apply text-sm font-semibold text-ink;
   }
-  .spec-editor strong {
+  :is(.spec-editor, .spec-text) strong {
     @apply font-semibold;
   }
-  .spec-editor code {
+  :is(.spec-editor, .spec-text) code {
     @apply rounded bg-surface-2 px-1 font-mono text-[0.92em];
   }
-  .spec-editor a {
+  :is(.spec-editor, .spec-text) a {
     @apply text-accent-text underline underline-offset-2;
+  }
+  :is(.spec-editor, .spec-text) pre {
+    @apply overflow-x-auto rounded-md border border-line-strong bg-surface-2 px-3 py-2 [overflow-wrap:normal] whitespace-pre;
+  }
+  :is(.spec-editor, .spec-text) pre code {
+    @apply bg-transparent p-0;
+  }
+  /* Labels were measured outside the text, so they must not take on its wrapping. */
+  .spec-diagram {
+    @apply overflow-x-auto [overflow-wrap:normal] whitespace-normal;
+  }
+  .spec-diagram-error {
+    @apply mb-1 text-xs text-warning-text;
+  }
+  /* Tiptap's table view wraps each table in `.tableWrapper`, so a wide one scrolls on its own.
+     Cells wrap between words (the body's `anywhere` would squeeze a column to one letter). */
+  :is(.spec-editor, .spec-text) .tableWrapper {
+    @apply overflow-x-auto;
+  }
+  :is(.spec-editor, .spec-text) table {
+    @apply w-full border-collapse;
+  }
+  :is(.spec-editor, .spec-text) :is(th, td) {
+    @apply min-w-20 border border-line-strong px-2 py-1 text-left align-top [overflow-wrap:break-word];
+  }
+  :is(.spec-editor, .spec-text) th {
+    @apply bg-surface-2 font-semibold;
+  }
+  /* Inline code has the header's fill; give it the body's so it stays visible there. */
+  :is(.spec-editor, .spec-text) th code {
+    @apply bg-surface;
+  }
+  .spec-text table {
+    @apply w-auto;
+  }
+  /* A document read in place (the shared-spec list): no inner scroll box, headings that stand
+     out by level, room between paragraphs, prose kept to a readable width (tables use it all). */
+  .spec-reader .spec-editor {
+    @apply max-h-none min-h-0 px-5 py-4;
+  }
+  .spec-reader .spec-editor > * + * {
+    @apply mt-3;
+  }
+  .spec-reader .spec-editor > :is(p, ul, ol, blockquote) {
+    @apply max-w-[85ch];
+  }
+  .spec-reader .spec-editor li + li {
+    @apply mt-1.5;
+  }
+  .spec-reader .spec-editor :is(h1, h2, h3, h4, h5, h6) {
+    @apply mt-5 scroll-mt-4;
+  }
+  .spec-reader .spec-editor :is(h1, h2) {
+    @apply mt-8 border-b border-line pb-1.5 text-base font-bold;
+  }
+  .spec-reader .spec-editor > :first-child {
+    @apply mt-0;
+  }
+  .spec-editor .selectedCell {
+    @apply bg-accent-soft;
   }
   .spec-editor p.is-editor-empty:first-child::before {
     content: attr(data-placeholder);
@@ -512,6 +583,12 @@
   .tag-danger {
     @apply bg-danger-soft text-danger-text;
   }
+}
+
+/* Tiptap draws the gap cursor in black, which vanishes on the dark surface. Outside the layers:
+   Tiptap's injected stylesheet is unlayered, so it would beat a layered rule. */
+.spec-editor.ProseMirror .ProseMirror-gapcursor::after {
+  border-top-color: var(--color-ink);
 }
 
 /* Curate | View page change (lib/view-transition.ts): a short crossfade of the page. The desktop

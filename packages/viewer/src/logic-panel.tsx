@@ -6,6 +6,7 @@ import { SpecText } from './spec-text';
 import { RefsContext } from './refs-context';
 import { Backlinks } from './backlinks';
 import { CopyLinkButton } from './copy-link-button';
+import { ItemSourceLinks } from './source-links';
 
 export interface LogicPanelProps {
   bundle: SpecBundle;
@@ -48,6 +49,7 @@ export function LogicPanel({ bundle, lang, highlightId = null }: LogicPanelProps
                   <div className="sv-logic-content">
                     <p className="sv-logic-name">{logicItemName(item, lang)}</p>
                     <CopyLinkButton nodeId={item.id} />
+                    <ItemSourceLinks nodeId={item.id} />
                     {text ? (
                       <SpecText className="sv-logic-text" text={text} />
                     ) : (

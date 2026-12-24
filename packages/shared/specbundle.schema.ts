@@ -1,4 +1,5 @@
 import type { LocMap } from './loc-access';
+import type { SpecBundleReading } from './reading-bundle';
 import type { RefKey, SpecRefKind } from './spec-ref';
 
 // SpecBundle: the frozen data contract between Figma import, spec authoring, the
@@ -111,6 +112,8 @@ export interface SpecNode {
   // two nodes' bboxes both contain the same point at equal area -- not used for layout.
   zOrder: number;
   badge: number;
+  // The ID written in an imported spec (`B6`, `UI-6`); shown instead of `#badge`.
+  externalKey?: string;
   itemType: ItemType;
   name: Loc;
   sectionId?: string;
@@ -140,6 +143,9 @@ export interface SpecDetail {
   default?: string;
   formatPlaceholder?: string;
   logic: Loc;
+  // Reading layer, Markdown; absent when nothing is written.
+  facts?: Loc;
+  gaps?: Loc;
 }
 
 export interface SpecDesign {
@@ -170,6 +176,7 @@ export interface SpecLogicItem {
   // it is absent only in bundles built before rule numbers existed (viewer falls back to BL-badge).
   badge: number;
   ruleNumber?: number;
+  externalKey?: string;
   name: Loc;
   logic: Loc;
 }
@@ -263,4 +270,6 @@ export interface SpecBundle {
   // when that constant later does.
   languages: SpecBundleLanguage[];
   mode: 'explore' | 'table';
+  // Optional and additive: absent, Table shows the design items only, without ACs or questions.
+  reading?: SpecBundleReading;
 }

@@ -59,6 +59,19 @@ async function targetColumns(tx: PrismaTx, target: StepTargetInput, projectId: s
   return { screenId: target.screenId, designId: target.designId ?? null, title: Prisma.DbNull, targetLabel: `${screen.screenId} ${screen.name}` };
 }
 
+/** The flow row of `createFlowCore`, on the caller's transaction: the next free code, last in the
+ * project's order. A code taken by a concurrent create fails the write (unique constraint); the
+ * core retries, an in-transaction caller reports it. `externalKey`: the reading layer's key. */
+export async function createFlowInTx(tx: PrismaTx, input: { projectId: string; name: LocMap; externalKey?: string }) {
+  const rows = await tx.flow.findMany({ where: { projectId: input.projectId }, select: { code: true, order: true } });
+  const code = nextFlowCode(rows.map((r) => r.code));
+  const order = rows.reduce((max, r) => Math.max(max, r.order), -1) + 1;
+  return tx.flow.create({
+    data: { projectId: input.projectId, code, name: json(input.name), order, ...(input.externalKey ? { externalKey: input.externalKey } : {}) },
+    include: FLOW_INCLUDE,
+  });
+}
+
 export async function createFlowCore(
   actor: SessionUser,
   input: { projectId: string; name: LocMap },
@@ -68,14 +81,11 @@ export async function createFlowCore(
     const primaryLanguage = await primaryLanguageFor(prisma, { projectId: input.projectId });
     if (!locHasText(input.name, primaryLanguage)) return { success: false, error: `Name is required in ${specLanguageLabel(primaryLanguage)}` };
     for (let attempt = 0; attempt < MAX_CODE_RETRIES; attempt++) {
-      const rows = await prisma.flow.findMany({ where: { projectId: input.projectId }, select: { code: true, order: true } });
-      const code = nextFlowCode(rows.map((r) => r.code));
-      const order = rows.reduce((max, r) => Math.max(max, r.order), -1) + 1;
       try {
         // One transaction per attempt: a refused CR join leaves no flow, a code clash retries cleanly.
         const created = await prisma.$transaction(async (tx) => {
           if (options.changeRequestId) await lockChangeRequestForCreate(tx, actor, options.changeRequestId, input.projectId);
-          const flow = await tx.flow.create({ data: { projectId: input.projectId, code, name: json(input.name), order }, include: FLOW_INCLUDE });
+          const flow = await createFlowInTx(tx, { projectId: input.projectId, name: input.name });
           if (options.changeRequestId) await joinCreatedMember(tx, actor, options.changeRequestId, { kind: 'flow', targetId: flow.id }, viaOf(options));
           return flow;
         });
@@ -256,86 +266,92 @@ export async function setFlowStepsCore(
   void actor;
   try {
     const data = await prisma.$transaction(async (tx) => {
-      await assertFlowEditable(tx, input.flowId);
-      const projectId = await projectOfFlow(tx, input.flowId);
-      const primaryLanguage = await primaryLanguageFor(tx, { projectId });
-      const existing = new Map(
-        (
-          await tx.flowStep.findMany({
-            where: { flowId: input.flowId },
-            select: { id: true, screenId: true, designId: true, title: true, note: true, screen: { select: { screenId: true, name: true } } },
-          })
-        ).map((s) => [s.id, s]),
-      );
-
-      const listed = new Set<string>();
-      const plan: { stepId?: string; columns: Partial<StepColumns>; actorIds?: string[]; note: LocMap }[] = [];
-      for (const step of input.steps) {
-        const current = step.stepId ? existing.get(step.stepId) : undefined;
-        if (step.stepId) {
-          if (!current) throw new BusinessError(NOT_FOUND_ERROR);
-          if (listed.has(step.stepId)) throw new BusinessError('A step is listed twice');
-          listed.add(step.stepId);
-        } else if (!step.target) {
-          throw new BusinessError('A new step needs a kind: screen or external');
-        }
-        const currentTitle = current && current.title != null ? (current.title as LocMap) : null;
-        const kind = step.target?.kind ?? (currentTitle ? 'external' : current?.screenId ? 'screen' : 'broken');
-        if (step.title && kind !== 'external') throw new BusinessError('Only an off-screen step has a title');
-
-        let columns: Partial<StepColumns>;
-        if (kind === 'external') {
-          const title = mergeLoc(currentTitle ?? {}, step.title ?? {});
-          if (!locHasText(title, primaryLanguage)) throw new BusinessError(`An off-screen step needs a title in ${specLanguageLabel(primaryLanguage)}`);
-          columns = { screenId: null, designId: null, title: json(title), targetLabel: null };
-        } else if (step.target?.kind === 'screen') {
-          // Re-sending the step's own screen without designId keeps the chosen design; null clears it.
-          const keepDesign = step.target.designId === undefined && current?.screenId === step.target.screenId;
-          columns = await targetColumns(tx, keepDesign ? { ...step.target, designId: current.designId } : step.target, projectId);
-        } else if (kind === 'screen' && current?.screen) {
-          // Same as updateFlowStepCore: a screen step saved without a new target refreshes its label.
-          columns = { targetLabel: `${current.screen.screenId} ${current.screen.name}` };
-        } else {
-          columns = {}; // a broken step listed by id alone: kept exactly as it is
-        }
-        plan.push({
-          stepId: step.stepId,
-          columns,
-          actorIds: step.actorIds !== undefined ? await checkedActorIds(tx, step.actorIds, projectId) : undefined,
-          note: mergeLoc((current?.note as LocMap | undefined) ?? {}, step.note ?? {}),
-        });
-      }
-
-      const deleted = [...new Set(input.deleteStepIds ?? [])];
-      for (const id of deleted) {
-        if (!existing.has(id)) throw new BusinessError(NOT_FOUND_ERROR);
-        if (listed.has(id)) throw new BusinessError('A step is both listed and in deleteStepIds');
-      }
-      const unaccounted = [...existing.keys()].filter((id) => !listed.has(id) && !deleted.includes(id));
-      if (unaccounted.length) throw new BusinessError(unlistedStepsMessage(unaccounted));
-
-      if (deleted.length) await tx.flowStep.deleteMany({ where: { id: { in: deleted } } });
-      for (const [order, row] of plan.entries()) {
-        const actors = row.actorIds ? { actors: { deleteMany: {}, create: row.actorIds.map((actorId) => ({ actorId })) } } : {};
-        if (row.stepId) {
-          await tx.flowStep.update({ where: { id: row.stepId }, data: { order, ...row.columns, note: json(row.note), ...actors } });
-        } else {
-          await tx.flowStep.create({
-            data: {
-              flowId: input.flowId,
-              order,
-              ...row.columns,
-              note: json(row.note),
-              ...(row.actorIds?.length ? { actors: { create: row.actorIds.map((actorId) => ({ actorId })) } } : {}),
-            },
-          });
-        }
-      }
+      await setFlowStepsInTx(tx, input);
       return loadFlow(tx, input.flowId);
     }, { timeout: 20_000 });
     return { success: true, data };
   } catch (err) {
     return { success: false, error: classifySpecWriteError(err, 'setFlowStepsCore') };
+  }
+}
+
+/** The write of `setFlowStepsCore`, on the caller's transaction: the flow locked (an approved one
+ * refused), every entry checked, then the steps written. */
+export async function setFlowStepsInTx(tx: PrismaTx, input: { flowId: string; steps: FlowStepSync[]; deleteStepIds?: string[] }): Promise<void> {
+  await assertFlowEditable(tx, input.flowId);
+  const projectId = await projectOfFlow(tx, input.flowId);
+  const primaryLanguage = await primaryLanguageFor(tx, { projectId });
+  const existing = new Map(
+    (
+      await tx.flowStep.findMany({
+        where: { flowId: input.flowId },
+        select: { id: true, screenId: true, designId: true, title: true, note: true, screen: { select: { screenId: true, name: true } } },
+      })
+    ).map((s) => [s.id, s]),
+  );
+
+  const listed = new Set<string>();
+  const plan: { stepId?: string; columns: Partial<StepColumns>; actorIds?: string[]; note: LocMap }[] = [];
+  for (const step of input.steps) {
+    const current = step.stepId ? existing.get(step.stepId) : undefined;
+    if (step.stepId) {
+      if (!current) throw new BusinessError(NOT_FOUND_ERROR);
+      if (listed.has(step.stepId)) throw new BusinessError('A step is listed twice');
+      listed.add(step.stepId);
+    } else if (!step.target) {
+      throw new BusinessError('A new step needs a kind: screen or external');
+    }
+    const currentTitle = current && current.title != null ? (current.title as LocMap) : null;
+    const kind = step.target?.kind ?? (currentTitle ? 'external' : current?.screenId ? 'screen' : 'broken');
+    if (step.title && kind !== 'external') throw new BusinessError('Only an off-screen step has a title');
+
+    let columns: Partial<StepColumns>;
+    if (kind === 'external') {
+      const title = mergeLoc(currentTitle ?? {}, step.title ?? {});
+      if (!locHasText(title, primaryLanguage)) throw new BusinessError(`An off-screen step needs a title in ${specLanguageLabel(primaryLanguage)}`);
+      columns = { screenId: null, designId: null, title: json(title), targetLabel: null };
+    } else if (step.target?.kind === 'screen') {
+      // Re-sending the step's own screen without designId keeps the chosen design; null clears it.
+      const keepDesign = step.target.designId === undefined && current?.screenId === step.target.screenId;
+      columns = await targetColumns(tx, keepDesign ? { ...step.target, designId: current.designId } : step.target, projectId);
+    } else if (kind === 'screen' && current?.screen) {
+      // Same as updateFlowStepCore: a screen step saved without a new target refreshes its label.
+      columns = { targetLabel: `${current.screen.screenId} ${current.screen.name}` };
+    } else {
+      columns = {}; // a broken step listed by id alone: kept exactly as it is
+    }
+    plan.push({
+      stepId: step.stepId,
+      columns,
+      actorIds: step.actorIds !== undefined ? await checkedActorIds(tx, step.actorIds, projectId) : undefined,
+      note: mergeLoc((current?.note as LocMap | undefined) ?? {}, step.note ?? {}),
+    });
+  }
+
+  const deleted = [...new Set(input.deleteStepIds ?? [])];
+  for (const id of deleted) {
+    if (!existing.has(id)) throw new BusinessError(NOT_FOUND_ERROR);
+    if (listed.has(id)) throw new BusinessError('A step is both listed and in deleteStepIds');
+  }
+  const unaccounted = [...existing.keys()].filter((id) => !listed.has(id) && !deleted.includes(id));
+  if (unaccounted.length) throw new BusinessError(unlistedStepsMessage(unaccounted));
+
+  if (deleted.length) await tx.flowStep.deleteMany({ where: { id: { in: deleted } } });
+  for (const [order, row] of plan.entries()) {
+    const actors = row.actorIds ? { actors: { deleteMany: {}, create: row.actorIds.map((actorId) => ({ actorId })) } } : {};
+    if (row.stepId) {
+      await tx.flowStep.update({ where: { id: row.stepId }, data: { order, ...row.columns, note: json(row.note), ...actors } });
+    } else {
+      await tx.flowStep.create({
+        data: {
+          flowId: input.flowId,
+          order,
+          ...row.columns,
+          note: json(row.note),
+          ...(row.actorIds?.length ? { actors: { create: row.actorIds.map((actorId) => ({ actorId })) } } : {}),
+        },
+      });
+    }
   }
 }
 

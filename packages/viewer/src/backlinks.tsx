@@ -1,11 +1,13 @@
 import { useContext } from 'preact/hooks';
+import { otherBacklinks } from './item-details';
 import { backlinksFor, locPick } from './refs';
 import { RefsContext } from './refs-context';
 
-export function Backlinks({ refKey }: { refKey: string }) {
+/** `withoutRules`: leave out the rules an item's `BR liên quan` section already lists (`refKey` is a node's). */
+export function Backlinks({ refKey, withoutRules = false }: { refKey: string; withoutRules?: boolean }) {
   const ctx = useContext(RefsContext);
   if (!ctx) return null;
-  const list = backlinksFor(ctx.bundle, refKey);
+  const list = withoutRules ? otherBacklinks(ctx.bundle, refKey.slice('node:'.length)) : backlinksFor(ctx.bundle, refKey);
   if (list.length === 0) return null;
   return (
     <section className="sv-backlinks">

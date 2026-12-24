@@ -980,7 +980,7 @@ Claude should automatically invoke the `list_projects` tool and display the resu
 
 ## Canonspec skills
 
-Instead of wiring prompts by hand, you can install the Canonspec skills: seven skills (`spec`, `change-request`, `client-qa`, `test-cases`, `test-run`, `test-results`, `setup`) for Claude Code, Codex and OpenCode. They use the same MCP tools described here, or the `canonspec` CLI. Install routes: [`apps/skills/README.md`](../apps/skills/README.md).
+Instead of wiring prompts by hand, you can install the Canonspec skills: eight skills (`spec`, `spec-rewrite`, `change-request`, `client-qa`, `test-cases`, `test-run`, `test-results`, `setup`) for Claude Code, Codex and OpenCode. They use the same MCP tools described here, or the `canonspec` CLI. Install routes: [`apps/skills/README.md`](../apps/skills/README.md).
 
 ## Next Steps
 

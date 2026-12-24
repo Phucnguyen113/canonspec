@@ -8,7 +8,7 @@
 // Text goes through the customer ref labels, so a shared spec's code or name never reaches a file.
 import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
-import { acCode, buildDesignOverlaySvg, changeRequestCode, itemCodeLabel, type DesignOverlayItem, type LocMap } from '@canonspec/shared';
+import { acCodeLabel, buildDesignOverlaySvg, changeRequestCode, itemCodeLabel, type DesignOverlayItem, type LocMap } from '@canonspec/shared';
 import { prisma } from '@/lib/prisma';
 import { buildBundle } from '@/lib/build-bundle';
 import { designImagePath } from '@/lib/uploads-path';
@@ -89,7 +89,7 @@ export async function loadSpecWorkbookData(project: WorkbookProject, now = new D
     const bundle = await buildBundle(screen.id, { lang: project.primaryLanguage, refs });
     const designs: WorkbookDesign[] = [];
     for (const design of bundle.designs) {
-      const overlay = bundle.nodes.filter((n) => n.designId === design.id).map((n) => ({ badge: n.badge, bbox: n.bbox }));
+      const overlay = bundle.nodes.filter((n) => n.designId === design.id).map((n) => ({ badge: n.badge, ...(n.externalKey ? { label: n.externalKey } : {}), bbox: n.bbox }));
       const annotated = await annotatedDesign(screen.id, design, overlay);
       if (annotated) designs.push(annotated);
     }
@@ -103,6 +103,7 @@ export async function loadSpecWorkbookData(project: WorkbookProject, now = new D
           specScope: true,
           badgeNumber: true,
           ruleNumber: true,
+          externalKey: true,
           sectionId: true,
           itemName: true,
           itemType: true,
@@ -124,6 +125,7 @@ export async function loadSpecWorkbookData(project: WorkbookProject, now = new D
         .filter((node) => node.specScope !== 'screen')
         .map((node) => ({
           badge: node.badgeNumber,
+          ...(node.externalKey ? { externalKey: node.externalKey } : {}),
           sectionIndex: node.sectionId != null ? (sectionIndex.get(node.sectionId) ?? null) : null,
           name: plainNames(node.itemName),
           type: node.itemType,
@@ -138,7 +140,7 @@ export async function loadSpecWorkbookData(project: WorkbookProject, now = new D
         .filter((node) => node.specScope === 'screen')
         .sort((a, b) => (a.ruleNumber ?? Number.MAX_SAFE_INTEGER) - (b.ruleNumber ?? Number.MAX_SAFE_INTEGER))
         .map((node) => ({
-          code: itemCodeLabel({ specScope: 'screen', badge: node.badgeNumber, ruleNumber: node.ruleNumber }),
+          code: itemCodeLabel({ specScope: 'screen', badge: node.badgeNumber, ruleNumber: node.ruleNumber, externalKey: node.externalKey }),
           name: plainNames(node.itemName),
           logic: perLanguage(node.spec?.logic as LocMap | undefined),
         })),
@@ -197,6 +199,7 @@ export async function loadTestWorkbookData(project: WorkbookProject, now = new D
         select: {
           id: true,
           number: true,
+          externalKey: true,
           updatedAt: true,
           given: true,
           when: true,
@@ -209,7 +212,7 @@ export async function loadTestWorkbookData(project: WorkbookProject, now = new D
           lastBugId: true,
           lastNote: true,
           section: { select: { name: true } },
-          targets: { select: { node: { select: { id: true, specScope: true, badgeNumber: true, ruleNumber: true, itemName: true } } } },
+          targets: { select: { node: { select: { id: true, specScope: true, badgeNumber: true, ruleNumber: true, externalKey: true, itemName: true } } } },
         },
       },
     },
@@ -228,10 +231,10 @@ export async function loadTestWorkbookData(project: WorkbookProject, now = new D
       fixture: s.fixture?.body ?? null,
       cases: s.acceptanceCriteria.map((ac) => ({
         id: ac.id,
-        code: acCode(ac.number),
+        code: acCodeLabel(ac),
         area: ac.section ? inLang(ac.section.name) : undefined,
         targets: ac.targets
-          .map(({ node }) => `${itemCodeLabel({ specScope: node.specScope, badge: node.badgeNumber, ruleNumber: node.ruleNumber })} ${inLang(node.itemName)}`.trim())
+          .map(({ node }) => `${itemCodeLabel({ specScope: node.specScope, badge: node.badgeNumber, ruleNumber: node.ruleNumber, externalKey: node.externalKey })} ${inLang(node.itemName)}`.trim())
           .sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
         given: text(ac.given),
         when: text(ac.when),
@@ -260,6 +263,8 @@ export async function loadQaWorkbookData(project: WorkbookProject, now = new Dat
     primaryLanguage: project.primaryLanguage,
     exportedAt: now,
     rows: questions.map((q) => ({
+      // The code the Q&A page shows (the key of an imported question, else Q-n); the answer import
+      // reads it back with resolveQuestionCode.
       code: q.code,
       screenCode: q.screen?.code ?? null,
       screenName: q.screen?.name ?? null,

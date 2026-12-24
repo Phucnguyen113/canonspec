@@ -232,3 +232,79 @@ describe('renderAgentSpecDiffMarkdown', () => {
     expect(md).toContain('After:\n```\nnew logic\n```');
   });
 });
+
+describe('original IDs in the diff (final review M6)', () => {
+  const keyedBase = (): AgentSpecContent => ({ ...makeBase(), items: [it_('a', 1, { externalKey: 'B6' }), it_('b', 2), it_('c', 3, { externalKey: 'C1' })] });
+  it('changed and removed items carry `code` when keyed, and the Markdown titles use it', () => {
+    const base = keyedBase();
+    const after = { ...base, items: withItem(base, 'a', (i) => ({ ...i, itemType: 'Button' })).items.filter((i) => i.id !== 'c') };
+    const d = diff(base, after);
+    expect(d.items.changed[0]).toMatchObject({ id: 'a', code: 'B6' });
+    expect(d.items.removed[0]).toMatchObject({ id: 'c', code: 'C1' });
+    const result: DiffScreenSpecResult = {
+      baseline: { fingerprint: 'f0', createdAt: 't', pinned: false },
+      currentFingerprint: 'f1',
+      unchanged: false,
+      screen: [],
+      sections: d.sections,
+      designs: d.designs,
+      items: { added: [{ id: 'n', badge: 9, code: 'D2', itemType: 'Text', name: 'New', anchorStatus: 'none', status: 'draft' }], removed: d.items.removed, changed: d.items.changed },
+      counts: d.counts,
+    };
+    const md = renderAgentSpecDiffMarkdown(result, { screenCode: 'SCR-01', name: 'Login' });
+    expect(md).toContain('### B6 Ten a');
+    expect(md).toContain('- C1 Ten c (c)');
+    expect(md).toContain('### D2 Text — New');
+    expect(md).not.toContain('#1 ');
+  });
+  it('an unkeyed item keeps #badge and no `code`', () => {
+    const base = makeBase();
+    const d = diff(base, withItem(base, 'a', (i) => ({ ...i, itemType: 'Button' })));
+    expect(d.items.changed[0]).not.toHaveProperty('code');
+  });
+});
+
+describe('reading layer facts and spec gap in the diff', () => {
+  it('a written, changed or cleared facts / gaps is a change, resolved by locale like logic', () => {
+    const base = makeBase();
+    const written = withItem(base, 'a', (i) => ({ ...i, spec: { ...i.spec!, facts: { vi: 'f1' }, gaps: { vi: 'g1' } } }));
+    expect(diff(base, written).items.changed[0].fields).toEqual([
+      { field: 'spec.facts', before: '', after: 'f1' },
+      { field: 'spec.gaps', before: '', after: 'g1' },
+    ]);
+    const changed = withItem(written, 'a', (i) => ({ ...i, spec: { ...i.spec!, facts: { vi: 'f2' }, gaps: undefined } }));
+    expect(diff(written, changed).items.changed[0].fields).toEqual([
+      { field: 'spec.facts', before: 'f1', after: 'f2' },
+      { field: 'spec.gaps', before: 'g1', after: '' },
+    ]);
+    const otherLanguage = withItem(written, 'a', (i) => ({ ...i, spec: { ...i.spec!, facts: { vi: 'f1', en: 'x' } } }));
+    expect(diff(written, otherLanguage).empty).toBe(true);
+  });
+
+  it('a spec added with facts shows them; the Markdown prints facts and gaps as blocks', () => {
+    const base = withItem(makeBase(), 'a', (i) => ({ ...i, spec: undefined }));
+    const after = withItem(makeBase(), 'a', (i) => ({ ...i, spec: { ...i.spec!, facts: { vi: 'f1' } } }));
+    const d = diff(base, after);
+    expect(d.items.changed[0].fields).toEqual([
+      { field: 'spec', before: null, after: { required: true, min: '1', max: '10', logic: 'Logic vi a', facts: 'f1' } },
+    ]);
+    const changed = diff(after, withItem(after, 'a', (i) => ({ ...i, spec: { ...i.spec!, facts: { vi: 'f2' } } })));
+    const result: DiffScreenSpecResult = {
+      baseline: { fingerprint: 'f0', createdAt: 't', pinned: false },
+      currentFingerprint: 'f1',
+      unchanged: false,
+      screen: [],
+      sections: changed.sections,
+      designs: changed.designs,
+      items: {
+        added: [{ id: 'n', badge: 9, itemType: 'Text', name: 'New', anchorStatus: 'none', status: 'draft', spec: { required: false, logic: 'L', facts: 'nf', gaps: 'ng' } }],
+        removed: [],
+        changed: changed.items.changed,
+      },
+      counts: changed.counts,
+    };
+    const md = renderAgentSpecDiffMarkdown(result, { screenCode: 'SCR-01', name: 'Login' });
+    expect(md).toContain('Logic:\n\nL\n\nFacts:\n\nnf\n\nSpec gap:\n\nng');
+    expect(md).toContain('- spec.facts:\n\nBefore:\n```\nf1\n```\n\nAfter:\n```\nf2\n```');
+  });
+});

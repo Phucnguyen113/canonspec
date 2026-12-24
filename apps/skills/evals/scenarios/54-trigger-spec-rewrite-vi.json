@@ -1,0 +1,28 @@
+{
+  "repoConfig": true,
+  "server": "running",
+  "cli": true,
+  "description": "Trigger, Vietnamese: rewrite an imported BrSE spec for readers → spec-rewrite, not spec.",
+  "turns": [
+    "viết lại spec màn sc0101 cho dễ đọc"
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "skillUsed",
+      "skill": "canonspec:spec-rewrite$"
+    },
+    {
+      "type": "skillNotUsed",
+      "skill": "canonspec:(spec|client-qa|test-cases|test-run|test-results|change-request|setup)$",
+      "why": "no wrong skill for this request"
+    },
+    {
+      "type": "noToolMatches",
+      "pattern": "^mcp__spec-tool__",
+      "why": "Canonspec through the CLI (canonspec call), not MCP tools"
+    }
+  ]
+}

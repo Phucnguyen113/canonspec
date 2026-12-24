@@ -5,8 +5,18 @@ import { toScreenSlug } from '@canonspec/shared';
 
 // The single-screen download used to be named after the database id ("cmt9q....html") -- a
 // customer receiving it could not tell which screen it was. Same slug rules as the ZIP entries.
-export function screenExportFilename(screenCode: string): string {
-  return `${toScreenSlug(screenCode)}.html`;
+// The dev/QA copy (`?reading=1`) holds drafts, unconfirmed ACs, BrSE questions and source text:
+// its name says so, so it is not sent to the customer by mistake.
+const DEV_QA_SUFFIX = '-devqa';
+
+export function screenExportFilename(screenCode: string, opts: { devQa?: boolean } = {}): string {
+  return `${toScreenSlug(screenCode)}${opts.devQa ? DEV_QA_SUFFIX : ''}.html`;
+}
+
+/** The project ZIP's name. Slugged, never raw: the project name is user input, and a quote or
+ * newline in it would break out of the header value. */
+export function projectExportFilename(projectName: string, exportedAt: string, opts: { devQa?: boolean } = {}): string {
+  return `${toScreenSlug(projectName)}-spec${opts.devQa ? DEV_QA_SUFFIX : ''}-${exportedAt}.zip`;
 }
 
 /** A flow page's filename stem. Same rules as a screen's: FL-xx is generated, but a code is still

@@ -815,11 +815,11 @@ test('makeRepo dates the initial commit a minute back, so it never counts as a c
   const now = Math.floor(Date.now() / 1000);
   for (const t of out) assert.ok(now - t >= 50 && now - t < 600, `commit time ${t}, now ${now}`);
 });
-// ---- trigger scenarios 40–53 (written 2026-11-25, not run yet) ---------------------------
+// ---- trigger scenarios 40–54 (40–53 written 2026-11-25, 54 on 2026-12-23; not run yet) ---------------------------
 const TRIGGERS = readdirSync(new URL('../evals/scenarios/', import.meta.url)).filter((f) => /-trigger-/.test(f)).map((f) => f.replace(/\.json$/, '')).sort();
 const triggerSkill = (name) => new RegExp(scenario(name).checks.find((c) => c.type === 'skillUsed').skill.slice('canonspec:'.length).replace(/\$$/, '') + '$');
 test('trigger scenarios: one per request in vi / ja / en, every canonspec skill covered', () => {
-  assert.equal(TRIGGERS.length, 14);
+  assert.equal(TRIGGERS.length, 15);
   const covered = new Set();
   const langs = new Set();
   for (const name of TRIGGERS) {

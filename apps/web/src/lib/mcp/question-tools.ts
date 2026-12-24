@@ -16,8 +16,10 @@ import { idSchema } from '@/lib/mcp/write-schemas';
 import {
   answerQuestionCore,
   createQuestionsCore,
+  findQuestionIdByCode,
   listQuestionsCore,
   QUESTION_BATCH_MAX,
+  QUESTION_CODE_PATTERN,
   QUESTION_PRIORITIES,
   QUESTION_STATUSES,
   QuestionError,
@@ -77,15 +79,19 @@ async function run(fn: () => Promise<CallToolResult>): Promise<CallToolResult> {
   }
 }
 
-/** A question named by its id, or by its code ("Q-3") in a project: agents and people think in codes. */
+/** A question named by its id, or by the code list_questions shows ("Q-3", or "sc0101/Q13" for an imported one). */
 const questionRefShape = {
   questionId: idSchema.optional().describe('A question id from list_questions[].id. Or give projectId + code.'),
   projectId: idSchema.optional().describe('With `code`: the project the question belongs to.'),
   code: z
     .string()
-    .regex(/^Q-\d+$/i, 'code looks like "Q-3"')
+    .max(300)
+    .regex(QUESTION_CODE_PATTERN, 'code looks like "Q-3", or "sc0101/Q13" for an imported question')
     .optional()
-    .describe('The question\'s code, e.g. "Q-3" (with projectId), instead of questionId.'),
+    .describe(
+      'The question\'s code as list_questions[].code shows it (with projectId), instead of questionId: "Q-3", or "sc0101/Q13" for a question ' +
+        'imported from a spec folder (a bare "Q13" works when only one screen has it).',
+    ),
 };
 
 async function resolveQuestionId(actor: SessionUser, input: { questionId?: string; projectId?: string; code?: string }): Promise<string | CallToolResult> {
@@ -94,11 +100,7 @@ async function resolveQuestionId(actor: SessionUser, input: { questionId?: strin
   // The project first, so a code never tells someone outside it whether that question exists.
   const gate = await mcpAuthorize(actor, { projectId: input.projectId }, [], 'unknown project id');
   if (!gate.ok) return gate.result;
-  const q = await prisma.question.findUnique({
-    where: { projectId_number: { projectId: input.projectId, number: Number(input.code.slice(2)) } },
-    select: { id: true },
-  });
-  return q?.id ?? businessError(`unknown question ${input.code.toUpperCase()}`);
+  return findQuestionIdByCode(input.projectId, input.code);
 }
 
 export function registerQuestionTools(server: McpServer, actor: SessionUser): void {
@@ -114,7 +116,7 @@ function registerQuestionReads(server: McpServer, actor: SessionUser): void {
     {
       title: 'List the Q&A with the client',
       description:
-        'Lists the project\'s questions to the client (Q&A, 質問管理表), oldest first: `code` (Q-n), `status` (open = waiting for the client, ' +
+        'Lists the project\'s questions to the client (Q&A, 質問管理表), oldest first: `code` (Q-n; a question imported from a spec folder shows its key, e.g. sc0101/Q13), `status` (open = waiting for the client, ' +
         'answered = the client answered and the team has not acted on it yet, closed = done), the question and answer in each language, and the ' +
         'screen / spec item it is about. Filter by `status`, `screenDbId` or `nodeId`. Read it before writing a spec item: an open question on it means ' +
         'that part is not decided yet, and an answered one may mean the spec still has to be updated.',

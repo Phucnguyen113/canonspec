@@ -23,7 +23,8 @@ export interface ConstraintChip {
  */
 export function buildConstraintChips(
   itemType: ItemType,
-  spec: SpecDetail | undefined,
+  // Only the constraint fields: Table's cards pass a card's `detail`, which carries no logic.
+  spec: Pick<SpecDetail, 'required' | 'min' | 'max' | 'default' | 'formatPlaceholder'> | undefined,
   t: ViewerLabels,
 ): ConstraintChip[] {
   // The type always shows: it comes off the design, not off the spec, so it is known even

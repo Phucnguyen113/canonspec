@@ -94,3 +94,37 @@ test('outside the project a code reveals nothing; without editor nothing is writ
   const asReviewer = await call(reviewer, 'set_question_status', { projectId: P, code: 'Q-1', status: 'closed', resolution: 'x' });
   expect(asReviewer.isError).toBe(true);
 });
+
+test('I3: an imported question is named by the code list_questions shows; Q-n never reaches it', async () => {
+  const c = await createTestDbClient();
+  try {
+    await c.query(
+      `INSERT INTO "Question" (id, "projectId", number, "externalKey", body, "updatedAt") VALUES
+         ('mcp-question-k1', $1, 10, 'sc0101/Q13', '{"ja":"k1"}', now()),
+         ('mcp-question-k2', $1, 11, 'sc0101/Q1', '{"ja":"k2"}', now()),
+         ('mcp-question-k3', $1, 12, 'sc0102/Q1', '{"ja":"k3"}', now())`,
+      [P],
+    );
+  } finally {
+    await c.end();
+  }
+  const list = await call(editor, 'list_questions', { projectId: P });
+  const codes = (list.structuredContent as Json).questions.map((q: Json) => q.code);
+  expect(codes).toEqual(expect.arrayContaining(['sc0101/Q13', 'sc0101/Q1', 'sc0102/Q1']));
+
+  const byShown = await call(editor, 'answer_question', { projectId: P, code: 'sc0101/Q13', answer: { ja: 'a' } });
+  expect(byShown.isError).toBeFalsy();
+  expect((byShown.structuredContent as Json).question).toMatchObject({ id: 'mcp-question-k1', code: 'sc0101/Q13' });
+  const bare = await call(editor, 'answer_question', { projectId: P, code: 'Q13', answer: { ja: 'b' } });
+  expect((bare.structuredContent as Json).question.id).toBe('mcp-question-k1');
+
+  const ambiguous = await call(editor, 'answer_question', { projectId: P, code: 'Q1', answer: { ja: 'x' } });
+  expect(ambiguous.isError).toBe(true);
+  expect(text(ambiguous)).toContain('sc0101/Q1, sc0102/Q1');
+  // Q-1 is the question made in Canonspec, not an imported Q1; Q-10 is an imported number, refused.
+  const dash = await call(editor, 'answer_question', { projectId: P, code: 'Q-1', answer: { ja: 'c' } });
+  expect((dash.structuredContent as Json).question.id).toBe('mcp-question-q1');
+  const hidden = await call(editor, 'answer_question', { projectId: P, code: 'Q-10', answer: { ja: 'x' } });
+  expect(hidden.isError).toBe(true);
+  expect(text(hidden)).toContain('sc0101/Q13');
+});

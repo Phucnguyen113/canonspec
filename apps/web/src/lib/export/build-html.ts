@@ -62,12 +62,17 @@ export async function buildExportHtml(
   nav?: ExportNav,
   refs?: BundleRefsOptions,
   extras?: ExportExtras,
+  opts?: { reading?: boolean },
 ): Promise<ExportResult> {
-  const bundle = await buildBundle(screenId, { lang, mode: 'explore', refs });
+  const built = await buildBundle(screenId, { lang, mode: 'explore', refs, reading: opts?.reading ? 'export' : undefined });
+  // The dev/QA copy opens in Table, where the ACs sit on their cards, so the separate AC section
+  // goes. Decided by what was built: a screen with no source layer is exported as usual.
+  const bundle: SpecBundle = built.reading ? { ...built, mode: 'table' } : built;
+  const pageExtras = built.reading ? { ...extras, acceptanceCriteria: undefined } : extras;
   const designs = await inlineDesignImages(bundle.designs, screenId);
   const viewerScript = await readFile(VIEWER_IIFE_PATH, 'utf-8');
 
-  const html = renderExportHtml({ ...bundle, designs }, viewerScript, nav, extras);
+  const html = renderExportHtml({ ...bundle, designs }, viewerScript, nav, pageExtras);
   const sizeBytes = Buffer.byteLength(html, 'utf-8');
   const sizeMb = sizeBytes / (1024 * 1024);
   const warnings =

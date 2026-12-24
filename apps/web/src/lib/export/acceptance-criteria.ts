@@ -1,4 +1,4 @@
-import { acCode, itemCodeLabel, refKey, type BundleRefsOptions } from '@canonspec/shared';
+import { acCodeLabel, itemCodeLabel, refKey, type BundleRefsOptions } from '@canonspec/shared';
 import { prisma } from '@/lib/prisma';
 import { customerRefLabel } from './customer-ref-label';
 import { specMarkdownToHtml } from './render-flow-html';
@@ -29,7 +29,7 @@ export async function loadExportAcSection(
 ): Promise<ExportAcSection | undefined> {
   const acs = await prisma.acceptanceCriterion.findMany({
     where: { screenId, status: 'confirmed' },
-    include: { targets: { include: { node: { select: { specScope: true, badgeNumber: true, ruleNumber: true } } } } },
+    include: { targets: { include: { node: { select: { specScope: true, badgeNumber: true, ruleNumber: true, externalKey: true } } } } },
     orderBy: [{ order: 'asc' }, { number: 'asc' }],
   });
   if (acs.length === 0) return undefined;
@@ -48,11 +48,11 @@ export async function loadExportAcSection(
     heading: labels.heading,
     labels: { given: labels.given, when: labels.when, then: labels.then, targets: labels.targets },
     rows: acs.map((ac) => ({
-      code: acCode(ac.number),
+      code: acCodeLabel(ac),
       givenHtml: html(ac.given),
       whenHtml: html(ac.when),
       thenHtml: html(ac.then),
-      targets: ac.targets.map((t) => itemCodeLabel({ specScope: t.node.specScope, badge: t.node.badgeNumber, ruleNumber: t.node.ruleNumber })),
+      targets: ac.targets.map((t) => itemCodeLabel({ specScope: t.node.specScope, badge: t.node.badgeNumber, ruleNumber: t.node.ruleNumber, externalKey: t.node.externalKey })),
     })),
   };
 }

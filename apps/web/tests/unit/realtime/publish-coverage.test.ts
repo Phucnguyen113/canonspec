@@ -63,7 +63,7 @@ const WRITES = new Set<string>([
   'applySpecDetailPatchInTx',
   'linkSpecToSharedCore',
   'unlinkSpecCore',
-  'updateSharedSpecCore',
+  'updateSharedSpecInTx',
   'deleteSpecItemCore',
   'reAnchorSpecItemCore',
   'unanchorSpecItemCore',
@@ -112,6 +112,7 @@ const NOT_SCREEN_WRITES = new Set<string>([
   'updateScreen', // delegates to updateScreenCore
   // --- flows, overview, projects: project-level narrative, no screen room to notify
   'createFlowCore', // flow, not a screen
+  'createFlowInTx', // flow, not a screen
   'updateFlowCore', // flow, not a screen
   'deleteFlowCore', // flow, not a screen
   'moveFlowCore', // flow, not a screen
@@ -120,6 +121,7 @@ const NOT_SCREEN_WRITES = new Set<string>([
   'updateFlowStepCore', // flow step, not a screen
   'unlistedStepsMessage', // pure helper
   'setFlowStepsCore', // flow step, not a screen
+  'setFlowStepsInTx', // flow step, not a screen
   'moveFlowStepCore', // flow step, not a screen
   'deleteFlowStepCore', // flow step, not a screen
   'toNarrativeEventDTO', // pure mapper
@@ -177,6 +179,9 @@ const NOT_SCREEN_WRITES = new Set<string>([
   'setSpecScope', // delegates to setSpecScopeCore
   'createSharedSpec', // delegates to createSharedSpecCore
   'updateSharedSpec', // delegates to updateSharedSpecCore
+  'updateSharedSpecCore', // delegates to updateSharedSpecInTx
+  'nextSharedSpecCode', // reads the codes only
+  'toPng', // pure image conversion, no DB write
   'linkSpecToShared', // delegates to linkSpecToSharedCore
   'unlinkSpec', // delegates to unlinkSpecCore
   'deleteSharedSpec', // delegates to deleteSharedSpecCore

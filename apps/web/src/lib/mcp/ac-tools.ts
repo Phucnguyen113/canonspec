@@ -6,7 +6,8 @@ import 'server-only';
 import { revalidatePath } from 'next/cache';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { acCode, locTextOrAny, type LocMap } from '@canonspec/shared';
+import { resolveAcCodes } from '@/lib/ac/resolve-codes';
+import { acCodeLabel, locTextOrAny, type LocMap } from '@canonspec/shared';
 import type { SessionUser } from '@/lib/auth-guard';
 import { prisma } from '@/lib/prisma';
 import { mcpAuthorize } from '@/lib/mcp/authorize';
@@ -265,28 +266,23 @@ function registerConfirmAc(server: McpServer, actor: SessionUser, guard: ToolGua
         if (!gate.ok) return gate.result;
         const screen = await prisma.screen.findFirst({ where: { projectId: input.projectId, screenId: input.screenCode.trim() }, select: { id: true } });
         if (!screen) return businessError(`unknown screen code "${input.screenCode}" -- call list_screens for valid codes`);
-        const wanted = new Map<number, string>();
-        const unknown: string[] = [];
-        for (const code of input.codes) {
-          const m = /^\s*(?:AC-?)?(\d+)\s*$/i.exec(code);
-          if (m) wanted.set(Number(m[1]), code);
-          else unknown.push(code);
-        }
-        const acs = await prisma.acceptanceCriterion.findMany({
-          where: { screenId: screen.id, number: { in: [...wanted.keys()] } },
-          select: { id: true, number: true, status: true, updatedAt: true },
+        // An imported criterion shows its original ID (`AC-31`), which is not its number. Match the
+        // original ID first (any case); the number only reaches criteria that have no original ID,
+        // so `AC-5` never confirms the criterion shown as `AC-9`.
+        const all = await prisma.acceptanceCriterion.findMany({
+          where: { screenId: screen.id },
+          select: { id: true, number: true, externalKey: true, status: true, updatedAt: true },
           orderBy: { number: 'asc' },
         });
-        const found = new Set(acs.map((a) => a.number));
-        for (const [n, code] of wanted) if (!found.has(n)) unknown.push(code);
-        const already = acs.filter((a) => a.status === 'confirmed').map((a) => acCode(a.number));
+        const { found: acs, unknown } = resolveAcCodes(all, input.codes);
+        const already = acs.filter((a) => a.status === 'confirmed').map((a) => acCodeLabel(a));
         const todo = acs.filter((a) => a.status !== 'confirmed');
         if (todo.length) {
           const result = await confirmAcCore(author(actor), todo.map((a) => ({ id: a.id, expectedUpdatedAt: a.updatedAt.toISOString() })));
           if (!result.success) return acError(result.error);
           revalidatePath('/', 'layout');
         }
-        const sc = { confirmed: todo.map((a) => acCode(a.number)), already, unknown };
+        const sc = { confirmed: todo.map((a) => acCodeLabel(a)), already, unknown };
         const parts = [`Confirmed: ${sc.confirmed.join(', ') || 'none'}`];
         if (already.length) parts.push(`already confirmed: ${already.join(', ')}`);
         if (unknown.length) parts.push(`not on this screen: ${unknown.join(', ')}`);

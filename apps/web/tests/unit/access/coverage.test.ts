@@ -113,7 +113,7 @@ function scan(): { actions: number; tools: number; unguarded: string[] } {
 
   // MCP tools: each `server.registerTool('name'` chunk across the ten registrar files.
   // The html tools' bodies (createDesignFromHtmlTool, replaceDesignHtmlTool, previewDesignHtmlTool) live beside their registrations and run mcpAuthorize first.
-  const mcp = ['lib/mcp/tools.ts', 'lib/mcp/write-tools.ts', 'lib/mcp/search-tools.ts', 'lib/mcp/related-tools.ts', 'lib/mcp/narrative-tools.ts', 'lib/mcp/ac-tools.ts', 'lib/mcp/diff-tools.ts', 'lib/mcp/history-tools.ts', 'lib/mcp/design-tools.ts', 'lib/mcp/sync-tools.ts', 'lib/mcp/excel-tools.ts', 'lib/mcp/question-tools.ts', 'lib/mcp/change-request-tools.ts', 'lib/mcp/checklist-tools.ts', 'lib/mcp/project-tools.ts'].map(read).join('\n');
+  const mcp = ['lib/mcp/tools.ts', 'lib/mcp/write-tools.ts', 'lib/mcp/search-tools.ts', 'lib/mcp/related-tools.ts', 'lib/mcp/narrative-tools.ts', 'lib/mcp/ac-tools.ts', 'lib/mcp/diff-tools.ts', 'lib/mcp/history-tools.ts', 'lib/mcp/design-tools.ts', 'lib/mcp/sync-tools.ts', 'lib/mcp/import-tools.ts', 'lib/mcp/reading-tools.ts', 'lib/mcp/excel-tools.ts', 'lib/mcp/question-tools.ts', 'lib/mcp/change-request-tools.ts', 'lib/mcp/checklist-tools.ts', 'lib/mcp/project-tools.ts'].map(read).join('\n');
   for (const chunk of mcp.split(/(?=server\.registerTool\()/).slice(1)) {
     const name = /server\.registerTool\(\s*'([a-z0-9_]+)'/.exec(chunk)![1];
     const body = toolChunkEnd(chunk);
@@ -183,7 +183,7 @@ describe('per-project access coverage', () => {
   });
 
   it('MCP tools are registered only in the ten scanned registrar files', () => {
-    const registrars = ['tools.ts', 'write-tools.ts', 'search-tools.ts', 'related-tools.ts', 'narrative-tools.ts', 'ac-tools.ts', 'diff-tools.ts', 'history-tools.ts', 'design-tools.ts', 'sync-tools.ts', 'excel-tools.ts', 'question-tools.ts', 'change-request-tools.ts', 'checklist-tools.ts', 'project-tools.ts'];
+    const registrars = ['tools.ts', 'write-tools.ts', 'search-tools.ts', 'related-tools.ts', 'narrative-tools.ts', 'ac-tools.ts', 'diff-tools.ts', 'history-tools.ts', 'design-tools.ts', 'sync-tools.ts', 'import-tools.ts', 'reading-tools.ts', 'excel-tools.ts', 'question-tools.ts', 'change-request-tools.ts', 'checklist-tools.ts', 'project-tools.ts'];
     const stray = allFiles(path.join(SRC, 'lib/mcp')).filter(
       (f) => !registrars.includes(f) && readFileSync(path.join(SRC, 'lib/mcp', f), 'utf8').includes('server.registerTool('),
     );

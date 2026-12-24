@@ -12,7 +12,7 @@ import { systemEnv } from '../lib/app-env.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_SKILLS = join(here, '..', '..', 'skills', 'plugin', 'skills');
-const SKILLS = ['change-request', 'client-qa', 'setup', 'spec', 'test-cases', 'test-results', 'test-run'];
+const SKILLS = ['change-request', 'client-qa', 'setup', 'spec', 'spec-rewrite', 'test-cases', 'test-results', 'test-run'];
 const VERSION = '9.8.7';
 
 const dirs = [];

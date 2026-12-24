@@ -5,6 +5,8 @@ import { useTranslations } from 'next-intl';
 import { Link, useRouter } from '@/i18n/navigation';
 import { LocPreview, type LocPreviewLabels } from '@/components/loc-preview';
 import { StatusBadge } from '@/components/ui/status-badge';
+import { SourcePlaces } from '@/components/source-places';
+import type { SourceFilePlaces } from '@/lib/reading/element-places';
 import { useToast } from '@/components/ui/toast';
 import { createFlow, deleteFlow, moveFlow } from '@/lib/actions/flows';
 import { formatMessage } from '@/lib/format-message';
@@ -18,6 +20,7 @@ export function FlowList({
   canEdit,
   labels,
   locPreviewLabels,
+  sources = {},
 }: {
   projectId: string;
   rows: FlowListRow[];
@@ -26,6 +29,8 @@ export function FlowList({
   canEdit: boolean;
   labels: Record<string, string>;
   locPreviewLabels: LocPreviewLabels;
+  /** Flow id -> the source lines it comes from (an imported project only). */
+  sources?: Record<string, SourceFilePlaces[]>;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -93,6 +98,7 @@ export function FlowList({
                   <td className="py-2 pr-3 font-mono whitespace-nowrap">{row.code}</td>
                   <td className="py-2 pr-3">
                     <LocPreview loc={row.name} language={uiLanguage} primaryLanguage={primaryLanguage} labels={locPreviewLabels} />
+                    <SourcePlaces files={sources[row.id]} className="mt-1" />
                   </td>
                   <td className="py-2 pr-3">{row.stepCount}</td>
                   <td className="py-2 pr-3">

@@ -3,6 +3,7 @@
 // sections and designs are matched by id, so array order never matters; text is compared
 // as resolved in ONE locale, so an edit in another language is not a visible change.
 import {
+  readingSpecJson,
   resolveLoc,
   type AgentSpecInput,
   type AgentSpecItem,
@@ -29,8 +30,9 @@ export interface AgentSpecDiff {
   designs: { added: { id: string; label: string }[]; removed: { id: string; label: string }[] };
   items: {
     addedIds: string[];
-    removed: { id: string; badge: number; name: string; sectionId?: string }[];
-    changed: { id: string; badge: number; name: string; fields: FieldChange[] }[];
+    // `code`: the original ID of an imported item (`B6`), present only when it has one.
+    removed: { id: string; badge: number; code?: string; name: string; sectionId?: string }[];
+    changed: { id: string; badge: number; code?: string; name: string; fields: FieldChange[] }[];
   };
   counts: { added: number; removed: number; changed: number };
   empty: boolean; // no change visible in this locale
@@ -59,6 +61,10 @@ function pushIfChanged(out: FieldChange[], field: string, before: unknown, after
 const byBadgeThenId = (a: { badge: number; id: string }, b: { badge: number; id: string }) =>
   a.badge - b.badge || a.id.localeCompare(b.id);
 
+const codeOf = (item: AgentSpecItem): { code?: string } => (item.externalKey ? { code: item.externalKey } : {});
+/** How the Markdown names an item: its original ID when imported (`B6`), else `#badge`. */
+const titleOf = (i: { badge: number; code?: string }) => i.code ?? `#${i.badge}`;
+
 function byId<T extends { id: string }>(list: T[]): Map<string, T> {
   return new Map(list.map((x) => [x.id, x]));
 }
@@ -72,7 +78,7 @@ function resolveSpec(spec: SpecDetail, locale: string, languages: readonly strin
   if (spec.default !== undefined) out.default = spec.default;
   if (spec.formatPlaceholder !== undefined) out.formatPlaceholder = spec.formatPlaceholder;
   if (resolved.localeUsed) out.logicLocaleUsed = resolved.localeUsed;
-  return out;
+  return { ...out, ...readingSpecJson(spec, locale, languages) };
 }
 
 function diffItem(before: AgentSpecItem, after: AgentSpecItem, locale: string, langs: readonly string[]): FieldChange[] {
@@ -105,6 +111,10 @@ function diffItem(before: AgentSpecItem, after: AgentSpecItem, locale: string, l
       resolveLoc(before.spec.logic, locale, '', langs).text,
       resolveLoc(after.spec.logic, locale, '', langs).text,
     );
+    // Reading layer: '' when nothing is written in any language.
+    for (const field of ['facts', 'gaps'] as const) {
+      pushIfChanged(fields, `spec.${field}`, resolveLoc(before.spec[field] ?? {}, locale, '', langs).text, resolveLoc(after.spec[field] ?? {}, locale, '', langs).text);
+    }
   }
   return fields;
 }
@@ -160,7 +170,7 @@ export function diffAgentSpecInputs(before: AgentSpecContent, after: AgentSpecCo
     }
     const fields = diffItem(prev, item, locale, langs);
     if (fields.length) {
-      items.changed.push({ id: item.id, badge: item.badge, name: resolveLoc(item.name, locale, '', langs).text, fields });
+      items.changed.push({ id: item.id, badge: item.badge, ...codeOf(item), name: resolveLoc(item.name, locale, '', langs).text, fields });
     }
   }
   for (const item of [...before.items].sort(byBadgeThenId)) {
@@ -168,6 +178,7 @@ export function diffAgentSpecInputs(before: AgentSpecContent, after: AgentSpecCo
     items.removed.push({
       id: item.id,
       badge: item.badge,
+      ...codeOf(item),
       name: resolveLoc(item.name, locale, '', langs).text,
       ...(item.sectionId !== undefined ? { sectionId: item.sectionId } : {}),
     });
@@ -206,12 +217,14 @@ export interface DiffScreenSpecResult {
   counts: AgentSpecDiff['counts'];
 }
 
+/** Fields printed as Before / After blocks (Markdown text). */
+const BLOCK_FIELDS = new Set(['spec.logic', 'spec.facts', 'spec.gaps']);
 const fmt = (v: unknown): string => (typeof v === 'string' ? v : JSON.stringify(v ?? null));
 
 function fieldLines(fields: FieldChange[]): string[] {
   const out: string[] = [];
   for (const f of fields) {
-    const multiline = (f.field === 'spec.logic') || [f.before, f.after].some((v) => typeof v === 'string' && v.includes('\n'));
+    const multiline = BLOCK_FIELDS.has(f.field) || [f.before, f.after].some((v) => typeof v === 'string' && v.includes('\n'));
     if (multiline) {
       out.push(`- ${f.field}:`, '', 'Before:', '```', fmt(f.before), '```', '', 'After:', '```', fmt(f.after), '```');
     } else {
@@ -254,7 +267,7 @@ export function renderAgentSpecDiffMarkdown(result: DiffScreenSpecResult, screen
   if (items.added.length) {
     lines.push('', '## Added');
     for (const i of items.added) {
-      lines.push('', `### #${i.badge} ${i.itemType} — ${i.name}`, '');
+      lines.push('', `### ${titleOf(i)} ${i.itemType} — ${i.name}`, '');
       lines.push(`- Status: ${i.status}`);
       if (i.url) lines.push(`- Link: ${i.url}`);
       if (i.sectionId) lines.push(`- Section: \`${i.sectionId}\``);
@@ -268,17 +281,19 @@ export function renderAgentSpecDiffMarkdown(result: DiffScreenSpecResult, screen
         lines.push(`- Default: ${i.spec.default ?? '—'}`);
         lines.push(`- Format placeholder: ${i.spec.formatPlaceholder ?? '—'}`);
         lines.push('', 'Logic:', '', i.spec.logic);
+        if (i.spec.facts) lines.push('', 'Facts:', '', i.spec.facts);
+        if (i.spec.gaps) lines.push('', 'Spec gap:', '', i.spec.gaps);
       }
     }
   }
   if (items.removed.length) {
     lines.push('', '## Removed');
-    for (const i of items.removed) lines.push(`- #${i.badge} ${i.name} (${i.id})`);
+    for (const i of items.removed) lines.push(`- ${titleOf(i)} ${i.name} (${i.id})`);
   }
   if (items.changed.length) {
     lines.push('', '## Changed');
     for (const i of items.changed) {
-      lines.push('', `### #${i.badge} ${i.name}${i.url ? ` ${i.url}` : ''}`, ...fieldLines(i.fields));
+      lines.push('', `### ${titleOf(i)} ${i.name}${i.url ? ` ${i.url}` : ''}`, ...fieldLines(i.fields));
     }
   }
   return lines.join('\n');

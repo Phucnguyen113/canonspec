@@ -50,3 +50,15 @@ describe('isRuleNameTooLong', () => {
     expect(isRuleNameTooLong({}, 'vi')).toBe(false);
   });
 });
+
+describe('itemCodeLabel with an external key', () => {
+  it('shows the original ID when set', () => {
+    expect(itemCodeLabel({ specScope: 'node', badge: 12, externalKey: 'B6' })).toBe('B6');
+    expect(itemCodeLabel({ specScope: 'screen', badge: 3, ruleNumber: 4, externalKey: 'UI-6' })).toBe('UI-6');
+  });
+  it('falls back when the key is empty or null', () => {
+    expect(itemCodeLabel({ specScope: 'node', badge: 12, externalKey: '' })).toBe('#12');
+    expect(itemCodeLabel({ specScope: 'screen', badge: 3, ruleNumber: 4, externalKey: '' })).toBe('BR-4');
+    expect(itemCodeLabel({ specScope: 'node', badge: 12, externalKey: null })).toBe('#12');
+  });
+});

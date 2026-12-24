@@ -6,7 +6,7 @@ import 'server-only';
 import { prisma, type PrismaTx } from '@/lib/prisma';
 import { resolveOpenChangeRequestId } from '@/lib/change-request/members';
 import { lockScreen } from '@/lib/screen-editable';
-import { acCode } from '@canonspec/shared';
+import { acCode, acCodeLabel } from '@canonspec/shared';
 import { publishScreenChange } from '@/lib/realtime/publish-screen';
 import type { ActionResult } from '@/lib/spec-write/action-result';
 import { BusinessError, classifySpecWriteError, NOT_FOUND_ERROR } from '@/lib/spec-write/errors';
@@ -41,6 +41,9 @@ export type AcDTO = {
   order: number;
   updatedAt: string;
   targetIds: string[];
+  title: string | null;
+  /** The question this AC waits on. */
+  waitQuestionId: string | null;
   /** Latest result QA imported from the test spec workbook; null = never run. */
   lastResult: { result: string; testedAt: string | null; tester: string | null; bugId: string | null; note: string | null } | null;
 };
@@ -52,6 +55,7 @@ const MAX_FIXTURE = 20000;
 type AcRow = {
   id: string;
   number: number;
+  externalKey?: string | null;
   sectionId: string | null;
   given: string;
   when: string;
@@ -61,6 +65,8 @@ type AcRow = {
   order: number;
   updatedAt: Date;
   targets: { nodeId: string }[];
+  title: string | null;
+  waitQuestionId: string | null;
   lastResult?: string | null;
   lastTestedAt?: Date | null;
   lastTester?: string | null;
@@ -71,7 +77,7 @@ type AcRow = {
 export function toDTO(r: AcRow): AcDTO {
   return {
     id: r.id,
-    code: acCode(r.number),
+    code: acCodeLabel(r),
     number: r.number,
     sectionId: r.sectionId,
     given: r.given,
@@ -82,6 +88,8 @@ export function toDTO(r: AcRow): AcDTO {
     order: r.order,
     updatedAt: r.updatedAt.toISOString(),
     targetIds: r.targets.map((t) => t.nodeId),
+    title: r.title,
+    waitQuestionId: r.waitQuestionId,
     lastResult: r.lastResult
       ? { result: r.lastResult, testedAt: r.lastTestedAt?.toISOString() ?? null, tester: r.lastTester ?? null, bugId: r.lastBugId ?? null, note: r.lastNote ?? null }
       : null,

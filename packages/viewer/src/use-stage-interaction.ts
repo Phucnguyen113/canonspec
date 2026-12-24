@@ -34,6 +34,10 @@ export function useStageInteraction(
   nodes: SpecNode[],
   onSelectNode: (nodeId: string | null) => void,
   activeNodeId: string | null,
+  // A selection made by scrolling the list beside the stage (Table's cards): the stage shows it but
+  // must not take keyboard focus, or the reader's next arrow key would walk the tour instead of
+  // scrolling the cards.
+  quietIdRef?: { current: string | null },
 ) {
   const stageRef = useRef<HTMLDivElement>(null);
   const cycleRef = useRef<CycleState | undefined>(undefined);
@@ -128,7 +132,7 @@ export function useStageInteraction(
   // preventScroll matters because the stage can sit off-screen in Table mode's sticky
   // layout, and yanking the page to it on every row click would be its own bug.
   useEffect(() => {
-    if (!activeNodeId) return;
+    if (!activeNodeId || quietIdRef?.current === activeNodeId) return;
     hotspotsRef.current.get(activeNodeId)?.focus({ preventScroll: true });
   }, [activeNodeId]);
 

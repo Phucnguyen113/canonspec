@@ -31,12 +31,13 @@ async function previewTitle({ params, searchParams }: Props): Promise<string | n
   if (!screen || screen.projectId !== projectId) return null;
 
   if (typeof item !== 'string') return screen.name;
-  const node = await prisma.node.findUnique({ where: { id: item }, select: { screenId: true, badgeNumber: true, itemName: true } });
+  const node = await prisma.node.findUnique({ where: { id: item }, select: { screenId: true, badgeNumber: true, externalKey: true, itemName: true } });
   // An item that is not on this screen is ignored rather than failing the whole card.
   if (!node || node.screenId !== screenId) return screen.name;
 
   const name = resolveForAuthoring(node.itemName as LocMap, locale, screen.project.primaryLanguage);
-  const label = name.kind === 'empty' ? `#${node.badgeNumber}` : `#${node.badgeNumber} ${name.text}`;
+  const code = node.externalKey || `#${node.badgeNumber}`;
+  const label = name.kind === 'empty' ? code : `${code} ${name.text}`;
   return `${screen.name} › ${label}`;
 }
 

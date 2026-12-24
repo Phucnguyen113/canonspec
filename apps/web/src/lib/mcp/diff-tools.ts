@@ -80,9 +80,9 @@ export function registerDiffTools(server: McpServer, guard: ToolGuard, actor: Se
     }),
     items: z.object({
       added: z.array(agentSpecJsonItemSchema),
-      removed: z.array(z.object({ id: z.string(), badge: z.number(), name: z.string(), sectionId: z.string().optional() })),
+      removed: z.array(z.object({ id: z.string(), badge: z.number(), code: z.string().optional(), name: z.string(), sectionId: z.string().optional() })),
       changed: z.array(
-        z.object({ id: z.string(), badge: z.number(), name: z.string(), url: z.string().optional(), fields: z.array(fieldChangeSchema) }),
+        z.object({ id: z.string(), badge: z.number(), code: z.string().optional(), name: z.string(), url: z.string().optional(), fields: z.array(fieldChangeSchema) }),
       ),
     }),
     counts: z.object({ added: z.number(), removed: z.number(), changed: z.number() }),

@@ -5,6 +5,8 @@ import { useTranslations } from 'next-intl';
 import { useRouter } from '@/i18n/navigation';
 import { specLanguageLabel, type LocMap } from '@canonspec/shared';
 import { SpecMarkdownField } from '@/components/spec-markdown-field';
+import { SourcePlaces } from '@/components/source-places';
+import type { SourceFilePlaces } from '@/lib/reading/element-places';
 import { useToast } from '@/components/ui/toast';
 import { createActor, deleteActor, ensureOverview, moveActor, updateActor, updateOverview } from '@/lib/actions/project-overview';
 import type { ActorDTO, OverviewDTO } from '@/lib/flow-dto';
@@ -20,6 +22,7 @@ export function OverviewEditor({
   initial,
   canEdit,
   labels,
+  sources = {},
 }: {
   projectId: string;
   languages: string[];
@@ -27,6 +30,8 @@ export function OverviewEditor({
   initial: OverviewDTO | null;
   canEdit: boolean;
   labels: Record<string, string>;
+  /** Actor id -> the source lines it comes from (an imported project only). */
+  sources?: Record<string, SourceFilePlaces[]>;
 }) {
   const toast = useToast();
   const tc = useTranslations('Common');
@@ -139,6 +144,7 @@ export function OverviewEditor({
                   </>
                 )}
               </div>
+              <SourcePlaces files={sources[a.id]} />
               {describing === a.id && (
                 <ActorDescription
                   key={a.id}
