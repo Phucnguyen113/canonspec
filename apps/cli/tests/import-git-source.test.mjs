@@ -16,8 +16,9 @@ let specs;
 let first;
 let head;
 
+// .native, as resolveSource does: on Windows the temp dir can be a short name (RUNNER~1).
 const tempDir = () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'canonspec-git-test-')));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'canonspec-git-test-')));
   dirs.push(dir);
   return dir;
 };

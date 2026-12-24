@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { compareCounts, comparePieces, countInFile } from '../lib/import/count.mjs';
@@ -30,8 +30,8 @@ test('discoverSpecFolder on the folder: screens, common, docs, skipped', () => {
   assert.ok(s1.spec.endsWith('sc0101_SPEC.md'));
   assert.ok(s1.qa.endsWith('sc0101_QA.md'));
   assert.ok(s1.boxes.endsWith('sc0101_annotation-boxes.json'));
-  assert.deepEqual(d.common.map((p) => p.split('/').pop()).sort(), ['loan-rules.md', 'messages.md']);
-  assert.deepEqual(d.docs.map((p) => p.split('/').pop()).sort(), ['glossary.md', 'project-overview.md', 'screen-flow.md']);
+  assert.deepEqual(d.common.map((p) => basename(p)).sort(), ['loan-rules.md', 'messages.md']);
+  assert.deepEqual(d.docs.map((p) => basename(p)).sort(), ['glossary.md', 'project-overview.md', 'screen-flow.md']);
   assert.ok(d.skipped.some((p) => p.endsWith('sc0101_SPEC.html')));
   assert.ok(d.skipped.some((p) => p.endsWith('sc0101_source-docs.md')));
   assert.ok(!d.skipped.some((p) => p.endsWith('.md') && !p.includes('source-docs')));
@@ -44,7 +44,7 @@ test('discoverSpecFolder on one _SPEC.md: one screen, only its depends_on files'
     d.screens.map((s) => s.screenId),
     ['sc0102'],
   );
-  assert.deepEqual(d.common.map((p) => p.split('/').pop()), ['loan-rules.md']);
+  assert.deepEqual(d.common.map((p) => basename(p)), ['loan-rules.md']);
   assert.deepEqual(d.docs, []);
 });
 
