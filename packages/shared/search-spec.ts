@@ -6,6 +6,7 @@
 import type { LocMap } from './loc-access';
 import { parseRuleCodeQuery } from './item-code';
 import { normalizeSearchText } from './normalize-logic';
+import { emphasisEnd, quoteContent, splitSpecTables } from './spec-markdown';
 
 export type SearchField = 'itemName' | 'logic' | 'minMaxDefault' | 'section' | 'screenName' | 'ruleCode';
 
@@ -70,20 +71,68 @@ export function foldForSearch(value: string): FoldedText {
 }
 
 /** Just enough markdown removal that `**Tối đa**` matches "toi da" and snippets read as prose.
- * Bracketed screen codes like `[Ad_JF_004]` are content, so only `[text](url)` links unwrap. */
+ * Bracketed screen codes like `[Ad_JF_004]` are content, so only `[text](url)` links unwrap.
+ * A table becomes one line per row, its cells joined by ` · `. */
 export function stripMarkdown(markdown: string): string {
-  return markdown
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+  return splitSpecTables(markdown)
+    .map((part) =>
+      'text' in part
+        ? stripInlineMarkdown(stripBlockMarkers(stripLinks(stripEmphasis(part.text))))
+        : part.rows.map((row) => row.map((cell) => stripInlineMarkdown(stripLinks(stripEmphasis(cell)))).filter(Boolean).join(' · ')).join('\n'),
+    )
+    .join('\n');
+}
+
+// The single `*` pairs the parser reads as italic; any other `*` is text (`*必須`).
+function stripEmphasis(text: string): string {
+  if (!text.includes('*')) return text;
+  return text.split('\n').map(stripLineEmphasis).join('\n');
+}
+
+function stripLineEmphasis(line: string): string {
+  let out = '';
+  for (let i = 0; i < line.length; ) {
+    const end = line[i] === '*' ? emphasisEnd(line, i) : -1;
+    if (end !== -1) {
+      out += stripLineEmphasis(line.slice(i + 1, end));
+      i = end + 1;
+      continue;
+    }
+    const token = /^(?:`[^`]+`|\*\*)/.exec(line.slice(i))?.[0] ?? line[i];
+    out += token;
+    i += token.length;
+  }
+  return out;
+}
+
+function stripLinks(text: string): string {
+  return text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1');
+}
+
+// Line-start syntax; never applied to a table cell, which holds inline content only.
+function stripBlockMarkers(text: string): string {
+  let inQuote = false;
+  return text
+    .split('\n')
+    .map((line) => {
+      const quoted = quoteContent(line, inQuote);
+      inQuote = quoted !== null;
+      return quoted ?? line;
+    })
+    .join('\n')
     .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, '')
-    .replace(/^[ \t]*>[ \t]?/gm, '')
-    .replace(/^[ \t]*(?:[-*+]|\d+\.)[ \t]+/gm, '')
-    .replace(/\*\*|__|~~|`/g, '');
+    .replace(/^[ \t]*(?:[-*+]|\d+\.)[ \t]+/gm, '');
+}
+
+function stripInlineMarkdown(text: string): string {
+  return text.replace(/`[^`]+`|<br\s*\/?>/gi, (token) => (token[0] === '`' ? token : ' ')).replace(/\*\*|__|~~|`/g, '');
 }
 
 export interface SearchSpecRow {
   nodeId: string;
   badge: number;
   ruleNumber?: number | null;
+  externalKey?: string | null;
   specScope?: string;
   screenId: string;
   screenCode: string;
@@ -216,6 +265,11 @@ export function searchSpecItems<R extends SearchSpecRow>(
     const n = parseRuleCodeQuery(raw);
     if (n !== null && !ruleCodes.has(n)) ruleCodes.set(n, raw);
   }
+  const keyTerms = new Map<string, string>();
+  for (const raw of terms) {
+    const k = raw.trim().toLowerCase();
+    if (k && !keyTerms.has(k)) keyTerms.set(k, raw);
+  }
   const languageOrder = [options.language, ...options.languages.filter((l) => l !== options.language)];
   const hits: SearchSpecHit<R>[] = [];
 
@@ -234,7 +288,14 @@ export function searchSpecItems<R extends SearchSpecRow>(
     const matchedTerms = new Set<string>();
     const matchedFields: SearchField[] = [];
     // `BR-n` is the rule's code, not text in any field: match it by number, above any text match.
-    if (row.specScope === 'screen' && row.ruleNumber != null && ruleCodes.has(row.ruleNumber)) {
+    // An item with an original ID (`BR-3`, `UI-6`) matches that ID instead, case-insensitively.
+    const keyTerm = row.externalKey ? keyTerms.get(row.externalKey.trim().toLowerCase()) : undefined;
+    if (keyTerm !== undefined) {
+      score += RULE_CODE_SCORE;
+      ownMatch = true;
+      matchedTerms.add(keyTerm);
+      matchedFields.push('ruleCode');
+    } else if (!row.externalKey && row.specScope === 'screen' && row.ruleNumber != null && ruleCodes.has(row.ruleNumber)) {
       score += RULE_CODE_SCORE;
       ownMatch = true;
       matchedTerms.add(ruleCodes.get(row.ruleNumber)!);

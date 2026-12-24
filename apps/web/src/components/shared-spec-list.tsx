@@ -1,10 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
-import { type UiLocale } from '@canonspec/shared';
-import { LocPreview, type LocPreviewLabels } from '@/components/loc-preview';
+import { resolveForAuthoring, specLanguageLabel, type UiLocale } from '@canonspec/shared';
+import type { LocPreviewLabels } from '@/components/loc-preview';
+import { SpecMarkdownField } from '@/components/spec-markdown-field';
+import { sharedSpecOutline } from '@/lib/shared-spec-outline';
 import type { SharedSpecUsageDTO } from '@/lib/spec-write/shared-spec-core';
 import { deleteSharedSpec } from '@/lib/actions/shared-specs';
 import { getIncomingRefs } from '@/lib/actions/spec-refs';
@@ -18,18 +20,19 @@ import {
 } from '@/lib/shared-spec-list-filter';
 import { Link } from '@/i18n/navigation';
 import { formatMessage } from '@/lib/format-message';
+import { SourcePlaces } from '@/components/source-places';
+import type { SourceFilePlaces } from '@/lib/reading/element-places';
 
 export type SharedSpecListLabels = {
-  colCode: string;
-  colName: string;
-  colLogic: string;
   colUsage: string;
   colUpdated: string;
   usageSummary: string; // "{itemCount} mục · {screenCount} màn"
   lockedBadge: string; // "{count} màn đã duyệt"
   lockedTitle: string;
   emptyState: string;
-  colActions: string;
+  showContent: string;
+  hideContent: string;
+  contents: string;
   manageButton: string;
   deleteButton: string;
   deleteConfirmPrompt: string;
@@ -41,9 +44,6 @@ export type SharedSpecListLabels = {
   clearFilterButton: string;
   noMatch: string; // "{total}"
 };
-
-// Long enough to recognise a rule, short enough that a row stays one line. Narrower than MCP's
-// own budget for the same content: a table cell has less room than a tool result.
 
 /** Every spec dùng chung in a project, with how far each one has spread (2026-09-03 management
  * screen). The approved-screen count is the column that earns its keep: it is the only thing
@@ -60,6 +60,7 @@ export function SharedSpecList({
   logicLabel,
   canWrite,
   changeRequestByRow = {},
+  sourcesByRow = {},
 }: {
   rows: SharedSpecUsageDTO[];
   locale: UiLocale;
@@ -72,6 +73,8 @@ export function SharedSpecList({
   canWrite: boolean;
   /** Shared spec id -> the open change request holding it (a chip next to its code). */
   changeRequestByRow?: Record<string, { code: string; href: string }>;
+  /** Shared spec id -> the source files it comes from (an imported project only). */
+  sourcesByRow?: Record<string, SourceFilePlaces[]>;
 }) {
   const router = useRouter();
   const refsT = useTranslations('SpecRefs');
@@ -146,87 +149,52 @@ export function SharedSpecList({
       {visible.length === 0 ? (
         <p className="text-sm text-ink-muted">{formatMessage(labels.noMatch, { total: rows.length })}</p>
       ) : (
-      <div className="card overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b border-line text-left text-xs font-medium text-ink-muted">
-            <th className="px-3 py-2">{labels.colCode}</th>
-            <th className="px-3 py-2">{labels.colName}</th>
-            <th className="px-3 py-2">{labels.colLogic}</th>
-            <th className="px-3 py-2">{labels.colUsage}</th>
-            <th className="px-3 py-2">{labels.colUpdated}</th>
-            {canWrite && <th className="px-3 py-2">{labels.colActions}</th>}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-line">
+        <ul className="list">
           {visible.map((row) => (
-            <tr key={row.id} className="align-top">
-              <td className="px-3 py-2 font-mono text-xs whitespace-nowrap">
-                {row.code}
-                {changeRequestByRow[row.id] && (
-                  <Link href={changeRequestByRow[row.id].href} className="tag tag-warning ml-2">
-                    {changeRequestByRow[row.id].code}
-                  </Link>
-                )}
-              </td>
-              <td className="px-3 py-2 font-medium">{row.name}</td>
-              {/* Through resolveLoc, not `row.logic[locale]`: a shared spec whose text for THIS
-                  locale is missing falls back to one that exists instead of rendering a blank
-                  cell -- the same resolution MCP's own preview uses. */}
-              <td className="px-3 py-2 text-ink-muted">
-                <LocPreview loc={row.logic} language={locale} primaryLanguage={primaryLanguage} labels={locPreviewLabels} />
-              </td>
-              {/* Zero renders as "0 mục · 0 màn" rather than an "unused" label: a shared spec
-                  nobody has linked yet is an ordinary state on this screen, not a condition to
-                  flag. Filtering for them is a separate affordance. */}
-              <td className="px-3 py-2 whitespace-nowrap">
-                <span className="flex flex-wrap items-center gap-1.5">
-                  {formatMessage(labels.usageSummary, { itemCount: row.itemCount, screenCount: row.screenCount })}
-                  {row.approvedScreenCount > 0 && (
-                    <span className="tag tag-warning" title={labels.lockedTitle}>
-                      {formatMessage(labels.lockedBadge, { count: row.approvedScreenCount })}
-                    </span>
-                  )}
-                </span>
-              </td>
-              <td className="px-3 py-2 text-xs whitespace-nowrap text-ink-faint">{row.updatedAt.slice(0, 10)}</td>
-              {canWrite && (
-                <td className="px-3 py-2 whitespace-nowrap">
-                  {confirmingId === row.id ? (
-                    <span className="flex items-center gap-1.5">
-                      <span className="text-xs text-danger-text">{labels.deleteConfirmPrompt}</span>
-                      <button type="button" disabled={deletingId === row.id} onClick={() => handleDelete(row.id)} className="btn btn-xs btn-danger">
-                        {deletingId === row.id ? labels.deleting : labels.deleteConfirmButton}
-                      </button>
-                      <button type="button" onClick={() => setConfirmingId(null)} className="btn btn-xs btn-ghost">
-                        {labels.deleteCancelButton}
-                      </button>
-                    </span>
-                  ) : (
-                    <span className="flex items-center gap-2">
-                      <button type="button" onClick={() => setManaging(row)} className="link text-xs">
-                        {labels.manageButton}
-                      </button>
-                      {/* Present on every row, but it only deletes at zero consumers. With
-                          consumers it opens the dialog instead -- the delete there is disabled
-                          with a hint naming the count, which is the answer to "why can't I?"
-                          that a bare disabled button in this cell could not give. */}
-                      <button
-                        type="button"
-                        onClick={() => (row.itemCount === 0 ? setConfirmingId(row.id) : setManaging(row))}
-                        className="link text-xs text-danger-text"
-                      >
-                        {labels.deleteButton}
-                      </button>
-                    </span>
-                  )}
-                </td>
-              )}
-            </tr>
+            <SharedSpecRow
+              key={row.id}
+              row={row}
+              locale={locale}
+              languages={languages}
+              primaryLanguage={primaryLanguage}
+              locPreviewLabels={locPreviewLabels}
+              labels={labels}
+              changeRequest={changeRequestByRow[row.id]}
+              sources={sourcesByRow[row.id]}
+              actions={
+                canWrite &&
+                (confirmingId === row.id ? (
+                  <>
+                    <span className="text-xs text-danger-text">{labels.deleteConfirmPrompt}</span>
+                    <button type="button" disabled={deletingId === row.id} onClick={() => handleDelete(row.id)} className="btn btn-xs btn-danger">
+                      {deletingId === row.id ? labels.deleting : labels.deleteConfirmButton}
+                    </button>
+                    <button type="button" onClick={() => setConfirmingId(null)} className="btn btn-xs btn-ghost">
+                      {labels.deleteCancelButton}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button type="button" onClick={() => setManaging(row)} className="link text-xs">
+                      {labels.manageButton}
+                    </button>
+                    {/* Present on every row, but it only deletes at zero consumers. With
+                        consumers it opens the dialog instead -- the delete there is disabled
+                        with a hint naming the count, which is the answer to "why can't I?"
+                        that a bare disabled button in this row could not give. */}
+                    <button
+                      type="button"
+                      onClick={() => (row.itemCount === 0 ? setConfirmingId(row.id) : setManaging(row))}
+                      className="link text-xs text-danger-text"
+                    >
+                      {labels.deleteButton}
+                    </button>
+                  </>
+                ))
+              }
+            />
           ))}
-        </tbody>
-      </table>
-      </div>
+        </ul>
       )}
 
       {error && <p className="text-sm text-danger-text">{error}</p>}
@@ -253,5 +221,132 @@ export function SharedSpecList({
         />
       )}
     </div>
+  );
+}
+
+/** One shared spec: its name and a two-line summary, and its whole text -- formatted, with a table
+ * of contents -- once opened. An imported one is a document of several pages, so the list never
+ * prints the text itself. */
+function SharedSpecRow({
+  row,
+  locale,
+  languages,
+  primaryLanguage,
+  locPreviewLabels,
+  labels,
+  changeRequest,
+  sources,
+  actions,
+}: {
+  row: SharedSpecUsageDTO;
+  locale: UiLocale;
+  languages: string[];
+  primaryLanguage: string;
+  locPreviewLabels: LocPreviewLabels;
+  labels: SharedSpecListLabels;
+  changeRequest?: { code: string; href: string };
+  sources?: SourceFilePlaces[];
+  actions: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const rowRef = useRef<HTMLLIElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const contentId = `shared-spec-${row.id}`;
+  // Through resolveForAuthoring, not `row.logic[locale]`: a spec whose text for THIS locale is
+  // missing shows the primary language's, and says so.
+  const resolved = resolveForAuthoring(row.logic, locale, primaryLanguage);
+  const outline = resolved.kind === 'empty' ? null : sharedSpecOutline(resolved.text);
+  const shownLanguage = resolved.kind === 'fallback' ? resolved.language : locale;
+
+  function jumpTo(index: number) {
+    // The visible language's text: the others are mounted too, hidden.
+    const text = [...(contentRef.current?.querySelectorAll<HTMLElement>('.spec-editor') ?? [])].find((el) => el.offsetParent !== null);
+    text?.querySelectorAll('h1, h2, h3, h4, h5, h6')[index]?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+  function closeFromEnd() {
+    // The row may start screens above: back to its heading first, or the reader lands somewhere
+    // further down the list.
+    rowRef.current?.scrollIntoView({ block: 'start' });
+    setOpen(false);
+  }
+
+  return (
+    <li ref={rowRef} className="scroll-mt-4 px-4 py-3">
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-1">
+        <div className="flex min-w-0 flex-1 basis-80 items-start gap-3">
+          <span className="font-mono text-xs leading-5 whitespace-nowrap text-ink-muted">{row.code}</span>
+          <h2 className="min-w-0 text-sm font-semibold">
+            {outline?.hasMore ? (
+              <button type="button" aria-expanded={open} aria-controls={open ? contentId : undefined} onClick={() => setOpen(!open)} className="text-left hover:text-accent-text">
+                {row.name}
+              </button>
+            ) : (
+              row.name
+            )}
+          </h2>
+          {changeRequest && (
+            <Link href={changeRequest.href} className="tag tag-warning">
+              {changeRequest.code}
+            </Link>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs whitespace-nowrap text-ink-muted">
+          {/* Zero renders as "0 mục · 0 màn" rather than an "unused" label: a shared spec nobody
+              has linked yet is an ordinary state on this screen, not a condition to flag.
+              Filtering for them is a separate affordance. */}
+          <span title={labels.colUsage}>{formatMessage(labels.usageSummary, { itemCount: row.itemCount, screenCount: row.screenCount })}</span>
+          {row.approvedScreenCount > 0 && (
+            <span className="tag tag-warning" title={labels.lockedTitle}>
+              {formatMessage(labels.lockedBadge, { count: row.approvedScreenCount })}
+            </span>
+          )}
+          <span title={labels.colUpdated} className="text-ink-faint tabular-nums">
+            {row.updatedAt.slice(0, 10)}
+          </span>
+          {actions && <span className="flex items-center gap-2">{actions}</span>}
+        </div>
+      </div>
+
+      {/* Opened, the text itself starts with it. */}
+      {open ? null : outline ? (
+        <p className="mt-1 line-clamp-2 max-w-4xl text-sm text-ink-muted">
+          {resolved.kind === 'fallback' && (
+            <span className="mr-1.5 tag tag-neutral">{locPreviewLabels.fallbackNote.replaceAll('{language}', specLanguageLabel(resolved.language))}</span>
+          )}
+          {outline.summary}
+        </p>
+      ) : (
+        <p className="mt-1 text-sm text-ink-faint italic">{locPreviewLabels.empty}</p>
+      )}
+
+      <div className="mt-1.5 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        {outline?.hasMore && (
+          <button type="button" onClick={() => setOpen(!open)} className="link text-xs">
+            {open ? labels.hideContent : labels.showContent}
+          </button>
+        )}
+        <SourcePlaces files={sources} />
+      </div>
+
+      {open && outline && (
+        <div id={contentId} ref={contentRef} className="mt-3 flex flex-col gap-3">
+          {outline.sections.length > 1 && (
+            <nav aria-label={labels.contents} className="flex flex-wrap gap-1.5">
+              {outline.sections.map((s) => (
+                <button key={s.index} type="button" onClick={() => jumpTo(s.index)} className="tag tag-neutral max-w-full font-sans text-xs hover:text-ink">
+                  <span className="truncate">{s.title}</span>
+                </button>
+              ))}
+            </nav>
+          )}
+          <div className="spec-reader">
+            <SpecMarkdownField readOnly languages={languages} primaryLanguage={primaryLanguage} initialLanguage={shownLanguage} value={row.logic} />
+          </div>
+          <button type="button" onClick={closeFromEnd} className="link self-start text-xs">
+            {labels.hideContent}
+          </button>
+        </div>
+      )}
+    </li>
   );
 }

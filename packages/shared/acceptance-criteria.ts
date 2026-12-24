@@ -6,6 +6,11 @@ export function acCode(number: number): string {
   return `AC-${number}`;
 }
 
+// What to show: the original ID of an imported AC (`AC-31`) when it has one, else `AC-n`.
+export function acCodeLabel(ac: { number: number; externalKey?: string | null }): string {
+  return ac.externalKey ? ac.externalKey : acCode(ac.number);
+}
+
 /** `[@label](spec:…)` -> `label`. Same notion of "real ref" as parseSpecInline (LINK_RE +
  * classifyLinkHref, skipping code spans); rewrites only the ref ranges so every other character
  * of the source (bold, links, lists) stays byte-identical. */

@@ -27,6 +27,8 @@ export interface NodeDTO {
   badgeNumber: number;
   // Per-screen business-rule number (BR-n); null for a node that never was a rule.
   ruleNumber: number | null;
+  // The ID written in an imported spec; shown instead of the generated code.
+  externalKey: string | null;
   itemType: string;
   itemName: LocMap;
   include: boolean;
@@ -96,6 +98,7 @@ export function toNodeDTO(node: {
   zOrder: number;
   badgeNumber: number;
   ruleNumber: number | null;
+  externalKey?: string | null;
   itemType: string;
   itemName: unknown;
   include: boolean;
@@ -120,6 +123,7 @@ export function toNodeDTO(node: {
     zOrder: node.zOrder,
     badgeNumber: node.badgeNumber,
     ruleNumber: node.ruleNumber,
+    externalKey: node.externalKey ?? null,
     itemType: node.itemType,
     itemName: node.itemName as LocMap,
     include: node.include,

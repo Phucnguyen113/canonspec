@@ -6,6 +6,9 @@ import { preflightProjectExport } from '@/lib/export/build-project-zip';
 import { withBasePath } from '@/lib/base-path';
 import { recordPageView } from '@/lib/usage/record';
 import { ProjectBreadcrumbs } from '@/components/project-breadcrumbs';
+import { ExportDownload } from '@/components/export-download';
+import { newestFinishedSync } from '@/lib/reading/status';
+import { prisma } from '@/lib/prisma';
 import { specLanguageLabel } from '@canonspec/shared';
 import { QuestionActionForm } from '@/components/question-action-form';
 import { importTestResults } from '@/lib/actions/test-results';
@@ -41,6 +44,8 @@ export default async function ProjectExportPage({ params }: Props) {
     notFound();
   }
 
+  const hasSourceSync = (await newestFinishedSync(prisma, projectId)) !== null;
+
   // Same warning the single-screen export page shows, one screen at a time, but here it has to
   // name which screen each line is about -- a reader on this page has no other way to tell
   // which of thirty screens needs a trip to Curate before the file goes out.
@@ -68,13 +73,12 @@ export default async function ProjectExportPage({ params }: Props) {
           <div className="card mb-8 flex flex-col gap-3 p-5">
             <p className="text-base font-medium">{formatMessage(t.raw('exportableCount'), { count: preflight.screens.length })}</p>
             <p className="text-sm text-ink-muted">{t('bundleNote')}</p>
-            {/* Plain <a>, not the i18n Link -- this targets a route handler that returns a file
-                download, not a page, so it must do a real navigation instead of a client-side
-                router transition. Being a raw <a> is also why the basePath has to be added by
-                hand: Next only prefixes Link/router.push/next-image. */}
-            <a href={withBasePath(`/${locale}/projects/${projectId}/export/download`)} className="btn btn-primary mt-1 self-start">
-              {t('downloadButton')}
-            </a>
+            <ExportDownload
+              href={withBasePath(`/${locale}/projects/${projectId}/export/download`)}
+              label={t('downloadButton')}
+              buttonClassName="mt-1"
+              reading={hasSourceSync ? { label: tExport('readingLabel'), hint: tExport('readingHint'), warning: tExport('readingWarning') } : undefined}
+            />
             <p className="text-xs text-ink-faint">{t('offlineNote')}</p>
           </div>
         )}

@@ -50,6 +50,10 @@ model Project {
   nextChangeRequestNumber Int                  @default(1)
   changeRequests          ChangeRequest[]
   questions               Question[]
+  sourceSyncs             SourceSync[]
+  sourcePieces            SourcePiece[]
+  sourceLinks             SourceLink[]
+  sourceAcks              SourceAck[]
 }
 
 // A user's direct access to one project (2026-10-02-organization-teams-design, phase 1).
@@ -88,20 +92,29 @@ model SharedSpec {
   project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   specs     Spec[]
 
+  // Spec folder import (2026-12-14): the id the row has in the imported files (B6, AC-3, ...).
+  externalKey String?
+  // sha256 of the content last written by an import; a mismatch on re-import = edited in Canonspec.
+  importHash  String?
+  sourceLinks SourceLink[]
+
   @@unique([projectId, code])
+  @@unique([projectId, externalKey])
   @@index([projectId])
 }
 
 model ProjectOverview {
-  id        String                 @id @default(cuid())
-  projectId String                 @unique
+  id          String                 @id @default(cuid())
+  projectId   String                 @unique
   // Loc markdown, may contain spec refs. Created lazily the first time someone opens the
   // overview editor: no row means "no overview yet", never an error.
-  body      Json                   @default("{}")
-  status    String                 @default("draft")
-  actors    Actor[]
-  events    NarrativeReviewEvent[]
-  project   Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  body        Json                   @default("{}")
+  status      String                 @default("draft")
+  actors      Actor[]
+  events      NarrativeReviewEvent[]
+  project     Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  importHash  String?
+  sourceLinks SourceLink[]
 }
 
 model Actor {
@@ -113,6 +126,13 @@ model Actor {
   steps       FlowStepActor[]
   overview    ProjectOverview @relation(fields: [overviewId], references: [id], onDelete: Cascade)
 
+  // Spec folder import (2026-12-14): the id the row has in the imported files (B6, AC-3, ...).
+  externalKey String?
+  // sha256 of the content last written by an import; a mismatch on re-import = edited in Canonspec.
+  importHash  String?
+  sourceLinks SourceLink[]
+
+  @@unique([overviewId, externalKey])
   @@index([overviewId])
 }
 
@@ -128,7 +148,12 @@ model Flow {
   events    NarrativeReviewEvent[]
   project   Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
+  // The id the flow has in the imported files, so the reading layer can write it again.
+  externalKey String?
+  sourceLinks SourceLink[]
+
   @@unique([projectId, code])
+  @@unique([projectId, externalKey])
   @@index([projectId])
 }
 
@@ -196,6 +221,10 @@ model Screen {
   description        String?
   designUrl          String? // default URL prefilled for the first design import
   version            String?
+  // Spec folder import: hash of name/description/designUrl as the last import wrote them, so a
+  // re-import can tell a field edited in Canonspec from a field the file changed. The version is
+  // not in it: it always follows the file. (Hashes written before 2026-12-22 also cover the version.)
+  importHash         String?
   issueDate          DateTime?
   status             String                @default("draft")
   // Highest ScreenVersion.number ever handed out. A version an undo deletes keeps its number
@@ -213,6 +242,8 @@ model Screen {
   screenVersions     ScreenVersion[]
   designRevisions    DesignRevision[]
   questions          Question[]
+  sourcePieces       SourcePiece[]
+  sourceLinks        SourceLink[]
 
   @@unique([projectId, screenId])
 }
@@ -269,9 +300,15 @@ model Design {
   flowSteps       FlowStep[]
   revisions       DesignRevision[]
 
+  // Spec folder import (2026-12-14): the id the row has in the imported files (B6, AC-3, ...).
+  externalKey String?
+  // sha256 of the content last written by an import; a mismatch on re-import = edited in Canonspec.
+  importHash  String?
+
   // Guard import trùng frame trên cùng màn (thay guard 1-snapshot-per-screen cũ);
   // Postgres coi NULL là distinct nên không cản design manual-upload tương lai.
   @@unique([screenId, figmaFileKey, figmaNodeId])
+  @@unique([screenId, externalKey])
   @@index([screenId])
 }
 
@@ -343,6 +380,9 @@ model Section {
   screen             Screen                @relation(fields: [screenId], references: [id], onDelete: Cascade)
   nodes              Node[]
   acceptanceCriteria AcceptanceCriterion[]
+  // Spec folder import: hash of the content an import last wrote, as on the other imported rows.
+  importHash         String?
+  sourceLinks        SourceLink[]
 
   @@index([screenId])
 }
@@ -391,6 +431,8 @@ model Node {
   // `status` is off 'draft', which is their publish gate in place of the confirmed anchor a
   // design item needs.
   specScope          String   @default("node")
+  // Why the item has no box on any design (reading layer).
+  noBoxReason        String?
   // Bumped in the same transaction as every write to the item's spec content (name, spec fields,
   // logic, shared-spec fan-out). The UI form sends the value it opened with; a mismatch is
   // SPEC_CONFLICT. Not bumped by status/scope/anchor-only changes.
@@ -420,10 +462,16 @@ model Node {
   collapsedInto    Node?   @relation("NodeCollapse", fields: [collapsedIntoId], references: [id], onDelete: SetNull)
   collapsedRepeats Node[]  @relation("NodeCollapse")
 
-  comments  NodeComment[]
-  revisions SpecRevision[]
-  acTargets AcceptanceCriterionTarget[]
-  questions Question[]
+  comments    NodeComment[]
+  revisions   SpecRevision[]
+  acTargets   AcceptanceCriterionTarget[]
+  questions   Question[]
+  sourceLinks SourceLink[]
+
+  // Spec folder import (2026-12-14): the id the row has in the imported files (B6, AC-3, ...).
+  externalKey String?
+  // sha256 of the content last written by an import; a mismatch on re-import = edited in Canonspec.
+  importHash  String?
 
   // No longer the double-import guard (that's now FigmaSnapshot.designId @unique) --
   // Node is a spec item, not a Figma-tree mirror, since the candidate-pool pivot. Kept as
@@ -434,6 +482,7 @@ model Node {
   // the same Figma node id if their frames overlap in the source file.
   @@unique([designId, figmaNodeId])
   @@unique([screenId, ruleNumber])
+  @@unique([screenId, externalKey])
   @@index([screenId])
   @@index([designId])
   @@index([sectionId])
@@ -457,6 +506,9 @@ model Spec {
   // cascade), not the normal path. Central invariant this plan protects:
   // `sharedSpecId != null ⟹ Spec.logic == sharedSpec.logic` (see shared-spec-core.ts).
   sharedSpecId      String?
+  // Loc markdown written by the reading layer; {} = nothing written.
+  facts             Json        @default("{}")
+  gaps              Json        @default("{}")
   node              Node        @relation(fields: [nodeId], references: [id], onDelete: Cascade)
   sharedSpec        SharedSpec? @relation(fields: [sharedSpecId], references: [id], onDelete: SetNull)
 
@@ -733,6 +785,10 @@ model AcceptanceCriterion {
   lastTester   String?
   lastBugId    String?
   lastNote     String?
+  // Reading layer: a short title, and the question the AC waits on.
+  title          String?
+  waitQuestionId String?
+  waitQuestion   Question? @relation(fields: [waitQuestionId], references: [id], onDelete: SetNull)
   createdAt    DateTime                    @default(now())
   updatedAt    DateTime                    @updatedAt
   screen       Screen                      @relation(fields: [screenId], references: [id], onDelete: Cascade)
@@ -740,8 +796,16 @@ model AcceptanceCriterion {
   targets      AcceptanceCriterionTarget[]
   revisions    AcRevision[]
 
+  // Spec folder import (2026-12-14): the id the row has in the imported files (B6, AC-3, ...).
+  externalKey String?
+  // sha256 of the content last written by an import; a mismatch on re-import = edited in Canonspec.
+  importHash  String?
+  sourceLinks SourceLink[]
+
   @@unique([screenId, number])
+  @@unique([screenId, externalKey])
   @@index([screenId, order])
+  @@index([waitQuestionId])
 }
 
 // AC kiểm quy tắc / item nào (n–n)
@@ -807,7 +871,7 @@ model ScreenVersion {
   startedFromFingerprint String?
   actorId                String?
   actorName              String?
-  source                 String // web | mcp | excel | shared | baseline
+  source                 String // web | mcp | excel | shared | import | rewrite | baseline
   reason                 String?
   events                 Json           @default("[]") // [{ kind, at, actorId, actorName, note? }]
   closedAt               DateTime?
@@ -956,8 +1020,177 @@ model Question {
   changeRequest   ChangeRequest? @relation(fields: [changeRequestId], references: [id], onDelete: SetNull)
   createdBy       User?          @relation("QuestionAskedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
+  // Spec folder import (2026-12-14): the id the row has in the imported files (B6, AC-3, ...).
+  externalKey String?
+  // sha256 of the content last written by an import; a mismatch on re-import = edited in Canonspec.
+  importHash  String?
+  sourceLinks SourceLink[]
+
+  // A spec issue found while rewriting (ReadingIssue in packages/shared); null on other questions.
+  issue      Json?
+  waitingAcs AcceptanceCriterion[]
+
   @@unique([projectId, number])
+  @@unique([projectId, externalKey])
   @@index([projectId, status])
   @@index([screenId])
   @@index([nodeId])
+}
+
+// Spec rewrite, source layer (2026-12-22-spec-rewrite-design): one row per `canonspec import`
+// run against a project. The sync columns that point here are NoAction, not Restrict: deleting
+// a project cascades to syncs and pieces in one statement, and only NoAction waits for the end
+// of it before checking.
+model SourceSync {
+  id         String    @id @default(cuid())
+  projectId  String
+  runId      String // chosen by the CLI; the several requests of one import share it
+  ref        String?
+  commit     String?
+  dirty      Boolean   @default(false)
+  repoUrl    String?
+  folderPath String?
+  createdAt  DateTime  @default(now())
+  finishedAt DateTime?
+  report     Json?
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  firstPieces   SourcePiece[]         @relation("SourcePieceFirstSync")
+  changedPieces SourcePiece[]         @relation("SourcePieceLastChangedSync")
+  removedPieces SourcePiece[]         @relation("SourcePieceRemovedSync")
+  revisions     SourcePieceRevision[]
+  links         SourceLink[]
+  acks          SourceAck[]
+
+  @@unique([projectId, runId])
+}
+
+// One piece of the imported files, verbatim, in its latest state. `scope` is the screen's
+// screenId, or '' for project-level files.
+model SourcePiece {
+  id                String  @id @default(cuid())
+  projectId         String
+  scope             String
+  screenDbId        String?
+  key               String
+  kind              String
+  path              String
+  lineStart         Int // 1-based line of the original file, frontmatter included
+  lineEnd           Int
+  text              String
+  hash              String
+  firstSyncId       String
+  lastChangedSyncId String
+  removedInSyncId   String?
+
+  project         Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  screen          Screen?               @relation(fields: [screenDbId], references: [id], onDelete: Cascade)
+  firstSync       SourceSync            @relation("SourcePieceFirstSync", fields: [firstSyncId], references: [id], onDelete: NoAction)
+  lastChangedSync SourceSync            @relation("SourcePieceLastChangedSync", fields: [lastChangedSyncId], references: [id], onDelete: NoAction)
+  removedInSync   SourceSync?           @relation("SourcePieceRemovedSync", fields: [removedInSyncId], references: [id], onDelete: NoAction)
+  revisions       SourcePieceRevision[]
+  links           SourceLink[]
+
+  @@unique([projectId, scope, key])
+  @@index([screenDbId])
+}
+
+// What a piece looked like after each sync that changed or removed it. `text`, `hash` and the
+// lines are null on a removal.
+model SourcePieceRevision {
+  id        String   @id @default(cuid())
+  pieceId   String
+  syncId    String
+  text      String?
+  hash      String?
+  lineStart Int?
+  lineEnd   Int?
+  removed   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  // The sync FK is DEFERRABLE INITIALLY DEFERRED (hand-written in the migration): a project
+  // delete removes revisions two cascades down, later than NoAction alone would check.
+  piece SourcePiece @relation(fields: [pieceId], references: [id], onDelete: Cascade)
+  sync  SourceSync  @relation(fields: [syncId], references: [id], onDelete: NoAction)
+
+  @@index([pieceId, hash])
+}
+
+// Which source piece a row of the spec came from. Exactly one of the element columns is set,
+// except on a `dropped` link, which may have none; one `dropped` link per piece. Both rules are
+// hand-written in the migration (CHECK and partial index): Prisma cannot express them.
+model SourceLink {
+  id           String   @id @default(cuid())
+  projectId    String
+  pieceId      String?
+  mode         String // verbatim | rewritten | dropped | added
+  hashAtWrite  String?
+  syncId       String?
+  note         String?
+  nodeId       String?
+  acId         String?
+  questionId   String?
+  sectionId    String?
+  screenDbId   String?
+  sharedSpecId String?
+  overviewId   String?
+  actorId      String?
+  flowId       String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  project    Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  piece      SourcePiece?         @relation(fields: [pieceId], references: [id], onDelete: Cascade)
+  sync       SourceSync?          @relation(fields: [syncId], references: [id], onDelete: SetNull)
+  node       Node?                @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  ac         AcceptanceCriterion? @relation(fields: [acId], references: [id], onDelete: Cascade)
+  question   Question?            @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  section    Section?             @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  screen     Screen?              @relation(fields: [screenDbId], references: [id], onDelete: Cascade)
+  sharedSpec SharedSpec?          @relation(fields: [sharedSpecId], references: [id], onDelete: Cascade)
+  overview   ProjectOverview?     @relation(fields: [overviewId], references: [id], onDelete: Cascade)
+  actor      Actor?               @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  flow       Flow?                @relation(fields: [flowId], references: [id], onDelete: Cascade)
+
+  @@unique([pieceId, nodeId])
+  @@unique([pieceId, acId])
+  @@unique([pieceId, questionId])
+  @@unique([pieceId, sectionId])
+  @@unique([pieceId, screenDbId])
+  @@unique([pieceId, sharedSpecId])
+  @@unique([pieceId, overviewId])
+  @@unique([pieceId, actorId])
+  @@unique([pieceId, flowId])
+  @@index([nodeId])
+  @@index([acId])
+  @@index([questionId])
+  @@index([sectionId])
+  @@index([screenDbId])
+  @@index([sharedSpecId])
+  @@index([overviewId])
+  @@index([actorId])
+}
+
+// A source change someone acknowledged without rewriting the element; a person reviews it later.
+// No relation to the element: the ack outlives it as history.
+model SourceAck {
+  id           String      @id @default(cuid())
+  projectId    String
+  elementKind  String
+  elementId    String
+  elementKey   String
+  pieceKey     String
+  fromHash     String?
+  toHash       String
+  syncId       String?
+  note         String
+  actorId      String?
+  via          String // agent | ui
+  createdAt    DateTime    @default(now())
+  reviewedAt   DateTime?
+  reviewedById String?
+  project      Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sync         SourceSync? @relation(fields: [syncId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, reviewedAt])
 }

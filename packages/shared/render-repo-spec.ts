@@ -11,7 +11,7 @@
 //
 // All files sit in one folder, so a relative link is just the target's file name.
 import type { LocMap } from './loc-access';
-import { acCode } from './acceptance-criteria';
+import { acCodeLabel } from './acceptance-criteria';
 import { flowStepKind } from './flow-narrative';
 import { itemCodeLabel } from './item-code';
 import { resolveLoc, type AgentSpecInput, type AgentSpecItem } from './render-agent-spec';
@@ -69,7 +69,7 @@ export interface RepoSpecInput {
     spec: AgentSpecInput;
     fixture: string | null;
     changeRequest?: RepoChangeRequestMark;
-    acceptanceCriteria: { number: number; given: string; when: string; then: string; verify: string; status: string; targetNodeIds: string[] }[];
+    acceptanceCriteria: { number: number; externalKey?: string | null; given: string; when: string; then: string; verify: string; status: string; targetNodeIds: string[] }[];
   }[];
 }
 
@@ -198,7 +198,7 @@ function specText(ctx: Context, markdown: string): string {
 }
 
 function itemCode(item: AgentSpecItem): string {
-  return itemCodeLabel({ specScope: item.specScope ?? 'node', badge: item.badge, ruleNumber: item.ruleNumber });
+  return itemCodeLabel({ specScope: item.specScope ?? 'node', badge: item.badge, ruleNumber: item.ruleNumber, externalKey: item.externalKey });
 }
 
 function isRule(item: AgentSpecItem): boolean {
@@ -355,7 +355,7 @@ function renderScreenFile(ctx: Context, screen: SlottedScreen, flows: RepoFlow[]
   if (screen.acceptanceCriteria.length > 0) {
     lines.push('## Acceptance criteria', '');
     for (const ac of screen.acceptanceCriteria) {
-      const code = acCode(ac.number);
+      const code = acCodeLabel(ac);
       lines.push(anchorTag(code), `### ${code}`, '');
       lines.push(`- Given: ${listValue(specText(ctx, ac.given))}`);
       lines.push(`- When: ${listValue(specText(ctx, ac.when))}`);

@@ -69,7 +69,7 @@ function sharedSpecCodeNumber(code: string): number {
   return parsed ? Number.parseInt(parsed[1], 10) : SHARED_SPEC_CODE_UNPARSED;
 }
 
-async function nextSharedSpecCode(client: PrismaTx, projectId: string): Promise<string> {
+export async function nextSharedSpecCode(client: PrismaTx, projectId: string): Promise<string> {
   const rows = await client.sharedSpec.findMany({ where: { projectId }, select: { code: true } });
   let highest = 0;
   for (const { code } of rows) {
@@ -434,6 +434,210 @@ export interface UpdateSharedSpecCoreOptions {
  * strict subset (the SharedSpec row alone, and only when optimistic-locking), so it cannot
  * introduce a cycle either.
  */
+/** The write of `updateSharedSpecCore`, on the caller's transaction: consumer screens locked (sorted),
+ * change requests settled, then the SharedSpec row, then the fan-out. The import calls this too. */
+export async function updateSharedSpecInTx(
+  tx: PrismaTx,
+  actor: SessionUser,
+  sharedSpecId: string,
+  input: UpdateSharedSpecInput,
+  options: UpdateSharedSpecCoreOptions = {},
+): Promise<{ sharedSpec: Awaited<ReturnType<PrismaTx['sharedSpec']['update']>>; updatedNodeIds: string[] }> {
+  const name = input.name !== undefined ? input.name.trim() : undefined;
+  if (name !== undefined && !name) throw new BusinessError('Name is required');
+  if (input.logic) {
+    // Against the merged result, not the patch -- see saveSpecDetailCore for why a patch that
+    // names only a translation is a legitimate edit.
+    const primaryLanguage = await primaryLanguageFor(tx, { sharedSpecId });
+    const existing = await tx.sharedSpec.findUniqueOrThrow({ where: { id: sharedSpecId }, select: { logic: true } });
+    if (!locHasText(mergeLoc(existing.logic as unknown as LocMap, input.logic), primaryLanguage)) {
+      throw new BusinessError(`Logic is required in ${specLanguageLabel(primaryLanguage)}`);
+    }
+  }
+  // A name-only patch needs neither the consumer list nor the screen locks: it writes no
+  // Spec row, so there is nothing to fan out to and no approved content to protect.
+  // Skipping the read is not just an optimisation -- taking row locks on screens this
+  // transaction will never write would widen the lock footprint of a rename for no reason.
+  const consumers = input.logic
+    ? await tx.spec.findMany({
+        where: { sharedSpecId },
+        select: { nodeId: true, node: { select: { screenId: true, screen: { select: { name: true } } } } },
+      })
+    : [];
+
+  const screenIdToConsumer = new Map(consumers.map((c) => [c.node.screenId, c]));
+  const screenIds = [...screenIdToConsumer.keys()].sort();
+
+  // Lock every consumer screen (sorted order, see doc comment above), collecting EVERY
+  // approved one before deciding whether to reject -- assertScreenEditable's SELECT ...
+  // FOR UPDATE has already taken the row lock by the time it throws, so continuing past
+  // a hit costs nothing and lets the rejection name every approved screen at once
+  // instead of forcing the caller to retry once per screen to discover the full list.
+  const approvedScreenNames: string[] = [];
+  for (const screenId of screenIds) {
+    try {
+      await assertScreenEditable(tx, screenId);
+    } catch (err) {
+      if (!(err instanceof ScreenLockedError)) throw err;
+      approvedScreenNames.push(screenIdToConsumer.get(screenId)?.node.screen.name ?? screenId);
+    }
+  }
+  if (approvedScreenNames.length > 0) {
+    // The CR suggestion fits here: putting the consumers in one CR is what lets this edit
+    // through (the shared spec then joins it below).
+    throw new SharedSpecLockedError(approvedScreenNames, { suggestChangeRequest: true });
+  }
+
+  // Change requests: a logic edit follows the consumers' CR, so the fan-out history rows
+  // below carry its id. Must happen before any fan-out write.
+  if (input.logic && screenIds.length > 0) {
+    const via = options.via ?? 'ui';
+    const crByScreen = await resolveOpenChangeRequestIds(tx, 'screen', screenIds);
+    const distinct = new Set([...crByScreen.values()].filter((v): v is string => v !== null));
+    let crId: string | undefined;
+    if (distinct.size > 1) {
+      // Several plain reopen CRs fold into the oldest (ruling R10); anything else is refused.
+      crId = (await mergeReopenChangeRequests(tx, actor, [...distinct], via)) ?? undefined;
+      if (!crId) {
+        const numbers = await tx.changeRequest.findMany({ where: { id: { in: [...distinct] } }, select: { id: true, number: true } });
+        const codeOf = new Map(numbers.map((n) => [n.id, changeRequestCode(n.number)]));
+        throw new ChangeRequestConflictError(
+          screenIds
+            .filter((id) => crByScreen.get(id))
+            .map((id) => ({ targetName: screenIdToConsumer.get(id)?.node.screen.name ?? id, code: codeOf.get(crByScreen.get(id)!)! })),
+        );
+      }
+    } else {
+      [crId] = [...distinct];
+    }
+    if (crId) {
+      const target = { kind: 'shared_spec' as const, targetId: sharedSpecId };
+      const held = await openMembershipFor(tx, target);
+      if (held && held.changeRequestId !== crId) {
+        const { name: sharedName } = await describeTarget(tx, 'shared_spec', sharedSpecId);
+        throw new ChangeRequestConflictError([{ targetName: sharedName, code: held.code }]);
+      }
+      if (!held) await autoJoinChangeRequest(tx, actor, crId, target, via);
+    }
+  }
+
+  // expectedSharedSpecVersion check: locks the SharedSpec row (same discipline as
+  // runFingerprintGatedMutation -- check under lock, then mutate, all before commit) and
+  // compares BEFORE any write below. Runs after the screen locks above, matching
+  // bulkLinkNodesCore's own screens-then-target lock order.
+  if (options.expectedSharedSpecVersion !== undefined) {
+    const lockedRows = await tx.$queryRaw<{ updatedAt: Date }[]>`
+      SELECT "updatedAt" FROM "SharedSpec" WHERE id = ${sharedSpecId} FOR UPDATE
+    `;
+    const locked = lockedRows[0];
+    if (!locked) throw new BusinessError('Shared spec not found');
+    if (locked.updatedAt.toISOString() !== options.expectedSharedSpecVersion) {
+      throw new StaleSharedSpecVersionError();
+    }
+  }
+
+  // Every consumer screen is locked above (sorted), then the SharedSpec row: the versions
+  // only re-lock those screens, so the lock order stays as it was.
+  const source = versionSourceOf(options);
+  const versionContext = (screenId: string) => ({
+    actorId: actor.id,
+    source: screenId === options.editedScreenId ? source : ('shared' as const),
+    reason: options.versionReason ?? null,
+  });
+  return withScreenVersions(tx, screenIds, versionContext, async () => {
+    // Read inside the transaction, not before it: the merge below has to compose the patch
+    // onto the value this write is actually replacing.
+    const current = input.logic
+      ? await tx.sharedSpec.findUniqueOrThrow({ where: { id: sharedSpecId }, select: { logic: true } })
+      : null;
+
+    // The patch is merged into the stored value, not written over it: an editor renders one
+    // field per configured language, so it is silent about any language the project has
+    // dropped, and replacing would delete that text. Today the dialog happens to seed its
+    // state from the full stored map, which hides the problem -- but that makes a component
+    // the thing standing between a project and its own content, and MCP does not go through
+    // it at all.
+    const mergedLogic = input.logic ? mergeLoc(current?.logic as unknown as LocMap, input.logic) : undefined;
+    const updatedSharedSpec = await tx.sharedSpec.update({
+      where: { id: sharedSpecId },
+      data: {
+        ...(name !== undefined ? { name } : {}),
+        ...(mergedLogic ? { logic: mergedLogic as unknown as Prisma.InputJsonValue } : {}),
+      },
+    });
+
+    if (input.logic && consumers.length > 0) {
+      const nodeIds = consumers.map((c) => c.nodeId);
+      // withSharedSpecCoreBypass (phase 4): this fan-out writes `logic` without touching
+      // `sharedSpecId` at all (the link doesn't change, only the shared content does) --
+      // exactly the "leave the link as-is while changing logic" shape lib/prisma.ts's
+      // guard would otherwise have to treat as suspicious for every other caller.
+      //
+      // Scoped to `nodeId: { in: nodeIds }` -- the exact snapshot locked/approval-checked
+      // above -- NOT `where: { sharedSpecId }` (code review finding, phase 7): under
+      // Postgres's default READ COMMITTED isolation, a bare `sharedSpecId` filter would
+      // also catch any row a DIFFERENT, concurrent transaction links to this SharedSpec
+      // between the `consumers` snapshot above and this statement. That row's screen was
+      // never in `screenIds`/the approval check, and it would get silently updated with no
+      // `SpecRevision` (the revision step below is also keyed off this same `nodeIds`
+      // snapshot) and no entry in `updatedNodeIds` -- a real drift for an unbounded time and
+      // a real evasion of the approved-screen guarantee. Scoping to the snapshot means any
+      // node linked after it simply isn't part of THIS update at all (it already has
+      // whatever `logic` its own concurrent `linkSpecToSharedCore` call read, consistent
+      // with that transaction's own view); it picks up this new text the next time this
+      // SharedSpec is updated instead of being touched invisibly by this one.
+      await withSharedSpecCoreBypass(() =>
+        tx.spec.updateMany({ where: { nodeId: { in: nodeIds } }, data: { logic: mergedLogic as unknown as Prisma.InputJsonValue } }),
+      );
+
+      // updateMany() doesn't return rows, and the repo convention (spec-items-core.ts's
+      // setSpecScopeCore) is to snapshot the POST-update row -- a pre-update snapshot here
+      // would be byte-identical to the PREVIOUS revision and render as "no changes".
+      await tx.node.updateMany({ where: { id: { in: nodeIds } }, data: { contentVersion: { increment: 1 } } });
+      const updatedNodes = await tx.node.findMany({ where: { id: { in: nodeIds } } });
+      const updatedSpecs = await tx.spec.findMany({ where: { nodeId: { in: nodeIds } } });
+      const specByNodeId = new Map(updatedSpecs.map((sp) => [sp.nodeId, sp]));
+
+      const changeRequestIds = await resolveOpenChangeRequestIds(tx, 'screen', [...new Set(updatedNodes.map((n) => n.screenId))]);
+      await tx.specRevision.createMany({
+        data: updatedNodes.map((node) => {
+          const spec = specByNodeId.get(node.id)!;
+          const snapshot: SpecRevisionSnapshot = {
+            itemName: node.itemName as unknown as Loc,
+            itemType: node.itemType,
+            sectionId: node.sectionId,
+            status: node.status,
+            specScope: node.specScope,
+            spec: {
+              required: spec.required,
+              min: spec.min,
+              max: spec.max,
+              default: spec.default,
+              formatPlaceholder: spec.formatPlaceholder,
+              logic: spec.logic as unknown as Loc,
+            },
+          };
+          return { nodeId: node.id, actorId: actor.id, changeRequestId: changeRequestIds.get(node.screenId) ?? null, data: snapshot as unknown as Prisma.InputJsonValue };
+        }),
+      });
+
+      // One event per consuming screen, carrying only that screen's nodes.
+      const nodeIdsByScreen = new Map<string, string[]>();
+      for (const c of consumers) {
+        const list = nodeIdsByScreen.get(c.node.screenId) ?? [];
+        list.push(c.nodeId);
+        nodeIdsByScreen.set(c.node.screenId, list);
+      }
+      for (const [screenId, ids] of nodeIdsByScreen) {
+        await publishScreenChange(tx, screenId, 'node.updated', { userId: actor.id, via: viaOf(options) }, ids);
+      }
+    }
+
+    return { sharedSpec: updatedSharedSpec, updatedNodeIds: consumers.map((c) => c.nodeId) };
+  });
+}
+
+/** Validates the patch and runs `updateSharedSpecInTx` in its own transaction. */
 export async function updateSharedSpecCore(
   actor: SessionUser,
   sharedSpecId: string,
@@ -446,203 +650,9 @@ export async function updateSharedSpecCore(
     }
     const name = input.name !== undefined ? input.name.trim() : undefined;
     if (name !== undefined && !name) return { success: false, error: 'Name is required' };
-    if (input.logic) {
-      // Against the merged result, not the patch -- see saveSpecDetailCore for why a patch that
-      // names only a translation is a legitimate edit.
-      const primaryLanguage = await primaryLanguageFor(prisma, { sharedSpecId });
-      const existing = await prisma.sharedSpec.findUniqueOrThrow({ where: { id: sharedSpecId }, select: { logic: true } });
-      if (!locHasText(mergeLoc(existing.logic as unknown as LocMap, input.logic), primaryLanguage)) {
-        return { success: false, error: `Logic is required in ${specLanguageLabel(primaryLanguage)}` };
-      }
-    }
 
-    const result = await prisma.$transaction(
-      async (tx) => {
-        // A name-only patch needs neither the consumer list nor the screen locks: it writes no
-        // Spec row, so there is nothing to fan out to and no approved content to protect.
-        // Skipping the read is not just an optimisation -- taking row locks on screens this
-        // transaction will never write would widen the lock footprint of a rename for no reason.
-        const consumers = input.logic
-          ? await tx.spec.findMany({
-              where: { sharedSpecId },
-              select: { nodeId: true, node: { select: { screenId: true, screen: { select: { name: true } } } } },
-            })
-          : [];
-
-        const screenIdToConsumer = new Map(consumers.map((c) => [c.node.screenId, c]));
-        const screenIds = [...screenIdToConsumer.keys()].sort();
-
-        // Lock every consumer screen (sorted order, see doc comment above), collecting EVERY
-        // approved one before deciding whether to reject -- assertScreenEditable's SELECT ...
-        // FOR UPDATE has already taken the row lock by the time it throws, so continuing past
-        // a hit costs nothing and lets the rejection name every approved screen at once
-        // instead of forcing the caller to retry once per screen to discover the full list.
-        const approvedScreenNames: string[] = [];
-        for (const screenId of screenIds) {
-          try {
-            await assertScreenEditable(tx, screenId);
-          } catch (err) {
-            if (!(err instanceof ScreenLockedError)) throw err;
-            approvedScreenNames.push(screenIdToConsumer.get(screenId)?.node.screen.name ?? screenId);
-          }
-        }
-        if (approvedScreenNames.length > 0) {
-          // The CR suggestion fits here: putting the consumers in one CR is what lets this edit
-          // through (the shared spec then joins it below).
-          throw new SharedSpecLockedError(approvedScreenNames, { suggestChangeRequest: true });
-        }
-
-        // Change requests: a logic edit follows the consumers' CR, so the fan-out history rows
-        // below carry its id. Must happen before any fan-out write.
-        if (input.logic && screenIds.length > 0) {
-          const via = options.via ?? 'ui';
-          const crByScreen = await resolveOpenChangeRequestIds(tx, 'screen', screenIds);
-          const distinct = new Set([...crByScreen.values()].filter((v): v is string => v !== null));
-          let crId: string | undefined;
-          if (distinct.size > 1) {
-            // Several plain reopen CRs fold into the oldest (ruling R10); anything else is refused.
-            crId = (await mergeReopenChangeRequests(tx, actor, [...distinct], via)) ?? undefined;
-            if (!crId) {
-              const numbers = await tx.changeRequest.findMany({ where: { id: { in: [...distinct] } }, select: { id: true, number: true } });
-              const codeOf = new Map(numbers.map((n) => [n.id, changeRequestCode(n.number)]));
-              throw new ChangeRequestConflictError(
-                screenIds
-                  .filter((id) => crByScreen.get(id))
-                  .map((id) => ({ targetName: screenIdToConsumer.get(id)?.node.screen.name ?? id, code: codeOf.get(crByScreen.get(id)!)! })),
-              );
-            }
-          } else {
-            [crId] = [...distinct];
-          }
-          if (crId) {
-            const target = { kind: 'shared_spec' as const, targetId: sharedSpecId };
-            const held = await openMembershipFor(tx, target);
-            if (held && held.changeRequestId !== crId) {
-              const { name: sharedName } = await describeTarget(tx, 'shared_spec', sharedSpecId);
-              throw new ChangeRequestConflictError([{ targetName: sharedName, code: held.code }]);
-            }
-            if (!held) await autoJoinChangeRequest(tx, actor, crId, target, via);
-          }
-        }
-
-        // expectedSharedSpecVersion check: locks the SharedSpec row (same discipline as
-        // runFingerprintGatedMutation -- check under lock, then mutate, all before commit) and
-        // compares BEFORE any write below. Runs after the screen locks above, matching
-        // bulkLinkNodesCore's own screens-then-target lock order.
-        if (options.expectedSharedSpecVersion !== undefined) {
-          const lockedRows = await tx.$queryRaw<{ updatedAt: Date }[]>`
-            SELECT "updatedAt" FROM "SharedSpec" WHERE id = ${sharedSpecId} FOR UPDATE
-          `;
-          const locked = lockedRows[0];
-          if (!locked) throw new BusinessError('Shared spec not found');
-          if (locked.updatedAt.toISOString() !== options.expectedSharedSpecVersion) {
-            throw new StaleSharedSpecVersionError();
-          }
-        }
-
-        // Every consumer screen is locked above (sorted), then the SharedSpec row: the versions
-        // only re-lock those screens, so the lock order stays as it was.
-        const source = versionSourceOf(options);
-        const versionContext = (screenId: string) => ({
-          actorId: actor.id,
-          source: screenId === options.editedScreenId ? source : ('shared' as const),
-          reason: options.versionReason ?? null,
-        });
-        return withScreenVersions(tx, screenIds, versionContext, async () => {
-          // Read inside the transaction, not before it: the merge below has to compose the patch
-          // onto the value this write is actually replacing.
-          const current = input.logic
-            ? await tx.sharedSpec.findUniqueOrThrow({ where: { id: sharedSpecId }, select: { logic: true } })
-            : null;
-
-          // The patch is merged into the stored value, not written over it: an editor renders one
-          // field per configured language, so it is silent about any language the project has
-          // dropped, and replacing would delete that text. Today the dialog happens to seed its
-          // state from the full stored map, which hides the problem -- but that makes a component
-          // the thing standing between a project and its own content, and MCP does not go through
-          // it at all.
-          const mergedLogic = input.logic ? mergeLoc(current?.logic as unknown as LocMap, input.logic) : undefined;
-          const updatedSharedSpec = await tx.sharedSpec.update({
-            where: { id: sharedSpecId },
-            data: {
-              ...(name !== undefined ? { name } : {}),
-              ...(mergedLogic ? { logic: mergedLogic as unknown as Prisma.InputJsonValue } : {}),
-            },
-          });
-
-          if (input.logic && consumers.length > 0) {
-            const nodeIds = consumers.map((c) => c.nodeId);
-            // withSharedSpecCoreBypass (phase 4): this fan-out writes `logic` without touching
-            // `sharedSpecId` at all (the link doesn't change, only the shared content does) --
-            // exactly the "leave the link as-is while changing logic" shape lib/prisma.ts's
-            // guard would otherwise have to treat as suspicious for every other caller.
-            //
-            // Scoped to `nodeId: { in: nodeIds }` -- the exact snapshot locked/approval-checked
-            // above -- NOT `where: { sharedSpecId }` (code review finding, phase 7): under
-            // Postgres's default READ COMMITTED isolation, a bare `sharedSpecId` filter would
-            // also catch any row a DIFFERENT, concurrent transaction links to this SharedSpec
-            // between the `consumers` snapshot above and this statement. That row's screen was
-            // never in `screenIds`/the approval check, and it would get silently updated with no
-            // `SpecRevision` (the revision step below is also keyed off this same `nodeIds`
-            // snapshot) and no entry in `updatedNodeIds` -- a real drift for an unbounded time and
-            // a real evasion of the approved-screen guarantee. Scoping to the snapshot means any
-            // node linked after it simply isn't part of THIS update at all (it already has
-            // whatever `logic` its own concurrent `linkSpecToSharedCore` call read, consistent
-            // with that transaction's own view); it picks up this new text the next time this
-            // SharedSpec is updated instead of being touched invisibly by this one.
-            await withSharedSpecCoreBypass(() =>
-              tx.spec.updateMany({ where: { nodeId: { in: nodeIds } }, data: { logic: mergedLogic as unknown as Prisma.InputJsonValue } }),
-            );
-
-            // updateMany() doesn't return rows, and the repo convention (spec-items-core.ts's
-            // setSpecScopeCore) is to snapshot the POST-update row -- a pre-update snapshot here
-            // would be byte-identical to the PREVIOUS revision and render as "no changes".
-            await tx.node.updateMany({ where: { id: { in: nodeIds } }, data: { contentVersion: { increment: 1 } } });
-            const updatedNodes = await tx.node.findMany({ where: { id: { in: nodeIds } } });
-            const updatedSpecs = await tx.spec.findMany({ where: { nodeId: { in: nodeIds } } });
-            const specByNodeId = new Map(updatedSpecs.map((sp) => [sp.nodeId, sp]));
-
-            const changeRequestIds = await resolveOpenChangeRequestIds(tx, 'screen', [...new Set(updatedNodes.map((n) => n.screenId))]);
-            await tx.specRevision.createMany({
-              data: updatedNodes.map((node) => {
-                const spec = specByNodeId.get(node.id)!;
-                const snapshot: SpecRevisionSnapshot = {
-                  itemName: node.itemName as unknown as Loc,
-                  itemType: node.itemType,
-                  sectionId: node.sectionId,
-                  status: node.status,
-                  specScope: node.specScope,
-                  spec: {
-                    required: spec.required,
-                    min: spec.min,
-                    max: spec.max,
-                    default: spec.default,
-                    formatPlaceholder: spec.formatPlaceholder,
-                    logic: spec.logic as unknown as Loc,
-                  },
-                };
-                return { nodeId: node.id, actorId: actor.id, changeRequestId: changeRequestIds.get(node.screenId) ?? null, data: snapshot as unknown as Prisma.InputJsonValue };
-              }),
-            });
-
-            // One event per consuming screen, carrying only that screen's nodes.
-            const nodeIdsByScreen = new Map<string, string[]>();
-            for (const c of consumers) {
-              const list = nodeIdsByScreen.get(c.node.screenId) ?? [];
-              list.push(c.nodeId);
-              nodeIdsByScreen.set(c.node.screenId, list);
-            }
-            for (const [screenId, ids] of nodeIdsByScreen) {
-              await publishScreenChange(tx, screenId, 'node.updated', { userId: actor.id, via: viaOf(options) }, ids);
-            }
-          }
-
-          return { sharedSpec: updatedSharedSpec, updatedNodeIds: consumers.map((c) => c.nodeId) };
-        });
-      },
-      { timeout: 20_000 }, // same order of magnitude fan-out as excel/import.ts (~50-100 rows)
-    );
-
+    // Same order of magnitude fan-out as excel/import.ts (~50-100 rows).
+    const result = await prisma.$transaction((tx) => updateSharedSpecInTx(tx, actor, sharedSpecId, input, options), { timeout: 20_000 });
     return { success: true, data: { sharedSpec: toSharedSpecDTO(result.sharedSpec), updatedNodeIds: result.updatedNodeIds } };
   } catch (err) {
     return { success: false, error: classifySpecWriteError(err, 'updateSharedSpecCore') };

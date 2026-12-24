@@ -1,8 +1,9 @@
-import { useContext, useState } from 'preact/hooks';
+import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { SpecRefKind } from '@canonspec/shared';
 import { actionAtDepth, locPick, peekTextFor, refAction, refChipParts, refTargetOf, type FollowAction } from './refs';
 import { RefsContext, type RefsContextValue } from './refs-context';
 import { SpecText } from './spec-text';
+import { floatTablePeek } from './table-peek';
 
 export function RefChip({ kind, id, label }: { kind: SpecRefKind; id: string; label: string }) {
   const ctx = useContext(RefsContext);
@@ -10,6 +11,8 @@ export function RefChip({ kind, id, label }: { kind: SpecRefKind; id: string; la
   // The hover popover's body is mounted only while the chip is hovered or holds focus -- never
   // rendered hidden for every chip on the page.
   const [peeking, setPeeking] = useState(false);
+  const peekRef = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => (peekRef.current ? floatTablePeek(peekRef.current) : undefined), [peeking, open]);
   if (!ctx) return <span className="sv-ref">@{label}</span>;
   const target = refTargetOf(ctx.bundle, kind, id);
   const parts = refChipParts(target, label, ctx.lang, ctx.showCodes, ctx.t.sharedRuleLabel);
@@ -59,7 +62,7 @@ export function RefChip({ kind, id, label }: { kind: SpecRefKind; id: string; la
           {text}
         </button>
         {!open && peeking && (
-          <span className="sv-ref-peek" role="note">
+          <span ref={peekRef} className="sv-ref-peek" role="note">
             <PeekBody ctx={ctx} body={body} />
           </span>
         )}

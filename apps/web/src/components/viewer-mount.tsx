@@ -1,14 +1,27 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { withItemParam, type SpecBundle } from '@canonspec/shared';
+import { useTranslations } from 'next-intl';
+import { withItemParam, type ReadFilter, type SpecBundle } from '@canonspec/shared';
 import { mountSpecViewer, type ViewerHandle } from '@canonspec/viewer';
+import { mountDiagram } from '@/lib/mermaid-diagram';
 
 // Thin bridge between the Next/React page and the Preact-rendered engine -- mounts once
 // into an owned div (Preact renders inside it, React never looks inside), then hands later
 // bundle changes to the SAME instance via `update()` instead of unmount+remount, matching
 // mountSpecViewer's contract (packages/viewer/src/index.ts).
-export function ViewerMount({ bundle, initialNodeId }: { bundle: SpecBundle; initialNodeId?: string }) {
+export function ViewerMount({
+  bundle,
+  initialNodeId,
+  initialMode,
+  readFilter,
+}: {
+  bundle: SpecBundle;
+  initialNodeId?: string;
+  initialMode?: 'table';
+  readFilter?: ReadFilter;
+}) {
+  const diagramError = useTranslations('SpecMarkdown')('diagramError');
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<ViewerHandle | null>(null);
 
@@ -16,6 +29,9 @@ export function ViewerMount({ bundle, initialNodeId }: { bundle: SpecBundle; ini
     if (!containerRef.current) return;
     viewerRef.current = mountSpecViewer(containerRef.current, bundle, {
       initialNodeId,
+      initialMode,
+      readFilter,
+      mountDiagram: (el, source) => mountDiagram(el, source, diagramError),
       // The viewer only ever holds exported items, and an exported item's link is this very page
       // (itemLinkTarget). location.pathname already carries the base path and locale.
       itemLink: (nodeId) => `${location.origin}${location.pathname}${withItemParam('', nodeId)}`,
@@ -31,7 +47,8 @@ export function ViewerMount({ bundle, initialNodeId }: { bundle: SpecBundle; ini
     // Intentionally mount-once ([] deps) -- the effect below handles bundle changes via
     // update() so the viewer never needlessly unmounts/remounts (which would reset its
     // internal mode/lang/active-node state) just because the page re-rendered with a new
-    // bundle reference, and initialNodeId only matters at mount.
+    // bundle reference, and initialNodeId, initialMode and readFilter only matter at mount (a new
+    // locale is a new page).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

@@ -1,4 +1,4 @@
-import { parseSpecMarkdown, type FlowStepKind, type SpecMdBlock, type SpecMdInline, type SpecMdList, type SpecRefKind } from '@canonspec/shared';
+import { parseSpecMarkdown, type FlowStepKind, type SpecMdBlock, type SpecMdInline, type SpecMdList, type SpecMdTable, type SpecRefKind } from '@canonspec/shared';
 import { escapeAttr, escapeText, INDEX_CSS, renderStatusTag } from './render-index-html';
 
 // One business flow as a static page of the project export (flows/<slug>.html): the flow told as
@@ -24,6 +24,10 @@ export function specMarkdownToHtml(
             return escapeText(node.v);
           case 'strong':
             return `<strong>${inline(node.c)}</strong>`;
+          case 'em':
+            return `<em>${inline(node.c)}</em>`;
+          case 'del':
+            return `<del>${inline(node.c)}</del>`;
           case 'code':
             return `<code>${escapeText(node.v)}</code>`;
           case 'br':
@@ -46,14 +50,24 @@ export function specMarkdownToHtml(
   const block = (b: SpecMdBlock): string => {
     if (b.t === 'p') return `<p>${inline(b.c)}</p>`;
     if (b.t === 'h') return `<p><strong>${inline(b.c)}</strong></p>`;
+    if (b.t === 'table') return table(b);
+    if (b.t === 'code') return `<pre class="md-code"><code>${escapeText(b.v)}</code></pre>`;
+    if (b.t === 'quote') return `<blockquote>${b.c.map(block).join('')}</blockquote>`;
     return list(b);
   };
-  return parseSpecMarkdown(markdown).map(block).join('');
+  // Rows are held to the header's width (as SpecText does): short ones padded, extra cells dropped.
+  const table = (t: SpecMdTable): string => {
+    const th = t.head.map((cell) => `<th>${inline(cell)}</th>`).join('');
+    const rows = t.rows.map((row) => `<tr>${t.head.map((_, i) => `<td>${inline(row[i] ?? [])}</td>`).join('')}</tr>`).join('');
+    return `<div class="md-table"><table><thead><tr>${th}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  };
+  return parseSpecMarkdown(markdown, { tables: true }).map(block).join('');
 }
 
 /** The same Markdown as one line of plain text (the index's flow table): markup dropped, refs
- * read through `labelFor` exactly as in specMarkdownToHtml, blocks joined by a space. Raw text --
- * the caller escapes it. */
+ * read through `labelFor` exactly as in specMarkdownToHtml, blocks joined by a space. A table is
+ * the exception, as in stripMarkdown: its own lines, one per row, cells joined by ` · `. Raw text
+ * -- the caller escapes it. */
 export function specMarkdownToText(markdown: string, labelFor: (kind: SpecRefKind, id: string, fallback: string) => string): string {
   const inline = (nodes: SpecMdInline[]): string =>
     nodes
@@ -65,8 +79,22 @@ export function specMarkdownToText(markdown: string, labelFor: (kind: SpecRefKin
       })
       .join('');
   const list = (l: SpecMdList): string[] => l.items.flatMap((item) => [inline(item.c), ...(item.sub ? list(item.sub) : [])]);
-  const parts = parseSpecMarkdown(markdown).flatMap((b) => (b.t === 'p' || b.t === 'h' ? [inline(b.c)] : list(b)));
-  return parts.join(' ').replace(/\s+/g, ' ').trim();
+  const lines = (b: Exclude<SpecMdBlock, SpecMdTable>): string[] =>
+    b.t === 'quote' ? b.c.flatMap((c) => (c.t === 'table' ? [] : lines(c))) : b.t === 'p' || b.t === 'h' ? [inline(b.c)] : b.t === 'code' ? [b.v] : list(b);
+  const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
+  let out = '';
+  let afterTable = false;
+  for (const b of parseSpecMarkdown(markdown, { tables: true })) {
+    const isTable = b.t === 'table';
+    const text = isTable
+      ? [b.head, ...b.rows].map((row) => row.map((cell) => oneLine(inline(cell))).filter(Boolean).join(' · ')).join('\n')
+      : oneLine(lines(b).join(' '));
+    if (!text) continue;
+    if (out) out += isTable || afterTable ? '\n' : ' ';
+    out += text;
+    afterTable = isTable;
+  }
+  return out;
 }
 
 // ---- the flow page --------------------------------------------------------------------------

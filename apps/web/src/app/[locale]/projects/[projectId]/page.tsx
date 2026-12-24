@@ -74,6 +74,9 @@ export default async function ScreensPage({ params }: Props) {
   ]);
   const hasGuide = overviewCount + flowCount > 0;
 
+  // The source page has something to show once the spec folder was imported.
+  const hasSync = (await prisma.sourceSync.findFirst({ where: { projectId: project.id }, select: { id: true } })) !== null;
+
   // Two pure functions, called side by side rather than one returning both (packages/shared:
   // completeness.ts and translation-coverage.ts). They answer different questions -- has this
   // been written, and has it been translated -- and the authoring board's per-item badge calls
@@ -155,15 +158,22 @@ export default async function ScreensPage({ params }: Props) {
             )}
           </div>
         </div>
-        {/* Only shown with the project editor role -- createScreen authorizes per project itself. */}
-        {canEdit && (
-          <Link href={`/projects/${project.id}/screens/new`} className="btn btn-primary">
-            <svg viewBox="0 0 16 16" aria-hidden className="h-3.5 w-3.5" fill="none">
-              <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-            </svg>
-            {t('newScreen')}
-          </Link>
-        )}
+        <div className="page-actions">
+          {hasSync && (
+            <Link href={`/projects/${project.id}/source`} className="btn btn-outline">
+              {t('sourceLink')}
+            </Link>
+          )}
+          {/* Only shown with the project editor role -- createScreen authorizes per project itself. */}
+          {canEdit && (
+            <Link href={`/projects/${project.id}/screens/new`} className="btn btn-primary">
+              <svg viewBox="0 0 16 16" aria-hidden className="h-3.5 w-3.5" fill="none">
+                <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              </svg>
+              {t('newScreen')}
+            </Link>
+          )}
+        </div>
       </div>
 
       {/* The one thing on this page that says "there is shared-spec work waiting". A task, so it

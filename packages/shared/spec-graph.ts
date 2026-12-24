@@ -11,7 +11,7 @@ import { itemCodeLabel, parseRuleCodeQuery } from './item-code';
 import { isExportedItem, type ExportInclusionInput } from './export-inclusion';
 import type { LocMap } from './loc-access';
 import { normalizeSearchText } from './normalize-logic';
-import { parseSpecMarkdown, type SpecMdInline, type SpecMdList } from './spec-markdown';
+import { parseSpecMarkdown, type SpecMdBlock, type SpecMdInline, type SpecMdList } from './spec-markdown';
 import { parseRefKey, refKey, type RefKey, type SpecRefKind } from './spec-ref';
 
 export const REF_CONTEXT_CHARS = 160;
@@ -38,7 +38,7 @@ function flatten(nodes: SpecMdInline[], sink: FlatBlock): void {
   for (const n of nodes) {
     if (n.t === 'text' || n.t === 'code') sink.text += n.v;
     else if (n.t === 'br') sink.text += ' ';
-    else if (n.t === 'strong' || n.t === 'link') flatten(n.c, sink);
+    else if (n.t !== 'ref') flatten(n.c, sink);
     else {
       sink.refs.push({ kind: n.kind, id: n.id, label: n.label, at: sink.text.length });
       sink.text += `@${n.label}`;
@@ -56,10 +56,23 @@ function contextWindow(text: string, at: number): string {
 
 export function extractSpecRefs(markdown: string): ExtractedSpecRef[] {
   const out: ExtractedSpecRef[] = [];
+  const emit = (sink: FlatBlock) => {
+    for (const ref of sink.refs) out.push({ kind: ref.kind, id: ref.id, label: ref.label, context: contextWindow(sink.text, ref.at) });
+  };
   const visit = (content: SpecMdInline[]) => {
     const sink: FlatBlock = { text: '', refs: [] };
     flatten(content, sink);
-    for (const ref of sink.refs) out.push({ kind: ref.kind, id: ref.id, label: ref.label, context: contextWindow(sink.text, ref.at) });
+    emit(sink);
+  };
+  // A table ref is quoted with its whole row: one cell alone rarely says what the ref is about.
+  const visitRow = (cells: SpecMdInline[][]) => {
+    const row: FlatBlock = { text: '', refs: [] };
+    for (const content of cells) {
+      if (content.length === 0) continue;
+      if (row.text) row.text += ' · ';
+      flatten(content, row);
+    }
+    emit(row);
   };
   const visitList = (list: SpecMdList) => {
     for (const item of list.items) {
@@ -67,10 +80,14 @@ export function extractSpecRefs(markdown: string): ExtractedSpecRef[] {
       if (item.sub) visitList(item.sub);
     }
   };
-  for (const block of parseSpecMarkdown(markdown)) {
+  const visitBlock = (block: SpecMdBlock) => {
     if (block.t === 'p' || block.t === 'h') visit(block.c);
-    else visitList(block);
-  }
+    else if (block.t === 'table') [block.head, ...block.rows].forEach(visitRow);
+    else if (block.t === 'quote') block.c.forEach(visitBlock);
+    // A code block, like a code span, holds no refs.
+    else if (block.t !== 'code') visitList(block);
+  };
+  parseSpecMarkdown(markdown, { tables: true }).forEach(visitBlock);
   return out;
 }
 
@@ -115,6 +132,7 @@ export interface SpecGraphNode {
   screenId: string;
   badge: number;
   ruleNumber: number | null;
+  externalKey?: string | null;
   itemName: LocMap;
   specScope: string;
   itemStatus: string;
@@ -174,6 +192,7 @@ export interface SpecRefTarget {
   screenStatus?: string;
   badge?: number;
   ruleNumber?: number | null;
+  externalKey?: string | null;
   specScope?: string;
   itemStatus?: string;
   include?: boolean;
@@ -275,13 +294,14 @@ function describeIn(index: TargetIndex, languages: readonly string[], key: RefKe
     const node = index.nodes.get(id);
     const screen = node && index.screens.get(node.screenId);
     if (!node || !screen) return null;
-    const badge = itemCodeLabel({ specScope: node.specScope, badge: node.badge, ruleNumber: node.ruleNumber });
+    const badge = itemCodeLabel({ specScope: node.specScope, badge: node.badge, ruleNumber: node.ruleNumber, externalKey: node.externalKey });
     return finish({
       prefix: `${screen.code} · ${badge}`,
       name: node.itemName,
       ...screenFields(screen),
       badge: node.badge,
       ruleNumber: node.ruleNumber,
+      externalKey: node.externalKey,
       specScope: node.specScope,
       itemStatus: node.itemStatus,
       include: node.inclusion.include,
@@ -524,6 +544,15 @@ export function searchRefTargets(targets: readonly SpecRefTarget[], query: strin
   const scored: { target: SpecRefTarget; rank: number }[] = [];
   for (const target of targets) {
     const isRule = target.kind === 'node' && target.specScope === 'screen';
+    // An original ID (`B6`, `BR-3`) is the code shown, so it matches exactly, case-insensitively.
+    if (target.kind === 'node' && target.externalKey) {
+      if (target.externalKey.toLowerCase() === query.trim().toLowerCase()) {
+        scored.push({ target, rank: screenId && target.screenId === screenId ? -2 : -1 });
+        continue;
+      }
+      // Its generated number is not shown, so `BR-n` must not reach it.
+      if (ruleCode !== null && isRule) continue;
+    }
     // A rule's code (BR-n) is not in its label text the viewer folds; match it by number. Only rules:
     // a node moved to the image keeps its number but is no longer a BR.
     if (ruleCode !== null && isRule) {

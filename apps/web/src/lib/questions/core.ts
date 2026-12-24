@@ -8,7 +8,7 @@
 // when it has an answer, otherwise to open.
 import 'server-only';
 import { Prisma } from '@/generated/prisma/client';
-import { itemCodeLabel, locTextOrAny, mergeLoc, type LocMap } from '@canonspec/shared';
+import { itemCodeLabel, locTextOrAny, mergeLoc, type LocMap, type ReadingIssue } from '@canonspec/shared';
 import { prisma } from '@/lib/prisma';
 
 export const QUESTION_STATUSES = ['open', 'answered', 'closed'] as const;
@@ -21,6 +21,61 @@ const TEXT_MAX = 8000;
 export class QuestionError extends Error {}
 
 export const questionCode = (number: number) => `Q-${number}`;
+
+// What to show: an imported question's whole key (`sc0101/Q13`: the file's `Q13` is per screen, so
+// the bare form repeats across screens and would not name one question), else `Q-n`. The shown
+// code is what findQuestionIdByCode takes back, and what the Excel Q&A sheet shows and reads back.
+export function questionCodeLabel(q: { number: number; externalKey?: string | null }): string {
+  return q.externalKey ? q.externalKey : questionCode(q.number);
+}
+
+/** What a tool accepts as a question code: `Q-3`, `Q3`, or an imported question's key `sc0101/Q13`. */
+export const QUESTION_CODE_PATTERN = /^(?:[^\s/]{1,200}\/)?Q-?\d+$/i;
+
+/**
+ * Finds a question by the code people see (I3), among `rows` (every question of one project).
+ * Keys first: a full key (`sc0101/Q13`, any case) names one imported question; a bare `Qn`
+ * matches an imported question whose key ends in `/Qn` when exactly one does (several -> refused,
+ * naming them). Then numbers, only among questions made in Canonspec: an imported question's
+ * number is never shown, so `Q-13` must not land on it. The error says which code to use.
+ */
+export function resolveQuestionCode(
+  rows: readonly { id: string; number: number; externalKey: string | null }[],
+  rawCode: string,
+): { id: string } | { error: string } {
+  const code = rawCode.trim();
+  const shown = code.toUpperCase();
+  const lower = code.toLowerCase();
+  const keyed = rows.filter((q) => q.externalKey);
+  if (code.includes('/')) {
+    const hit = keyed.find((q) => q.externalKey!.toLowerCase() === lower);
+    return hit ? { id: hit.id } : { error: `unknown question ${code}` };
+  }
+  if (/^Q\d+$/i.test(code)) {
+    const hits = keyed.filter((q) => {
+      const k = q.externalKey!.toLowerCase();
+      return k === lower || k.endsWith(`/${lower}`);
+    });
+    if (hits.length === 1) return { id: hits[0].id };
+    if (hits.length > 1) {
+      return { error: `${shown} is on several screens (${hits.map((q) => q.externalKey).join(', ')}); give the full code, e.g. "${hits[0].externalKey}"` };
+    }
+  }
+  const number = parseQuestionCode(code);
+  if (number === null) return { error: `unknown question ${code}` };
+  const q = rows.find((r) => r.number === number);
+  if (q && !q.externalKey) return { id: q.id };
+  if (q?.externalKey) return { error: `unknown question ${shown}: that number belongs to an imported question, whose code is "${q.externalKey}"` };
+  return { error: `unknown question ${shown}` };
+}
+
+/** resolveQuestionCode over the project's questions; throws QuestionError with its message. */
+export async function findQuestionIdByCode(projectId: string, rawCode: string): Promise<string> {
+  const rows = await prisma.question.findMany({ where: { projectId }, select: { id: true, number: true, externalKey: true } });
+  const r = resolveQuestionCode(rows, rawCode);
+  if ('error' in r) throw new QuestionError(r.error);
+  return r.id;
+}
 
 export function parseQuestionCode(code: string): number | null {
   const m = /^\s*Q-?(\d+)\s*$/i.exec(code);
@@ -50,6 +105,8 @@ export interface QuestionView {
   answeredBy: string | null;
   answeredAt: Date | null;
   resolution: string | null;
+  /** Set on a spec issue found while rewriting. */
+  issue: ReadingIssue | null;
   screen: { id: string; code: string; name: string } | null;
   item: { id: string; code: string; name: LocMap } | null;
   changeRequest: { id: string; number: number } | null;
@@ -62,6 +119,7 @@ export interface QuestionView {
 const VIEW_SELECT = {
   id: true,
   number: true,
+  externalKey: true,
   status: true,
   priority: true,
   body: true,
@@ -69,12 +127,13 @@ const VIEW_SELECT = {
   answeredBy: true,
   answeredAt: true,
   resolution: true,
+  issue: true,
   createdVia: true,
   createdAt: true,
   updatedAt: true,
   createdBy: { select: { name: true, githubLogin: true } },
   screen: { select: { id: true, screenId: true, name: true } },
-  node: { select: { id: true, specScope: true, badgeNumber: true, ruleNumber: true, itemName: true } },
+  node: { select: { id: true, specScope: true, badgeNumber: true, ruleNumber: true, externalKey: true, itemName: true } },
   changeRequest: { select: { id: true, number: true } },
 } satisfies Prisma.QuestionSelect;
 
@@ -83,7 +142,7 @@ type Row = Prisma.QuestionGetPayload<{ select: typeof VIEW_SELECT }>;
 function toView(row: Row): QuestionView {
   return {
     id: row.id,
-    code: questionCode(row.number),
+    code: questionCodeLabel(row),
     number: row.number,
     status: row.status as QuestionStatus,
     priority: row.priority as QuestionPriority,
@@ -92,11 +151,12 @@ function toView(row: Row): QuestionView {
     answeredBy: row.answeredBy,
     answeredAt: row.answeredAt,
     resolution: row.resolution,
+    issue: (row.issue ?? null) as unknown as ReadingIssue | null,
     screen: row.screen ? { id: row.screen.id, code: row.screen.screenId, name: row.screen.name } : null,
     item: row.node
       ? {
           id: row.node.id,
-          code: itemCodeLabel({ specScope: row.node.specScope, badge: row.node.badgeNumber, ruleNumber: row.node.ruleNumber }),
+          code: itemCodeLabel({ specScope: row.node.specScope, badge: row.node.badgeNumber, ruleNumber: row.node.ruleNumber, externalKey: row.node.externalKey }),
           name: (row.node.itemName ?? {}) as LocMap,
         }
       : null,

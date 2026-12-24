@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { stripRefMarkdown } from '@canonspec/shared';
+import { SpecText } from '@/components/spec-text';
 import { saveScreenFixture } from '@/lib/actions/acceptance-criteria';
 import { AC_CONFLICT } from '@/lib/ac/ac-errors';
 import { acErrorMessage, acErrorMsgs, latestFixture } from '@/lib/ac/ac-view';
@@ -103,7 +103,7 @@ export function AcFixture({
         ) : (
           <>
             {current && current.body.trim() ? (
-              <p className="whitespace-pre-wrap break-words">{stripRefMarkdown(current.body)}</p>
+              <SpecText text={current.body} />
             ) : (
               <p className="text-ink-muted">{labels.fixtureEmpty}</p>
             )}

@@ -1,6 +1,7 @@
 'use client';
 
-import { locTextOrAny, stripRefMarkdown } from '@canonspec/shared';
+import { locTextOrAny } from '@canonspec/shared';
+import { SpecText } from '@/components/spec-text';
 import { AcRuleChip } from './ac-rule-chip';
 import { AcEditForm } from './ac-edit-form';
 import type { AcNodeOption } from '@/lib/ac/ac-view';
@@ -107,11 +108,13 @@ export function AcRow({
           </span>
         )}
       </div>
-      <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm">
+      <dl className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
         {fields.map(([label, value]) => (
           <div key={label} className="contents">
             <dt className="text-ink-muted">{label}</dt>
-            <dd className="whitespace-pre-wrap break-words">{stripRefMarkdown(value)}</dd>
+            <dd>
+              <SpecText text={value} />
+            </dd>
           </div>
         ))}
       </dl>

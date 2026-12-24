@@ -6,7 +6,7 @@ import { routing } from '@/i18n/routing';
 import { getOptionalSession } from '@/lib/auth-guard';
 import { authorizeFor, ProjectNotFoundError } from '@/lib/project-access';
 import { buildProjectZipStream, preflightProjectExport, type ProjectExportLabels } from '@/lib/export/build-project-zip';
-import { toScreenSlug } from '@/lib/export/screen-slug';
+import { projectExportFilename } from '@/lib/export/screen-slug';
 
 async function loadLabels(locale: UiLocale): Promise<ProjectExportLabels> {
   // The generated files carry their own copy of these strings, so they are read here (where the
@@ -49,7 +49,7 @@ async function loadLabels(locale: UiLocale): Promise<ProjectExportLabels> {
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ locale: string; projectId: string }> },
 ) {
   // Before anything else: this streams every screen's spec (NDA content) as a file.
@@ -99,11 +99,10 @@ export async function GET(
   }
 
   const exportedAt = new Date().toISOString().slice(0, 10);
-  // Slugged, never interpolated raw: the project name is user input, and a quote or newline in
-  // it would break out of the header value.
-  const filename = `${toScreenSlug(preflight.projectName)}-spec-${exportedAt}.zip`;
+  const reading = new URL(request.url).searchParams.get('reading') === '1';
+  const filename = projectExportFilename(preflight.projectName, exportedAt, { devQa: reading });
 
-  return new Response(buildProjectZipStream(preflight, locale, labels, exportedAt), {
+  return new Response(buildProjectZipStream(preflight, locale, labels, exportedAt, { reading }), {
     headers: {
       'Content-Type': 'application/zip',
       'Content-Disposition': `attachment; filename="${filename}"`,

@@ -32,7 +32,7 @@ Not everyone has a client. When you build your own product with an agent, you de
 
 ### Canonspec gives the spec one home
 
-Whether the decisions come from a client or from you, Canonspec keeps them in one place. Each spec item is pinned to the part of the design it describes, written in the project's languages (English, Vietnamese, Japanese and more), and approved screen by screen. Changes to an approved screen go through a change request, and every version is kept. A client opens the same spec as an HTML file and clicks through it. An LLM agent (Claude Code, Codex CLI, OpenCode) works on the spec with you through MCP tools, the `canonspec` CLI and seven skills: it writes and changes items, files questions for the client, writes test cases and records test results.
+Whether the decisions come from a client or from you, Canonspec keeps them in one place. Each spec item is pinned to the part of the design it describes, written in the project's languages (English, Vietnamese, Japanese and more), and approved screen by screen. Changes to an approved screen go through a change request, and every version is kept. A client opens the same spec as an HTML file and clicks through it. An LLM agent (Claude Code, Codex CLI, OpenCode) works on the spec with you through MCP tools, the `canonspec` CLI and eight skills: it writes and changes items, rewrites an imported spec folder for readers, files questions for the client, writes test cases and records test results.
 
 | Reader | What they get |
 |---|---|
@@ -40,7 +40,7 @@ Whether the decisions come from a client or from you, Canonspec keeps them in on
 | 🧑‍💼 **The team writing the spec** (BrSE, PM, BA, designer) | A web app to pin items to designs, write them in one or more languages and review screen by screen; the Q&A with the client in one place |
 | 🧪 **QA** | The test specification built from the acceptance criteria, as an Excel workbook; the results come back into Canonspec, and criteria the spec outgrew are flagged |
 | 📨 **The client** | The screen specification, the test specification and the Q&A sheet as Excel workbooks in their language, or one HTML file per screen that opens offline |
-| 🤖 **An LLM agent** (Claude Code, Codex CLI, OpenCode) | An MCP server and CLI with the same specs and designs, and seven skills for the spec, change requests, client Q&A and QA |
+| 🤖 **An LLM agent** (Claude Code, Codex CLI, OpenCode) | An MCP server and CLI with the same specs and designs, and eight skills for the spec, its readable rewrite, change requests, client Q&A and QA |
 
 ## For offshore teams
 
@@ -296,7 +296,7 @@ Full setup, including Figma and known dependency issues: [`docs/getting-started.
 |---|---|
 | [`apps/web`](apps/web) | Next.js app: authoring, review, viewer, export, MCP endpoint at `/api/mcp` |
 | [`apps/cli`](apps/cli) | The `canonspec` npm package: local mode and team server |
-| [`apps/skills`](apps/skills) | The Canonspec plugin (seven skills) for Claude Code and Codex, and the same skills for other agents |
+| [`apps/skills`](apps/skills) | The Canonspec plugin (eight skills) for Claude Code and Codex, and the same skills for other agents |
 | [`apps/renderer`](apps/renderer) | Isolated Chromium container that renders HTML designs |
 | [`apps/figma-plugin`](apps/figma-plugin) | Figma plugin |
 | [`packages/shared`](packages/shared) | The `SpecBundle` contract and pure spec logic, with tests |

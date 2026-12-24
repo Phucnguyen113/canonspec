@@ -30,7 +30,7 @@ export interface CreateImageInput {
 
 const TOO_LARGE = `Image must be at most ${IMAGE_MAX_BYTES / 1024 / 1024}MB and ${IMAGE_MAX_EDGE}px on its longest side.`;
 
-async function toPng(image: Buffer): Promise<{ png: Buffer; width: number; height: number }> {
+export async function toPng(image: Buffer): Promise<{ png: Buffer; width: number; height: number }> {
   if (image.length > IMAGE_MAX_BYTES) throw new IngestError('image_too_large', TOO_LARGE);
   try {
     const meta = await sharp(image).metadata();

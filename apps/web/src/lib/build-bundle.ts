@@ -13,6 +13,8 @@ import type { ItemType, Loc, BBoxPercent, SpecBundle, SpecDesign, SpecDetail, Sp
 import { prisma } from '@/lib/prisma';
 import { withBasePath } from '@/lib/base-path';
 import { toExportInclusionInput } from '@/lib/export/export-inclusion-input';
+import { buildReadingContent, readingRefTexts, scrubReadingRefs } from '@/lib/reading/bundle-block';
+import { TX_TIMEOUT_MS } from '@/lib/reading/tx-timeout';
 
 type BuildBundleOptions = {
   lang: SpecBundle['lang'];
@@ -20,7 +22,33 @@ type BuildBundleOptions = {
   // Tham chiếu spec. The caller owns the graph (the project export builds it once for every
   // screen) and the audience: /view is 'team', every exported file is 'customer'.
   refs?: BundleRefsOptions;
+  // Adds `SpecBundle.reading`. 'view' (the view page): every screen gets it, a failure is logged
+  // and the page shows Table without it, and a busy pool is not waited on for long. 'export' (the
+  // dev/QA copy): only a screen with a source layer, and a failure rejects -- the person asked
+  // for that file.
+  reading?: 'view' | 'export';
 };
+
+// How long the view page waits for a connection before it shows the screen without the block.
+const VIEW_MAX_WAIT_MS = 5_000;
+
+async function buildReading(screenDbId: string, onDesign: ReadonlySet<string>, use: 'view' | 'export') {
+  const build = () =>
+    prisma.$transaction((tx) => buildReadingContent(tx, { screenDbId, onDesign, withoutSource: use === 'view' }), {
+      timeout: TX_TIMEOUT_MS,
+      maxWait: use === 'view' ? VIEW_MAX_WAIT_MS : TX_TIMEOUT_MS,
+    });
+  if (use === 'export') return build();
+  try {
+    return await build();
+  } catch (error) {
+    // The screen id, the error's kind and where it was thrown; not the message, which may quote
+    // spec or source text.
+    const where = error instanceof Error ? (error.stack ?? '').split('\n').slice(1).join('\n') : '';
+    console.error(`[view] reading block of screen ${screenDbId} failed (${error instanceof Error ? error.name : typeof error}); shown without it\n${where}`);
+    return undefined;
+  }
+}
 
 // Moved to packages/shared/export-inclusion.ts; re-exported so existing imports keep working.
 export { PUBLISHED_STATUSES } from '@canonspec/shared';
@@ -33,7 +61,7 @@ export { PUBLISHED_STATUSES } from '@canonspec/shared';
 // lands in Phase 5.
 export async function buildBundle(
   screenId: string,
-  { lang, mode = 'explore', refs }: BuildBundleOptions,
+  { lang, mode = 'explore', refs, reading: withReading }: BuildBundleOptions,
 ): Promise<SpecBundle> {
   const screen = await prisma.screen.findUniqueOrThrow({
     where: { id: screenId },
@@ -90,6 +118,7 @@ export async function buildBundle(
       designId: node.designId,
       zOrder: node.zOrder,
       badge: node.badgeNumber,
+      externalKey: node.externalKey ?? undefined,
       itemType: node.itemType as ItemType,
       name: node.itemName as unknown as Loc,
       sectionId: node.sectionId ?? undefined,
@@ -107,6 +136,7 @@ export async function buildBundle(
       id: node.id,
       badge: node.badgeNumber,
       ...(node.ruleNumber != null ? { ruleNumber: node.ruleNumber } : {}),
+      ...(node.externalKey ? { externalKey: node.externalKey } : {}),
       name: node.itemName as unknown as Loc,
       logic: prepareLogic(node.spec!.logic as unknown as Loc),
     }));
@@ -129,6 +159,9 @@ export async function buildBundle(
     };
   }
 
+  const reading = withReading ? await buildReading(screen.id, includedNodeIds, withReading) : undefined;
+  if (reading && refs?.audience === 'customer') scrubReadingRefs(reading);
+
   const bundleRefs = refs
     ? buildSpecBundleRefs({
         ...refs,
@@ -136,6 +169,7 @@ export async function buildBundle(
         texts: [
           ...Object.entries(specs).map(([id, spec]) => ({ key: `node:${id}`, logic: spec.logic as LocMap })),
           ...logicItems.map((item) => ({ key: `node:${item.id}`, logic: item.logic as LocMap })),
+          ...(reading ? readingRefTexts(reading, screen.project.primaryLanguage) : []),
         ],
         bundleNodeIds: [...nodes.map((n) => n.id), ...logicItems.map((item) => item.id)],
       })
@@ -159,6 +193,7 @@ export async function buildBundle(
     // export of every screen that has no business logic.
     ...(logicItems.length > 0 ? { logic: logicItems } : {}),
     ...(bundleRefs ? { refs: bundleRefs } : {}),
+    ...(reading ? { reading } : {}),
     // Labels copied in at build time, not referenced: the exported HTML is a closed file, and
     // one already sent to a customer must not change its wording because a constant in this
     // repository later did.

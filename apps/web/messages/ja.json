@@ -88,6 +88,7 @@
     "noDesignYet": "デザインなし"
   },
   "ScreensPage": {
+    "sourceLink": "仕様ソース",
     "title": "画面",
     "backToProjects": "プロジェクト一覧に戻る",
     "newScreen": "画面を追加",
@@ -462,7 +463,8 @@
     "designsAction": "デザイン管理",
     "goToCurate": "Curateで編集",
     "exportAction": "エクスポート",
-    "editAction": "画面を編集"
+    "editAction": "画面を編集",
+    "sourceAction": "ソースページ"
   },
   "ExportPage": {
     "title": "エクスポート",
@@ -477,7 +479,10 @@
     "coverageExcludedDraftLogic": "ドラフトのままの記入済み業務ルール {count} 件はファイルに含まれません。",
     "coverageAgentConfirmed": "{count} 件はエージェントが確定したアンカーで、まだ人が確認していません。",
     "coverageFixLink": "キュレーションで対応",
-    "attentionTitle": "送付前の確認"
+    "attentionTitle": "送付前の確認",
+    "readingLabel": "開発・QA向けの閲覧版（出典・質問・GitHubリンク付き）",
+    "readingHint": "ファイルには質問と出典の原文が表示されます。",
+    "readingWarning": "開発・QA版には下書きの項目、未確認のAC、BrSEへの質問、出典の原文が含まれます。顧客には送らないでください。このページの注意事項は顧客向けファイルについてのものです。"
   },
   "ReviewGate": {
     "badgeDraft": "ドラフト",
@@ -850,9 +855,6 @@
     "title": "共通スペック",
     "backToScreens": "画面一覧に戻る",
     "loadError": "共通スペックを読み込めませんでした。もう一度お試しください。",
-    "colCode": "コード",
-    "colName": "名前",
-    "colLogic": "内容",
     "colUsage": "使用状況",
     "colUpdated": "最終更新",
     "usageSummary": "{itemCount} 項目 · {screenCount} 画面",
@@ -866,7 +868,9 @@
     "createSubmitting": "作成中…",
     "createCancelButton": "キャンセル",
     "createIncompleteHint": "名前と3言語すべての内容が必要です。",
-    "colActions": "操作",
+    "showContent": "内容を表示",
+    "hideContent": "折りたたむ",
+    "contents": "目次",
     "manageButton": "管理",
     "deleteButton": "削除",
     "deleteConfirmPrompt": "削除しますか?",
@@ -899,12 +903,16 @@
     "backToProjects": "プロジェクト一覧に戻る"
   },
   "SpecMarkdown": {
+    "diagramError": "この図を描画できないため、コードを表示しています。",
     "languagesLabel": "ロジック",
     "placeholder": "動作・条件・エラーメッセージなどを記述… コードは文末の引用として扱い、@ でルールを選択します。",
     "emptyLanguage": "未入力",
     "primaryRequired": "{language}のロジックは必須です。",
     "toolbarLabel": "書式",
     "bold": "太字",
+    "italic": "斜体",
+    "strike": "取り消し線",
+    "quote": "引用",
     "code": "コード / 値",
     "bulletList": "箇条書き",
     "numberedList": "番号付きリスト",
@@ -1412,6 +1420,7 @@
     "viewRow": "表示 ↗"
   },
   "Eyebrow": {
+    "source": "仕様ソース",
     "projects": "プロジェクト",
     "teams": "チーム",
     "screens": "画面",
@@ -1551,5 +1560,53 @@
     "readOnly": "編集には editor 権限が必要です。",
     "counts": "未回答 {open}・回答済 {answered}・クローズ {closed}",
     "downloadOpen": "未回答のみ（{count} 件・送付用）"
+  },
+  "SourcePlaces": {
+    "open": "ソースを開く: {place}",
+    "places": "{count}か所"
+  },
+  "SourcePage": {
+    "title": "仕様ソース",
+    "intro": "読解用テキストがインポートした仕様フォルダーとどこまで一致しているか。同期の履歴、画面ごとの状況、人の確認を待っている項目を表示します。",
+    "noSync": "このプロジェクトにはまだ仕様がインポートされていません。",
+    "syncsTitle": "同期の履歴",
+    "col": {
+      "ref": "Ref",
+      "commit": "コミット",
+      "date": "日時",
+      "result": "結果",
+      "screen": "画面",
+      "owned": "読解版あり",
+      "stale": "ソースが変わった要素",
+      "notRewritten": "未書き直しのソース断片",
+      "notShown": "未表示",
+      "acks": "確認待ち",
+      "testable": "今テストできるAC"
+    },
+    "dirty": "未コミット",
+    "unfinished": "未完了",
+    "exitCode": "終了コード {code}",
+    "screensTitle": "画面ごと",
+    "countsNote": "この2列は、ソースが変わった要素（エリア、ACの前提、スペックから外した項目を含む）と、未書き直しのソース断片を数えます。テーブルのヘッダーはカード・AC・質問を数えるため、数が異なることがあります。",
+    "yes": "あり",
+    "no": "なし",
+    "staleDropped": "（ほか除外分 {count} 件）",
+    "projectParts": "プロジェクト共通部分",
+    "problemsTitle": "前回の同期のエラー",
+    "status": {
+      "failed": "失敗",
+      "blocked": "中止（件数の不一致）"
+    },
+    "unclaimedTitle": "取り込まれていないテキスト",
+    "unclaimedHint": "前回の同期でどこにも割り当てられなかった仕様ファイル内のテキストです。行ごとの内容は CLI を再実行して確認してください。",
+    "unclaimedCount": "{count} 件",
+    "acksTitle": "確認待ち（{count}）",
+    "acksIntro": "ソースは変わりましたが、読解用テキストに影響しないと判断された項目です。内容を確かめてから確認済みにしてください。",
+    "noAcks": "確認待ちの項目はありません。",
+    "piece": "ソース片",
+    "review": "確認済み",
+    "reviewAll": "すべて確認済みにする",
+    "viaAgent": "エージェントが判断",
+    "viaUi": "Web で判断"
   }
 }

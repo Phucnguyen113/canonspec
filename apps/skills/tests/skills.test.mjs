@@ -81,7 +81,7 @@ test('the canonspec skills reach Canonspec through the CLI, never MCP tool names
 
 test('every canonspec subcommand the skills run exists in the CLI usage', () => {
   const usage = readFileSync(new URL('apps/cli/lib/commands.mjs', repoRoot), 'utf8');
-  const known = new Set(['mcp', 'status', 'logs', 'version', 'upgrade', 'init', 'project', 'ui', 'sync', 'excel', 'qa-import', 'test-import', 'serve', 'backup', 'tools', 'call', 'brief', 'checklist']);
+  const known = new Set(['mcp', 'status', 'logs', 'version', 'upgrade', 'init', 'project', 'ui', 'sync', 'excel', 'qa-import', 'test-import', 'serve', 'backup', 'tools', 'call', 'brief', 'checklist', 'import', 'check']);
   for (const file of coreDocs()) {
     for (const [, sub] of read(file).matchAll(/`(?:canonspec|cspec|… canonspec|npx -y canonspec-sync@<cliVersion>) ([a-z-]+)/g)) {
       assert.ok(known.has(sub), `${file}: canonspec ${sub}`);
@@ -279,6 +279,39 @@ test('change-request: the checks in order, the role and switch lines, the block,
   has(t, ['To do this, the approved screen <SCREEN_CODE> (<screen name>) has to be reopened and its spec changed:', '→ Reopen and change the spec? (yes / no)', '→ Create this change request and reopen these? (yes / no)', 'Do not reopen or write before the answer', 'hand the block back unanswered', '`reopen_screen` with `note` = the reason', '`create_change_request`', '`pulledIn`', '`approve_change_request_scope`', 'write exactly what the block listed, nothing else', '- No note: the reopen and the screen version record the change', '`submit_change_request`', 'Re-approve the screen now? (yes / no)', '`acknowledgeIncomplete: true` only when "Still open" listed something', '`get_change_request`'], 'change-request');
 });
 
+// ---- spec-rewrite --------------------------------------------------------------------------------
+
+test('spec-rewrite: rules 2–6, sources on every element, ack with a note, never mark reviewed on its own, replace in one call', () => {
+  const dir = skillDir('spec-rewrite');
+  const t = skill('spec-rewrite');
+  const rules = read(`${dir}rules.md`);
+  const input = read(`${dir}write-input.md`);
+  const all = [t, rules, input].join('\n');
+  has(all, ['`write_reading_screen`', '`get_source`', '`ack_source_change`', 'AC-6.1', 'waitQuestion', 'dropped', '`mark_source_acks_reviewed`'], 'spec-rewrite');
+  assert.ok(all.includes('`check_reading`') || all.includes('`canonspec check'), 'spec-rewrite runs the reading checks');
+  has(t, ['`rules.md` in this directory', '`write-input.md` in this directory', '`../spec/reference.md`'], 'spec-rewrite SKILL.md');
+  // The procedures, in order, each naming its operations.
+  const steps = ['## Rewrite a screen', '## Update after a sync', '## Project parts', '## Large screens', '## Never'];
+  steps.reduce((at, h) => { const i = t.indexOf(h); assert.ok(i > at, h); return i; }, -1);
+  has(section(t, 'Rewrite a screen'), ['`canonspec call get_source', '`canonspec call write_reading_screen @<file>`', '`replace: true`', 'carry forward', '`sources`', '`added`', '`dropped`', 'errors', 'warnings', '`reimport`', '--yes', 'testable now'], 'rewrite');
+  has(section(t, 'Update after a sync'), ['`canonspec import <folder> --ref <ref>`', '`stale`', '`uncovered`', '`oldText`', '`newText`', 'without `replace`', '`ack_source_change`', 'at least 10 characters', '`list_source_acks`', '`waiting: true`'], 'update');
+  has(section(t, 'Project parts'), ['`write_reading_project`', 'several linear flows'], 'project');
+  has(section(t, 'Large screens'), ['150 pieces', 'one call'], 'large');
+  has(section(t, 'Never'), ['no source and no `added` reason', 'without a note', '`mark_source_acks_reviewed` unless the person says', '`revert_to_verbatim` without the person\'s yes', 'drop a person\'s edit'], 'never');
+  // The person's rules 2–6, with examples from the synthetic library domain.
+  const ruleHeads = ['## 2. Language', '## 3. Sentences', '## 4. Layout', '## 5. Acceptance criteria', '## 6. Spec issues'];
+  ruleHeads.reduce((at, h) => { const i = rules.indexOf(h); assert.ok(i > at, h); return i; }, -1);
+  has(rules, ['`貸出 (kashidashi – cho mượn)`', 'Given/When/Then', '"màn này"', '"màn chi tiết"', 'one place only', 'sc0101 Tìm sách', 'AC-6.2', 'testable now', '`issue.sides`', '`body`'], 'rules.md');
+  for (const part of ['ROLES', 'DEFAULTS', 'COMMON', 'ERRORS', 'RELATED', 'GLOSSARY', 'HISTORY', 'AC_CONTEXT']) assert.ok(rules.includes(`\`${part}\``), `rules.md: ${part}`);
+  // The write input as the server takes it.
+  has(input, ['`replace`', '`sources`', '`added`', '`dropped`', '`fields`', '`sections`', '`items`', '`parts`', '`acs`', '`questions`', '`target`', '`title`', '`issue`', '`sides`', '`I-1`', '`Q3`', '`facts`', '`gaps`', '`noBox`', '`expectedFingerprint`', 'item:B1', 'data:B1'], 'write-input.md');
+  // Examples are invented: the fixture's library domain only.
+  for (const text of [t, rules, input]) assert.doesNotMatch(text, /\b[0-9a-f]{7,40}\b/, 'no commit hash');
+  const words = (text) => text.split(/\s+/).filter(Boolean).length;
+  assert.ok(words(rules) <= 1600, `rules.md: ${words(rules)} words`);
+  assert.ok(words(input) <= 1600, `write-input.md: ${words(input)} words`);
+});
+
 // ---- setup ---------------------------------------------------------------------------------------
 
 test('setup: local or team first, the key never passes through, the config script, the CLI check, languages, agent reopen', () => {
@@ -300,9 +333,10 @@ test('the plugin names no coding-workflow piece, no kit layout, no removed comma
   assert.deepEqual(hits, []);
 });
 
-test('the skills directory holds exactly the seven skills', () => {
+test('the skills directory holds exactly the eight skills', () => {
   assert.deepEqual(readdirSync(new URL('skills/', kitRoot)).sort(), [...SKILLS]);
   assert.deepEqual([...SKILLS], [...SKILLS].sort());
+  assert.equal(SKILLS.length, 8);
 });
 
 test('every canonspec:X reference names a skill of the plugin', () => {

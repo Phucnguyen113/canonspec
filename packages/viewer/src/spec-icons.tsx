@@ -82,6 +82,14 @@ export const IconLogic = () => (
   </Icon>
 );
 
+/** Source — angle brackets. In front of the links to the source file, which carry their own labels. */
+export const IconSource = () => (
+  <Icon>
+    <path d="M5.5 4.75 2.25 8l3.25 3.25" />
+    <path d="M10.5 4.75 13.75 8l-3.25 3.25" />
+  </Icon>
+);
+
 /** Copy link — two chain links. Beside the "Copy link" label, never on its own. */
 export const IconLink = () => (
   <Icon>

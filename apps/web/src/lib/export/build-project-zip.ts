@@ -259,6 +259,8 @@ export function buildProjectZipStream(
   lang: UiLocale,
   labels: ProjectExportLabels,
   exportedAt: string,
+  // `reading`: every screen with a source layer is exported for dev/QA (see buildExportHtml).
+  options: { reading?: boolean } = {},
 ): ReadableStream<Uint8Array> {
   return createZipStream(async function* (): AsyncIterable<ZipEntry> {
     // One graph for the whole bundle -- building it per screen would re-read the project N times.
@@ -287,7 +289,7 @@ export function buildProjectZipStream(
         const { html } = await buildExportHtml(screen.id, lang, nav, refs, {
           ...(banner ? { changeRequestBanner: banner } : {}),
           ...(acceptanceCriteria ? { acceptanceCriteria } : {}),
-        });
+        }, { reading: options.reading });
         yield { name: `screens/${screen.slug}.html`, content: html };
         builtSlugById.set(screen.id, screen.slug);
         exported.push({

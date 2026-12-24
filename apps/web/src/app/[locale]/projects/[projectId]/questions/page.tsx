@@ -9,6 +9,7 @@ import { formatDate } from '@/lib/format-date';
 import { withBasePath } from '@/lib/base-path';
 import { listQuestionsCore, QUESTION_STATUSES, type QuestionStatus, type QuestionView } from '@/lib/questions/core';
 import { answerQuestion, createQuestion, importQuestionAnswers, setQuestionStatus } from '@/lib/actions/questions';
+import { SpecText } from '@/components/spec-text';
 import { ProjectBreadcrumbs } from '@/components/project-breadcrumbs';
 import { QuestionActionForm } from '@/components/question-action-form';
 
@@ -50,7 +51,7 @@ export default async function QuestionsPage({ params, searchParams }: Props) {
           nodes: {
             where: { include: true },
             orderBy: [{ specScope: 'asc' }, { badgeNumber: 'asc' }],
-            select: { id: true, specScope: true, badgeNumber: true, ruleNumber: true, itemName: true },
+            select: { id: true, specScope: true, badgeNumber: true, ruleNumber: true, externalKey: true, itemName: true },
           },
         },
       },
@@ -151,7 +152,9 @@ export default async function QuestionsPage({ params, searchParams }: Props) {
                   (q.body as Record<string, string>)[l] ? (
                     <div key={l} className="flex gap-2">
                       <dt className="w-8 shrink-0 font-mono text-xs text-ink-faint">{l}</dt>
-                      <dd className="whitespace-pre-wrap">{(q.body as Record<string, string>)[l]}</dd>
+                      <dd className="min-w-0 flex-1">
+                        <SpecText text={(q.body as Record<string, string>)[l]} />
+                      </dd>
                     </div>
                   ) : null,
                 )}
@@ -163,10 +166,10 @@ export default async function QuestionsPage({ params, searchParams }: Props) {
                   </p>
                   {order.map((l) =>
                     (q.answer as Record<string, string>)[l] ? (
-                      <p key={l} className="whitespace-pre-wrap">
-                        <span className="mr-2 font-mono text-xs text-ink-faint">{l}</span>
-                        {(q.answer as Record<string, string>)[l]}
-                      </p>
+                      <div key={l} className="flex gap-2">
+                        <span className="w-8 shrink-0 font-mono text-xs text-ink-faint">{l}</span>
+                        <SpecText className="min-w-0 flex-1" text={(q.answer as Record<string, string>)[l]} />
+                      </div>
                     ) : null,
                   )}
                 </div>
@@ -237,7 +240,7 @@ export default async function QuestionsPage({ params, searchParams }: Props) {
                       <option value={`screen:${s.id}`}>{`${s.screenId} ${s.name}`}</option>
                       {s.nodes.map((n) => (
                         <option key={n.id} value={`node:${n.id}`}>
-                          {`${s.screenId} ${itemCodeLabel({ specScope: n.specScope, badge: n.badgeNumber, ruleNumber: n.ruleNumber })} ${textIn(n.itemName as LocMap)}`}
+                          {`${s.screenId} ${itemCodeLabel({ specScope: n.specScope, badge: n.badgeNumber, ruleNumber: n.ruleNumber, externalKey: n.externalKey })} ${textIn(n.itemName as LocMap)}`}
                         </option>
                       ))}
                     </optgroup>

@@ -93,3 +93,10 @@ describe('rewriteRefLinks', () => {
     expect(rewriteRefLinks(md, () => 'never.md')).toBe(md);
   });
 });
+
+// A ref is inserted straight into Markdown, where a pipe in a table row would shift the cells.
+describe('ref label pipes', () => {
+  it('turns a pipe into a slash', () => {
+    expect(sanitizeRefLabel('A | B|C')).toBe('A / B/C');
+  });
+});

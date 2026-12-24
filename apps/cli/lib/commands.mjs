@@ -11,7 +11,9 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runBrief, runCall, runTools } from './agent.mjs';
+import { runCheck } from './check.mjs';
 import { runChecklist } from './checklist.mjs';
+import { runImport } from './import/run.mjs';
 import { runSkillsCommand } from './skills-install.mjs';
 import { ensureServer, runBridge } from './bridge.mjs';
 import { callMcpTool } from './mcp-http.mjs';
@@ -47,6 +49,12 @@ const USAGE = `Usage: canonspec <command>
       [--out <file>] [--json]           projectId is filled in when the repository links one project.
                                         Prints the text result (--json: the structured one; --out: writes it)
   brief [--json]                      The linked projects' state: open questions, NG and pending tests, …
+  import <folder|file> [--ref <git-ref>] [--project <id>] [--dry-run] [--json] [--force] [--yes]
+                                      Load a spec folder (ssot format) into a project (--ref: the folder as it
+                                        is at that commit; --force: also write screens whose counts disagree)
+  check [<screenId>] [--project <id>] [--json]
+                                      Run the reading checks of a screen (no screen id: of the project parts):
+                                        counts, then errors and warnings by check; exit 2 when there are errors
   checklist inspect <file>            Show a QA checklist's sheets, header rows, columns and result words
       [--profile <p>] [--sheet <regex>]   (--profile: what that profile reads from it)
   checklist import <file>             Record the acceptance criteria results of a filled checklist
@@ -462,10 +470,28 @@ const commands = {
     process.exitCode = await runBrief({ cwd: process.cwd(), args, flags, connect: repoConnect({ paths, version }), print: console.log, printError: console.error });
   },
 
+  async check({ paths, flags, args, version }) {
+    process.exitCode = await runCheck({
+      cwd: process.cwd(), args, flags, connect: repoConnect({ paths, version }), print: console.log, printError: console.error,
+      color: Boolean(process.stdout.isTTY) && !process.env.NO_COLOR,
+    });
+  },
+
   async checklist({ paths, flags, args, version }) {
     const [sub, ...rest] = args;
     process.exitCode = await runChecklist({
       cwd: process.cwd(), sub, args: rest, flags, connect: repoConnect({ paths, version }), print: console.log, printError: console.error,
+    });
+  },
+
+  async import({ paths, flags, args, version }) {
+    const { createPrompt } = await import('./prompt.mjs');
+    const prompt = createPrompt();
+    // Not a terminal: nobody can answer, so asking counts as "no" (the message says to pass --yes).
+    const confirm = async (text) => prompt.isTTY && /^y(es)?$/i.test(await prompt.ask(`${text} (y/N)`));
+    process.exitCode = await runImport({
+      cwd: process.cwd(), args, flags, connect: repoConnect({ paths, version }), confirm, print: console.log, printError: console.error,
+      color: Boolean(process.stdout.isTTY) && !process.env.NO_COLOR,
     });
   },
 
@@ -543,7 +569,7 @@ export class UsageError extends Error {}
 
 // Flags that take a value, as `--name value` or `--name=value`. Every other flag is a boolean.
 const VALUE_FLAGS = [
-  'out', 'kind', 'project', 'lang', 'profile', 'sheet', 'rows', 'screens', 'template', 'template-sheet', 'results', 'domain', 'admin', 'github-client-id', 'github-client-secret-file', 'database-url', 'database-url-file', 'port', 'to', 'dir', 'agent',
+  'out', 'kind', 'project', 'ref', 'lang', 'profile', 'sheet', 'rows', 'screens', 'template', 'template-sheet', 'results', 'domain', 'admin', 'github-client-id', 'github-client-secret-file', 'database-url', 'database-url-file', 'port', 'to', 'dir', 'agent',
 ];
 
 export function parseArgs(argv) {

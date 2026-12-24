@@ -229,13 +229,13 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
   const acRules = screen.nodes
     .filter((n) => n.specScope === 'screen' && n.include)
     .sort((a, b) => (a.ruleNumber ?? 0) - (b.ruleNumber ?? 0) || a.badgeNumber - b.badgeNumber)
-    .map((n) => ({ id: n.id, code: itemCodeLabel({ specScope: n.specScope, badge: n.badgeNumber, ruleNumber: n.ruleNumber }), name: n.itemName as unknown as LocMap }));
+    .map((n) => ({ id: n.id, code: itemCodeLabel({ specScope: n.specScope, badge: n.badgeNumber, ruleNumber: n.ruleNumber, externalKey: n.externalKey }), name: n.itemName as unknown as LocMap }));
 
   const acNodes = [...screen.nodes]
     .sort((a, b) => a.badgeNumber - b.badgeNumber)
     .map((n) => ({
       id: n.id,
-      code: itemCodeLabel({ specScope: n.specScope, badge: n.badgeNumber, ruleNumber: n.ruleNumber }),
+      code: itemCodeLabel({ specScope: n.specScope, badge: n.badgeNumber, ruleNumber: n.ruleNumber, externalKey: n.externalKey }),
       name: locTextOrAny(n.itemName as unknown as LocMap, contentLanguage),
       isRule: n.specScope === 'screen',
     }));
@@ -245,7 +245,7 @@ export default async function CurateScreenPage({ params, searchParams }: Props) 
   const nodeLabels = Object.fromEntries(
     screen.nodes.map((n) => [
       n.id,
-      `${itemCodeLabel({ specScope: n.specScope, badge: n.badgeNumber, ruleNumber: n.ruleNumber })} ${locTextOrAny(n.itemName as unknown as LocMap, contentLanguage)}`.trim(),
+      `${itemCodeLabel({ specScope: n.specScope, badge: n.badgeNumber, ruleNumber: n.ruleNumber, externalKey: n.externalKey })} ${locTextOrAny(n.itemName as unknown as LocMap, contentLanguage)}`.trim(),
     ]),
   );
 

@@ -1410,7 +1410,7 @@ export function AuthoringBoard({
           className="flex min-w-0 cursor-pointer items-center gap-2 rounded-xs text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           <span className="w-14 shrink-0 font-mono text-xs text-ink-faint">
-            {itemCodeLabel({ specScope: it.specScope, badge: it.badgeNumber, ruleNumber: it.ruleNumber })}
+            {itemCodeLabel({ specScope: it.specScope, badge: it.badgeNumber, ruleNumber: it.ruleNumber, externalKey: it.externalKey })}
           </span>
           {/* The name is what a reader recognises the row by: one line, never under 6rem. */}
           <span data-testid="board-item-name" title={it.itemName[locale] || it.figmaName || it.id} className="min-w-24 flex-1 truncate">
@@ -1680,7 +1680,7 @@ export function AuthoringBoard({
                           transformOrigin: 'top left',
                         }}
                       >
-                        {it.badgeNumber}
+                        {it.externalKey || it.badgeNumber}
                         {/* Hung off the chip's corner, outside the badge layout's footprint. */}
                         {outline && (
                           <span className="pointer-events-none absolute top-0 left-full ml-0.5 flex items-center gap-1 font-sans whitespace-nowrap">
@@ -1754,7 +1754,7 @@ export function AuthoringBoard({
                         return (
                           <li key={key}>
                             <button type="button" onClick={onSelectRow} className={rowClassName}>
-                              #{item.badgeNumber} {item.itemName[locale] || item.figmaName || item.id}{' '}
+                              {item.externalKey || `#${item.badgeNumber}`} {item.itemName[locale] || item.figmaName || item.id}{' '}
                               <span className="tag tag-positive">{labels.pickerExistingTag}</span>
                             </button>
                           </li>
@@ -2099,7 +2099,7 @@ export function AuthoringBoard({
                 return anchored.length > 0 ? (
                   <p className="mb-2 text-sm text-danger">
                     {formatMessage(labels.convertConfirmAnchoredWarning, {
-                      items: anchored.map((it) => `#${it.badgeNumber}`).join(', '),
+                      items: anchored.map((it) => it.externalKey || `#${it.badgeNumber}`).join(', '),
                     })}
                   </p>
                 ) : null;
@@ -2109,7 +2109,7 @@ export function AuthoringBoard({
                 const it = itemsById.get(id)!;
                 return (
                   <li key={id} className="truncate">
-                    {itemCodeLabel({ specScope: it.specScope, badge: it.badgeNumber, ruleNumber: it.ruleNumber })}{' '}
+                    {itemCodeLabel({ specScope: it.specScope, badge: it.badgeNumber, ruleNumber: it.ruleNumber, externalKey: it.externalKey })}{' '}
                     {it.itemName[locale] || it.figmaName || it.id}
                   </li>
                 );

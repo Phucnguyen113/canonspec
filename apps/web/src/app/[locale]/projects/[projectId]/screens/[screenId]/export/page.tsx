@@ -12,6 +12,8 @@ import type { UiLocale } from '@canonspec/shared';
 import { withBasePath } from '@/lib/base-path';
 import { recordPageView } from '@/lib/usage/record';
 import { ProjectBreadcrumbs } from '@/components/project-breadcrumbs';
+import { ExportDownload } from '@/components/export-download';
+import { hasSourcePieces } from '@/lib/reading/status';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,7 +39,7 @@ export default async function ExportScreenPage({ params }: Props) {
 
   const screen = await prisma.screen.findUnique({
     where: { id: screenId },
-    select: { id: true, projectId: true, name: true, status: true },
+    select: { id: true, projectId: true, screenId: true, name: true, status: true },
   });
   if (!screen || screen.projectId !== projectId) {
     notFound();
@@ -56,6 +58,9 @@ export default async function ExportScreenPage({ params }: Props) {
     ...(acceptanceCriteria ? { acceptanceCriteria } : {}),
   });
   const coverage = await loadExportCoverage(screenId);
+  // The option only where it changes the file: a screen with no source pieces exports as usual
+  // (buildReadingContent), whatever the rest of the project has.
+  const withSources = await hasSourcePieces(prisma, projectId, screen.screenId);
 
   return (
     <div className="shell">
@@ -71,13 +76,11 @@ export default async function ExportScreenPage({ params }: Props) {
           <p className="text-sm text-ink-muted">
             {t('sizeLabel')}: <span className="font-medium text-ink">{formatSize(result.sizeBytes)}</span>
           </p>
-          {/* Plain <a>, not the i18n Link -- this targets a route handler that returns a
-              file download, not a page, so it must do a real navigation instead of a
-              client-side router transition. Being a raw <a> is also why the basePath has
-              to be added by hand: Next only prefixes Link/router.push/next-image. */}
-          <a href={withBasePath(`/${locale}/projects/${projectId}/screens/${screenId}/export/download`)} className="btn btn-primary self-start">
-            {t('downloadButton')}
-          </a>
+          <ExportDownload
+            href={withBasePath(`/${locale}/projects/${projectId}/screens/${screenId}/export/download`)}
+            label={t('downloadButton')}
+            reading={withSources ? { label: t('readingLabel'), hint: t('readingHint'), warning: t('readingWarning') } : undefined}
+          />
           <p className="text-xs text-ink-faint">{t('offlineNote')}</p>
         </div>
 

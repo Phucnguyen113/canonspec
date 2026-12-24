@@ -17,3 +17,7 @@
 
 # Generated lockfile: keep it out of diff review noise.
 pnpm-lock.yaml -diff linguist-generated
+
+# Test fixture that must keep its CRLF line endings and BOM.
+apps/cli/tests/fixtures/ssot/specs/sc0102/sc0102_SPEC.md -text
+apps/cli/tests/fixtures/ssot-v2/specs/sc0102/sc0102_SPEC.md -text

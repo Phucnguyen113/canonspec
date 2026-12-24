@@ -193,7 +193,8 @@ test('confirm_acceptance_criteria: confirms suggested ones, reports already conf
 
   const res = await call(editor, 'confirm_acceptance_criteria', { projectId: F.projectId, screenCode: 'ORD_002', codes: ['AC-5', 'AC-1', 'AC-9', 'x'] });
   expect(res.isError).toBeFalsy();
-  expect(res.structuredContent).toEqual({ confirmed: ['AC-5'], already: ['AC-1'], unknown: ['x', 'AC-9'] });
+  // Unknown codes in the order they were given (resolveAcCodes keeps input order).
+  expect(res.structuredContent).toEqual({ confirmed: ['AC-5'], already: ['AC-1'], unknown: ['AC-9', 'x'] });
   const [row] = await query<{ status: string }>(`SELECT status FROM "AcceptanceCriterion" WHERE id = $1`, [`${F.ord}-ac-5`]);
   expect(row!.status).toBe('confirmed');
 

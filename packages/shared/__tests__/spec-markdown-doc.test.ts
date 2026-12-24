@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { specDocToMarkdown, specMarkdownToDoc, type SpecDoc } from '../spec-markdown-doc';
+import { specDocToMarkdown, specMarkdownToDoc, type SpecDoc, type SpecDocNode } from '../spec-markdown-doc';
 
 const canon = (s: string) => specDocToMarkdown(specMarkdownToDoc(s));
 
@@ -25,11 +25,11 @@ describe('specMarkdownToDoc', () => {
     });
   });
 
-  it('maps headings to level 4, code and links to marks', () => {
+  it('maps headings to their level, code and links to marks', () => {
     expect(specMarkdownToDoc('# A\n[**x**](https://a.b) `c`')).toEqual({
       type: 'doc',
       content: [
-        { type: 'heading', attrs: { level: 4 }, content: [{ type: 'text', text: 'A' }] },
+        { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'A' }] },
         {
           type: 'paragraph',
           content: [
@@ -94,7 +94,7 @@ describe('specDocToMarkdown', () => {
         { type: 'paragraph' },
       ],
     };
-    expect(specDocToMarkdown(doc)).toBe('#### Điều kiện\n\n2. xem [đây](https://x.y)');
+    expect(specDocToMarkdown(doc)).toBe('# Điều kiện\n\n2. xem [đây](https://x.y)');
   });
 
   it('closes bold before a hard break so each line parses on its own', () => {
@@ -400,7 +400,7 @@ describe('canonical round-trip', () => {
     ['\n\na\n\n', 'a'],
     ['a\r\nb', 'a\nb'],
     ['3. a\n5. b', '3. a\n4. b'],
-    ['# A\n### B', '#### A\n\n#### B'],
+    ['# A\n### B', '# A\n\n### B'],
     ['- a\nsau đó', '- a\n\nsau đó'],
     ['**[x](https://a.b)**', '[**x**](https://a.b)'],
     ['[bấm](javascript:alert)', 'bấm'],
@@ -478,5 +478,135 @@ describe('specRef nodes', () => {
     // rather than kept byte-for-byte (a stored `**` would reopen bold across the token).
     expect(specDocToMarkdown(specMarkdownToDoc('[@**b**  c](spec:node/x)'))).toBe('[@b c](spec:node/x)');
     expect(specDocToMarkdown(specMarkdownToDoc('[@](spec:node/x)'))).toBe('[@?](spec:node/x)');
+  });
+});
+
+describe('tables', () => {
+  const para = (...content: SpecDocNode[]): SpecDocNode => (content.length ? { type: 'paragraph', content } : { type: 'paragraph' });
+  const t = (value: string, mark?: string): SpecDocNode => ({ type: 'text', text: value, ...(mark ? { marks: [{ type: mark }] } : {}) });
+  const row = (type: 'tableHeader' | 'tableCell', ...cells: SpecDocNode[][]): SpecDocNode => ({
+    type: 'tableRow',
+    content: cells.map((content) => ({ type, content })),
+  });
+  const doc = (...content: SpecDocNode[]): SpecDoc => ({ type: 'doc', content });
+
+  it('loads a table as table nodes, header cells in the first row, ragged rows made rectangular', () => {
+    expect(specMarkdownToDoc('| a | b |\n|---|---|\n| 1 |\n| 2 | 3 | 4 |')).toEqual(
+      doc({
+        type: 'table',
+        content: [
+          row('tableHeader', [para(t('a'))], [para(t('b'))]),
+          row('tableCell', [para(t('1'))], [para()]),
+          row('tableCell', [para(t('2'))], [para(t('3'))]),
+        ],
+      }),
+    );
+  });
+
+  it('table round trip', () => {
+    const src = '| **A** | `b` |\n| :-- | --- |\n| [L](https://x.y) | a \\| b |\n| only |';
+    const out = '| **A** | `b` |\n| --- | --- |\n| [L](https://x.y) | a \\| b |\n| only |  |';
+    expect(canon(src)).toBe(out);
+    expect(canon(out)).toBe(out);
+  });
+
+  it('keeps block order around a table', () => {
+    const md = '| a |\n| --- |\n| 1 |\n\nsau\n\n- x\n- y';
+    expect(canon(md)).toBe(md);
+  });
+
+  it('keeps refs and pipes in a code span, a ref label and a link inside cells', () => {
+    const md = '| a | b |\n| --- | --- |\n| [@B1](spec:node/n1) | `x|y` `x \\| y` |\n| [@A / B](spec:screen/s1) | [l\\|m](https://a.b/?q=1\\|2) |';
+    expect(canon(md)).toBe(md);
+  });
+
+  it('writes a cell with two paragraphs and a hard break as one line, pipes escaped', () => {
+    const table = {
+      type: 'table',
+      content: [
+        row('tableHeader', [para(t('h'))]),
+        row('tableCell', [para(t('a|b'), { type: 'hardBreak' }, t('c', 'bold')), para(), para(t('d'))]),
+      ],
+    };
+    expect(specDocToMarkdown(doc(table))).toBe('| h |\n| --- |\n| a\\|b<br>**c**<br>d |');
+  });
+
+  it('writes the first row as the header and pads every row to the widest, dropping no cell', () => {
+    const table = {
+      type: 'table',
+      content: [
+        row('tableCell', [para(t('a'))], [para()]),
+        row('tableCell', [para(t('1'))]),
+        row('tableCell', [para(t('2'))], [para(t('3'))], [para(t('4'))]),
+      ],
+    };
+    expect(specDocToMarkdown(doc(table))).toBe('| a |  |  |\n| --- | --- | --- |\n| 1 |  |  |\n| 2 | 3 | 4 |');
+  });
+
+  const span = (type: 'tableHeader' | 'tableCell', value: string, attrs: { colspan?: number; rowspan?: number } = {}): SpecDocNode => ({
+    type,
+    attrs: { colspan: 1, rowspan: 1, ...attrs },
+    content: [para(t(value))],
+  });
+  const spanned = (...rows: SpecDocNode[][]) => specDocToMarkdown(doc({ type: 'table', content: rows.map((content) => ({ type: 'tableRow', content })) }));
+
+  it('expands a merged header cell into empty cells', () => {
+    expect(
+      spanned([span('tableHeader', 'Merged', { colspan: 2 })], [span('tableCell', '1'), span('tableCell', 'LOST')]),
+    ).toBe('| Merged |  |\n| --- | --- |\n| 1 | LOST |');
+  });
+
+  it('expands a merged body cell, keeping the cells after it in their columns', () => {
+    expect(
+      spanned(
+        [span('tableHeader', 'a'), span('tableHeader', 'b'), span('tableHeader', 'c')],
+        [span('tableCell', 'wide', { colspan: 2 }), span('tableCell', 'z')],
+      ),
+    ).toBe('| a | b | c |\n| --- | --- | --- |\n| wide |  | z |');
+  });
+
+  it('leaves an empty cell under a row-merged cell, also when it is merged both ways', () => {
+    expect(
+      spanned(
+        [span('tableHeader', 'a'), span('tableHeader', 'b'), span('tableHeader', 'c')],
+        [span('tableCell', '1'), span('tableCell', 'tall', { rowspan: 3 }), span('tableCell', '3')],
+        [span('tableCell', '4'), span('tableCell', '6')],
+        [span('tableCell', '7'), span('tableCell', '9')],
+        [span('tableCell', 'block', { colspan: 2, rowspan: 2 }), span('tableCell', 'x')],
+        [span('tableCell', 'y')],
+      ),
+    ).toBe('| a | b | c |\n| --- | --- | --- |\n| 1 | tall | 3 |\n| 4 |  | 6 |\n| 7 |  | 9 |\n| block |  | x |\n|  |  | y |');
+  });
+
+  it('round trips a table with a header row only', () => {
+    expect(canon('| a |\n| --- |')).toBe('| a |\n| --- |');
+  });
+
+  it('never loses the words of a list in a cell or a table in a list item', () => {
+    const list = (value: string): SpecDocNode => ({ type: 'bulletList', content: [{ type: 'listItem', content: [para(t(value))] }] });
+    const table = { type: 'table', content: [row('tableHeader', [para(t('h'))]), row('tableCell', [list('in cell')])] };
+    expect(specDocToMarkdown(doc(table))).toBe('| h |\n| --- |\n| in cell |');
+    const nested = { type: 'bulletList', content: [{ type: 'listItem', content: [para(), table] }] };
+    expect(specDocToMarkdown(doc(nested))).toContain('h in cell');
+  });
+
+  it('not a table: a pipe line with no separator row stays text', () => {
+    expect(canon('| a | b |\nplain')).toBe('| a | b |\nplain');
+    expect(canon('`a | b`\n|---|')).toBe('`a | b`\n|---|');
+  });
+});
+
+describe('heading levels', () => {
+  const heading = (level: number, text: string) => ({ type: 'heading', attrs: { level }, content: [{ type: 'text', text }] });
+
+  it('keeps each heading level through the document and back', () => {
+    const src = '# A\n\n## B\n\n#### C';
+    const doc = specMarkdownToDoc(src);
+    expect(doc.content).toEqual([heading(1, 'A'), heading(2, 'B'), heading(4, 'C')]);
+    expect(specDocToMarkdown(doc)).toBe(src);
+  });
+
+  it('writes level 4 for a heading that carries no level', () => {
+    expect(specDocToMarkdown({ type: 'doc', content: [{ type: 'heading', content: [{ type: 'text', text: 'T' }] }] })).toBe('#### T');
   });
 });

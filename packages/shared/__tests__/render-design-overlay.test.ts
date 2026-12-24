@@ -219,3 +219,23 @@ describe('preview variant', () => {
     expect(svg).not.toContain('<circle');
   });
 });
+
+describe('buildDesignOverlaySvg with a label', () => {
+  const bbox = { x: 0.1, y: 0.1, w: 0.2, h: 0.1 };
+  it('draws the label in a pill instead of the badge number', () => {
+    const svg = buildDesignOverlaySvg({ width: 1000, height: 800, items: [{ badge: 3, label: 'UI-6', bbox }] });
+    expect(svg).toContain('>UI-6</text>');
+    expect(svg).not.toContain('>3</text>');
+    expect(svg).toContain('rx="13"');
+  });
+  it('escapes markup in a label', () => {
+    const svg = buildDesignOverlaySvg({ width: 1000, height: 800, items: [{ badge: 3, label: '<b>&', bbox }] });
+    expect(svg).toContain('&lt;b&gt;&amp;');
+    expect(svg).not.toContain('<b>');
+  });
+  it('is unchanged without a label', () => {
+    const svg = buildDesignOverlaySvg({ width: 1000, height: 800, items: [{ badge: 3, bbox }] });
+    expect(svg).toContain('>3</text>');
+    expect(svg).toContain('<circle');
+  });
+});

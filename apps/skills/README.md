@@ -1,10 +1,11 @@
 # Canonspec skills
 
-The `canonspec` plugin: seven skills that let an agent work on screen specs through the `canonspec` CLI. The plugin is used as it is in `plugin/` (no build step).
+The `canonspec` plugin: eight skills that let an agent work on screen specs through the `canonspec` CLI. The plugin is used as it is in `plugin/` (no build step).
 
 | Skill | What it does |
 |---|---|
 | `spec` | Write and change screen specs, HTML designs and anchors; adopt an existing design document. |
+| `spec-rewrite` | Rewrite an imported BrSE spec folder into readable Vietnamese cards linked to their source, and keep them in step after each import. |
 | `change-request` | Reopen approved screens and change them as one reviewed group. |
 | `client-qa` | Ask the client questions and apply their answers. |
 | `test-cases` | Write test cases in the team's own checklist template. |

@@ -42,12 +42,14 @@ export function parseRefKey(key: string): { kind: SpecRefKind; id: string } | nu
 
 /** A label comes from a person-typed name and lands inside `[...]`: brackets would end the link
  * early, `*` and backticks would start bold/code spans the parser then reads across the token,
- * and a newline would split the line the parser reads it from. */
+ * a newline would split the line the parser reads it from, and a pipe would shift the cells of a
+ * table row the token is written into. */
 export function sanitizeRefLabel(label: string): string {
   const clean = label
     .replace(/\[/g, '(')
     .replace(/\]/g, ')')
     .replace(/[*`]/g, '')
+    .replace(/\|/g, '/')
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/^@+/, '');

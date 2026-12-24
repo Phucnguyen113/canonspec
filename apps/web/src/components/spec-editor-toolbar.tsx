@@ -8,11 +8,15 @@ import { SAFE_LINK_RE } from '@/components/spec-editor-extensions';
 import { useSpecRefs } from '@/components/spec-ref-context';
 import { SpecRefPicker } from '@/components/spec-ref-picker';
 
-type ToolKey = 'bold' | 'code' | 'bulletList' | 'numberedList' | 'heading' | 'link' | 'reference' | 'undo' | 'redo';
+type ToolKey = 'bold' | 'italic' | 'strike' | 'code' | 'quote' | 'bulletList' | 'numberedList' | 'heading' | 'link' | 'reference' | 'undo' | 'redo';
 
 // Icon paths from Lucide (ISC license), inlined so the toolbar adds no icon dependency.
 const ICON_PATHS: Record<ToolKey, string[]> = {
   bold: ['M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8'],
+  italic: ['M19 4h-9', 'M14 20H5', 'M15 4 9 20'],
+  strike: ['M16 4H9a3 3 0 0 0-2.83 4', 'M14 12a4 4 0 0 1 0 8H6', 'M4 12h16'],
+  // Lucide "text-quote".
+  quote: ['M17 5H3', 'M21 12H8', 'M21 19H8', 'M3 12v7'],
   code: ['m16 18 6-6-6-6', 'm8 6-6 6 6 6'],
   bulletList: ['M3 5h.01', 'M3 12h.01', 'M3 19h.01', 'M8 5h13', 'M8 12h13', 'M8 19h13'],
   numberedList: ['M10 12h11', 'M10 18h11', 'M10 6h11', 'M4 10h2', 'M4 6h1v4', 'M6 18H4c0-1 2-2 2-3s-1-1.5-2-1'],
@@ -26,6 +30,9 @@ const ICON_PATHS: Record<ToolKey, string[]> = {
 
 const SHORTCUTS: Partial<Record<ToolKey, string>> = {
   bold: '⌘/Ctrl+B',
+  italic: '⌘/Ctrl+I',
+  strike: '⌘/Ctrl+Shift+S',
+  quote: '⌘/Ctrl+Shift+B',
   code: '⌘/Ctrl+E',
   link: '⌘/Ctrl+K',
   undo: '⌘/Ctrl+Z',
@@ -112,6 +119,9 @@ export function SpecEditorToolbar({
       e
         ? {
             bold: e.isActive('bold'),
+            italic: e.isActive('italic'),
+            strike: e.isActive('strike'),
+            quote: e.isActive('blockquote'),
             code: e.isActive('code'),
             bulletList: e.isActive('bulletList'),
             orderedList: e.isActive('orderedList'),
@@ -219,10 +229,13 @@ export function SpecEditorToolbar({
     <div className="border-b border-line">
       <div role="toolbar" aria-label={t('toolbarLabel')} className="flex flex-wrap items-center gap-0.5 px-1.5 py-1">
         <ToolButton hideTooltip={linkOpen} tool="bold" label={t('bold')} active={state?.bold} disabled={!editor} onClick={run((e) => e.chain().focus().toggleBold().run())} />
+        <ToolButton hideTooltip={linkOpen} tool="italic" label={t('italic')} active={state?.italic} disabled={!editor} onClick={run((e) => e.chain().focus().toggleItalic().run())} />
+        <ToolButton hideTooltip={linkOpen} tool="strike" label={t('strike')} active={state?.strike} disabled={!editor} onClick={run((e) => e.chain().focus().toggleStrike().run())} />
         <ToolButton hideTooltip={linkOpen} tool="code" label={t('code')} active={state?.code} disabled={!editor} onClick={run((e) => e.chain().focus().toggleCode().run())} />
         <Separator />
         <ToolButton hideTooltip={linkOpen} tool="bulletList" label={t('bulletList')} active={state?.bulletList} disabled={!editor} onClick={run((e) => e.chain().focus().toggleBulletList().run())} />
         <ToolButton hideTooltip={linkOpen} tool="numberedList" label={t('numberedList')} active={state?.orderedList} disabled={!editor} onClick={run((e) => e.chain().focus().toggleOrderedList().run())} />
+        <ToolButton hideTooltip={linkOpen} tool="quote" label={t('quote')} active={state?.quote} disabled={!editor} onClick={run((e) => e.chain().focus().toggleBlockquote().run())} />
         <Separator />
         <ToolButton hideTooltip={linkOpen} tool="heading" label={t('heading')} active={state?.heading} disabled={!editor} onClick={run(toggleHeading)} />
         <ToolButton hideTooltip={linkOpen} tool="link" label={t('link')} active={state?.link} disabled={!editor} onClick={openLink} />

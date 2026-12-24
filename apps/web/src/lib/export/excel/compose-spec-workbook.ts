@@ -21,6 +21,8 @@ export interface WorkbookDesign {
 
 export interface WorkbookItem {
   badge: number;
+  /** The ID written in an imported spec (`B6`); shown in the first column instead of the badge number. */
+  externalKey?: string;
   /** Index into the screen's `sections`, or null for an item outside any section. */
   sectionIndex: number | null;
   name: Record<string, string>;
@@ -237,7 +239,8 @@ function addScreenSheet(
   }
   const writeItem = (item: WorkbookItem) => {
     const r = ws.getRow(row);
-    r.getCell(1).value = item.badge;
+    // A keyed export does not re-import by key: the Excel importer reads only numeric item numbers.
+    r.getCell(1).value = item.externalKey || item.badge;
     r.getCell(2).value = nameLines(item.name, order);
     r.getCell(3).value = item.type;
     r.getCell(4).value = item.required ? '○' : '';

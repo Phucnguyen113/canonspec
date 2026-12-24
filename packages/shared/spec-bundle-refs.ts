@@ -30,7 +30,8 @@ export interface BundleRefsOptions {
   hrefFor: (target: SpecRefTarget) => string | undefined;
 }
 
-// `key` is `node:<id>` for the logic of a bundle item, so `outgoing` can say who mentions whom.
+// `key` is `node:<id>` for the logic of a bundle item and `reading:<id>` for a text of the reading
+// block (whose items may be on no design), so `outgoing` can say who mentions whom.
 // A text with no item of its own (flow/overview prose) passes any other key and stays out of it.
 export interface BundleRefText {
   key: string;
@@ -53,7 +54,7 @@ export function buildSpecBundleRefs(
     if (target.kind === 'screen') return target.screenCode;
     if (target.kind === 'section') return target.prefix.includes(' · ') ? target.prefix.slice(target.prefix.lastIndexOf(' · ') + 3) : target.prefix;
     if (target.kind !== 'node' || target.badge == null) return undefined;
-    const own = itemCodeLabel({ specScope: target.specScope ?? 'node', badge: target.badge, ruleNumber: target.ruleNumber });
+    const own = itemCodeLabel({ specScope: target.specScope ?? 'node', badge: target.badge, ruleNumber: target.ruleNumber, externalKey: target.externalKey });
     return target.screenId === input.screenId || !target.screenCode ? own : `${target.screenCode} ${own}`;
   };
 
@@ -148,7 +149,7 @@ export function buildSpecBundleRefs(
   const screenList = backlinks(graph.incomingToScreen(input.screenId));
   if (screenList.length > 0) incoming[`screen:${input.screenId}`] = screenList;
 
-  // Only items of this bundle (keys from input.texts); a peeked target is never a key. Order the primary language wrote it, then the other languages.
+  // Only items of this bundle and texts of its reading block (keys from input.texts); a peeked target is never a key. Order the primary language wrote it, then the other languages.
   const refKeysIn = (logic: LocMap | null): RefKey[] => {
     const out: RefKey[] = [];
     if (!logic) return out;
@@ -166,7 +167,7 @@ export function buildSpecBundleRefs(
   const outgoing: Record<string, RefKey[]> = {};
   const bundleIds = new Set(input.bundleNodeIds.map((id) => `node:${id}`));
   for (const { key, logic } of input.texts) {
-    if (!bundleIds.has(key)) continue;
+    if (!bundleIds.has(key) && !key.startsWith('reading:')) continue;
     const list = refKeysIn(logic);
     if (list.length > 0) outgoing[key] = list;
   }

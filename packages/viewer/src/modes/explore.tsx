@@ -1,3 +1,4 @@
+import { badgeClass, nodeCode } from '../node-code';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
 import type { UiLocale, SpecBundle, SpecNode } from '@canonspec/shared';
@@ -21,7 +22,10 @@ import { useStageZoom } from '../use-stage-zoom';
 import { ZoomControl } from '../zoom-control';
 import { SpecText } from '../spec-text';
 import { Backlinks } from '../backlinks';
+import { CalloutState } from '../callout-state';
+import { ItemSections, SECTIONS_AT_REST, SectionsContext } from '../item-sections';
 import { CopyLinkButton } from '../copy-link-button';
+import { ItemSourceLinks } from '../source-links';
 import { SpotFocus, useFocusNode } from '../spot-focus';
 
 // url(#id) resolves against the whole document, not the subtree, so two viewers mounted on
@@ -272,12 +276,12 @@ export function ExploreMode({
                   nestedOrigin ? ' nested' : ''
                 }`}
                 style={{ ...toRectPercent(n.bbox), transformOrigin: nestedOrigin ?? undefined }}
-                aria-label={`${n.badge}. ${n.name[lang]}`}
+                aria-label={`${nodeCode(n)}. ${n.name[lang]}`}
                 aria-pressed={n.id === activeNodeId}
                 onKeyDown={(e) => handleHotspotKeyDown(e, n)}
               >
-                <span className="sv-badge" data-sv-chip={n.id} style={badgeStyle(badgeById.get(n.id), zoom.scale)}>
-                  {n.badge}
+                <span className={badgeClass(n)} data-sv-chip={n.id} style={badgeStyle(badgeById.get(n.id), zoom.scale)}>
+                  {nodeCode(n)}
                 </span>
               </button>
             );
@@ -341,7 +345,7 @@ export function ExploreMode({
             onPointerUp={onHeadPointerUp}
           >
             <h2>
-              <span className={`sv-num sv-hue-${hueById.get(activeNode.id) ?? 0}`}>{activeNode.badge}</span>
+              <span className={`sv-num sv-hue-${hueById.get(activeNode.id) ?? 0}`}>{nodeCode(activeNode)}</span>
               {activeNode.name[lang]}
             </h2>
             <div className="sv-meta">
@@ -349,11 +353,13 @@ export function ExploreMode({
               {section ? ` · ${section.name[lang]}` : ''}
             </div>
             <CopyLinkButton nodeId={activeNode.id} />
+            <ItemSourceLinks nodeId={activeNode.id} />
             <span className="sv-drag-grip" aria-hidden="true">
               ⠿
             </span>
           </div>
           <div className="sv-callout-body">
+            <CalloutState nodeId={activeNode.id} />
             {spec ? (
               <>
                 <SpecField
@@ -374,7 +380,11 @@ export function ExploreMode({
             ) : (
               <p className="sv-empty">{t.emptySpec}</p>
             )}
-            <Backlinks refKey={`node:${activeNode.id}`} />
+            {/* `Mở hết` and the filter are Table's. */}
+            <SectionsContext.Provider value={SECTIONS_AT_REST}>
+              <ItemSections nodeId={activeNode.id} lang={lang} t={t} />
+            </SectionsContext.Provider>
+            <Backlinks refKey={`node:${activeNode.id}`} withoutRules />
           </div>
           <TourFooter nodes={nodes} activeNodeId={activeNodeId} lang={lang} chrome={bundle.chrome} onStep={step} />
         </div>

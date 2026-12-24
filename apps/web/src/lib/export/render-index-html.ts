@@ -107,6 +107,7 @@ th{font-size:12px;font-weight:600;color:#a1a1aa;text-transform:uppercase;letter-
 td.id,td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 td.id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;color:#71717a}
 td.num{text-align:right}
+td.purpose{white-space:pre-line}
 a{color:#34d399;text-decoration:none}
 a:hover{text-decoration:underline}
 .tag{display:inline-block;padding:1px 7px;border-radius:999px;background:#18181b;color:#a1a1aa;font-size:12px}
@@ -118,12 +119,19 @@ a:hover{text-decoration:underline}
 .skipped td{color:#71717a}
 .prose p,.prose ul,.prose ol{margin:0 0 8px}
 .prose ul,.prose ol{padding-left:22px}
+.prose blockquote{margin:0 0 8px;padding-left:12px;border-left:3px solid #3f3f46}
 .prose code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;background:#18181b;padding:0 4px;border-radius:4px}
+.md-table,.md-code{overflow-x:auto;margin:0 0 8px}
+.md-code{padding:8px 10px;border:1px solid #3f3f46;border-radius:6px;background:#18181b}
+.md-code code{padding:0;background:none}
+.md-table table{width:auto;min-width:50%;font-size:13px}
+.md-table th,.md-table td{padding:4px 8px;border:1px solid #3f3f46;color:inherit;font-size:inherit;text-transform:none;letter-spacing:normal}
+.md-table th{background:#18181b}
 .ref{color:#34d399}
 span.ref{color:#a1a1aa}
 .actors{margin:0;padding-left:20px}
 .actors li{margin:0 0 6px}
-@media print{body{padding:0;background:#fff;color:#18181b}.meta,th,td.id,.note,.empty,.skipped td{color:#52525b}th,td{border-color:#e4e4e7}a{color:#18181b}.tag{background:#f4f4f5;color:#52525b}.tag.approved{background:#f0f9ff;color:#0369a1}.tag.review{background:#fdf1dd;color:#8a5a11}.tag.cr{background:#fdf1dd;color:#8a5a11}}
+@media print{body{padding:0;background:#fff;color:#18181b}.meta,th,td.id,.note,.empty,.skipped td{color:#52525b}th,td{border-color:#e4e4e7}.md-table th,.md-table td{border-color:#d4d4d8}.md-table th,.md-code{background:#f4f4f5}.md-code{border-color:#d4d4d8}.prose blockquote{border-color:#d4d4d8}a{color:#18181b}.tag{background:#f4f4f5;color:#52525b}.tag.approved{background:#f0f9ff;color:#0369a1}.tag.review{background:#fdf1dd;color:#8a5a11}.tag.cr{background:#fdf1dd;color:#8a5a11}}
 </style>
 `;
 
@@ -206,7 +214,7 @@ function renderFlowTable(model: IndexModel): string {
         '<tr>' +
         `<td class="id"><a href="./flows/${escapeAttr(flow.slug)}.html">${escapeText(flow.code)}</a></td>` +
         `<td><a href="./flows/${escapeAttr(flow.slug)}.html">${escapeText(flow.name)}</a></td>` +
-        `<td>${escapeText(flow.purpose)}</td>` +
+        `<td class="purpose">${escapeText(flow.purpose)}</td>` +
         `<td>${escapeText(flow.actors.join(', '))}</td>` +
         `<td>${renderStatusTag(flow.status)}</td>` +
         '</tr>',

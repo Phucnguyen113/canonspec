@@ -14,6 +14,7 @@ import { ChangeRequestBanner, changeRequestPath } from '@/components/change-requ
 import { changeRequestAnnotation, changeRequestsForTarget } from '@/lib/change-request/read';
 import { ChangeRequestHistory } from '@/components/change-request-history';
 import { ViewerMount } from '@/components/viewer-mount';
+import { parseReadParams } from '@/lib/reading/read-params';
 import { ReviewGatePanel } from '@/components/review-gate-panel';
 import { DesignChangesBanner } from '@/components/design-changes-banner';
 import { refTargetPath, type UiLocale } from '@canonspec/shared';
@@ -27,12 +28,12 @@ export const dynamic = 'force-dynamic';
 
 type Props = {
   params: Promise<{ locale: string; projectId: string; screenId: string }>;
-  searchParams: Promise<{ item?: string; flow?: string; step?: string }>;
+  searchParams: Promise<{ item?: string; flow?: string; step?: string; mode?: string; filter?: string }>;
 };
 
 export default async function ViewScreenPage({ params, searchParams }: Props) {
   const { locale, projectId, screenId } = await params;
-  const { item: initialNodeId, flow: focusFlowId, step: focusStepId } = await searchParams;
+  const { item: initialNodeId, flow: focusFlowId, step: focusStepId, mode, filter } = await searchParams;
   setRequestLocale(locale);
 
   // Gate at the data source, not in layout.tsx (a layout does not re-render on client-side
@@ -68,7 +69,7 @@ export default async function ViewScreenPage({ params, searchParams }: Props) {
       }
     : undefined;
   // A screen with no design still has a bundle: its business logic, with `designs: []`.
-  const bundle = await buildBundle(screenId, { lang: locale as UiLocale, mode: 'explore', refs });
+  const bundle = await buildBundle(screenId, { lang: locale as UiLocale, mode: 'explore', refs, reading: 'view' });
   const crAnnotation = await changeRequestAnnotation(prisma, { kind: 'screen', targetId: screen.id });
   const crHistory = await changeRequestsForTarget('screen', screen.id);
   const crHref = crAnnotation ? changeRequestPath(projectId, crAnnotation.code) : undefined;
@@ -115,6 +116,11 @@ export default async function ViewScreenPage({ params, searchParams }: Props) {
           <Link href={`/projects/${projectId}/screens/${screenId}/export`} className="link text-sm">
             {t('exportAction')}
           </Link>
+          {bundle.reading?.source && (
+            <Link href={`/projects/${projectId}/source`} className="link text-sm">
+              {t('sourceAction')}
+            </Link>
+          )}
         </div>
       </div>
 
@@ -157,7 +163,7 @@ export default async function ViewScreenPage({ params, searchParams }: Props) {
         labels={screenFlowsLabels}
       />
 
-      <ViewerMount bundle={bundle} initialNodeId={initialNodeId} />
+      <ViewerMount bundle={bundle} initialNodeId={initialNodeId} {...parseReadParams({ mode, filter })} />
 
       <ChangeRequestHistory rows={crHistory} projectId={projectId} locale={locale} />
     </div>

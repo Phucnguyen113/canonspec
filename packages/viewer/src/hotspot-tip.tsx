@@ -1,3 +1,4 @@
+import { nodeCode } from './node-code';
 import type { UiLocale, SpecNode } from '@canonspec/shared';
 
 export interface HotspotTipProps {
@@ -59,7 +60,7 @@ export function HotspotTip({ nodes, hoverId, activeNodeId, hueById, lang }: Hots
   // name, so announcing this too would just say everything twice.
   return (
     <div className="sv-tip" style={style} aria-hidden="true">
-      <span className={`sv-tip-num sv-hue-${hueById.get(node.id) ?? 0}`}>{node.badge}</span>
+      <span className={`sv-tip-num sv-hue-${hueById.get(node.id) ?? 0}`}>{nodeCode(node)}</span>
       {node.name[lang]}
     </div>
   );

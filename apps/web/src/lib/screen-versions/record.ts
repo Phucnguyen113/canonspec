@@ -17,7 +17,7 @@ import { resolveOpenChangeRequestId } from '@/lib/change-request/members';
 export const VERSION_MERGE_MS = 600_000;
 const REASON_MAX = 500;
 
-export type VersionSource = 'web' | 'mcp' | 'excel' | 'shared';
+export type VersionSource = 'web' | 'mcp' | 'excel' | 'shared' | 'import' | 'rewrite';
 
 export interface VersionContext {
   actorId: string | null;
@@ -36,7 +36,7 @@ export interface ScreenStatusEvent {
 }
 
 /** What a write core's options say about its caller (see viaOf): the agent API is `mcp`, every
- * other call is the web app. Excel import and shared-spec fan-out set their source themselves. */
+ * other call is the web app. Excel import, spec folder import and shared-spec fan-out set their source themselves. */
 export function versionSourceOf(options: { expectedFingerprint?: string; machineWrite?: boolean; via?: 'ui' | 'agent' }): VersionSource {
   return viaOf(options) === 'agent' ? 'mcp' : 'web';
 }

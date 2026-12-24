@@ -88,6 +88,7 @@
     "noDesignYet": "No design yet"
   },
   "ScreensPage": {
+    "sourceLink": "Spec source",
     "title": "Screens",
     "backToProjects": "Back to projects",
     "newScreen": "New screen",
@@ -462,7 +463,8 @@
     "designsAction": "Manage designs",
     "goToCurate": "Edit in Curate",
     "exportAction": "Export",
-    "editAction": "Edit screen"
+    "editAction": "Edit screen",
+    "sourceAction": "Source page"
   },
   "ExportPage": {
     "title": "Export",
@@ -477,7 +479,10 @@
     "coverageExcludedDraftLogic": "{count} written business rules still marked Draft will NOT be in the file.",
     "coverageAgentConfirmed": "{count} items have anchors confirmed by an agent that no person has checked yet.",
     "coverageFixLink": "Fix in Curate",
-    "attentionTitle": "Check before sending"
+    "attentionTitle": "Check before sending",
+    "readingLabel": "Reading copy for dev/QA (with sources, questions, GitHub links)",
+    "readingHint": "The file shows the questions and the source text.",
+    "readingWarning": "The dev/QA copy includes draft items, unconfirmed ACs, BrSE questions and the source text: do not send it to the customer. The notes on this page describe the customer file."
   },
   "ReviewGate": {
     "badgeDraft": "Draft",
@@ -850,9 +855,6 @@
     "title": "Shared specs",
     "backToScreens": "Back to screens",
     "loadError": "Could not load the shared specs -- try again.",
-    "colCode": "Code",
-    "colName": "Name",
-    "colLogic": "Content",
     "colUsage": "In use",
     "colUpdated": "Last edited",
     "usageSummary": "{itemCount} items · {screenCount} screens",
@@ -866,7 +868,9 @@
     "createSubmitting": "Creating…",
     "createCancelButton": "Cancel",
     "createIncompleteHint": "A name and content in all three languages are required.",
-    "colActions": "Actions",
+    "showContent": "Show content",
+    "hideContent": "Hide content",
+    "contents": "Contents",
     "manageButton": "Manage",
     "deleteButton": "Delete",
     "deleteConfirmPrompt": "Delete?",
@@ -899,12 +903,16 @@
     "backToProjects": "Back to projects"
   },
   "SpecMarkdown": {
+    "diagramError": "This diagram could not be drawn, so its code is shown.",
     "languagesLabel": "Logic",
     "placeholder": "Describe behaviour, conditions, error messages… Codes are citations at the end of a sentence; type @ to pick a rule.",
     "emptyLanguage": "Not written yet",
     "primaryRequired": "Logic in {language} is required.",
     "toolbarLabel": "Formatting",
     "bold": "Bold",
+    "italic": "Italic",
+    "strike": "Strikethrough",
+    "quote": "Quote",
     "code": "Code / value",
     "bulletList": "Bulleted list",
     "numberedList": "Numbered list",
@@ -1412,6 +1420,7 @@
     "viewRow": "View ↗"
   },
   "Eyebrow": {
+    "source": "spec source",
     "projects": "projects",
     "teams": "teams",
     "screens": "screens",
@@ -1551,5 +1560,53 @@
     "readOnly": "You need the editor role to change these.",
     "counts": "Open {open} · Answered {answered} · Closed {closed}",
     "downloadOpen": "Open questions only ({count}, to send)"
+  },
+  "SourcePlaces": {
+    "open": "Open source: {place}",
+    "places": "{count, plural, one {# place} other {# places}}"
+  },
+  "SourcePage": {
+    "title": "Spec source",
+    "intro": "How well the reading text matches the imported spec folder: the syncs, each screen, and the confirmations waiting for a person.",
+    "noSync": "No spec has been imported into this project yet.",
+    "syncsTitle": "Syncs",
+    "col": {
+      "ref": "Ref",
+      "commit": "Commit",
+      "date": "Date",
+      "result": "Result",
+      "screen": "Screen",
+      "owned": "Reading text written",
+      "stale": "Elements with changed source",
+      "notRewritten": "Source pieces not rewritten",
+      "notShown": "Not shown",
+      "acks": "To review",
+      "testable": "ACs testable now"
+    },
+    "dirty": "uncommitted",
+    "unfinished": "not finished",
+    "exitCode": "exit code {code}",
+    "screensTitle": "By screen",
+    "countsNote": "These two columns count elements whose source changed (areas, the AC context and items left out of the spec included) and source pieces not rewritten. The Table header counts cards, ACs and questions, so its numbers can differ.",
+    "yes": "Yes",
+    "no": "No",
+    "staleDropped": "(+{count} dropped)",
+    "projectParts": "Project-wide parts",
+    "problemsTitle": "Errors in the last sync",
+    "status": {
+      "failed": "failed",
+      "blocked": "blocked (count mismatch)"
+    },
+    "unclaimedTitle": "Unclaimed text",
+    "unclaimedHint": "Text in the spec files that the last sync could not assign to anything. Run the CLI again to see each line.",
+    "unclaimedCount": "{count, plural, one {# passage} other {# passages}}",
+    "acksTitle": "Confirmations to review ({count})",
+    "acksIntro": "The source changed and was confirmed not to affect the reading text. Check each one, then mark it.",
+    "noAcks": "Nothing is waiting for review.",
+    "piece": "source piece",
+    "review": "Seen",
+    "reviewAll": "Mark all as seen",
+    "viaAgent": "confirmed by an agent",
+    "viaUi": "confirmed on the web"
   }
 }

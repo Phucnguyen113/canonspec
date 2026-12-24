@@ -6,10 +6,11 @@ import * as XLSX from 'xlsx';
 import { prisma } from '@/lib/prisma';
 import type { LocMap } from '@canonspec/shared';
 import { QA_KEYS } from '@/lib/export/excel/compose-qa-workbook';
-import { answerQuestionCore, parseQuestionCode, questionCode, QuestionError } from './core';
+import { answerQuestionCore, QUESTION_CODE_PATTERN, questionCodeLabel, QuestionError, resolveQuestionCode } from './core';
 
 export interface ParsedAnswer {
-  number: number;
+  /** The code cell as written: `Q-3`, or an imported question's key `sc0101/Q13`. */
+  code: string;
   answer: string;
   answeredBy: string | null;
   answeredAt: Date | null;
@@ -35,7 +36,7 @@ function toDate(value: unknown): Date | null {
 
 const text = (value: unknown) => (value == null ? '' : value instanceof Date ? '' : String(value)).trim();
 
-/** Every row with a Q-n code and a non-empty answer, from every sheet that carries the key row. */
+/** Every row with a question code (`Q-n` or an imported key) and a non-empty answer, from every sheet that carries the key row. */
 export function parseAnswerWorkbook(buffer: Buffer): ParsedAnswer[] {
   if (buffer.length > MAX_BYTES) throw new QuestionError('The file is larger than 10 MB.');
   let book: XLSX.WorkBook;
@@ -57,11 +58,11 @@ export function parseAnswerWorkbook(buffer: Buffer): ParsedAnswer[] {
     if (cAnswer === -1) continue;
     for (const row of rows.slice(keyRowIndex + 1)) {
       if (!Array.isArray(row)) continue;
-      const number = parseQuestionCode(text(row[cNo]));
+      const code = text(row[cNo]);
       const answer = text(row[cAnswer]);
-      if (number == null || !answer) continue;
+      if (!QUESTION_CODE_PATTERN.test(code) || !answer) continue;
       out.push({
-        number,
+        code,
         answer,
         answeredBy: cBy === -1 ? null : text(row[cBy]) || null,
         answeredAt: cAt === -1 ? null : toDate(row[cAt]),
@@ -91,18 +92,19 @@ export async function importAnswersCore(projectId: string, buffer: Buffer): Prom
   if (!project) throw new QuestionError('unknown project id');
   const lang = project.primaryLanguage;
   const questions = await prisma.question.findMany({
-    where: { projectId, number: { in: parsed.map((p) => p.number) } },
-    select: { id: true, number: true, answer: true, answeredBy: true, status: true },
+    where: { projectId },
+    select: { id: true, number: true, externalKey: true, answer: true, answeredBy: true, status: true },
   });
-  const byNumber = new Map(questions.map((q) => [q.number, q]));
+  const byId = new Map(questions.map((q) => [q.id, q]));
   const result: ImportAnswersResult = { updated: [], unchanged: [], unknown: [], reopened: [] };
   for (const p of parsed) {
-    const q = byNumber.get(p.number);
-    const code = questionCode(p.number);
+    const hit = resolveQuestionCode(questions, p.code);
+    const q = 'id' in hit ? byId.get(hit.id) : undefined;
     if (!q) {
-      result.unknown.push(code);
+      result.unknown.push(p.code);
       continue;
     }
+    const code = questionCodeLabel(q);
     const current = ((q.answer ?? {}) as LocMap)[lang]?.trim() ?? '';
     if (current === p.answer && (q.answeredBy ?? null) === p.answeredBy) {
       result.unchanged.push(code);

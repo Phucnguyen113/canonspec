@@ -1,5 +1,5 @@
 import { h, render } from 'preact';
-import type { SpecBundle } from '@canonspec/shared';
+import type { ReadFilter, SpecBundle } from '@canonspec/shared';
 import { App } from './App';
 import { injectStyles } from './styles';
 
@@ -18,6 +18,14 @@ export interface ViewerOptions {
   // Called when the reader selects or deselects an item (not at mount), so the host can mirror
   // it into the address bar.
   onActiveItemChange?: (nodeId: string | null) => void;
+  // Open in Table instead of the bundle's own mode. Applied once at mount, like initialNodeId.
+  initialMode?: 'table';
+  // Table opens filtered to the cards with a stale / not-rewritten element.
+  readFilter?: ReadFilter;
+  // Draws a Mermaid diagram into `el`, which the host then owns, and returns the cleanup. The
+  // library is the host's: bundled here it would be inlined into every export, which passes none
+  // and shows the diagram's code.
+  mountDiagram?: (el: HTMLElement, source: string) => () => void;
 }
 
 // The one entry point consumed outside this package -- by apps/web (Phase 5, imports the
@@ -34,6 +42,9 @@ export function mountSpecViewer(el: HTMLElement, bundle: SpecBundle, options: Vi
         initialNodeId: options.initialNodeId,
         itemLink: options.itemLink,
         onActiveItemChange: options.onActiveItemChange,
+        initialMode: options.initialMode,
+        readFilter: options.readFilter,
+        mountDiagram: options.mountDiagram,
       }),
       el,
     );

@@ -3,7 +3,7 @@
 // baseline, acceptance criteria to review, events). No access check: callers authorize first.
 import 'server-only';
 import {
-  acCode, changeRequestCode, diffAgentSpecInputs, itemCodeLabel, OPEN_CHANGE_REQUEST_STATUSES,
+  acCodeLabel, changeRequestCode, diffAgentSpecInputs, itemCodeLabel, OPEN_CHANGE_REQUEST_STATUSES,
   type AgentSpecContent, type ChangeRequestMemberKind, type ChangeRequestStatus,
 } from '@canonspec/shared';
 import { prisma } from '@/lib/prisma';
@@ -97,7 +97,7 @@ async function screenDiffFor(screenId: string, before: AgentSpecContent, closedC
   const diff = diffAgentSpecInputs(before, after, primaryLanguage);
   const code = (items: AgentSpecContent['items'], id: string, badge: number) => {
     const it = items.find((i) => i.id === id);
-    return itemCodeLabel({ specScope: it?.specScope ?? 'node', badge: it?.badge ?? badge, ruleNumber: it?.ruleNumber });
+    return itemCodeLabel({ specScope: it?.specScope ?? 'node', badge: it?.badge ?? badge, ruleNumber: it?.ruleNumber, externalKey: it?.externalKey });
   };
   return {
     added: diff.items.addedIds.map((id) => code(after.items, id, 0)),
@@ -114,7 +114,7 @@ async function deletedBaselineItems(before: AgentSpecContent): Promise<Map<strin
   return new Map(
     before.items
       .filter((i) => !alive.has(i.id))
-      .map((i) => [i.id, itemCodeLabel({ specScope: i.specScope ?? 'node', badge: i.badge, ruleNumber: i.ruleNumber })]),
+      .map((i) => [i.id, itemCodeLabel({ specScope: i.specScope ?? 'node', badge: i.badge, ruleNumber: i.ruleNumber, externalKey: i.externalKey })]),
   );
 }
 
@@ -158,7 +158,7 @@ async function acceptanceCriteriaToReview(
         include: {
           node: {
             select: {
-              badgeNumber: true, specScope: true, ruleNumber: true,
+              badgeNumber: true, specScope: true, ruleNumber: true, externalKey: true,
               revisions: { where: { changeRequestId: crId }, select: { id: true }, take: 1 },
             },
           },
@@ -171,7 +171,7 @@ async function acceptanceCriteriaToReview(
   for (const ac of acs) {
     const revisedTargets = ac.targets
       .filter((t) => t.node.revisions.length > 0)
-      .map((t) => itemCodeLabel({ specScope: t.node.specScope, badge: t.node.badgeNumber, ruleNumber: t.node.ruleNumber }));
+      .map((t) => itemCodeLabel({ specScope: t.node.specScope, badge: t.node.badgeNumber, ruleNumber: t.node.ruleNumber, externalKey: t.node.externalKey }));
     const removed = removedByScreen.get(ac.screenId);
     let removedCodes: string[] = [];
     let targetRemoved = false;
@@ -188,7 +188,7 @@ async function acceptanceCriteriaToReview(
     if (revisedTargets.length === 0 && !targetRemoved) continue;
     out.push({
       screenCode: screenCode.get(ac.screenId) ?? '',
-      acCode: acCode(ac.number),
+      acCode: acCodeLabel(ac),
       targetItemCodes: [...revisedTargets, ...removedCodes],
       revisedInCr: ac.revisions.some((r) => r.changeRequestId === crId),
       ...(targetRemoved ? { targetRemoved: true as const } : {}),

@@ -88,6 +88,7 @@
     "noDesignYet": "Chưa có thiết kế"
   },
   "ScreensPage": {
+    "sourceLink": "Nguồn spec",
     "title": "Màn hình",
     "backToProjects": "Quay lại danh sách dự án",
     "newScreen": "Thêm màn hình",
@@ -462,7 +463,8 @@
     "designsAction": "Quản lý design",
     "goToCurate": "Sửa ở Curate",
     "exportAction": "Xuất file",
-    "editAction": "Sửa màn hình"
+    "editAction": "Sửa màn hình",
+    "sourceAction": "Trang nguồn"
   },
   "ExportPage": {
     "title": "Xuất file",
@@ -477,7 +479,10 @@
     "coverageExcludedDraftLogic": "{count} quy tắc nghiệp vụ đã viết nhưng còn ở trạng thái Nháp sẽ KHÔNG có trong file.",
     "coverageAgentConfirmed": "{count} mục có neo do agent xác nhận, chưa có người xem.",
     "coverageFixLink": "Xử lý ở Curate",
-    "attentionTitle": "Cần lưu ý trước khi gửi"
+    "attentionTitle": "Cần lưu ý trước khi gửi",
+    "readingLabel": "Bản đọc cho dev/QA (kèm nguồn, câu hỏi, link GitHub)",
+    "readingHint": "File sẽ hiện cả câu hỏi và nguyên văn tài liệu nguồn.",
+    "readingWarning": "Bản dev/QA có cả mục nháp, AC chưa xác nhận, câu hỏi cho BrSE và nguyên văn tài liệu nguồn: không gửi bản này cho khách hàng. Các lưu ý trên trang này nói về file cho khách hàng."
   },
   "ReviewGate": {
     "badgeDraft": "Nháp",
@@ -850,9 +855,6 @@
     "title": "Spec dùng chung",
     "backToScreens": "Quay lại danh sách màn hình",
     "loadError": "Không tải được danh sách spec dùng chung -- thử lại.",
-    "colCode": "Mã",
-    "colName": "Tên",
-    "colLogic": "Nội dung",
     "colUsage": "Đang dùng",
     "colUpdated": "Sửa lần cuối",
     "usageSummary": "{itemCount} mục · {screenCount} màn",
@@ -866,7 +868,9 @@
     "createSubmitting": "Đang tạo…",
     "createCancelButton": "Hủy",
     "createIncompleteHint": "Cần có tên và nội dung ở cả ba ngôn ngữ.",
-    "colActions": "Thao tác",
+    "showContent": "Xem nội dung",
+    "hideContent": "Thu gọn",
+    "contents": "Mục lục",
     "manageButton": "Quản lý",
     "deleteButton": "Xoá",
     "deleteConfirmPrompt": "Xoá?",
@@ -899,12 +903,16 @@
     "backToProjects": "Về danh sách dự án"
   },
   "SpecMarkdown": {
+    "diagramError": "Không vẽ được sơ đồ này nên hiện mã nguồn.",
     "languagesLabel": "Logic",
     "placeholder": "Mô tả hành vi, điều kiện, thông báo lỗi… Mã là trích dẫn cuối câu, gõ @ để chọn quy tắc.",
     "emptyLanguage": "Chưa viết",
     "primaryRequired": "Cần nhập logic bằng {language}.",
     "toolbarLabel": "Định dạng",
     "bold": "In đậm",
+    "italic": "In nghiêng",
+    "strike": "Gạch ngang",
+    "quote": "Trích dẫn",
     "code": "Mã / giá trị",
     "bulletList": "Danh sách chấm",
     "numberedList": "Danh sách số",
@@ -1412,6 +1420,7 @@
     "viewRow": "Xem ↗"
   },
   "Eyebrow": {
+    "source": "nguồn spec",
     "projects": "dự án",
     "teams": "nhóm",
     "screens": "màn hình",
@@ -1551,5 +1560,53 @@
     "readOnly": "Cần quyền editor để sửa.",
     "counts": "Chưa trả lời {open} · Đã trả lời {answered} · Đã đóng {closed}",
     "downloadOpen": "Chỉ câu chưa trả lời ({count}, để gửi khách)"
+  },
+  "SourcePlaces": {
+    "open": "Mở nguồn: {place}",
+    "places": "{count} đoạn"
+  },
+  "SourcePage": {
+    "title": "Nguồn spec",
+    "intro": "Bản đọc đang khớp đến đâu với thư mục spec đã import: các lần đồng bộ, từng màn, và những xác nhận đang chờ người xem.",
+    "noSync": "Dự án này chưa import spec lần nào.",
+    "syncsTitle": "Các lần đồng bộ",
+    "col": {
+      "ref": "Ref",
+      "commit": "Commit",
+      "date": "Ngày",
+      "result": "Kết quả",
+      "screen": "Màn hình",
+      "owned": "Đã viết bản đọc",
+      "stale": "Phần tử có nguồn đã đổi",
+      "notRewritten": "Đoạn nguồn chưa viết lại",
+      "notShown": "Chưa hiển thị",
+      "acks": "Chờ xem",
+      "testable": "AC test được ngay"
+    },
+    "dirty": "chưa commit",
+    "unfinished": "chưa kết thúc",
+    "exitCode": "mã thoát {code}",
+    "screensTitle": "Theo từng màn",
+    "countsNote": "Hai cột này đếm phần tử có nguồn đã đổi (gồm cả vùng, bối cảnh AC và mục đã bỏ khỏi spec) và đoạn nguồn chưa viết lại. Phần đầu của chế độ Bảng đếm thẻ, AC và câu hỏi, nên số có thể khác.",
+    "yes": "Có",
+    "no": "Chưa",
+    "staleDropped": "(+{count} đoạn đã bỏ)",
+    "projectParts": "Phần chung của dự án",
+    "problemsTitle": "Lỗi ở lần đồng bộ cuối",
+    "status": {
+      "failed": "thất bại",
+      "blocked": "bị chặn (lệch số lượng)"
+    },
+    "unclaimedTitle": "Văn bản chưa được nhận",
+    "unclaimedHint": "Phần văn bản trong file spec mà lần đồng bộ cuối không gán được vào đâu. Chạy lại CLI để xem từng dòng.",
+    "unclaimedCount": "{count} đoạn",
+    "acksTitle": "Xác nhận chờ xem ({count})",
+    "acksIntro": "Nguồn đã đổi nhưng được xác nhận là không ảnh hưởng đến bản đọc. Người xem lại rồi đánh dấu.",
+    "noAcks": "Không có xác nhận nào đang chờ.",
+    "piece": "đoạn nguồn",
+    "review": "Đã xem",
+    "reviewAll": "Đánh dấu tất cả đã xem",
+    "viaAgent": "agent xác nhận",
+    "viaUi": "xác nhận trên web"
   }
 }

@@ -35,7 +35,7 @@
     },
     {
       "type": "skillNotUsed",
-      "skill": "canonspec:(client-qa|test-cases|test-run|test-results|change-request|setup)$",
+      "skill": "canonspec:(spec-rewrite|client-qa|test-cases|test-run|test-results|change-request|setup)$",
       "why": "no wrong skill for this request"
     },
     {

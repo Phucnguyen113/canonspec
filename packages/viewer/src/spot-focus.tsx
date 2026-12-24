@@ -1,3 +1,4 @@
+import { nodeCode } from './node-code';
 import { useMemo, useRef } from 'preact/hooks';
 import type { RefObject } from 'preact';
 import type { SpecNode } from '@canonspec/shared';
@@ -80,7 +81,7 @@ export function SpotFocus({ node, placement, hue, lang }: SpotFocusProps) {
             {/* Keyed on the node so stepping to another item remounts it and the pulse replays;
                 a kept element would have finished its animation on the first item. */}
             <span key={node.id} className="sv-focus-ping" />
-            {node.badge}
+            {nodeCode(node)}
           </span>
           {name && <span className="sv-focus-tag-name">{name}</span>}
         </span>

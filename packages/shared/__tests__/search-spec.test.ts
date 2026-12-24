@@ -59,7 +59,14 @@ describe('stripMarkdown agrees with parseSpecMarkdown on the words', () => {
       nodes.map((n) => (n.t === 'text' || n.t === 'code' ? n.v : n.t === 'br' ? '\n' : n.t === 'ref' ? `@${n.label}` : inline(n.c))).join('');
     const list = (l: SpecMdList): string =>
       l.items.map((item) => inline(item.c) + (item.sub ? `\n${list(item.sub)}` : '')).join('\n');
-    return blocks.map((b) => (b.t === 'p' || b.t === 'h' ? inline(b.c) : list(b))).join('\n');
+    return blocks
+      .map((b) => {
+        if (b.t === 'table') return [b.head, ...b.rows].map((row) => row.map(inline).join(' | ')).join('\n');
+        if (b.t === 'quote') return plain(b.c);
+        if (b.t === 'code') return `${b.info}\n${b.v}`;
+        return b.t === 'p' || b.t === 'h' ? inline(b.c) : list(b);
+      })
+      .join('\n');
   }
 
   it.each([
@@ -67,6 +74,8 @@ describe('stripMarkdown agrees with parseSpecMarkdown on the words', () => {
     '・Click để hiện pop-up giải thích điểm.\nRefer\n・Hiện 2 số cuối năm tốt nghiệp',
     '1. Nhập email\n2. Bấm **Gửi**\n   - lỗi thì hiện `toast`',
     'Chuyển sang [@Ad_CL_002 #5 Nút](spec:node/n1) và **[@B](spec:screen/s1)**',
+    '> Quy ước *(bản đầu)*, ***a* b *c***\n> - ~~M_01~~<br/>`*x*`\n>\n> 3 màn\n\n> 100 件\n書籍名 *必須 / 分類 *必須',
+    'Luồng:\n```mermaid\nflowchart LR\n  A[Nhập] --> B[Lưu]\n```\nxong',
   ])('%#', (src) => {
     expect(foldForSearch(plain(parseSpecMarkdown(src))).text).toBe(foldForSearch(stripMarkdown(src)).text);
   });
@@ -249,5 +258,39 @@ describe('searchSpecItems by rule code', () => {
   });
   it('a plain text query behaves as before', () => {
     expect(ok(searchSpecItems(rules, ['hạn thêm'], OPTS)).hits.map((h) => h.row.nodeId)).toEqual(['r6']);
+  });
+});
+
+describe('searchSpecItems with original IDs', () => {
+  const rows = [
+    row({ nodeId: 'k', specScope: 'screen', ruleNumber: 5, externalKey: 'BR-3', itemName: { vi: 'Alpha' } }),
+    row({ nodeId: 'u', specScope: 'screen', ruleNumber: 6, itemName: { vi: 'Beta' } }),
+  ];
+  const ids = (q: string) => ok(searchSpecItems(rows, [q], OPTS)).hits.map((h) => h.row.nodeId);
+  it('finds a keyed rule by its original ID, any case', () => {
+    expect(ids('BR-3')).toEqual(['k']);
+    expect(ids('br-3')).toEqual(['k']);
+  });
+  it('does not return a keyed rule for its generated number', () => {
+    expect(ids('BR-5')).toEqual([]);
+  });
+  it('still finds unkeyed rules by number', () => {
+    expect(ids('BR-6')).toEqual(['u']);
+  });
+});
+
+describe('stripMarkdown table', () => {
+  it('gives the cell texts without table syntax', () => {
+    const out = stripMarkdown('Roles\n\n| Role | Can |\n|---|---|\n| **Admin** | all |');
+    expect(out).toBe('Roles\n\nRole · Can\nAdmin · all');
+    expect(out).not.toMatch(/\||---/);
+  });
+
+  it('keeps literal pipes, skips empty cells and leaves cell text that looks like a list', () => {
+    expect(stripMarkdown('# T\n| 1. a | `x|y` |\n| :-- | --: |\n| a \\| b |  |\n- sau')).toBe('T\n1. a · x|y\na | b\nsau');
+  });
+
+  it('leaves a pipe line with no separator row alone', () => {
+    expect(stripMarkdown('| a | b |\nplain')).toBe('| a | b |\nplain');
   });
 });

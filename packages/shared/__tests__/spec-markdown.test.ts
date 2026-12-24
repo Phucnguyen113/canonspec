@@ -44,12 +44,12 @@ describe('parseSpecMarkdown — legacy plain text renders as before', () => {
 });
 
 describe('parseSpecMarkdown — blocks', () => {
-  it('parses headings of every level the same way', () => {
+  it('parses headings of every level, keeping the level', () => {
     expect(parseSpecMarkdown('#### Validation\nNội dung')).toEqual([
-      { t: 'h', c: [text('Validation')] },
+      { t: 'h', level: 4, c: [text('Validation')] },
       { t: 'p', c: [text('Nội dung')] },
     ]);
-    expect(parseSpecMarkdown('# A')).toEqual([{ t: 'h', c: [text('A')] }]);
+    expect(parseSpecMarkdown('# A')).toEqual([{ t: 'h', level: 1, c: [text('A')] }]);
   });
 
   it('parses a bullet list', () => {

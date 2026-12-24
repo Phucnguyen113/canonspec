@@ -44,6 +44,8 @@ To connect a coding agent, use the `setup` skill of the Canonspec skills (see [`
 | `canonspec tools [<name>] [--json]` | List the server's operations (`name — title`), or one operation's description and input schema (see [Operations for agents](#operations-for-agents)) |
 | `canonspec call <name> [<json> \| @<file> \| -] [--out <file>] [--json]` | Run one operation with JSON arguments and print its text result |
 | `canonspec brief [--json]` | The linked projects' state in a few lines: open questions, NG and pending tests, criteria to re-check, open change requests |
+| `canonspec import <folder\|file> [--ref <git-ref>] [--project <id>] [--dry-run] [--json] [--force] [--yes]` | Load a spec folder written in the `ssot` Markdown format into a project (see [Importing a spec folder](#importing-a-spec-folder)) |
+| `canonspec check [<screenId>] [--project <id>] [--json]` | Run the reading checks of a screen, or of the project parts (see [Checking the reading layer](#checking-the-reading-layer)) |
 | `canonspec checklist inspect\|import\|export\|update …` | Read, record, write or fill the team's QA checklist (xlsx or csv) with a profile (see [QA checklist](#qa-checklist)) |
 | `canonspec skills install\|remove --agent <opencode\|agents> [--global] [--dir <path>]` | Copy the Canonspec skills into an agent's skills folder, or remove them (see [Skills for OpenCode and other agents](#skills-for-opencode-and-other-agents)) |
 | `canonspec upgrade` | Install the latest version when run from `~/.canonspec/runtime`; otherwise prints the npm command |
@@ -103,6 +105,59 @@ jobs:
 ```
 
 The job fails (exit 1) when the committed copy differs from the server's spec; run `canonspec sync` and commit the result.
+
+## Importing a spec folder
+
+`canonspec import` loads a folder of Markdown specs (`spec_format: ssot` in each `*_SPEC.md`) into a project. It reads the files itself, with no AI step, so the same folder gives the same result every time and you can run it again whenever the folder changes. A folder with `specs/<screen>/<screen>_SPEC.md`, `_QA.md` and `assets/` per screen, plus `specs/_common/` and `docs/`, is what it expects. A single `_SPEC.md` imports that screen alone.
+
+1. Update the folder (`git pull`, or however the files reach you).
+2. Dry run, to see the report without writing anything:
+
+   ```sh
+   canonspec import path/to/folder --dry-run
+   ```
+
+3. Read the report. Per screen it shows how many items, anchors, rules, acceptance criteria and questions are in the file and how many were read. The "in file" numbers come from a second, separate scan of the raw text, so a line starting with `!` means the reader missed or invented something (or left a row without the part of the file it came from: `! pieces`): that screen is not written until it is fixed (or you pass `--force`). A mismatch in `anchors` is only a warning; those items are imported without their box on the screenshot. The report also lists unresolved references, deleted rows (gone from the file, or still in it but with every part of their source now held by rows edited in Canonspec), renamed sections, and design images that left the file but stay. On a first dry run the shared specs do not exist yet, so references to them are counted on a `shared-spec references` line instead of listed as unresolved.
+
+   Every import also stores the file itself, cut into source pieces (the frontmatter, each table row, each `BR-n` / `UI-n` rule, each AC and question, each heading's block), and links every row it writes to the pieces it came from. The report's source lines say what that found:
+
+   - `source`: how many pieces the files hold and which were added, changed, removed or restored since the last import.
+   - `edited in Canonspec since the last import, now kept as rewritten`: rows someone changed in Canonspec. A rewritten row is never overwritten by an import again, whatever the file says. One exception: a question's status, answer and priority always follow the file, rewritten or not (only its wording is kept). For now there is no way back from rewritten to following the file except deleting the row in Canonspec: the next import creates it again from the file. A "back to the file" action comes with the reading layer (part 2).
+   - `stale (source changed)` / `stale (source removed)`: rewritten rows whose pieces changed in the file, or left it, with the pieces concerned (`B1 ← item:B1`). The change in the file is shown, never applied: someone decides how the rewritten row should follow it.
+   - `not shown anywhere` (uncovered): pieces no row comes from, such as the related-screens or history sections.
+   - `unclaimed text` (yellow on a terminal): lines of the file no piece holds, with their line numbers, so nothing is dropped without you seeing it.
+
+   None of these stop the import; they are for you to read. The first line of each screen gives the commit range since the last import (`abc1234..def5678`, or `at def5678` the first time, `(dirty)` when the folder had uncommitted changes).
+4. Import for real, then open the link printed under each screen (`→ open:`, the screen board with its version history):
+
+   ```sh
+   canonspec import path/to/folder
+   ```
+
+   Later runs on the same folder find the project by the folder's name, or take `--project <id>`.
+
+Shared specs and the overview go in first, then the screens; the run then closes its source sync on the server, which marks the pieces of screens no longer in the folder as removed (`screens no longer in the folder: …`). A screen that failed or was blocked keeps its pieces. The command exits 0 when everything was written (stale rows, uncovered pieces and unclaimed text are information), and 2 when a screen failed or was blocked by a mismatch, the project part failed, or the sync could not be closed. A dry run exits the same way, so it tells you whether the real run would be blocked; it never closes a sync. `--force` has one job: write the screens whose counts disagree. It does not touch rows edited in Canonspec; nothing does. An approved screen is refused: reopen it first.
+
+Inside a git repository the import records the commit it read, whether the folder had uncommitted changes, and the GitHub address of the `origin` remote, and stores each piece with its path in the repository. `--ref <git-ref>` (a branch, a tag, a commit, `HEAD~1`) imports the folder as it is at that commit instead of as it is on disk: it is read from git into a temporary folder, which is removed when the run ends, and nothing is checked out. It does not fetch: run `git fetch` first for a ref from the remote.
+
+```sh
+canonspec import path/to/folder --ref origin/main --dry-run
+```
+
+The project is `--project <id>`, else the one project in `.canonspec.json`, else the project already named after the folder (for a single `_SPEC.md`, the spec folder that holds its `specs/`, so both ways land in the same project), else a new one with that name (Vietnamese primary, Japanese second; it asks first unless `--yes`). So a re-run finds the project by folder name, or you can pass `--project <id>`. `--json` prints the report as one JSON object.
+
+## Checking the reading layer
+
+An agent that rewrites a screen into readable text (`write_reading_screen`) gets the reading checks back with every write. `canonspec check` runs the same checks on what is stored, for one screen or, with no screen id, for the project parts (shared specs, overview, roles, flows):
+
+```sh
+canonspec check sc0101
+canonspec check --project <id> --json
+```
+
+It prints the counts (cards, parts, ACs and how many can be tested now, spec issues, stale elements, pieces not shown or not rewritten yet, acknowledged source changes no person has reviewed yet), then the errors (red on a terminal) and the warnings (yellow), grouped by check, at most 10 per check and `… and n more`. Errors are `own-pieces` (a rewritten card not linked to its own piece, such as item `B1` to `item:B1`) and `issue-quote` (a spec issue's quote no longer in its piece); a write that would leave one is refused, so on stored data they show only after a source change. The rest are warnings: coverage, one target per AC, an AC or a gap per card, split AC numbering, Japanese with its meaning, bare screen references, duplicate sentences, item boxes, and ACs waiting on a question that is no longer open.
+
+The project is `--project <id>`, else the one project in `.canonspec.json`. It connects as `call` does. `--json` prints the result as one JSON object. Exit codes: `0` no errors (warnings allowed), `1` usage error, `2` the checks found errors, or the server reported an error.
 
 ## Operations for agents
 
