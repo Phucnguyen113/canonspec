@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { MAX_FILE_BYTES, readRows, readUpdates, readUpload, resolveProfilePath, runChecklist } from '../lib/checklist.mjs';
 import { McpHttpError } from '../lib/mcp-http.mjs';
@@ -45,8 +45,8 @@ describe('resolveProfilePath', () => {
     assert.equal(resolveProfilePath('admin-cl', ctx), join('/work', '.canonspec', 'qa', 'admin-cl.profile.json'));
   });
   it('takes a path (folder part or .json) relative to the working folder', () => {
-    assert.equal(resolveProfilePath('p.json', ctx), join('/work/sub', 'p.json'));
-    assert.equal(resolveProfilePath('../x/p', ctx), join('/work', 'x', 'p'));
+    assert.equal(resolveProfilePath('p.json', ctx), resolve('/work/sub', 'p.json'));
+    assert.equal(resolveProfilePath('../x/p', ctx), resolve('/work', 'x', 'p'));
   });
   it('refuses a name with odd characters', () => {
     assert.throws(() => resolveProfilePath('a b', ctx), /neither a file nor a profile name/);

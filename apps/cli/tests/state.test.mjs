@@ -68,7 +68,9 @@ test('a brand-new unparseable lock is left alone', () => {
 });
 
 // Several processes call acquireLock at the same instant, against no lock and against a stale one.
-// Exactly one may win each round; each winner holds on until every contender has tried.
+// Exactly one may win each round. Every contender stays alive until all have tried (the parent then
+// closes their stdin): a lock whose winner has exited is free to take, and on Windows, where an
+// identity costs a PowerShell run, contenders finish seconds apart.
 test('processes racing for the lock get exactly one winner', async () => {
   const lib = join(dirname(fileURLToPath(import.meta.url)), '..', 'lib');
   const stateUrl = pathToFileURL(join(lib, 'state.mjs')).href;
@@ -83,17 +85,25 @@ test('processes racing for the lock get exactly one winner', async () => {
       const paths = homePaths(${JSON.stringify(paths.home)});
       while (Date.now() < ${goAt}) {}
       process.stdout.write(acquireLock(paths) ? 'won' : 'lost');
-      setTimeout(() => {}, 400);
+      process.stdin.resume();
     `;
+    const children = Array.from({ length: 8 }, () => spawn(process.execPath, ['--input-type=module', '-e', script]));
     const results = await Promise.all(
-      Array.from({ length: 8 }, () => new Promise((resolve) => {
-        const child = spawn(process.execPath, ['--input-type=module', '-e', script]);
+      children.map((child) => new Promise((resolve) => {
         let out = '';
-        child.stdout.on('data', (c) => (out += c));
+        child.stdout.on('data', (c) => {
+          out += c;
+          if (out === 'won' || out === 'lost') resolve(out);
+        });
         child.stderr.on('data', (c) => (out += c));
-        child.once('exit', () => resolve(out));
+        child.once('close', () => resolve(out)); // crashed before an answer
       })),
     );
+    await Promise.all(children.map((child) => new Promise((resolve) => {
+      if (child.exitCode !== null) return resolve();
+      child.once('exit', resolve);
+      child.stdin.end();
+    })));
     assert.equal(results.filter((r) => r === 'won').length, 1, `round ${round}: ${results.join(', ')}`);
     assert.ok(results.every((r) => r === 'won' || r === 'lost'), results.join('\n'));
   }
@@ -203,8 +213,8 @@ test('CANONSPEC_HOME overrides the home dir', () => {
   assert.equal(canonspecHome({ CANONSPEC_HOME: '/x/y' }), '/x/y');
   assert.equal(canonspecHome({}), join(homedir(), '.canonspec'));
   const p = homePaths('/h');
-  assert.equal(p.pgData, '/h/pgdata');
-  assert.equal(p.rendererStatusFile, '/h/renderer-status');
+  assert.equal(p.pgData, join('/h', 'pgdata'));
+  assert.equal(p.rendererStatusFile, join('/h', 'renderer-status'));
 });
 
 test('packageVersion reads package.json', () => {

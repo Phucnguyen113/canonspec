@@ -21,9 +21,9 @@ const sample = () => ({
 
 test('homePaths names team.json, caddy and bin', () => {
   const paths = homePaths('/h');
-  assert.equal(paths.teamFile, '/h/team.json');
-  assert.equal(paths.caddy, '/h/caddy');
-  assert.equal(paths.bin, '/h/bin');
+  assert.equal(paths.teamFile, join('/h', 'team.json'));
+  assert.equal(paths.caddy, join('/h', 'caddy'));
+  assert.equal(paths.bin, join('/h', 'bin'));
 });
 
 for (const [input, expected] of [

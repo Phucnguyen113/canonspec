@@ -42,7 +42,7 @@ export function captureLinks(appDir, externalPackages) {
   const manifest = { links: [], externals: [], dropped: [] };
   for (const full of walkLinks(appDir)) {
     const path = toPosix(relative(appDir, full));
-    const target = readlinkSync(full);
+    const target = toPosix(readlinkSync(full)); // Windows reads a link back with backslashes
     const inside = relative(appDir, resolve(dirname(full), target));
     if (isAbsolute(target) || inside.startsWith('..')) {
       throw new Error(`link ${path} -> ${target} escapes the app directory`);

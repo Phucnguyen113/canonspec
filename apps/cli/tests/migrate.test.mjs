@@ -5,12 +5,16 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import pg from 'pg';
 import { homePaths } from '../lib/paths.mjs';
 import { startPostgres } from '../lib/postgres.mjs';
 import { migrate, NewerDatabaseError } from '../lib/migrate.mjs';
 
-const REPO_MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), '../../web/prisma/migrations');
+const WEB = join(dirname(fileURLToPath(import.meta.url)), '../../web');
+const REPO_MIGRATIONS = join(WEB, 'prisma/migrations');
+// Prisma's own script, run with node: pnpm is a .cmd on Windows, which Node does not spawn.
+const PRISMA = join(dirname(createRequire(join(WEB, 'package.json')).resolve('prisma/package.json')), 'build/index.js');
 const count = readdirSync(REPO_MIGRATIONS).filter((n) => statSync(join(REPO_MIGRATIONS, n)).isDirectory()).length;
 
 let server;
@@ -24,7 +28,8 @@ after(async () => {
 test('applies every repo migration and prisma agrees it is up to date', async () => {
   const { applied } = await migrate(server.databaseUrl, REPO_MIGRATIONS);
   assert.equal(applied.length, count);
-  const out = execFileSync('pnpm', ['--filter', 'web', 'exec', 'prisma', 'migrate', 'status'], {
+  const out = execFileSync(process.execPath, [PRISMA, 'migrate', 'status'], {
+    cwd: WEB,
     env: { ...process.env, DATABASE_URL: server.databaseUrl },
     stdio: ['ignore', 'pipe', 'pipe'],
   }).toString();

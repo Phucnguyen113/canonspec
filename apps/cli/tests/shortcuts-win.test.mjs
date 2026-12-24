@@ -120,7 +120,7 @@ test('a folder on the saved user Path (registry) but not on this PATH gets the s
     return 'C:\\Tools;%appdata%\\npm\\;';
   };
   const r = linkCommandsWindows({ paths: m.paths, env, execPath: m.execPath, userPath });
-  assert.equal(r.dir, m.appdata + '/npm');
+  assert.equal(r.dir, m.npmDir);
   assert.deepEqual(r.linked, ['canonspec', 'cspec']);
   assert.ok(existsSync(join(m.npmDir, 'cspec.cmd')));
   assert.equal(reads, 1);
@@ -182,8 +182,8 @@ test('a home under a non-ASCII USERPROFILE is written as %USERPROFILE% in the .c
   const cmd = readFileSync(join(m.npmDir, 'cspec.cmd'));
   assert.ok(cmd.toString('utf8').includes(`node "%USERPROFILE%${rest}" %*`), cmd.toString('utf8'));
   assert.ok(cmd.every((b) => b < 0x80), 'the .cmd shim holds only ASCII bytes');
-  // The sh shim (Git Bash) reads UTF-8 and keeps the literal path.
-  assert.ok(readFileSync(join(m.npmDir, 'cspec'), 'utf8').includes(runtimeScript(paths)));
+  // The sh shim (Git Bash) reads UTF-8 and keeps the literal path, with forward slashes.
+  assert.ok(readFileSync(join(m.npmDir, 'cspec'), 'utf8').includes(runtimeScript(paths).replace(/\\/g, '/')));
 });
 
 test('a % in a literal script path is doubled in the .cmd shim', () => {
